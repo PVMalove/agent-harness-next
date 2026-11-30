@@ -134,8 +134,8 @@ residual_risk = "a Git read that hangs on a held lock fails with any timeout; th
 [[failure_mode]]
 id = "fc9f1043-a983-4b86-8130-264ff3c82935"
 title = "stats-baseline-outdated"
-mode = "A delivery-stats baseline JSON file was saved by an older format or is incomplete (wrong `schema_version`, no `providers` or `epic`, no provider telemetry, or incomplete token counts); the report cannot compare against it."
-detection = "`load_baseline` in `harness/reporting/baseline.py` validates the parsed document and raises `StatsError` with `fmea=FmeaId.STATS_BASELINE_OUTDATED`; the message names the file and, for telemetry, the provider."
+mode = "A delivery-stats baseline file is not valid JSON, was saved by an older format or is incomplete (wrong `schema_version`, no `providers` or `epic`, no provider telemetry, or incomplete token counts); the report cannot compare against it."
+detection = "`load_baseline` in `harness/reporting/baseline.py` catches `ValueError` from `json.loads` or validates the parsed document, and raises `StatsError` with `fmea=FmeaId.STATS_BASELINE_OUTDATED`; the message names the file and, for telemetry, the provider."
 recovery = "regenerate the baseline with --save-baseline, then retry"
 test = "tests/fmea/test_stats_baseline_recovery.py::test_stats_baseline_recovers_after_regeneration"
 residual_risk = "regeneration replaces the old snapshot, so the comparison with the earlier state is lost; a file that is not JSON or cannot be read stays a legacy remedy."
@@ -166,3 +166,390 @@ detection = "`attest` in `harness/orchestration/runtime_attestation.py` finds th
 recovery = "outside the agent sandbox, run the `git worktree prune` and `git worktree add <path> <issue-branch>` commands the message names to recreate the worktree on the kept branch, then reopen the session write access (EnterWorktree with this path, ExitWorktree with action keep) and repeat the command"
 test = "tests/fmea/test_worktree_registration_recovery.py::test_worktree_lost_recovers_after_the_worktree_is_added_again"
 residual_risk = "uncommitted work of the lost worktree is gone; only commits on the issue branch survive, and the coordinator compares the branch head with the dispatch snapshot afterwards."
+
+[[failure_mode]]
+id = "b4d9895e-e29a-40fd-92cb-6ffad16f98ac"
+title = "test-author-project-dir-mismatch"
+mode = "The developer session that calls the test author is bound to another checkout: `CLAUDE_PROJECT_DIR` names the main checkout while the work runs in the issue worktree, so the preflight answers `project_dir_mismatch` and the developer works without the test author."
+detection = "`.claude/hooks/test-author-preflight.sh` compares the canonical `CLAUDE_PROJECT_DIR` with the Git root of its checkout and answers `{\"status\":\"disabled\",\"reason\":\"project_dir_mismatch\",\"fmea\":\"<guid>\"}`."
+recovery = "run the developer in a session started in the issue worktree (a worker dispatched through the Claude adapter, which sets CLAUDE_PROJECT_DIR to its worktree), then run the preflight of that worktree again"
+test = "tests/fmea/test_test_author_preflight_recovery.py::test_project_dir_mismatch_recovers_in_a_session_of_the_worktree"
+residual_risk = "an in-process developer of the coordinator session cannot rebind its own project directory; that route stays without the test author."
+
+[[failure_mode]]
+id = "df494a29-3cf5-438f-861b-735c7baa14f9"
+title = "test-author-checkout-mismatch"
+mode = "The preflight is called with a `--worktree` that is not the checkout it is installed in, or with malformed arguments, so it cannot prove the test author would write into the developer's checkout."
+detection = "`.claude/hooks/test-author-preflight.sh` resolves `--worktree` and answers `{\"status\":\"disabled\",\"reason\":\"checkout_mismatch\",\"fmea\":\"<guid>\"}` when it differs from the checkout of the script or an argument is malformed."
+recovery = "run the preflight installed in the worktree you work in, `<worktree>/.claude/hooks/test-author-preflight.sh --worktree <worktree>` with the brief path, then retry"
+test = "tests/fmea/test_test_author_preflight_recovery.py::test_checkout_mismatch_recovers_with_the_preflight_of_the_worktree"
+residual_risk = "a worktree without the installed runtime then answers test-author-runtime-missing; that mode has its own recovery."
+
+[[failure_mode]]
+id = "c13e845a-19d0-4d89-8bf4-b38b9dc10729"
+title = "test-author-runtime-missing"
+mode = "The issue worktree lacks the installed, gitignored agent runtime of the project (`.claude/agents/test-author.md`, `.claude/hooks/test-author-guard.py` or `.claude/hooks/run-test.sh`), so the test author cannot start there."
+detection = "`.claude/hooks/test-author-preflight.sh` finds the agent, the guard or the runner file absent and answers `{\"status\":\"disabled\",\"reason\":\"agent_missing|guard_hook_unavailable|runner_unavailable\",\"fmea\":\"<guid>\"}`; a present but broken file gives the same reason without `fmea`, because seeding never replaces an existing file."
+recovery = "run `coordinator.py --repo . worktree create --branch <issue branch> --base <base>` again for the existing worktree: harness-runtime seeds the missing installed runtime from the main checkout without touching tracked files; then run the preflight again"
+test = "tests/fmea/test_test_author_preflight_recovery.py::test_runtime_missing_recovers_after_the_runtime_is_seeded"
+residual_risk = "when the main checkout itself lacks the runtime, `harness update` must install it first; `runner_unavailable` without any Python is not fixed by seeding."
+
+[[failure_mode]]
+id = "e730828e-a39e-4648-b3f0-2fd7edee909b"
+title = "git-not-found"
+mode = "The `git` executable cannot be started from the harness process (not installed, not on PATH, or not executable), so the Context Package, the clean QA checkout or the Repo Map cannot read the repository."
+detection = "`subprocess.run([\"git\", ...])` raises `OSError` in `_run_git` of `harness/context_builder/context_builder.py` and of `harness/gate_runner/gate_runner.py` and in `run_git` of `harness/repo_map/git_source.py`; each raises its package error with `fmea=FmeaId.GIT_NOT_FOUND` and the OS error in the message."
+recovery = "install Git or put the directory with the git executable on PATH of the harness process, then retry"
+test = "tests/fmea/test_git_not_found_recovery.py::test_git_not_found_recovers_after_git_is_back_on_path"
+residual_risk = "the same OSError also covers a git binary that exists but cannot be executed (permissions, broken interpreter); the recovery text names PATH and installation, and the OS error in the message is the only hint for the other causes."
+
+[[failure_mode]]
+id = "e8b06a78-c413-4adc-a5bd-d82cda8166f2"
+title = "memory-eval-dataset-invalid"
+mode = "The `harness memory eval` dataset file is not UTF-8 JSON, cannot be read, or does not match the dataset schema (non-empty list of objects with unique positive integer `id`, non-empty `title` and `query`, unique repository-relative POSIX paths in `expected_sources`); the evaluation does not start."
+detection = "`load_golden_dataset` in `harness/memory/eval.py` catches `OSError`, `UnicodeError` or `json.JSONDecodeError`, or `validate_dataset` finds a schema violation, and raises `MemoryEvalError` with `fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID`; the message names the violated rule or the file."
+recovery = "fix the dataset named in the message: a non-empty UTF-8 JSON list of objects with unique positive integer id, non-empty title and query, and unique repository-relative POSIX paths in expected_sources, then retry"
+test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_dataset_invalid_recovers_after_the_dataset_is_fixed"
+residual_risk = "a file that is unreadable because of permissions gets the same recovery text; the message names the file but not the OS error."
+
+[[failure_mode]]
+id = "42aa02b5-190f-4430-a7d2-ab2d984897b4"
+title = "memory-eval-dataset-missing"
+mode = "The dataset path given to `harness memory eval` (or the default golden dataset) does not exist; the evaluation does not start."
+detection = "`load_golden_dataset` in `harness/memory/eval.py` catches `FileNotFoundError` and raises `MemoryEvalError` with `fmea=FmeaId.MEMORY_EVAL_DATASET_MISSING`; the message names the missing path."
+recovery = "pass --dataset with the path of an existing UTF-8 JSON dataset, then retry"
+test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_dataset_missing_recovers_after_the_path_exists"
+residual_risk = "a missing default golden dataset means a damaged harness installation; the recovery points to --dataset, and restoring the default file needs `harness update`."
+
+[[failure_mode]]
+id = "6b63a665-b40f-4149-ba80-2b511309c76e"
+title = "memory-eval-threshold-invalid"
+mode = "`--min-recall` or `--max-noise` of `harness memory eval` is not a finite number between 0 and 1; the evaluation does not start."
+detection = "`evaluate_memory` in `harness/memory/eval.py` checks both thresholds and raises `MemoryEvalError` with `fmea=FmeaId.MEMORY_EVAL_THRESHOLD_INVALID`."
+recovery = "set --min-recall and --max-noise to finite numbers between 0 and 1, then retry"
+test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_threshold_invalid_recovers_with_thresholds_in_range"
+residual_risk = "none known: the check is deterministic and the valid range is fixed."
+
+[[failure_mode]]
+id = "0af1d7c1-b0e1-41ae-b95c-41677fae709c"
+title = "stats-rate-card-invalid"
+mode = "The delivery-stats rate card (`--rates` or `.harness/reporting/rates.json`) is not valid JSON, is not an object with a top-level `models` object, or gives a cache multiplier that is not a number; the cost estimate cannot be built."
+detection = "`load_rates` in `harness/reporting/cost.py` catches `ValueError` from `json.loads` or checks the shape, and `_check_multipliers` checks each cache multiplier; both raise `StatsError` with `fmea=FmeaId.STATS_RATE_CARD_INVALID` and the file path in the message."
+recovery = "fix the rate card named in the message: a JSON object with a top-level models object whose cache multipliers are numbers, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_rate_card_invalid_recovers_after_the_card_is_fixed"
+residual_risk = "a rate card that is valid but holds wrong prices passes the check and gives a wrong cost; only the format is verified."
+
+[[failure_mode]]
+id = "5ea34c1c-0cc3-4f4b-b562-94c2b227ad92"
+title = "stats-project-config-invalid"
+mode = "`.harness/project.json` of the repository that delivery stats read is not valid JSON; the report cannot read the base branch or the tracker."
+detection = "`_project_config` in `harness/reporting/delivery_stats.py` catches `ValueError` from `json.loads` and raises `StatsError` with `fmea=FmeaId.STATS_PROJECT_CONFIG_INVALID`."
+recovery = "fix the JSON syntax of .harness/project.json, check it with `harness health`, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_project_config_invalid_recovers_after_the_json_is_fixed"
+residual_risk = "valid JSON with wrong values passes this check; `harness health` validates the schema, the report itself does not."
+
+[[failure_mode]]
+id = "3a0e7751-b4a0-40a5-96bf-bbe8c1fa40b7"
+title = "stats-glab-auth-missing"
+mode = "Delivery stats of a GitLab project call `glab`, and `glab` is not authenticated on the project host; the epic and its merge requests cannot be read."
+detection = "`_glab` in `harness/reporting/delivery_stats.py` gets a non-zero exit code whose output matches `GLAB_AUTH_FAILURE` and raises `StatsError` with `fmea=FmeaId.STATS_GLAB_AUTH_MISSING`; the message names the host."
+recovery = "authenticate glab on the host named in the message with `glab auth login --hostname <host>`, or pass --tickets to run offline, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_glab_auth_missing_recovers_offline"
+residual_risk = "an expired token that glab reports in another wording does not match `GLAB_AUTH_FAILURE` and stays a legacy glab error; an offline run has no tracker titles or merge requests."
+
+[[failure_mode]]
+id = "6a1e9b1a-8b85-4f09-b916-abd938512a9d"
+title = "stats-gitlab-tracker-unset"
+mode = "`.harness/project.json` has no `tracker` field, and the `origin` remote resolves to a GitLab host without a project path; delivery stats cannot address the GitLab project."
+detection = "`_gitlab_project` in `harness/reporting/delivery_stats.py` gets a `ProjectTracker` without `host` or `project` and raises `StatsError` with `fmea=FmeaId.STATS_GITLAB_TRACKER_UNSET`."
+recovery = "set the tracker in .harness/project.json as {\"type\": \"gitlab\", \"host\": \"<host>\", \"project\": \"<group/project>\"}, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_gitlab_tracker_unset_recovers_after_host_and_project_are_set"
+residual_risk = "a wrong host or project passes this check and fails later as a glab error."
+
+[[failure_mode]]
+id = "14065775-14c4-4842-bb74-85f021534b4f"
+title = "stats-repo-not-git"
+mode = "The `--repo` directory given to delivery stats is not a Git checkout; no branch, commit or session can be matched."
+detection = "`build_report` in `harness/reporting/delivery_stats.py` finds no `.git` in the resolved `--repo` and raises `StatsError` with `fmea=FmeaId.STATS_REPO_NOT_GIT`; the message names the directory."
+recovery = "pass --repo with the root of the project's Git checkout, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_repo_not_git_recovers_with_a_git_checkout"
+residual_risk = "a Git checkout of another project passes this check and gives an empty or unrelated report."
+
+[[failure_mode]]
+id = "90ab4f83-7ebb-46f2-8ead-cb027dc093ea"
+title = "stats-tickets-invalid"
+mode = "`--tickets` of delivery stats holds a value that is not an issue number (for example `#12` or a title); the offline scope cannot be built."
+detection = "`offline_scope` in `harness/reporting/delivery_stats.py` finds a chunk that is not all digits and raises `StatsError` with `fmea=FmeaId.STATS_TICKETS_INVALID`; the message quotes the chunk."
+recovery = "pass --tickets as issue numbers only, separated by commas or spaces (for example 11,12), then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_tickets_invalid_recovers_with_issue_numbers"
+residual_risk = "a number of an unrelated issue passes this check and is counted in the report."
+
+[[failure_mode]]
+id = "bb13c0c0-8240-4f73-8ab3-e2737f26866b"
+title = "stats-epic-without-activity"
+mode = "Delivery stats find no pull request, issue branch or agent session for the epic and its tickets; the report would hold no data."
+detection = "`build_report` in `harness/reporting/delivery_stats.py` sees no pull requests, zero inserted lines and no `ok` Claude or Codex usage, and raises `StatsError` with `fmea=FmeaId.STATS_EPIC_WITHOUT_ACTIVITY`; the message names the epic."
+recovery = "check the epic number and its sub-issues, make sure their issue branches or session logs exist locally, or pass --tickets with the ticket numbers, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_epic_without_activity_recovers_with_the_right_tickets"
+residual_risk = "an epic whose branches were deleted after merge and whose session logs are gone has no local data; then only the tracker pull requests remain, and an offline run cannot recover it."
+
+[[failure_mode]]
+id = "47455eb1-469e-4cbd-98f4-995739b3641b"
+title = "context-package-budget-exceeded"
+mode = "The Context Package of a dispatch is larger than a configured limit: package tokens, package bytes, related tests, the memory section or the number of explicit starting files; the brief cannot be built."
+detection = "`build_context_package` in `harness/context_builder/context_builder.py` compares each size with its limit and raises `ContextPackageError` with `fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED`; the message names the limit, its value and the measured size."
+recovery = "narrow the batch scope (changed files or explicit starting files), or raise the limit named in the message in the project's context_package_policy or memory_policy above the measured size, then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_budget_exceeded_recovers_with_a_fitting_limit"
+residual_risk = "raising a limit makes the package fit but spends more of the worker context; the harness does not decide which of the two the operator should choose."
+
+[[failure_mode]]
+id = "27aacd84-a12b-40f4-8287-de0e1c034353"
+title = "context-package-starting-files-short"
+mode = "The changed files, their direct import neighbours and the seed paths give fewer starting files than `min_starting_files`; the Context Package is not built rather than silently smaller."
+detection = "`_select_starting_files` (diff route) or the static seed route of `build_context_package` in `harness/context_builder/context_builder.py` counts the available starting files and raises `ContextPackageError` with `fmea=FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT`; the message names the count and `min_starting_files`."
+recovery = "lower min_starting_files to the available count named in the message, or pass more seed paths that exist at the pinned commit, then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_starting_files_short_recovers_with_a_lower_minimum"
+residual_risk = "a lower minimum gives the worker less starting context; a ticket that needs more context should widen its seed paths instead."
+
+[[failure_mode]]
+id = "d2b334ba-56d2-439c-a434-dd148140b637"
+title = "repo-map-budget-exceeded"
+mode = "A Repo Map request does not fit its limits: more policy-approved files than `repo_map_policy.max_files`, `--max-tokens` above `repo_map_policy.max_tokens`, or `--max-tokens` too small for the Repo Map metadata; the Repo Map and the Context Package are not built."
+detection = "`_allowed_paths`, `_check_budget` and `_build_map` in `harness/repo_map/repo_map.py` compare the request with the policy and raise `PolicyError` with `fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED`; the message names the limit."
+recovery = "bring the Repo Map request within its limits: narrow repo_map_policy.allow_paths or raise repo_map_policy.max_files, keep --max-tokens at or below repo_map_policy.max_tokens and large enough for the metadata, then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_repo_map_budget_exceeded_recovers_with_a_fitting_limit"
+residual_risk = "a larger max_files makes the Repo Map slower on a big repository; narrowing allow_paths can hide files the worker needs."
+
+[[failure_mode]]
+id = "9a000b45-b789-453a-8853-a8c8c5795dd3"
+title = "parser-wheel-download-failed"
+mode = "A pinned parser wheel cannot be downloaded from files.pythonhosted.org (no network, a proxy refusal, a DNS or TLS failure, a timeout); the Repo Map parser bundle is not installed and the earlier bundle stays in place."
+detection = "`download_wheel` in `harness/repo_map/bundle_fetch.py` catches `OSError` from `urllib.request.urlopen` or the write and raises `ParserInstallError` with `fmea=FmeaId.PARSER_WHEEL_DOWNLOAD_FAILED`; the message names the wheel and the error."
+recovery = "restore network access to files.pythonhosted.org from this machine (proxy, DNS, firewall), then retry the parser installation"
+test = "tests/fmea/test_parser_install_recovery.py::test_parser_wheel_download_failed_recovers_when_the_network_is_back"
+residual_risk = "a local disk error while the wheel is written is caught by the same OSError and gets the network recovery; the OS error in the message is the only hint."
+
+[[failure_mode]]
+id = "b75b8946-ca7d-4135-9c11-45ccf6bfc6f9"
+title = "parser-language-unknown"
+mode = "A Repo Map parser installation is asked for no language or for a language the harness does not pin; nothing is downloaded."
+detection = "`install_languages` in `harness/repo_map/bundle_fetch.py` checks the requested keys against `LANGUAGES` and raises `ParserInstallError` with `fmea=FmeaId.PARSER_LANGUAGE_UNKNOWN`; the message names the unknown keys and lists the supported ones."
+recovery = "choose one or more languages from the supported list in the message, then retry the parser installation"
+test = "tests/fmea/test_parser_install_recovery.py::test_parser_language_unknown_recovers_with_a_listed_language"
+residual_risk = "none known: the supported list is fixed by the harness release."
+
+[[failure_mode]]
+id = "17f3583f-899a-4a5b-b713-aaf19d61c8ba"
+title = "parser-platform-unsupported"
+mode = "The interpreter and platform of the console (for example an old Python or an unsupported OS or CPU) have no pinned parser wheel; the Repo Map parser bundle cannot be installed there."
+detection = "`wheels_for` in `harness/repo_map/bundle_fetch.py` finds no pin for the interpreter/platform pair and raises `ParserInstallError` with `fmea=FmeaId.PARSER_PLATFORM_UNSUPPORTED`; the message names the pair and the distribution."
+recovery = "run the console in Python 3.12–3.14 on Windows x64, Linux x64 or macOS arm64, then retry the parser installation"
+test = "tests/fmea/test_parser_install_recovery.py::test_parser_platform_unsupported_recovers_in_a_supported_interpreter"
+residual_risk = "the supported set in the recovery text must change together with `.github/parser-bundle-release-wheels.json`; a release that widens the matrix leaves this text stale until it is edited."
+
+[[failure_mode]]
+id = "ad675a1a-1341-4f54-a281-b9bd38fd578b"
+title = "qa-environment-refusal"
+mode = "The clean-room QA runner cannot write a path it needs (the QA checkout storage, the temporary directory under `.harness/.sandboxes/runs/qa`, or a file of the clean checkout), usually because an outer sandbox or file permissions refuse it; QA does not start and the refusal is no defect of the candidate."
+detection = "`CleanRoomPolicy.checkout`, `_checkout_failure` and `_command_environment` in `harness/gate_runner/gate_runner.py` catch the `OSError` or classify the Git error as an environment refusal and raise `GateRunnerError` with `fmea=FmeaId.QA_ENVIRONMENT_REFUSAL`; the message names the refused path."
+recovery = "environment refusal: grant the harness process write access to the path named in the message (check it with `test -w <path>`), then run the same qa run or integration local-qa command again outside the sandbox"
+test = "tests/fmea/test_qa_environment_refusal_recovery.py::test_qa_environment_refusal_recovers_after_write_access_returns"
+residual_risk = "the recovery test is skipped for a root user and on Windows, where file modes do not refuse writes; a Git error misclassified as a refusal gets this recovery instead of a repository fix."
+
+[[failure_mode]]
+id = "9db68e93-0ddc-42c3-99f3-edf1798c382b"
+title = "runtime-binary-missing"
+mode = "`harness update` must cut a version-3 ledger over to the runtime store, but `harness-runtime` is neither a release build of the checkout nor on PATH; the update installs nothing."
+detection = "`prepare` in `harness/runtime_cutover.py` finds no binary through `_binary` and raises `HarnessError` with `fmea=FmeaId.RUNTIME_BINARY_MISSING`."
+recovery = "build harness-runtime with `cargo build --release --manifest-path native/harness-runtime/Cargo.toml` or put an installed harness-runtime on PATH, then repeat the update"
+test = "tests/fmea/test_runtime_cutover_recovery.py::test_runtime_binary_missing_recovers_with_the_runtime_on_path"
+residual_risk = "a harness-runtime of another release on PATH passes this check; `harness-runtime migrate --check` then refuses it as a separate legacy error. The recovery test is skipped on Windows."
+
+[[failure_mode]]
+id = "116e3cc4-04de-409d-a8e2-3e28460c4fe9"
+title = "runtime-cutover-approval-partial"
+mode = "`harness update` gets only some of `--approved-by`, `--approved-at` and `--reason`; a partial approval cannot authorise the runtime cutover, and the update installs nothing."
+detection = "`prepare` in `harness/runtime_cutover.py` sees some but not all approval flags and raises `HarnessError` with `fmea=FmeaId.RUNTIME_CUTOVER_APPROVAL_PARTIAL`."
+recovery = "repeat the update with all three of --approved-by, --approved-at and --reason, or with none of them"
+test = "tests/fmea/test_runtime_cutover_recovery.py::test_runtime_cutover_approval_partial_recovers_with_all_or_no_flags"
+residual_risk = "the approval values come from a human; an agent that fills in missing values itself would bypass the approval, so an agent only drops the partial flags or asks the human."
+
+[[failure_mode]]
+id = "84f48e61-5872-4b03-b520-309fbc38a3e4"
+title = "hook-public-metadata-file-unreadable"
+mode = "A commit message, PR/MR body or tracker comment is passed by a file that the hook cannot read when it checks the command: the path is a shell variable, the text comes from stdin, or the same command writes the file before it publishes; the publication is refused unchecked."
+detection = "`block-public-attribution.sh` finds no file at the path of `-F`/`--file`/`--body-file`/`--description-file`/`-F field=@` or sees stdin, and exits 2 with the prefix `[public-metadata-file-unreadable]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "write the text to a file with a separate tool call first (Write, or its own Bash command), then run the publication alone with that literal path, no shell variable and no stdin, and retry"
+test = "tests/fmea/test_hook_recovery.py::test_public_metadata_file_unreadable_recovers_with_a_written_literal_file"
+residual_risk = "a literal path of a file that exists but holds stale text passes this check; the hook then checks the stale text, not the one the agent meant."
+
+[[failure_mode]]
+id = "8451d526-0340-407c-b0a0-d4d7a5aede91"
+title = "hook-direct-commit-unresolved"
+mode = "A `git commit` or `git push` comes in a form whose checkout the hook cannot determine (a `cd` chain with `$`, substitutions, pipes or `||`, interpreter code, a command from a variable, `GIT_DIR`/`GIT_WORK_TREE`) or cannot parse; the hook cannot tell a protected branch from an issue branch and refuses the command."
+detection = "`block_reason` in `harness/project/hooks/direct_commits.py` returns `UNPARSED`, `UNRESOLVED` or `WORKDIR_UNRESOLVED` with the prefix `[direct-commit-unresolved]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "run git commit or git push as a single plain command from the directory of the issue checkout (no cd chain, variables, substitutions or pipes), then retry"
+test = "tests/fmea/test_hook_recovery.py::test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkout"
+residual_risk = "a plain command still runs from the session directory; a session whose directory is the main checkout on a protected branch then gets the direct-commit block instead, and must switch to its issue worktree first."
+
+[[failure_mode]]
+id = "2ce5566e-e89b-46bd-9e48-4c8355d8504e"
+title = "hook-branch-force-delete"
+mode = "An agent force-deletes a local branch with `git branch -D` (or `--delete --force`), usually the issue branch of a merged ticket during cleanup; a forced delete can drop unmerged work, so the hook refuses it."
+detection = "`block-dangerous-git.sh` matches the `git branch -D` pattern and exits 2 with the prefix `[branch-force-delete]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "delete the merged issue branch with `harness branch-delete <repo> <branch>`, which checks branch_pattern, that no worktree has it checked out and that origin or a merged PR/MR keeps its tip, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_branch_force_delete_recovers_through_harness_branch_delete"
+residual_risk = "`harness branch-delete` refuses a branch whose tip is neither on origin nor the head of a merged PR/MR; such a branch stays, and only the human decides to drop it."
+
+[[failure_mode]]
+id = "5753f3b9-e24b-47f0-9f79-0150ef6e1f42"
+title = "report-schema-invalid"
+mode = "A worker's completion report breaks the report contract: missing or extra fields, a `report_language` other than `ru`, a dispatch id, ticket or role that differs from the dispatch, an outcome or check result outside the exact English enums, empty text, a malformed or empty `checks_run`, oversized check evidence, or a write role without `commit_sha` and `changed_files`; `report submit` records nothing."
+detection = "`_validate_report` in `harness/orchestration/workflow/reports.py` checks the shape and raises `CoordinatorError` with `fmea=FmeaId.REPORT_SCHEMA_INVALID`; the message names the field and what is wrong with it."
+recovery = "correct the completion report as the message names, following the report contract of .harness/orchestration/roles/common.md and the role file, write it again to the report_staging_path of the brief, then submit it once with report submit"
+test = "tests/fmea/test_report_contract_recovery.py::test_report_schema_invalid_recovers_after_the_report_is_corrected"
+residual_risk = "a report that has a valid shape but false content (a check marked pass that failed) passes this check; the evidence and the later gates catch it, not the schema."
+
+[[failure_mode]]
+id = "38a577e4-43b6-4472-9b91-39f3e7b296fd"
+title = "report-checks-not-approved"
+mode = "The commands of a completion report's `checks_run` differ from the brief's approved `verification_commands` (another command, another order, an extra or a missing one), usually because the worker ran its own checks; the report proves nothing the brief asked for."
+detection = "`_validate_report` in `harness/orchestration/workflow/reports.py` compares the reported commands with `verification_commands` and raises `CoordinatorError` with `fmea=FmeaId.REPORT_CHECKS_NOT_APPROVED`; the message lists the expected and the reported commands."
+recovery = "run exactly the verification_commands of the brief, in their order, report one checks_run entry per command with its real result, then submit the report once"
+test = "tests/fmea/test_report_contract_recovery.py::test_report_checks_not_approved_recovers_with_the_approved_commands"
+residual_risk = "a worker that reports the approved commands without running them passes this check; the evidence text and QA catch it."
+
+[[failure_mode]]
+id = "ba3cf15c-6211-4bd9-893f-b6259dd09846"
+title = "report-commit-map-incomplete"
+mode = "A developer completion report's `commit_map` does not map exactly the commits the dispatch created to the brief's commit plan: it is missing or empty, an entry has other keys or non-string values, a pair repeats, it names an unknown plan entry or a commit the dispatch did not create, a created commit stays unmapped, or a developer retry maps two commits to one entry."
+detection = "`check_report` in `harness/orchestration/workflow/commit_plan.py` (`_required_commit_map`, `_commit_map_pairs`, `_check_relation`, `_check_retry_mapping`) raises `CoordinatorError` with `fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE`; the message names the offending pairs, commits or plan entries."
+recovery = "list the commits created after the dispatch base (snapshot_commit, or the rebase target for a rebase) with `git log --format=%H <base>..<commit_sha>`; report commit_map as {\"commit_sha\": <sha>, \"plan_entry_id\": <id>} pairs so that every listed commit maps to the brief's commit_plan entries (one or more each, or one distinct entry each for a developer retry) and no other commit or entry appears, then submit the report once"
+test = "tests/fmea/test_commit_map_recovery.py::test_report_commit_map_incomplete_recovers_after_remapping"
+residual_risk = "a commit mapped to a plan entry it does not implement passes this check; code review compares the diff with the plan entry."
+
+[[failure_mode]]
+id = "591c65c7-f769-4c5f-a495-6cd833cd3cfe"
+title = "brief-text-not-english"
+mode = "A coordinator passes agent-to-agent brief text (`goal`, `definition_of_done`, `prohibited_change`) with Cyrillic, usually the untranslated ticket text; the batch is not created."
+detection = "`_reject_non_english` in `harness/orchestration/core/workspace.py` matches `NON_ENGLISH_BRIEF_PATTERN` and raises `CoordinatorError` with `fmea=FmeaId.BRIEF_TEXT_NOT_ENGLISH`; the message names the field."
+recovery = "translate the field named in the message into English, keeping commands, paths, IDs and quoted evidence verbatim, then repeat the command"
+test = "tests/fmea/test_workspace_recovery.py::test_brief_text_not_english_recovers_after_translation"
+residual_risk = "a translation that drops a condition or a limit passes this check; the Technical English rule, not the pattern, guards the meaning."
+
+[[failure_mode]]
+id = "32511e35-6f4e-49c8-b023-92c9ae808f9d"
+title = "role-file-outside-repo"
+mode = "A role hands the coordinator a file it wrote outside the repository and its worktrees (a completion report, a commit plan, findings under the home directory or the system temp); the evidence would leave the project's audit trail, so the file is refused."
+detection = "`_agent_authored_file` in `harness/orchestration/core/workspace.py` finds the resolved path under no checkout of the repository and raises `CoordinatorError` with `fmea=FmeaId.ROLE_FILE_OUTSIDE_REPO`; the message names the path and the canonical staging path."
+recovery = "write the file again inside the repository, at the report_staging_path of the brief or under .harness/.sandboxes/scratch/inbox/, then pass that path and retry"
+test = "tests/fmea/test_workspace_recovery.py::test_role_file_outside_repo_recovers_inside_the_staging_inbox"
+residual_risk = "a file inside the repository but in a tracked directory passes this check and may be committed by mistake; the staging directory carries its own .gitignore."
+
+[[failure_mode]]
+id = "084340bb-1d8d-4871-97e4-9b444133603f"
+title = "worktree-session-not-writable"
+mode = "The session cannot write the issue worktree or its git metadata (`.git/worktrees/<name>`), usually because the sandbox mounts them read-only for a worktree the session did not open; a writer's first commit would fail, so the coordinator refuses the dispatch."
+detection = "`_require_writable_worktree` in `harness/orchestration/core/workspace.py` and `require_committable_worktree` in `harness/orchestration/worktree_lifecycle.py` probe a temporary file in each directory and raise `CoordinatorError` with `fmea=FmeaId.WORKTREE_SESSION_NOT_WRITABLE`; the message names the directory and the OS error."
+recovery = "open write access for this session: in Claude Code call EnterWorktree with path=<issue worktree>, then ExitWorktree with action=keep, and repeat the command from the main checkout; in Codex run 'worktree prepare --runtime codex --worktree <issue worktree> --launch' from the operator's terminal; when only the git metadata stays read-only, start harness-runtime with protocol 1.9 or later and commit with 'worktree commit'; otherwise use the single-session route (/fast-implement)"
+test = "tests/fmea/test_workspace_recovery.py::test_worktree_session_not_writable_recovers_after_access_is_opened"
+residual_risk = "the recovery test reproduces the refusal with file modes and is skipped for a root user and on Windows; the runtime-specific step (EnterWorktree, worktree prepare) is not executed by the test."
+
+[[failure_mode]]
+id = "0dfc9776-686b-4edf-8532-0e351ca9be69"
+title = "dispatch-wrong-transport"
+mode = "A coordinator sends a QA or a publish-only dispatch through a runtime adapter (`dispatch send --adapter ...`); those dispatches run only through their verified coordinator boundary, so nothing is sent."
+detection = "`_validate_sendable` in `harness/orchestration/workflow/delivery.py` sees role `qa` or purpose `publish` and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_WRONG_TRANSPORT`; the message names which of the two it is."
+recovery = "run a QA dispatch with `coordinator.py --repo . qa run --dispatch <id>` and a publish-only dispatch with `coordinator.py --repo . dispatch publish --dispatch <id>`; send only work and review dispatches through a runtime adapter"
+test = "tests/fmea/test_delivery_recovery.py::test_dispatch_wrong_transport_recovers_through_its_coordinator_boundary"
+residual_risk = "the recovery test proves the boundary commands accept the dispatch, not a full QA run or push; their own tests cover those."
+
+[[failure_mode]]
+id = "342e2eee-d5dd-4ece-b6a9-6891e4516ea6"
+title = "review-checkout-dirty"
+mode = "The checkout passed to a code-review dispatch (`--checkout`) holds uncommitted or untracked files outside the runtime paths, so the reviewer would not see exactly the pinned candidate; the dispatch is not sent."
+detection = "`_validate_checkout` in `harness/orchestration/workflow/delivery.py` runs `git status --porcelain` in the checkout and raises `CoordinatorError` with `fmea=FmeaId.REVIEW_CHECKOUT_DIRTY`; the message lists the mutable paths."
+recovery = "remove or commit the files named in the message so `git status --porcelain` in the review checkout is empty, or pass a clean checkout at the candidate commit, then send the same dispatch again"
+test = "tests/fmea/test_delivery_recovery.py::test_review_checkout_dirty_recovers_after_the_checkout_is_cleaned"
+residual_risk = "an untracked file that a worker still needs is lost if the operator deletes it; the recovery names commit as the alternative."
+
+[[failure_mode]]
+id = "277e9315-a7fb-40c0-813b-4deb6020a6b7"
+title = "integration-record-missing"
+mode = "An integration command (`integration status`, `next`, `refresh`, `collect-ci`, `local-qa`) is run for a published ticket branch or a record id that has no integration record yet, usually because the wrap-up step `integration prepare` was skipped after publish."
+detection = "`_resolve_record` and `_load_record` in `harness/orchestration/workflow/integration.py` find no record for the ticket branch or the id and raise `CoordinatorError` with `fmea=FmeaId.INTEGRATION_RECORD_MISSING`."
+recovery = "run `coordinator.py --repo . integration prepare --ticket \"#<ID>\" --branch <issue-branch>` (add --batch <batch-id> when several batches published the branch), then repeat the integration command"
+test = "tests/fmea/test_integration_recovery.py::test_integration_record_missing_recovers_after_integration_prepare"
+residual_risk = "`integration prepare` refuses a branch without an accepted publish; that refusal is its own legacy error, and the branch must go through publish first."
+
+[[failure_mode]]
+id = "1c817b19-ed2e-444b-8fe6-d31b6deb8a58"
+title = "qa-evidence-missing"
+mode = "No batch of the ticket branch has accepted green QA evidence for the named candidate commit: QA has not run or not been accepted for it, or the command names another SHA (a refreshed or local HEAD instead of the published candidate); `qa evidence` and publish refuse."
+detection = "`_batch_for_ticket_branch` and `_accepted_qa_for_candidate` in `harness/orchestration/workflow/history.py` find no accepted completed QA report for the candidate and raise `CoordinatorError` with `fmea=FmeaId.QA_EVIDENCE_MISSING`."
+recovery = "name the candidate commit that the accepted QA covers (the published head of the issue branch); if QA did not run or was not accepted for this commit, run QA for it and accept its green report first, then retry"
+test = "tests/fmea/test_integration_recovery.py::test_qa_evidence_missing_recovers_with_the_candidate_qa_accepted"
+residual_risk = "a refreshed candidate has no QA of its own; naming the old candidate only permits PR preparation, and the refreshed pair still needs CI or local QA (integration-route part B)."
+
+[[failure_mode]]
+id = "0f6ff9b0-cca8-4f33-b85d-bd7cd76ec68d"
+title = "dispatch-candidate-missing"
+mode = "A verification, code-review or QA dispatch is created without `--candidate-commit`; those roles check one pinned candidate, so the dispatch is refused."
+detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` sees role `verification`, `code-review` or `qa` with no candidate and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_CANDIDATE_MISSING`; the message names the role."
+recovery = "repeat dispatch propose and dispatch create with --candidate-commit <sha> of the accepted developer candidate (the commit_sha of the accepted developer report, as batch decision-packet shows it)"
+test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_candidate_missing_recovers_with_the_candidate_commit"
+residual_risk = "a wrong but real candidate SHA passes this check; the later candidate checks of the dispatch refuse it as a separate error."
+
+[[failure_mode]]
+id = "81c5305e-246d-416c-b9ef-7feffeb804e1"
+title = "dispatch-transition-digest-missing"
+mode = "A dispatch is created with an explicit human approval (`--approved-by`, `--approved-at`) but without `--transition-digest`; an approval must name the exact transition it approves, so the dispatch is refused."
+detection = "`_bind_dispatch_approval` in `harness/orchestration/workflow/dispatch.py` finds no digest under the explicit approval mode and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_TRANSITION_DIGEST_MISSING`; the message names the currently proposed digest."
+recovery = "run dispatch propose with the same arguments, show its transition to the approver, then repeat dispatch create with --transition-digest set to the digest it returned"
+test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_transition_digest_missing_recovers_with_the_proposed_digest"
+residual_risk = "copying the digest from the message without showing the proposal to the human would bypass the approval; the recovery requires the proposal to be shown."
+
+[[failure_mode]]
+id = "1189663f-fab1-4c1b-b0c5-ae5fd9bb1ffe"
+title = "dispatch-not-next-action"
+mode = "A dispatch is created for a role or purpose other than the next action the coordinator prepared for the batch (for example QA before code-review, or a work dispatch for a publish step); the lifecycle order cannot be skipped, so the dispatch is refused."
+detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` checks the (role, purpose) pair against the batch's `next_action` and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION`; the message names the prepared next action."
+recovery = "read the prepared next action with batch decision-packet (or batch list), then create the dispatch for exactly that role and purpose"
+test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_not_next_action_recovers_with_the_prepared_role"
+residual_risk = "a next action the operator disagrees with is a decision, not a recovery: changing it needs batch decide, rewind or resume-stop with the applicable approval."
+
+[[failure_mode]]
+id = "6137c67f-04f4-4c5f-b6bf-81b30d9436b8"
+title = "ledger-lock-busy"
+mode = "Another coordinator operation (a worker's report submit, heartbeat, QA run or a second coordinator command) holds the ledger lock, so this command cannot change the ledger now."
+detection = "`LifecycleLedger.lock` in `harness/orchestration/ledger/lifecycle.py` cannot take the lock without waiting and raises `LedgerLockBusy` with `fmea=FmeaId.LEDGER_LOCK_BUSY`."
+recovery = "repeat the command once the other operation finishes; 'coordinator.py ledger lock-status' shows the holder, its age and when a timeout release becomes available. If the lock stays held, run 'coordinator.py ledger release-lock', which releases it only when its owner process is gone; for the lock of a stopped sandboxed worker, an operator can run 'coordinator.py ledger release-lock --force --approved-by <operator> --approved-at <time> --reason <why>'"
+test = "tests/fmea/test_ledger_and_remote_recovery.py::test_ledger_lock_busy_recovers_once_the_other_operation_finishes"
+residual_risk = "a lock held by a live but hung owner stays held until its timeout release; only the operator's audited force release frees it earlier."
+
+[[failure_mode]]
+id = "0f21663f-fe8c-4920-837b-c5fc4f93c574"
+title = "git-remote-unreachable"
+mode = "A coordinator Git command cannot reach the remote (no network or a proxy refusal in the agent sandbox, a DNS failure, a moved or wrong remote URL); fetch, ls-remote or push fails and the lifecycle state is not advanced."
+detection = "`git_failure` in `harness/orchestration/core/git_utils.py` classifies the Git output as `remote-unreachable` and raises `GitAccessError` with `fmea=FmeaId.GIT_REMOTE_UNREACHABLE`; the message carries the Git output."
+recovery = "restore the connection from this environment to the Git remote (network or sandbox access to its host, the correct remote URL), then repeat the command; the lifecycle state was not advanced"
+test = "tests/fmea/test_ledger_and_remote_recovery.py::test_git_remote_unreachable_recovers_when_the_remote_is_reachable"
+residual_risk = "a refused credential or a read-only Git metadata directory are separate categories (`remote-denied`, `metadata-denied`) and stay legacy remedies."
+
+[[failure_mode]]
+id = "e691c833-5971-4a26-a134-17a725a24d97"
+title = "dispatch-snapshot-stale"
+mode = "The worker checkout's HEAD is not the dispatch's immutable `snapshot_commit`: the branch moved on (a later commit, a rebase or another session's work) after the dispatch was created, so the worker would start from another state than its brief."
+detection = "`attest` in `harness/orchestration/runtime_attestation.py` compares `git rev-parse HEAD` of the reported checkout with `snapshot_commit` and raises `AttestationError` with `fmea=FmeaId.DISPATCH_SNAPSHOT_STALE`; the message names both commits."
+recovery = "do not rewrite history to match the snapshot: either start the worker in a checkout whose HEAD is the snapshot_commit, or create a new dispatch that pins the current candidate as its snapshot_commit, then repeat"
+test = "tests/fmea/test_snapshot_recovery.py::test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot"
+residual_risk = "a new dispatch on the moved candidate discards the old brief's context; work done on the old snapshot that is not in the new candidate must be carried by the coordinator."
+
+[[failure_mode]]
+id = "a05d24ed-f818-4007-a25c-0f0f201fdfd6"
+title = "report-changed-files-mismatch"
+mode = "A write role's completion report lists `changed_files` that differ from the Git diff of its `commit_sha` against the dispatch base (a file left out, an extra or uncommitted file, a stale list from before the last commit); `report submit` records nothing."
+detection = "`validate_report` in `harness/orchestration/workflow/fix_forward.py` compares the reported list with the diff between the dispatch base and `commit_sha` and raises `CoordinatorError` with `fmea=FmeaId.REPORT_CHANGED_FILES_MISMATCH`; the message lists the files only in the report and only in the diff."
+recovery = "regenerate changed_files from Git with `git diff --name-only <dispatch base>..<commit_sha>` (the base is the brief's snapshot_commit, or the rebase target for a rebase), put exactly that list into the report, then submit it once"
+test = "tests/fmea/test_changed_files_recovery.py::test_report_changed_files_mismatch_recovers_with_the_diff_of_commit_sha"
+residual_risk = "a change left uncommitted in the worktree is in neither list; the report passes while the work is incomplete, and review of the candidate catches it."

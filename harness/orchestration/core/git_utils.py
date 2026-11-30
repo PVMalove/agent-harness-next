@@ -13,6 +13,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.utils import CoordinatorError
 
 
@@ -63,10 +64,6 @@ _ACCESS_REMEDY = {
         "grant the credentials this process uses permission on the Git remote (and the network "
         "access to its host), then repeat the command; the lifecycle state was not advanced"
     ),
-    REMOTE_UNREACHABLE: (
-        "restore connectivity to the Git remote from this environment, then repeat the command; "
-        "the lifecycle state was not advanced"
-    ),
 }
 
 
@@ -90,9 +87,18 @@ class GitAccessError(CoordinatorError):
     """A Git command that the environment refused: metadata write, remote access or reachability."""
 
     def __init__(
-        self, message: str, *, remedy: str, category: str, detail: str
+        self,
+        message: str,
+        *,
+        category: str,
+        detail: str,
+        remedy: str | None = None,
+        fmea: FmeaId | None = None,
     ) -> None:
-        super().__init__(message, remedy=remedy)
+        if fmea is not None:
+            super().__init__(message, fmea=fmea)
+        else:
+            super().__init__(message, remedy=remedy or "")
         self.category = category
         self.detail = detail
 
@@ -102,6 +108,10 @@ def git_failure(message: str, detail: str, *, remedy: str) -> CoordinatorError:
     category = classify_git_failure(detail)
     if category is None:
         return CoordinatorError(message, remedy=remedy)
+    if category == REMOTE_UNREACHABLE:
+        return GitAccessError(
+            message, fmea=FmeaId.GIT_REMOTE_UNREACHABLE, category=category, detail=detail
+        )
     return GitAccessError(
         message, remedy=_ACCESS_REMEDY[category], category=category, detail=detail
     )

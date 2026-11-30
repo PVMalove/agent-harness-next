@@ -13,4 +13,7 @@ HOOK_FMEA: Dict[str, Tuple[str, str, str]] = {
     "unbounded-check": ("f3b171b2-6929-4fb5-89e1-1e08c9aff3b9", "hook-unbounded-check", "wrap the run in .harness/skills/qa-gate/scripts/test_summary.py or run a single test by its node id, then retry"),
     "public-attribution": ("62970d4e-7253-48f4-a563-b79109677b81", "hook-public-attribution", "remove the automatic attribution or the assistant session link from the text, then retry"),
     "direct-commit": ("25bb446d-91cd-4b6f-927e-1314cb20f44c", "hook-direct-commit", "switch to an issue branch that matches branch_pattern, then retry the commit or push"),
+    "public-metadata-file-unreadable": ("84f48e61-5872-4b03-b520-309fbc38a3e4", "hook-public-metadata-file-unreadable", "write the text to a file with a separate tool call first (Write, or its own Bash command), then run the publication alone with that literal path, no shell variable and no stdin, and retry"),
+    "direct-commit-unresolved": ("8451d526-0340-407c-b0a0-d4d7a5aede91", "hook-direct-commit-unresolved", "run git commit or git push as a single plain command from the directory of the issue checkout (no cd chain, variables, substitutions or pipes), then retry"),
+    "branch-force-delete": ("2ce5566e-e89b-46bd-9e48-4c8355d8504e", "hook-branch-force-delete", "delete the merged issue branch with `harness branch-delete <repo> <branch>`, which checks branch_pattern, that no worktree has it checked out and that origin or a merged PR/MR keeps its tip, then retry"),
 }

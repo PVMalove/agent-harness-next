@@ -225,7 +225,7 @@ def _project_config(repo: Path) -> JsonObject:
     except ValueError as exc:
         raise StatsError(
             ".harness/project.json is not valid JSON",
-            remedy="fix the JSON syntax in .harness/project.json",
+            fmea=FmeaId.STATS_PROJECT_CONFIG_INVALID,
         ) from exc
     return value if isinstance(value, dict) else {}
 
@@ -270,7 +270,7 @@ def _gitlab_project(tracker: ProjectTracker) -> GitLabProject:
     if tracker.host is None or tracker.project is None:
         raise StatsError(
             "the GitLab tracker host or project is unknown",
-            remedy='set "tracker": {"type": "gitlab", "host": ..., "project": ...} in .harness/project.json',
+            fmea=FmeaId.STATS_GITLAB_TRACKER_UNSET,
         )
     return GitLabProject(
         tracker.host,
@@ -300,7 +300,7 @@ def _glab(repo: Path, gitlab: GitLabProject, *arguments: str) -> object:
     if code != 0 and GLAB_AUTH_FAILURE.search(f"{err}\n{out}"):
         raise StatsError(
             f"glab is not authenticated on {gitlab.host}",
-            remedy=f"run 'glab auth login --hostname {gitlab.host}', or pass --tickets to run offline",
+            fmea=FmeaId.STATS_GLAB_AUTH_MISSING,
         )
     if code != 0:
         raise StatsError(
@@ -479,7 +479,7 @@ def offline_scope(epic: int, tickets: str) -> JsonObject:
         if not chunk.isdigit():
             raise StatsError(
                 f"--tickets expects issue numbers, got {chunk!r}",
-                remedy="pass --tickets as a comma/space-separated list of issue numbers only",
+                fmea=FmeaId.STATS_TICKETS_INVALID,
             )
         numbers.append(int(chunk))
     if epic not in numbers:
@@ -1609,7 +1609,7 @@ def build_report(args: argparse.Namespace) -> JsonObject:
     if not (repo / ".git").exists():
         raise StatsError(
             f"not a git repository: {repo}",
-            remedy="pass --repo pointing at a real Git checkout",
+            fmea=FmeaId.STATS_REPO_NOT_GIT,
         )
     config = _project_config(repo)
     base = args.base or config.get("base_branch") or "main"
@@ -1668,7 +1668,7 @@ def build_report(args: argparse.Namespace) -> JsonObject:
     ):
         raise StatsError(
             f"epic #{args.epic}: no pull request, branch or session recorded for it or its sub-issues",
-            remedy=f"verify epic #{args.epic}'s sub-issue numbers and that its PRs/branches/session logs exist locally, or pass --tickets explicitly",
+            fmea=FmeaId.STATS_EPIC_WITHOUT_ACTIVITY,
         )
     tickets = scope["tickets"]
     for ticket in tickets:

@@ -163,7 +163,7 @@ def attest(repo: Path, dispatch: Mapping[str, object], worktree: str) -> dict[st
         raise AttestationError(
             f"runtime worktree HEAD ({head}) does not match the immutable startup snapshot ({snapshot}); "
             "do not rewrite the existing commit history to satisfy this check",
-            remedy="create a new dispatch with the current candidate pinned as snapshot_commit, or use a worktree already at the immutable snapshot",
+            fmea=FmeaId.DISPATCH_SNAPSHOT_STALE,
         )
     role = dispatch.get("role")
     branch = _git(checkout, "branch", "--show-current")

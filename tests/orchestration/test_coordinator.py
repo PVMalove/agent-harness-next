@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import ClassVar, cast
 from unittest import mock
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.constants import BatchState
 from harness.orchestration.ledger import JsonValue
 from harness.orchestration import (
@@ -18762,10 +18763,8 @@ class CoordinatorGuardHelperTests(unittest.TestCase):
                     "purpose is handed to a role as agent-to-agent protocol text",
                     caught.exception.message,
                 )
-                self.assertEqual(
-                    caught.exception.remedy,
-                    "rewrite purpose in English, keeping commands, paths, IDs and quoted evidence verbatim",
-                )
+                self.assertIs(caught.exception.fmea, FmeaId.BRIEF_TEXT_NOT_ENGLISH)
+                self.assertIn("translate the field named", caught.exception.remedy)
 
 
 class LedgerLockReleaseTests(unittest.TestCase):

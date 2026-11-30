@@ -14,6 +14,16 @@ runs it before a call of the test-author subagent, usually through the general c
 exits with code 0: `{"status":"ok"}` or `{"status":"disabled","reason":"<reason>"}`. A refusal creates no
 orchestration state, and the developer continues the usual route.
 
+A refusal with a verified recovery carries a `fmea` field with the GUID of its
+[FMEA catalog](../concepts/fmea.en.md) entry: `project_dir_mismatch`
+(`test-author-project-dir-mismatch`: run the developer in a session of its own worktree; the
+Claude adapter sets the worker's `CLAUDE_PROJECT_DIR` to that worktree), `checkout_mismatch`
+(`test-author-checkout-mismatch`: call the preflight of your own worktree) and a missing agent,
+guard or runner file (`test-author-runtime-missing`: repeat `worktree create`; `harness-runtime`
+seeds the installed runtime of the main checkout into the worktree without ledger state). A
+present but broken file gives the same reason without `fmea`. The developer applies the recovery
+and repeats the preflight at most twice.
+
 **Arguments.** Call: `test-author-preflight.sh [--worktree <path>] [--brief <brief> | --planned]`.
 
 - `--worktree <path>`. The script checks only the checkout where it lives, that is, the
