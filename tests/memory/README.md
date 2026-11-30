@@ -27,6 +27,23 @@ Measured FTS5 with the corrected labels: recall@1/@3/@5 **0.95**, noise **0.61**
 The default quality gate **passes** its unchanged 0.60 recall@5 floor and 0.70 noise ceiling.
 The reproducibility test checks the complete report and CLI exit code 0 on that real corpus.
 
+Since #1311 the measured corpus is pinned in `fixtures/current-corpus.json`: the tests and
+`scripts/memory_vector_worker.py` read the sources from that snapshot, not from the live
+`CONTEXT.md` and ADRs, so editing the glossary or an ADR no longer breaks `scripts/verify.py`.
+Re-evaluate explicitly with one command:
+
+```bash
+python scripts/memory_baseline.py refresh   # pin the live sources and rewrite the baseline
+python scripts/memory_baseline.py --check   # list sources whose live bytes left the snapshot
+```
+
+`refresh` copies the live sources into the snapshot, moves any original bytes the initial
+baseline still needs into `fixtures/initial-corpus.json`, re-runs the FTS5 evaluation and, when the
+hashes or the report changed, writes them to `baseline_fts5.json` with the next `version`. It
+refuses to record a corpus that fails the quality gate: a retrieval regression still fails the
+test and is fixed in the code. The version notes below describe the manual re-evaluations made
+before this command existed.
+
 `baseline_fts5_initial.json` preserves the original single-label measurement byte-for-byte:
 recall@1 **0.70**, recall@3 **0.75**, recall@5 **0.85**, noise **0.83**, FAIL.
 The historical test reconstructs that dataset, verifies its original SHA-256, reproduces the
