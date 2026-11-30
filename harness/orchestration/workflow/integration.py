@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import resolve_project_tracker
 from harness.orchestration.core import ci_source
 from harness.orchestration.core import utils
@@ -705,7 +706,7 @@ def _load_record(root: Path, record_id: object) -> JsonObject:
     if not state_view.is_file(path):
         raise CoordinatorError(
             f"no integration record {record_id}",
-            remedy="run 'integration prepare' for the ticket branch to create the record",
+            fmea=FmeaId.INTEGRATION_RECORD_MISSING,
         )
     record = _read_object(path, "integration record")
     if (
@@ -861,7 +862,7 @@ def _resolve_record(root: Path, args: argparse.Namespace) -> JsonObject:
     if not matches:
         raise CoordinatorError(
             "no integration record exists for the ticket branch",
-            remedy="run 'integration prepare' for the published ticket branch first",
+            fmea=FmeaId.INTEGRATION_RECORD_MISSING,
         )
     if len(matches) > 1:
         raise CoordinatorError(

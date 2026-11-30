@@ -66,18 +66,18 @@ PUSH_EVERY_BRANCH_OPTIONS = frozenset({"--all", "--branches", "--mirror"})
 # Bound of every git call, `ls-remote` included: a git that does not answer blocks (fail closed).
 GIT_TIMEOUT_SECONDS = 20
 UNPARSED = (
-    "Zero Direct Commits: команду с git commit/push не удалось разобрать (код интерпретатора, "
+    "[direct-commit-unresolved] Zero Direct Commits: команду с git commit/push не удалось разобрать (код интерпретатора, "
     "команда из переменной или подстановки, незакрытая кавычка) — она заблокирована (fail "
     f"closed). Выполни commit или push отдельной простой командой {GUIDE}."
 )
 UNRESOLVED = (
-    "Zero Direct Commits: не удалось определить checkout для git commit/push — команда "
+    "[direct-commit-unresolved] Zero Direct Commits: не удалось определить checkout для git commit/push — команда "
     "заблокирована (fail closed). cd учитывается только в простой цепочке через && или ; без $, "
     "обратных кавычек, скобок, | и ||; путь должен существовать; GIT_DIR, GIT_WORK_TREE и env "
     f"-C не поддерживаются. Укажи путь явно: git -C <path> commit {GUIDE}."
 )
 WORKDIR_UNRESOLVED = (
-    "Zero Direct Commits: workdir вызова exec_command должен быть строкой — фактический "
+    "[direct-commit-unresolved] Zero Direct Commits: workdir вызова exec_command должен быть строкой — фактический "
     f"checkout неизвестен, команда заблокирована (fail closed). Укажи workdir строкой {GUIDE}."
 )
 GIT_NO_ANSWER = (

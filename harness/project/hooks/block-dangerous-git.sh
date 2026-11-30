@@ -321,10 +321,12 @@ PY_EOF
 PATTERN="$(printf '%s' "$INPUT" | "$PY" -c "$CHECK")"
 if [ -n "$PATTERN" ]; then
   REMEDY="такие операции требуют явного запроса пользователя."
+  PREFIX=""
   if [ "$PATTERN" = "git branch -D" ]; then
+    PREFIX="[branch-force-delete] "
     REMEDY="локальную ветку слитого тикета удаляет 'harness branch-delete <repo> <branch>': команда сама проверяет, что ветка соответствует branch_pattern, не извлечена и сохранена на origin или в слитом PR/MR."
   fi
-  echo "Заблокировано: команда матчит деструктивный паттерн '$PATTERN' — $REMEDY" >&2
+  echo "${PREFIX}Заблокировано: команда матчит деструктивный паттерн '$PATTERN' — $REMEDY" >&2
   exit 2
 fi
 
