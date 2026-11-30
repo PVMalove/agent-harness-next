@@ -151,6 +151,7 @@ class RecoveryRoute(StrEnum):
     ENVIRONMENTAL_RESTART = "environmental-restart"
     REWIND = "rewind"
     ACCEPT_CONDITIONAL = "accept-conditional"
+    SCOPE_EXTENSION = "scope-extension"
 
 
 class BatchState(StrEnum):
@@ -212,6 +213,7 @@ COORDINATOR_DECISIONS = (
     "not-required",
     "carry-over",
     "supersede",
+    "scope-extension",
     "resume-stop",
     "rewind",
     "pause",
