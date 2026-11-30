@@ -159,6 +159,42 @@ test = "tests/fmea/test_hook_recovery.py::test_pr_body_location_recovers_in_the_
 residual_risk = "a body written under pr_body but never deleted after publication stays in the gitignored folder; the publication step, not the hook, removes it."
 
 [[failure_mode]]
+id = "da5280c9-da21-4516-bf28-f001c949100d"
+title = "report-plan-outside-scope"
+mode = "An architect's commit plan names a path outside the batch scope (a registry, a generated pair, a companion test) without declaring it in the report's `scope_extension`; the report is not recorded."
+detection = "`_validate_reported_commit_plan` in `harness/orchestration/workflow/reports.py` finds plan paths outside the brief's `allowed_paths` and outside the report's `scope_extension` and raises `CoordinatorError` with `fmea=FmeaId.REPORT_PLAN_OUTSIDE_SCOPE`; the message names the paths."
+recovery = "add \"scope_extension\": {\"paths\": [<the paths the message names>], \"reason\": \"<why the work needs them>\"} to the completion report and submit it again; the batch then extends its scope instead of being abandoned"
+test = "tests/fmea/test_scope_extension_recovery.py::test_report_plan_outside_scope_recovers_with_a_scope_extension"
+residual_risk = "a path the architect could avoid is still declared and widens the scope; the extension is recorded with its reason, and a path beyond the writer's write ceiling stops the batch for a human."
+
+[[failure_mode]]
+id = "e8289711-8e08-437c-a7e9-b690d6f39298"
+title = "report-changed-files-outside-scope"
+mode = "A write role other than the developer (conflict resolver, rebaser, a specialist writer) reports changed files outside its brief's `write_paths`; the report is not recorded."
+detection = "`_validate_report` in `harness/orchestration/workflow/reports.py` finds changed files outside `write_paths` and raises `CoordinatorError` with `fmea=FmeaId.REPORT_CHANGED_FILES_OUTSIDE_SCOPE`; the message names the files."
+recovery = "keep the change inside the brief's write_paths; if the work needs a file outside them, undo that part of the commit and submit a blocked report with \"scope_extension\": {\"paths\": [...], \"reason\": \"...\"} so the batch extends its scope and the role runs again inside it"
+test = "tests/fmea/test_scope_extension_recovery.py::test_report_changed_files_outside_scope_recovers_inside_the_write_paths"
+residual_risk = "the developer role is excluded on purpose: its change outside write_paths stays a scope warning that only an explicit override-warning accepts (issue #633)."
+
+[[failure_mode]]
+id = "22172fbd-7d1f-4d3f-bfeb-2110b3b308ed"
+title = "scope-extension-pending"
+mode = "A completion report names a `scope_extension` the batch has not applied yet, and the coordinator tries to accept it by hand; accepting it would hand the next dispatch paths outside its scope."
+detection = "`decide_batch` in `harness/orchestration/workflow/decisions.py` finds `scope_extension` paths outside the batch's effective scope on an accept or override-warning and raises `CoordinatorError` with `fmea=FmeaId.SCOPE_EXTENSION_PENDING`; under `approval_policy: auto`, `batch auto-decide` appends the extension itself instead."
+recovery = "append the extension to the same batch with `coordinator.py --repo . batch extend-scope --batch <batch-id> --approved-by <who> --approved-at <time>` (it takes the paths and reason from the pending report), then decide the report again; under approval_policy auto, run `batch auto-decide`, which extends the scope itself"
+test = "tests/fmea/test_scope_extension_recovery.py::test_scope_extension_pending_recovers_in_the_same_batch"
+residual_risk = "a path beyond the writer's write ceiling cannot be appended by either route; the batch stops, and the ceiling in assignment_plans is the human's decision."
+
+[[failure_mode]]
+id = "c328edc4-4533-496e-92fb-d2e908724ae9"
+title = "verification-plan-path-rejected"
+mode = "The ticket-diff pytest stage of a verification plan receives a changed test module that belongs to another runner (an e2e suite, a tool's own tests outside the project's pytest roots); pytest ends with exit code 4, a usage error, before any test runs."
+detection = "`configuration_stop` in `harness/orchestration/workflow/auto_policy.py` sees a failed pytest plan stage whose evidence shows exit code 4 and records the `verification-plan-failure` stop with `fmea` = this id; the selection itself honours `tool.pytest.ini_options.testpaths` (`harness/repo_map/change_impact.py`, `pytest_testpaths`)."
+recovery = "set tool.pytest.ini_options.testpaths in pyproject.toml of the issue branch to the project's pytest roots (or move the test under them), commit it, then let the next developer dispatch rebuild the ticket-diff plan from that candidate; the stage then leaves the other runner's tests out"
+test = "tests/fmea/test_verification_plan_path_recovery.py::test_verification_plan_path_rejected_recovers_with_pytest_testpaths"
+residual_risk = "a project without testpaths keeps the old selection of every test_*.py in the diff; exit code 4 from another usage error (a missing plugin option) gets the same stop and needs its own fix."
+
+[[failure_mode]]
 id = "b4d9895e-e29a-40fd-92cb-6ffad16f98ac"
 title = "test-author-project-dir-mismatch"
 mode = "The developer session that calls the test author is bound to another checkout: `CLAUDE_PROJECT_DIR` names the main checkout while the work runs in the issue worktree, so the preflight answers `project_dir_mismatch` and the developer works without the test author."

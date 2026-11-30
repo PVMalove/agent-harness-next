@@ -151,6 +151,7 @@ class RecoveryRoute(StrEnum):
     ENVIRONMENTAL_RESTART = "environmental-restart"
     REWIND = "rewind"
     ACCEPT_CONDITIONAL = "accept-conditional"
+    SCOPE_EXTENSION = "scope-extension"
 
 
 class BatchState(StrEnum):
@@ -212,6 +213,7 @@ COORDINATOR_DECISIONS = (
     "not-required",
     "carry-over",
     "supersede",
+    "scope-extension",
     "resume-stop",
     "rewind",
     "pause",
@@ -574,6 +576,7 @@ REPORT_OPTIONAL_FIELDS = {
     "carried_item_closure",
     "qa_stages",
     "commit_plan",
+    "scope_extension",
 }
 # Per-stage evidence of a clean-room QA run (issue #618): the preparation commands, then the gate, in
 # one checkout. ``qa_stages`` is present only when the project declares ``qa_preparation``; a report
