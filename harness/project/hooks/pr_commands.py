@@ -165,6 +165,10 @@ class Parsed:
 
     commands: list[list[str]] = field(default_factory=list)
     opaque: list[str] = field(default_factory=list)
+    # The code of `python -c`/`perl -e` style options: opaque as well, but data for the QA gate.
+    code: list[str] = field(default_factory=list)
+    # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
+    stdin_shells: list[str] = field(default_factory=list)
 
 
 def program(word: str) -> str:
@@ -519,16 +523,19 @@ def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None
             _parse(word, out, depth + 1)
     if _reads_stdin(argv, names):
         out.opaque.append(source)
+        out.stdin_shells.append(source)
     interpreter = next(
         (i for i, name in enumerate(names) if INTERPRETER.fullmatch(name)), None
     )
     if interpreter is not None:
         options = argv[interpreter + 1 :]
-        out.opaque.extend(
+        code = [
             text
             for option, text in zip(options, options[1:])
             if CODE_OPTION.fullmatch(option)
-        )
+        ]
+        out.opaque.extend(code)
+        out.code.extend(code)
 
 
 def _reads_stdin(argv: list[str], names: list[str]) -> bool:
@@ -1139,6 +1146,51 @@ def _option(
                 index += 1  # this flag's value is the next argument
             break
     return None
+
+
+def _create_argv(argv: list[str], start: int) -> bool:
+    """Whether `argv[start:]` creates a PR/MR: `gh pr create|new`, `glab mr create|new`, or a
+    `glab api` POST to `merge_requests` (#1266, #1321)."""
+    name = program(argv[start])
+    action = argv[start + 1 : start + 3]
+    if name == "gh" and action in (["pr", "create"], ["pr", "new"]):
+        return True
+    if name == "glab" and action in (["mr", "create"], ["mr", "new"]):
+        return True
+    return (
+        name == "glab"
+        and action[:1] == ["api"]
+        and bool(API_CREATE.search(" " + shlex.join(argv[start:])))
+    )
+
+
+def creates_pr(command: str) -> bool:
+    """Whether bash would create a PR/MR running `command`, decided on the parsed command (#1321).
+
+    Only a simple command that runs `gh pr create`, `glab mr create` or a `glab api` POST to
+    `merge_requests` counts, also inside `bash -c` and chains. The same text as an argument of
+    `grep`/`rg`/`echo`, in a heredoc body handed to a program as data or in the code of
+    `python -c` is data, but only when the strict lexer reads the whole command: text it cannot
+    read (comments, `$`, backquotes, groups, unclosed quotes) or a shell reading its commands from
+    stdin still counts as a create, as before the parse. The gate fails closed.
+    """
+    if not CREATE_TEXT.search(command):
+        return False
+    # A `\` before a newline is a continuation for the lexers but plain text in a comment or a
+    # quoted heredoc body, so neither can prove where the data ends: decide as before the parse.
+    if "\\\n" in command or strict_commands(command) is None:
+        return True
+    parsed = parse(command)
+    if any(_create_argv(argv, start) for argv in parsed.commands for start in positions(argv)):
+        return True
+    # Text a shell may read from stdin can run, whatever program printed it: decide on all of it.
+    if parsed.stdin_shells and CREATE_TEXT.search(command):
+        return True
+    return any(
+        CREATE_TEXT.search(fragment)
+        for fragment in parsed.opaque
+        if fragment not in parsed.code
+    )
 
 
 def create_heads(command: str) -> set[str | None]:
