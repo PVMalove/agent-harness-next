@@ -54,8 +54,13 @@ try:
         from harness.project.hooks import hook_fmea
     else:
         # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
+        # The flag is restored so that later imports of the process keep their own setting.
+        _write_bytecode_flag = sys.dont_write_bytecode
         sys.dont_write_bytecode = True
-        import hook_fmea
+        try:
+            import hook_fmea
+        finally:
+            sys.dont_write_bytecode = _write_bytecode_flag
     HOOK_FMEA = dict(hook_fmea.HOOK_FMEA)
 except ImportError:  # установка до hook_fmea.py: вердикт без fmea, решение то же
     pass
@@ -297,7 +302,7 @@ def decide(
         if not critical and profile == "minimal":
             note = "профиль minimal понижает блокировку до предупреждения"
             return build_response(
-                hook_id, profile, "warn", block_reason, f"{note}: {remedy}"[:REMEDY_LIMIT],
+                hook_id, profile, "warn", block_reason, f"{note}: {remedy}",
                 evidence, fmea,
             )
         return build_response(

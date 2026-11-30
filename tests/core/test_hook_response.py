@@ -337,6 +337,28 @@ def test_the_remedy_is_bounded() -> None:
     assert len(response["remedy"]) == hook_response.REMEDY_LIMIT
 
 
+def test_the_minimal_downgrade_keeps_the_whole_bounded_stderr() -> None:
+    hook_id = next(
+        h for h in NON_CRITICAL if hook_response.HOOKS[h][0] != "ok" and h not in ADVISORY
+    )
+    stderr = "y" * hook_response.REMEDY_LIMIT
+
+    downgraded = hook_response.decide(hook_id, "minimal", 2, stderr)
+
+    assert downgraded["decision"] == "warn"
+    assert downgraded["remedy"].endswith(": " + stderr)
+
+
+def test_loading_the_envelope_leaves_the_bytecode_flag_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+
+    _load()
+
+    assert sys.dont_write_bytecode is False
+
+
 @pytest.mark.parametrize(
     ("document", "expected"),
     [
