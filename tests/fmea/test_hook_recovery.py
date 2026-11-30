@@ -197,6 +197,17 @@ def test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkou
     _assert_allowed(_hook(project, "block-direct-master", _command("git commit -m x", project)))
 
 
+@pytest.mark.fmea
+def test_branch_force_delete_recovers_through_harness_branch_delete(project: Path) -> None:
+    blocked = _hook(
+        project, "block-dangerous-git", _command("git branch -D feature/issue-1-fix", project)
+    )
+    _assert_blocked(blocked, "branch-force-delete", FmeaId.HOOK_BRANCH_FORCE_DELETE)
+
+    guarded = _command(f"harness branch-delete {project} feature/issue-1-fix", project)
+    _assert_allowed(_hook(project, "block-dangerous-git", guarded))
+
+
 def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(project: Path) -> None:
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
     push = _command("git push origin HEAD:master", project)

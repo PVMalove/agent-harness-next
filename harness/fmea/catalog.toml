@@ -346,3 +346,12 @@ detection = "`block_reason` in `harness/project/hooks/direct_commits.py` returns
 recovery = "run git commit or git push as a single plain command from the directory of the issue checkout (no cd chain, variables, substitutions or pipes), then retry"
 test = "tests/fmea/test_hook_recovery.py::test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkout"
 residual_risk = "a plain command still runs from the session directory; a session whose directory is the main checkout on a protected branch then gets the direct-commit block instead, and must switch to its issue worktree first."
+
+[[failure_mode]]
+id = "2ce5566e-e89b-46bd-9e48-4c8355d8504e"
+title = "hook-branch-force-delete"
+mode = "An agent force-deletes a local branch with `git branch -D` (or `--delete --force`), usually the issue branch of a merged ticket during cleanup; a forced delete can drop unmerged work, so the hook refuses it."
+detection = "`block-dangerous-git.sh` matches the `git branch -D` pattern and exits 2 with the prefix `[branch-force-delete]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "delete the merged issue branch with `harness branch-delete <repo> <branch>`, which checks branch_pattern, that no worktree has it checked out and that origin or a merged PR/MR keeps its tip, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_branch_force_delete_recovers_through_harness_branch_delete"
+residual_risk = "`harness branch-delete` refuses a branch whose tip is neither on origin nor the head of a merged PR/MR; such a branch stays, and only the human decides to drop it."

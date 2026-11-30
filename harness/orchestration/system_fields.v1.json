@@ -1341,6 +1341,7 @@
         "ok": "The hook raised no objection.",
         "internal-error": "The hook failed to decide: a critical hook blocks, any other hook warns.",
         "dangerous-git": "A destructive git command was refused.",
+        "branch-force-delete": "A forced deletion of a local branch (git branch -D) was refused; a merged issue branch is deleted through harness branch-delete.",
         "direct-commit": "A direct commit or push to a protected branch was refused.",
         "direct-commit-unresolved": "A git commit or push was refused because the hook could not parse it or determine its checkout.",
         "pr-merge": "An agent merge of a pull or merge request was refused.",
