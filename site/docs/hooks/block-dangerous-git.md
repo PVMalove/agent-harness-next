@@ -22,7 +22,7 @@
 - Оболочкой хук считает любое слово `sh`/`bash`/`zsh`/`dash`/`ksh`/`eval` на строке. Поэтому редкая команда вроде `grep bash <<EOF` с опасной строкой в теле блокируется. Это ложное срабатывание в безопасную сторону.
 ## 3. Контракты
 - **Вход (Input/Brief):** JSON вызова инструмента через stdin; команда лежит в поле `tool_input.command`.
-- **Выход (Output/Report):** код `0`, если опасных шаблонов нет. Если команда заблокирована, код `2` и сообщение в `stderr` с найденным шаблоном. Через [конверт hook-response](hook-response.md) вердикт получает `reason_code` `dangerous-git`. Если Python 3.9+ не найден, хук блокирует любую команду кодом `2`.
+- **Выход (Output/Report):** код `0`, если опасных шаблонов нет. Если команда заблокирована, код `2` и сообщение в `stderr` с найденным шаблоном. Через [конверт hook-response](hook-response.md) вердикт получает `reason_code` `dangerous-git`, а для `git branch -D` — `branch-force-delete` с записью FMEA `hook-branch-force-delete`: удалить слитую ветку командой `harness branch-delete <repo> <branch>` и повторить. Если Python 3.9+ не найден, хук блокирует любую команду кодом `2`.
 ## Источник
 
 [block-dangerous-git.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-dangerous-git.sh)

@@ -19,7 +19,7 @@ The message for `git branch -D` names the remedy: `harness branch-delete <repo> 
 Known limitations: the hook does not see a command that another interpreter or a remote shell runs (`python -c "os.system(...)"`, `ssh host '...'`), nor the content of a file passed to a shell (`cat x | sh`, `bash script.sh`). Any word `sh`/`bash`/`zsh`/`dash`/`ksh`/`eval` on a line counts as a shell, so a rare example such as `grep bash <<EOF` with a dangerous string in the body is blocked (a false positive on the safe side).
 ## 3. Contracts
 - **Input (Input/Brief):** The tool-call JSON through stdin; the command is in the field `tool_input.command`.
-- **Output (Output/Report):** Returns code `0` if no dangerous patterns are found. Returns code `2` and a message in `stderr` with the matched pattern if the command is blocked. Through the [hook-response envelope](hook-response.md) the verdict gets `reason_code` `dangerous-git`. If Python 3.9+ is not found, the hook blocks any command with code `2`.
+- **Output (Output/Report):** Returns code `0` if no dangerous patterns are found. Returns code `2` and a message in `stderr` with the matched pattern if the command is blocked. Through the [hook-response envelope](hook-response.md) the verdict gets `reason_code` `dangerous-git`, and for `git branch -D` it gets `branch-force-delete` with the FMEA entry `hook-branch-force-delete`: delete the merged branch with `harness branch-delete <repo> <branch>`, then retry. If Python 3.9+ is not found, the hook blocks any command with code `2`.
 ## Source
 
 [block-dangerous-git.sh](https://github.com/PVMalove/agent-harness-next/blob/master/harness/project/hooks/block-dangerous-git.sh)

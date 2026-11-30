@@ -112,7 +112,7 @@ def load_baseline(path: Path) -> JsonObject:
     except ValueError as exc:
         raise StatsError(
             f"baseline не является JSON: {path}",
-            remedy=f"fix the JSON syntax in {path}",
+            fmea=FmeaId.STATS_BASELINE_OUTDATED,
         ) from exc
     if (
         not isinstance(value, dict)
