@@ -163,7 +163,7 @@ def test_report_submit_refuses_a_commit_plan_outside_the_batch_scope(
     assert refused.returncode != 0
     assert "docs/x.md" in refused.stderr
     assert "services/**" in refused.stderr
-    assert "risks" in refused.stderr
+    assert "scope_extension" in refused.stderr
     assert _dispatch_state(scoped) == "working"
 
 

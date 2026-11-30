@@ -2940,10 +2940,8 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
                 self.assertIn(
                     brief["verification_commands"][0], caught.exception.message
                 )
-                self.assertIn("pass", caught.exception.remedy)
-                self.assertIn("fail", caught.exception.remedy)
-                self.assertIn("not_run", caught.exception.remedy)
-                self.assertNotIn("not_run_architect_read_only", caught.exception.remedy)
+                self.assertIn("use one of: fail, not_run, pass ", caught.exception.message)
+                self.assertIn("correct the completion report", caught.exception.remedy)
                 self.assertEqual(
                     before,
                     {
@@ -2995,7 +2993,7 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
                 report["outcome"] = value
                 with self.assertRaises(coordinator.CoordinatorError) as raised:
                     self._submit(brief["dispatch_id"], report)
-                self.assertIn("completed", raised.exception.remedy)
+                self.assertIn("completed", raised.exception.message)
                 self.assertEqual(
                     before,
                     {
@@ -3190,7 +3188,7 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
 
         self.assertIn("checks_run[0].result", caught.exception.message)
         self.assertIn("unknown", caught.exception.message)
-        self.assertIn("not_run", caught.exception.remedy)
+        self.assertIn("not_run", caught.exception.message)
         self.assertEqual(
             before,
             {

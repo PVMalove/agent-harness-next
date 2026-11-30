@@ -48,7 +48,7 @@ def test_the_committed_snapshot_matches_the_baseline_hashes() -> None:
 def test_a_live_edit_leaves_the_baseline_alone_until_refresh(project: Path) -> None:
     before = (project / memory_baseline.BASELINE).read_bytes()
     context = project / "CONTEXT.md"
-    context.write_text(context.read_text(encoding="utf-8") + "\nA new glossary line.\n", "utf-8")
+    context.write_bytes(context.read_bytes() + b"\nA new glossary line.\n")
 
     assert memory_baseline.stale_sources(project) == ["CONTEXT.md"]
     assert (project / memory_baseline.BASELINE).read_bytes() == before
@@ -59,7 +59,7 @@ def test_a_live_edit_leaves_the_baseline_alone_until_refresh(project: Path) -> N
     assert summary["changed"] is True
     assert baseline["version"] == _json(ROOT, memory_baseline.BASELINE)["version"] + 1  # type: ignore[operator]
     assert baseline["source_hashes"]["CONTEXT.md"] == memory_baseline.sha256(  # type: ignore[index]
-        context.read_text(encoding="utf-8")
+        context.read_bytes().decode("utf-8")
     )
     assert baseline["report"]["gate_passed"] is True  # type: ignore[index]
     assert memory_baseline.stale_sources(project) == []

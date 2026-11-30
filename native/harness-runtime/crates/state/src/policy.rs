@@ -421,10 +421,10 @@ fn recovery_events(records: &Records<'_>, batch: &Object) -> Check {
         let evidence = evidence.unwrap_or(&Object::new()).clone();
         let policy = kind == "pause";
         // ADR 0047: only a human recovery hands a stopped batch back to `auto`.
-        if let Some(resume) = evidence.get(RESUME_POLICY) {
-            if policy || resume.as_str() != Some(AUTO_POLICY) {
-                return fail("invalid recovery resume policy");
-            }
+        if let Some(resume) = evidence.get(RESUME_POLICY)
+            && (policy || resume.as_str() != Some(AUTO_POLICY))
+        {
+            return fail("invalid recovery resume policy");
         }
         let upgrade = field(&evidence, "runtime_upgrade");
         if !upgrade.is_null() {
