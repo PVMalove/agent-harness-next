@@ -94,3 +94,12 @@ detection = "`direct_commits.py` resolves the checkout and the push targets of e
 recovery = "switch to an issue branch that matches branch_pattern, then retry the commit or push"
 test = "tests/fmea/test_hook_recovery.py::test_direct_commit_recovers_on_an_issue_branch"
 residual_risk = "a push from an issue branch to a protected ref, a push with --all, --mirror or a wildcard refspec, a push to an existing integration branch, an unparsed command, an unresolved checkout or a Git that does not answer stays a legacy fail-closed block without a remedy step; switching branches does not recover them."
+
+[[failure_mode]]
+id = "d86709a5-e3ce-4107-82ee-05c9d3994eb3"
+title = "fmea-db-not-built"
+mode = "The derived SQLite file `.harness/fmea.db` that `harness fmea show` queries is missing or unreadable by SQLite (never built, deleted or corrupted); the catalog query fails."
+detection = "`find_entry` in `harness/fmea/db.py` finds no file at the path or catches `sqlite3.Error` while it reads the file, and raises `FmeaDbError` with `fmea=FmeaId.FMEA_DB_NOT_BUILT`."
+recovery = "build it from harness/fmea/catalog.toml with `python scripts/fmea_catalog.py db`, then retry"
+test = "tests/fmea/test_fmea_db_recovery.py::test_fmea_db_recovers_after_a_rebuild"
+residual_risk = "a file that SQLite reads but that was built from an older catalog stays stale without an error; a directory that cannot be written fails the rebuild itself."

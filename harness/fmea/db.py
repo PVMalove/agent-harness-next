@@ -14,6 +14,7 @@ from pathlib import Path
 
 from harness.errors import HarnessError
 from harness.fmea.catalog import CATALOG_PATH, FIELDS, TABLE, FmeaEntry
+from harness.fmea.ids import FmeaId
 
 # Вне runtime-пакета `harness/`: файл не меняет `harness_runtime_sha256` закреплённого батча.
 DB_PATH = CATALOG_PATH.parents[2] / ".harness" / "fmea.db"
@@ -57,7 +58,7 @@ def find_entry(key: str, db: Path) -> FmeaEntry:
     if not db.is_file():
         raise FmeaDbError(
             f"FMEA database {db} does not exist",
-            remedy=f"build it from harness/fmea/catalog.toml with `{BUILD_COMMAND}`",
+            fmea=FmeaId.FMEA_DB_NOT_BUILT,
         )
     try:
         with closing(
@@ -70,7 +71,7 @@ def find_entry(key: str, db: Path) -> FmeaEntry:
     except sqlite3.Error as error:
         raise FmeaDbError(
             f"cannot read FMEA database {db}: {error}",
-            remedy=f"rebuild the file with `{BUILD_COMMAND}`",
+            fmea=FmeaId.FMEA_DB_NOT_BUILT,
         ) from error
     if row is None:
         raise FmeaDbError(
