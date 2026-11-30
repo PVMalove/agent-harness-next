@@ -355,3 +355,21 @@ detection = "`block-dangerous-git.sh` matches the `git branch -D` pattern and ex
 recovery = "delete the merged issue branch with `harness branch-delete <repo> <branch>`, which checks branch_pattern, that no worktree has it checked out and that origin or a merged PR/MR keeps its tip, then retry"
 test = "tests/fmea/test_hook_recovery.py::test_branch_force_delete_recovers_through_harness_branch_delete"
 residual_risk = "`harness branch-delete` refuses a branch whose tip is neither on origin nor the head of a merged PR/MR; such a branch stays, and only the human decides to drop it."
+
+[[failure_mode]]
+id = "5753f3b9-e24b-47f0-9f79-0150ef6e1f42"
+title = "report-schema-invalid"
+mode = "A worker's completion report breaks the report contract: missing or extra fields, a `report_language` other than `ru`, a dispatch id, ticket or role that differs from the dispatch, an outcome or check result outside the exact English enums, empty text, a malformed or empty `checks_run`, oversized check evidence, or a write role without `commit_sha` and `changed_files`; `report submit` records nothing."
+detection = "`_validate_report` in `harness/orchestration/workflow/reports.py` checks the shape and raises `CoordinatorError` with `fmea=FmeaId.REPORT_SCHEMA_INVALID`; the message names the field and what is wrong with it."
+recovery = "correct the completion report as the message names, following the report contract of .harness/orchestration/roles/common.md and the role file, write it again to the report_staging_path of the brief, then submit it once with report submit"
+test = "tests/fmea/test_report_contract_recovery.py::test_report_schema_invalid_recovers_after_the_report_is_corrected"
+residual_risk = "a report that has a valid shape but false content (a check marked pass that failed) passes this check; the evidence and the later gates catch it, not the schema."
+
+[[failure_mode]]
+id = "38a577e4-43b6-4472-9b91-39f3e7b296fd"
+title = "report-checks-not-approved"
+mode = "The commands of a completion report's `checks_run` differ from the brief's approved `verification_commands` (another command, another order, an extra or a missing one), usually because the worker ran its own checks; the report proves nothing the brief asked for."
+detection = "`_validate_report` in `harness/orchestration/workflow/reports.py` compares the reported commands with `verification_commands` and raises `CoordinatorError` with `fmea=FmeaId.REPORT_CHECKS_NOT_APPROVED`; the message lists the expected and the reported commands."
+recovery = "run exactly the verification_commands of the brief, in their order, report one checks_run entry per command with its real result, then submit the report once"
+test = "tests/fmea/test_report_contract_recovery.py::test_report_checks_not_approved_recovers_with_the_approved_commands"
+residual_risk = "a worker that reports the approved commands without running them passes this check; the evidence text and QA catch it."
