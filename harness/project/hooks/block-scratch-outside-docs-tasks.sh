@@ -46,6 +46,24 @@ if project_dir:
                 parts = resolved.relative_to(config).parts
                 if len(parts) > 3 and parts[0] == "projects" and parts[2] == "memory":
                     raise SystemExit(3)
+            # A worker in a linked worktree writes its role report to the coordinator inbox of
+            # the main checkout: <main>/.harness/.sandboxes/scratch/inbox/<name>.json.
+            dot_git = proj / ".git"
+            if dot_git.is_file():
+                text = dot_git.read_text(encoding="utf-8").strip()
+                if text.startswith("gitdir:"):
+                    admin = Path(text[len("gitdir:"):].strip())
+                    if not admin.is_absolute():
+                        admin = proj / admin
+                    commondir = admin / "commondir"
+                    if commondir.is_file():
+                        common = Path(commondir.read_text(encoding="utf-8").strip())
+                        if not common.is_absolute():
+                            common = admin / common
+                        inbox = (common.resolve().parent / ".harness" / ".sandboxes"
+                                 / "scratch" / "inbox").resolve()
+                        if resolved.parent == inbox and resolved.suffix == ".json":
+                            raise SystemExit(3)
             raise SystemExit(2)
         value = resolved.relative_to(proj).as_posix()
         parts = resolved.relative_to(proj).parts
@@ -64,7 +82,7 @@ if project_dir:
 sys.stdout.write(value.replace("\\", "/"))
 ')"
 # Exit codes: 0 — project-relative path on stdout; 2 — path outside the project (on stdout);
-# 3 — runtime memory; 5 — bound project session scratchpad; 6 — wrong session;
+# 3 — runtime memory or, from a linked worktree, a JSON report in the main checkout inbox; 5 — bound project session scratchpad; 6 — wrong session;
 # 4 — path cannot be resolved; 1 — no file_path in the payload; 7 — apply_patch payload of the
 # second runtime: apply_patch_payload.py reruns this script as Write for every path of the patch.
 case $? in
