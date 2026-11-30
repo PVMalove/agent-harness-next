@@ -1046,7 +1046,7 @@ def resume_dispatch(args: argparse.Namespace) -> JsonObject:
                     remedy="wait for the recorded retry-after window to elapse before resuming",
                 )
             authorization = _authorize_rate_limit_continuation(termination_reason)
-            if batch.get("auto_stop") or batch.get("manual_recovery"):
+            if not approvals.auto_resumed(batch):
                 authorization = {
                     "decision": "continue-rate-limit",
                     **_approval(args),

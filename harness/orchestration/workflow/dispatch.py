@@ -392,17 +392,16 @@ def _dispatch_approval_mode(
         getattr(args, "approved_at", None)
     ):
         return "explicit"
-    if getattr(args, "_policy_infrastructure_retry", False) and not (
-        batch.get("manual_recovery") or batch.get("auto_stop")
-    ):
+    resumed = approvals.auto_resumed(batch)
+    if getattr(args, "_policy_infrastructure_retry", False) and resumed:
         return "policy:infrastructure-retry"
     policy = (
         "manual_all"
-        if batch.get("manual_recovery")
+        if batch.get("manual_recovery") and not resumed
         else batch.get("approval_policy", _approval_policy(config))
     )
     if policy == approvals.AUTO_POLICY:
-        if "auto_stop" in batch:
+        if not resumed:
             raise CoordinatorError(
                 "the automatic path of this batch stopped "
                 f"({batch['auto_stop']['category']}: {batch['auto_stop']['reason']}), so this "

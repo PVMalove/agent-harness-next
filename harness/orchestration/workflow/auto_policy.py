@@ -1027,10 +1027,12 @@ def resolve(
             "project that still chooses it",
             remedy="decide the report with batch decide and --approved-by",
         )
-    if "auto_stop" in batch or batch.get("manual_recovery"):
+    if not approvals.auto_resumed(batch):
         raise CoordinatorError(
-            "the automatic path of this batch stopped, so a human decides every later step",
-            remedy="show batch auto-report to a human; decide with batch decide and --approved-by",
+            "the automatic path of this batch stopped, so a human decides every later step "
+            "until a human recovery hands it back with --resume-auto",
+            remedy="show batch auto-report to a human; the human decides with batch decide and "
+            "--approved-by, or recovers the stop with batch resume-stop --resume-auto",
         )
     if dispatch.get("role") == resolver_state.RESOLVER_ROLE:
         raise CoordinatorError(
@@ -1255,7 +1257,7 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         None,
     )
     route = record["evidence"]["route_preview"] if record is not None else None
-    stop = batch.get("auto_stop")
+    stop = approvals.current_stop(batch)
     return {
         "batch_id": batch["batch_id"],
         "outcome": "stopped" if stop is not None else "decided",
@@ -1266,7 +1268,8 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         "stop": stop,
         "batch_state": batch["state"],
         "next_action": "show the final auto report (batch auto-report) to a human; every "
-        "later step of this batch needs --approved-by"
+        "later step of this batch needs --approved-by until the human recovers the stop with "
+        "batch resume-stop --resume-auto"
         if stop is not None
         else batch.get("next_action"),
     }

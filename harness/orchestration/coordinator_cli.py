@@ -437,6 +437,12 @@ def build_parser(
         help="operator confirms the worker whose self-report was refused, or whose outcome is "
         "unknown, has actually stopped; silence or a timeout is insufficient",
     )
+    resume_stop.add_argument(
+        "--resume-auto",
+        action="store_true",
+        help="hand the batch back to approval_policy auto after this human recovery, until "
+        "its next stop; without it every later step needs --approved-by",
+    )
     resume_stop.set_defaults(
         handler=handlers.resume_stopped_batch, installed_runtime_only=True
     )
@@ -471,6 +477,12 @@ def build_parser(
         action="append",
         default=[],
         help="confirm one pending repository-relative writer path; repeat for every dirty file",
+    )
+    rewind.add_argument(
+        "--resume-auto",
+        action="store_true",
+        help="hand the batch back to approval_policy auto after this human recovery, until "
+        "its next stop; without it every later step needs --approved-by",
     )
     rewind.set_defaults(handler=handlers.rewind_batch, installed_runtime_only=True)
     batch_restore_runtime = batch_commands.add_parser(

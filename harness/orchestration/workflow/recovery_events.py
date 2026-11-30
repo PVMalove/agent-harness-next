@@ -107,6 +107,14 @@ def validate_events(root: Path, batch: JsonObject) -> None:
                 remedy="inspect recovery sequence and evidence",
             )
         policy = event["kind"] == "pause"
+        if approval.RESUME_POLICY in event["evidence"] and (
+            policy or event["evidence"][approval.RESUME_POLICY] != approval.AUTO_POLICY
+        ):
+            raise CoordinatorError(
+                "invalid recovery resume policy",
+                remedy="only a human resume-stop or rewind hands a batch back to auto; "
+                "inspect the ledger audit",
+            )
         upgrade = event["evidence"].get("runtime_upgrade")
         if upgrade is not None:
             if (

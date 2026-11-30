@@ -36,6 +36,9 @@ type Check = std::result::Result<(), String>;
 static NULL: Value = Value::Null;
 
 const AUTO_APPROVER: &str = "policy:auto";
+const AUTO_POLICY: &str = "auto";
+/// The evidence key of a human recovery event that hands a batch back to `auto` (ADR 0047).
+const RESUME_POLICY: &str = "resume_policy";
 const REMEDY: &str = "restore the record from a backup or the snapshot of installation 1.x; \
     'coordinator.py ledger validate' on installation 1.x names the same defect";
 
@@ -417,6 +420,12 @@ fn recovery_events(records: &Records<'_>, batch: &Object) -> Check {
         }
         let evidence = evidence.unwrap_or(&Object::new()).clone();
         let policy = kind == "pause";
+        // ADR 0047: only a human recovery hands a stopped batch back to `auto`.
+        if let Some(resume) = evidence.get(RESUME_POLICY) {
+            if policy || resume.as_str() != Some(AUTO_POLICY) {
+                return fail("invalid recovery resume policy");
+            }
+        }
         let upgrade = field(&evidence, "runtime_upgrade");
         if !upgrade.is_null() {
             let valid = !policy
