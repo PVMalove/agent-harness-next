@@ -403,8 +403,9 @@ The `supersedes` link gets `last_accepted: null`, `start_commit: null` and a
 `supersedes.architect` with `confirmed_by` and `confirmed_at`. The batch starts with
 `next_action: developer` from its base. The report's `commit_plan` is checked against the new
 batch's Definition of Done and `allowed_paths` and pinned as on an accept. A superseding batch can
-therefore be planned with a wider scope and keep the architect report. Widening the scope of a live
-batch without a new batch is a separate route (#1017). A source that itself carried a confirmed
+therefore be planned with a wider scope and keep the architect report. A live batch that only lacks
+a path needs no superseding batch: the `scope-extension` route adds the path (see
+["Batch scope extension"](#scope-extension) below). A source that itself carried a confirmed
 report hands it on: `--carry-architect` names the same dispatch, and the reference points at the
 batch that holds the report.
 
@@ -416,6 +417,86 @@ own budget. The abandoned batch is only read. The worktree must stand on `start_
 the dead-end attempt left unaccepted commits above it, the runtime attestation rejects the developer with a
 remedy. A human decides to move the branch back. The coordinator looks for the source only in the current generation of the
 ledger.
+
+### Batch scope extension: `batch extend-scope` {#scope-extension}
+
+`batch create` freezes `allowed_paths` in the immutable batch plan. Before, when the work turned
+out to need a file outside the scope (a registry, a generated pair, a test of the changed module),
+the report was refused, and the batch had to be abandoned with `batch abandon` and recreated with
+`batch create --supersedes`, repeating the flags, approvals, and stages. The `scope-extension` route
+(ADR 0045) appends the approved paths to the same batch: the `batch_id` stays, and accepted stages
+do not repeat. `supersede` remains for a dead end but is not needed for a missing path.
+
+**Request in the report.** A role asks for a path with the optional report field
+`scope_extension`:
+
+```json
+"scope_extension": {
+  "paths": ["tests/payments/test_validation.py"],
+  "reason": "<why the work needs the paths>"
+}
+```
+
+The field is an object with exactly two keys: `paths`, a non-empty list of repository-relative
+paths or globs without a leading `/`, a backslash, or a `..` segment, and `reason`, a non-empty
+reason. The coordinator refuses a field of any other shape with a remedy.
+
+- A developer that needs a path outside the brief's `write_paths` does not write it. It returns
+  `outcome: blocked` with `scope_extension` and no change to the requested paths. After the
+  extension, the next dispatch gets the wider `write_paths`.
+- An architect puts a path outside `allowed_paths` into `commit_plan` only when it declares the
+  path in `scope_extension`: a registry, a generated pair, or a companion test goes into the plan
+  and into `scope_extension`, never only into `risks`. `report submit` does not record a plan with
+  an undeclared path outside the scope and names the paths (FMEA `report-plan-outside-scope`).
+- Another write role (conflict-resolver, rebaser, a specialist writer) that reports
+  `changed_files` outside `write_paths` is also refused by `report submit`, with the files listed
+  (FMEA `report-changed-files-outside-scope`). The recovery: undo that part of the commit and
+  submit a `blocked` report with `scope_extension`, so the role runs again inside the extended
+  scope. A developer change outside `write_paths` is still recorded as `scope_warnings` (see
+  [step 4](run.md#4-coordinator-cli-and-lifecycle) in "Run and report").
+
+**Who approves the extension.** Under `approval_policy: auto`, the policy itself appends the
+extension with `approved_by: policy:auto`, in the `report submit` chain or in `batch auto-decide`,
+when the requested paths together with the current scope stay inside the write ceiling of the
+batch's writer role. A path beyond the ceiling stops the batch with the ordinary automatic-path
+stop, because only a human changes the ceiling in `assignment_plans`. Under every other policy, a
+human approves the extension:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . batch extend-scope \
+  --batch <batch-id> --approved-by 'approver name' --approved-at <approval-time-utc>
+```
+
+The command takes the paths and the reason from the pending report with `scope_extension`. The
+repeatable `--add-allowed-path <path or glob>` adds paths explicitly, and `--reason` replaces the
+report's reason; without a pending report, both flags are required. The command refuses when the
+batch is already `completed`, `abandoned`, or `failed`, when the batch was planned before explicit
+scopes and has no `allowed_paths`, when every path is already inside the scope, when there is no
+reason, and when the paths go beyond the writer's write ceiling. The answer contains
+`added_paths`, the effective `allowed_paths`, the number of `scope_extensions` entries, and
+`next_action`. After the extension, the report is decided as usual. The coordinator refuses a
+manual `accept` or `override-warning` of a report whose extension is not applied yet (FMEA
+`scope-extension-pending`): otherwise the next dispatch would get paths outside its scope. Under
+`approval_policy: auto`, `batch auto-decide` appends such an extension itself.
+
+**Record and effective scope.** The batch's `allowed_paths` always equals the plan. An approved
+extension is appended to the `scope_extensions` list of the batch record as `{paths, reason,
+approved_by, approved_at, approver, dispatch_id, extended_at}`. `approver` is `human` or `policy`,
+and `dispatch_id` names the report that asked for the extension, or is `null` when the paths came
+only from `--add-allowed-path`. The list only grows: the runtime store refuses a batch replacement
+that changes or drops earlier entries, and `ledger validate` checks the shape of the entries.
+
+The effective batch scope is `allowed_paths` plus the paths of every extension in order. The next
+brief's `write_paths` and `allowed_paths`, the dispatch transition, the architect plan check, and
+the plan gate under `approval_policy: auto` all use it. The verification profile is still selected
+by the frozen `allowed_paths`. A dispatch created before an extension keeps the scope it was
+created with, and the integrity check accepts it. The audit record of the batch replacement
+carries the `scope-extension` decision with the approver, paths, and reason, so the batch history
+shows the plan's original scope and every extension.
+
+A test of the changed module is the most frequent extension. The `scope_hints` field of the
+`batch preflight` answer names such tests in advance (see
+["Context budget and preflight"](setup.md#context-budget-and-preflight)).
 
 ### The `route` field: routing record, decision packet, and audit
 
@@ -456,6 +537,9 @@ conditions or does not record them at all:
   ["Recovery"](recovery.md#manual-recovery-and-stage-repeat)).
 - `accept-conditional` is recorded by `batch decide --decision accept-conditional`. The routing record
   contains `stage` and `candidate_commit` (see ["Recovery"](recovery.md#manual-recovery-and-stage-repeat)).
+- `batch decide` does not record `scope-extension` as a retry route. `batch extend-scope` and the
+  `auto` policy record its decision in the audit record of the batch replacement, and the batch
+  itself gets a `scope_extensions` entry (see ["Batch scope extension"](#scope-extension) above).
 
 Every routing record with `next_action: developer-retry` (`developer-retry`, `fix-forward`,
 `rebase-fix-forward`, and the developer `tooling-retry`) additionally names `retry_item_ids`. The route
@@ -518,7 +602,9 @@ The `auto` policy applies while the project configuration and the batch plan sel
 - `dispatch create`, including the milestones `publish`, `risk-trigger`, `risk-reassessment-required`,
   `bypass-rerun`, `rebase-fix-forward`, `rebase-target`, and `rebase`;
 - `dispatch resume --trigger` for a planned continuation, except `human-decision`;
-- `batch carry-over`: the decision is written as `policy:auto`, not as `policy:carry-over`.
+- `batch carry-over`: the decision is written as `policy:auto`, not as `policy:carry-over`;
+- a scope extension from the report field `scope_extension` when the paths stay inside the
+  writer's write ceiling (see ["Batch scope extension"](#scope-extension)).
 
 An explicit `--approved-by` under `auto` remains a human approval. Each policy approval is one hashable record
 in `batch.auto_decisions` (`sequence`, `kind`, `dispatch_id`, `approved_by`, `approved_at`, `rationale`,
@@ -580,7 +666,13 @@ The policy writes the `no-automatic-route`/`verification-plan-failure` stop inst
 cannot fix the failed `verification_plan` stage. `sign: configuration` means that a `pytest` stage ended with exit
 code 4: a usage error before any test ran, for example a test path that the stage script does not accept.
 `batch create` froze the stage in the batch, so a human fixes `verification_plan_policy` or the stage script and plans
-the batch again with `batch abandon` and `batch create --supersedes`. `sign: repeated` means that the stage failed with
+the batch again with `batch abandon` and `batch create --supersedes`. The stop evidence with
+`sign: configuration` carries the `fmea` of the `verification-plan-path-rejected` entry. When the
+ticket-diff stage received a test module of another runner (an e2e suite, a tool's own tests
+outside the pytest roots), set `tool.pytest.ini_options.testpaths` in `pyproject.toml` of the issue
+branch or move the test under those roots, and commit the change. The next developer dispatch
+rebuilds the ticket-diff plan and leaves such tests out of the stage. `sign: repeated` means that
+the stage failed with
 the same evidence as its previous run; the stop evidence names `previous_dispatch_id`. Neither sign spends
 `retry_policy.max_developer_retries`.
 
