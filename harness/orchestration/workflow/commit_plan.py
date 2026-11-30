@@ -386,7 +386,14 @@ def _required_commit_map(report: JsonObject, retry: bool) -> list[object]:
     commit_map = report.get("commit_map")
     if not isinstance(commit_map, list) or not commit_map:
         raise CoordinatorError(
-            "developer completion report requires commit_map for the immutable commit plan",
+            "developer completion report requires commit_map for the immutable commit plan; "
+            + (
+                "a developer retry maps every commit created after snapshot_commit to one "
+                "distinct commit_plan entry"
+                if retry
+                else "map every commit created after the dispatch base (snapshot_commit, or the "
+                "rebase target for a rebase) to one or more commit_plan entries"
+            ),
             fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
     return commit_map
@@ -443,8 +450,8 @@ def _check_retry_mapping(
         or len(mapped_plan_ids) != len(mapped)
     ):
         raise CoordinatorError(
-            "commit_map must map each commit created after snapshot_commit once, each to its own "
-            "immutable plan entry; a developer-retry need not close every plan entry",
+            "commit_map must map each created commit to one distinct immutable plan entry; a "
+            "developer-retry need not close every plan entry",
             fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
 
