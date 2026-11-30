@@ -409,3 +409,21 @@ detection = "`_require_writable_worktree` in `harness/orchestration/core/workspa
 recovery = "open write access for this session: in Claude Code call EnterWorktree with path=<issue worktree>, then ExitWorktree with action=keep, and repeat the command from the main checkout; in Codex run 'worktree prepare --runtime codex --worktree <issue worktree> --launch' from the operator's terminal; when only the git metadata stays read-only, start harness-runtime with protocol 1.9 or later and commit with 'worktree commit'; otherwise use the single-session route (/fast-implement)"
 test = "tests/fmea/test_workspace_recovery.py::test_worktree_session_not_writable_recovers_after_access_is_opened"
 residual_risk = "the recovery test reproduces the refusal with file modes and is skipped for a root user and on Windows; the runtime-specific step (EnterWorktree, worktree prepare) is not executed by the test."
+
+[[failure_mode]]
+id = "0dfc9776-686b-4edf-8532-0e351ca9be69"
+title = "dispatch-wrong-transport"
+mode = "A coordinator sends a QA or a publish-only dispatch through a runtime adapter (`dispatch send --adapter ...`); those dispatches run only through their verified coordinator boundary, so nothing is sent."
+detection = "`_validate_sendable` in `harness/orchestration/workflow/delivery.py` sees role `qa` or purpose `publish` and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_WRONG_TRANSPORT`; the message names which of the two it is."
+recovery = "run a QA dispatch with `coordinator.py --repo . qa run --dispatch <id>` and a publish-only dispatch with `coordinator.py --repo . dispatch publish --dispatch <id>`; send only work and review dispatches through a runtime adapter"
+test = "tests/fmea/test_delivery_recovery.py::test_dispatch_wrong_transport_recovers_through_its_coordinator_boundary"
+residual_risk = "the recovery test proves the boundary commands accept the dispatch, not a full QA run or push; their own tests cover those."
+
+[[failure_mode]]
+id = "342e2eee-d5dd-4ece-b6a9-6891e4516ea6"
+title = "review-checkout-dirty"
+mode = "The checkout passed to a code-review dispatch (`--checkout`) holds uncommitted or untracked files outside the runtime paths, so the reviewer would not see exactly the pinned candidate; the dispatch is not sent."
+detection = "`_validate_checkout` in `harness/orchestration/workflow/delivery.py` runs `git status --porcelain` in the checkout and raises `CoordinatorError` with `fmea=FmeaId.REVIEW_CHECKOUT_DIRTY`; the message lists the mutable paths."
+recovery = "remove or commit the files named in the message so `git status --porcelain` in the review checkout is empty, or pass a clean checkout at the candidate commit, then send the same dispatch again"
+test = "tests/fmea/test_delivery_recovery.py::test_review_checkout_dirty_recovers_after_the_checkout_is_cleaned"
+residual_risk = "an untracked file that a worker still needs is lost if the operator deletes it; the recovery names commit as the alternative."
