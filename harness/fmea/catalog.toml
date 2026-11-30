@@ -112,3 +112,12 @@ detection = "`subprocess.run(..., timeout=GIT_TIMEOUT_SECONDS)` in `_run_git` of
 recovery = "check the repository for a held Git lock or an overloaded disk, then run the QA runner again"
 test = "tests/fmea/test_qa_checkout_git_timeout_recovery.py::test_qa_checkout_git_timeout_recovers_after_the_lock_is_released"
 residual_risk = "the harness cannot tell a held lock from a slow disk or remove the lock itself; a lock that stays held fails the next QA run again."
+
+[[failure_mode]]
+id = "e9c75e99-0288-42fb-9c4c-df22d3d1b58a"
+title = "qa-candidate-commit-missing"
+mode = "The pinned candidate commit of a QA run is not in the repository's object store (it was never fetched, or exists only in another clone); the clean QA checkout cannot be built."
+detection = "`CleanRoomPolicy._populate` in `harness/gate_runner/gate_runner.py` runs `git cat-file -e <candidate>^{commit}`, which fails without an environment refusal; `_populate` raises `GateRunnerError` with `fmea=FmeaId.QA_CANDIDATE_COMMIT_MISSING`."
+recovery = "fetch or publish the candidate commit into the repository, then run the QA runner again"
+test = "tests/fmea/test_qa_candidate_commit_recovery.py::test_qa_candidate_commit_recovers_after_a_fetch"
+residual_risk = "a candidate SHA that names no commit anywhere, such as a typo, fails again after a fetch; the harness cannot tell it from an unfetched commit."
