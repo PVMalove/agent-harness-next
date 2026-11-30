@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import BinaryIO, ClassVar, Protocol, cast
 
 from ...errors import INTERNAL_INVARIANT_REMEDY, HarnessError
+from ...fmea.ids import FmeaId
 from ..core import state_view
 from ..core.constants import (
     INTEGRATION_SOURCE_BRANCH,
@@ -167,18 +168,9 @@ FORCE_RELEASE_COMMAND = (
     "coordinator.py ledger release-lock --force --approved-by <operator> "
     "--approved-at <time> --reason <why>"
 )
-LOCK_BUSY_REMEDY = (
-    "repeat the command once the other operation finishes; 'coordinator.py ledger lock-status' "
-    "shows the holder, its age and when a timeout release becomes available. If the lock stays "
-    "held, run 'coordinator.py ledger release-lock', which releases it only when its owner process "
-    f"is gone; for the lock of a stopped sandboxed worker, an operator can run "
-    f"'{FORCE_RELEASE_COMMAND}'"
-)
-
-
 def _lock_busy() -> LedgerLockBusy:
     return LedgerLockBusy(
-        "ledger is locked by another operation", remedy=LOCK_BUSY_REMEDY
+        "ledger is locked by another operation", fmea=FmeaId.LEDGER_LOCK_BUSY
     )
 
 

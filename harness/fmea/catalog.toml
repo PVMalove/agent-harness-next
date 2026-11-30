@@ -472,3 +472,21 @@ detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` c
 recovery = "read the prepared next action with batch decision-packet (or batch list), then create the dispatch for exactly that role and purpose"
 test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_not_next_action_recovers_with_the_prepared_role"
 residual_risk = "a next action the operator disagrees with is a decision, not a recovery: changing it needs batch decide, rewind or resume-stop with the applicable approval."
+
+[[failure_mode]]
+id = "6137c67f-04f4-4c5f-b6bf-81b30d9436b8"
+title = "ledger-lock-busy"
+mode = "Another coordinator operation (a worker's report submit, heartbeat, QA run or a second coordinator command) holds the ledger lock, so this command cannot change the ledger now."
+detection = "`LifecycleLedger.lock` in `harness/orchestration/ledger/lifecycle.py` cannot take the lock without waiting and raises `LedgerLockBusy` with `fmea=FmeaId.LEDGER_LOCK_BUSY`."
+recovery = "repeat the command once the other operation finishes; 'coordinator.py ledger lock-status' shows the holder, its age and when a timeout release becomes available. If the lock stays held, run 'coordinator.py ledger release-lock', which releases it only when its owner process is gone; for the lock of a stopped sandboxed worker, an operator can run 'coordinator.py ledger release-lock --force --approved-by <operator> --approved-at <time> --reason <why>'"
+test = "tests/fmea/test_ledger_and_remote_recovery.py::test_ledger_lock_busy_recovers_once_the_other_operation_finishes"
+residual_risk = "a lock held by a live but hung owner stays held until its timeout release; only the operator's audited force release frees it earlier."
+
+[[failure_mode]]
+id = "0f21663f-fe8c-4920-837b-c5fc4f93c574"
+title = "git-remote-unreachable"
+mode = "A coordinator Git command cannot reach the remote (no network or a proxy refusal in the agent sandbox, a DNS failure, a moved or wrong remote URL); fetch, ls-remote or push fails and the lifecycle state is not advanced."
+detection = "`git_failure` in `harness/orchestration/core/git_utils.py` classifies the Git output as `remote-unreachable` and raises `GitAccessError` with `fmea=FmeaId.GIT_REMOTE_UNREACHABLE`; the message carries the Git output."
+recovery = "restore the connection from this environment to the Git remote (network or sandbox access to its host, the correct remote URL), then repeat the command; the lifecycle state was not advanced"
+test = "tests/fmea/test_ledger_and_remote_recovery.py::test_git_remote_unreachable_recovers_when_the_remote_is_reachable"
+residual_risk = "a refused credential or a read-only Git metadata directory are separate categories (`remote-denied`, `metadata-denied`) and stay legacy remedies."
