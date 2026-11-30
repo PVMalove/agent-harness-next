@@ -16,6 +16,7 @@ from dataclasses import replace as _vo_replace
 from pathlib import Path
 from typing import cast
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration import operational_hold
 from harness.orchestration.contract import (
     ContractError,
@@ -114,17 +115,17 @@ def _reject_start_without_base(
     """Refuse a batch whose worktree branch does not contain the integration base it pins.
 
     The batch measures its changes from that base when the branch starts below it, so the files
-    of the upstream commits would count as changes of the ticket. The coordinator never moves the
-    branch: the human brings the base into it and repeats ``batch create``."""
+    of the upstream commits would count as changes of the ticket. ``batch create`` never moves the
+    branch: the coordinator brings the base into it and repeats ``batch create``."""
     if start is None or _git_is_ancestor(repo, base, start):
         return
     raise CoordinatorError(
         f"{BRANCH_START_MISSING_BASE}: the branch of worktree {worktree} starts at {start}, "
         f"which does not contain the integration base {base}; the files of the upstream "
-        "commits would count as changes of this batch",
-        remedy=f"fast-forward the issue branch to the fetched tip with 'git -C {worktree} merge "
-        f"--ff-only {base}' (merge or rebase onto {base} when the branch has commits of its "
-        "own), then repeat batch create",
+        "commits would count as changes of this batch. Fast-forward the issue branch with "
+        f"'git -C {worktree} merge --ff-only {base}' (merge or rebase onto {base} when the "
+        "branch has commits of its own)",
+        fmea=FmeaId.BATCH_BASE_MISSING,
     )
 
 

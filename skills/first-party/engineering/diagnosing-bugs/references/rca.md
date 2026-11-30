@@ -76,11 +76,11 @@ Labels: type::bug, rca::done
 ### RCA
 <short symptom, why-chain and root cause; a pointer to the proposed FMEA entry>
 
-## Decision (harness only; filled by the developer)
+## Decision (harness only; filled by the agent)
 Target tracker: <this project's tracker | the harness tracker>
-Blocks stopped ticket: yes | no
+Blocks stopped ticket: no
 Duplicate of:
-Approved:
+Published: <ticket or comment link | not published: <reason>>
 ````
 
 The proposed FMEA entry has exactly the six keys above and no GUID key: only
@@ -91,7 +91,8 @@ ticket in the harness repository.
 Write `recovery` as an action and a retry ("do X and retry"), never as a description of the cause.
 
 Choose `Target tracker: the harness tracker` when the root cause is in the harness but the stopped
-work runs in a target project.
+work runs in a target project. Leave `Blocks stopped ticket: no`: the human decides the stopped
+work's route, and the phase never changes its labels.
 
 ## 4. Search for a duplicate (harness only)
 
@@ -106,13 +107,13 @@ symptom, the why-chain and the evidence. Set `Duplicate of: #<N>`.
 When the search cannot run (for example, the sandbox blocks the tracker host), write
 `Duplicate search: not run (<reason>)` in the draft. Never skip it silently.
 
-## 5. Publish an approved RCA draft
+## 5. Publish the RCA draft
 
-The phase does not wait for an answer: it writes the draft, returns control, and offers publication
-in its final message. Run this step only after the developer's explicit "yes" for a specific draft,
-in the same session or a later one that names the draft path. Without that "yes", write nothing to
-the tracker. A `Class: environment-or-misuse` draft has nothing to publish: the draft with its FMEA
-entry is the outcome.
+Publish a `Class: harness` draft at once, without asking: an error stop already calls the human, and
+the bug ticket is how the stop reaches them. A `Class: environment-or-misuse` draft has nothing to
+publish: the draft with its FMEA entry is the outcome. Record the link, or the reason the
+publication failed, in `Published:`; a failed publication leaves the draft for the human and is
+not retried by hand.
 
 The labels `type::bug` and `rca::done` must exist in the target tracker: `gh issue create --label`
 fails on a missing label, and GitLab creates one with a default color. Run `/setup-labels` first
@@ -127,11 +128,12 @@ Follow the tracker's commands in `.harness/instructions/issue-tracker.md`:
 - **Duplicate.** Write the comment to `.harness/.sandboxes/pr_body/issue-comment-<N>-<slug>.md` and
   run "Comment on an issue", as `.claude/rules/git-delivery.md` requires: one publication command
   per shell call, and delete the file only after the command succeeds.
-- **`Blocks stopped ticket: yes`.** Give the stopped ticket `status::blocked` with "Replace the
-  status label", so it keeps exactly one `status::*` label, and add a `Blocked by #<bug>` line to
-  its body. On GitHub, also add the native dependency edge from "Blocking" in the same guide.
+- **`Blocks stopped ticket: yes`**, set only by the human later: give the stopped ticket
+  `status::blocked` with "Replace the status label", so it keeps exactly one `status::*` label, and
+  add a `Blocked by #<bug>` line to its body. On GitHub, also add the native dependency edge from
+  "Blocking" in the same guide.
 
 ## 6. Return
 
 End with the fixed line from `SKILL.md`:
-`RCA draft: <path>. Continue with the next free ticket.`
+`RCA draft: <path>; bug ticket: <link | none: <reason>>. Continue with the next free ticket.`
