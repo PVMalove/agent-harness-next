@@ -31,3 +31,66 @@ detection = "`subprocess.run(..., timeout=GIT_TIMEOUT_SECONDS)` in `_run_git` of
 recovery = "check the repository for a held Git lock or an overloaded disk, then retry"
 test = "tests/fmea/test_git_timeout_recovery.py::test_git_timeout_recovers_after_the_lock_is_released"
 residual_risk = "the harness cannot tell a held lock from a slow disk or remove the lock itself; a lock that stays held fails the retry again."
+
+[[failure_mode]]
+id = "dc7fd21f-4972-4b26-a137-c3eb5afc0707"
+title = "hook-branch-name"
+mode = "An agent creates a Git branch (`git checkout -b`, `git switch -c`) whose name does not match `branch_pattern` of `.harness/project.json`; the issue branch convention breaks."
+detection = "`check-branch-name.sh` matches the new branch name against `branch_pattern`, prints `[branch-name]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "create the branch with a name that matches branch_pattern from .harness/project.json, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_branch_name_recovers_with_a_pattern_branch"
+residual_risk = "a name that matches the pattern can still encode a wrong issue number; the tracker lookup that catches it stays a legacy block without a remedy step."
+
+[[failure_mode]]
+id = "f8ab43bc-46bd-454f-ad0f-3928f8171314"
+title = "hook-worktree-branch-name"
+mode = "An agent enters a new native worktree whose explicit name does not match `branch_pattern` of `.harness/project.json`; the worktree branch breaks the issue branch convention."
+detection = "`check-worktree-branch-name.sh` matches the worktree name against `branch_pattern`, prints `[worktree-branch-name]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "name the worktree and its branch to match branch_pattern from .harness/project.json, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_worktree_branch_name_recovers_with_a_pattern_name"
+residual_risk = "a name that matches the pattern can still encode a wrong issue number; the tracker lookup that catches it stays a legacy block without a remedy step."
+
+[[failure_mode]]
+id = "9eb5a7c5-8f29-4c95-936c-f9b86dc6b997"
+title = "hook-scratch-location"
+mode = "An agent writes a task artifact outside the project, or into a project scratchpad of another runtime session; the artifact escapes review and cleanup."
+detection = "`block-scratch-outside-docs-tasks.sh` resolves the Write/Edit path against `CLAUDE_PROJECT_DIR`, prints `[scratch-location]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "write the task artifact under docs/tasks/ inside the project, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_scratch_location_recovers_inside_docs_tasks"
+residual_risk = "the PR-body, system-temp and unresolvable-path refusals of the same hook stay legacy blocks without a remedy step."
+
+[[failure_mode]]
+id = "5bd67a15-0e4d-4b60-9710-35644666e60a"
+title = "hook-qa-gate-missing"
+mode = "An agent opens a PR/MR (`gh pr create`, `glab mr create`) from a checkout whose current state has no passed QA gate; unverified code reaches review."
+detection = "`qa-gate-state.py require` compares the `.claude/.qa-gate/passed` marker with HEAD and the uncommitted diff, finds no coordinator QA evidence, prints `[qa-gate-missing]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "run the qa-gate skill in the checkout of the PR branch so it records the passed marker, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_qa_gate_missing_recovers_after_the_qa_gate_records_the_checkout"
+residual_risk = "a head branch without a unique checkout or an unresolvable cwd stays a legacy fail-closed block without a remedy step."
+
+[[failure_mode]]
+id = "f3b171b2-6929-4fb5-89e1-1e08c9aff3b9"
+title = "hook-unbounded-check"
+mode = "An agent runs a full test suite or a `qa_gate_commands` entry without the bounded summary wrapper; the raw output floods the session context."
+detection = "`require-bounded-check.sh` classifies the Bash command with the shared shell parser, prints `[unbounded-check]` and exits 2; `hook_response.py` answers `block`, or `warn` in the `minimal` profile, with this `fmea` id."
+recovery = "wrap the run in .harness/skills/qa-gate/scripts/test_summary.py or run a single test by its node id, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_unbounded_check_recovers_through_the_bounded_wrapper"
+residual_risk = "a full run hidden behind a script the parser cannot see still passes; the `minimal` profile only warns."
+
+[[failure_mode]]
+id = "62970d4e-7253-48f4-a563-b79109677b81"
+title = "hook-public-attribution"
+mode = "A commit message, PR/MR text or tracker comment carries automatic assistant attribution or an assistant session link; the text becomes public project history."
+detection = "`block-public-attribution.sh` matches the command metadata, message files and unpushed commit messages against the forbidden patterns, prints `[public-attribution]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "remove the automatic attribution or the assistant session link from the text, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_public_attribution_recovers_without_the_attribution"
+residual_risk = "an unpushed commit that already carries the attribution must be reworded before the push; text from stdin or an unreadable file stays a legacy block without a remedy step."
+
+[[failure_mode]]
+id = "25bb446d-91cd-4b6f-927e-1314cb20f44c"
+title = "hook-direct-commit"
+mode = "An agent commits or pushes on the protected base branch, or pushes to a protected ref; the change bypasses the issue branch and review."
+detection = "`direct_commits.py` resolves the checkout and the push targets of each git commit/push, prints `[direct-commit]` and exits 2 through `block-direct-master.sh`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "switch to an issue branch that matches branch_pattern, then retry the commit or push"
+test = "tests/fmea/test_hook_recovery.py::test_direct_commit_recovers_on_an_issue_branch"
+residual_risk = "an unparsed command, an unresolved checkout or a Git that does not answer stays a legacy fail-closed block without a remedy step."

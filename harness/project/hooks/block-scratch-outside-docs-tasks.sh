@@ -78,13 +78,13 @@ case $? in
     exit $?
     ;;
   2)
-    echo "artifacts.md: путь Write/Edit вне проекта ${CLAUDE_PROJECT_DIR} — артефакты задач пишем в docs/tasks/ внутри проекта: $FILE_PATH" >&2
+    echo "[scratch-location] artifacts.md: путь Write/Edit вне проекта ${CLAUDE_PROJECT_DIR} — артефакты задач пишем в docs/tasks/ внутри проекта: $FILE_PATH" >&2
     exit 2
     ;;
   3) exit 0 ;;
   5) BOUND_SESSION_SCRATCHPAD=1 ;;
   6)
-    echo "artifacts.md: проектный scratchpad должен принадлежать текущему session_id runtime; для обычных черновиков используй docs/tasks/." >&2
+    echo "[scratch-location] artifacts.md: проектный scratchpad должен принадлежать текущему session_id runtime; для обычных черновиков используй docs/tasks/." >&2
     exit 2
     ;;
   4)

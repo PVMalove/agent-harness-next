@@ -281,7 +281,12 @@ def main() -> int:
             not marker.is_file()
             or marker.read_text(encoding="utf-8").strip() != current
         ) and not coordinator_evidence(project, checkout):
-            raise ValueError("сначала запусти skill qa-gate для checkout ветки PR/MR")
+            # Проанализированный режим отказа qa-gate-missing (каталог FMEA, ADR 0041).
+            print(
+                "[qa-gate-missing] qa-gate: сначала запусти skill qa-gate для checkout ветки PR/MR",
+                file=sys.stderr,
+            )
+            return 2
     else:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(current + "\n", encoding="utf-8")
