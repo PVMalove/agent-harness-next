@@ -751,7 +751,7 @@ class StatsErrorRemedyTests(unittest.TestCase):
                 "shape.json",
                 json.dumps({"schema_version": version}),
                 "не содержит providers и epic",
-                "providers and epic",
+                "--save-baseline",
             ),
             (
                 "missing.json",
@@ -763,7 +763,7 @@ class StatsErrorRemedyTests(unittest.TestCase):
                     }
                 ),
                 "не содержит telemetry codex",
-                "codex telemetry",
+                "--save-baseline",
             ),
             (
                 "incomplete.json",
@@ -775,7 +775,7 @@ class StatsErrorRemedyTests(unittest.TestCase):
                     }
                 ),
                 "неполную telemetry claude",
-                "complete integers",
+                "--save-baseline",
             ),
         ):
             with self.subTest(name=name):

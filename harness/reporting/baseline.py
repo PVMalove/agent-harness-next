@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.reporting.common import (
     BASELINE_SCHEMA_VERSION,
     CLAUDE_FIELDS,
@@ -119,21 +120,21 @@ def load_baseline(path: Path) -> JsonObject:
     ):
         raise StatsError(
             f"baseline имеет неподдерживаемый формат: {path}",
-            remedy=f"regenerate {path} with --save-baseline so it matches schema_version={BASELINE_SCHEMA_VERSION}",
+            fmea=FmeaId.STATS_BASELINE_OUTDATED,
         )
     if not isinstance(value.get("providers"), dict) or not isinstance(
         value.get("epic"), dict
     ):
         raise StatsError(
             f"baseline не содержит providers и epic: {path}",
-            remedy=f"regenerate {path} with --save-baseline so it has providers and epic",
+            fmea=FmeaId.STATS_BASELINE_OUTDATED,
         )
     for provider in ("claude", "codex"):
         telemetry = value["providers"].get(provider)
         if not isinstance(telemetry, dict):
             raise StatsError(
                 f"baseline не содержит telemetry {provider}: {path}",
-                remedy=f"regenerate {path} with --save-baseline so it has {provider} telemetry",
+                fmea=FmeaId.STATS_BASELINE_OUTDATED,
             )
         if telemetry.get("status") == "ok" and any(
             not is_count(telemetry.get(field))
@@ -141,7 +142,7 @@ def load_baseline(path: Path) -> JsonObject:
         ):
             raise StatsError(
                 f"baseline содержит неполную telemetry {provider}: {path}",
-                remedy=f"regenerate {path} with --save-baseline so {provider}'s token fields are complete integers",
+                fmea=FmeaId.STATS_BASELINE_OUTDATED,
             )
     return value
 

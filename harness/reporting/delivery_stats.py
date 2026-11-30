@@ -52,6 +52,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
 
 # Keep these explicit re-exports for callers of the installed delivery_stats.py script.
 from harness.errors import HarnessError, print_and_exit  # noqa: I001
+from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import ProjectTracker, resolve_project_tracker
 from harness.reporting.baseline import (
     _provider_delta as _provider_delta,  # noqa: PLC0414
@@ -235,7 +236,7 @@ def _gh(repo: Path, *arguments: str) -> JsonObject | list[JsonObject] | None:
     if code == 127:
         raise StatsError(
             "the gh CLI is required to resolve an epic and is not available",
-            remedy="install the GitHub CLI (gh) and ensure it is on PATH, or pass --tickets to run offline",
+            fmea=FmeaId.STATS_TRACKER_CLI_MISSING,
         )
     if code != 0:
         raise StatsError(
@@ -294,7 +295,7 @@ def _glab(repo: Path, gitlab: GitLabProject, *arguments: str) -> object:
     if code == 127:
         raise StatsError(
             "the glab CLI is required for a GitLab project and is not available",
-            remedy="install the GitLab CLI (glab) and ensure it is on PATH, or pass --tickets to run offline",
+            fmea=FmeaId.STATS_TRACKER_CLI_MISSING,
         )
     if code != 0 and GLAB_AUTH_FAILURE.search(f"{err}\n{out}"):
         raise StatsError(

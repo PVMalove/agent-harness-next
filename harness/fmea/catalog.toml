@@ -94,3 +94,57 @@ detection = "`direct_commits.py` resolves the checkout and the push targets of e
 recovery = "switch to an issue branch that matches branch_pattern, then retry the commit or push"
 test = "tests/fmea/test_hook_recovery.py::test_direct_commit_recovers_on_an_issue_branch"
 residual_risk = "a push from an issue branch to a protected ref, a push with --all, --mirror or a wildcard refspec, a push to an existing integration branch, an unparsed command, an unresolved checkout or a Git that does not answer stays a legacy fail-closed block without a remedy step; switching branches does not recover them."
+
+[[failure_mode]]
+id = "d86709a5-e3ce-4107-82ee-05c9d3994eb3"
+title = "fmea-db-not-built"
+mode = "The derived SQLite file `.harness/fmea.db` that `harness fmea show` queries is missing or unreadable by SQLite (never built, deleted or corrupted); the catalog query fails."
+detection = "`find_entry` in `harness/fmea/db.py` finds no file at the path or catches `sqlite3.Error` while it reads the file, and raises `FmeaDbError` with `fmea=FmeaId.FMEA_DB_NOT_BUILT`."
+recovery = "build it from harness/fmea/catalog.toml with `python scripts/fmea_catalog.py db`, then retry"
+test = "tests/fmea/test_fmea_db_recovery.py::test_fmea_db_recovers_after_a_rebuild"
+residual_risk = "a file that SQLite reads but that was built from an older catalog stays stale without an error; a directory that cannot be written fails the rebuild itself."
+
+[[failure_mode]]
+id = "bda98aca-dbac-4143-bd52-28a8ec633131"
+title = "qa-checkout-git-timeout"
+mode = "A Git command that prepares the clean QA checkout (`cat-file`, `init`, `fetch`, `checkout`) hangs longer than `GIT_TIMEOUT_SECONDS`, usually on a held Git lock or an overloaded disk; the QA runner does not start the gate."
+detection = "`subprocess.run(..., timeout=GIT_TIMEOUT_SECONDS)` in `_run_git` of `harness/gate_runner/gate_runner.py` raises `TimeoutExpired`; `_run_git` raises `GateRunnerError` with `fmea=FmeaId.QA_CHECKOUT_GIT_TIMEOUT`."
+recovery = "check the repository for a held Git lock or an overloaded disk, then run the QA runner again"
+test = "tests/fmea/test_qa_checkout_git_timeout_recovery.py::test_qa_checkout_git_timeout_recovers_after_the_lock_is_released"
+residual_risk = "the harness cannot tell a held lock from a slow disk or remove the lock itself; a lock that stays held fails the next QA run again."
+
+[[failure_mode]]
+id = "e9c75e99-0288-42fb-9c4c-df22d3d1b58a"
+title = "qa-candidate-commit-missing"
+mode = "The pinned candidate commit of a QA run is not in the repository's object store (it was never fetched, or exists only in another clone); the clean QA checkout cannot be built."
+detection = "`CleanRoomPolicy._populate` in `harness/gate_runner/gate_runner.py` runs `git cat-file -e <candidate>^{commit}`, which fails without an environment refusal; `_populate` raises `GateRunnerError` with `fmea=FmeaId.QA_CANDIDATE_COMMIT_MISSING`."
+recovery = "fetch or publish the candidate commit into the repository, then run the QA runner again"
+test = "tests/fmea/test_qa_candidate_commit_recovery.py::test_qa_candidate_commit_recovers_after_a_fetch"
+residual_risk = "a candidate SHA that names no commit anywhere, such as a typo, fails again after a fetch; the harness cannot tell it from an unfetched commit."
+
+[[failure_mode]]
+id = "5232b27b-8431-47de-a2c4-5f77efa58399"
+title = "repo-map-git-timeout"
+mode = "A Git read of the Repo Map (`ls-tree`, `cat-file --batch`) on a large repository or a loaded machine runs longer than `repo_map_policy.timeout_seconds`; the Repo Map and the Context Package are not built."
+detection = "`subprocess.run(..., timeout=timeout_seconds)` in `run_git` of `harness/repo_map/git_source.py` raises `TimeoutExpired`; `run_git` raises `RepoMapGitError` with `fmea=FmeaId.REPO_MAP_GIT_TIMEOUT`."
+recovery = "raise repo_map_policy.timeout_seconds in .harness/project.json or retry on a less loaded machine"
+test = "tests/fmea/test_repo_map_git_timeout_recovery.py::test_repo_map_git_timeout_recovers_with_a_larger_timeout"
+residual_risk = "a Git read that hangs on a held lock fails with any timeout; the harness cannot tell it from a slow read."
+
+[[failure_mode]]
+id = "fc9f1043-a983-4b86-8130-264ff3c82935"
+title = "stats-baseline-outdated"
+mode = "A delivery-stats baseline JSON file was saved by an older format or is incomplete (wrong `schema_version`, no `providers` or `epic`, no provider telemetry, or incomplete token counts); the report cannot compare against it."
+detection = "`load_baseline` in `harness/reporting/baseline.py` validates the parsed document and raises `StatsError` with `fmea=FmeaId.STATS_BASELINE_OUTDATED`; the message names the file and, for telemetry, the provider."
+recovery = "regenerate the baseline with --save-baseline, then retry"
+test = "tests/fmea/test_stats_baseline_recovery.py::test_stats_baseline_recovers_after_regeneration"
+residual_risk = "regeneration replaces the old snapshot, so the comparison with the earlier state is lost; a file that is not JSON or cannot be read stays a legacy remedy."
+
+[[failure_mode]]
+id = "b4dd3478-7e25-4e22-8580-e2b0d2ad7a78"
+title = "stats-tracker-cli-missing"
+mode = "Delivery stats resolve an epic through the tracker CLI (`gh` for GitHub, `glab` for GitLab), and that CLI is not installed or not on PATH; the report is not built."
+detection = "`_gh` or `_glab` in `harness/reporting/delivery_stats.py` gets exit code 127 from `_run` and raises `StatsError` with `fmea=FmeaId.STATS_TRACKER_CLI_MISSING`; the message names the missing CLI."
+recovery = "install the tracker CLI (gh or glab) and put it on PATH, or pass --tickets to run offline"
+test = "tests/fmea/test_stats_tracker_cli_recovery.py::test_stats_tracker_cli_missing_recovers_offline"
+residual_risk = "an offline run with --tickets has no tracker data, so ticket titles, states and PR statistics stay empty; a CLI that is installed but not authenticated stays a legacy remedy."
