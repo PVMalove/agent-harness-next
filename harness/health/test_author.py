@@ -67,13 +67,11 @@ PREFLIGHT_REASONS = frozenset(
 # Preflight reasons with an analysed recovery -> their FMEA catalog GUID (#1331). The module is
 # installed as portable stdlib code without the harness package, so it repeats the GUIDs of
 # harness/fmea/catalog.toml, as test-author-preflight.sh does; a parity test keeps them equal.
-_RUNTIME_MISSING = "c13e845a-19d0-4d89-8bf4-b38b9dc10729"
+# A missing runtime file (`runtime_missing`) is told apart only by the shell adapter.
 PREFLIGHT_FMEA = {
     "project_dir_mismatch": "b4d9895e-e29a-40fd-92cb-6ffad16f98ac",
     "checkout_mismatch": "df494a29-3cf5-438f-861b-735c7baa14f9",
-    "agent_missing": _RUNTIME_MISSING,
-    "guard_hook_unavailable": _RUNTIME_MISSING,
-    "runner_unavailable": _RUNTIME_MISSING,
+    "runtime_missing": "c13e845a-19d0-4d89-8bf4-b38b9dc10729",
 }
 
 

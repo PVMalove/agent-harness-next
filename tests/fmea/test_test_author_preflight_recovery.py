@@ -89,3 +89,15 @@ def test_runtime_missing_recovers_after_the_runtime_is_seeded(tmp_path: Path) ->
     # create_seeds_the_installed_agent_runtime_without_state).
     agent.write_bytes(AGENT.read_bytes())
     assert _run(project).stdout.strip() == '{"status":"ok"}'
+
+
+def test_a_broken_runtime_file_names_no_seeding_recovery(tmp_path: Path) -> None:
+    """Seeding never replaces an existing file, so a present but broken guard has no FMEA."""
+    project = _project(tmp_path)
+    _runner(project, '{"status":"ok"}')
+    guard = project / ".claude" / "hooks" / "test-author-guard.py"
+    guard.chmod(0o644)
+
+    answer = _run(project).stdout.strip()
+
+    assert answer == '{"status":"disabled","reason":"guard_hook_unavailable"}'

@@ -14,12 +14,13 @@
 set -u
 
 disabled() {
-  # A reason with an analysed recovery names its FMEA catalog entry (#1331); a parity test keeps
-  # these GUIDs equal to harness/fmea/catalog.toml.
-  case "$1" in
+  # A refusal with an analysed recovery names its FMEA catalog entry (#1331): the reason itself, or
+  # the mode passed as $2 where one reason has several causes (a missing runtime file, not a broken
+  # one). A parity test keeps these GUIDs equal to harness/fmea/catalog.toml.
+  case "${2:-$1}" in
     project_dir_mismatch) FMEA="b4d9895e-e29a-40fd-92cb-6ffad16f98ac" ;;
     checkout_mismatch) FMEA="df494a29-3cf5-438f-861b-735c7baa14f9" ;;
-    agent_missing|guard_hook_unavailable|runner_unavailable) FMEA="c13e845a-19d0-4d89-8bf4-b38b9dc10729" ;;
+    runtime_missing) FMEA="c13e845a-19d0-4d89-8bf4-b38b9dc10729" ;;
     *) FMEA="" ;;
   esac
   if [ -n "$FMEA" ]; then
@@ -163,9 +164,12 @@ print("ok" if trusted else "disabled")
 [ "$TRUSTED_PROJECT" = "ok" ] || disabled project_untrusted
 
 AGENT="$REPO/.claude/agents/test-author.md"
+[ -e "$AGENT" ] || disabled agent_missing runtime_missing
 [ -f "$AGENT" ] && [ ! -L "$AGENT" ] || disabled agent_missing
 GUARD="$REPO/.claude/hooks/test-author-guard.py"
 RUNNER="$REPO/.claude/hooks/run-test.sh"
+[ -e "$GUARD" ] || disabled guard_hook_unavailable runtime_missing
+[ -e "$RUNNER" ] || disabled runner_unavailable runtime_missing
 [ -f "$GUARD" ] && [ -x "$GUARD" ] || disabled guard_hook_unavailable
 [ -f "$RUNNER" ] && [ -x "$RUNNER" ] || disabled runner_unavailable
 
