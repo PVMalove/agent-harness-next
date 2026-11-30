@@ -139,7 +139,7 @@ class CleanRoomPolicy:
         except OSError as exc:
             raise GateRunnerError(
                 f"could not prepare clean QA checkout storage {temporary_parent}: {sanitise(str(exc))}",
-                remedy=_environment_remedy(temporary_parent),
+                fmea=FmeaId.QA_ENVIRONMENT_REFUSAL,
             ) from exc
         checkout = checkout_root / "checkout"
         try:
@@ -295,22 +295,15 @@ def _is_environment_refusal(detail: str) -> bool:
     return any(marker in lowered for marker in _ENVIRONMENT_REFUSALS)
 
 
-def _environment_remedy(path: Path) -> str:
-    """The REMEDY of an environment refusal: the refused path and a ready operator command."""
-    return (
-        f"environment refusal: grant the coordinator process write access to {path}; "
-        f"check it with `test -w {shlex.quote(str(path))} || ls -ld {shlex.quote(str(path))}`, "
-        "then run the same qa run or integration local-qa command again outside the sandbox"
-    )
-
-
 def _checkout_failure(
     step: str, detail: str, path: Path, candidate: str, *, refused: bool = False
 ) -> GateRunnerError:
     """Classify a failed clean-checkout step as an environment refusal or a repository problem."""
     message = f"could not create clean QA checkout ({step}): {detail or 'unknown error'}"
     if refused or _is_environment_refusal(detail):
-        return GateRunnerError(message, remedy=_environment_remedy(path))
+        return GateRunnerError(
+            f"{message}; refused path: {path}", fmea=FmeaId.QA_ENVIRONMENT_REFUSAL
+        )
     return GateRunnerError(
         message,
         remedy=f"repository or candidate problem: inspect the git error above and fix the "
@@ -630,9 +623,9 @@ def _command_environment(storage_owner: Path) -> Iterator[dict[str, str]]:
         directory = Path(tempfile.mkdtemp(prefix="tmp-", dir=parent))
     except (OSError, ValueError) as exc:
         raise GateRunnerError(
-            f"could not prepare the QA temporary directory: {sanitise(str(exc))}",
-            remedy="grant the coordinator process write access to .harness/.sandboxes/runs/qa "
-            "and run the QA runner again",
+            "could not prepare the QA temporary directory under .harness/.sandboxes/runs/qa "
+            f"of {storage_owner}: {sanitise(str(exc))}",
+            fmea=FmeaId.QA_ENVIRONMENT_REFUSAL,
         ) from exc
     try:
         ceilings = (os.environ.get("GIT_CEILING_DIRECTORIES", ""), str(directory))

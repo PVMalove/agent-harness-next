@@ -301,3 +301,12 @@ detection = "`wheels_for` in `harness/repo_map/bundle_fetch.py` finds no pin for
 recovery = "run the console in Python 3.12–3.14 on Windows x64, Linux x64 or macOS arm64, then retry the parser installation"
 test = "tests/fmea/test_parser_install_recovery.py::test_parser_platform_unsupported_recovers_in_a_supported_interpreter"
 residual_risk = "the supported set in the recovery text must change together with `.github/parser-bundle-release-wheels.json`; a release that widens the matrix leaves this text stale until it is edited."
+
+[[failure_mode]]
+id = "ad675a1a-1341-4f54-a281-b9bd38fd578b"
+title = "qa-environment-refusal"
+mode = "The clean-room QA runner cannot write a path it needs (the QA checkout storage, the temporary directory under `.harness/.sandboxes/runs/qa`, or a file of the clean checkout), usually because an outer sandbox or file permissions refuse it; QA does not start and the refusal is no defect of the candidate."
+detection = "`CleanRoomPolicy.checkout`, `_checkout_failure` and `_command_environment` in `harness/gate_runner/gate_runner.py` catch the `OSError` or classify the Git error as an environment refusal and raise `GateRunnerError` with `fmea=FmeaId.QA_ENVIRONMENT_REFUSAL`; the message names the refused path."
+recovery = "environment refusal: grant the harness process write access to the path named in the message (check it with `test -w <path>`), then run the same qa run or integration local-qa command again outside the sandbox"
+test = "tests/fmea/test_qa_environment_refusal_recovery.py::test_qa_environment_refusal_recovers_after_write_access_returns"
+residual_risk = "the recovery test is skipped for a root user and on Windows, where file modes do not refuse writes; a Git error misclassified as a refusal gets this recovery instead of a repository fix."
