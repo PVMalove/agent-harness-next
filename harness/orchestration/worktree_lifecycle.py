@@ -15,11 +15,11 @@ import argparse
 import uuid
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.json_types import JsonObject
 from harness.orchestration.core.git_utils import _git
 from harness.orchestration.core.utils import CoordinatorError, _repo
 from harness.orchestration.core.workspace import (
-    WORKTREE_WRITE_REMEDY,
     _probe_writable_directory,
     _require_writable_worktree,
     _validate_branch,
@@ -258,7 +258,9 @@ def require_committable_worktree(repo: Path, worktree: str) -> str:
         _require_writable_worktree(worktree)
     except CoordinatorError as refusal:
         _probe_writable_directory(
-            Path(worktree).resolve(), "issue worktree", remedy=WORKTREE_WRITE_REMEDY
+            Path(worktree).resolve(),
+            "issue worktree",
+            fmea=FmeaId.WORKTREE_SESSION_NOT_WRITABLE,
         )
         # The runtime commits only below its managed roots: another registered worktree would
         # pass here and be refused at its first `worktree commit`, after the work is done.

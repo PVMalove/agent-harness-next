@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
 from harness.memory.sources import allowed_paths, read_source
 from harness.orchestration import (
@@ -721,7 +722,7 @@ def _accepted_qa_for_candidate(
             return report
     raise CoordinatorError(
         "publish requires accepted green QA evidence for the candidate commit",
-        remedy="accept green QA evidence for this candidate commit before publishing",
+        fmea=FmeaId.QA_EVIDENCE_MISSING,
     )
 
 
@@ -1150,7 +1151,7 @@ def _batch_for_ticket_branch(
         if not candidates:
             raise CoordinatorError(
                 "no batch has accepted green QA evidence for the candidate commit",
-                remedy="accept green QA evidence for this candidate commit, or pass --batch to disambiguate",
+                fmea=FmeaId.QA_EVIDENCE_MISSING,
             )
         raise CoordinatorError(
             "multiple batches have accepted green QA evidence for the candidate commit; pass --batch",

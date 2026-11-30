@@ -395,6 +395,115 @@ fn refused(message: String, remedy: &str) -> ErrorBody {
     )
 }
 
+/// The installed agent runtime of the main checkout that `git worktree add` does not carry,
+/// because it is gitignored: the paths a worker in the new worktree needs for its hooks, rules,
+/// agents (the test author among them) and the project harness (issue #1331).
+const SEEDED_CLAUDE: [&str; 5] = ["hooks", "agents", "rules", "skills", "settings.local.json"];
+/// The entries of `.harness` that are state, caches or backups of the main checkout, never runtime.
+const NOT_SEEDED_HARNESS: [&str; 3] = [".venv", ".sandboxes", "__pycache__"];
+/// The subdirectories of `.harness/orchestration` that hold the ledger of the main checkout.
+const NOT_SEEDED_ORCHESTRATION: [&str; 2] = ["state", "state-snapshots"];
+
+/// Copy `from` to `to` (a file, a symbolic link as a link, a directory recursively) unless `to`
+/// already exists: a tracked or earlier seeded path is never overwritten.
+fn seed_path(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::Result<bool> {
+    if skip(from) || to.symlink_metadata().is_ok() {
+        return Ok(false);
+    }
+    let meta = from.symlink_metadata()?;
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(from)?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, to)?;
+        #[cfg(windows)]
+        {
+            if from.is_dir() {
+                std::os::windows::fs::symlink_dir(&target, to)?;
+            } else {
+                std::os::windows::fs::symlink_file(&target, to)?;
+            }
+        }
+        return Ok(true);
+    }
+    if meta.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            seed_path(&entry.path(), &to.join(entry.file_name()), skip)?;
+        }
+        return Ok(true);
+    }
+    if meta.len() == 0 && meta.permissions().readonly() {
+        // An empty read-only file is a sandbox mount mask, not installed content.
+        return Ok(false);
+    }
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(from, to)?;
+    Ok(true)
+}
+
+/// Whether the main checkout at `root` ignores `relative`; a Git that cannot answer ignores nothing.
+fn git_ignores(root: &Path, relative: &Path) -> bool {
+    let mut command = guarded(root);
+    command
+        .args(["check-ignore", "-q", "--"])
+        .arg(relative)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command.status().is_ok_and(|status| status.success())
+}
+
+/// Seed `worktree` with the agent runtime installed in the main checkout at `root`; returns the
+/// top-level paths it copied, repository-relative.
+fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, ErrorBody> {
+    let harness = root.join(".harness");
+    let orchestration = harness.join("orchestration");
+    let skip = |path: &Path| {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        (path.parent() == Some(harness.as_path())
+            && (NOT_SEEDED_HARNESS.contains(&name) || name.contains(".pre-")))
+            || (path.parent() == Some(orchestration.as_path())
+                && NOT_SEEDED_ORCHESTRATION.contains(&name))
+            || name == "__pycache__"
+    };
+    let mut entries: Vec<PathBuf> = SEEDED_CLAUDE
+        .iter()
+        .map(|name| Path::new(".claude").join(name))
+        .collect();
+    entries.push(PathBuf::from(".agents"));
+    if let Ok(listing) = fs::read_dir(&harness) {
+        for entry in listing.flatten() {
+            entries.push(Path::new(".harness").join(entry.file_name()));
+        }
+    }
+    let mut seeded = Vec::new();
+    for relative in entries {
+        let from = root.join(&relative);
+        // Only a path Git ignores is runtime state of the checkout: seeding anything else would
+        // put untracked files into the worktree that `worktree commit` then stages.
+        if from.symlink_metadata().is_err() || !git_ignores(root, &relative) {
+            continue;
+        }
+        let copied = seed_path(&from, &worktree.join(&relative), &skip).map_err(|error| {
+            refused(
+                format!(
+                    "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
+                    worktree.display(),
+                    relative.display()
+                ),
+                "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
+            )
+        })?;
+        if copied {
+            seeded.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    seeded.sort();
+    Ok(seeded)
+}
+
 /// `worktree.create`: a worktree at `path` below `.harness/.sandboxes/worktrees` on the new branch
 /// `branch` that starts at the commit `base`. A repeated request answers `"created": false`, and a
 /// branch that an interrupted attempt left at the base without a worktree is checked out.
@@ -409,13 +518,15 @@ pub(crate) fn create(
     check_branch(&repo, branch)?;
     let base_sha = base_commit(&repo, base)?;
     let branch_ref = format!("refs/heads/{branch}");
-    let answer = |head: &str, created: bool| {
-        json!({
+    let answer = |head: &str, created: bool| -> Result<Value, ErrorBody> {
+        let seeded = seed_agent_runtime(&repo.root, &path)?;
+        Ok(json!({
             "path": path.to_string_lossy(),
             "branch": branch,
             "head": head,
             "created": created,
-        })
+            "seeded": seeded,
+        }))
     };
 
     let worktrees = listed(&repo)?;
@@ -427,7 +538,7 @@ pub(crate) fn create(
         .clone()
         .find(|found| found.path == path && !found.prunable)
     {
-        return Ok(answer(&found.head, false));
+        return answer(&found.head, false);
     }
     if !vacant(&path) {
         return Err(refused(
@@ -476,7 +587,7 @@ pub(crate) fn create(
             path.display()
         )
     })?;
-    Ok(answer(&base_sha, true))
+    answer(&base_sha, true)
 }
 
 /// `worktree.remove`: remove the worktree at `path` below a managed root and keep its branch.
@@ -1413,6 +1524,79 @@ mod tests {
             "refs/heads/feature/issue-1"
         );
         assert_eq!(fs::read_to_string(path.join("README")).unwrap(), "two");
+    }
+
+    #[test]
+    fn create_seeds_the_installed_agent_runtime_without_state() {
+        let repo = Scratch::new("seed");
+        fs::write(
+            repo.root.join(".gitignore"),
+            ".claude/hooks/\n.claude/agents/\n.claude/skills\n.claude/settings.local.json\n.harness/\n",
+        )
+        .unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        let write = |relative: &str, text: &str| {
+            let file = repo.root.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        write(".claude/hooks/test-author-preflight.sh", "#!/bin/bash\n");
+        write(".claude/agents/test-author.md", "agent\n");
+        write(".claude/settings.local.json", "{}\n");
+        write(".harness/project.json", "{\"test_runner\": \"pytest\"}\n");
+        write(".harness/health/test_author.py", "print()\n");
+        write(".harness/orchestration/roles/developer.md", "role\n");
+        write(".harness/orchestration/state/ledger.json", "{}\n");
+        write(".harness/orchestration/state-snapshots/old.json", "{}\n");
+        write(".harness/.venv/bin/python", "binary\n");
+        write(".harness/project.json.pre-2-0", "{}\n");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("../.harness/skills", repo.root.join(".claude/skills"))
+            .unwrap();
+        let path = repo.managed("issue-1");
+
+        let result = repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        for seeded in [
+            ".claude/hooks/test-author-preflight.sh",
+            ".claude/agents/test-author.md",
+            ".claude/settings.local.json",
+            ".harness/project.json",
+            ".harness/health/test_author.py",
+            ".harness/orchestration/roles/developer.md",
+        ] {
+            assert!(path.join(seeded).is_file(), "{seeded} was not seeded");
+        }
+        for kept_out in [
+            ".harness/orchestration/state",
+            ".harness/orchestration/state-snapshots",
+            ".harness/.venv",
+            ".harness/project.json.pre-2-0",
+        ] {
+            assert!(path.join(kept_out).symlink_metadata().is_err(), "{kept_out} was seeded");
+        }
+        #[cfg(unix)]
+        assert_eq!(
+            fs::read_link(path.join(".claude/skills")).unwrap(),
+            Path::new("../.harness/skills")
+        );
+        assert!(
+            result["seeded"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(".claude/hooks"))
+        );
+
+        // A repeated request seeds nothing new and never overwrites a seeded file.
+        fs::write(path.join(".harness/project.json"), "edited\n").unwrap();
+        let again = repo.create(&path, "feature/issue-1", "main").unwrap();
+        assert_eq!(again["created"], false);
+        assert_eq!(again["seeded"], json!([]));
+        assert_eq!(
+            fs::read_to_string(path.join(".harness/project.json")).unwrap(),
+            "edited\n"
+        );
     }
 
     #[test]

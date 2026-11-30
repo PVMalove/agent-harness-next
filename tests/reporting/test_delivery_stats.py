@@ -727,8 +727,8 @@ class StatsErrorRemedyTests(unittest.TestCase):
 
     def test_rate_card_failures(self) -> None:
         for name, text, message, remedy in (
-            ("bad.json", "{", "rate card is not valid JSON", "fix the JSON syntax"),
-            ("shape.json", "[]", "rate card must be an object", "'models' object"),
+            ("bad.json", "{", "rate card is not valid JSON", "fix the rate card"),
+            ("shape.json", "[]", "rate card must be an object", "top-level models object"),
         ):
             with self.subTest(name=name):
                 path = self._write(name, text)
@@ -745,7 +745,7 @@ class StatsErrorRemedyTests(unittest.TestCase):
             "total_tokens": 2,
         }
         for name, text, message, remedy in (
-            ("bad.json", "{", "не является JSON", "fix the JSON syntax"),
+            ("bad.json", "{", "не является JSON", "--save-baseline"),
             ("version.json", "{}", "неподдерживаемый формат", "--save-baseline"),
             (
                 "shape.json",
@@ -1086,7 +1086,7 @@ class TrackerDeliveryStatsTests(unittest.TestCase):
                     "GET https://x/api/v4/projects/1: 401 {message: 401 Unauthorized}",
                 ),
                 f"glab is not authenticated on {GL_HOST}",
-                f"glab auth login --hostname {GL_HOST}",
+                "glab auth login --hostname <host>",
             ),
             (
                 (1, "", "Run `glab auth login` to authenticate."),

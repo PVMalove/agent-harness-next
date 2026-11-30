@@ -64,6 +64,17 @@ PREFLIGHT_REASONS = frozenset(
 )
 
 
+# Preflight reasons with an analysed recovery -> their FMEA catalog GUID (#1331). The module is
+# installed as portable stdlib code without the harness package, so it repeats the GUIDs of
+# harness/fmea/catalog.toml, as test-author-preflight.sh does; a parity test keeps them equal.
+# A missing runtime file (`runtime_missing`) is told apart only by the shell adapter.
+PREFLIGHT_FMEA = {
+    "project_dir_mismatch": "b4d9895e-e29a-40fd-92cb-6ffad16f98ac",
+    "checkout_mismatch": "df494a29-3cf5-438f-861b-735c7baa14f9",
+    "runtime_missing": "c13e845a-19d0-4d89-8bf4-b38b9dc10729",
+}
+
+
 def preflight_reason(result: subprocess.CompletedProcess[str]) -> str:
     if result.returncode != 0 or len(result.stdout) > 512:
         return "preflight_failed"
@@ -331,11 +342,10 @@ def main(argv: list[str] | None = None) -> int:
             raise AuthorUnavailable("prompt_unavailable") from None
         return run_author(repo, selection, prompt, brief=args.brief)
     except AuthorUnavailable as exc:
-        print(
-            json.dumps(
-                {"status": "disabled", "reason": exc.reason}, separators=(",", ":")
-            )
-        )
+        answer = {"status": "disabled", "reason": exc.reason}
+        if exc.reason in PREFLIGHT_FMEA:
+            answer["fmea"] = PREFLIGHT_FMEA[exc.reason]
+        print(json.dumps(answer, separators=(",", ":")))
         return 3 if args.action == "run" else 0
 
 

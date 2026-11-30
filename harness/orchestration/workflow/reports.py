@@ -1742,18 +1742,18 @@ def _validate_report(
         extra = sorted(set(report) - REPORT_FIELDS - REPORT_OPTIONAL_FIELDS)
         raise CoordinatorError(
             f"completion report schema mismatch (missing={missing}, extra={extra})",
-            remedy=f"resubmit the completion report with exactly the required fields (missing={missing}, extra={extra})",
+            fmea=FmeaId.REPORT_SCHEMA_INVALID,
         )
     report_language = report.get("report_language")
     if report_language is not None and report_language != "ru":
         raise CoordinatorError(
             "completion report report_language must be ru",
-            remedy="set report_language to 'ru'",
+            fmea=FmeaId.REPORT_SCHEMA_INVALID,
         )
     if "communication_policy" in dispatch and report_language != "ru":
         raise CoordinatorError(
             "new completion reports must set report_language to ru",
-            remedy="set report_language to 'ru' in the completion report",
+            fmea=FmeaId.REPORT_SCHEMA_INVALID,
         )
     brief = dispatch
     for field in ("lessons", "used_memory"):
@@ -1762,16 +1762,18 @@ def _validate_report(
     for field in ("dispatch_id", "ticket", "role"):
         if report[field] != brief[field]:
             raise CoordinatorError(
-                f"completion report {field} does not match the approved dispatch",
-                remedy=f"resubmit completion report {field} matching the approved dispatch",
+                f"completion report {field} does not match the approved dispatch "
+                f"(expected {brief[field]!r})",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
     if (
         not isinstance(report["outcome"], str)
         or report["outcome"] not in REPORT_OUTCOMES
     ):
         raise CoordinatorError(
-            "completion report outcome is invalid",
-            remedy=f"set outcome to an exact English enum value: {', '.join(sorted(REPORT_OUTCOMES))}",
+            "completion report outcome is invalid; use an exact English enum value: "
+            + ", ".join(sorted(REPORT_OUTCOMES)),
+            fmea=FmeaId.REPORT_SCHEMA_INVALID,
         )
     _validate_tooling_blocker(report, dispatch)
     _validate_incomplete_items(report, role)
@@ -1780,7 +1782,7 @@ def _validate_report(
         if not _non_empty(report[field]):
             raise CoordinatorError(
                 f"completion report {field} must be a non-empty string",
-                remedy=f"set completion report {field} to a non-empty string",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
     for field in ("risks", "blockers"):
         validate_evidence(report[field], f"completion report {field}")
@@ -1796,7 +1798,7 @@ def _validate_report(
     if not isinstance(checks, list) or (not checks and not owns_no_gate):
         raise CoordinatorError(
             "completion report checks_run must be a non-empty list",
-            remedy="set checks_run to a non-empty list",
+            fmea=FmeaId.REPORT_SCHEMA_INVALID,
         )
     for position, check in enumerate(checks):
         if not isinstance(check, dict) or set(check) != {
@@ -1805,38 +1807,41 @@ def _validate_report(
             "evidence",
         }:
             raise CoordinatorError(
-                "completion report checks_run has an invalid entry",
-                remedy="fix the malformed checks_run entry",
+                f"completion report checks_run[{position}] is invalid: an entry has exactly "
+                "the keys command, result and evidence",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
         if not all(
             _non_empty(check[field]) for field in ("command", "result", "evidence")
         ):
             raise CoordinatorError(
-                "completion report checks_run entries must contain text evidence",
-                remedy="each checks_run entry must contain text evidence of the check result",
+                f"completion report checks_run[{position}] must contain text command, result "
+                "and evidence of the check result",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
         allowed_results = REPORT_CHECK_RESULTS
         if parse_check_result(check["result"]) not in allowed_results:
             raise CoordinatorError(
                 f"completion report checks_run[{position}].result is invalid "
-                f"({check['result']!r}) for command {check['command']!r}",
-                remedy=f"set checks_run[{position}].result to one of: "
-                f"{', '.join(sorted(allowed_results))}; use pass only if the evidence "
-                "confirms the command passed, fail if it failed, "
-                "or not_run if it was not executed; aliases and translated values are invalid; "
-                "correct the staging report and submit it again",
+                f"({check['result']!r}) for command {check['command']!r}; use one of: "
+                f"{', '.join(sorted(allowed_results))} (pass only if the evidence confirms the "
+                "command passed, fail if it failed, not_run if it was not executed; aliases "
+                "and translated values are invalid)",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
         if len(check["evidence"]) > MAX_CHECK_EVIDENCE_CHARS:
             raise CoordinatorError(
-                "completion report check evidence exceeds the bounded summary limit; store the full log as an artifact and report its path",
-                remedy="store the full check log as an artifact and report its path instead of the raw output",
+                f"completion report checks_run[{position}] evidence exceeds the bounded summary "
+                "limit; store the full log as an artifact and report its path instead of the "
+                "raw output",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
     commands_run = [check["command"] for check in checks]
     if commands_run != dispatch["verification_commands"]:
         raise CoordinatorError(
             f"completion report checks_run must exactly match approved verification commands "
             f"(expected {dispatch['verification_commands']}, got {commands_run})",
-            remedy="re-run exactly the approved verification_commands and report those results",
+            fmea=FmeaId.REPORT_CHECKS_NOT_APPROVED,
         )
     _validate_qa_stages(report, dispatch)
     plan_rules.check_fields_allowed(report, dispatch)
@@ -1850,7 +1855,7 @@ def _validate_report(
         ):
             raise CoordinatorError(
                 "write-role completion reports require commit_sha and changed_files",
-                remedy="a write role's completion report must include commit_sha and changed_files",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
         if not changed_files:
             expected_checkout = dispatch.get("snapshot_commit") or dispatch.get(
