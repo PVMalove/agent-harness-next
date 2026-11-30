@@ -12,7 +12,17 @@ from typing import cast
 
 import pytest
 
+from harness.fmea.ids import FmeaId
 from tests.conftest import find_bash
+
+# The preflight modes with an analysed recovery and their FMEA catalog entries (#1331). A
+# runtime reason carries `runtime_missing` only when the file is absent, not when it is broken.
+PREFLIGHT_FMEA = {
+    "project_dir_mismatch": FmeaId.TEST_AUTHOR_PROJECT_DIR_MISMATCH,
+    "checkout_mismatch": FmeaId.TEST_AUTHOR_CHECKOUT_MISMATCH,
+    "runtime_missing": FmeaId.TEST_AUTHOR_RUNTIME_MISSING,
+}
+RUNTIME_REASONS = frozenset({"agent_missing", "guard_hook_unavailable", "runner_unavailable"})
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFLIGHT = ROOT / "harness" / "project" / "hooks" / "test-author-preflight.sh"
@@ -154,7 +164,18 @@ def _answer(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
     assert result.returncode == 0
     assert result.stderr == ""
     assert len(result.stdout.splitlines()) == 1
-    return cast(dict[str, object], json.loads(result.stdout))
+    answer = cast(dict[str, object], json.loads(result.stdout))
+    # A reason with an analysed recovery names its catalog entry (#1331); the rest of the
+    # contract is the same answer as before.
+    reason = str(answer.get("reason"))
+    fmea = answer.pop("fmea", None)
+    if reason in PREFLIGHT_FMEA:
+        assert fmea == PREFLIGHT_FMEA[reason].value
+    elif reason in RUNTIME_REASONS:
+        assert fmea in (None, PREFLIGHT_FMEA["runtime_missing"].value)
+    else:
+        assert fmea is None
+    return answer
 
 
 def test_preflight_activates_only_after_probe_and_scoped_hook_contract_passes(
