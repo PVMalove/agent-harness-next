@@ -42,6 +42,10 @@ CREATES = [
     # Data printed into a shell's stdin runs there.
     "{ cat <<'EOF'\ngh pr create --head feature/x --fill\nEOF\n} | bash",
     "echo 'gh pr create --fill' | sh",
+    # A backslash in a comment continues nothing: the next line runs.
+    "true # note \\\ngh pr create --head feature/x --fill",
+    # Outside the strict subset (`$`, a group): decided as before the parse.
+    "echo \"$X\" && gh pr create --fill",
     # An unclosed quote leaves the text unparsed: fail closed.
     "echo 'unclosed && gh pr create --fill",
 ]

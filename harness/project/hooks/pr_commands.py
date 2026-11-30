@@ -1168,11 +1168,16 @@ def creates_pr(command: str) -> bool:
     """Whether bash would create a PR/MR running `command`, decided on the parsed command (#1321).
 
     Only a simple command that runs `gh pr create`, `glab mr create` or a `glab api` POST to
-    `merge_requests` counts, also inside `bash -c`, chains and substitutions. The same text as an
-    argument of `grep`/`rg`/`echo`, in a heredoc body handed to a program as data or in the code of
-    `python -c` is data. A fragment the parser cannot read (an unclosed quote, a shell reading its
-    commands from stdin) that holds the text still counts: the gate fails closed.
+    `merge_requests` counts, also inside `bash -c` and chains. The same text as an argument of
+    `grep`/`rg`/`echo`, in a heredoc body handed to a program as data or in the code of
+    `python -c` is data, but only when the strict lexer reads the whole command: text it cannot
+    read (comments, `$`, backquotes, groups, unclosed quotes) or a shell reading its commands from
+    stdin still counts as a create, as before the parse. The gate fails closed.
     """
+    if not CREATE_TEXT.search(command):
+        return False
+    if strict_commands(command) is None:
+        return True
     parsed = parse(command)
     if any(_create_argv(argv, start) for argv in parsed.commands for start in positions(argv)):
         return True
