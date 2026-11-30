@@ -10,8 +10,9 @@ decision is recorded in ADR 0041.
 Every harness error has a `remedy`, but before the catalog no remedy was verified. The catalog adds
 a rule: an error gets a remedy step only for an **analysed failure mode**, that is, a catalog entry
 together with an automated recovery test. An error without an entry still prints its remedy, but it
-is only a hint (legacy). When the hint does not help, an [error stop](error-stops.md) follows, and
-its RCA phase proposes a new catalog entry. The same failure then no longer stops the agent.
+is only a hint for the human (legacy): the agent does not try it, and an
+[error stop](error-stops.md) follows at once; its RCA phase proposes a new catalog entry. The same
+failure then no longer stops the agent.
 
 ## Entry format
 
@@ -84,7 +85,9 @@ FMEA: 869778d3-80c0-4702-97eb-88068b2baab1 (git-timeout)
 ```
 
 By this line, `/implement` and `/fast-implement` tell a verified scenario from a hint: they apply
-the `recovery` and repeat the step at most three times (ADR 0012).
+the `recovery` and repeat the step, with at most two recovery attempts for the same error: its
+third occurrence is an error stop (ADR 0046). An error without a `FMEA:` line is an error stop at
+once.
 
 ## Automated recovery test
 
