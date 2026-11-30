@@ -650,8 +650,9 @@ def _unsent_entry(
     """The batch entry of an approved, unsent dispatch; a supervised relaunch needs none."""
     if status.get("state") != "approved" and not relaunch:
         raise CoordinatorError(
-            "only an approved dispatch may be sent to a runtime adapter",
-            remedy="only send an approved dispatch to a runtime adapter",
+            f"only an approved dispatch may be sent to a runtime adapter: dispatch "
+            f"{dispatch['dispatch_id']} is {status.get('state') or 'without a status'}",
+            fmea=FmeaId.DISPATCH_NOT_SENDABLE,
         )
     entry: JsonObject | None = next(
         (
