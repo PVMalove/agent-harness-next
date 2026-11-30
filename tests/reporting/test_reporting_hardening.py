@@ -13,6 +13,7 @@ from typing import Callable
 
 import pytest
 
+from harness.fmea.ids import FmeaId
 from harness.health.checks.environment import MIN_PYTHON as HARNESS_MIN_PYTHON
 from harness.reporting import cost, delivery_stats, render_html
 from harness.reporting.common import MISSING, JsonObject, StatsError, compact_count
@@ -114,7 +115,7 @@ def test_load_rates_rejects_a_non_numeric_cache_multiplier(
         cost.load_rates(path)
 
     assert field in caught.value.message
-    assert field in caught.value.remedy
+    assert caught.value.fmea is FmeaId.STATS_RATE_CARD_INVALID
 
 
 def test_load_rates_keeps_a_numeric_string_multiplier(tmp_path: Path) -> None:

@@ -9,15 +9,12 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 
 from harness.errors import HarnessError
+from harness.fmea.ids import FmeaId
 
 from .search import search_candidates
 
 DEFAULT_DATASET = (
     Path(__file__).resolve().parents[2] / "tests/memory/golden_tickets.json"
-)
-DATASET_REMEDY = (
-    "Provide a non-empty JSON list with unique positive integer id, non-empty title/query, "
-    "and unique repository-relative POSIX paths in expected_sources via --dataset <path>."
 )
 
 
@@ -75,20 +72,20 @@ def validate_dataset(value: object) -> list[dict[str, object]]:
     """Reject ambiguous IDs, empty labels and unsafe paths before evaluating."""
     if not isinstance(value, list) or not value:
         raise MemoryEvalError(
-            "memory eval dataset must be a non-empty list", remedy=DATASET_REMEDY
+            "memory eval dataset must be a non-empty list", fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID
         )
     ids: set[int] = set()
     for row in value:
         if not isinstance(row, dict):
             raise MemoryEvalError(
-                "memory eval dataset entries must be objects", remedy=DATASET_REMEDY
+                "memory eval dataset entries must be objects", fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID
             )
         ticket_id = row.get("id")
         paths = row.get("expected_sources")
         if type(ticket_id) is not int or ticket_id <= 0 or ticket_id in ids:
             raise MemoryEvalError(
                 "memory eval dataset needs unique positive integer IDs",
-                remedy=DATASET_REMEDY,
+                fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
             )
         ids.add(ticket_id)
         if any(
@@ -97,12 +94,12 @@ def validate_dataset(value: object) -> list[dict[str, object]]:
         ):
             raise MemoryEvalError(
                 "memory eval dataset needs non-empty title and query",
-                remedy=DATASET_REMEDY,
+                fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
             )
         if not isinstance(paths, list) or not paths:
             raise MemoryEvalError(
                 "memory eval dataset needs non-empty expected_sources",
-                remedy=DATASET_REMEDY,
+                fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
             )
         for path in paths:
             if (
@@ -115,11 +112,11 @@ def validate_dataset(value: object) -> list[dict[str, object]]:
             ):
                 raise MemoryEvalError(
                     "memory eval expected_sources must be relative POSIX paths",
-                    remedy=DATASET_REMEDY,
+                    fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
                 )
         if len(set(paths)) != len(paths):
             raise MemoryEvalError(
-                "memory eval expected_sources must be unique", remedy=DATASET_REMEDY
+                "memory eval expected_sources must be unique", fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID
             )
     return cast(list[dict[str, object]], value)
 
@@ -132,12 +129,12 @@ def load_golden_dataset(path: Path | None = None) -> list[dict[str, object]]:
     except FileNotFoundError:
         raise MemoryEvalError(
             f"memory eval dataset not found: {selected}",
-            remedy="Pass --dataset <path> pointing to an existing UTF-8 JSON dataset.",
+            fmea=FmeaId.MEMORY_EVAL_DATASET_MISSING,
         ) from None
     except (OSError, UnicodeError, json.JSONDecodeError):
         raise MemoryEvalError(
             f"memory eval dataset cannot be read as UTF-8 JSON: {selected}",
-            remedy="Check the dataset's permissions, UTF-8 encoding and JSON syntax; pass --dataset <path>.",
+            fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
         ) from None
     return validate_dataset(value)
 
@@ -200,7 +197,7 @@ def evaluate_memory(
     ):
         raise MemoryEvalError(
             "memory eval thresholds must be finite values in [0, 1]",
-            remedy="Set --min-recall and --max-noise to finite numbers between 0 and 1.",
+            fmea=FmeaId.MEMORY_EVAL_THRESHOLD_INVALID,
         )
     rows = (
         validate_dataset(dataset)

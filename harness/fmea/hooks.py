@@ -24,6 +24,9 @@ HOOK_FAILURE_MODES: dict[str, FmeaId] = {
     "public-attribution": FmeaId.HOOK_PUBLIC_ATTRIBUTION,
     "direct-commit": FmeaId.HOOK_DIRECT_COMMIT,
     "pr-body-location": FmeaId.HOOK_PR_BODY_LOCATION,
+    "public-metadata-file-unreadable": FmeaId.HOOK_PUBLIC_METADATA_FILE_UNREADABLE,
+    "direct-commit-unresolved": FmeaId.HOOK_DIRECT_COMMIT_UNRESOLVED,
+    "branch-force-delete": FmeaId.HOOK_BRANCH_FORCE_DELETE,
 }
 
 _HUMAN_CONFIG = (

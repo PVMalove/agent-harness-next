@@ -225,7 +225,7 @@ def check_text(text, tier=METADATA):
 def check_files(paths, tier=METADATA):
     for path in paths:
         if not os.path.isfile(path):
-            fail("Невозможно проверить публичные Git-метаданные: файл сообщения должен быть доступен по literal-пути.")
+            fail("[public-metadata-file-unreadable] Невозможно проверить публичные Git-метаданные: файл сообщения " + path + " не найден на момент проверки — путь должен быть literal, а файл записан до этой команды.")
         try:
             with open(path, encoding="utf-8") as source:
                 check_text(source.read(), tier)
@@ -307,7 +307,7 @@ def flag_values(args, shorts, longs):
 
 def check_file(path, tier):
     if path == "-":
-        fail("Невозможно проверить публичные Git-метаданные: текст из stdin не проверяется, передай literal-путь к файлу.")
+        fail("[public-metadata-file-unreadable] Невозможно проверить публичные Git-метаданные: текст из stdin не проверяется, передай literal-путь к файлу.")
     check_files([path], tier)
 
 

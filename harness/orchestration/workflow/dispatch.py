@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
+from harness.fmea.ids import FmeaId
 from harness.orchestration import (
     hook_policy,
     infrastructure_retry,
@@ -487,8 +488,9 @@ def _bind_dispatch_approval(
     supplied = getattr(args, "transition_digest", None)
     if not _non_empty(supplied):
         raise CoordinatorError(
-            "an explicit approval must name the transition digest it approves",
-            remedy=f"run 'dispatch propose' with the same arguments and pass its transition_digest as --transition-digest (currently {digest})",
+            "an explicit approval must name the transition digest it approves "
+            f"(currently proposed: {digest})",
+            fmea=FmeaId.DISPATCH_TRANSITION_DIGEST_MISSING,
         )
     if supplied.strip() != digest:
         raise CoordinatorError(
@@ -1192,8 +1194,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             )
         if (role_name, purpose) not in required.get(next_action, set()):
             raise CoordinatorError(
-                "dispatch does not match the coordinator-prepared next action",
-                remedy="dispatch exactly the role/action the coordinator prepared next",
+                f"dispatch {role_name}/{purpose} does not match the coordinator-prepared next "
+                f"action {next_action!r}",
+                fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION,
             )
         # The architect step cannot be skipped, whatever the entry point: no coding dispatch exists
         # for a batch whose architect report has not been accepted.
@@ -1255,7 +1258,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if role_name in {"verification", "code-review", "qa"} and candidate is None:
             raise CoordinatorError(
                 f"{role_name} dispatch requires candidate_commit",
-                remedy=f"pass --candidate-commit before dispatching the {role_name} role",
+                fmea=FmeaId.DISPATCH_CANDIDATE_MISSING,
             )
         if purpose == "publish":
             if role_name != writer_role or candidate is None:
