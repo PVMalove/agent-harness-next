@@ -148,3 +148,12 @@ detection = "`_gh` or `_glab` in `harness/reporting/delivery_stats.py` gets exit
 recovery = "install the tracker CLI (gh or glab) and put it on PATH, or pass --tickets to run offline"
 test = "tests/fmea/test_stats_tracker_cli_recovery.py::test_stats_tracker_cli_missing_recovers_offline"
 residual_risk = "an offline run with --tickets has no tracker data, so ticket titles, states and PR statistics stay empty; a CLI that is installed but not authenticated stays a legacy remedy."
+
+[[failure_mode]]
+id = "e730828e-a39e-4648-b3f0-2fd7edee909b"
+title = "git-not-found"
+mode = "The `git` executable cannot be started from the harness process (not installed, not on PATH, or not executable), so the Context Package, the clean QA checkout or the Repo Map cannot read the repository."
+detection = "`subprocess.run([\"git\", ...])` raises `OSError` in `_run_git` of `harness/context_builder/context_builder.py` and of `harness/gate_runner/gate_runner.py` and in `run_git` of `harness/repo_map/git_source.py`; each raises its package error with `fmea=FmeaId.GIT_NOT_FOUND` and the OS error in the message."
+recovery = "install Git or put the directory with the git executable on PATH of the harness process, then retry"
+test = "tests/fmea/test_git_not_found_recovery.py::test_git_not_found_recovers_after_git_is_back_on_path"
+residual_risk = "the same OSError also covers a git binary that exists but cannot be executed (permissions, broken interpreter); the recovery text names PATH and installation, and the OS error in the message is the only hint for the other causes."

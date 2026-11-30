@@ -126,7 +126,7 @@ def _run_git(repository: Path, *args: str) -> str:
     except OSError as exc:
         raise ContextPackageError(
             f"could not run git {' '.join(args)}: {exc}",
-            remedy="restore Git and its execution environment for the coordinator process, then retry",
+            fmea=FmeaId.GIT_NOT_FOUND,
         ) from exc
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()

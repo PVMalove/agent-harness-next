@@ -1887,7 +1887,7 @@ def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> Non
             "did not finish within",
             "held Git lock",
         ),
-        (FileNotFoundError("git"), "could not run git", "restore Git"),
+        (FileNotFoundError("git"), "could not run git", "put the directory with the git executable on PATH"),
     ],
 )
 def test_a_hung_or_unlaunchable_git_is_a_context_package_error(

@@ -95,7 +95,7 @@ def _run_git(command: list[str]) -> subprocess.CompletedProcess[str]:
     except OSError as exc:
         raise GateRunnerError(
             f"could not run Git to prepare the clean QA checkout: {sanitise(str(exc))}",
-            remedy="restore Git and its execution environment for the coordinator process, then run the QA runner again",
+            fmea=FmeaId.GIT_NOT_FOUND,
         ) from exc
 
 

@@ -59,7 +59,7 @@ def run_git(
     except OSError as exc:
         raise RepoMapGitError(
             f"could not run git {args[0]}: {exc}",
-            remedy="install Git or restore it on PATH for the Repo Map process, then retry",
+            fmea=FmeaId.GIT_NOT_FOUND,
         ) from exc
     if result.returncode:
         raise RepoMapGitError(
