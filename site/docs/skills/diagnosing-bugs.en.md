@@ -33,8 +33,8 @@ and escalate a lack of evidence to the coordinator, without calling the search.
 The RCA phase finds the root cause of an [error stop](../concepts/error-stops.md), a call to a human
 caused by an error, and writes it to a draft; it does not fix the error. When
 the error carries a `FMEA: <guid> (<title>)` line, the agent first applies the recovery of that
-[FMEA catalog](../concepts/fmea.md) entry within the attempt budget and enters the phase only if the
-failure remains.
+[FMEA catalog](../concepts/fmea.md) entry, with at most two attempts, and enters the phase only if
+the failure remains. An error without that line enters the phase at once (ADR 0046).
 
 The phase is a separate entry, not a step after Phases 1–6: it fixes nothing. The fix comes later,
 through a bug ticket and `/tdd`. The phase follows
@@ -57,24 +57,29 @@ and secrets are redacted in every evidence line and in the draft itself.
    with six keys and no GUID: only `python scripts/fmea_catalog.py new <title>` in the harness
    repository generates the GUID. `recovery` is written as an action and a retry ("do X and
    retry"). For the `harness` class, the draft also holds a bug-ticket draft labelled `type::bug`
-   and `rca::done` and a decision section the developer fills in: the target tracker and whether the
-   bug blocks the stopped ticket.
+   and `rca::done` and a decision section the agent fills in: the target tracker,
+   `Blocks stopped ticket: no`, and `Published:` with the ticket or comment link or the reason the
+   publication failed.
 4. **Duplicate search.** Before the bug-ticket draft, the agent searches open `type::bug` tickets
    for the same root cause or the same FMEA `title`, never the symptom alone. On a match, it drafts
    a comment to the existing ticket instead of a new one. When the search cannot run, the draft
    names the reason: the search is never skipped silently.
-5. **Publication only after "yes".** The phase does not wait for an answer: it writes the draft and
-   returns control. The tracker is written only after the developer's explicit "yes" for a specific
-   draft: a new ticket labelled `type::bug` and `rca::done`, or a comment to the duplicate. When the
-   bug blocks the stopped ticket, that ticket gets `status::blocked` and a `Blocked by #<bug>` line,
-   plus the native dependency link on GitHub. The labels `type::bug` and `rca::done` must already
-   exist in the tracker, otherwise `/setup-labels` runs first. When the root cause is in the harness
-   but the stopped work ran in a target project, the developer picks the harness tracker. An
+5. **Publication without asking.** The phase publishes a `harness` draft at once, without asking
+   for a "yes": an error stop already calls the human, and the bug ticket is how the stop reaches
+   them. The tracker gets a new ticket labelled `type::bug` and `rca::done`, or a comment to the
+   duplicate. The agent records the link, or the reason the publication failed, in `Published:`; it
+   does not retry a failed publication by hand, and the draft stays for the human. The labels
+   `type::bug` and `rca::done` must already exist in the tracker, otherwise `/setup-labels` runs
+   first. When the root cause is in the harness but the stopped work ran in a target project, the
+   agent picks the harness tracker. The phase never changes the stopped ticket's labels: only the
+   human decides, later, whether the bug blocks it. If it does, that ticket gets `status::blocked`
+   and a `Blocked by #<bug>` line, plus the native dependency link on GitHub. An
    `environment-or-misuse` draft has nothing to publish: its outcome is the FMEA entry.
 
-The phase ends with the line `RCA draft: <path>. Continue with the next free ticket.` and never
-selects the next ticket itself: the calling skill (`/implement`, `/fast-implement`) does. When a
-human invoked `diagnosing-bugs` directly, the agent reports the draft path and stops.
+The phase ends with the line
+`RCA draft: <path>; bug ticket: <link | none: <reason>>. Continue with the next free ticket.` and
+never selects the next ticket itself: the calling skill (`/implement`, `/fast-implement`) does.
+When a human invoked `diagnosing-bugs` directly, the agent reports the draft path and stops.
 
 `mattpocock-suite` continues to ship the unchanged
 [vendor snapshot](https://github.com/PVMalove/agent-harness-next/blob/master/skills/vendor/mattpocock/engineering/diagnosing-bugs/SKILL.md).
