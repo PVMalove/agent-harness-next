@@ -479,8 +479,9 @@ and the relay provenance.
 
 #### Error stops
 
-Before calling a human about an error, follow [`references/error-stops.md`](#error-stops): an
-`FMEA:` recovery, a hint remedy, then on an error stop the RCA phase and the next free ticket.
+Before calling a human about an error, follow [`references/error-stops.md`](#error-stops): at most
+two `FMEA:` recovery attempts, then on an error stop (at once for an error without `FMEA:`) the RCA
+phase with its bug ticket and the next free ticket.
 
 #### The worker prompt
 
@@ -738,36 +739,40 @@ playbook that continues without a human. This is the definition of the `diagnosi
 
 1. **An `FMEA: <guid> (<title>)` line**: apply the `recovery` of that
    [FMEA catalog](../concepts/fmea.md) entry, which is the printed remedy
-   (`harness fmea show <title|id>` prints the entry), and repeat the failed step at most three
-   times: the same limit of three as the test author's failed calls (ADR 0012). The source also
-   provides for a `fmea` field beside `reason_code` in a hook's JSON answer, but hooks do not return
-   it yet: their remedies stay hints. A worker dispatch
-   is still retried only through the routes and budgets that `batch decision-packet` shows.
-2. **No `FMEA:` line:** the remedy is only a hint. Apply it once, within this skill's limits (no
-   hand-edited state, no worked-around hook).
-3. **Neither restored the work:** it is an error stop.
+   (`harness fmea show <title|id>` prints the entry), and repeat the failed step. Make at most two
+   such recovery attempts for the same error; the third occurrence is an error stop (ADR 0046). The
+   source also provides for a `fmea` field beside `reason_code` in a hook's JSON answer, but hooks
+   do not return it yet: their remedies stay hints. A worker dispatch is still retried only through
+   the routes and budgets that `batch decision-packet` shows.
+2. **No `FMEA:` line:** the error has no analysed recovery. Do not try its remedy: it is an error
+   stop at once. A remedy without an `FMEA:` line is only a hint for the human and the RCA phase.
+   Your own slip that the output names directly (a mistyped flag, command or path, a missing
+   argument) is not a harness error: correct the call and continue.
 
-**On an error stop**, keep the stopped work for the human's decision and continue without waiting
-for an answer:
+**On an error stop**, call the human, keep the stopped work for the human's decision, and continue
+without waiting for an answer:
 
 1. Under `approval_policy: auto`, record the pause first (`auto-path.md`). Leave the paused batch
    and the stopped ticket's `status::*` label as they are: the human chooses the batch's route.
 2. Run the RCA phase of the `diagnosing-bugs` skill ([RCA phase](diagnosing-bugs.md#rca)). It ends
-   with `RCA draft: <path>. Continue with the next free ticket.`
-3. Report the stopped ticket, its batch and the draft path in one line. Then take the next free
-   ticket: run the frontier query of `.harness/instructions/issue-tracker.md` → Wayfinding
-   operations on the stopped ticket's parent epic and keep only `afk` + `pipeline::full` tickets: a
-   `pipeline::fast` ticket goes through `/fast-implement`. The query's own order picks the first
-   one. On GitHub or GitLab, claim it by that section's Claim operation. Start it from `SKILL.md` →
-   "Route" with its own batch and issue worktree. The paused batch still counts toward
+   with
+   `RCA draft: <path>; bug ticket: <link | none: <reason>>. Continue with the next free ticket.`
+   The phase files the bug ticket, or comments on its duplicate, without asking.
+3. Report the stopped ticket, its batch, the draft path and the bug ticket link in one line: this
+   is the call to the human. Then take the next free ticket: run the frontier query of
+   `.harness/instructions/issue-tracker.md` → Wayfinding operations on the stopped ticket's parent
+   epic and keep only `afk` + `pipeline::full` tickets: a `pipeline::fast` ticket goes through
+   `/fast-implement`. The query's own order picks the first one. On GitHub or GitLab, claim it by
+   that section's Claim operation. Start it from `SKILL.md` → "Route" with its own batch and issue
+   worktree. The paused batch still counts toward
    `concurrency_budget`.
 4. Stop and report the draft path and the reason when the stopped ticket has no parent epic, no
    ticket qualifies, the `concurrency_budget` is exhausted, or the coordinator itself is
    unavailable. With a `concurrency_budget` of 1 (the default), the paused batch exhausts it.
 
 An error stop relaxes no other rule: a PR still needs the developer's explicit confirmation,
-auto-merge stays forbidden, and the tracker is written (the RCA draft's bug ticket or comment
-included) only after the developer's explicit "yes".
+auto-merge stays forbidden, and every other tracker write still waits for the developer's explicit
+"yes"; only the RCA phase's bug ticket or duplicate comment is written without asking.
 
 ## 3. Contracts
 

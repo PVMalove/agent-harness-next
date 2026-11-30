@@ -571,3 +571,30 @@ detection = "`validate_report` in `harness/orchestration/workflow/fix_forward.py
 recovery = "regenerate changed_files from Git with `git diff --name-only <dispatch base>..<commit_sha>` (the base is the brief's snapshot_commit, or the rebase target for a rebase), put exactly that list into the report, then submit it once"
 test = "tests/fmea/test_changed_files_recovery.py::test_report_changed_files_mismatch_recovers_with_the_diff_of_commit_sha"
 residual_risk = "a change left uncommitted in the worktree is in neither list; the report passes while the work is incomplete, and review of the candidate catches it."
+
+[[failure_mode]]
+id = "21239437-24ae-4cb4-8ddc-e50dcace7837"
+title = "dispatch-not-sendable"
+mode = "A coordinator runs `dispatch send` for a dispatch that is no longer approved: it was already sent (`dispatched`), or its worker already reported, or it was cancelled; sending it again would start a second worker on one immutable brief, so nothing is sent."
+detection = "`_unsent_entry` in `harness/orchestration/workflow/delivery.py` reads the dispatch status, sees a state other than `approved` outside a supervised relaunch and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_NOT_SENDABLE`; the message names the dispatch and its current state."
+recovery = "run `coordinator.py --repo . dispatch status --dispatch <id>`: for a `dispatched` dispatch wait for its worker with `dispatch wait --dispatch <id>` instead of sending again; for a reported or cancelled one, follow the `next_action` of `batch decision-packet --batch <batch>` and send only the approved dispatch it names"
+test = "tests/fmea/test_dispatch_send_recovery.py::test_dispatch_not_sendable_recovers_by_sending_only_the_approved_dispatch"
+residual_risk = "the recovery test proves the refusal and the send of the approved dispatch at the unit seam; a worker that died after `dispatched` is a stale dispatch that the watchdog and `batch auto-report` handle, not this mode."
+
+[[failure_mode]]
+id = "65e949c8-dd21-41b3-ba51-e8cd97b6267d"
+title = "batch-base-missing"
+mode = "The integration tip moved after the issue worktree was created, so the issue branch starts below the integration base `batch create` would pin; the upstream commits would count as changes of the ticket, and no batch is written."
+detection = "`_reject_start_without_base` in `harness/orchestration/workflow/batch.py` finds the pinned base is not an ancestor of the branch start and raises `CoordinatorError` with `fmea=FmeaId.BATCH_BASE_MISSING`; the message starts with `branch_start_missing_base` and names the worktree, the start, the base and the exact fast-forward command."
+recovery = "bring the base into the issue branch with the command the message names (`git -C <worktree> merge --ff-only <base>`; merge or rebase onto the base when the branch already has commits of its own), then repeat the same `batch create`"
+test = "tests/fmea/test_batch_base_recovery.py::test_batch_base_missing_recovers_after_the_branch_takes_the_base"
+residual_risk = "a branch with its own commits that conflict with the upstream commits needs a conflict resolution; that is the resolver route, not this mode."
+
+[[failure_mode]]
+id = "780459a6-a824-4bd0-9cd2-71eb9624633a"
+title = "test-command-usage-error"
+mode = "The command wrapped by `test_summary.py` stops on its own usage error before any check runs, most often because two commands were glued into one line (`pytest ... python scripts/x.py --check`): the second command's words reach the first one as arguments, and the run reports a failure that no code caused."
+detection = "`summarize` in `skills/first-party/engineering/qa-gate/scripts/test_summary.py` sees a failed command whose output holds an argparse usage block (`usage:` and `<tool>: error: unrecognized arguments | the following arguments are required | argument ...`) and prints `FMEA: <guid> (test-command-usage-error)` with the catalog recovery after the summary."
+recovery = "read the `<tool>: error:` line of the summary, split glued commands so that each `test_summary.py -- bash -lc '<cmd>'` call runs exactly one command, correct the named argument, then run the same check again"
+test = "tests/fmea/test_test_summary_usage_recovery.py::test_test_command_usage_error_recovers_after_the_glued_command_is_split"
+residual_risk = "a tool that reports a usage error without the argparse `usage:` block is summarised as an ordinary failure; its own Diagnostics line still names the error."

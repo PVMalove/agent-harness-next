@@ -57,10 +57,14 @@ definition, the order before a stop and the RCA phase are the same as in
 
 - the planned confirmation gates, which are not error stops, are the seam, code review, commit and
   push; a `hitl` ticket or an open blocker is a stop without an error;
-- an error with an `FMEA:` line gets the catalog recovery and at most three repeats of the failed
-  step; without it the remedy is applied once, without working around a hook;
+- an error with an `FMEA:` line gets the catalog recovery and at most two attempts for the same
+  error, and its third occurrence is an error stop; an error without that line is an error stop at
+  once, and its remedy stays a hint for the human and the RCA phase;
 - on an error stop, the skill leaves the stopped ticket's checkout untouched: its `status::*`
   label, branch and uncommitted changes stay, and nothing is committed, stashed, reset or discarded;
+- the RCA phase files the bug ticket, or comments on its duplicate, without asking; the skill
+  reports the stopped ticket, the draft path and the bug ticket link in one line, which is the call
+  to the human;
 - after the RCA phase, the skill takes the epic's next free ticket by the same selection as
   "Resolve the ticket" step 2 and starts it from the pre-flight in a clean checkout; when the
   current checkout has uncommitted changes, the next ticket gets a new worktree;
@@ -68,7 +72,7 @@ definition, the order before a stop and the RCA phase are the same as in
   qualifies, or a new worktree cannot be created.
 
 An error stop relaxes no other rule: commit and push still need your permission, a PR still needs
-your confirmation, auto-merge stays forbidden, and the tracker is written only after your explicit
-"yes".
+your confirmation, auto-merge stays forbidden, and every other tracker write waits for your
+explicit "yes"; only the RCA phase's bug ticket or duplicate comment is written without asking.
 
 [Source SKILL.md](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/fast-implement/SKILL.md)
