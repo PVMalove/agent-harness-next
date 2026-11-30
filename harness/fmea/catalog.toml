@@ -382,3 +382,30 @@ detection = "`check_report` in `harness/orchestration/workflow/commit_plan.py` (
 recovery = "list the commits created after the dispatch base with `git log --format=%H <snapshot_commit>..<commit_sha>`, report commit_map as one {\"commit_sha\": <sha>, \"plan_entry_id\": <id>} pair per commit against the brief's commit_plan entries (a developer retry maps only its new commits, each to its own entry), then submit the report once"
 test = "tests/fmea/test_commit_map_recovery.py::test_report_commit_map_incomplete_recovers_after_remapping"
 residual_risk = "a commit mapped to a plan entry it does not implement passes this check; code review compares the diff with the plan entry."
+
+[[failure_mode]]
+id = "591c65c7-f769-4c5f-a495-6cd833cd3cfe"
+title = "brief-text-not-english"
+mode = "A coordinator passes agent-to-agent brief text (`goal`, `definition_of_done`, `prohibited_change`) with Cyrillic, usually the untranslated ticket text; the batch is not created."
+detection = "`_reject_non_english` in `harness/orchestration/core/workspace.py` matches `NON_ENGLISH_BRIEF_PATTERN` and raises `CoordinatorError` with `fmea=FmeaId.BRIEF_TEXT_NOT_ENGLISH`; the message names the field."
+recovery = "translate the field named in the message into English, keeping commands, paths, IDs and quoted evidence verbatim, then repeat the command"
+test = "tests/fmea/test_workspace_recovery.py::test_brief_text_not_english_recovers_after_translation"
+residual_risk = "a translation that drops a condition or a limit passes this check; the Technical English rule, not the pattern, guards the meaning."
+
+[[failure_mode]]
+id = "32511e35-6f4e-49c8-b023-92c9ae808f9d"
+title = "role-file-outside-repo"
+mode = "A role hands the coordinator a file it wrote outside the repository and its worktrees (a completion report, a commit plan, findings under the home directory or the system temp); the evidence would leave the project's audit trail, so the file is refused."
+detection = "`_agent_authored_file` in `harness/orchestration/core/workspace.py` finds the resolved path under no checkout of the repository and raises `CoordinatorError` with `fmea=FmeaId.ROLE_FILE_OUTSIDE_REPO`; the message names the path and the canonical staging path."
+recovery = "write the file again inside the repository, at the report_staging_path of the brief or under .harness/.sandboxes/scratch/inbox/, then pass that path and retry"
+test = "tests/fmea/test_workspace_recovery.py::test_role_file_outside_repo_recovers_inside_the_staging_inbox"
+residual_risk = "a file inside the repository but in a tracked directory passes this check and may be committed by mistake; the staging directory carries its own .gitignore."
+
+[[failure_mode]]
+id = "084340bb-1d8d-4871-97e4-9b444133603f"
+title = "worktree-session-not-writable"
+mode = "The session cannot write the issue worktree or its git metadata (`.git/worktrees/<name>`), usually because the sandbox mounts them read-only for a worktree the session did not open; a writer's first commit would fail, so the coordinator refuses the dispatch."
+detection = "`_require_writable_worktree` in `harness/orchestration/core/workspace.py` and `require_committable_worktree` in `harness/orchestration/worktree_lifecycle.py` probe a temporary file in each directory and raise `CoordinatorError` with `fmea=FmeaId.WORKTREE_SESSION_NOT_WRITABLE`; the message names the directory and the OS error."
+recovery = "open write access for this session: in Claude Code call EnterWorktree with path=<issue worktree>, then ExitWorktree with action=keep, and repeat the command from the main checkout; in Codex run 'worktree prepare --runtime codex --worktree <issue worktree> --launch' from the operator's terminal; when only the git metadata stays read-only, start harness-runtime with protocol 1.9 or later and commit with 'worktree commit'; otherwise use the single-session route (/fast-implement)"
+test = "tests/fmea/test_workspace_recovery.py::test_worktree_session_not_writable_recovers_after_access_is_opened"
+residual_risk = "the recovery test reproduces the refusal with file modes and is skipped for a root user and on Windows; the runtime-specific step (EnterWorktree, worktree prepare) is not executed by the test."
