@@ -461,7 +461,10 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
     let harness = root.join(".harness");
     let orchestration = harness.join("orchestration");
     let skip = |path: &Path| {
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
         (path.parent() == Some(harness.as_path())
             && (NOT_SEEDED_HARNESS.contains(&name) || name.contains(".pre-")))
             || (path.parent() == Some(orchestration.as_path())
@@ -1552,8 +1555,7 @@ mod tests {
         write(".harness/.venv/bin/python", "binary\n");
         write(".harness/project.json.pre-2-0", "{}\n");
         #[cfg(unix)]
-        std::os::unix::fs::symlink("../.harness/skills", repo.root.join(".claude/skills"))
-            .unwrap();
+        std::os::unix::fs::symlink("../.harness/skills", repo.root.join(".claude/skills")).unwrap();
         let path = repo.managed("issue-1");
 
         let result = repo.create(&path, "feature/issue-1", "main").unwrap();
@@ -1574,7 +1576,10 @@ mod tests {
             ".harness/.venv",
             ".harness/project.json.pre-2-0",
         ] {
-            assert!(path.join(kept_out).symlink_metadata().is_err(), "{kept_out} was seeded");
+            assert!(
+                path.join(kept_out).symlink_metadata().is_err(),
+                "{kept_out} was seeded"
+            );
         }
         #[cfg(unix)]
         assert_eq!(
