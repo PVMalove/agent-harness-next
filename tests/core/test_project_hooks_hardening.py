@@ -321,6 +321,63 @@ def test_project_scratchpad_requires_the_current_runtime_session(
     assert process.returncode == expected, process.stderr
 
 
+def _scratch_guard(project: Path, file_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run the scratch-location hook for a `Write` of `file_path` in `project`."""
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("Bash hook")
+    return subprocess.run(
+        [bash, str(HOOKS / "block-scratch-outside-docs-tasks.sh")],
+        input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(file_path)}}),
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+INBOX = Path(".harness/.sandboxes/scratch/inbox")
+
+
+def test_a_worktree_worker_may_write_its_report_to_the_main_checkout_inbox(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path, "master")
+    worker = _worktree(tmp_path, repo, "feature/issue-1-x")
+    process = _scratch_guard(worker, repo / INBOX / "dispatch-1.json")
+    assert process.returncode == 0, process.stderr
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        lambda repo, other: repo / INBOX / "dispatch-1.md",
+        lambda repo, other: repo / INBOX / "nested" / "dispatch-1.json",
+        lambda repo, other: repo / "docs" / "x.json",
+        lambda repo, other: other / INBOX / "dispatch-1.json",
+    ],
+    ids=["markdown-in-inbox", "nested-in-inbox", "elsewhere-in-main", "other-repo-inbox"],
+)
+def test_a_worktree_worker_is_still_blocked_outside_the_main_checkout_inbox(
+    tmp_path: Path, target: object
+) -> None:
+    repo = _repo(tmp_path, "master")
+    worker = _worktree(tmp_path, repo, "feature/issue-1-x")
+    other = tmp_path / "other"
+    other.mkdir()
+    process = _scratch_guard(worker, target(repo, other))  # type: ignore[operator]
+    assert process.returncode == 2
+    assert "вне проекта" in process.stderr
+
+
+def test_the_main_checkout_still_blocks_another_repository_inbox(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "master")
+    other = tmp_path / "other"
+    other.mkdir()
+    assert _scratch_guard(repo, other / INBOX / "dispatch-1.json").returncode == 2
+    assert _scratch_guard(repo, repo / INBOX / "dispatch-1.json").returncode == 0
+
+
 def _worktree(tmp_path: Path, repo: Path, branch: str) -> Path:
     """A linked worktree of `repo` on `branch`, under the same temporary root."""
     worker = tmp_path / "worker"
