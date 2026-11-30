@@ -267,7 +267,7 @@ def main() -> int:
     project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
     data = {} if mode == "record" else payload()
     command = command_of(data)
-    if mode == "require" and not pr_commands.CREATE_TEXT.search(command):
+    if mode == "require" and not pr_commands.creates_pr(command):
         return 0
     checkout = checkout_for(project, data, command)
     if mode == "mark":
