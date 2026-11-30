@@ -108,7 +108,7 @@ EXTRA_REASONS: Dict[str, Tuple[str, ...]] = {
         "agent-config-edit",
         "apply-patch-unparseable",
     ),
-    "block-scratch-outside-docs-tasks": ("apply-patch-unparseable",),
+    "block-scratch-outside-docs-tasks": ("apply-patch-unparseable", "pr-body-location"),
     "block-public-attribution": ("public-metadata-file-unreadable",),
     "block-direct-master": ("direct-commit-unresolved",),
     "block-dangerous-git": ("branch-force-delete",),

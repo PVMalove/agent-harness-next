@@ -55,7 +55,7 @@ id = "9eb5a7c5-8f29-4c95-936c-f9b86dc6b997"
 title = "hook-scratch-location"
 mode = "An agent writes a task artifact outside the project, or into a project scratchpad of another runtime session; the artifact escapes review and cleanup."
 detection = "`block-scratch-outside-docs-tasks.sh` resolves the Write/Edit path against `CLAUDE_PROJECT_DIR`, prints `[scratch-location]` and exits 2; `hook_response.py` answers `block` with this `fmea` id."
-recovery = "write the task artifact under docs/tasks/ inside the project, then retry"
+recovery = "write the task artifact under docs/tasks/ of the checkout you work in (the project or its linked worktree), or a temporary file into the runtime scratchpad of this session, then retry"
 test = "tests/fmea/test_hook_recovery.py::test_scratch_location_recovers_inside_docs_tasks"
 residual_risk = "the PR-body, system-temp and unresolvable-path refusals of the same hook stay legacy blocks without a remedy step."
 
@@ -148,6 +148,15 @@ detection = "`_gh` or `_glab` in `harness/reporting/delivery_stats.py` gets exit
 recovery = "install the tracker CLI (gh or glab) and put it on PATH, or pass --tickets to run offline"
 test = "tests/fmea/test_stats_tracker_cli_recovery.py::test_stats_tracker_cli_missing_recovers_offline"
 residual_risk = "an offline run with --tickets has no tracker data, so ticket titles, states and PR statistics stay empty; a CLI that is installed but not authenticated stays a legacy remedy."
+
+[[failure_mode]]
+id = "7a51d002-8943-4dbb-b7de-6ee4c11d2c9b"
+title = "hook-pr-body-location"
+mode = "An agent writes a PR/MR body or a tracker comment body outside `.harness/.sandboxes/pr_body/` (into `docs/tasks/` or the runtime scratchpad), or writes a file into `pr_body/` whose name has none of `pr-body`, `pr-comment`, `issue-comment`; the one-shot publication text would leak into task artifacts or be rejected later."
+detection = "`block-scratch-outside-docs-tasks.sh` checks the basename and folder of a Write/Edit and exits 2 with the prefix `[pr-body-location]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "write the body to .harness/.sandboxes/pr_body/ of the checkout you work in (the project or its linked worktree) with a name pr-body-<issue>-<slug>.md, pr-comment-<issue>-<slug>.md or issue-comment-<issue>-<slug>.md, then retry"
+test = "tests/fmea/test_hook_recovery.py::test_pr_body_location_recovers_in_the_worktree_pr_body_folder"
+residual_risk = "a body written under pr_body but never deleted after publication stays in the gitignored folder; the publication step, not the hook, removes it."
 
 [[failure_mode]]
 id = "da5280c9-da21-4516-bf28-f001c949100d"
