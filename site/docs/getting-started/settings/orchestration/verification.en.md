@@ -113,6 +113,10 @@ keep the plan `focused`, set the import roots in
 **Ticket-diff selection.** With `ticket_diff_selection` enabled for `integration/*`, retry,
 review **and QA** plans select tests from `base..candidate` (`ticket-diff`), without widening
 to `full`. Added/modified Python tests and corresponding Rust test targets are included.
+When `pyproject.toml` of the selected commit sets `tool.pytest.ini_options.testpaths`, Python tests
+outside those roots are left out: a test of another runner (an e2e suite, a tool's own tests) would
+otherwise end the pytest stage with exit code 4 before any test runs (FMEA
+`verification-plan-path-rejected`). Without `testpaths`, the selection is unchanged.
 The first developer has no diff of its own yet, so its plan uses the expected diff: the
 `base..snapshot` commits plus the `--expected-file` paths from `batch preflight`. If the diff
 contains no tests, static stages remain and the test stage is `not_run` with reason

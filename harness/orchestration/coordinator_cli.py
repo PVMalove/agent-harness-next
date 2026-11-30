@@ -407,6 +407,25 @@ def build_parser(
         "--reason", required=True, help="why this batch can no longer be decided"
     )
     batch_abandon.set_defaults(handler=handlers.abandon_batch)
+    batch_extend_scope = batch_commands.add_parser(
+        "extend-scope",
+        help="append the paths a pending report's scope_extension (or --add-allowed-path) asks "
+        "for to the batch scope, under a human approval; the batch keeps its id",
+    )
+    _common(batch_extend_scope)
+    batch_extend_scope.add_argument("--batch", required=True)
+    batch_extend_scope.add_argument(
+        "--add-allowed-path",
+        action="append",
+        help="a repository-relative path or glob to add; repeat it; optional when the pending "
+        "report carries scope_extension",
+    )
+    batch_extend_scope.add_argument(
+        "--reason", help="why the work needs the paths; defaults to the report's reason"
+    )
+    batch_extend_scope.add_argument("--approved-by", required=True)
+    batch_extend_scope.add_argument("--approved-at", required=True)
+    batch_extend_scope.set_defaults(handler=handlers.extend_scope)
     batch_resume = batch_commands.add_parser(
         "resume", help="resume a startup-blocked batch from its accepted ledger history"
     )
