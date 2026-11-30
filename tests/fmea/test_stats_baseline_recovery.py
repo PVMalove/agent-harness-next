@@ -46,11 +46,15 @@ REPORT = {
 }
 
 
+BROKEN = {name: json.dumps(document) for name, document in OUTDATED.items()}
+BROKEN["not_json"] = '{"schema_version": '
+
+
 @pytest.mark.fmea
-@pytest.mark.parametrize("document", OUTDATED.values(), ids=OUTDATED.keys())
-def test_stats_baseline_recovers_after_regeneration(tmp_path: Path, document: dict[str, object]) -> None:
+@pytest.mark.parametrize("text", BROKEN.values(), ids=BROKEN.keys())
+def test_stats_baseline_recovers_after_regeneration(tmp_path: Path, text: str) -> None:
     path = tmp_path / "baseline.json"
-    path.write_text(json.dumps(document), encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
 
     with pytest.raises(StatsError) as caught:
         load_baseline(path)

@@ -134,8 +134,8 @@ residual_risk = "a Git read that hangs on a held lock fails with any timeout; th
 [[failure_mode]]
 id = "fc9f1043-a983-4b86-8130-264ff3c82935"
 title = "stats-baseline-outdated"
-mode = "A delivery-stats baseline JSON file was saved by an older format or is incomplete (wrong `schema_version`, no `providers` or `epic`, no provider telemetry, or incomplete token counts); the report cannot compare against it."
-detection = "`load_baseline` in `harness/reporting/baseline.py` validates the parsed document and raises `StatsError` with `fmea=FmeaId.STATS_BASELINE_OUTDATED`; the message names the file and, for telemetry, the provider."
+mode = "A delivery-stats baseline file is not valid JSON, was saved by an older format or is incomplete (wrong `schema_version`, no `providers` or `epic`, no provider telemetry, or incomplete token counts); the report cannot compare against it."
+detection = "`load_baseline` in `harness/reporting/baseline.py` catches `ValueError` from `json.loads` or validates the parsed document, and raises `StatsError` with `fmea=FmeaId.STATS_BASELINE_OUTDATED`; the message names the file and, for telemetry, the provider."
 recovery = "regenerate the baseline with --save-baseline, then retry"
 test = "tests/fmea/test_stats_baseline_recovery.py::test_stats_baseline_recovers_after_regeneration"
 residual_risk = "regeneration replaces the old snapshot, so the comparison with the earlier state is lost; a file that is not JSON or cannot be read stays a legacy remedy."
@@ -184,3 +184,66 @@ detection = "`evaluate_memory` in `harness/memory/eval.py` checks both threshold
 recovery = "set --min-recall and --max-noise to finite numbers between 0 and 1, then retry"
 test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_threshold_invalid_recovers_with_thresholds_in_range"
 residual_risk = "none known: the check is deterministic and the valid range is fixed."
+
+[[failure_mode]]
+id = "0af1d7c1-b0e1-41ae-b95c-41677fae709c"
+title = "stats-rate-card-invalid"
+mode = "The delivery-stats rate card (`--rates` or `.harness/reporting/rates.json`) is not valid JSON, is not an object with a top-level `models` object, or gives a cache multiplier that is not a number; the cost estimate cannot be built."
+detection = "`load_rates` in `harness/reporting/cost.py` catches `ValueError` from `json.loads` or checks the shape, and `_check_multipliers` checks each cache multiplier; both raise `StatsError` with `fmea=FmeaId.STATS_RATE_CARD_INVALID` and the file path in the message."
+recovery = "fix the rate card named in the message: a JSON object with a top-level models object whose cache multipliers are numbers, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_rate_card_invalid_recovers_after_the_card_is_fixed"
+residual_risk = "a rate card that is valid but holds wrong prices passes the check and gives a wrong cost; only the format is verified."
+
+[[failure_mode]]
+id = "5ea34c1c-0cc3-4f4b-b562-94c2b227ad92"
+title = "stats-project-config-invalid"
+mode = "`.harness/project.json` of the repository that delivery stats read is not valid JSON; the report cannot read the base branch or the tracker."
+detection = "`_project_config` in `harness/reporting/delivery_stats.py` catches `ValueError` from `json.loads` and raises `StatsError` with `fmea=FmeaId.STATS_PROJECT_CONFIG_INVALID`."
+recovery = "fix the JSON syntax of .harness/project.json, check it with `harness health`, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_project_config_invalid_recovers_after_the_json_is_fixed"
+residual_risk = "valid JSON with wrong values passes this check; `harness health` validates the schema, the report itself does not."
+
+[[failure_mode]]
+id = "3a0e7751-b4a0-40a5-96bf-bbe8c1fa40b7"
+title = "stats-glab-auth-missing"
+mode = "Delivery stats of a GitLab project call `glab`, and `glab` is not authenticated on the project host; the epic and its merge requests cannot be read."
+detection = "`_glab` in `harness/reporting/delivery_stats.py` gets a non-zero exit code whose output matches `GLAB_AUTH_FAILURE` and raises `StatsError` with `fmea=FmeaId.STATS_GLAB_AUTH_MISSING`; the message names the host."
+recovery = "authenticate glab on the host named in the message with `glab auth login --hostname <host>`, or pass --tickets to run offline, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_glab_auth_missing_recovers_offline"
+residual_risk = "an expired token that glab reports in another wording does not match `GLAB_AUTH_FAILURE` and stays a legacy glab error; an offline run has no tracker titles or merge requests."
+
+[[failure_mode]]
+id = "6a1e9b1a-8b85-4f09-b916-abd938512a9d"
+title = "stats-gitlab-tracker-unset"
+mode = "`.harness/project.json` has no `tracker` field, and the `origin` remote resolves to a GitLab host without a project path; delivery stats cannot address the GitLab project."
+detection = "`_gitlab_project` in `harness/reporting/delivery_stats.py` gets a `ProjectTracker` without `host` or `project` and raises `StatsError` with `fmea=FmeaId.STATS_GITLAB_TRACKER_UNSET`."
+recovery = "set the tracker in .harness/project.json as {\"type\": \"gitlab\", \"host\": \"<host>\", \"project\": \"<group/project>\"}, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_gitlab_tracker_unset_recovers_after_host_and_project_are_set"
+residual_risk = "a wrong host or project passes this check and fails later as a glab error."
+
+[[failure_mode]]
+id = "14065775-14c4-4842-bb74-85f021534b4f"
+title = "stats-repo-not-git"
+mode = "The `--repo` directory given to delivery stats is not a Git checkout; no branch, commit or session can be matched."
+detection = "`build_report` in `harness/reporting/delivery_stats.py` finds no `.git` in the resolved `--repo` and raises `StatsError` with `fmea=FmeaId.STATS_REPO_NOT_GIT`; the message names the directory."
+recovery = "pass --repo with the root of the project's Git checkout, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_repo_not_git_recovers_with_a_git_checkout"
+residual_risk = "a Git checkout of another project passes this check and gives an empty or unrelated report."
+
+[[failure_mode]]
+id = "90ab4f83-7ebb-46f2-8ead-cb027dc093ea"
+title = "stats-tickets-invalid"
+mode = "`--tickets` of delivery stats holds a value that is not an issue number (for example `#12` or a title); the offline scope cannot be built."
+detection = "`offline_scope` in `harness/reporting/delivery_stats.py` finds a chunk that is not all digits and raises `StatsError` with `fmea=FmeaId.STATS_TICKETS_INVALID`; the message quotes the chunk."
+recovery = "pass --tickets as issue numbers only, separated by commas or spaces (for example 11,12), then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_tickets_invalid_recovers_with_issue_numbers"
+residual_risk = "a number of an unrelated issue passes this check and is counted in the report."
+
+[[failure_mode]]
+id = "bb13c0c0-8240-4f73-8ab3-e2737f26866b"
+title = "stats-epic-without-activity"
+mode = "Delivery stats find no pull request, issue branch or agent session for the epic and its tickets; the report would hold no data."
+detection = "`build_report` in `harness/reporting/delivery_stats.py` sees no pull requests, zero inserted lines and no `ok` Claude or Codex usage, and raises `StatsError` with `fmea=FmeaId.STATS_EPIC_WITHOUT_ACTIVITY`; the message names the epic."
+recovery = "check the epic number and its sub-issues, make sure their issue branches or session logs exist locally, or pass --tickets with the ticket numbers, then retry"
+test = "tests/fmea/test_stats_input_recovery.py::test_stats_epic_without_activity_recovers_with_the_right_tickets"
+residual_risk = "an epic whose branches were deleted after merge and whose session logs are gone has no local data; then only the tracker pull requests remain, and an offline run cannot recover it."
