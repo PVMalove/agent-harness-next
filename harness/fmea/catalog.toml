@@ -148,3 +148,21 @@ detection = "`_gh` or `_glab` in `harness/reporting/delivery_stats.py` gets exit
 recovery = "install the tracker CLI (gh or glab) and put it on PATH, or pass --tickets to run offline"
 test = "tests/fmea/test_stats_tracker_cli_recovery.py::test_stats_tracker_cli_missing_recovers_offline"
 residual_risk = "an offline run with --tickets has no tracker data, so ticket titles, states and PR statistics stay empty; a CLI that is installed but not authenticated stays a legacy remedy."
+
+[[failure_mode]]
+id = "2c256707-09f0-4c68-b487-c03f87f554b0"
+title = "worktree-not-registered"
+mode = "A batch or dispatch names an issue worktree path that `git worktree list` does not show: the directory was made by hand, copied, or a sandboxed `git worktree add` stopped half done; the coordinator refuses to plan work in it."
+detection = "`_validate_worktree` in `harness/orchestration/core/workspace.py` resolves the path and raises `CoordinatorError` with `fmea=FmeaId.WORKTREE_NOT_REGISTERED` when it is not among the registered worktrees; the message names the path."
+recovery = "create the worktree with `python .harness/orchestration/coordinator.py --repo . worktree create --branch <issue-branch> --base origin/<integration-branch>` (harness-runtime runs git outside the agent sandbox), open the session write access (EnterWorktree with its path, then ExitWorktree with action keep), then repeat the command with that path"
+test = "tests/fmea/test_worktree_registration_recovery.py::test_worktree_not_registered_recovers_after_worktree_create"
+residual_risk = "a hand-made directory at the same path blocks `worktree create`; it must be removed first, and the recovery does not delete user files."
+
+[[failure_mode]]
+id = "d28812c5-9c67-4abe-a857-ea017e9b658b"
+title = "worktree-lost"
+mode = "The batch's issue worktree is no longer registered by git (pruned after an auto-gc failure, removed, or its directory emptied by a sandbox mount), while its issue branch still exists; a worker or preflight cannot attach to it."
+detection = "`attest` in `harness/orchestration/runtime_attestation.py` finds the expected worker worktree outside `git worktree list` and raises `AttestationError` from `_lost_worktree` with `fmea=FmeaId.WORKTREE_LOST`; the message names the path, whether the directory is missing, empty or without git metadata, and the exact `git worktree add` command."
+recovery = "outside the agent sandbox, run the `git worktree prune` and `git worktree add <path> <issue-branch>` commands the message names to recreate the worktree on the kept branch, then reopen the session write access (EnterWorktree with this path, ExitWorktree with action keep) and repeat the command"
+test = "tests/fmea/test_worktree_registration_recovery.py::test_worktree_lost_recovers_after_the_worktree_is_added_again"
+residual_risk = "uncommitted work of the lost worktree is gone; only commits on the issue branch survive, and the coordinator compares the branch head with the dispatch snapshot afterwards."
