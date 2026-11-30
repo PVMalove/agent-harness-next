@@ -428,7 +428,5 @@ def _validate_worktree(repo: Path, worktree: str) -> None:
     if resolved not in _registered_worktrees(repo):
         raise CoordinatorError(
             f"worktree {worktree!r} is not registered by git worktree",
-            remedy=f"create {worktree} with 'worktree create' (harness-runtime runs git outside the "
-            "agent sandbox) or with 'git worktree add', or pass a worktree already registered by "
-            "git worktree",
+            fmea=FmeaId.WORKTREE_NOT_REGISTERED,
         )
