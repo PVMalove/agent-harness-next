@@ -103,3 +103,12 @@ detection = "`find_entry` in `harness/fmea/db.py` finds no file at the path or c
 recovery = "build it from harness/fmea/catalog.toml with `python scripts/fmea_catalog.py db`, then retry"
 test = "tests/fmea/test_fmea_db_recovery.py::test_fmea_db_recovers_after_a_rebuild"
 residual_risk = "a file that SQLite reads but that was built from an older catalog stays stale without an error; a directory that cannot be written fails the rebuild itself."
+
+[[failure_mode]]
+id = "bda98aca-dbac-4143-bd52-28a8ec633131"
+title = "qa-checkout-git-timeout"
+mode = "A Git command that prepares the clean QA checkout (`cat-file`, `init`, `fetch`, `checkout`) hangs longer than `GIT_TIMEOUT_SECONDS`, usually on a held Git lock or an overloaded disk; the QA runner does not start the gate."
+detection = "`subprocess.run(..., timeout=GIT_TIMEOUT_SECONDS)` in `_run_git` of `harness/gate_runner/gate_runner.py` raises `TimeoutExpired`; `_run_git` raises `GateRunnerError` with `fmea=FmeaId.QA_CHECKOUT_GIT_TIMEOUT`."
+recovery = "check the repository for a held Git lock or an overloaded disk, then run the QA runner again"
+test = "tests/fmea/test_qa_checkout_git_timeout_recovery.py::test_qa_checkout_git_timeout_recovers_after_the_lock_is_released"
+residual_risk = "the harness cannot tell a held lock from a slow disk or remove the lock itself; a lock that stays held fails the next QA run again."

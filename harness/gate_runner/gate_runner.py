@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from ..errors import INTERNAL_INVARIANT_REMEDY, HarnessError
+from ..fmea.ids import FmeaId
 from ..storage import storage_path
 from .junit import failed_nodeids
 from .stage_evidence import (
@@ -89,7 +90,7 @@ def _run_git(command: list[str]) -> subprocess.CompletedProcess[str]:
     except subprocess.TimeoutExpired as exc:
         raise GateRunnerError(
             f"Git did not finish within {GIT_TIMEOUT_SECONDS} seconds while preparing the clean QA checkout",
-            remedy="check the repository for a held Git lock or an overloaded disk, then run the QA runner again",
+            fmea=FmeaId.QA_CHECKOUT_GIT_TIMEOUT,
         ) from exc
     except OSError as exc:
         raise GateRunnerError(
