@@ -130,10 +130,16 @@ def run(artifacts: Path) -> dict:
             timeout=GIT_TIMEOUT_SECONDS,
         )
         configure(repo)
+        # The pinned snapshot, not the live sources, as in tests/memory/test_eval.py (#1311).
+        snapshot = json.loads(
+            (root / "tests/memory/fixtures/current-corpus.json").read_text(encoding="utf-8")
+        )
         for path, digest in baseline["source_hashes"].items():
-            raw = (root / path).read_bytes()
+            raw = snapshot[path].encode("utf-8")
             if hashlib.sha256(raw).hexdigest() != digest:
-                raise ValueError(f"corpus changed: {path}")
+                raise ValueError(
+                    f"corpus changed: {path}; run python scripts/memory_baseline.py refresh"
+                )
             target = repo / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
