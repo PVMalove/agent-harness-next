@@ -310,3 +310,21 @@ detection = "`CleanRoomPolicy.checkout`, `_checkout_failure` and `_command_envir
 recovery = "environment refusal: grant the harness process write access to the path named in the message (check it with `test -w <path>`), then run the same qa run or integration local-qa command again outside the sandbox"
 test = "tests/fmea/test_qa_environment_refusal_recovery.py::test_qa_environment_refusal_recovers_after_write_access_returns"
 residual_risk = "the recovery test is skipped for a root user and on Windows, where file modes do not refuse writes; a Git error misclassified as a refusal gets this recovery instead of a repository fix."
+
+[[failure_mode]]
+id = "9db68e93-0ddc-42c3-99f3-edf1798c382b"
+title = "runtime-binary-missing"
+mode = "`harness update` must cut a version-3 ledger over to the runtime store, but `harness-runtime` is neither a release build of the checkout nor on PATH; the update installs nothing."
+detection = "`prepare` in `harness/runtime_cutover.py` finds no binary through `_binary` and raises `HarnessError` with `fmea=FmeaId.RUNTIME_BINARY_MISSING`."
+recovery = "build harness-runtime with `cargo build --release --manifest-path native/harness-runtime/Cargo.toml` or put an installed harness-runtime on PATH, then repeat the update"
+test = "tests/fmea/test_runtime_cutover_recovery.py::test_runtime_binary_missing_recovers_with_the_runtime_on_path"
+residual_risk = "a harness-runtime of another release on PATH passes this check; `harness-runtime migrate --check` then refuses it as a separate legacy error. The recovery test is skipped on Windows."
+
+[[failure_mode]]
+id = "116e3cc4-04de-409d-a8e2-3e28460c4fe9"
+title = "runtime-cutover-approval-partial"
+mode = "`harness update` gets only some of `--approved-by`, `--approved-at` and `--reason`; a partial approval cannot authorise the runtime cutover, and the update installs nothing."
+detection = "`prepare` in `harness/runtime_cutover.py` sees some but not all approval flags and raises `HarnessError` with `fmea=FmeaId.RUNTIME_CUTOVER_APPROVAL_PARTIAL`."
+recovery = "repeat the update with all three of --approved-by, --approved-at and --reason, or with none of them"
+test = "tests/fmea/test_runtime_cutover_recovery.py::test_runtime_cutover_approval_partial_recovers_with_all_or_no_flags"
+residual_risk = "the approval values come from a human; an agent that fills in missing values itself would bypass the approval, so an agent only drops the partial flags or asks the human."
