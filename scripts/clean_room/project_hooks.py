@@ -1757,16 +1757,23 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit(
             "require-qa-gate.sh allowed gh pr create without QA gate passed marker"
         )
-    # PR/MR creation is still detected by text: a quoted mention needs QA evidence too.
+    # PR/MR creation is decided on the parsed command (#1321): a create that bash runs needs QA
+    # evidence, a quoted mention in another command's argument does not.
     for command in (
         "glab mr create --fill",
         "gh pr new --fill",
         "glab mr new --fill",
-        'git commit -m "docs: run qa-gate before gh pr create"',
-        'python tool.py --note "glab mr create needs qa-gate"',
+        "bash -c 'gh pr create --fill'",
     ):
         if run_hook(qa_gate_hook, pv_project, command).returncode != 2:
             sys.exit(f"require-qa-gate.sh allowed a create without marker: {command!r}")
+    for command in (
+        'git commit -m "docs: run qa-gate before gh pr create"',
+        'python tool.py --note "glab mr create needs qa-gate"',
+        'grep -n "gh pr create" release.md',
+    ):
+        if run_hook(qa_gate_hook, pv_project, command).returncode != 0:
+            sys.exit(f"require-qa-gate.sh blocked a command that creates no PR/MR: {command!r}")
 
     escaped_pr_create = json.dumps(
         {
