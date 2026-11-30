@@ -171,6 +171,23 @@ def test_direct_commit_recovers_on_an_issue_branch(project: Path) -> None:
     _assert_allowed(_hook(project, "block-direct-master", commit))
 
 
+@pytest.mark.fmea
+def test_pr_body_location_recovers_in_the_worktree_pr_body_folder(project: Path) -> None:
+    worktree = project / ".harness" / ".sandboxes" / "worktrees" / "issue-1-fix"
+    _git(project, "worktree", "add", "-q", "-b", "feature/issue-1-fix", str(worktree))
+
+    misplaced = worktree / "docs" / "tasks" / "issue-comment-1-fix.md"
+    blocked = _hook(
+        project, "block-scratch-outside-docs-tasks", {"tool_input": {"file_path": str(misplaced)}}
+    )
+    _assert_blocked(blocked, "pr-body-location", FmeaId.HOOK_PR_BODY_LOCATION)
+
+    placed = worktree / ".harness" / ".sandboxes" / "pr_body" / "issue-comment-1-fix.md"
+    _assert_allowed(
+        _hook(project, "block-scratch-outside-docs-tasks", {"tool_input": {"file_path": str(placed)}})
+    )
+
+
 def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(project: Path) -> None:
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
     push = _command("git push origin HEAD:master", project)

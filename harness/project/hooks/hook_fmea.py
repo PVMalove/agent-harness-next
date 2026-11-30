@@ -8,9 +8,10 @@ from typing import Dict, Tuple
 HOOK_FMEA: Dict[str, Tuple[str, str, str]] = {
     "branch-name": ("dc7fd21f-4972-4b26-a137-c3eb5afc0707", "hook-branch-name", "create the branch with a name that matches branch_pattern from .harness/project.json, then retry"),
     "worktree-branch-name": ("f8ab43bc-46bd-454f-ad0f-3928f8171314", "hook-worktree-branch-name", "name the worktree and its branch to match branch_pattern from .harness/project.json, then retry"),
-    "scratch-location": ("9eb5a7c5-8f29-4c95-936c-f9b86dc6b997", "hook-scratch-location", "write the task artifact under docs/tasks/ inside the project, then retry"),
+    "scratch-location": ("9eb5a7c5-8f29-4c95-936c-f9b86dc6b997", "hook-scratch-location", "write the task artifact under docs/tasks/ of the checkout you work in (the project or its linked worktree), or a temporary file into the runtime scratchpad of this session, then retry"),
     "qa-gate-missing": ("5bd67a15-0e4d-4b60-9710-35644666e60a", "hook-qa-gate-missing", "run the qa-gate skill in the checkout of the PR branch so it records the passed marker, then retry"),
     "unbounded-check": ("f3b171b2-6929-4fb5-89e1-1e08c9aff3b9", "hook-unbounded-check", "wrap the run in .harness/skills/qa-gate/scripts/test_summary.py or run a single test by its node id, then retry"),
     "public-attribution": ("62970d4e-7253-48f4-a563-b79109677b81", "hook-public-attribution", "remove the automatic attribution or the assistant session link from the text, then retry"),
     "direct-commit": ("25bb446d-91cd-4b6f-927e-1314cb20f44c", "hook-direct-commit", "switch to an issue branch that matches branch_pattern, then retry the commit or push"),
+    "pr-body-location": ("7a51d002-8943-4dbb-b7de-6ee4c11d2c9b", "hook-pr-body-location", "write the body to .harness/.sandboxes/pr_body/ of the checkout you work in (the project or its linked worktree) with a name pr-body-<issue>-<slug>.md, pr-comment-<issue>-<slug>.md or issue-comment-<issue>-<slug>.md, then retry"),
 }

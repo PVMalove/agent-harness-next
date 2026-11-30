@@ -23,6 +23,7 @@ HOOK_FAILURE_MODES: dict[str, FmeaId] = {
     "unbounded-check": FmeaId.HOOK_UNBOUNDED_CHECK,
     "public-attribution": FmeaId.HOOK_PUBLIC_ATTRIBUTION,
     "direct-commit": FmeaId.HOOK_DIRECT_COMMIT,
+    "pr-body-location": FmeaId.HOOK_PR_BODY_LOCATION,
 }
 
 _HUMAN_CONFIG = (
