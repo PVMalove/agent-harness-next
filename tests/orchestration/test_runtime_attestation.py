@@ -348,7 +348,7 @@ def test_a_lost_batch_worktree_names_the_recovery_command(
 
     assert "is lost" in caught.value.message
     assert f"directory is {leftover}" in caught.value.message
-    assert f"worktree add {worktree.resolve()} {branch}" in caught.value.remedy
+    assert f"worktree add {worktree.resolve()} {branch}" in caught.value.message
     assert "EnterWorktree" in caught.value.remedy
 
 
