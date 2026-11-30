@@ -130,3 +130,12 @@ detection = "`subprocess.run(..., timeout=timeout_seconds)` in `run_git` of `har
 recovery = "raise repo_map_policy.timeout_seconds in .harness/project.json or retry on a less loaded machine"
 test = "tests/fmea/test_repo_map_git_timeout_recovery.py::test_repo_map_git_timeout_recovers_with_a_larger_timeout"
 residual_risk = "a Git read that hangs on a held lock fails with any timeout; the harness cannot tell it from a slow read."
+
+[[failure_mode]]
+id = "fc9f1043-a983-4b86-8130-264ff3c82935"
+title = "stats-baseline-outdated"
+mode = "A delivery-stats baseline JSON file was saved by an older format or is incomplete (wrong `schema_version`, no `providers` or `epic`, no provider telemetry, or incomplete token counts); the report cannot compare against it."
+detection = "`load_baseline` in `harness/reporting/baseline.py` validates the parsed document and raises `StatsError` with `fmea=FmeaId.STATS_BASELINE_OUTDATED`; the message names the file and, for telemetry, the provider."
+recovery = "regenerate the baseline with --save-baseline, then retry"
+test = "tests/fmea/test_stats_baseline_recovery.py::test_stats_baseline_recovers_after_regeneration"
+residual_risk = "regeneration replaces the old snapshot, so the comparison with the earlier state is lost; a file that is not JSON or cannot be read stays a legacy remedy."
