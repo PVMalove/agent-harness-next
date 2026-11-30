@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.reporting.common import MISSING, JsonObject, StatsError
 
 # Optional cache price multipliers of a model card; estimate_cost() applies defaults when absent.
@@ -48,12 +49,12 @@ def load_rates(path: Path | None) -> JsonObject:
     except ValueError as exc:
         raise StatsError(
             f"rate card is not valid JSON: {path}",
-            remedy=f"fix the JSON syntax in {path}",
+            fmea=FmeaId.STATS_RATE_CARD_INVALID,
         ) from exc
     if not isinstance(value, dict) or not isinstance(value.get("models"), dict):
         raise StatsError(
-            "rate card must be an object with a models object",
-            remedy=f"set {path} to a JSON object with a top-level 'models' object",
+            f"rate card must be an object with a models object: {path}",
+            fmea=FmeaId.STATS_RATE_CARD_INVALID,
         )
     for model, card in value["models"].items():
         _check_multipliers(path, model, card)
@@ -82,7 +83,7 @@ def _check_multipliers(path: Path, model: object, card: object) -> None:
         except (TypeError, ValueError) as exc:
             raise StatsError(
                 f"rate card {path}: {field} of model {model!r} is not a number: {multiplier!r}",
-                remedy=f"set models.{model}.{field} in {path} to a number or remove it to use the default",
+                fmea=FmeaId.STATS_RATE_CARD_INVALID,
             ) from exc
 
 

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable, Protocol, Sequence, cast
 
 from harness.errors import HarnessError
+from harness.fmea.ids import FmeaId
 from harness.repo_map.bundle_build import BundleBuildError, build_bundle
 from harness.repo_map.bundle_pins import (
     CORE_DISTRIBUTION,
@@ -169,8 +170,7 @@ def wheels_for(
         if not matches:
             raise ParserInstallError(
                 f"Для {pair} нет закреплённого wheel {distribution}",
-                remedy="Поддерживаются Python 3.12–3.14 на Windows x64, Linux x64 и macOS arm64; "
-                "запустите консоль в таком интерпретаторе.",
+                fmea=FmeaId.PARSER_PLATFORM_UNSUPPORTED,
             )
         chosen.append(matches[0])
     return chosen
@@ -204,7 +204,7 @@ def download_wheel(pin: WheelPin, destination: Path) -> None:
     except OSError as error:
         raise ParserInstallError(
             f"Не удалось скачать {pin.filename}: {error}",
-            remedy="Проверьте сеть и доступ к files.pythonhosted.org, затем повторите.",
+            fmea=FmeaId.PARSER_WHEEL_DOWNLOAD_FAILED,
         ) from None
     if digest.hexdigest() != pin.sha256:
         destination.unlink(missing_ok=True)
@@ -281,8 +281,11 @@ def install_languages(
     unknown = [key for key in languages if key not in known]
     if unknown or not languages:
         raise ParserInstallError(
-            "Неизвестный или не выбранный язык: " + ", ".join(unknown or ["—"]),
-            remedy="Допустимы: " + ", ".join(known),
+            "Неизвестный или не выбранный язык: "
+            + ", ".join(unknown or ["—"])
+            + "; допустимы: "
+            + ", ".join(known),
+            fmea=FmeaId.PARSER_LANGUAGE_UNKNOWN,
         )
     try:
         python_tag, platform_tag = python_platform_tags(

@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.config import (
     _project,
 )
@@ -69,7 +70,7 @@ def _reject_non_english(values: object, field: str) -> None:
                 f"{field} is handed to a role as agent-to-agent protocol text and must be written "
                 "in English; translate it before creating the batch and keep commands, paths, IDs "
                 "and quoted evidence verbatim",
-                remedy=f"rewrite {field} in English, keeping commands, paths, IDs and quoted evidence verbatim",
+                fmea=FmeaId.BRIEF_TEXT_NOT_ENGLISH,
             )
 
 
@@ -93,19 +94,6 @@ def _registered_worktrees(repo: Path) -> set[Path]:
     }
 
 
-WORKTREE_WRITE_REMEDY = (
-    "the session cannot write to that directory; run the coordinator from a session rooted in the "
-    "main checkout that can write to the issue worktree and its git metadata. A sandboxed session "
-    "cannot write a worktree it did not create until it opens that access: in Claude Code call "
-    "EnterWorktree with path=<issue worktree>, then ExitWorktree with action=keep, and repeat the "
-    "command from the main checkout. For Codex, use 'worktree prepare --runtime codex "
-    "--worktree <issue worktree> --launch' from the operator's terminal. "
-    "When only the git metadata is read-only, start harness-runtime with protocol 1.9 or later: "
-    "the writer then commits with 'worktree commit'. "
-    "Otherwise use the single-session route (/fast-implement)"
-)
-
-
 def _require_writable_worktree(worktree: str) -> None:
     """Refuse an issue worktree whose directory or git metadata this session cannot write.
 
@@ -119,10 +107,14 @@ def _require_writable_worktree(worktree: str) -> None:
         ("issue worktree", path),
         ("git metadata directory", git_metadata),
     ):
-        _probe_writable_directory(directory, label, remedy=WORKTREE_WRITE_REMEDY)
+        _probe_writable_directory(
+            directory, label, fmea=FmeaId.WORKTREE_SESSION_NOT_WRITABLE
+        )
 
 
-def _probe_writable_directory(directory: Path, label: str, *, remedy: str) -> None:
+def _probe_writable_directory(
+    directory: Path, label: str, *, remedy: str = "", fmea: FmeaId | None = None
+) -> None:
     """Test the actual write and unlink permissions of the calling session."""
     try:
         descriptor, probe = tempfile.mkstemp(
@@ -131,10 +123,10 @@ def _probe_writable_directory(directory: Path, label: str, *, remedy: str) -> No
         os.close(descriptor)
         os.unlink(probe)
     except OSError as exc:
-        raise CoordinatorError(
-            f"the session cannot write to the {label} {directory}: {exc.strerror or exc}",
-            remedy=remedy,
-        ) from exc
+        message = f"the session cannot write to the {label} {directory}: {exc.strerror or exc}"
+        if fmea is not None:
+            raise CoordinatorError(message, fmea=fmea) from exc
+        raise CoordinatorError(message, remedy=remedy) from exc
 
 
 def _worktree_roots(repo: Path) -> set[Path]:
@@ -162,7 +154,7 @@ def _agent_authored_file(repo: Path, value: str, label: str) -> Path:
     raise CoordinatorError(
         f"{label} must be written inside the repository or one of its worktrees, not at {path}; "
         f"use the canonical staging path {_agent_inbox(repo)}",
-        remedy=f"write role-authored files under the repository or one of its worktrees, e.g. {_agent_inbox(repo)}",
+        fmea=FmeaId.ROLE_FILE_OUTSIDE_REPO,
     )
 
 
