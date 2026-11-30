@@ -115,6 +115,8 @@ def narrow_batch(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[object, str,
         yield fixture, batch_id, brief
     finally:
         fixture.tearDown()
+        # Undo the fixture's patches (addCleanup), or they leak into the next tests of the worker.
+        fixture.doCleanups()
 
 
 @pytest.mark.fmea
@@ -169,3 +171,5 @@ def test_the_auto_policy_extends_the_scope_without_a_human() -> None:
         assert extension["dispatch_id"] == architect["dispatch_id"]
     finally:
         fixture.tearDown()
+        # `_auto_batch` patches config._config with addCleanup: undo it for the next tests.
+        fixture.doCleanups()
