@@ -445,3 +445,30 @@ detection = "`_batch_for_ticket_branch` and `_accepted_qa_for_candidate` in `har
 recovery = "name the candidate commit that the accepted QA covers (the published head of the issue branch); if QA did not run or was not accepted for this commit, run QA for it and accept its green report first, then retry"
 test = "tests/fmea/test_integration_recovery.py::test_qa_evidence_missing_recovers_with_the_candidate_qa_accepted"
 residual_risk = "a refreshed candidate has no QA of its own; naming the old candidate only permits PR preparation, and the refreshed pair still needs CI or local QA (integration-route part B)."
+
+[[failure_mode]]
+id = "0f6ff9b0-cca8-4f33-b85d-bd7cd76ec68d"
+title = "dispatch-candidate-missing"
+mode = "A verification, code-review or QA dispatch is created without `--candidate-commit`; those roles check one pinned candidate, so the dispatch is refused."
+detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` sees role `verification`, `code-review` or `qa` with no candidate and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_CANDIDATE_MISSING`; the message names the role."
+recovery = "repeat dispatch propose and dispatch create with --candidate-commit <sha> of the accepted developer candidate (the commit_sha of the accepted developer report, as batch decision-packet shows it)"
+test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_candidate_missing_recovers_with_the_candidate_commit"
+residual_risk = "a wrong but real candidate SHA passes this check; the later candidate checks of the dispatch refuse it as a separate error."
+
+[[failure_mode]]
+id = "81c5305e-246d-416c-b9ef-7feffeb804e1"
+title = "dispatch-transition-digest-missing"
+mode = "A dispatch is created with an explicit human approval (`--approved-by`, `--approved-at`) but without `--transition-digest`; an approval must name the exact transition it approves, so the dispatch is refused."
+detection = "`_bind_dispatch_approval` in `harness/orchestration/workflow/dispatch.py` finds no digest under the explicit approval mode and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_TRANSITION_DIGEST_MISSING`; the message names the currently proposed digest."
+recovery = "run dispatch propose with the same arguments, show its transition to the approver, then repeat dispatch create with --transition-digest set to the digest it returned"
+test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_transition_digest_missing_recovers_with_the_proposed_digest"
+residual_risk = "copying the digest from the message without showing the proposal to the human would bypass the approval; the recovery requires the proposal to be shown."
+
+[[failure_mode]]
+id = "1189663f-fab1-4c1b-b0c5-ae5fd9bb1ffe"
+title = "dispatch-not-next-action"
+mode = "A dispatch is created for a role or purpose other than the next action the coordinator prepared for the batch (for example QA before code-review, or a work dispatch for a publish step); the lifecycle order cannot be skipped, so the dispatch is refused."
+detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` checks the (role, purpose) pair against the batch's `next_action` and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION`; the message names the prepared next action."
+recovery = "read the prepared next action with batch decision-packet (or batch list), then create the dispatch for exactly that role and purpose"
+test = "tests/fmea/test_dispatch_create_recovery.py::test_dispatch_not_next_action_recovers_with_the_prepared_role"
+residual_risk = "a next action the operator disagrees with is a decision, not a recovery: changing it needs batch decide, rewind or resume-stop with the applicable approval."
