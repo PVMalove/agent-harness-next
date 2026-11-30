@@ -490,3 +490,12 @@ detection = "`git_failure` in `harness/orchestration/core/git_utils.py` classifi
 recovery = "restore the connection from this environment to the Git remote (network or sandbox access to its host, the correct remote URL), then repeat the command; the lifecycle state was not advanced"
 test = "tests/fmea/test_ledger_and_remote_recovery.py::test_git_remote_unreachable_recovers_when_the_remote_is_reachable"
 residual_risk = "a refused credential or a read-only Git metadata directory are separate categories (`remote-denied`, `metadata-denied`) and stay legacy remedies."
+
+[[failure_mode]]
+id = "e691c833-5971-4a26-a134-17a725a24d97"
+title = "dispatch-snapshot-stale"
+mode = "The worker checkout's HEAD is not the dispatch's immutable `snapshot_commit`: the branch moved on (a later commit, a rebase or another session's work) after the dispatch was created, so the worker would start from another state than its brief."
+detection = "`attest` in `harness/orchestration/runtime_attestation.py` compares `git rev-parse HEAD` of the reported checkout with `snapshot_commit` and raises `AttestationError` with `fmea=FmeaId.DISPATCH_SNAPSHOT_STALE`; the message names both commits."
+recovery = "do not rewrite history to match the snapshot: either start the worker in a checkout whose HEAD is the snapshot_commit, or create a new dispatch that pins the current candidate as its snapshot_commit, then repeat"
+test = "tests/fmea/test_snapshot_recovery.py::test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot"
+residual_risk = "a new dispatch on the moved candidate discards the old brief's context; work done on the old snapshot that is not in the new candidate must be carried by the coordinator."
