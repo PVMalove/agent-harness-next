@@ -47,7 +47,7 @@ allow calling the named author without model/effort overrides (no `model` or `ef
 frontmatter). A `disabled` answer that carries `fmea` (`project_dir_mismatch`, `checkout_mismatch`,
 `agent_missing`, `guard_hook_unavailable`, `runner_unavailable`) is a known failure: apply the
 recovery of that catalog entry (`harness fmea show <guid>`) and run the preflight again, at most two
-times (ADR 0046). A recovery outside your write scope, such as re-seeding the worktree runtime, goes
+times. A recovery outside your write scope, such as re-seeding the worktree runtime, goes
 into the report as a blocker for the coordinator. Otherwise use ordinary TDD and name the preflight
 reason or `agent_tool_unavailable`; do not widen the approved tools at launch.
 
