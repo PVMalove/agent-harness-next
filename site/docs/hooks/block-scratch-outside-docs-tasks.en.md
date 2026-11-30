@@ -14,7 +14,10 @@ Internal logic:
 1. Reads JSON from STDIN and extracts `tool_input.file_path` with a JSON parser, normalizing
    Windows separators before the check. A path outside the project (`CLAUDE_PROJECT_DIR`) is blocked with
    a message that names the exit from the project. The exception is the Claude Code memory directory
-   `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<slug>/memory/`: writing there is allowed. A path that
+   `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<slug>/memory/`: writing there is allowed. When
+   `CLAUDE_PROJECT_DIR` is a linked worktree, a `.json` file directly in the main checkout's
+   `.harness/.sandboxes/scratch/inbox/` is also allowed: an external worker writes its role report
+   there. The hook finds the main checkout through the worktree's `.git` file and `commondir`. A path that
    cannot be resolved, or a payload without `tool_input.file_path`, is blocked too.
 2. If the file name (basename) contains `pr-body`, `pr-comment`, or `issue-comment`, the file is a PR body or a comment:
    - The script allows writing only directly in the publication file directory `.harness/.sandboxes/pr_body/` (for example, `.harness/.sandboxes/pr_body/pr-body-<issue>-<slug>.md`) and blocks any other path, including `docs/tasks/`. After a successful submission through `gh`/`glab`, the file is deleted; on an error, it stays for a retry.
