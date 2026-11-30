@@ -1176,7 +1176,9 @@ def creates_pr(command: str) -> bool:
     """
     if not CREATE_TEXT.search(command):
         return False
-    if strict_commands(command) is None:
+    # A `\` before a newline is a continuation for the lexers but plain text in a comment or a
+    # quoted heredoc body, so neither can prove where the data ends: decide as before the parse.
+    if "\\\n" in command or strict_commands(command) is None:
         return True
     parsed = parse(command)
     if any(_create_argv(argv, start) for argv in parsed.commands for start in positions(argv)):

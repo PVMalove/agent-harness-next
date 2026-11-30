@@ -44,6 +44,8 @@ CREATES = [
     "echo 'gh pr create --fill' | sh",
     # A backslash in a comment continues nothing: the next line runs.
     "true # note \\\ngh pr create --head feature/x --fill",
+    # A quoted heredoc body ends at its delimiter even after a `\` line: the next line runs.
+    "cat <<'EOF'\nx\\\nEOF\ngh pr create --head feature/x --fill\nEOF",
     # Outside the strict subset (`$`, a group): decided as before the parse.
     "echo \"$X\" && gh pr create --fill",
     # An unclosed quote leaves the text unparsed: fail closed.
