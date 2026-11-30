@@ -18,8 +18,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration import verification_plan
 from harness.orchestration.core import utils
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.config import (
     _auto_retry_min_severity,
     _continuation_policy,
@@ -525,6 +527,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
             "sign": "configuration",
             "stages": _stage_evidence(failed),
             "remedy": PLAN_CONFIGURATION_REMEDY,
+            "fmea": FmeaId.VERIFICATION_PLAN_PATH_REJECTED.value,
         },
     )
 
@@ -1111,7 +1114,7 @@ def resolve(
                     )
                 )
             outside = plan_rules.paths_outside_scope(
-                plan or [], batch.get("allowed_paths")
+                plan or [], effective_allowed_paths(batch)
             )
             if outside:
                 return Resolution(

@@ -232,8 +232,8 @@ blocker, and a defect in a clean developer report. Never accept or warning-overr
 ## Error stops
 
 Before calling a human about an error, follow
-[references/error-stops.md](references/error-stops.md): an `FMEA:` recovery, a hint remedy, then on
-an error stop the RCA phase and the next free ticket.
+[references/error-stops.md](references/error-stops.md): at most two `FMEA:` recoveries, then on an
+error stop (at once without `FMEA:`) the RCA phase, its bug ticket and the next free ticket.
 
 ## Worker prompt
 

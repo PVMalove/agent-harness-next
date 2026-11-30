@@ -16,6 +16,7 @@ from dataclasses import replace as _vo_replace
 from pathlib import Path
 from typing import cast
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration import operational_hold
 from harness.orchestration.contract import (
     ContractError,
@@ -44,9 +45,11 @@ from harness.orchestration.core.constants import (
 )
 from harness.orchestration.core.git_utils import (
     _fetch_ref_tip,
+    _git,
     _git_is_ancestor,
     _head_commit,
 )
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -112,17 +115,17 @@ def _reject_start_without_base(
     """Refuse a batch whose worktree branch does not contain the integration base it pins.
 
     The batch measures its changes from that base when the branch starts below it, so the files
-    of the upstream commits would count as changes of the ticket. The coordinator never moves the
-    branch: the human brings the base into it and repeats ``batch create``."""
+    of the upstream commits would count as changes of the ticket. ``batch create`` never moves the
+    branch: the coordinator brings the base into it and repeats ``batch create``."""
     if start is None or _git_is_ancestor(repo, base, start):
         return
     raise CoordinatorError(
         f"{BRANCH_START_MISSING_BASE}: the branch of worktree {worktree} starts at {start}, "
         f"which does not contain the integration base {base}; the files of the upstream "
-        "commits would count as changes of this batch",
-        remedy=f"fast-forward the issue branch to the fetched tip with 'git -C {worktree} merge "
-        f"--ff-only {base}' (merge or rebase onto {base} when the branch has commits of its "
-        "own), then repeat batch create",
+        "commits would count as changes of this batch. Fast-forward the issue branch with "
+        f"'git -C {worktree} merge --ff-only {base}' (merge or rebase onto {base} when the "
+        "branch has commits of its own)",
+        fmea=FmeaId.BATCH_BASE_MISSING,
     )
 
 
@@ -437,7 +440,41 @@ def preflight_batch(args: argparse.Namespace) -> JsonObject:
     )
     if getattr(args, "writer_role", None) is not None:
         result["writer_role"] = role
+    # Issue #1330: a test of an expected module that the scope leaves out is the most frequent
+    # path a batch later has to be extended with; name it before the batch is planned.
+    if allowed_paths:
+        result["scope_hints"] = _companion_tests(
+            repo, _scope_values(args, "expected_file"), allowed_paths
+        )
     return result
+
+
+def _companion_tests(
+    repo: Path, expected_files: list[str], allowed_paths: list[str]
+) -> list[str]:
+    """Tracked test files that import one of the expected Python modules and lie outside
+    ``allowed_paths``; advisory, so a failed Git query gives no hints."""
+    modules = [
+        path[: -len(".py")].replace("/", ".")
+        for path in expected_files
+        if path.endswith(".py") and not path.startswith("tests/")
+    ]
+    if not modules:
+        return []
+    found: set[str] = set()
+    for module in modules:
+        package, _, name = module.rpartition(".")
+        escaped = package.replace(".", r"\.")
+        pattern = (
+            rf"{escaped}\.{name}([^a-z0-9_]|$)"
+            rf"|from {escaped} import (.*[^a-z0-9_])?{name}([^a-z0-9_]|$)"
+        )
+        try:
+            listing = _git(repo, "grep", "-l", "-E", pattern, "--", "tests")
+        except CoordinatorError:
+            continue
+        found.update(line for line in listing.splitlines() if line.endswith(".py"))
+    return sorted(path for path in found if not paths_inside([path], allowed_paths))
 
 
 def create_batch(args: argparse.Namespace) -> JsonObject:
@@ -712,7 +749,7 @@ def list_batches(args: argparse.Namespace) -> JsonObject:
                     "ticket": batch.get("ticket"),
                     "branch": batch.get("branch"),
                     "zone": batch.get("zone"),
-                    "allowed_paths": batch.get("allowed_paths"),
+                    "allowed_paths": effective_allowed_paths(batch),
                     "state": state,
                     "created_at": batch.get("created_at"),
                     "terminal": terminal(batch),

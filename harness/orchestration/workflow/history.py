@@ -80,6 +80,7 @@ from harness.orchestration.core.git_utils import (
     _candidate_commit,
     _git_is_ancestor,
 )
+from harness.orchestration.core.scope import historical_scopes
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -1657,7 +1658,7 @@ def _validate_dispatch(
         _validate_transition_binding(dispatch, batch)
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
-            or dispatch["transition"].get("allowed_paths") != batch.get("allowed_paths")
+            or dispatch["transition"].get("allowed_paths") not in historical_scopes(batch)
         ):
             raise CoordinatorError(
                 "dispatch approval does not match its planned writer and scope",
@@ -1732,9 +1733,12 @@ def _validate_dispatch(
             )
     # The brief's write scope is the batch's explicit scope; a batch planned before scopes existed
     # was bounded by the role's own write ceiling, which is what its brief recorded.
-    expected_paths = (
-        batch.get("allowed_paths", ceiling) if dispatch["access"] == "write" else []
+    recorded_scope = (
+        dispatch["allowed_paths"]
+        if "allowed_paths" in dispatch and dispatch["allowed_paths"] is not None
+        else batch.get("allowed_paths", ceiling)
     )
+    expected_paths = recorded_scope if dispatch["access"] == "write" else []
     design = dispatch.get("accepted_design")
     if design is not None and (
         not isinstance(design, dict)
@@ -1746,8 +1750,8 @@ def _validate_dispatch(
             remedy="the dispatch record accepted_design is malformed -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
-    if "allowed_paths" in dispatch and dispatch["allowed_paths"] != batch.get(
-        "allowed_paths"
+    if "allowed_paths" in dispatch and dispatch["allowed_paths"] not in historical_scopes(
+        batch
     ):
         raise CoordinatorError(
             "dispatch record allowed paths do not match the batch scope",

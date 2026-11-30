@@ -1,0 +1,175 @@
+"""FMEA report-plan-outside-scope, report-changed-files-outside-scope, scope-extension-pending (ADR 0045).
+
+A path the work needs beyond the batch scope is named in the report's ``scope_extension``; the batch
+keeps its id and gets the path appended to ``scope_extensions``.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Iterator
+
+import pytest
+
+from harness.fmea.catalog import find_entry
+from harness.fmea.ids import FmeaId
+from harness.json_types import JsonObject
+from harness.orchestration import coordinator
+from harness.orchestration.core.scope import effective_allowed_paths
+from harness.orchestration.core.utils import CoordinatorError
+from harness.orchestration.workflow.reports import _validate_report, _validate_reported_commit_plan
+from tests.orchestration import test_coordinator as coordinator_tests
+
+PLAN = [
+    {
+        "id": "registry",
+        "summary": "register the service",
+        "expected_paths": ["services/x.py", "harness/registry.py"],
+        "covers": [1],
+    }
+]
+EXTENSION = {"paths": ["harness/registry.py"], "reason": "the service must be registered"}
+
+
+def _assert_fmea(error: CoordinatorError, fmea: FmeaId) -> None:
+    entry = find_entry(fmea)
+    assert entry is not None
+    assert error.fmea is fmea
+    assert error.remedy == entry.recovery
+
+
+@pytest.mark.fmea
+def test_report_plan_outside_scope_recovers_with_a_scope_extension() -> None:
+    dispatch: JsonObject = {
+        "role": "architect",
+        "definition_of_done": ["register the service"],
+        "allowed_paths": ["services/**"],
+    }
+
+    with pytest.raises(CoordinatorError) as caught:
+        _validate_reported_commit_plan({"commit_plan": PLAN}, dispatch, None)
+    _assert_fmea(caught.value, FmeaId.REPORT_PLAN_OUTSIDE_SCOPE)
+    assert "harness/registry.py" in caught.value.message
+
+    _validate_reported_commit_plan(
+        {"commit_plan": PLAN, "scope_extension": EXTENSION}, dispatch, None
+    )
+
+
+@pytest.mark.fmea
+def test_report_changed_files_outside_scope_recovers_inside_the_write_paths() -> None:
+    dispatch: JsonObject = {
+        "dispatch_id": "dispatch-1",
+        "ticket": "#1",
+        "role": "conflict-resolver",
+        "verification_commands": ["true"],
+        "write_paths": ["services/**"],
+    }
+    report: JsonObject = {
+        "dispatch_id": "dispatch-1",
+        "ticket": "#1",
+        "role": "conflict-resolver",
+        "outcome": "completed",
+        "output": "resolved",
+        "commit_sha": "a" * 40,
+        "changed_files": ["services/x.py", "harness/registry.py"],
+        "checks_run": [{"command": "true", "result": "pass", "evidence": "exit 0"}],
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+        "next_coordinator_action": "accept",
+        "report_language": "ru",
+    }
+    role: JsonObject = {"mode": "write", "name": "conflict-resolver"}
+
+    with pytest.raises(CoordinatorError) as caught:
+        _validate_report(report, dispatch, role)
+    _assert_fmea(caught.value, FmeaId.REPORT_CHANGED_FILES_OUTSIDE_SCOPE)
+    assert "harness/registry.py" in caught.value.message
+
+    inside = copy.deepcopy(report)
+    inside["changed_files"] = ["services/x.py"]
+    _validate_report(inside, dispatch, role)
+
+
+@pytest.fixture
+def narrow_batch(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[object, str, JsonObject]]:
+    fixture = coordinator_tests.CoordinatorRetryRoutingTests()
+    fixture.file_ledger = True
+    fixture.setUp()
+    plan = fixture._batch_plan()
+    monkeypatch.setattr(
+        fixture,
+        "_batch_plan",
+        lambda: {**plan, "allowed_path": ["services/**"], "definition_of_done": ["register the service"]},
+    )
+    try:
+        batch_id = fixture._create_batch()["batch_id"]
+        brief = fixture._dispatch(batch_id, "architect")["brief"]
+        fixture._start(brief["dispatch_id"])
+        report = {
+            **fixture._base_report(brief, "architect"),
+            "commit_plan": PLAN,
+            "scope_extension": EXTENSION,
+        }
+        fixture._submit(brief["dispatch_id"], report)
+        yield fixture, batch_id, brief
+    finally:
+        fixture.tearDown()
+        # Undo the fixture's patches (addCleanup), or they leak into the next tests of the worker.
+        fixture.doCleanups()
+
+
+@pytest.mark.fmea
+def test_scope_extension_pending_recovers_in_the_same_batch(
+    narrow_batch: tuple[coordinator_tests.CoordinatorRetryRoutingTests, str, JsonObject],
+) -> None:
+    fixture, batch_id, _ = narrow_batch
+
+    with pytest.raises(CoordinatorError) as caught:
+        fixture._decide(batch_id, "accept")
+    _assert_fmea(caught.value, FmeaId.SCOPE_EXTENSION_PENDING)
+
+    extended = coordinator.extend_scope(fixture._args(batch=batch_id, **fixture._approval()))
+    assert extended["batch_id"] == batch_id
+    assert extended["added_paths"] == ["harness/registry.py"]
+
+    fixture._decide(batch_id, "accept")
+    batch = coordinator._load_batch(fixture.state_dir, batch_id)
+    assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
+    assert batch["allowed_paths"] == ["services/**"]
+    developer = fixture._dispatch(batch_id, "developer")["brief"]
+    assert "harness/registry.py" in developer["write_paths"]
+
+
+def test_the_auto_policy_extends_the_scope_without_a_human() -> None:
+    fixture = coordinator_tests.CoordinatorRetryRoutingTests()
+    fixture.file_ledger = True
+    fixture.setUp()
+    try:
+        fixture._auto_batch(
+            allowed_path=["services/**"], definition_of_done=["register the service"]
+        )
+        architect = fixture._auto_dispatch("architect")
+        fixture._start(architect["dispatch_id"])
+        # The report submit chain of the auto policy extends the scope and accepts the report.
+        fixture._submit(
+            architect["dispatch_id"],
+            {
+                **fixture._base_report(architect, "architect"),
+                "commit_plan": PLAN,
+                "scope_extension": EXTENSION,
+            },
+        )
+
+        batch = fixture._batch_record(fixture.batch_id)
+        decision = batch["dispatches"][0]["decision"]
+        assert (decision["decision"], decision["approved_by"]) == ("accept", "policy:auto")
+        assert batch.get("auto_stop") is None
+        assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
+        [extension] = batch["scope_extensions"]
+        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+        assert extension["dispatch_id"] == architect["dispatch_id"]
+    finally:
+        fixture.tearDown()
+        # `_auto_batch` patches config._config with addCleanup: undo it for the next tests.
+        fixture.doCleanups()
