@@ -29,7 +29,7 @@ pub const DISPATCH_STATES: [&str; 11] = [
 ];
 
 /// `RecoveryRoute`.
-pub const RECOVERY_ROUTES: [&str; 17] = [
+pub const RECOVERY_ROUTES: [&str; 18] = [
     "developer-retry",
     "same-candidate-rerun",
     "verification",
@@ -47,6 +47,7 @@ pub const RECOVERY_ROUTES: [&str; 17] = [
     "environmental-restart",
     "rewind",
     "accept-conditional",
+    "scope-extension",
 ];
 
 /// `RetryReason`.
