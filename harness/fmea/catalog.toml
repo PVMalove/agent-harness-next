@@ -526,3 +526,12 @@ detection = "`_reject_start_without_base` in `harness/orchestration/workflow/bat
 recovery = "bring the base into the issue branch with the command the message names (`git -C <worktree> merge --ff-only <base>`; merge or rebase onto the base when the branch already has commits of its own), then repeat the same `batch create`"
 test = "tests/fmea/test_batch_base_recovery.py::test_batch_base_missing_recovers_after_the_branch_takes_the_base"
 residual_risk = "a branch with its own commits that conflict with the upstream commits needs a conflict resolution; that is the resolver route, not this mode."
+
+[[failure_mode]]
+id = "780459a6-a824-4bd0-9cd2-71eb9624633a"
+title = "test-command-usage-error"
+mode = "The command wrapped by `test_summary.py` stops on its own usage error before any check runs, most often because two commands were glued into one line (`pytest ... python scripts/x.py --check`): the second command's words reach the first one as arguments, and the run reports a failure that no code caused."
+detection = "`summarize` in `skills/first-party/engineering/qa-gate/scripts/test_summary.py` sees a failed command whose output holds an argparse usage block (`usage:` and `<tool>: error: unrecognized arguments | the following arguments are required | argument ...`) and prints `FMEA: <guid> (test-command-usage-error)` with the catalog recovery after the summary."
+recovery = "read the `<tool>: error:` line of the summary, split glued commands so that each `test_summary.py -- bash -lc '<cmd>'` call runs exactly one command, correct the named argument, then run the same check again"
+test = "tests/fmea/test_test_summary_usage_recovery.py::test_test_command_usage_error_recovers_after_the_glued_command_is_split"
+residual_risk = "a tool that reports a usage error without the argparse `usage:` block is summarised as an ordinary failure; its own Diagnostics line still names the error."
