@@ -247,3 +247,57 @@ detection = "`build_report` in `harness/reporting/delivery_stats.py` sees no pul
 recovery = "check the epic number and its sub-issues, make sure their issue branches or session logs exist locally, or pass --tickets with the ticket numbers, then retry"
 test = "tests/fmea/test_stats_input_recovery.py::test_stats_epic_without_activity_recovers_with_the_right_tickets"
 residual_risk = "an epic whose branches were deleted after merge and whose session logs are gone has no local data; then only the tracker pull requests remain, and an offline run cannot recover it."
+
+[[failure_mode]]
+id = "47455eb1-469e-4cbd-98f4-995739b3641b"
+title = "context-package-budget-exceeded"
+mode = "The Context Package of a dispatch is larger than a configured limit: package tokens, package bytes, related tests, the memory section or the number of explicit starting files; the brief cannot be built."
+detection = "`build_context_package` in `harness/context_builder/context_builder.py` compares each size with its limit and raises `ContextPackageError` with `fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED`; the message names the limit, its value and the measured size."
+recovery = "narrow the batch scope (changed files or explicit starting files), or raise the limit named in the message in the project's context_package_policy or memory_policy above the measured size, then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_budget_exceeded_recovers_with_a_fitting_limit"
+residual_risk = "raising a limit makes the package fit but spends more of the worker context; the harness does not decide which of the two the operator should choose."
+
+[[failure_mode]]
+id = "27aacd84-a12b-40f4-8287-de0e1c034353"
+title = "context-package-starting-files-short"
+mode = "The changed files, their direct import neighbours and the seed paths give fewer starting files than `min_starting_files`; the Context Package is not built rather than silently smaller."
+detection = "`_select_starting_files` (diff route) or the static seed route of `build_context_package` in `harness/context_builder/context_builder.py` counts the available starting files and raises `ContextPackageError` with `fmea=FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT`; the message names the count and `min_starting_files`."
+recovery = "lower min_starting_files to the available count named in the message, or pass more seed paths that exist at the pinned commit, then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_starting_files_short_recovers_with_a_lower_minimum"
+residual_risk = "a lower minimum gives the worker less starting context; a ticket that needs more context should widen its seed paths instead."
+
+[[failure_mode]]
+id = "d2b334ba-56d2-439c-a434-dd148140b637"
+title = "repo-map-budget-exceeded"
+mode = "A Repo Map request does not fit its limits: more policy-approved files than `repo_map_policy.max_files`, `--max-tokens` above `repo_map_policy.max_tokens`, or `--max-tokens` too small for the Repo Map metadata; the Repo Map and the Context Package are not built."
+detection = "`_allowed_paths`, `_check_budget` and `_build_map` in `harness/repo_map/repo_map.py` compare the request with the policy and raise `PolicyError` with `fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED`; the message names the limit."
+recovery = "bring the Repo Map request within its limits: narrow repo_map_policy.allow_paths or raise repo_map_policy.max_files, keep --max-tokens at or below repo_map_policy.max_tokens and large enough for the metadata, then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_repo_map_budget_exceeded_recovers_with_a_fitting_limit"
+residual_risk = "a larger max_files makes the Repo Map slower on a big repository; narrowing allow_paths can hide files the worker needs."
+
+[[failure_mode]]
+id = "9a000b45-b789-453a-8853-a8c8c5795dd3"
+title = "parser-wheel-download-failed"
+mode = "A pinned parser wheel cannot be downloaded from files.pythonhosted.org (no network, a proxy refusal, a DNS or TLS failure, a timeout); the Repo Map parser bundle is not installed and the earlier bundle stays in place."
+detection = "`download_wheel` in `harness/repo_map/bundle_fetch.py` catches `OSError` from `urllib.request.urlopen` or the write and raises `ParserInstallError` with `fmea=FmeaId.PARSER_WHEEL_DOWNLOAD_FAILED`; the message names the wheel and the error."
+recovery = "restore network access to files.pythonhosted.org from this machine (proxy, DNS, firewall), then retry the parser installation"
+test = "tests/fmea/test_parser_install_recovery.py::test_parser_wheel_download_failed_recovers_when_the_network_is_back"
+residual_risk = "a local disk error while the wheel is written is caught by the same OSError and gets the network recovery; the OS error in the message is the only hint."
+
+[[failure_mode]]
+id = "b75b8946-ca7d-4135-9c11-45ccf6bfc6f9"
+title = "parser-language-unknown"
+mode = "A Repo Map parser installation is asked for no language or for a language the harness does not pin; nothing is downloaded."
+detection = "`install_languages` in `harness/repo_map/bundle_fetch.py` checks the requested keys against `LANGUAGES` and raises `ParserInstallError` with `fmea=FmeaId.PARSER_LANGUAGE_UNKNOWN`; the message names the unknown keys and lists the supported ones."
+recovery = "choose one or more languages from the supported list in the message, then retry the parser installation"
+test = "tests/fmea/test_parser_install_recovery.py::test_parser_language_unknown_recovers_with_a_listed_language"
+residual_risk = "none known: the supported list is fixed by the harness release."
+
+[[failure_mode]]
+id = "17f3583f-899a-4a5b-b713-aaf19d61c8ba"
+title = "parser-platform-unsupported"
+mode = "The interpreter and platform of the console (for example an old Python or an unsupported OS or CPU) have no pinned parser wheel; the Repo Map parser bundle cannot be installed there."
+detection = "`wheels_for` in `harness/repo_map/bundle_fetch.py` finds no pin for the interpreter/platform pair and raises `ParserInstallError` with `fmea=FmeaId.PARSER_PLATFORM_UNSUPPORTED`; the message names the pair and the distribution."
+recovery = "run the console in Python 3.12–3.14 on Windows x64, Linux x64 or macOS arm64, then retry the parser installation"
+test = "tests/fmea/test_parser_install_recovery.py::test_parser_platform_unsupported_recovers_in_a_supported_interpreter"
+residual_risk = "the supported set in the recovery text must change together with `.github/parser-bundle-release-wheels.json`; a release that widens the matrix leaves this text stale until it is edited."

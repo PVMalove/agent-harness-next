@@ -684,7 +684,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "direct import-graph neighbours",
-                "lower min_starting_files below 2",
+                "lower min_starting_files to the available count",
                 lambda: build_context_package(
                     repo, base, candidate, min_starting_files=2
                 ),
@@ -698,7 +698,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "static starting file",
-                f"seed_paths that exist at {candidate}",
+                "seed paths that exist at the pinned commit",
                 lambda: build_context_package(
                     repo,
                     candidate,
@@ -709,7 +709,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "max_package_size_bytes=1",
-                "raise max_package_size_bytes above",
+                "raise the limit named in the message",
                 lambda: build_context_package(
                     repo,
                     base,
@@ -720,7 +720,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "max_package_tokens=1",
-                "max_package_tokens above",
+                "above the measured size",
                 lambda: build_context_package(
                     repo, base, candidate, min_starting_files=1, max_package_tokens=1
                 ),
