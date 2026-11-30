@@ -38,6 +38,8 @@ else:
 
 GUIDE = "(.harness/instructions/git-workflow.md)"
 ISSUE_BRANCH = f"работай на issue-ветке {GUIDE}."
+# Префикс проанализированного режима отказа direct-commit (каталог FMEA, ADR 0041).
+DIRECT_COMMIT = "[direct-commit] "
 CALL_TEXT = re.compile(r"\bgit\b[\s\S]*\b(?:commit|push)\b")
 # `commit`/`push` as a whole token: not a part of an option (`--commit-plan-file`) or a name.
 ACTION_TOKEN = r"(?<![\w-])(?:commit|push)(?![\w-])"
@@ -334,7 +336,8 @@ def _push_block_reason(call: Call, base_branch: str) -> str:
         if not dest.startswith("integration/"):
             if _protected(dest, base_branch):
                 return (
-                    f"Zero Direct Commits: push с целевым рефом '{dest}' запрещён — "
+                    f"Zero Direct Commits: push с целевым рефом '{dest}' "
+                    "запрещён — "
                     f"{ISSUE_BRANCH}"
                 )
             continue
@@ -445,7 +448,8 @@ def block_reason(command: str, start: Path, project: Path) -> str:
             command, call, branch
         ):
             return (
-                f"Zero Direct Commits: коммит/push в защищённую ветку '{branch}' запрещён — "
+                f"{DIRECT_COMMIT}Zero Direct Commits: коммит/push в защищённую ветку "
+                f"'{branch}' запрещён — "
                 f"{ISSUE_BRANCH}"
             )
     return ""

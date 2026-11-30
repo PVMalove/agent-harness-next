@@ -43,3 +43,9 @@
   тикетами по областям (хуки, Python вне `orchestration`, остаток `orchestration`).
 - Поле `fmea` в Rust `ErrorBody` меняет протокол и выносится в отдельный эпик.
 - Новый remedy-шаг без записи и теста восстановления не принимается.
+- Хуки переведены в #1036. Хуки целевого проекта работают на stdlib Python 3.9 и пакет
+  `harness.fmea` не импортируют. Поэтому `scripts/fmea_catalog.py generate` вместе с `ids.py`
+  пишет stdlib-модуль `harness/project/hooks/hook_fmea.py` из каталога и таблицы решений
+  `harness/fmea/hooks.py`, а `generate --check` сверяет оба модуля. Таблица связывает
+  `reason_code` с `FmeaId` (`HOOK_FAILURE_MODES`) или записывает причину, по которой сценария
+  восстановления нет (`NO_RECOVERY`). Каждый `reason_code` хуков стоит ровно в одной из двух таблиц.

@@ -219,7 +219,7 @@ def check_text(text, tier=METADATA):
     pattern, message = tier
     text = MARKER.sub(lambda match: bodies[int(match.group(1))], text)
     if pattern.search(text):
-        fail(message)
+        fail("[public-attribution] " + message)
 
 
 def check_files(paths, tier=METADATA):
@@ -349,7 +349,7 @@ if [ "$PUBLISHES" = 1 ]; then
 import os, re, sys
 sys.exit(0 if re.search(os.environ["FORBIDDEN"], sys.stdin.read(), re.IGNORECASE) else 1)
 '; then
-    echo "Публикация заблокирована: непереданный commit message содержит запрещённую автоматическую атрибуцию или ссылку на сессию." >&2
+    echo "[public-attribution] Публикация заблокирована: непереданный commit message содержит запрещённую автоматическую атрибуцию или ссылку на сессию." >&2
     exit 2
   fi
 fi

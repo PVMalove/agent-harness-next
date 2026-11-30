@@ -13,6 +13,7 @@ from types import ModuleType
 
 import pytest
 
+from harness.fmea.ids import FmeaId
 from harness.health.hook_settings import script_envelope_id
 from harness.orchestration.contract import ContractError
 from harness.orchestration import hook_policy
@@ -35,6 +36,8 @@ def _load() -> ModuleType:
 
 
 hook_response = _load()
+GUID = "0b6f2a4e-3c1d-4e8a-9f2b-7d5c1a2b3c4d"
+OTHER_GUID = "5a1e9c3b-7f2d-4b6a-8c0e-1d2f3a4b5c6d"
 CRITICAL = sorted(h for h, (_, critical) in hook_response.HOOKS.items() if critical)
 NON_CRITICAL = sorted(
     h for h, (_, critical) in hook_response.HOOKS.items() if not critical
@@ -42,13 +45,94 @@ NON_CRITICAL = sorted(
 ADVISORY = sorted(hook_response.ADVISORY_HOOKS)
 
 
-def test_build_response_carries_the_six_fields() -> None:
+def test_build_response_carries_the_seven_fields() -> None:
     response = hook_response.build_response(
         "block-pr-merge", "standard", "block", "pr-merge", "remedy", "ref"
     )
 
+    assert list(response) == [
+        "hook_id",
+        "profile",
+        "decision",
+        "reason_code",
+        "fmea",
+        "remedy",
+        "evidence_ref",
+    ]
     assert list(response) == list(hook_response.ENVELOPE_FIELDS)
+    assert response["fmea"] is None
     assert parse_hook_response(json.dumps(response)) == response
+
+
+def test_build_response_accepts_only_a_known_hook_fmea_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        hook_response, "HOOK_FMEA", {"branch-name": (GUID, "hook-branch-name", "rename")}
+    )
+
+    response = hook_response.build_response(
+        "check-branch-name", "standard", "block", "branch-name", "rename", "ref", fmea=GUID
+    )
+
+    assert response["fmea"] == GUID
+    with pytest.raises(ValueError):
+        hook_response.build_response(
+            "check-branch-name", "standard", "block", "branch-name", fmea=OTHER_GUID
+        )
+
+
+def test_the_verdict_parser_accepts_a_catalog_fmea_id_or_null() -> None:
+    base = {
+        "hook_id": "check-branch-name",
+        "profile": "standard",
+        "decision": "block",
+        "reason_code": "branch-name",
+        "remedy": "",
+        "evidence_ref": None,
+    }
+
+    assert parse_hook_response(json.dumps({**base, "fmea": None}))["fmea"] is None
+    catalog_id = str(FmeaId.GIT_TIMEOUT)
+    assert parse_hook_response(json.dumps({**base, "fmea": catalog_id}))["fmea"] == catalog_id
+    for bad in (OTHER_GUID, 7, ""):
+        with pytest.raises(ContractError):
+            parse_hook_response(json.dumps({**base, "fmea": bad}))
+    with pytest.raises(ContractError):
+        parse_hook_response(json.dumps(base))
+
+
+def test_an_analysed_block_takes_its_fmea_id_and_remedy_from_the_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        hook_response,
+        "HOOK_FMEA",
+        {
+            "branch-name": (GUID, "hook-branch-name", "rename the branch"),
+            "unbounded-check": (OTHER_GUID, "hook-unbounded-check", "wrap the run"),
+        },
+    )
+
+    analysed = hook_response.decide(
+        "check-branch-name", "standard", 2, "[branch-name] bad name x\ncontext\n"
+    )
+    legacy = hook_response.decide("check-branch-name", "standard", 2, "bad name x\n")
+    foreign = hook_response.decide(
+        "check-branch-name", "standard", 2, "[unbounded-check] bad name x\n"
+    )
+    downgraded = hook_response.decide(
+        "require-bounded-check", "minimal", 2, "[unbounded-check] unbounded\n"
+    )
+    failed = hook_response.decide("check-branch-name", "standard", 1, "[branch-name] x")
+
+    assert (analysed["decision"], analysed["reason_code"]) == ("block", "branch-name")
+    assert (analysed["fmea"], analysed["remedy"]) == (GUID, "rename the branch")
+    assert (legacy["fmea"], legacy["remedy"]) == (None, "bad name x")
+    assert foreign["fmea"] is None
+    assert (downgraded["decision"], downgraded["fmea"]) == ("warn", OTHER_GUID)
+    assert str(downgraded["remedy"]).endswith(": wrap the run")
+    assert (failed["reason_code"], failed["fmea"]) == ("internal-error", None)
 
 
 @pytest.mark.parametrize(
@@ -71,7 +155,7 @@ def test_an_unregistered_value_is_a_contract_error(bad: dict[str, str]) -> None:
     }
     with pytest.raises(ValueError):
         hook_response.build_response(**fields)
-    line = json.dumps({**fields, "remedy": "", "evidence_ref": None})
+    line = json.dumps({**fields, "fmea": None, "remedy": "", "evidence_ref": None})
     with pytest.raises(ContractError):
         parse_hook_response(line)
 
@@ -89,6 +173,7 @@ def test_an_unregistered_value_is_a_contract_error(bad: dict[str, str]) -> None:
                 "profile": "standard",
                 "decision": "allow",
                 "reason_code": "ok",
+                "fmea": None,
                 "remedy": 1,
                 "evidence_ref": None,
             }
@@ -99,6 +184,7 @@ def test_an_unregistered_value_is_a_contract_error(bad: dict[str, str]) -> None:
                 "profile": "standard",
                 "decision": "allow",
                 "reason_code": "ok",
+                "fmea": None,
                 "remedy": "",
                 "evidence_ref": 7,
             }
@@ -249,6 +335,28 @@ def test_the_remedy_is_bounded() -> None:
     response = hook_response.decide("block-pr-merge", "standard", 2, "x" * 5000)
 
     assert len(response["remedy"]) == hook_response.REMEDY_LIMIT
+
+
+def test_the_minimal_downgrade_keeps_the_whole_bounded_stderr() -> None:
+    hook_id = next(
+        h for h in NON_CRITICAL if hook_response.HOOKS[h][0] != "ok" and h not in ADVISORY
+    )
+    stderr = "y" * hook_response.REMEDY_LIMIT
+
+    downgraded = hook_response.decide(hook_id, "minimal", 2, stderr)
+
+    assert downgraded["decision"] == "warn"
+    assert downgraded["remedy"].endswith(": " + stderr)
+
+
+def test_loading_the_envelope_leaves_the_bytecode_flag_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+
+    _load()
+
+    assert sys.dont_write_bytecode is False
 
 
 @pytest.mark.parametrize(

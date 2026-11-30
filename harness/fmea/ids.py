@@ -8,3 +8,10 @@ class FmeaId(StrEnum):
     """Член - режим отказа из каталога; значение - его постоянный GUID."""
 
     GIT_TIMEOUT = "869778d3-80c0-4702-97eb-88068b2baab1"
+    HOOK_BRANCH_NAME = "dc7fd21f-4972-4b26-a137-c3eb5afc0707"
+    HOOK_WORKTREE_BRANCH_NAME = "f8ab43bc-46bd-454f-ad0f-3928f8171314"
+    HOOK_SCRATCH_LOCATION = "9eb5a7c5-8f29-4c95-936c-f9b86dc6b997"
+    HOOK_QA_GATE_MISSING = "5bd67a15-0e4d-4b60-9710-35644666e60a"
+    HOOK_UNBOUNDED_CHECK = "f3b171b2-6929-4fb5-89e1-1e08c9aff3b9"
+    HOOK_PUBLIC_ATTRIBUTION = "62970d4e-7253-48f4-a563-b79109677b81"
+    HOOK_DIRECT_COMMIT = "25bb446d-91cd-4b6f-927e-1314cb20f44c"
