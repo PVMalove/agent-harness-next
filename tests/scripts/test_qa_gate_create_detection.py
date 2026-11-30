@@ -39,6 +39,9 @@ CREATES = [
     f"{API} -f source_branch=x",
     # A shell reading its commands from stdin cannot be told apart: fail closed.
     "bash <<'EOF'\ngh pr create --fill\nEOF",
+    # Data printed into a shell's stdin runs there.
+    "{ cat <<'EOF'\ngh pr create --head feature/x --fill\nEOF\n} | bash",
+    "echo 'gh pr create --fill' | sh",
     # An unclosed quote leaves the text unparsed: fail closed.
     "echo 'unclosed && gh pr create --fill",
 ]

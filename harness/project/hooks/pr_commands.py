@@ -167,6 +167,8 @@ class Parsed:
     opaque: list[str] = field(default_factory=list)
     # The code of `python -c`/`perl -e` style options: opaque as well, but data for the QA gate.
     code: list[str] = field(default_factory=list)
+    # A shell reads its commands from stdin: data piped or redirected into it may run (`… | bash`).
+    stdin_shells: list[str] = field(default_factory=list)
 
 
 def program(word: str) -> str:
@@ -521,6 +523,7 @@ def _add_command(words: list[str], source: str, out: Parsed, depth: int) -> None
             _parse(word, out, depth + 1)
     if _reads_stdin(argv, names):
         out.opaque.append(source)
+        out.stdin_shells.append(source)
     interpreter = next(
         (i for i, name in enumerate(names) if INTERPRETER.fullmatch(name)), None
     )
@@ -1172,6 +1175,9 @@ def creates_pr(command: str) -> bool:
     """
     parsed = parse(command)
     if any(_create_argv(argv, start) for argv in parsed.commands for start in positions(argv)):
+        return True
+    # Text a shell may read from stdin can run, whatever program printed it: decide on all of it.
+    if parsed.stdin_shells and CREATE_TEXT.search(command):
         return True
     return any(
         CREATE_TEXT.search(fragment)
