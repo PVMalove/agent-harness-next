@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 import pytest
 
@@ -141,7 +142,7 @@ def test_resume_auto_needs_a_batch_planned_under_auto() -> None:
     ("kind", "value"),
     [("pause", approval.AUTO_POLICY), ("resume-stop", "milestone")],
 )
-def test_only_a_human_recovery_may_carry_resume_auto(tmp_path, kind: str, value: str) -> None:
+def test_only_a_human_recovery_may_carry_resume_auto(tmp_path: Path, kind: str, value: str) -> None:
     batch = _stopped()
     if kind == "pause":
         batch["recovery_events"][0] = _event(
