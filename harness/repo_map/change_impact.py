@@ -654,7 +654,7 @@ def _selection_of(
         }
     )
     paths = [f"{name}/{leaf}" for name in dirs for leaf in ("Cargo.toml", "src/lib.rs")]
-    contents = blob_contents(repo, commit, paths, timeout)
+    contents = blob_contents(repo, commit, [*paths, "pyproject.toml"], timeout)
     crates: dict[str, RustCrate] = {}
     for name in dirs:
         package = _package_name(contents.get(f"{name}/Cargo.toml"))
@@ -662,7 +662,41 @@ def _selection_of(
             crates[name] = RustCrate(
                 package, contents.get(f"{name}/src/lib.rs") is not None
             )
-    return select_ticket_diff_tests(changed, crates)
+    selection = select_ticket_diff_tests(changed, crates)
+    roots = pytest_testpaths(contents.get("pyproject.toml"))
+    if roots is None:
+        return selection
+    return TicketDiffSelection(
+        tuple(path for path in selection.python_tests if under_testpaths(path, roots)),
+        selection.cargo_targets,
+        selection.changed,
+    )
+
+
+def pytest_testpaths(pyproject: bytes | None) -> tuple[str, ...] | None:
+    """`tool.pytest.ini_options.testpaths` of a `pyproject.toml`, or `None` when it sets none.
+
+    A test module outside these roots belongs to another runner (an e2e suite, a tool's own
+    tests): handed to the project's pytest stage it ends in exit code 4 before any test runs
+    (issue #1330, FMEA `verification-plan-path-rejected`)."""
+    if pyproject is None:
+        return None
+    try:
+        data = tomllib.loads(pyproject.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
+    roots = options.get("testpaths") if isinstance(options, dict) else None
+    if not isinstance(roots, list) or not roots or not all(isinstance(r, str) for r in roots):
+        return None
+    return tuple(root.strip("/") for root in roots)
+
+
+def under_testpaths(path: str, roots: Sequence[str]) -> bool:
+    """Whether `path` lies inside one of the pytest `testpaths` roots (`.` is the whole tree)."""
+    return any(
+        root in ("", ".") or path == root or path.startswith(f"{root}/") for root in roots
+    )
 
 
 def _package_name(manifest: bytes | None) -> str | None:

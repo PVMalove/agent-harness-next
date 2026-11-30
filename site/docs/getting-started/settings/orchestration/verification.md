@@ -113,7 +113,11 @@ developer-dispatch такого плана нет. Без политики де�
 **Выбор по diff тикета.** Если `ticket_diff_selection` включён и цель `integration/*`, планы
 retry, review **и QA** берут тесты из `base..candidate` (`ticket-diff`) и не расширяются до
 `full`. В выбор попадают добавленные и изменённые Python-тесты и соответствующие Rust test
-targets. Первый developer своего diff ещё не имеет, поэтому его план строится по ожидаемому diff:
+targets. Если `pyproject.toml` выбранного коммита задаёт `tool.pytest.ini_options.testpaths`,
+Python-тесты вне этих корней в выбор не попадают: тест другого runner (e2e-набор, собственные
+тесты инструмента) иначе завершил бы стадию pytest кодом 4 до запуска тестов (FMEA
+`verification-plan-path-rejected`). Без `testpaths` выбор прежний. Первый developer своего diff
+ещё не имеет, поэтому его план строится по ожидаемому diff:
 коммиты `base..snapshot` плюс файлы `--expected-file` из `batch preflight`. Если тестов в diff нет,
 остаются статические стадии, а стадия тестов получает `not_run` с причиной `no-tests-in-diff`.
 Команды этих brief coordinator выводит из плана, поэтому тикет, который меняет только Markdown

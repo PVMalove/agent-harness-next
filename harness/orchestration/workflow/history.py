@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
 from harness.memory.sources import allowed_paths, read_source
 from harness.orchestration import (
@@ -79,6 +80,7 @@ from harness.orchestration.core.git_utils import (
     _candidate_commit,
     _git_is_ancestor,
 )
+from harness.orchestration.core.scope import historical_scopes
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -720,7 +722,7 @@ def _accepted_qa_for_candidate(
             return report
     raise CoordinatorError(
         "publish requires accepted green QA evidence for the candidate commit",
-        remedy="accept green QA evidence for this candidate commit before publishing",
+        fmea=FmeaId.QA_EVIDENCE_MISSING,
     )
 
 
@@ -1149,7 +1151,7 @@ def _batch_for_ticket_branch(
         if not candidates:
             raise CoordinatorError(
                 "no batch has accepted green QA evidence for the candidate commit",
-                remedy="accept green QA evidence for this candidate commit, or pass --batch to disambiguate",
+                fmea=FmeaId.QA_EVIDENCE_MISSING,
             )
         raise CoordinatorError(
             "multiple batches have accepted green QA evidence for the candidate commit; pass --batch",
@@ -1656,7 +1658,7 @@ def _validate_dispatch(
         _validate_transition_binding(dispatch, batch)
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
-            or dispatch["transition"].get("allowed_paths") != batch.get("allowed_paths")
+            or dispatch["transition"].get("allowed_paths") not in historical_scopes(batch)
         ):
             raise CoordinatorError(
                 "dispatch approval does not match its planned writer and scope",
@@ -1731,9 +1733,12 @@ def _validate_dispatch(
             )
     # The brief's write scope is the batch's explicit scope; a batch planned before scopes existed
     # was bounded by the role's own write ceiling, which is what its brief recorded.
-    expected_paths = (
-        batch.get("allowed_paths", ceiling) if dispatch["access"] == "write" else []
+    recorded_scope = (
+        dispatch["allowed_paths"]
+        if "allowed_paths" in dispatch and dispatch["allowed_paths"] is not None
+        else batch.get("allowed_paths", ceiling)
     )
+    expected_paths = recorded_scope if dispatch["access"] == "write" else []
     design = dispatch.get("accepted_design")
     if design is not None and (
         not isinstance(design, dict)
@@ -1745,8 +1750,8 @@ def _validate_dispatch(
             remedy="the dispatch record accepted_design is malformed -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
-    if "allowed_paths" in dispatch and dispatch["allowed_paths"] != batch.get(
-        "allowed_paths"
+    if "allowed_paths" in dispatch and dispatch["allowed_paths"] not in historical_scopes(
+        batch
     ):
         raise CoordinatorError(
             "dispatch record allowed paths do not match the batch scope",

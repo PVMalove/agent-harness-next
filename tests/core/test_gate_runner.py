@@ -534,7 +534,7 @@ def test_a_refused_write_of_the_checkout_is_an_environment_refusal_with_an_opera
             run_gate(["true"], CleanRoomPolicy(repo, head), stop_on_failure=True)
     runs = storage_path(repo, "runs", "qa")
     assert raised.value.remedy.startswith("environment refusal:")
-    assert str(runs) in raised.value.remedy
+    assert str(runs) in raised.value.message
     assert "test -w" in raised.value.remedy
     assert "outside the sandbox" in raised.value.remedy
     assert list(runs.iterdir()) == []
@@ -581,7 +581,7 @@ def test_an_unwritable_alternates_file_is_an_environment_refusal(
             run_gate(["true"], CleanRoomPolicy(repo, head), stop_on_failure=True)
     assert "(alternates)" in raised.value.message
     assert raised.value.remedy.startswith("environment refusal:")
-    assert "objects" in raised.value.remedy
+    assert "objects" in raised.value.message
 
 
 def test_an_unlaunchable_git_is_a_gate_error_and_leaves_no_checkout_directory(

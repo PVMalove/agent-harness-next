@@ -75,6 +75,14 @@ python .harness/orchestration/coordinator.py --repo . batch preflight \
 Without `preflight_policy`, the coordinator limits the DoD (5), dependencies (3), files (12), services (1),
 diff (800 lines), and expected context (80k tokens). The `orchestration.example.json` example sets
 8/5/25/2/2000/150k. The project tunes these values through `preflight_policy`.
+
+With `--allowed-path`, the `batch preflight` answer contains `scope_hints`: Git-tracked tests under
+`tests/` that import a Python module from `--expected-file` and lie outside `allowed_paths`. Such
+tests are the most frequent reason to extend a batch after planning, so add the needed ones to
+`--allowed-path` before `batch create`. The hint is advisory only: when the Git query fails, the
+list is empty. How to extend the scope of a created batch is described in
+["Batch scope extension"](decisions.md#scope-extension).
+
 `context_package_policy` uses a conservative token estimate and reserves room for the system
 instructions. The byte limit remains only for diagnostic compatibility. `symbol_graph_depth`
 (2 by default) in this policy controls the import-graph depth for *every* automatic

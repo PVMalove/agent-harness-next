@@ -78,6 +78,13 @@ python .harness/orchestration/coordinator.py --repo . batch preflight \
 сервисы (1), diff (800 строк) и ожидаемый контекст (80k tokens). Пример `orchestration.example.json`
 задаёт 8/5/25/2/2000/150k. Проект меняет эти значения в `preflight_policy`.
 
+С `--allowed-path` ответ `batch preflight` содержит `scope_hints`: отслеживаемые Git тесты под
+`tests/`, которые импортируют Python-модуль из `--expected-file` и лежат вне `allowed_paths`.
+Именно такими тестами batch чаще всего приходится расширять после планирования, поэтому добавьте
+нужные из них в `--allowed-path` до `batch create`. Подсказка только рекомендательная: если запрос к
+Git не удался, список пуст. Как расширить scope уже созданного batch, описано в разделе
+[«Расширение scope batch»](decisions.md#scope-extension).
+
 `context_package_policy` оценивает токены с запасом и резервирует место для системных инструкций.
 Байтовый предел остался только для диагностики и совместимости. `symbol_graph_depth` (по умолчанию 2)
 задаёт глубину import-графа для *каждого* автоматического Context Package. Это касается и пакетов,

@@ -171,6 +171,43 @@ def test_direct_commit_recovers_on_an_issue_branch(project: Path) -> None:
     _assert_allowed(_hook(project, "block-direct-master", commit))
 
 
+@pytest.mark.fmea
+def test_public_metadata_file_unreadable_recovers_with_a_written_literal_file(
+    project: Path,
+) -> None:
+    publish = _command("gh issue comment 1 --body-file body.md", project)
+    blocked = _hook(project, "block-public-attribution", publish)
+    _assert_blocked(
+        blocked, "public-metadata-file-unreadable", FmeaId.HOOK_PUBLIC_METADATA_FILE_UNREADABLE
+    )
+
+    (project / "body.md").write_text("Отчёт о выполнении.\n", encoding="utf-8")
+    _assert_allowed(_hook(project, "block-public-attribution", publish))
+
+
+@pytest.mark.fmea
+def test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkout(
+    project: Path,
+) -> None:
+    _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
+    computed = _command('cd "$WORKTREE" && git commit -m x', project)
+    blocked = _hook(project, "block-direct-master", computed)
+    _assert_blocked(blocked, "direct-commit-unresolved", FmeaId.HOOK_DIRECT_COMMIT_UNRESOLVED)
+
+    _assert_allowed(_hook(project, "block-direct-master", _command("git commit -m x", project)))
+
+
+@pytest.mark.fmea
+def test_branch_force_delete_recovers_through_harness_branch_delete(project: Path) -> None:
+    blocked = _hook(
+        project, "block-dangerous-git", _command("git branch -D feature/issue-1-fix", project)
+    )
+    _assert_blocked(blocked, "branch-force-delete", FmeaId.HOOK_BRANCH_FORCE_DELETE)
+
+    guarded = _command(f"harness branch-delete {project} feature/issue-1-fix", project)
+    _assert_allowed(_hook(project, "block-dangerous-git", guarded))
+
+
 def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(project: Path) -> None:
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
     push = _command("git push origin HEAD:master", project)

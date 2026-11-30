@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import ClassVar, cast
 from unittest import mock
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.constants import BatchState
 from harness.orchestration.ledger import JsonValue
 from harness.orchestration import (
@@ -18036,7 +18037,7 @@ class CoordinatorRetryRoutingTableTests(unittest.TestCase):
                     self._route(stage, self._report(standards=None), "block-bypass")
                 self.assertIn("developer reason category", raised.exception.remedy)
 
-    def test_the_recovery_routes_are_exactly_the_documented_seventeen(self) -> None:
+    def test_the_recovery_routes_are_exactly_the_documented_eighteen(self) -> None:
         self.assertEqual(
             constants.RECOVERY_ROUTES,
             (
@@ -18057,6 +18058,7 @@ class CoordinatorRetryRoutingTableTests(unittest.TestCase):
                 "environmental-restart",
                 "rewind",
                 "accept-conditional",
+                "scope-extension",
             ),
         )
         for route in constants.RECOVERY_ROUTES:
@@ -18762,10 +18764,8 @@ class CoordinatorGuardHelperTests(unittest.TestCase):
                     "purpose is handed to a role as agent-to-agent protocol text",
                     caught.exception.message,
                 )
-                self.assertEqual(
-                    caught.exception.remedy,
-                    "rewrite purpose in English, keeping commands, paths, IDs and quoted evidence verbatim",
-                )
+                self.assertIs(caught.exception.fmea, FmeaId.BRIEF_TEXT_NOT_ENGLISH)
+                self.assertIn("translate the field named", caught.exception.remedy)
 
 
 class LedgerLockReleaseTests(unittest.TestCase):

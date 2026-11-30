@@ -110,7 +110,9 @@ in "Decisions and retries"). Opening a PR and the merge remain manual.
 
    The architect puts the proposed commit plan in the report's `commit_plan` field. `report submit`
    checks it by the same rules as the plan file below and refuses if the plan path is outside the
-   batch's `allowed_paths`: each role brief names them in `allowed_paths`. Accepting such a report pins
+   batch's `allowed_paths`: each role brief names them in `allowed_paths`. A path the report declares
+   in its `scope_extension` field is the exception: the batch then extends its scope (see
+   ["Batch scope extension"](decisions.md#scope-extension)). Accepting such a report pins
    the plan without a file. If the report does not carry a plan, accept may pin the plan from a file:
 
    ```bash
