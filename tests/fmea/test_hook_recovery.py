@@ -57,7 +57,9 @@ def project(tmp_path: Path) -> Path:
 
 
 def _env(project: Path) -> dict[str, str]:
-    return {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
+    """The hook environment; the test interpreter's directory supplies the bare `python` hooks exec."""
+    path = os.pathsep.join(filter(None, (str(Path(sys.executable).parent), os.environ.get("PATH"))))
+    return {**os.environ, "CLAUDE_PROJECT_DIR": str(project), "PATH": path}
 
 
 def _hook(project: Path, hook_id: str, payload: Mapping[str, object]) -> tuple[int, dict[str, object]]:
