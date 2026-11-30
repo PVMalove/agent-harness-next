@@ -157,3 +157,30 @@ detection = "`subprocess.run([\"git\", ...])` raises `OSError` in `_run_git` of 
 recovery = "install Git or put the directory with the git executable on PATH of the harness process, then retry"
 test = "tests/fmea/test_git_not_found_recovery.py::test_git_not_found_recovers_after_git_is_back_on_path"
 residual_risk = "the same OSError also covers a git binary that exists but cannot be executed (permissions, broken interpreter); the recovery text names PATH and installation, and the OS error in the message is the only hint for the other causes."
+
+[[failure_mode]]
+id = "e8b06a78-c413-4adc-a5bd-d82cda8166f2"
+title = "memory-eval-dataset-invalid"
+mode = "The `harness memory eval` dataset file is not UTF-8 JSON, cannot be read, or does not match the dataset schema (non-empty list of objects with unique positive integer `id`, non-empty `title` and `query`, unique repository-relative POSIX paths in `expected_sources`); the evaluation does not start."
+detection = "`load_golden_dataset` in `harness/memory/eval.py` catches `OSError`, `UnicodeError` or `json.JSONDecodeError`, or `validate_dataset` finds a schema violation, and raises `MemoryEvalError` with `fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID`; the message names the violated rule or the file."
+recovery = "fix the dataset named in the message: a non-empty UTF-8 JSON list of objects with unique positive integer id, non-empty title and query, and unique repository-relative POSIX paths in expected_sources, then retry"
+test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_dataset_invalid_recovers_after_the_dataset_is_fixed"
+residual_risk = "a file that is unreadable because of permissions gets the same recovery text; the message names the file but not the OS error."
+
+[[failure_mode]]
+id = "42aa02b5-190f-4430-a7d2-ab2d984897b4"
+title = "memory-eval-dataset-missing"
+mode = "The dataset path given to `harness memory eval` (or the default golden dataset) does not exist; the evaluation does not start."
+detection = "`load_golden_dataset` in `harness/memory/eval.py` catches `FileNotFoundError` and raises `MemoryEvalError` with `fmea=FmeaId.MEMORY_EVAL_DATASET_MISSING`; the message names the missing path."
+recovery = "pass --dataset with the path of an existing UTF-8 JSON dataset, then retry"
+test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_dataset_missing_recovers_after_the_path_exists"
+residual_risk = "a missing default golden dataset means a damaged harness installation; the recovery points to --dataset, and restoring the default file needs `harness update`."
+
+[[failure_mode]]
+id = "6b63a665-b40f-4149-ba80-2b511309c76e"
+title = "memory-eval-threshold-invalid"
+mode = "`--min-recall` or `--max-noise` of `harness memory eval` is not a finite number between 0 and 1; the evaluation does not start."
+detection = "`evaluate_memory` in `harness/memory/eval.py` checks both thresholds and raises `MemoryEvalError` with `fmea=FmeaId.MEMORY_EVAL_THRESHOLD_INVALID`."
+recovery = "set --min-recall and --max-noise to finite numbers between 0 and 1, then retry"
+test = "tests/fmea/test_memory_eval_recovery.py::test_memory_eval_threshold_invalid_recovers_with_thresholds_in_range"
+residual_risk = "none known: the check is deterministic and the valid range is fixed."
