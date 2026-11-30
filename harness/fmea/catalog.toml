@@ -139,3 +139,12 @@ detection = "`load_baseline` in `harness/reporting/baseline.py` validates the pa
 recovery = "regenerate the baseline with --save-baseline, then retry"
 test = "tests/fmea/test_stats_baseline_recovery.py::test_stats_baseline_recovers_after_regeneration"
 residual_risk = "regeneration replaces the old snapshot, so the comparison with the earlier state is lost; a file that is not JSON or cannot be read stays a legacy remedy."
+
+[[failure_mode]]
+id = "b4dd3478-7e25-4e22-8580-e2b0d2ad7a78"
+title = "stats-tracker-cli-missing"
+mode = "Delivery stats resolve an epic through the tracker CLI (`gh` for GitHub, `glab` for GitLab), and that CLI is not installed or not on PATH; the report is not built."
+detection = "`_gh` or `_glab` in `harness/reporting/delivery_stats.py` gets exit code 127 from `_run` and raises `StatsError` with `fmea=FmeaId.STATS_TRACKER_CLI_MISSING`; the message names the missing CLI."
+recovery = "install the tracker CLI (gh or glab) and put it on PATH, or pass --tickets to run offline"
+test = "tests/fmea/test_stats_tracker_cli_recovery.py::test_stats_tracker_cli_missing_recovers_offline"
+residual_risk = "an offline run with --tickets has no tracker data, so ticket titles, states and PR statistics stay empty; a CLI that is installed but not authenticated stays a legacy remedy."
