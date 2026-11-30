@@ -427,3 +427,21 @@ detection = "`_validate_checkout` in `harness/orchestration/workflow/delivery.py
 recovery = "remove or commit the files named in the message so `git status --porcelain` in the review checkout is empty, or pass a clean checkout at the candidate commit, then send the same dispatch again"
 test = "tests/fmea/test_delivery_recovery.py::test_review_checkout_dirty_recovers_after_the_checkout_is_cleaned"
 residual_risk = "an untracked file that a worker still needs is lost if the operator deletes it; the recovery names commit as the alternative."
+
+[[failure_mode]]
+id = "277e9315-a7fb-40c0-813b-4deb6020a6b7"
+title = "integration-record-missing"
+mode = "An integration command (`integration status`, `next`, `refresh`, `collect-ci`, `local-qa`) is run for a published ticket branch or a record id that has no integration record yet, usually because the wrap-up step `integration prepare` was skipped after publish."
+detection = "`_resolve_record` and `_load_record` in `harness/orchestration/workflow/integration.py` find no record for the ticket branch or the id and raise `CoordinatorError` with `fmea=FmeaId.INTEGRATION_RECORD_MISSING`."
+recovery = "run `coordinator.py --repo . integration prepare --ticket \"#<ID>\" --branch <issue-branch>` (add --batch <batch-id> when several batches published the branch), then repeat the integration command"
+test = "tests/fmea/test_integration_recovery.py::test_integration_record_missing_recovers_after_integration_prepare"
+residual_risk = "`integration prepare` refuses a branch without an accepted publish; that refusal is its own legacy error, and the branch must go through publish first."
+
+[[failure_mode]]
+id = "1c817b19-ed2e-444b-8fe6-d31b6deb8a58"
+title = "qa-evidence-missing"
+mode = "No batch of the ticket branch has accepted green QA evidence for the named candidate commit: QA has not run or not been accepted for it, or the command names another SHA (a refreshed or local HEAD instead of the published candidate); `qa evidence` and publish refuse."
+detection = "`_batch_for_ticket_branch` and `_accepted_qa_for_candidate` in `harness/orchestration/workflow/history.py` find no accepted completed QA report for the candidate and raise `CoordinatorError` with `fmea=FmeaId.QA_EVIDENCE_MISSING`."
+recovery = "name the candidate commit that the accepted QA covers (the published head of the issue branch); if QA did not run or was not accepted for this commit, run QA for it and accept its green report first, then retry"
+test = "tests/fmea/test_integration_recovery.py::test_qa_evidence_missing_recovers_with_the_candidate_qa_accepted"
+residual_risk = "a refreshed candidate has no QA of its own; naming the old candidate only permits PR preparation, and the refreshed pair still needs CI or local QA (integration-route part B)."
