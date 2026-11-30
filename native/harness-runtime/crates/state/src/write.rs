@@ -890,6 +890,11 @@ impl Applying<'_> {
         let record = item.record.clone().unwrap_or_default();
         match &item.place {
             Place::Typed(spec, id) => {
+                if spec.table == BATCH.table {
+                    // Issue #1330: a scope extension is appended, never rewritten or dropped.
+                    crate::policy::scope_extensions_append_only(&stored.record, &record)
+                        .map_err(|problem| invariant(format!("{path}: {problem}")))?;
+                }
                 if spec.table == BATCH.table && stored.record.get("state") != record.get("state") {
                     self.moves_generation = true;
                 }
