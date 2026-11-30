@@ -48,22 +48,15 @@ if project_dir:
                     raise SystemExit(3)
             # A worker in a linked worktree writes its role report to the coordinator inbox of
             # the main checkout: <main>/.harness/.sandboxes/scratch/inbox/<name>.json.
-            dot_git = proj / ".git"
-            if dot_git.is_file():
-                text = dot_git.read_text(encoding="utf-8").strip()
-                if text.startswith("gitdir:"):
-                    admin = Path(text[len("gitdir:"):].strip())
-                    if not admin.is_absolute():
-                        admin = proj / admin
-                    commondir = admin / "commondir"
-                    if commondir.is_file():
-                        common = Path(commondir.read_text(encoding="utf-8").strip())
-                        if not common.is_absolute():
-                            common = admin / common
-                        inbox = (common.resolve().parent / ".harness" / ".sandboxes"
-                                 / "scratch" / "inbox").resolve()
-                        if resolved.parent == inbox and resolved.suffix == ".json":
-                            raise SystemExit(3)
+            # In the main checkout .git is a directory: read_text raises OSError, and the path is blocked.
+            try:
+                admin = proj / (proj / ".git").read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+                common = admin / (admin / "commondir").read_text(encoding="utf-8").strip()
+                inbox = (common.resolve().parent / ".harness/.sandboxes/scratch/inbox").resolve()
+            except OSError:
+                inbox = None
+            if resolved.parent == inbox and resolved.suffix == ".json":
+                raise SystemExit(3)
             raise SystemExit(2)
         value = resolved.relative_to(proj).as_posix()
         parts = resolved.relative_to(proj).parts
