@@ -48,6 +48,7 @@ from harness.orchestration.core.git_utils import (
     _fetch_ref_tip,
     _remote_branch_tip,
 )
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -88,6 +89,7 @@ from harness.orchestration.workflow import rebase
 from harness.orchestration.workflow import rebaser
 from harness.orchestration.workflow import resolver_state
 from harness.orchestration.workflow import supersede
+from harness.orchestration.workflow import scope_extension
 from harness.orchestration.workflow.attention import (
     _apply_attention,
     _attention_findings,
@@ -1319,7 +1321,7 @@ def _scope_warnings(
     """
     if report.get("role") == "architect":
         return (
-            plan_rules.paths_outside_scope(plan, batch.get("allowed_paths"))
+            plan_rules.paths_outside_scope(plan, effective_allowed_paths(batch))
             if plan is not None
             else []
         )
@@ -1527,6 +1529,34 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 auto_policy.validation_stop(repo, batch, exc),
                 detected_by="batch auto-decide",
             )
+        # A report that names a scope extension (issue #1330): the approval policy appends it
+        # inside the writer's ceiling; a manual accept waits for 'batch extend-scope'.
+        requested = scope_extension.requested_paths(batch, report)
+        by_policy = auto_inputs is not None or getattr(args, "_policy_auto_accept", False)
+        if requested and by_policy and approvals.auto_active(config, batch):
+            try:
+                scope_extension.check_ceiling(repo, config, batch, requested)
+            except CoordinatorError as exc:
+                return auto_policy.persist_stop(
+                    ledger,
+                    repo,
+                    root,
+                    config,
+                    batch,
+                    auto_policy.validation_stop(repo, batch, exc),
+                    detected_by="batch auto-decide",
+                )
+            batch = scope_extension.append(
+                ledger,
+                batch,
+                requested,
+                str(report["scope_extension"]["reason"]),
+                scope_extension.policy_approval(),
+                "policy",
+                pending[0]["dispatch_id"],
+            )
+        elif requested and args.decision in {"accept", "override-warning"}:
+            raise scope_extension.pending_error(requested)
         if auto_inputs is not None:
             resolution = auto_policy.resolve(
                 repo, root, config, batch, dispatch, report, auto_inputs

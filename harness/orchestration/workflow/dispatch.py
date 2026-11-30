@@ -63,6 +63,7 @@ from harness.orchestration.core.git_utils import (
     _commit_evidence,
     _git_is_ancestor,
 )
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -616,7 +617,7 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
             "worktree": batch["worktree"],
             "worker_worktree": getattr(args, "worktree", None) or batch["worktree"],
             "zone": batch.get("zone"),
-            "allowed_paths": batch.get("allowed_paths"),
+            "allowed_paths": effective_allowed_paths(batch),
             "base_sha": batch["base_commit"],
             "candidate_sha": candidate,
             "snapshot_sha": snapshot,
@@ -1219,7 +1220,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         # A writer's scope is the batch's explicit scope; a batch planned before scopes existed
         # was bounded by the role's write ceiling alone.
         write_paths = (
-            batch.get("allowed_paths", ceiling) if role["mode"] == "write" else []
+            (effective_allowed_paths(batch) or ceiling) if role["mode"] == "write" else []
         )
         if not paths_inside(write_paths, ceiling):
             raise CoordinatorError(
@@ -1593,7 +1594,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         ]
         if "writer_role" in batch:
             transition["writer_role"] = writer_role
-            transition["allowed_paths"] = batch["allowed_paths"]
+            transition["allowed_paths"] = effective_allowed_paths(batch)
         if runtime_images is not None:
             transition = operational_guards.bind_transition(
                 transition, {"runtime_images": runtime_images}
@@ -1731,7 +1732,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             "zone": batch.get("zone"),
             "write_paths": write_paths,
             # The batch scope every role sees, so a read-only architect plans inside it (#1015).
-            "allowed_paths": batch.get("allowed_paths"),
+            "allowed_paths": effective_allowed_paths(batch),
             "branch": batch["branch"],
             "worktree": batch["worktree"],
             "definition_of_done": batch["definition_of_done"],

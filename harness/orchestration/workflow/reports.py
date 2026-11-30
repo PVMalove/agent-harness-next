@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration import operational_hold
 from harness.orchestration.contract import NO_GATE_WORK_ROLES
 from harness.orchestration.core import config as core_config
@@ -1681,13 +1682,42 @@ def _validate_reported_commit_plan(
     )
     allowed = dispatch.get("allowed_paths", allowed_paths)
     outside = plan_rules.paths_outside_scope(plan, allowed)
-    if outside:
+    undeclared = plan_rules.outside_scope(outside, scope_extension_paths(report))
+    if undeclared:
         raise CoordinatorError(
-            f"completion report commit_plan names paths outside the batch allowed_paths: "
-            f"{', '.join(outside)} (allowed_paths: {', '.join(cast(list[str], allowed))})",
-            remedy="keep only paths inside allowed_paths in commit_plan expected_paths, "
-            "describe a path the plan needs beyond them in risks, and resubmit the report",
+            f"completion report commit_plan names paths outside the batch allowed_paths and "
+            f"its scope_extension: {', '.join(undeclared)} "
+            f"(allowed_paths: {', '.join(cast(list[str], allowed))})",
+            fmea=FmeaId.REPORT_PLAN_OUTSIDE_SCOPE,
         )
+
+
+def scope_extension_paths(report: JsonObject) -> list[str]:
+    """The paths a report's optional ``scope_extension`` asks to add to the batch scope (issue
+    #1330); an empty list without one. The field is ``{"paths": [...], "reason": "..."}``."""
+    extension = report.get("scope_extension")
+    if extension is None:
+        return []
+    if (
+        not isinstance(extension, dict)
+        or set(extension) != {"paths", "reason"}
+        or not _non_empty(extension.get("reason"))
+    ):
+        raise CoordinatorError(
+            "completion report scope_extension must be {\"paths\": [...], \"reason\": \"...\"} "
+            "with a non-empty reason",
+            remedy="report scope_extension as an object with a list of repository-relative "
+            "paths or globs and the reason the work needs them",
+        )
+    paths = _strings(extension["paths"], "completion report scope_extension.paths")
+    for path in paths:
+        if path.startswith("/") or "\\" in path or ".." in path.split("/"):
+            raise CoordinatorError(
+                f"completion report scope_extension path {path!r} is not repository-relative",
+                remedy="name repository-relative paths or globs without a leading '/', a "
+                "backslash or '..'",
+            )
+    return paths
 
 
 def _validate_report(
@@ -1858,12 +1888,14 @@ def _validate_report(
                 )
         # A developer's change outside write_paths is recorded and shown as a scope warning that
         # only an explicit override-warning accepts (issue #633); other write roles stay strict.
-        if role.get("name") != SCOPE_WARNING_ROLE and plan_rules.outside_scope(
+        outside_write = plan_rules.outside_scope(
             (path.replace("\\", "/") for path in changed_files), dispatch["write_paths"]
-        ):
+        )
+        if role.get("name") != SCOPE_WARNING_ROLE and outside_write:
             raise CoordinatorError(
-                "completion report changed_files must remain inside the approved scope",
-                remedy="keep completion report changed_files inside the brief's write_paths",
+                "completion report changed_files must remain inside the approved scope; "
+                f"outside the brief's write_paths: {', '.join(outside_write)}",
+                fmea=FmeaId.REPORT_CHANGED_FILES_OUTSIDE_SCOPE,
             )
         if repo is not None:
             (history or FixForwardHistory(repo)).validate_report(
