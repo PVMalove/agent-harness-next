@@ -499,3 +499,12 @@ detection = "`attest` in `harness/orchestration/runtime_attestation.py` compares
 recovery = "do not rewrite history to match the snapshot: either start the worker in a checkout whose HEAD is the snapshot_commit, or create a new dispatch that pins the current candidate as its snapshot_commit, then repeat"
 test = "tests/fmea/test_snapshot_recovery.py::test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot"
 residual_risk = "a new dispatch on the moved candidate discards the old brief's context; work done on the old snapshot that is not in the new candidate must be carried by the coordinator."
+
+[[failure_mode]]
+id = "a05d24ed-f818-4007-a25c-0f0f201fdfd6"
+title = "report-changed-files-mismatch"
+mode = "A write role's completion report lists `changed_files` that differ from the Git diff of its `commit_sha` against the dispatch base (a file left out, an extra or uncommitted file, a stale list from before the last commit); `report submit` records nothing."
+detection = "`validate_report` in `harness/orchestration/workflow/fix_forward.py` compares the reported list with the diff between the dispatch base and `commit_sha` and raises `CoordinatorError` with `fmea=FmeaId.REPORT_CHANGED_FILES_MISMATCH`; the message lists the files only in the report and only in the diff."
+recovery = "regenerate changed_files from Git with `git diff --name-only <dispatch base>..<commit_sha>` (the base is the brief's snapshot_commit, or the rebase target for a rebase), put exactly that list into the report, then submit it once"
+test = "tests/fmea/test_changed_files_recovery.py::test_report_changed_files_mismatch_recovers_with_the_diff_of_commit_sha"
+residual_risk = "a change left uncommitted in the worktree is in neither list; the report passes while the work is incomplete, and review of the candidate catches it."
