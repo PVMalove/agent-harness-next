@@ -328,3 +328,21 @@ detection = "`prepare` in `harness/runtime_cutover.py` sees some but not all app
 recovery = "repeat the update with all three of --approved-by, --approved-at and --reason, or with none of them"
 test = "tests/fmea/test_runtime_cutover_recovery.py::test_runtime_cutover_approval_partial_recovers_with_all_or_no_flags"
 residual_risk = "the approval values come from a human; an agent that fills in missing values itself would bypass the approval, so an agent only drops the partial flags or asks the human."
+
+[[failure_mode]]
+id = "84f48e61-5872-4b03-b520-309fbc38a3e4"
+title = "hook-public-metadata-file-unreadable"
+mode = "A commit message, PR/MR body or tracker comment is passed by a file that the hook cannot read when it checks the command: the path is a shell variable, the text comes from stdin, or the same command writes the file before it publishes; the publication is refused unchecked."
+detection = "`block-public-attribution.sh` finds no file at the path of `-F`/`--file`/`--body-file`/`--description-file`/`-F field=@` or sees stdin, and exits 2 with the prefix `[public-metadata-file-unreadable]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "write the text to a file with a separate tool call first (Write, or its own Bash command), then run the publication alone with that literal path, no shell variable and no stdin, and retry"
+test = "tests/fmea/test_hook_recovery.py::test_public_metadata_file_unreadable_recovers_with_a_written_literal_file"
+residual_risk = "a literal path of a file that exists but holds stale text passes this check; the hook then checks the stale text, not the one the agent meant."
+
+[[failure_mode]]
+id = "8451d526-0340-407c-b0a0-d4d7a5aede91"
+title = "hook-direct-commit-unresolved"
+mode = "A `git commit` or `git push` comes in a form whose checkout the hook cannot determine (a `cd` chain with `$`, substitutions, pipes or `||`, interpreter code, a command from a variable, `GIT_DIR`/`GIT_WORK_TREE`) or cannot parse; the hook cannot tell a protected branch from an issue branch and refuses the command."
+detection = "`block_reason` in `harness/project/hooks/direct_commits.py` returns `UNPARSED`, `UNRESOLVED` or `WORKDIR_UNRESOLVED` with the prefix `[direct-commit-unresolved]`; `hook_response.py` answers `block` with this `fmea` id."
+recovery = "run git commit or git push as a single plain command from the directory of the issue checkout (no cd chain, variables, substitutions or pipes), then retry"
+test = "tests/fmea/test_hook_recovery.py::test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkout"
+residual_risk = "a plain command still runs from the session directory; a session whose directory is the main checkout on a protected branch then gets the direct-commit block instead, and must switch to its issue worktree first."

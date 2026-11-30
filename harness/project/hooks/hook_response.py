@@ -109,6 +109,8 @@ EXTRA_REASONS: Dict[str, Tuple[str, ...]] = {
         "apply-patch-unparseable",
     ),
     "block-scratch-outside-docs-tasks": ("apply-patch-unparseable",),
+    "block-public-attribution": ("public-metadata-file-unreadable",),
+    "block-direct-master": ("direct-commit-unresolved",),
 }
 PROFILES = ("minimal", "standard", "strict")
 DEFAULT_PROFILE = "standard"
