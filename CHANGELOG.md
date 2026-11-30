@@ -2,6 +2,12 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
+## [Unreleased]
+
+### Fixed
+
+- **[Отчёт воркера из worktree]:** внешний воркер `/implement`, запущенный в issue-worktree, снова записывает отчёт роли штатным `Write` по выданному `report_staging_path`: хук `block-scratch-outside-docs-tasks.sh` пропускает `.json`-файл прямо в `.harness/.sandboxes/scratch/inbox/` основной копии того же репозитория. Остальные пути вне worktree, включая другие файлы основной копии и inbox другого репозитория, хук по-прежнему блокирует. (#1322)
+
 ## [2.0.3] - 2026-11-27
 
 ### Fixed
