@@ -12,7 +12,17 @@ from typing import cast
 
 import pytest
 
+from harness.fmea.ids import FmeaId
 from tests.conftest import find_bash
+
+# The preflight reasons with an analysed recovery and their FMEA catalog entries (#1331).
+PREFLIGHT_FMEA = {
+    "project_dir_mismatch": FmeaId.TEST_AUTHOR_PROJECT_DIR_MISMATCH,
+    "checkout_mismatch": FmeaId.TEST_AUTHOR_CHECKOUT_MISMATCH,
+    "agent_missing": FmeaId.TEST_AUTHOR_RUNTIME_MISSING,
+    "guard_hook_unavailable": FmeaId.TEST_AUTHOR_RUNTIME_MISSING,
+    "runner_unavailable": FmeaId.TEST_AUTHOR_RUNTIME_MISSING,
+}
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFLIGHT = ROOT / "harness" / "project" / "hooks" / "test-author-preflight.sh"
@@ -154,7 +164,12 @@ def _answer(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
     assert result.returncode == 0
     assert result.stderr == ""
     assert len(result.stdout.splitlines()) == 1
-    return cast(dict[str, object], json.loads(result.stdout))
+    answer = cast(dict[str, object], json.loads(result.stdout))
+    # A reason with an analysed recovery names its catalog entry (#1331); the rest of the
+    # contract is the same answer as before.
+    expected = PREFLIGHT_FMEA.get(str(answer.get("reason")))
+    assert answer.pop("fmea", None) == (expected.value if expected else None)
+    return answer
 
 
 def test_preflight_activates_only_after_probe_and_scoped_hook_contract_passes(

@@ -14,7 +14,19 @@
 set -u
 
 disabled() {
-  printf '{"status":"disabled","reason":"%s"}\n' "$1"
+  # A reason with an analysed recovery names its FMEA catalog entry (#1331); a parity test keeps
+  # these GUIDs equal to harness/fmea/catalog.toml.
+  case "$1" in
+    project_dir_mismatch) FMEA="b4d9895e-e29a-40fd-92cb-6ffad16f98ac" ;;
+    checkout_mismatch) FMEA="df494a29-3cf5-438f-861b-735c7baa14f9" ;;
+    agent_missing|guard_hook_unavailable|runner_unavailable) FMEA="c13e845a-19d0-4d89-8bf4-b38b9dc10729" ;;
+    *) FMEA="" ;;
+  esac
+  if [ -n "$FMEA" ]; then
+    printf '{"status":"disabled","reason":"%s","fmea":"%s"}\n' "$1" "$FMEA"
+  else
+    printf '{"status":"disabled","reason":"%s"}\n' "$1"
+  fi
   exit 0
 }
 
