@@ -1016,6 +1016,28 @@ class RepoMapContractTests(ContextBuilderFixture):
         self.assertIn("something went wrong", raised.exception.message)
         self.assertIn("do the specific fix", raised.exception.remedy)
 
+    def test_a_trailing_fmea_line_does_not_reach_the_parsed_remedy(self) -> None:
+        """Проверить, что строка FMEA после REMEDY в stderr Repo Map не попадает в рекомендацию."""
+        for stderr in (
+            "ERROR: git timed out\nREMEDY: do the specific fix\n",
+            "ERROR: git timed out\nREMEDY: do the specific fix\n"
+            "FMEA: 00000000-0000-4000-8000-000000000000 (some-mode)\n",
+        ):
+            with self.subTest(stderr=stderr):
+                fake = subprocess.CompletedProcess(
+                    args=["repo_map"], returncode=2, stdout="", stderr=stderr
+                )
+                with _patch_repo_map_call(fake):
+                    with self.assertRaises(ContextPackageError) as raised:
+                        build_context_package(
+                            self.repo,
+                            self.base_commit,
+                            self.candidate_commit,
+                            min_starting_files=1,
+                        )
+                self.assertEqual("Repo Map failed: git timed out", raised.exception.message)
+                self.assertEqual("do the specific fix", raised.exception.remedy)
+
     def test_a_nonzero_exit_with_unrecognised_stderr_still_raises_with_a_remedy(
         self,
     ) -> None:

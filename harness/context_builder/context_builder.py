@@ -197,10 +197,13 @@ def _changed_files(
 
 
 def _repo_map_error_from_stderr(stderr: str) -> ContextPackageError:
-    r"""Распарсить ошибку и рекомендацию из контракта `ERROR: <msg>\nREMEDY: <action>` в stderr Repo Map CLI."""
+    r"""Распарсить ошибку и рекомендацию из контракта `ERROR: <msg>\nREMEDY: <action>` в stderr Repo Map CLI.
+
+    Завершающая строка `FMEA: <guid> (<title>)` от `print_and_exit` в рекомендацию не попадает.
+    """
     text: str = (stderr or "").strip()
     match: re.Match[str] | None = re.match(
-        r"ERROR:\s*(.+?)\s*\nREMEDY:\s*(.+)", text, re.DOTALL
+        r"ERROR:\s*(.+?)\s*\nREMEDY:\s*(.+?)(?:\s*\nFMEA:[^\n]*)?\s*\Z", text, re.DOTALL
     )
     if match:
         return ContextPackageError(
