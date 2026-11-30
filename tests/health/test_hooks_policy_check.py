@@ -111,7 +111,7 @@ def test_health_explains_one_hook_and_reports_an_observed_denial(repo: Path) -> 
     assert after.returncode == 0, after.stderr
     observed = json.loads(after.stdout)["last_observation"]
     assert observed["decision"] == "block"
-    assert observed["reason_code"] == "scratch-location"
+    assert observed["reason_code"] == "pr-body-location"
     assert observed["body_executed"] is True
     assert observed["event"] == "PreToolUse"
     assert observed["tool"] == "Write"
