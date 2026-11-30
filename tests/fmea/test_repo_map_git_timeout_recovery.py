@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -17,9 +16,11 @@ RUN = "harness.repo_map.git_source.subprocess.run"
 READ_SECONDS = 30
 
 
-def _git_read_of_fixed_length(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-    if kwargs["timeout"] < READ_SECONDS:
-        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+def _git_read_of_fixed_length(
+    command: list[str], *, timeout: int, **_: object
+) -> subprocess.CompletedProcess[bytes]:
+    if timeout < READ_SECONDS:
+        raise subprocess.TimeoutExpired(command, timeout)
     return subprocess.CompletedProcess(args=command, returncode=0, stdout=b"ok", stderr=b"")
 
 

@@ -9,13 +9,8 @@ import pytest
 
 from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
-from harness.reporting.baseline import (
-    BASELINE_SCHEMA_VERSION,
-    baseline_snapshot,
-    load_baseline,
-    save_baseline,
-)
-from harness.reporting.common import StatsError
+from harness.reporting.baseline import baseline_snapshot, load_baseline, save_baseline
+from harness.reporting.common import BASELINE_SCHEMA_VERSION, StatsError
 
 TELEMETRY = {"status": "ok", "input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
 OUTDATED = {
