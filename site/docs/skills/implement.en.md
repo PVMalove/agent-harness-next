@@ -57,6 +57,7 @@ offer `/fast-implement`. For a `pipeline::full` ticket, explain that the route n
 on the tracker and run `/fast-implement`. A `ledger_busy` answer is not unavailability: another coordinator operation holds
 the ledger lock, so repeat the command after its `retry_after_seconds`. Do not repair and do not
 infer the opt-in capability. Take one ticket to a terminal batch state before starting the next.
+The only exception is an [error stop](#error-stops).
 
 Before any tracker write, confirm this session is rooted in the main checkout. For an existing
 issue worktree, follow `references/issue-worktree.md` → Session write access for this runtime (Claude
@@ -323,14 +324,18 @@ it precedes the automatic path, which starts at `batch approve`. Pass only:
 Pass nothing else, and never choose the decision yourself. After a refused command, run
 `batch auto-report --batch <id>` to observe the evidence. This read-only command does not record a
 stop. If it shows `observed_stop`, run `batch auto-decide --batch <id>` to record the pause, even
-without a pending report, then show `batch auto-report` again. The automatic path ends permanently
-at that pause. Check `batch decision-packet`, `dispatch status`, and `ledger validate` before you
+without a pending report, then show `batch auto-report` again. The automatic path ends at that
+pause until a human recovery hands it back. Check `batch decision-packet`, `dispatch status`, and `ledger validate` before you
 offer waiting, fixing the start, a human-approved `batch resume-stop`, or `batch rewind --to <gate>`
 to repeat an earlier gate. If the infrastructure budget is exhausted, the batch stays paused until
 such a human decision. Use the playbook's "Operator recovery" procedure. The original stop stays in
-the history; all later approvals, including recognized 429 continuations, follow `manual_all`.
-Honor an approval the human already gave explicitly in this session for the concrete operation;
-never invent one.
+the history; all later approvals, including recognized 429 continuations, follow `manual_all`
+unless the human's recovery command carries `--resume-auto` (ADR 0047). When you present
+`batch resume-stop` or `batch rewind` for the human to run, include `--resume-auto` unless the
+human asked to keep the batch manual; then `batch auto-decide` continues the automatic path. Honor
+an approval the human already gave explicitly in this session for the concrete operation; never
+invent one, and never write `--approved-by` with a human's name for a step that human did not
+approve.
 
 When a stage's report is `blocked` only by an infrastructure failure although its work looks
 complete (for example, the developer's commits match the plan), a human may decide
@@ -472,6 +477,12 @@ infrastructure budget. A ready but unsent report takes the playbook's "Deliverin
 after a tool refusal" section, not another developer run. Keep the original file and check results
 and the relay provenance.
 
+#### Error stops
+
+Before calling a human about an error, follow [`references/error-stops.md`](#error-stops): at most
+two `FMEA:` recovery attempts, then on an error stop (at once for an error without `FMEA:`) the RCA
+phase with its bug ticket and the next free ticket.
+
 #### The worker prompt
 
 Every worker prompt is this template, filled from the result of `dispatch send` and the CLI call
@@ -580,8 +591,8 @@ Then offer `/to-pull-requests <ticket>`. Do not run it automatically,
 do not open or merge a PR, do not write to the integration branch, and do not close the ticket with this skill. A pull
 request needs the developer's explicit confirmation under every `approval_policy`; auto-merge is
 prohibited. Leave
-`status::in-progress` on the ticket: closing it and moving the unblocked dependents to `status::ready` is done by
-`/to-pull-requests` after the merge.
+`status::in-progress` on the ticket: replacing it with `status::done`, closing the ticket and moving the unblocked dependents to `status::ready` is
+done by `/to-pull-requests` after the merge.
 
 </div>
 
@@ -711,6 +722,58 @@ The worker probes and self-reports its actual canonical Git top-level, branch an
 checkout at the same SHA is still the wrong path for a writer. Keep the coordinator and its CLI
 repo/state address in the main checkout. Never reset a candidate to satisfy a stale brief.
 
+### Error stops (`references/error-stops.md`) { #error-stops }
+
+Read this when an error interrupts the coordinator, before calling a human about it. The overall
+picture is on the [Error stops and RCA](../concepts/error-stops.md) page.
+
+An **error stop** is any call to a human caused by an error: a hook block, an unexpected failure, or
+a dead end with no analysed way forward. Ordinary questions are not error stops: an unclear
+requirement, a choice of solution, or a planned confirmation gate (an approval the
+`approval_policy` requires, opening a PR). A stop that `SKILL.md` prescribes without an error, such
+as an open blocker, is not one either, and neither is a recovery route of `recovery.md` or the
+playbook that continues without a human. This is the definition of the `diagnosing-bugs` skill's
+"RCA phase — on an error stop"; if the two ever differ, that phase's definition applies.
+
+**Before an error stop**, handle the error by its output:
+
+1. **An `FMEA: <guid> (<title>)` line**: apply the `recovery` of that
+   [FMEA catalog](../concepts/fmea.md) entry, which is the printed remedy
+   (`harness fmea show <title|id>` prints the entry), and repeat the failed step. Make at most two
+   such recovery attempts for the same error; the third occurrence is an error stop (ADR 0046). The
+   source also provides for a `fmea` field beside `reason_code` in a hook's JSON answer, but hooks
+   do not return it yet: their remedies stay hints. A worker dispatch is still retried only through
+   the routes and budgets that `batch decision-packet` shows.
+2. **No `FMEA:` line:** the error has no analysed recovery. Do not try its remedy: it is an error
+   stop at once. A remedy without an `FMEA:` line is only a hint for the human and the RCA phase.
+   Your own slip that the output names directly (a mistyped flag, command or path, a missing
+   argument) is not a harness error: correct the call and continue.
+
+**On an error stop**, call the human, keep the stopped work for the human's decision, and continue
+without waiting for an answer:
+
+1. Under `approval_policy: auto`, record the pause first (`auto-path.md`). Leave the paused batch
+   and the stopped ticket's `status::*` label as they are: the human chooses the batch's route.
+2. Run the RCA phase of the `diagnosing-bugs` skill ([RCA phase](diagnosing-bugs.md#rca)). It ends
+   with
+   `RCA draft: <path>; bug ticket: <link | none: <reason>>. Continue with the next free ticket.`
+   The phase files the bug ticket, or comments on its duplicate, without asking.
+3. Report the stopped ticket, its batch, the draft path and the bug ticket link in one line: this
+   is the call to the human. Then take the next free ticket: run the frontier query of
+   `.harness/instructions/issue-tracker.md` → Wayfinding operations on the stopped ticket's parent
+   epic and keep only `afk` + `pipeline::full` tickets: a `pipeline::fast` ticket goes through
+   `/fast-implement`. The query's own order picks the first one. On GitHub or GitLab, claim it by
+   that section's Claim operation. Start it from `SKILL.md` → "Route" with its own batch and issue
+   worktree. The paused batch still counts toward
+   `concurrency_budget`.
+4. Stop and report the draft path and the reason when the stopped ticket has no parent epic, no
+   ticket qualifies, the `concurrency_budget` is exhausted, or the coordinator itself is
+   unavailable. With a `concurrency_budget` of 1 (the default), the paused batch exhausts it.
+
+An error stop relaxes no other rule: a PR still needs the developer's explicit confirmation,
+auto-merge stays forbidden, and every other tracker write still waits for the developer's explicit
+"yes"; only the RCA phase's bug ticket or duplicate comment is written without asking.
+
 ## 3. Contracts
 
 - **Input:** an AFK ticket, the installed opt-in capability, and the developer's explicit approvals.
@@ -725,7 +788,9 @@ repo/state address in the main checkout. Never reset a candidate to satisfy a st
 ## Recovery
 
 `auto-report` observes, `auto-decide` records `paused`. A manual `resume-stop` and `rewind --to`
-keep the original stop and enable `manual_all` for all following steps, including 429.
+keep the original stop and enable `manual_all` for all following steps, including 429. With the
+`--resume-auto` flag, they hand the batch back to the `auto` policy until the next stop, which
+records a new `pause` event.
 A human accepts a stage report that an infrastructure failure alone blocked after the work was finished with the
 `accept-conditional` decision: the stage stays an open condition that a later independent gate
 closes, and publish refuses until then. Without structural evidence, `resume-stop` proposes a cause
@@ -787,8 +852,8 @@ sandbox shutdown is not required; an unsuitable profile is not repeated without 
 The console reads the existing stream locally, without extra tokens and model messages.
 The receipt, the process, the exit code, the ledger, and the handing over and acceptance of the report are shown separately. The first self-report
 has its own deadline; only a proven outcome allows recovery. `resume-stop --restart`
-allows one human confirmation to approve an unchanged successor, keeping manual_all
-and the operational budget. A ready source report can be passed through the standard report relay with an audit,
+allows one human confirmation to approve an unchanged successor. It keeps the operational budget,
+and keeps manual_all unless the human passed `--resume-auto`. A ready source report can be passed through the standard report relay with an audit,
 keeping fail/not_run. The architect-retry reason now comes from brief.retry_reason; the external
 extra-prompt-file and the manual Retry reason line are no longer needed.
 

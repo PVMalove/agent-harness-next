@@ -407,6 +407,25 @@ def build_parser(
         "--reason", required=True, help="why this batch can no longer be decided"
     )
     batch_abandon.set_defaults(handler=handlers.abandon_batch)
+    batch_extend_scope = batch_commands.add_parser(
+        "extend-scope",
+        help="append the paths a pending report's scope_extension (or --add-allowed-path) asks "
+        "for to the batch scope, under a human approval; the batch keeps its id",
+    )
+    _common(batch_extend_scope)
+    batch_extend_scope.add_argument("--batch", required=True)
+    batch_extend_scope.add_argument(
+        "--add-allowed-path",
+        action="append",
+        help="a repository-relative path or glob to add; repeat it; optional when the pending "
+        "report carries scope_extension",
+    )
+    batch_extend_scope.add_argument(
+        "--reason", help="why the work needs the paths; defaults to the report's reason"
+    )
+    batch_extend_scope.add_argument("--approved-by", required=True)
+    batch_extend_scope.add_argument("--approved-at", required=True)
+    batch_extend_scope.set_defaults(handler=handlers.extend_scope)
     batch_resume = batch_commands.add_parser(
         "resume", help="resume a startup-blocked batch from its accepted ledger history"
     )
@@ -436,6 +455,12 @@ def build_parser(
         action="store_true",
         help="operator confirms the worker whose self-report was refused, or whose outcome is "
         "unknown, has actually stopped; silence or a timeout is insufficient",
+    )
+    resume_stop.add_argument(
+        "--resume-auto",
+        action="store_true",
+        help="hand the batch back to approval_policy auto after this human recovery, until "
+        "its next stop; without it every later step needs --approved-by",
     )
     resume_stop.set_defaults(
         handler=handlers.resume_stopped_batch, installed_runtime_only=True
@@ -471,6 +496,12 @@ def build_parser(
         action="append",
         default=[],
         help="confirm one pending repository-relative writer path; repeat for every dirty file",
+    )
+    rewind.add_argument(
+        "--resume-auto",
+        action="store_true",
+        help="hand the batch back to approval_policy auto after this human recovery, until "
+        "its next stop; without it every later step needs --approved-by",
     )
     rewind.set_defaults(handler=handlers.rewind_batch, installed_runtime_only=True)
     batch_restore_runtime = batch_commands.add_parser(

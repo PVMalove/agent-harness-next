@@ -23,6 +23,9 @@ Three mandatory items below — "A session that only provisions a worktree…", 
 - **Cleanup**: once a ticket in a worktree is done and its PR is merged (or the ticket is abandoned), exit with `ExitWorktree`. Use `remove` for a finished/abandoned ticket, `keep` only if the developer wants to return to it later. Don't leave worktrees accumulating under `.claude/worktrees/`.
 - **Managed harness worktrees**: create coordinator and CLI-owned issue checkouts under the main checkout's `.harness/.sandboxes/worktrees/`. Preview stale clean worktrees with `harness cleanup <repo> --mode hard`; `--apply --confirm HARD` removes eligible directories and their local branches. Worktrees on `integration/*` branches and clean detached-HEAD worktrees (e.g. for code review) qualify too once their commits are on `origin`; detached worktrees have no branch to delete. Ledger-referenced, dirty, current, and unpushed worktrees stay in place. Remote branches stay in place.
 
+- **Inside a worktree session, run git as a plain single command from the worktree directory.** A session isolated in a worktree (Claude Code `EnterWorktree`, or a worker started there) gets only git commands it can verify: no `cd <path> && git ...`, no `git -C <path>`, no `$VAR`, `$(...)` or pipes around git, no chain of several git commands in one call. Write each step as its own call: `git add <paths>`, then `git commit -m "<message>"`, then `git push origin <branch>`. A coordinator in the main checkout keeps `git -C <absolute worktree path>` and never `cd`s into a worktree.
+- **Open write access to the git metadata before the first commit.** A sandbox sees `.git/worktrees/<name>` read-only (`index.lock: Read-only file system`) until the session opens access: in Claude Code call `EnterWorktree` with `path=<worktree>`; a coordinator that stays in the main checkout calls `ExitWorktree` with `action: keep` right after it. Never create a worktree with a raw `git worktree add` from a sandbox: `coordinator.py worktree create` runs Git through `harness-runtime` outside the sandbox.
+
 ## Coordinator issue worktree { #coordinator-issue-worktree }
 
 The coordinator (`/implement`) owns the procedure for the issue worktree: `worktree create`,
@@ -30,6 +33,10 @@ The coordinator (`/implement`) owns the procedure for the issue worktree: `workt
 choice of the worker checkout. Its source for agents is
 `.harness/skills/implement/references/issue-worktree.md` (installed with `engineering-suite`); the
 translation is in the [implement skill description](../skills/implement.md#issue-worktree).
+Two refusals of this procedure have [FMEA catalog](../concepts/fmea.en.md) entries:
+`worktree-not-registered` (the path is not in `git worktree list`; the message names the
+registration command) and `worktree-lost` (the worktree directory vanished during a dispatch; the
+message names the recovery command).
 
 ## Worker checkout environment { #worker-checkout-environment }
 

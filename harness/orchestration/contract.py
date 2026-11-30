@@ -34,6 +34,7 @@ from .core.constants import (
     SENSITIVE_KEY,
     VERIFICATION_STAGE_KINDS,
 )
+from .core.scope import effective_allowed_paths
 from .core.system_fields import enum_problem, enum_remedy, near_miss
 from .extensions import DEFAULT_EXTENSION, EXTENSION_KINDS, EXTENSION_NAME
 from harness.json_types import JsonObject as JsonObject
@@ -541,7 +542,7 @@ def low_risk_eligible(
     patterns = low_risk_patterns(config)
     if not patterns:
         return False
-    allowed = batch.get("allowed_paths")
+    allowed = effective_allowed_paths(batch)
     if allowed is None:
         zone = batch.get("zone")
         legacy = config.get("low_risk_zones")

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
 from harness.memory.sources import allowed_paths, read_source
 from harness.orchestration import (
@@ -79,6 +80,7 @@ from harness.orchestration.core.git_utils import (
     _candidate_commit,
     _git_is_ancestor,
 )
+from harness.orchestration.core.scope import historical_scopes
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -549,17 +551,19 @@ def _latest_developer_candidate(repo: Path, root: Path, batch: JsonObject) -> st
 
 
 def _retry_pinned_candidate(repo: Path, root: Path, batch: JsonObject) -> str | None:
-    """The candidate of the unaccepted developer report a pending developer retry continues.
+    """The candidate of the unaccepted writer report a pending developer retry continues.
 
     A ``retry`` decision on a developer work report leaves its candidate unaccepted, yet the next
-    developer starts from that history, not from an older accepted candidate or the base. Any other
-    retried stage (code-review, QA, publish, verification) has no such candidate: ``None``."""
+    developer starts from that history, not from an older accepted candidate or the base. A
+    rebaser rebases in the issue branch itself, so a retried rebaser report pins its own HEAD the
+    same way (issue #1306). Any other retried stage (code-review, QA, publish, verification) has no
+    such candidate: ``None``."""
     if batch.get("next_action") != "developer-retry":
         return None
     previous = _last_decided_entry(batch)
     if (
         previous is None
-        or previous.get("role") != batch_writer_role(batch)
+        or previous.get("role") not in {batch_writer_role(batch), "rebaser"}
         or previous["decision"].get("decision") != "retry"
     ):
         return None
@@ -626,10 +630,14 @@ def _current_developer_candidate(
 ) -> str | None:
     """The candidate the next developer-side dispatch continues: the retry-pinned candidate, else
     the latest accepted developer candidate, else a superseding batch's ``start_commit`` (the
-    abandoned batch's last accepted candidate, issue #506), else ``None``."""
+    abandoned batch's last accepted candidate, issue #506), else ``None``. While a read-only
+    verification is pending, it is the registered candidate that verification judges (issue
+    #1306), even when an older candidate was accepted before."""
     pinned = _retry_pinned_candidate(repo, root, batch)
     if pinned is not None:
         return pinned
+    if batch.get("next_action") == "verification":
+        return _latest_registered_verification_candidate(repo, batch)
     try:
         return _latest_developer_candidate(repo, root, batch)
     except CoordinatorError:
@@ -714,7 +722,7 @@ def _accepted_qa_for_candidate(
             return report
     raise CoordinatorError(
         "publish requires accepted green QA evidence for the candidate commit",
-        remedy="accept green QA evidence for this candidate commit before publishing",
+        fmea=FmeaId.QA_EVIDENCE_MISSING,
     )
 
 
@@ -1143,7 +1151,7 @@ def _batch_for_ticket_branch(
         if not candidates:
             raise CoordinatorError(
                 "no batch has accepted green QA evidence for the candidate commit",
-                remedy="accept green QA evidence for this candidate commit, or pass --batch to disambiguate",
+                fmea=FmeaId.QA_EVIDENCE_MISSING,
             )
         raise CoordinatorError(
             "multiple batches have accepted green QA evidence for the candidate commit; pass --batch",
@@ -1650,7 +1658,7 @@ def _validate_dispatch(
         _validate_transition_binding(dispatch, batch)
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
-            or dispatch["transition"].get("allowed_paths") != batch.get("allowed_paths")
+            or dispatch["transition"].get("allowed_paths") not in historical_scopes(batch)
         ):
             raise CoordinatorError(
                 "dispatch approval does not match its planned writer and scope",
@@ -1725,9 +1733,12 @@ def _validate_dispatch(
             )
     # The brief's write scope is the batch's explicit scope; a batch planned before scopes existed
     # was bounded by the role's own write ceiling, which is what its brief recorded.
-    expected_paths = (
-        batch.get("allowed_paths", ceiling) if dispatch["access"] == "write" else []
+    recorded_scope = (
+        dispatch["allowed_paths"]
+        if "allowed_paths" in dispatch and dispatch["allowed_paths"] is not None
+        else batch.get("allowed_paths", ceiling)
     )
+    expected_paths = recorded_scope if dispatch["access"] == "write" else []
     design = dispatch.get("accepted_design")
     if design is not None and (
         not isinstance(design, dict)
@@ -1739,8 +1750,8 @@ def _validate_dispatch(
             remedy="the dispatch record accepted_design is malformed -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
-    if "allowed_paths" in dispatch and dispatch["allowed_paths"] != batch.get(
-        "allowed_paths"
+    if "allowed_paths" in dispatch and dispatch["allowed_paths"] not in historical_scopes(
+        batch
     ):
         raise CoordinatorError(
             "dispatch record allowed paths do not match the batch scope",

@@ -33,6 +33,7 @@ from harness.orchestration import (
     runtime_probe,
 )
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.storage import storage_path
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core.developer_skill import developer_skill
@@ -206,8 +207,9 @@ def _validate_checkout(
             mutable_paths.append(path)
     if mutable_paths:
         raise CoordinatorError(
-            "review checkout must be clean; mutable files are outside the pinned scope",
-            remedy="clean the review checkout (git status --porcelain must be empty) before sending this dispatch",
+            "review checkout must be clean; mutable files are outside the pinned scope: "
+            + ", ".join(mutable_paths),
+            fmea=FmeaId.REVIEW_CHECKOUT_DIRTY,
         )
     actual_files = (
         _changed_files_between(checkout, base, candidate)
@@ -431,12 +433,12 @@ def _validate_sendable(dispatch: JsonObject) -> str:
     if dispatch.get("role") == "qa":
         raise CoordinatorError(
             "QA dispatches must run through the clean-room QA lane, never a runtime adapter",
-            remedy="send a QA dispatch through the clean-room QA lane (qa run), not a runtime adapter",
+            fmea=FmeaId.DISPATCH_WRONG_TRANSPORT,
         )
     if dispatch.get("purpose") == "publish":
         raise CoordinatorError(
             "publish-only dispatches must use the verified coordinator publish boundary",
-            remedy="send a publish-only dispatch through the coordinator publish command, not a runtime adapter",
+            fmea=FmeaId.DISPATCH_WRONG_TRANSPORT,
         )
     transport = dispatch.get("resolved_transport")
     if transport not in ROLE_TRANSPORTS:
@@ -648,8 +650,9 @@ def _unsent_entry(
     """The batch entry of an approved, unsent dispatch; a supervised relaunch needs none."""
     if status.get("state") != "approved" and not relaunch:
         raise CoordinatorError(
-            "only an approved dispatch may be sent to a runtime adapter",
-            remedy="only send an approved dispatch to a runtime adapter",
+            f"only an approved dispatch may be sent to a runtime adapter: dispatch "
+            f"{dispatch['dispatch_id']} is {status.get('state') or 'without a status'}",
+            fmea=FmeaId.DISPATCH_NOT_SENDABLE,
         )
     entry: JsonObject | None = next(
         (

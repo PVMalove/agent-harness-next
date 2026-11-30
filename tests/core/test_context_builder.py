@@ -684,7 +684,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "direct import-graph neighbours",
-                "lower min_starting_files below 2",
+                "lower min_starting_files to the available count",
                 lambda: build_context_package(
                     repo, base, candidate, min_starting_files=2
                 ),
@@ -698,7 +698,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "static starting file",
-                f"seed_paths that exist at {candidate}",
+                "seed paths that exist at the pinned commit",
                 lambda: build_context_package(
                     repo,
                     candidate,
@@ -709,7 +709,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "max_package_size_bytes=1",
-                "raise max_package_size_bytes above",
+                "raise the limit named in the message",
                 lambda: build_context_package(
                     repo,
                     base,
@@ -720,7 +720,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             ),
             (
                 "max_package_tokens=1",
-                "max_package_tokens above",
+                "above the measured size",
                 lambda: build_context_package(
                     repo, base, candidate, min_starting_files=1, max_package_tokens=1
                 ),
@@ -1015,6 +1015,28 @@ class RepoMapContractTests(ContextBuilderFixture):
                 )
         self.assertIn("something went wrong", raised.exception.message)
         self.assertIn("do the specific fix", raised.exception.remedy)
+
+    def test_a_trailing_fmea_line_does_not_reach_the_parsed_remedy(self) -> None:
+        """Проверить, что строка FMEA после REMEDY в stderr Repo Map не попадает в рекомендацию."""
+        for stderr in (
+            "ERROR: git timed out\nREMEDY: do the specific fix\n",
+            "ERROR: git timed out\nREMEDY: do the specific fix\n"
+            "FMEA: 00000000-0000-4000-8000-000000000000 (some-mode)\n",
+        ):
+            with self.subTest(stderr=stderr):
+                fake = subprocess.CompletedProcess(
+                    args=["repo_map"], returncode=2, stdout="", stderr=stderr
+                )
+                with _patch_repo_map_call(fake):
+                    with self.assertRaises(ContextPackageError) as raised:
+                        build_context_package(
+                            self.repo,
+                            self.base_commit,
+                            self.candidate_commit,
+                            min_starting_files=1,
+                        )
+                self.assertEqual("Repo Map failed: git timed out", raised.exception.message)
+                self.assertEqual("do the specific fix", raised.exception.remedy)
 
     def test_a_nonzero_exit_with_unrecognised_stderr_still_raises_with_a_remedy(
         self,
@@ -1865,7 +1887,7 @@ def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> Non
             "did not finish within",
             "held Git lock",
         ),
-        (FileNotFoundError("git"), "could not run git", "restore Git"),
+        (FileNotFoundError("git"), "could not run git", "put the directory with the git executable on PATH"),
     ],
 )
 def test_a_hung_or_unlaunchable_git_is_a_context_package_error(

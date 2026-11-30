@@ -132,6 +132,7 @@ def _write(
 BLOCK_CONFIG = (2, "block", "agent-config-edit")
 BLOCK_POLICY = (2, "block", "hook-policy-changed")
 BLOCK_SCRATCH = (2, "block", "scratch-location")
+BLOCK_PR_BODY = (2, "block", "pr-body-location")
 ALLOW = (0, "allow", "ok")
 
 
@@ -286,7 +287,7 @@ def test_first_runtime_write_and_edit_decisions_are_unchanged(project: Path) -> 
         _hook(project, "protect-hook-policy", edit, first_runtime=True) == BLOCK_POLICY
     )
     assert _write(project, "block-scratch-outside-docs-tasks", "docs/pr-body-1.md") == (
-        BLOCK_SCRATCH
+        BLOCK_PR_BODY
     )
     assert (
         _write(project, "block-scratch-outside-docs-tasks", "docs/tasks/a.md") == ALLOW
@@ -300,7 +301,7 @@ def test_first_runtime_write_and_edit_decisions_are_unchanged(project: Path) -> 
             _patch(_add("docs/tasks/pr-body-1.md")),
             "",
             "docs/tasks/pr-body-1.md",
-            BLOCK_SCRATCH,
+            BLOCK_PR_BODY,
         ),
         (_patch(_add("../outside.md")), "", "../outside.md", BLOCK_SCRATCH),
         (_patch(_add("docs/tasks/note.md")), "", "docs/tasks/note.md", ALLOW),
@@ -308,7 +309,7 @@ def test_first_runtime_write_and_edit_decisions_are_unchanged(project: Path) -> 
             _patch(_add("pr-body-2.md")),
             "docs/tasks",
             "docs/tasks/pr-body-2.md",
-            BLOCK_SCRATCH,
+            BLOCK_PR_BODY,
         ),
         (_patch(_add("note.md")), "docs/tasks", "docs/tasks/note.md", ALLOW),
         (
@@ -317,7 +318,7 @@ def test_first_runtime_write_and_edit_decisions_are_unchanged(project: Path) -> 
             ),
             "",
             ".harness/.sandboxes/pr_body/notes.md",
-            BLOCK_SCRATCH,
+            BLOCK_PR_BODY,
         ),
         (
             _patch(
@@ -326,7 +327,7 @@ def test_first_runtime_write_and_edit_decisions_are_unchanged(project: Path) -> 
             ),
             "",
             "docs/tasks/issue-comment-1.md",
-            BLOCK_SCRATCH,
+            BLOCK_PR_BODY,
         ),
         (_patch(), "", "docs/tasks/note.md", ALLOW),
     ],

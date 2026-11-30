@@ -60,6 +60,10 @@ Hooks одного набора скриптов ставятся в кажды�
 - Команды восстановления не блокируются ни одним профилем: `ledger lock-status`,
   `qa clear-stale-lease`, `batch rewind`, `dispatch cancel`, `release-lock --force` (последняя
   по-прежнему требует human approval).
+- Профиль не меняет поле `fmea` вердикта hook (ADR 0041, #1036). Блокировка проанализированного
+  режима отказа несёт GUID записи каталога FMEA и `recovery` записи как `remedy`, остальные
+  вердикты несут `fmea: null`. Понижение `require-bounded-check` в `minimal` сохраняет `fmea`.
+  Протокол описан в `site/docs/hooks/hook-response.md`.
 
 ### 2a. Матрица hooks
 

@@ -219,13 +219,13 @@ def check_text(text, tier=METADATA):
     pattern, message = tier
     text = MARKER.sub(lambda match: bodies[int(match.group(1))], text)
     if pattern.search(text):
-        fail(message)
+        fail("[public-attribution] " + message)
 
 
 def check_files(paths, tier=METADATA):
     for path in paths:
         if not os.path.isfile(path):
-            fail("Невозможно проверить публичные Git-метаданные: файл сообщения должен быть доступен по literal-пути.")
+            fail("[public-metadata-file-unreadable] Невозможно проверить публичные Git-метаданные: файл сообщения " + path + " не найден на момент проверки — путь должен быть literal, а файл записан до этой команды.")
         try:
             with open(path, encoding="utf-8") as source:
                 check_text(source.read(), tier)
@@ -307,7 +307,7 @@ def flag_values(args, shorts, longs):
 
 def check_file(path, tier):
     if path == "-":
-        fail("Невозможно проверить публичные Git-метаданные: текст из stdin не проверяется, передай literal-путь к файлу.")
+        fail("[public-metadata-file-unreadable] Невозможно проверить публичные Git-метаданные: текст из stdin не проверяется, передай literal-путь к файлу.")
     check_files([path], tier)
 
 
@@ -349,7 +349,7 @@ if [ "$PUBLISHES" = 1 ]; then
 import os, re, sys
 sys.exit(0 if re.search(os.environ["FORBIDDEN"], sys.stdin.read(), re.IGNORECASE) else 1)
 '; then
-    echo "Публикация заблокирована: непереданный commit message содержит запрещённую автоматическую атрибуцию или ссылку на сессию." >&2
+    echo "[public-attribution] Публикация заблокирована: непереданный commit message содержит запрещённую автоматическую атрибуцию или ссылку на сессию." >&2
     exit 2
   fi
 fi

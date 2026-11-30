@@ -174,6 +174,7 @@
         "not-required": "batch not-required closed the batch without implementation: the pinned snapshot already satisfies the definition of done.",
         "carry-over": "Coordinator findings or incomplete items were carried into later briefs without a retry.",
         "supersede": "A new batch resumed from the last accepted record of an abandoned batch.",
+        "scope-extension": "Audit record only: an approved append-only scope extension added allowed paths to the batch in the same batch_id (ADR 0045).",
         "resume-stop": "batch resume-stop: a human retired a proven environment failure of a stopped batch for a new same-stage dispatch; a recovery event binds the approval.",
         "rewind": "batch rewind: a human returned the batch to an earlier gate; a recovery event binds the approval and Git history is unchanged.",
         "pause": "Audit record only: the automatic policy paused the batch with a recovery event; a human resumes or rewinds it.",
@@ -252,7 +253,8 @@
         "supersede": "A new batch resumes from the last accepted record of an abandoned batch.",
         "environmental-restart": "A proven startup failure resumes in the same batch with a new same-contract dispatch.",
         "rewind": "A human selects an earlier reached gate.",
-        "accept-conditional": "A conditional accept after an infrastructure failure leaves an open condition."
+        "accept-conditional": "A conditional accept after an infrastructure failure leaves an open condition.",
+        "scope-extension": "An approved append-only scope extension adds the reported paths to the same batch; the policy approves it under approval_policy auto, a human otherwise."
       }
     },
     "recovery.environment_reason": {
@@ -1341,9 +1343,12 @@
         "ok": "The hook raised no objection.",
         "internal-error": "The hook failed to decide: a critical hook blocks, any other hook warns.",
         "dangerous-git": "A destructive git command was refused.",
+        "branch-force-delete": "A forced deletion of a local branch (git branch -D) was refused; a merged issue branch is deleted through harness branch-delete.",
         "direct-commit": "A direct commit or push to a protected branch was refused.",
+        "direct-commit-unresolved": "A git commit or push was refused because the hook could not parse it or determine its checkout.",
         "pr-merge": "An agent merge of a pull or merge request was refused.",
         "public-attribution": "Automated-agent attribution in public text was refused.",
+        "public-metadata-file-unreadable": "Public text passed by a file that the hook cannot read at check time (a shell-variable path, stdin or a file not yet written) was refused.",
         "qa-gate-missing": "A pull or merge request without QA evidence was refused.",
         "hook-policy-protected": "The hook-policy guard refused an action it could not verify or that touches the protected configuration.",
         "hook-policy-changed": "An agent edit of the project config would change hook_policy.",
@@ -1354,6 +1359,7 @@
         "worktree-branch-name": "A worktree name outside the project convention was refused.",
         "unbounded-check": "An unbounded full test or quality-gate run was refused.",
         "scratch-location": "Task artifacts or pull request text outside their folders were refused.",
+        "pr-body-location": "A pull request or comment body outside .harness/.sandboxes/pr_body/, or a pr_body file without a pr-body, pr-comment or issue-comment name, was refused.",
         "apply-patch-unparseable": "An apply_patch payload could not be parsed, so a critical guard refused the edit it could not verify.",
         "risky-path-first-touch": "The first touch of a risky path in an operation was reported; ChangeImpact cannot compute its impact from the import graph.",
         "targeted-checks-unreported": "Files changed after the last report of the operation, and the targeted checks are not reported yet.",
