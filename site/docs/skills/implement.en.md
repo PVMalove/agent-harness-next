@@ -324,14 +324,18 @@ it precedes the automatic path, which starts at `batch approve`. Pass only:
 Pass nothing else, and never choose the decision yourself. After a refused command, run
 `batch auto-report --batch <id>` to observe the evidence. This read-only command does not record a
 stop. If it shows `observed_stop`, run `batch auto-decide --batch <id>` to record the pause, even
-without a pending report, then show `batch auto-report` again. The automatic path ends permanently
-at that pause. Check `batch decision-packet`, `dispatch status`, and `ledger validate` before you
+without a pending report, then show `batch auto-report` again. The automatic path ends at that
+pause until a human recovery hands it back. Check `batch decision-packet`, `dispatch status`, and `ledger validate` before you
 offer waiting, fixing the start, a human-approved `batch resume-stop`, or `batch rewind --to <gate>`
 to repeat an earlier gate. If the infrastructure budget is exhausted, the batch stays paused until
 such a human decision. Use the playbook's "Operator recovery" procedure. The original stop stays in
-the history; all later approvals, including recognized 429 continuations, follow `manual_all`.
-Honor an approval the human already gave explicitly in this session for the concrete operation;
-never invent one.
+the history; all later approvals, including recognized 429 continuations, follow `manual_all`
+unless the human's recovery command carries `--resume-auto` (ADR 0047). When you present
+`batch resume-stop` or `batch rewind` for the human to run, include `--resume-auto` unless the
+human asked to keep the batch manual; then `batch auto-decide` continues the automatic path. Honor
+an approval the human already gave explicitly in this session for the concrete operation; never
+invent one, and never write `--approved-by` with a human's name for a step that human did not
+approve.
 
 When a stage's report is `blocked` only by an infrastructure failure although its work looks
 complete (for example, the developer's commits match the plan), a human may decide
@@ -779,7 +783,9 @@ included) only after the developer's explicit "yes".
 ## Recovery
 
 `auto-report` observes, `auto-decide` records `paused`. A manual `resume-stop` and `rewind --to`
-keep the original stop and enable `manual_all` for all following steps, including 429.
+keep the original stop and enable `manual_all` for all following steps, including 429. With the
+`--resume-auto` flag, they hand the batch back to the `auto` policy until the next stop, which
+records a new `pause` event.
 A human accepts a stage report that an infrastructure failure alone blocked after the work was finished with the
 `accept-conditional` decision: the stage stays an open condition that a later independent gate
 closes, and publish refuses until then. Without structural evidence, `resume-stop` proposes a cause
@@ -841,8 +847,8 @@ sandbox shutdown is not required; an unsuitable profile is not repeated without 
 The console reads the existing stream locally, without extra tokens and model messages.
 The receipt, the process, the exit code, the ledger, and the handing over and acceptance of the report are shown separately. The first self-report
 has its own deadline; only a proven outcome allows recovery. `resume-stop --restart`
-allows one human confirmation to approve an unchanged successor, keeping manual_all
-and the operational budget. A ready source report can be passed through the standard report relay with an audit,
+allows one human confirmation to approve an unchanged successor. It keeps the operational budget,
+and keeps manual_all unless the human passed `--resume-auto`. A ready source report can be passed through the standard report relay with an audit,
 keeping fail/not_run. The architect-retry reason now comes from brief.retry_reason; the external
 extra-prompt-file and the manual Retry reason line are no longer needed.
 
