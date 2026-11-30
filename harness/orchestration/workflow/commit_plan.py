@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable, Iterator, Set
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration import contract
 from harness.orchestration.core.constants import (
     COMMIT_MAP_DROPPED_FIELDS,
@@ -386,10 +387,7 @@ def _required_commit_map(report: JsonObject, retry: bool) -> list[object]:
     if not isinstance(commit_map, list) or not commit_map:
         raise CoordinatorError(
             "developer completion report requires commit_map for the immutable commit plan",
-            remedy="map every commit created after snapshot_commit to one distinct commit_plan entry"
-            if retry
-            else "map every commit created after the dispatch base (snapshot_commit, or the "
-            "rebase target for a rebase) to one or more commit_plan entries",
+            fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
     return commit_map
 
@@ -420,13 +418,13 @@ def _commit_map_pairs(commit_map: list[object]) -> list[tuple[str, str]]:
         if not isinstance(entry, dict) or set(entry) != COMMIT_MAP_PLANNED_FIELDS:
             raise CoordinatorError(
                 "commit_map entries must contain only commit_sha and plan_entry_id",
-                remedy="report one SHA-to-plan-entry mapping for every created commit",
+                fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
             )
         sha, plan_id = entry["commit_sha"], entry["plan_entry_id"]
         if not isinstance(sha, str) or not isinstance(plan_id, str):
             raise CoordinatorError(
                 "commit_map entries must use string SHA and plan entry id",
-                remedy="report canonical commit SHA strings and commit plan entry ids",
+                fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
             )
         pairs.append((sha, plan_id))
     return pairs
@@ -445,9 +443,9 @@ def _check_retry_mapping(
         or len(mapped_plan_ids) != len(mapped)
     ):
         raise CoordinatorError(
-            "commit_map must map each created commit to one distinct immutable plan entry",
-            remedy="report every commit created after snapshot_commit once, each against its own "
-            "commit_plan entry; a developer-retry need not close every plan entry",
+            "commit_map must map each commit created after snapshot_commit once, each to its own "
+            "immutable plan entry; a developer-retry need not close every plan entry",
+            fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
 
 
@@ -604,27 +602,27 @@ def _check_relation(
     if repeated:
         raise CoordinatorError(
             f"commit_map repeats the pairs {repeated}",
-            remedy="report each commit_sha/plan_entry_id pair once",
+            fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
     unknown = _unique([plan_id for _, plan_id in pairs if plan_id not in plan_ids])
     if unknown:
         raise CoordinatorError(
-            f"commit_map names unknown plan entries {unknown}",
-            remedy=f"map commits only to this brief's commit_plan entries: {', '.join(plan_ids)}",
+            f"commit_map names unknown plan entries {unknown}; this brief's commit_plan "
+            f"entries are: {', '.join(plan_ids)}",
+            fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
     foreign = _unique([sha for sha, _ in pairs if sha not in created])
     if foreign:
         raise CoordinatorError(
             f"commit_map names commits this dispatch did not create: {foreign}",
-            remedy="map only the commits after the dispatch base (snapshot_commit, or the rebase "
-            "target for a rebase) up to commit_sha",
+            fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
     mapped = {sha for sha, _ in pairs}
     unmapped = [sha for sha in created if sha not in mapped]
     if unmapped:
         raise CoordinatorError(
             f"commit_map must map each created commit to at least one plan entry (unmapped: {unmapped})",
-            remedy="add a commit_sha/plan_entry_id pair for every commit created after the dispatch base",
+            fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE,
         )
 
 

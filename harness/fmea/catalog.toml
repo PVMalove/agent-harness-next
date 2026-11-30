@@ -373,3 +373,12 @@ detection = "`_validate_report` in `harness/orchestration/workflow/reports.py` c
 recovery = "run exactly the verification_commands of the brief, in their order, report one checks_run entry per command with its real result, then submit the report once"
 test = "tests/fmea/test_report_contract_recovery.py::test_report_checks_not_approved_recovers_with_the_approved_commands"
 residual_risk = "a worker that reports the approved commands without running them passes this check; the evidence text and QA catch it."
+
+[[failure_mode]]
+id = "ba3cf15c-6211-4bd9-893f-b6259dd09846"
+title = "report-commit-map-incomplete"
+mode = "A developer completion report's `commit_map` does not map exactly the commits the dispatch created to the brief's commit plan: it is missing or empty, an entry has other keys or non-string values, a pair repeats, it names an unknown plan entry or a commit the dispatch did not create, a created commit stays unmapped, or a developer retry maps two commits to one entry."
+detection = "`check_report` in `harness/orchestration/workflow/commit_plan.py` (`_required_commit_map`, `_commit_map_pairs`, `_check_relation`, `_check_retry_mapping`) raises `CoordinatorError` with `fmea=FmeaId.REPORT_COMMIT_MAP_INCOMPLETE`; the message names the offending pairs, commits or plan entries."
+recovery = "list the commits created after the dispatch base with `git log --format=%H <snapshot_commit>..<commit_sha>`, report commit_map as one {\"commit_sha\": <sha>, \"plan_entry_id\": <id>} pair per commit against the brief's commit_plan entries (a developer retry maps only its new commits, each to its own entry), then submit the report once"
+test = "tests/fmea/test_commit_map_recovery.py::test_report_commit_map_incomplete_recovers_after_remapping"
+residual_risk = "a commit mapped to a plan entry it does not implement passes this check; code review compares the diff with the plan entry."
