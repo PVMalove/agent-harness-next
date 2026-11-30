@@ -128,7 +128,7 @@ def _auto_accept_policy(
     config: JsonObject, batch: JsonObject, dispatch: JsonObject, report: JsonObject
 ) -> str | None:
     """Return the policy authorized to decide this clean, non-milestone report."""
-    if batch.get("manual_recovery"):
+    if not approvals.auto_resumed(batch):
         return None
     policy = config.get("approval_policy")
     if policy != batch.get("approval_policy") or policy not in {
@@ -137,8 +137,8 @@ def _auto_accept_policy(
         "auto",
     }:
         return None
-    # A recorded auto stop is irreversible for the batch: a human decides every report after it.
-    if policy == "auto" and "auto_stop" in batch:
+    # A stop holds the batch until a human recovery hands it back with --resume-auto (ADR 0047).
+    if policy == "auto" and not approvals.auto_resumed(batch):
         return None
     if (
         report.get("outcome") != "completed"

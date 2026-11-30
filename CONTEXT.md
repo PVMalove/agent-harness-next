@@ -299,7 +299,8 @@ Coordinator-owned последовательность `planned → awaiting-app
 и `failed` допускают ручное восстановление, `completed` и `abandoned` терминальны. Batch хранит ticket, issue-ветку, worktree и историю evidence; он содержит несколько
 последовательных dispatch с отдельными immutable brief и terminal outcome. Повторная попытка — новый
 dispatch с новым immutable brief. Rewind выбирает предыдущий gate через sealed audit event,
-сохраняет Git history и исключает зависимое старое evidence. После recovery действует manual_all.
+сохраняет Git history и исключает зависимое старое evidence. После recovery действует manual_all,
+если человек не вернул batch в auto флагом `--resume-auto`.
 _Avoid_: self-transition воркера, повторное использование старого dispatch.
 
 **Worker session**:

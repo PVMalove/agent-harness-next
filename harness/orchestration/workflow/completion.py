@@ -36,6 +36,7 @@ from harness.orchestration.ledger.ledger_ops import (
     _state_root,
 )
 from harness.orchestration.ledger.lifecycle import LifecycleLedger
+from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import rebase
 from harness.orchestration.workflow.decisions import decide_batch
 from harness.orchestration.workflow.dispatch import create_dispatch
@@ -162,7 +163,7 @@ def _run_policy_chain(
         result["report"] = state["report_path"]
         result["report_sha256"] = state["entry"].get("report_sha256")
         if (
-            state["batch"].get("manual_recovery")
+            not approvals.auto_resumed(state["batch"])
             or state["batch"].get("state") == "paused"
         ):
             steps.update(

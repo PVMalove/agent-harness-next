@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.orchestration import operational_hold
+from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
 from harness.orchestration.core.constants import SPECIALIST_WRITER_ROLES
 from harness.orchestration.core.utils import (
@@ -484,6 +485,7 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="use batch rewind to select an earlier gate with a fresh human approval; "
                 + PRESERVED_REWIND_REMEDY,
             )
+        evidence.update(approval.resume_evidence(args, core_config._config(repo), batch))
         batch["state"] = "awaiting-approval"
         batch["manual_recovery"] = True
         evidence["dispatch_count"] = len(batch.get("dispatches", []))
@@ -799,6 +801,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         batch["next_action"] = target
         batch.pop("required_next_role", None)
         batch.pop("environmental_restart", None)
+        evidence.update(approval.resume_evidence(args, core_config._config(repo), batch))
         batch["manual_recovery"] = True
         if target_rank <= CANDIDATE_INVALIDATING_RANK and candidate:
             batch["rewind_writer_pending"] = True

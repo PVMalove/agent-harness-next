@@ -37,6 +37,7 @@
 | [Остановка и RCA](./adr/0042-stop-triggers-rca.md) | ADR 0042: любой вызов человека из-за ошибки запускает RCA, агент продолжает со следующим тикетом. |
 | [Жизненный цикл тикета в эпике](./adr/0043-ticket-lifecycle-status-done.md) | ADR 0043: `status::done`, закрытие при слиянии в `integration/*` и интеграционный PR. |
 | [Две попытки по FMEA и RCA-тикет](./adr/0046-fmea-two-attempts-rca-ticket.md) | ADR 0046: две попытки восстановления по FMEA, ошибка без FMEA — сразу остановка, RCA-тикет заводится без подтверждения. |
+| [Возврат в auto после восстановления](./adr/0047-auto-resume-after-human-recovery.md) | ADR 0047: `resume-stop`/`rewind --resume-auto` возвращает остановленный батч в `approval_policy: auto` до следующей остановки. |
 
 Порядок выпуска описан в [releases.md](../site/docs/agents/releases.md), рабочий процесс — в
 [git-workflow.md](../harness/project/instructions/git-workflow.md). Дизайн публичного сайта и макеты — в

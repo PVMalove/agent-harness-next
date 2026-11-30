@@ -608,6 +608,11 @@ The coordinator records the stop once as the hashed `batch.auto_stop` (`category
 exists. Repeating it while paused is idempotent. `batch auto-report` only observes and renders.
 After human recovery, effective approval policy is `manual_all`: no report chain, infrastructure
 shortcut or recognized 429 grants policy approval. The original `auto_stop` remains immutable.
+The human may instead hand the batch back to the policy in the same approved command:
+`batch resume-stop --resume-auto` or `batch rewind --resume-auto` records `resume_policy: auto` in
+the sealed recovery event, and `approval_policy: auto` approves the later steps again until the
+next stop, which appends a new `pause` event (ADR 0047). The flag applies only to a batch that both
+the project config and the batch plan put under `auto`.
 
 ### Final report
 

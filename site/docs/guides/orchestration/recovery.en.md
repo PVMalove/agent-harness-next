@@ -37,8 +37,12 @@ until a human decides: wait, fix the launch, change the attention policy, run `r
 separately decide `batch abandon`; the counters are not reset. Dirty files, an unknown SHA, failed
 checks, and new code findings require the ordinary fix route.
 
-After recovery, `manual_all` applies, including a continuation after a 429. The source `auto_stop`
-and `auto_report` stay as history. The new report shows the current progress and `historical_report`.
+After recovery, `manual_all` applies by default, including a continuation after a 429: every later
+step needs `--approved-by`. To return the batch to the automatic route, the human adds
+`--resume-auto` to the `resume-stop` or `rewind` command they approve. The flag is recorded in the
+recovery event's evidence as `resume_policy: auto`, and `approval_policy: auto` approves steps again
+until the next stop, which records a new `pause` event. The flag is allowed only when both project
+config and batch plan chose `auto`. The source `auto_stop` and `auto_report` stay as history. The new report shows the current progress and `historical_report`.
 `blocked` and `failed` hold the ticket/branch/worktree; a repeated batch is forbidden until they are closed.
 Both abandon paths record `abandoned` and `last_accepted`. An old `failed` can be superseded only
 with a proven human abandon; an ordinary failed is not a refusal of the work.
