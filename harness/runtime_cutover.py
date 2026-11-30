@@ -24,11 +24,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.errors import HarnessError
+from harness.fmea.ids import FmeaId
 
 STATE_REL = Path(".harness/orchestration/state")
 #: The release build in a harness checkout, as `runtime-autostart` looks for it first.
 CHECKOUT_BINARY = Path("native/harness-runtime/target/release/harness-runtime")
-BUILD = "cargo build --release --manifest-path native/harness-runtime/Cargo.toml"
 APPROVAL_FLAGS = ("approved_by", "approved_at", "reason")
 #: The pointer version of the runtime-store epoch.
 STORE_VERSION = 4
@@ -106,7 +106,7 @@ def prepare(repo: Path, args: argparse.Namespace) -> Cutover | None:
     if any(supplied) and not all(supplied):
         raise HarnessError(
             "--approved-by, --approved-at and --reason come together",
-            remedy="pass all three approval flags of the cutover, or none",
+            fmea=FmeaId.RUNTIME_CUTOVER_APPROVAL_PARTIAL,
         )
     version = _ledger_version(repo)
     if version is None or version == STORE_VERSION:
@@ -127,7 +127,7 @@ def prepare(repo: Path, args: argparse.Namespace) -> Cutover | None:
     if binary is None:
         raise HarnessError(
             "harness-runtime is not found: neither a release build in the checkout nor on PATH",
-            remedy=f"build it with `{BUILD}` or put harness-runtime on PATH, then repeat the update",
+            fmea=FmeaId.RUNTIME_BINARY_MISSING,
         )
     checked = subprocess.run(
         [str(binary), "migrate", "--check", "--repo", str(repo)],
