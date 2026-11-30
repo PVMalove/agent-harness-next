@@ -35,7 +35,12 @@ from scripts.clean_room.support import run_step
 from scripts.clean_room.test_author_cycle import Scenario, _module, verify_cycle
 from scripts.clean_room.isolated_test_runner import _runner_execute
 
-MISMATCH = {"status": "disabled", "reason": "checkout_mismatch"}
+# The refusal names its FMEA entry test-author-checkout-mismatch (#1331).
+MISMATCH = {
+    "status": "disabled",
+    "reason": "checkout_mismatch",
+    "fmea": "df494a29-3cf5-438f-861b-735c7baa14f9",
+}
 GIT_IDENTITY = [
     "-c",
     "user.name=clean-room",

@@ -150,6 +150,33 @@ test = "tests/fmea/test_stats_tracker_cli_recovery.py::test_stats_tracker_cli_mi
 residual_risk = "an offline run with --tickets has no tracker data, so ticket titles, states and PR statistics stay empty; a CLI that is installed but not authenticated stays a legacy remedy."
 
 [[failure_mode]]
+id = "b4d9895e-e29a-40fd-92cb-6ffad16f98ac"
+title = "test-author-project-dir-mismatch"
+mode = "The developer session that calls the test author is bound to another checkout: `CLAUDE_PROJECT_DIR` names the main checkout while the work runs in the issue worktree, so the preflight answers `project_dir_mismatch` and the developer works without the test author."
+detection = "`.claude/hooks/test-author-preflight.sh` compares the canonical `CLAUDE_PROJECT_DIR` with the Git root of its checkout and answers `{\"status\":\"disabled\",\"reason\":\"project_dir_mismatch\",\"fmea\":\"<guid>\"}`."
+recovery = "run the developer in a session started in the issue worktree (a worker dispatched through the Claude adapter, which sets CLAUDE_PROJECT_DIR to its worktree), then run the preflight of that worktree again"
+test = "tests/fmea/test_test_author_preflight_recovery.py::test_project_dir_mismatch_recovers_in_a_session_of_the_worktree"
+residual_risk = "an in-process developer of the coordinator session cannot rebind its own project directory; that route stays without the test author."
+
+[[failure_mode]]
+id = "df494a29-3cf5-438f-861b-735c7baa14f9"
+title = "test-author-checkout-mismatch"
+mode = "The preflight is called with a `--worktree` that is not the checkout it is installed in, or with malformed arguments, so it cannot prove the test author would write into the developer's checkout."
+detection = "`.claude/hooks/test-author-preflight.sh` resolves `--worktree` and answers `{\"status\":\"disabled\",\"reason\":\"checkout_mismatch\",\"fmea\":\"<guid>\"}` when it differs from the checkout of the script or an argument is malformed."
+recovery = "run the preflight installed in the worktree you work in, `<worktree>/.claude/hooks/test-author-preflight.sh --worktree <worktree>` with the brief path, then retry"
+test = "tests/fmea/test_test_author_preflight_recovery.py::test_checkout_mismatch_recovers_with_the_preflight_of_the_worktree"
+residual_risk = "a worktree without the installed runtime then answers test-author-runtime-missing; that mode has its own recovery."
+
+[[failure_mode]]
+id = "c13e845a-19d0-4d89-8bf4-b38b9dc10729"
+title = "test-author-runtime-missing"
+mode = "The issue worktree lacks the installed, gitignored agent runtime of the project (`.claude/agents/test-author.md`, `.claude/hooks/test-author-guard.py` or `.claude/hooks/run-test.sh`), so the test author cannot start there."
+detection = "`.claude/hooks/test-author-preflight.sh` finds the agent, the guard or the runner file absent and answers `{\"status\":\"disabled\",\"reason\":\"agent_missing|guard_hook_unavailable|runner_unavailable\",\"fmea\":\"<guid>\"}`; a present but broken file gives the same reason without `fmea`, because seeding never replaces an existing file."
+recovery = "run `coordinator.py --repo . worktree create --branch <issue branch> --base <base>` again for the existing worktree: harness-runtime seeds the missing installed runtime from the main checkout without touching tracked files; then run the preflight again"
+test = "tests/fmea/test_test_author_preflight_recovery.py::test_runtime_missing_recovers_after_the_runtime_is_seeded"
+residual_risk = "when the main checkout itself lacks the runtime, `harness update` must install it first; `runner_unavailable` without any Python is not fixed by seeding."
+
+[[failure_mode]]
 id = "e730828e-a39e-4648-b3f0-2fd7edee909b"
 title = "git-not-found"
 mode = "The `git` executable cannot be started from the harness process (not installed, not on PATH, or not executable), so the Context Package, the clean QA checkout or the Repo Map cannot read the repository."
