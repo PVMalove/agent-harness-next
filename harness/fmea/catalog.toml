@@ -121,3 +121,12 @@ detection = "`CleanRoomPolicy._populate` in `harness/gate_runner/gate_runner.py`
 recovery = "fetch or publish the candidate commit into the repository, then run the QA runner again"
 test = "tests/fmea/test_qa_candidate_commit_recovery.py::test_qa_candidate_commit_recovers_after_a_fetch"
 residual_risk = "a candidate SHA that names no commit anywhere, such as a typo, fails again after a fetch; the harness cannot tell it from an unfetched commit."
+
+[[failure_mode]]
+id = "5232b27b-8431-47de-a2c4-5f77efa58399"
+title = "repo-map-git-timeout"
+mode = "A Git read of the Repo Map (`ls-tree`, `cat-file --batch`) on a large repository or a loaded machine runs longer than `repo_map_policy.timeout_seconds`; the Repo Map and the Context Package are not built."
+detection = "`subprocess.run(..., timeout=timeout_seconds)` in `run_git` of `harness/repo_map/git_source.py` raises `TimeoutExpired`; `run_git` raises `RepoMapGitError` with `fmea=FmeaId.REPO_MAP_GIT_TIMEOUT`."
+recovery = "raise repo_map_policy.timeout_seconds in .harness/project.json or retry on a less loaded machine"
+test = "tests/fmea/test_repo_map_git_timeout_recovery.py::test_repo_map_git_timeout_recovers_with_a_larger_timeout"
+residual_risk = "a Git read that hangs on a held lock fails with any timeout; the harness cannot tell it from a slow read."
