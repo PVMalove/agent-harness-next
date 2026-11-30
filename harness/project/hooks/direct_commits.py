@@ -336,7 +336,7 @@ def _push_block_reason(call: Call, base_branch: str) -> str:
         if not dest.startswith("integration/"):
             if _protected(dest, base_branch):
                 return (
-                    f"{DIRECT_COMMIT}Zero Direct Commits: push с целевым рефом '{dest}' "
+                    f"Zero Direct Commits: push с целевым рефом '{dest}' "
                     "запрещён — "
                     f"{ISSUE_BRANCH}"
                 )

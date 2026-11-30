@@ -89,8 +89,8 @@ residual_risk = "an unpushed commit that already carries the attribution must be
 [[failure_mode]]
 id = "25bb446d-91cd-4b6f-927e-1314cb20f44c"
 title = "hook-direct-commit"
-mode = "An agent commits or pushes on the protected base branch, or pushes to a protected ref; the change bypasses the issue branch and review."
+mode = "An agent commits or pushes while the checkout is on a protected branch; the change bypasses the issue branch and review."
 detection = "`direct_commits.py` resolves the checkout and the push targets of each git commit/push, prints `[direct-commit]` and exits 2 through `block-direct-master.sh`; `hook_response.py` answers `block` with this `fmea` id."
 recovery = "switch to an issue branch that matches branch_pattern, then retry the commit or push"
 test = "tests/fmea/test_hook_recovery.py::test_direct_commit_recovers_on_an_issue_branch"
-residual_risk = "an unparsed command, an unresolved checkout or a Git that does not answer stays a legacy fail-closed block without a remedy step."
+residual_risk = "a push from an issue branch to a protected ref, a push with --all, --mirror or a wildcard refspec, a push to an existing integration branch, an unparsed command, an unresolved checkout or a Git that does not answer stays a legacy fail-closed block without a remedy step; switching branches does not recover them."

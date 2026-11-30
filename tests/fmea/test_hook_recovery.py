@@ -167,3 +167,13 @@ def test_direct_commit_recovers_on_an_issue_branch(project: Path) -> None:
 
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
     _assert_allowed(_hook(project, "block-direct-master", commit))
+
+
+def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(project: Path) -> None:
+    _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
+    push = _command("git push origin HEAD:master", project)
+
+    code, verdict = _hook(project, "block-direct-master", push)
+
+    assert (code, verdict["decision"], verdict["reason_code"]) == (2, "block", "direct-commit")
+    assert verdict["fmea"] is None
