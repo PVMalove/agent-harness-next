@@ -296,12 +296,24 @@ _Avoid_: неявное включение orchestration, изменение б�
 
 **Batch lifecycle**:
 Coordinator-owned последовательность `planned → awaiting-approval ↔ active`; `paused`, `blocked`
-и `failed` допускают ручное восстановление, `completed` и `abandoned` терминальны. Batch хранит ticket, issue-ветку, worktree и историю evidence; он содержит несколько
+и `failed` допускают ручное восстановление, `completed`, `not-required` и `abandoned` терминальны;
+из них batch переходит только в `deleting`. Batch хранит ticket, issue-ветку, worktree и историю evidence; он содержит несколько
 последовательных dispatch с отдельными immutable brief и terminal outcome. Повторная попытка — новый
 dispatch с новым immutable brief. Rewind выбирает предыдущий gate через sealed audit event,
 сохраняет Git history и исключает зависимое старое evidence. После recovery действует manual_all,
 если человек не вернул batch в auto флагом `--resume-auto`.
 _Avoid_: self-transition воркера, повторное использование старого dispatch.
+
+**Deleting** (`deleting`):
+Метка «помечен на удаление» у закрытого batch или у dispatch закрытого batch (ADR 0048). Batch с этой
+меткой ждёт purge; dispatch с ней скрыт из «Хода работы» и удаляется вместе со своим batch.
+_Avoid_: soft delete, архив, корзина как состояние.
+
+**Purge**:
+Физическое удаление из runtime store строк batch в `deleting` и его dispatch, по одной аудит-записи
+`deletion` на строку (ADR 0048). Доказательства — отчёты, QA-артефакты, пары Release Gate, записи
+восстановления — и audit остаются.
+_Avoid_: `ledger reset`, очистка ledger, удаление evidence.
 
 **Worker session**:
 Одно фактическое runtime-исполнение роли — от cold start до завершения (успешного, по 429 или по
