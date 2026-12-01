@@ -2,6 +2,12 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
+## [Unreleased]
+
+### Changed
+
+- **[Оценщик токенов по замерам]:** оценка токенов для Context Package, Repo Map, памяти и старта повтора разработчика считает ASCII- и не-ASCII-байты UTF-8 с разными коэффициентами из замеров Codex и Claude Code (ADR 0044), поэтому английский текст оценивается ниже, а русский — заметно выше прежнего. Новый Context Package записывает `schema_version` 4 и `token_estimator_version`, пакет прежней версии читается как `utf8-bytes-per-2-v1` и не переиспользуется для новых dispatch, а запущенные dispatch сохраняют закреплённый `context_budget`. (#1314)
+
 ## [2.0.3] - 2026-11-27
 
 ### Fixed

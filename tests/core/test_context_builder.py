@@ -36,6 +36,7 @@ from harness.context_builder.context_builder import (
     estimate_tokens,
 )
 from harness.errors import HarnessError
+from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
 
 MODULE_ROOT = Path(__file__).resolve().parents[2] / "harness" / "context_builder"
 BUNDLE_ENV = "HARNESS_PARSER_BUNDLE_DIR"
@@ -187,7 +188,8 @@ class ContextBuilderTests(ContextBuilderFixture):
         self.assertIn("pkg/base.py", package.file_hashes)
         self.assertGreater(package.size_bytes, 0)
 
-        self.assertEqual(package.schema_version, 3)
+        self.assertEqual(package.schema_version, 4)
+        self.assertEqual(package.token_estimator_version, TOKEN_ESTIMATOR_VERSION)
         self.assertEqual(package.parser, "path-only")
         assert package.parser_provenance is not None
         self.assertEqual(package.parser_provenance["tier"], "minimal")
@@ -280,6 +282,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             snapshot,
             min_starting_files=1,
             seed_paths=["docs/agents/guide.md"],
+            max_package_tokens=None,
         )
 
         package = build_context_package(
@@ -288,6 +291,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             snapshot,
             min_starting_files=2,
             seed_paths=["docs/agents/guide.md", "harness/project/docs-agents/guide.md"],
+            max_package_tokens=None,
         )
 
         reasons = {item.path: item.reason for item in package.starting_files}
@@ -312,7 +316,9 @@ class ContextBuilderTests(ContextBuilderFixture):
         guide = "# Guide\n\n" + "".join(f"Строка {index}.\n" for index in range(400))
         after = self._commit_mirror_pair(guide)
 
-        package = build_context_package(self.repo, before, after, min_starting_files=2)
+        package = build_context_package(
+            self.repo, before, after, min_starting_files=2, max_package_tokens=None
+        )
 
         reasons = {item.path: item.reason for item in package.starting_files}
         self.assertIn(
@@ -382,6 +388,7 @@ class ContextBuilderTests(ContextBuilderFixture):
             min_starting_files=1,
             seed_paths=["docs/guide.md"],
             section_index_min_tokens=estimate_tokens(guide) + 1,
+            max_package_tokens=None,
         )
 
         (starting,) = package.starting_files
@@ -1524,7 +1531,8 @@ class MemoryPackageTests(ContextBuilderFixture):
             memory=memory,
         )
         payload = json.loads(package.to_json())
-        self.assertEqual(payload["schema_version"], 3)
+        self.assertEqual(payload["schema_version"], 4)
+        self.assertEqual(payload["token_estimator_version"], TOKEN_ESTIMATOR_VERSION)
         self.assertEqual(payload["goal"], "Freeze project memory")
         self.assertEqual(payload["definition_of_done"], ["Preserve ADR cards"])
         self.assertEqual(payload["memory"], memory)
@@ -1654,14 +1662,14 @@ class MemoryPackageTests(ContextBuilderFixture):
             min_starting_files=1,
             memory=memory,
             memory_top_k=1,
-            memory_max_tokens=440,
+            memory_max_tokens=300,
         )
         self.assertEqual(
             [p["title"] for p in json.loads(package.to_json())["memory"]["pointers"]],
             ["Later small"],
         )
         self.assertLessEqual(
-            estimate_tokens(json.dumps(package.memory, ensure_ascii=False)), 440
+            estimate_tokens(json.dumps(package.memory, ensure_ascii=False)), 300
         )
         tight = build_context_package(
             self.repo,
@@ -1670,7 +1678,7 @@ class MemoryPackageTests(ContextBuilderFixture):
             min_starting_files=1,
             memory=memory,
             memory_top_k=2,
-            memory_max_tokens=260,
+            memory_max_tokens=200,
         )
         self.assertEqual(tight.memory["pointers"], [])
 

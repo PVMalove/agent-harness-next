@@ -15,9 +15,13 @@ import pytest
 from tests.repo_map._parser_bundle_fixtures import build_bundle_dir
 
 from harness.errors import HarnessError
-from harness.repo_map import parser_bundle, repo_map
+from harness.repo_map import cache, parser_bundle, repo_map
 from harness.repo_map.backend import ParseOutcome
 from harness.repo_map.bundle_worker import FileFacts
+from harness.token_estimator import (
+    LEGACY_TOKEN_ESTIMATOR_VERSION,
+    TOKEN_ESTIMATOR_VERSION,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "harness" / "repo_map" / "repo_map.py"
@@ -174,7 +178,7 @@ def test_repo_map_without_bundle_is_minimal_path_inventory(
     assert result["degradation_reason"] == "offline parser bundle unavailable"
     assert result["parser_provenance"]["policy_tier"] == "full"
     assert result["parser_provenance"]["bundle_mode"] == "degraded"
-    assert result["token_estimator_version"] == "utf8-bytes-per-2-v1"
+    assert result["token_estimator_version"] == TOKEN_ESTIMATOR_VERSION
     assert result["files"] == [
         {"path": "broken.py"},
         {"path": "helper.py"},
@@ -310,6 +314,30 @@ def test_repo_map_cache_reuses_byte_identical_result_and_keys_every_input(
         cache_dir=cache_dir,
     )
     assert len(calls) == 4
+
+
+def test_cache_built_with_the_previous_estimator_version_is_rebuilt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, {"main.py": "def run() -> None: pass\n"})
+    cache_dir = tmp_path / "cache"
+    calls = _fake_python_bundle(monkeypatch, {"main.py": _facts()})
+    policy = repo_map.RepoMapPolicy(tier="full")
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(cache, "TOKEN_ESTIMATOR_VERSION", LEGACY_TOKEN_ESTIMATOR_VERSION)
+        legacy.setattr(
+            repo_map, "TOKEN_ESTIMATOR_VERSION", LEGACY_TOKEN_ESTIMATOR_VERSION
+        )
+        old = repo_map.build_map(repo, commit, 4000, [], policy, cache_dir=cache_dir)
+    assert json.loads(old)["token_estimator_version"] == LEGACY_TOKEN_ESTIMATOR_VERSION
+    assert len(calls) == 1
+
+    current = repo_map.build_map(repo, commit, 4000, [], policy, cache_dir=cache_dir)
+    assert len(calls) == 2
+    assert json.loads(current)["token_estimator_version"] == TOKEN_ESTIMATOR_VERSION
+    assert len(list(cache_dir.glob("*.json"))) == 2
 
 
 def test_default_result_cache_is_shared_by_linked_worktrees(tmp_path: Path) -> None:

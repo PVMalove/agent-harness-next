@@ -339,6 +339,29 @@ class RetryStartTests(_PreflightFixture):
             config=config, retry_handoff=self.handoff, retry_package=self.package
         )
 
+    def test_a_starting_file_is_estimated_by_its_ascii_and_non_ascii_bytes(
+        self,
+    ) -> None:
+        (self.worktree / "ru.md").write_text("Текст с ASCII", encoding="utf-8")
+        seen: list[tuple[int, int]] = []
+
+        def _counts(ascii_bytes: int, non_ascii_bytes: int) -> int:
+            seen.append((ascii_bytes, non_ascii_bytes))
+            return ascii_bytes + 10 * non_ascii_bytes
+
+        with patch.object(dispatch_preflight, "estimate_tokens_for_counts", _counts):
+            big = dispatch_preflight._starting_file_tokens(
+                self.worktree, {"path": "big.py", "sections": []}
+            )
+            ru = dispatch_preflight._starting_file_tokens(
+                self.worktree, {"path": "ru.md", "sections": []}
+            )
+            missing = dispatch_preflight._starting_file_tokens(
+                self.worktree, {"path": "absent.py", "sections": []}
+            )
+        self.assertEqual((big, ru, missing), (8000, 7 + 10 * 12, 0))
+        self.assertEqual(seen, [(8000, 0), (7, 12)])
+
     def test_no_retry_start_without_a_developer_retry_handoff(self) -> None:
         self.assertIsNone(self._prepare().retry_start)
         config: JsonObject = {"assignment_plans": {"qa": {"runtimes": {"claude": {}}}}}

@@ -17,7 +17,11 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from ..errors import HarnessError
-from ..token_estimator import estimate_tokens, estimate_tokens_for_bytes
+from ..token_estimator import (
+    estimate_tokens,
+    estimate_tokens_for_counts,
+    utf8_byte_counts,
+)
 from . import runtime_access
 from .contract import ContractError, paths_inside, resolve_runtime_name, string_list
 from .core.config import _adaptive_continuation_policy
@@ -283,12 +287,14 @@ def _named_in(path: str, text: str) -> bool:
 
 
 def _starting_file_tokens(worktree: Path, item: JsonObject) -> int:
-    """A starting file costs its section index when it is a large document, else its bytes."""
+    """A starting file costs its section index when it is a large document, else its content."""
     sections = item.get("sections")
     if sections:
         return _tokens(sections)
     path = worktree / str(item.get("path", ""))
-    return estimate_tokens_for_bytes(path.stat().st_size) if path.is_file() else 0
+    if not path.is_file():
+        return 0
+    return estimate_tokens_for_counts(*utf8_byte_counts(path.read_bytes()))
 
 
 def _retry_start(

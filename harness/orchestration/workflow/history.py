@@ -16,6 +16,10 @@ from typing import cast
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.memory.index import context as memory_context
 from harness.memory.sources import allowed_paths, read_source
+from harness.token_estimator import (
+    LEGACY_TOKEN_ESTIMATOR_VERSION,
+    TOKEN_ESTIMATOR_VERSION,
+)
 from harness.orchestration import (
     operational_guards,
     runtime_access,
@@ -54,6 +58,7 @@ from harness.orchestration.core.constants import (
     CONTEXT_PACKAGE_FIELDS,
     ContextPackageFreshness,
     V2_CONTEXT_PACKAGE_FIELDS,
+    V3_CONTEXT_PACKAGE_FIELDS,
     CONTEXT_PRESSURE_FIELDS,
     CONTEXT_TELEMETRY_SOURCES,
     DEFAULT_COMMUNICATION_POLICY,
@@ -247,6 +252,7 @@ def _validate_context_package(
     _reject_sensitive(package, "context package")
     if set(package) not in (
         CONTEXT_PACKAGE_FIELDS,
+        V3_CONTEXT_PACKAGE_FIELDS,
         V2_CONTEXT_PACKAGE_FIELDS,
         LEGACY_CONTEXT_PACKAGE_FIELDS,
         LEGACY_CONTEXT_PACKAGE_FIELDS_NO_TOKENS,
@@ -278,6 +284,16 @@ def _validate_context_package(
         )
 
 
+def _context_package_estimator_version(package: JsonObject) -> str:
+    """The token estimator version that computed the package's ``estimated_tokens``.
+
+    A record written before schema version 4 has no ``token_estimator_version`` field; its
+    estimate came from ``utf8-bytes-per-2-v1``.
+    """
+    version = package.get("token_estimator_version")
+    return version if isinstance(version, str) else LEGACY_TOKEN_ESTIMATOR_VERSION
+
+
 def _context_package_summary(package: JsonObject) -> JsonObject:
     """Compact portable handoff data for a new role session.
 
@@ -294,7 +310,7 @@ def _context_package_summary(package: JsonObject) -> JsonObject:
         "estimated_tokens": package.get("estimated_tokens"),
     }
 
-    if package.get("schema_version") == 3:
+    if package.get("schema_version") in (3, 4):
         summary.update(
             {key: package[key] for key in ("goal", "definition_of_done", "memory")}
         )
@@ -392,6 +408,8 @@ def _reusable_context_package(
     re-reading discovery. Review gets a new package only once the candidate actually changes.
     A package whose frozen memory source changed since registration is never reused: the caller
     registers a new package with current pointers and the old one stays intact for its briefs.
+    Neither is a package whose estimate came from another token estimator version, so a new
+    dispatch is admitted against the current estimate.
     """
     for entry in reversed(batch.get("context_packages", [])):
         if (
@@ -402,9 +420,11 @@ def _reusable_context_package(
         package = _load_context_package(root, entry.get("context_package_id"))
         _validate_context_package(root, batch, package)
         if memory_identity is not None and (
-            package.get("schema_version") != 3
+            package.get("schema_version") not in (3, 4)
             or package.get("memory", {}).get("identity") != memory_identity
         ):
+            continue
+        if _context_package_estimator_version(package) != TOKEN_ESTIMATOR_VERSION:
             continue
         if package.get("role") != "shared":
             continue

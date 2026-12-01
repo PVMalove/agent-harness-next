@@ -12,7 +12,7 @@ import json
 from collections.abc import Mapping, Sequence
 
 from harness.repo_map.graph import Diagnostic, EdgeRecord
-from harness.token_estimator import estimate_tokens_for_bytes
+from harness.token_estimator import estimate_tokens_for_counts, utf8_byte_counts
 
 # `_sized` stops after this many passes: the digit width of the estimate settles in at most a few.
 MAX_SIZE_ITERATIONS = 8
@@ -26,25 +26,32 @@ def encode(payload: Mapping[str, object]) -> str:
     )
 
 
-def _item_bytes(item: object) -> int:
-    """Длина канонического JSON одного элемента списка в байтах UTF-8."""
-    return len(
+def _item_bytes(item: object) -> tuple[int, int]:
+    """Число ASCII- и не-ASCII-байтов канонического JSON одного элемента списка в UTF-8."""
+    return utf8_byte_counts(
         json.dumps(
             item, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
     )
 
 
-def converged_estimate(byte_count_without_estimate: int) -> int:
-    """Оценка токенов карты, в которой длина без числа `estimated_tokens` равна заданной.
+def _payload_bytes(payload: Mapping[str, object]) -> tuple[int, int]:
+    """Число ASCII- и не-ASCII-байтов канонического JSON карты без цифры `0` поля `estimated_tokens`."""
+    ascii_bytes, non_ascii_bytes = utf8_byte_counts(encode(payload).encode("utf-8"))
+    return ascii_bytes - len("0"), non_ascii_bytes
 
-    Число само входит в длину, поэтому оценка повторяется, пока ширина числа не стабилизируется;
-    если за `MAX_SIZE_ITERATIONS` итераций сходимости нет, поднимается `ValueError`.
+
+def converged_estimate_for_counts(ascii_bytes: int, non_ascii_bytes: int) -> int:
+    """Оценка токенов карты, в которой без числа `estimated_tokens` заданы ASCII- и не-ASCII-байты.
+
+    Цифры числа — ASCII-байты, и само число входит в длину, поэтому оценка повторяется, пока ширина
+    числа не стабилизируется; если за `MAX_SIZE_ITERATIONS` итераций сходимости нет, поднимается
+    `ValueError`.
     """
     size = 0
     for _ in range(MAX_SIZE_ITERATIONS):
-        next_size = estimate_tokens_for_bytes(
-            byte_count_without_estimate + len(str(size))
+        next_size = estimate_tokens_for_counts(
+            ascii_bytes + len(str(size)), non_ascii_bytes
         )
         if next_size == size:
             return size
@@ -52,31 +59,52 @@ def converged_estimate(byte_count_without_estimate: int) -> int:
     raise ValueError("token estimate did not converge")
 
 
+def converged_estimate(byte_count_without_estimate: int) -> int:
+    """Оценка токенов карты, у которой известна только длина без числа `estimated_tokens`.
+
+    Без содержимого все байты считаются не-ASCII, как в `estimate_tokens_for_bytes`.
+    """
+    return converged_estimate_for_counts(0, byte_count_without_estimate)
+
+
 def sized(payload: dict[str, object]) -> tuple[str, int]:
     """Сериализовать карту с вычисленным `estimated_tokens`, учитывающим само это поле."""
     payload["estimated_tokens"] = 0
-    size = converged_estimate(len(encode(payload).encode("utf-8")) - len("0"))
+    size = converged_estimate_for_counts(*_payload_bytes(payload))
     payload["estimated_tokens"] = size
     return encode(payload), size
 
 
 class _ListBytes:
-    """Длина JSON-массива, к которому добавляются элементы: `[]`, элементы и запятые между ними."""
+    """Байты JSON-массива, к которому добавляются элементы: `[]`, элементы и запятые между ними.
+
+    Скобки и запятые — ASCII, поэтому не-ASCII-байты дают только сами элементы.
+    """
 
     def __init__(self) -> None:
         """Начать с пустого массива."""
         self.items = 0
-        self.item_bytes = 0
+        self.ascii_bytes = 0
+        self.non_ascii_bytes = 0
 
-    def extra_with(self, count: int, item_bytes: int) -> int:
-        """Сколько байт массив займёт сверх `[]`, если добавить `count` элементов общей длиной `item_bytes`."""
+    def extra_with(self, count: int, item_bytes: tuple[int, int]) -> tuple[int, int]:
+        """ASCII- и не-ASCII-байты сверх `[]`, если добавить `count` элементов с байтами `item_bytes`."""
         total = self.items + count
-        return self.item_bytes + item_bytes + max(total - 1, 0)
+        return (
+            self.ascii_bytes + item_bytes[0] + max(total - 1, 0),
+            self.non_ascii_bytes + item_bytes[1],
+        )
 
-    def add(self, count: int, item_bytes: int) -> None:
+    def add(self, count: int, item_bytes: tuple[int, int]) -> None:
         """Зафиксировать добавление элементов."""
         self.items += count
-        self.item_bytes += item_bytes
+        self.ascii_bytes += item_bytes[0]
+        self.non_ascii_bytes += item_bytes[1]
+
+
+def _sum_bytes(counts: Sequence[tuple[int, int]]) -> tuple[int, int]:
+    """Сложить пары ASCII- и не-ASCII-байтов."""
+    return sum(item[0] for item in counts), sum(item[1] for item in counts)
 
 
 def select_within_budget(
@@ -94,14 +122,14 @@ def select_within_budget(
     """
     payload["files"], payload["edges"], payload["diagnostics"] = [], [], []
     payload["estimated_tokens"] = 0
-    base_bytes = len(encode(payload).encode("utf-8")) - len("0")
+    base_ascii, base_non_ascii = _payload_bytes(payload)
     edge_bytes = [_item_bytes(edge) for edge in edges]
     incident: dict[str, list[int]] = {path: [] for path in files}
     for index, edge in enumerate(edges):
         incident[edge["source"]].append(index)
         if edge["target"] != edge["source"]:
             incident[edge["target"]].append(index)
-    diagnostic_bytes: dict[str, list[int]] = {}
+    diagnostic_bytes: dict[str, list[tuple[int, int]]] = {}
     for diagnostic in diagnostics:
         diagnostic_bytes.setdefault(diagnostic["path"], []).append(
             _item_bytes(diagnostic)
@@ -116,17 +144,25 @@ def select_within_budget(
         ]
         additions = {
             "files": (1, _item_bytes(files[path])),
-            "edges": (len(new_edges), sum(edge_bytes[index] for index in new_edges)),
+            "edges": (
+                len(new_edges),
+                _sum_bytes([edge_bytes[index] for index in new_edges]),
+            ),
             "diagnostics": (
                 len(diagnostic_bytes.get(path, [])),
-                sum(diagnostic_bytes.get(path, [])),
+                _sum_bytes(diagnostic_bytes.get(path, [])),
             ),
         }
-        candidate_bytes = base_bytes + sum(
-            lists[name].extra_with(count, size)
-            for name, (count, size) in additions.items()
+        extra = _sum_bytes(
+            [
+                lists[name].extra_with(count, size)
+                for name, (count, size) in additions.items()
+            ]
         )
-        if converged_estimate(candidate_bytes) <= max_tokens:
+        if (
+            converged_estimate_for_counts(base_ascii + extra[0], base_non_ascii + extra[1])
+            <= max_tokens
+        ):
             selected.add(path)
             for name, (count, size) in additions.items():
                 lists[name].add(count, size)
