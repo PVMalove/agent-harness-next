@@ -2230,6 +2230,10 @@
       "en": "The seed baseline lets update replace outdated seed files itself and keep locally modified ones; without it every differing file stays old.",
       "ru": "По baseline seed-файлов update заменяет устаревшие файлы сам и не трогает изменённые локально; без него каждый отличающийся файл остаётся старым."
     },
+    "files.skill_profiles": {
+      "en": "An error in the skill profiles gives the agent a wrong skill set; update and init stop before writing.",
+      "ru": "Ошибка в профилях скиллов оставляет агенту неверный набор скиллов; update и init останавливаются до записи."
+    },
     "files.skill_registry": {
       "en": "A stale skill registry points the agent to missing or outdated skills.",
       "ru": "Устаревший реестр скиллов ведёт агента к несуществующим или старым скиллам."
@@ -2816,6 +2820,10 @@
     "files.seed_baseline": {
       "en": "Seed file baseline",
       "ru": "Baseline seed-файлов"
+    },
+    "files.skill_profiles": {
+      "en": "Skill profiles",
+      "ru": "Профили скиллов"
     },
     "files.skill_registry": {
       "en": "Skill registry",

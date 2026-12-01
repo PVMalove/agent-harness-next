@@ -79,6 +79,7 @@
       "token_estimator.py",
       "errors.py",
       "json_types.py",
+      "skill_profiles.py",
       "health",
       "memory"
     ]

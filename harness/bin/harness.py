@@ -79,6 +79,7 @@ from harness import runtime_cutover
 from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
+from harness import skill_profiles
 from harness.seed_links import propose_contract_links, print_contract_proposals
 from harness.health import registry as health_registry
 from harness.health import render as health_render
@@ -1341,6 +1342,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     selected = selected_capabilities(args.capability)
     explicit = explicit_invocation(repo, selected, load_lock(repo) or {}, args)
+    skill_profiles.preflight(
+        repo, package_files(selected, explicit), previous_managed=set()
+    )
     values = {
         "PROJECT_NAME": repo.name,
         "PROJECT_SUMMARY": "{{PROJECT_SUMMARY}}",
@@ -1687,6 +1691,11 @@ def cmd_adopt(args: argparse.Namespace) -> int:
     read_seed_baseline(load_lock(repo))
     selected = selected_capabilities(args.capability)
     explicit = explicit_invocation(repo, selected, load_lock(repo) or {}, args)
+    skill_profiles.preflight(
+        repo,
+        package_files(selected, explicit),
+        previous_managed=public_skill_names(load_lock(repo) or {}),
+    )
     selected_names = [source.name for source in selected_skills(selected)]
     occupied = [repo / ".harness/skills" / name for name in selected_names]
     occupied = [path for path in occupied if path.exists() or path.is_symlink()]
@@ -1766,6 +1775,9 @@ def cmd_update(args: argparse.Namespace) -> int:
     result = snapshot_diff(repo, selected)
     explicit = explicit_invocation(repo, selected, lock, args)
     current_files = package_files(selected, explicit)
+    skill_profiles.preflight(
+        repo, current_files, previous_managed=public_skill_names(lock)
+    )
     blocked = [
         relative
         for relative in result.get("local_changed", []) + result.get("conflict", [])

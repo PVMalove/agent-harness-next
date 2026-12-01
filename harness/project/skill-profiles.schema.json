@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Harness skill profiles",
+  "description": "Optional .harness/skill-profiles.json: named skill profiles for the interactive session and orchestration workers (ADR 0044). harness/skill_profiles.py mirrors this schema without a jsonschema dependency.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "profiles": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/definitions/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/profile"
+      }
+    },
+    "interactive": {
+      "$ref": "#/definitions/name",
+      "description": "Profile of the interactive session; must name a profile."
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/name",
+          "description": "Profile of a worker role without its own entry; must name a profile."
+        },
+        "roles": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/definitions/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/name"
+          }
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total_tokens": {
+          "$ref": "#/definitions/positiveInteger"
+        },
+        "profiles": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/definitions/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/positiveInteger"
+          }
+        }
+      }
+    },
+    "context_window_tokens": {
+      "$ref": "#/definitions/positiveInteger"
+    }
+  },
+  "definitions": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "nameList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/name"
+      }
+    },
+    "positiveInteger": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skills"],
+      "properties": {
+        "skills": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/nameList"
+            }
+          ],
+          "minItems": 1
+        },
+        "ignore_mentions": {
+          "$ref": "#/definitions/nameList"
+        }
+      }
+    }
+  }
+}
