@@ -21,6 +21,7 @@ _FILE_RESOURCES = (
     "token_estimator.py",
     "configuration.py",
     "configuration_schema.py",
+    "skill_profiles.py",
 )
 _DIR_RESOURCES = ("repo_map", "health", "memory", "gate_runner")
 
