@@ -78,7 +78,7 @@ def test_a_soft_mention_warns_and_ignore_mentions_silences_it(tmp_path: Path) ->
     )
     result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
     assert result.status == "ok"
-    assert result.message == "профили скиллов корректны: 1 профилей"
+    assert result.message == "профили скиллов корректны, профилей: 1"
 
 
 def test_schema_problems_fail_with_the_whole_list(tmp_path: Path) -> None:
@@ -87,6 +87,9 @@ def test_schema_problems_fail_with_the_whole_list(tmp_path: Path) -> None:
     assert result.status == "fail"
     assert "profiles.core.skills: must not be empty" in result.message
     assert "interactive: unknown profile 'q'" in result.message
+    assert result.fix is not None
+    assert ".harness/skill-profiles.json" in result.fix.text
+    assert "harness/project/" not in result.fix.text
 
 
 def test_the_check_is_registered_right_after_the_skill_registry() -> None:

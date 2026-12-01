@@ -14,8 +14,7 @@ from ..model import CheckResult, Fix
 
 CHECK_ID = "files.skill_profiles"
 FIX_TEXT = (
-    "исправьте .harness/skill-profiles.json по схеме "
-    "harness/project/skill-profiles.schema.json и повторите harness health"
+    "исправьте перечисленные проблемы в .harness/skill-profiles.json и повторите harness health"
 )
 
 
@@ -49,5 +48,5 @@ def check_skill_profiles(context: HealthContext) -> CheckResult:
         id=CHECK_ID,
         group="files",
         status="ok",
-        message=f"профили скиллов корректны: {count} профилей",
+        message=f"профили скиллов корректны, профилей: {count}",
     )
