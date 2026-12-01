@@ -49,6 +49,10 @@ from harness.orchestration import (
 )
 from harness.orchestration.core import config, constants, git_utils, utils, workspace
 from harness.orchestration.core.utils import JsonObject
+from harness.token_estimator import (
+    LEGACY_TOKEN_ESTIMATOR_VERSION,
+    TOKEN_ESTIMATOR_VERSION,
+)
 from harness.orchestration.ledger import (
     BatchRecord,
     DispatchStatusRecord,
@@ -72,6 +76,7 @@ from harness.orchestration.workflow import (
     supersede,
 )
 from harness.orchestration.workflow import batch as batch_module
+from harness.orchestration.workflow import context_package as context_package_module
 from harness.orchestration.workflow import delivery
 
 from .legacy_state import file_ledger_source, runs_on_file_ledger, seed_file_ledger
@@ -9100,6 +9105,106 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         )
         self.assertEqual(
             self._decide(batch["batch_id"], "accept")["next_action"], "risk-assessment"
+        )
+
+    def test_a_new_context_package_records_schema_4_and_the_current_estimator_version(
+        self,
+    ) -> None:
+        batch = self._create_batch()
+        brief = self._dispatch(batch["batch_id"], "architect")["brief"]
+
+        package = coordinator.show_context_package(
+            self._args(dispatch=brief["dispatch_id"], section=None)
+        )
+
+        self.assertEqual(
+            (package["schema_version"], package["token_estimator_version"]),
+            (4, TOKEN_ESTIMATOR_VERSION),
+        )
+        self.assertEqual(
+            history._context_package_estimator_version(package),
+            TOKEN_ESTIMATOR_VERSION,
+        )
+        self.assertIn("goal", brief["context_package_summary"])
+
+    def test_a_schema_3_package_reads_as_the_legacy_estimator_and_keeps_its_pinned_budget(
+        self,
+    ) -> None:
+        self._patch_config(worker_attestation_required=True)
+        batch = self._create_batch(
+            definition_of_done=["first slice", "remaining slice"]
+        )
+        record_schema = config._reject_sensitive
+
+        def schema_3(package: JsonObject, label: str) -> None:
+            """Persist the package as a record written before the estimator version field."""
+            if label == "context package":
+                package.pop("token_estimator_version", None)
+                package["schema_version"] = 3
+            record_schema(package, label)
+
+        # The dispatch is created before the upgrade, when the legacy estimator was current.
+        with (
+            mock.patch.object(context_package_module, "_reject_sensitive", schema_3),
+            mock.patch.object(
+                history, "TOKEN_ESTIMATOR_VERSION", LEGACY_TOKEN_ESTIMATOR_VERSION
+            ),
+        ):
+            self._accepted_architect(batch["batch_id"])
+            brief = self._dispatch(batch["batch_id"], "developer")["brief"]
+        pinned = coordinator.show_context_package(
+            self._args(dispatch=brief["dispatch_id"], section=None)
+        )
+        self.assertEqual(pinned["schema_version"], 3)
+        self.assertNotIn("token_estimator_version", pinned)
+        self.assertEqual(
+            history._context_package_estimator_version(pinned),
+            LEGACY_TOKEN_ESTIMATOR_VERSION,
+        )
+        self.assertIn("goal", brief["context_package_summary"])
+        root = ledger_ops._state_root(self._args(), self.repo)
+        self.assertIsNone(
+            history._reusable_context_package(
+                self.repo,
+                root,
+                self._batch_record(batch["batch_id"]),
+                pinned["base_commit"],
+                pinned["candidate_commit"],
+            )
+        )
+
+        self._patch_config(
+            adaptive_continuation_policy={
+                "context_limit": brief["context_budget"] + 50_000,
+                "context_warn_ratio": 0.8,
+            }
+        )
+        self._start(brief["dispatch_id"])
+        brief_path = self._records() / "dispatches" / f"{brief['dispatch_id']}.json"
+        original_brief = brief_path.read_bytes()
+        first, changed = self._developer_commit("first")
+        checkpoint = self._checkpoint_writer(brief, first, changed)
+        self._resume_writer(brief, checkpoint)
+        attested = coordinator.self_report_dispatch(
+            self._args(
+                dispatch=brief["dispatch_id"],
+                model="sonnet",
+                worktree=str(self.worktree),
+            )
+        )
+
+        self.assertEqual(attested["state"], "working")
+        self.assertEqual(brief_path.read_bytes(), original_brief)
+        resumed = json.loads(brief_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (resumed["context_budget"], resumed["context_package_id"]),
+            (brief["context_budget"], brief["context_package_id"]),
+        )
+        self.assertEqual(
+            coordinator.show_context_package(
+                self._args(dispatch=brief["dispatch_id"], section="schema_version")
+            )["schema_version"],
+            3,
         )
 
     def test_startup_recovery_preserves_checkpoint_commits_before_first_completion(

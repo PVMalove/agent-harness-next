@@ -646,11 +646,14 @@ V2_CONTEXT_PACKAGE_FIELDS = {
     "parser",
     "parser_provenance",
 }
-CONTEXT_PACKAGE_FIELDS = V2_CONTEXT_PACKAGE_FIELDS | {
+V3_CONTEXT_PACKAGE_FIELDS = V2_CONTEXT_PACKAGE_FIELDS | {
     "goal",
     "definition_of_done",
     "memory",
 }
+# Schema version 4 (issue #1314): a package names the token estimator version that computed its
+# estimated_tokens. A version 3 record has no such field and reads as utf8-bytes-per-2-v1.
+CONTEXT_PACKAGE_FIELDS = V3_CONTEXT_PACKAGE_FIELDS | {"token_estimator_version"}
 # Schema version 1 (issue #274): before build_context_package delegated its graph/signatures to
 # Repo Map, a package had no schema_version/parser/parser_provenance. Kept valid for one schema
 # version so an already-persisted v1 record still reads back.

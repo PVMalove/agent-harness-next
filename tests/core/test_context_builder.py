@@ -36,6 +36,7 @@ from harness.context_builder.context_builder import (
     estimate_tokens,
 )
 from harness.errors import HarnessError
+from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
 
 MODULE_ROOT = Path(__file__).resolve().parents[2] / "harness" / "context_builder"
 BUNDLE_ENV = "HARNESS_PARSER_BUNDLE_DIR"
@@ -187,7 +188,8 @@ class ContextBuilderTests(ContextBuilderFixture):
         self.assertIn("pkg/base.py", package.file_hashes)
         self.assertGreater(package.size_bytes, 0)
 
-        self.assertEqual(package.schema_version, 3)
+        self.assertEqual(package.schema_version, 4)
+        self.assertEqual(package.token_estimator_version, TOKEN_ESTIMATOR_VERSION)
         self.assertEqual(package.parser, "path-only")
         assert package.parser_provenance is not None
         self.assertEqual(package.parser_provenance["tier"], "minimal")
@@ -1529,7 +1531,8 @@ class MemoryPackageTests(ContextBuilderFixture):
             memory=memory,
         )
         payload = json.loads(package.to_json())
-        self.assertEqual(payload["schema_version"], 3)
+        self.assertEqual(payload["schema_version"], 4)
+        self.assertEqual(payload["token_estimator_version"], TOKEN_ESTIMATOR_VERSION)
         self.assertEqual(payload["goal"], "Freeze project memory")
         self.assertEqual(payload["definition_of_done"], ["Preserve ADR cards"])
         self.assertEqual(payload["memory"], memory)

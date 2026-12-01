@@ -253,6 +253,7 @@ def _persist_context_package(
         "memory": built.memory,
         "parser": built.parser,
         "parser_provenance": built.parser_provenance,
+        "token_estimator_version": built.token_estimator_version,
     }
     _reject_sensitive(package, "context package")
     _safe_id(package["context_package_id"], "context package")
