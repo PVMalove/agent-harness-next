@@ -34,10 +34,7 @@ TOP_LEVEL_KEYS = frozenset(
     {"$schema", "profiles", "interactive", "worker", "budget", "context_window_tokens"}
 )
 RESOLVED_SCHEMA = 1
-SCHEMA_REMEDY = (
-    "fix .harness/skill-profiles.json (schema: harness/project/skill-profiles.schema.json) "
-    "and repeat the command"
-)
+SCHEMA_REMEDY = "fix the listed problems in .harness/skill-profiles.json and repeat the command"
 
 _ROOT = "skill-profiles.json"
 _PROFILE_KEYS = frozenset({"skills", "ignore_mentions"})
@@ -94,7 +91,7 @@ def _name_list(where: str, value: object, *, non_empty: bool) -> list[str]:
         problems.append(f"{where}: must not be empty")
     seen: set[str] = set()
     for item in value:
-        if not isinstance(item, str) or not NAME_PATTERN.match(item):
+        if not isinstance(item, str) or not NAME_PATTERN.fullmatch(item):
             problems.append(f"{where}: invalid name {item!r}")
         elif item in seen:
             problems.append(f"{where}: duplicate '{item}'")
@@ -117,8 +114,8 @@ def _validate_profiles(value: object) -> tuple[list[str], set[str]]:
     problems: list[str] = []
     names: set[str] = set()
     for name, profile in value.items():
-        if not NAME_PATTERN.match(name):
-            problems.append(f"profiles: invalid name '{name}'")
+        if not NAME_PATTERN.fullmatch(name):
+            problems.append(f"profiles: invalid name {name!r}")
             continue
         names.add(name)
         where = f"profiles.{name}"
@@ -150,8 +147,8 @@ def _validate_worker(value: object, profiles: AbstractSet[str]) -> list[str]:
         problems.append("worker.roles: must be an object")
         return problems
     for role, profile in roles.items():
-        if not NAME_PATTERN.match(role):
-            problems.append(f"worker.roles: invalid name '{role}'")
+        if not NAME_PATTERN.fullmatch(role):
+            problems.append(f"worker.roles: invalid name {role!r}")
             continue
         problems.extend(_profile_ref(f"worker.roles.{role}", profile, profiles))
     return problems

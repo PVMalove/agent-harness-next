@@ -71,6 +71,33 @@ def test_validate_config_reports_each_schema_problem(
     assert expected in skill_profiles.validate_config(config)
 
 
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (
+            {"profiles": {"core\n": {"skills": ["alpha"]}}},
+            "profiles: invalid name 'core\\n'",
+        ),
+        (
+            {"profiles": {"core": {"skills": ["alpha\n"]}}},
+            "profiles.core.skills: invalid name 'alpha\\n'",
+        ),
+        (
+            {"profiles": {"core": {"skills": ["alpha"], "ignore_mentions": ["beta\n"]}}},
+            "profiles.core.ignore_mentions: invalid name 'beta\\n'",
+        ),
+        (
+            {"profiles": {"core": {"skills": ["alpha"]}}, "worker": {"roles": {"qa\n": "core"}}},
+            "worker.roles: invalid name 'qa\\n'",
+        ),
+    ],
+)
+def test_validate_config_rejects_a_name_with_a_trailing_newline(
+    config: dict[str, object], expected: str
+) -> None:
+    assert expected in skill_profiles.validate_config(config)
+
+
 def test_validate_config_collects_every_problem_at_once() -> None:
     config = {
         "profiles": {"core": {"skills": [], "x": 1}},
@@ -309,3 +336,16 @@ def test_planned_skills_and_roles_come_from_the_package_and_project_skills(
 
 def test_preflight_without_a_config_returns_none(tmp_path: Path) -> None:
     assert skill_profiles.preflight(tmp_path, {}, previous_managed=set()) is None
+
+
+def test_preflight_remedy_names_only_files_of_the_target_project(tmp_path: Path) -> None:
+    config = tmp_path / skill_profiles.CONFIG_REL
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"profiles": {"core": {"skills": []}}}), encoding="utf-8")
+
+    with pytest.raises(skill_profiles.SkillProfileError) as raised:
+        skill_profiles.preflight(tmp_path, {}, previous_managed=set())
+
+    assert "profiles.core.skills: must not be empty" in raised.value.message
+    assert ".harness/skill-profiles.json" in raised.value.remedy
+    assert "harness/project/" not in raised.value.remedy
