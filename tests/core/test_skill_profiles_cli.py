@@ -186,3 +186,29 @@ def test_without_a_config_update_keeps_its_behavior_and_health_is_ok(
     check = _health_check(repo)
     assert check["status"] == "ok"
     assert "не настроены" in str(check["message"])
+
+
+def test_record_seed_baseline_skips_the_profile_check_and_leaves_skills_untouched(
+    tmp_path: Path,
+) -> None:
+    # The --record-seed-baseline branch only rewrites harness.lock and installs no skill, so it
+    # returns before the preflight (accepted design for #1313); health still reports the config.
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": []}}})
+    skills_before = {
+        name: digest
+        for name, digest in _harness_files(repo).items()
+        if name.startswith("skills/")
+    }
+
+    result = harness("update", str(repo), "--record-seed-baseline")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "skill-profiles.json" not in result.stdout + result.stderr
+    skills_after = {
+        name: digest
+        for name, digest in _harness_files(repo).items()
+        if name.startswith("skills/")
+    }
+    assert skills_after == skills_before
+    assert _health_check(repo)["status"] == "fail"
