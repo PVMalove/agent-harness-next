@@ -46,6 +46,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Устаревший реестр скиллов ведёт агента к несуществующим или старым скиллам.",
         "A stale skill registry points the agent to missing or outdated skills.",
     ),
+    "files.skill_profiles": (
+        "Ошибка в профилях скиллов оставляет агенту неверный набор скиллов; update и init останавливаются до записи.",
+        "An error in the skill profiles gives the agent a wrong skill set; update and init stop before writing.",
+    ),
     "files.overlay_locks": (
         "Overlay-локи фиксируют локальные правки поверх пакета; рассогласованный лок теряет правки при update.",
         "Overlay locks record local edits over the package; an inconsistent lock loses those edits on update.",
@@ -318,6 +322,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "files.orchestration_config": ("Настройки оркестрации", "Orchestration settings"),
     "files.skill_snapshot": ("Снимок скиллов", "Skill snapshot"),
     "files.skill_registry": ("Реестр скиллов", "Skill registry"),
+    "files.skill_profiles": ("Профили скиллов", "Skill profiles"),
     "files.overlay_locks": ("Блокировки оверлеев", "Overlay locks"),
     "files.integrations": ("Интеграции", "Integrations"),
     "files.verification_routing": ("Маршрутизация проверок", "Verification routing"),

@@ -84,6 +84,7 @@ class CheckRoute:
 CHECK_SECTIONS: dict[str, str] = {
     "files.skill_snapshot": "Update Harness",
     "files.skill_registry": "Update Harness",
+    "files.skill_profiles": "Update Harness",
     "files.agents_md": "Update Harness",
     "files.discovery_links": "Update Harness",
     "files.overlay_locks": "Update Harness",

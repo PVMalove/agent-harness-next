@@ -131,6 +131,7 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "files.orchestration_config",
         "files.skill_snapshot",
         "files.skill_registry",
+        "files.skill_profiles",
         "files.overlay_locks",
         "files.integrations",
         "files.verification_routing",
