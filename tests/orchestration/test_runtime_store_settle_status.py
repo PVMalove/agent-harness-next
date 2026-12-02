@@ -160,3 +160,64 @@ def test_not_required_cancels_a_live_status_whose_batch_entry_is_already_settled
 
     assert done.returncode == 0, done.stderr
     assert _status(store) == "cancelled"
+
+
+def _set_status(store: Store, state: str) -> None:
+    """Move the status record with one audited write, as an older runtime could."""
+    revision = store.revisions(store.status_path)[store.status_path]
+    status = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
+    status["state"] = state
+    store_call(
+        store.repo,
+        store.runtime,
+        "state.write",
+        {
+            "mutations": [
+                {
+                    "op": "replace",
+                    "path": store.status_path,
+                    "content": _canonical(status),
+                    "expected_revision": revision,
+                }
+            ]
+        },
+        batch_id=store.batch,
+    )
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["incremental", "full"])
+def test_ledger_validate_warns_about_a_closed_batch_with_a_live_dispatch(
+    store: Store, full: bool
+) -> None:
+    """An inconsistency an older runtime left behind (#1097, #1100, #1101) is a warning: the
+    ledger stays valid and the warning names the batch, the dispatch and the status."""
+    _set_status(store, "blocked")
+    closed = store.run(
+        "batch",
+        "abandon",
+        "--batch",
+        store.batch,
+        "--approved-by",
+        "operator",
+        "--approved-at",
+        "2026-11-13T09:00:00Z",
+        "--reason",
+        "the worker died",
+    )
+    assert closed.returncode == 0, closed.stderr
+    _set_status(store, "working")
+
+    done = store.run("ledger", "validate", *(["--full"] if full else []))
+
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert result["valid"] is True
+    assert result["warnings"] == [
+        {
+            "check": "closed_batch_live_dispatch",
+            "batch_id": store.batch,
+            "batch_state": "abandoned",
+            "dispatch_id": store.dispatch,
+            "dispatch_status": "working",
+        }
+    ]

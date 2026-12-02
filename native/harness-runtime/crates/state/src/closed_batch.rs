@@ -27,6 +27,8 @@ pub(crate) struct LiveDispatch {
 pub(crate) enum Scope<'a> {
     /// One batch, whatever its state.
     Batch(&'a str),
+    /// Every batch in a closed state.
+    Closed,
 }
 
 fn placeholders(from: usize, count: usize) -> String {
@@ -49,6 +51,18 @@ pub(crate) fn live_dispatches(
         Scope::Batch(id) => {
             params.push(Sql::Text((*id).to_owned()));
             format!("b.id = ?{}", params.len())
+        }
+        Scope::Closed => {
+            let from = params.len() + 1;
+            params.extend(
+                CLOSED_BATCH_STATES
+                    .iter()
+                    .map(|state| Sql::Text((*state).to_owned())),
+            );
+            format!(
+                "b.state IN ({})",
+                placeholders(from, CLOSED_BATCH_STATES.len())
+            )
         }
     };
     let sql = format!(

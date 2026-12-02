@@ -1356,3 +1356,33 @@ fn closing_a_batch_and_settling_its_live_status_in_the_same_request_commits() {
         json!("abandoned")
     );
 }
+
+#[test]
+fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
+    let repo = cut_over("closed-batch-warning");
+    let clean = state::validate::validate(&repo.state(), false).unwrap();
+    assert_eq!(clean["warnings"], json!([]));
+    // Only audited writes: the store checks the closing transition, not a later status change
+    // inside a batch that is closed already.
+    set_status(&repo, "op-blocked", SECOND, "blocked");
+    let (mutation, _) = close_batch_mutation(&repo, "abandoned");
+    write(
+        &repo.state(),
+        &request("op-close", Some(BATCH), None, json!([mutation])),
+    )
+    .unwrap();
+    set_status(&repo, "op-revive", SECOND, "working");
+
+    for full in [false, true] {
+        let answer = state::validate::validate(&repo.state(), full).unwrap();
+
+        assert_eq!(answer["valid"], json!(true), "full={full}");
+        assert_eq!(
+            answer["warnings"],
+            json!([{"check": "closed_batch_live_dispatch", "batch_id": BATCH,
+                    "batch_state": "abandoned", "dispatch_id": SECOND,
+                    "dispatch_status": "working"}]),
+            "full={full}"
+        );
+    }
+}
