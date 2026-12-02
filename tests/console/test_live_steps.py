@@ -155,6 +155,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "architect",
             "state": "reported",
             "batch_state": "active",
+            "batch_created_at": "",
             "branch": "",
             "started_at": "",
             "last_event_at": "",
@@ -170,6 +171,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "developer",
             "state": "working",
             "batch_state": "active",
+            "batch_created_at": "",
             "branch": "",
             "started_at": "",
             "last_event_at": "",
@@ -185,6 +187,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "qa",
             "state": "dispatched",
             "batch_state": "active",
+            "batch_created_at": "",
             "branch": "",
             "started_at": "",
             "last_event_at": "",
@@ -196,6 +199,84 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
     ]
     assert roster_from_view(None) == ()
     assert roster_from_view({"batches": {"b": {"dispatches": [["x"]]}}}) == ()
+
+
+def _batch(ticket: str, created_at: str, *dispatches: list[str], state: str = "active") -> dict[str, object]:
+    return {
+        "ticket": ticket,
+        "state": state,
+        "created_at": created_at,
+        "dispatches": list(dispatches),
+        "decisions": 0,
+    }
+
+
+def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_first() -> None:
+    view = {
+        "batches": {
+            "batch-a": _batch(
+                "#12",
+                "2026-11-01T10:00:00+00:00",
+                ["dispatch-old-arch", "architect", "reported"],
+            ),
+            "batch-b": _batch(
+                "#1349",
+                "2026-10-01T10:00:00+00:00",
+                ["dispatch-z-arch", "architect", "reported"],
+                ["dispatch-a-dev", "developer", "working"],
+            ),
+            "batch-c": _batch(
+                "#12",
+                "2026-11-20T10:00:00+00:00",
+                ["dispatch-new-dev", "developer", "reported"],
+                ["dispatch-new-qa", "qa", "dispatched"],
+            ),
+            "batch-d": _batch("", "2026-12-01T10:00:00+00:00", ["dispatch-none", "developer", "reported"]),
+            "batch-e": _batch("#7", "", ["dispatch-seven", "developer", "reported"]),
+        },
+        "dispatch_states": {},
+    }
+
+    roster = roster_from_view(view)
+
+    assert [(entry.ticket, entry.batch_id, entry.dispatch_id) for entry in roster] == [
+        ("#1349", "batch-b", "dispatch-z-arch"),
+        ("#1349", "batch-b", "dispatch-a-dev"),
+        ("#12", "batch-c", "dispatch-new-dev"),
+        ("#12", "batch-c", "dispatch-new-qa"),
+        ("#12", "batch-a", "dispatch-old-arch"),
+        ("#7", "batch-e", "dispatch-seven"),
+        ("", "batch-d", "dispatch-none"),
+    ]
+    created = {
+        entry.dispatch_id: entry.to_wire()["batch_created_at"] for entry in roster
+    }
+    assert created["dispatch-new-qa"] == "2026-11-20T10:00:00+00:00"
+    assert created["dispatch-old-arch"] == "2026-11-01T10:00:00+00:00"
+    assert created["dispatch-seven"] == ""
+
+
+def test_a_dispatch_of_a_closed_batch_takes_the_state_of_the_batch_record() -> None:
+    view = {
+        "batches": {
+            "batch-x": _batch(
+                "#1349",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-x", "developer", "abandoned"],
+                state="abandoned",
+            ),
+            "batch-y": _batch(
+                "#1350",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-y", "developer", "dispatched"],
+            ),
+        },
+        "dispatch_states": {"dispatch-x": "working", "dispatch-y": "working"},
+    }
+
+    states = {entry.dispatch_id: entry.state for entry in roster_from_view(view)}
+
+    assert states == {"dispatch-x": "abandoned", "dispatch-y": "working"}
 
 
 def test_a_gate_decision_takes_its_role_and_ticket_from_the_roster() -> None:

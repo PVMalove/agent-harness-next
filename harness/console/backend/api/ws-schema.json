@@ -4146,8 +4146,12 @@
     },
     "RosterDispatch": {
       "additionalProperties": false,
-      "description": "A dispatch of the journal view; the timing is read for a live dispatch only (\"\" and\nfalse otherwise), and the observation for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises.",
+      "description": "A dispatch of the journal view; the timing is read for a live dispatch only (\"\" and\nfalse otherwise), and the observation for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest.",
       "properties": {
+        "batch_created_at": {
+          "title": "Batch Created At",
+          "type": "string"
+        },
         "batch_id": {
           "title": "Batch Id",
           "type": "string"
@@ -4220,6 +4224,7 @@
         "role",
         "state",
         "batch_state",
+        "batch_created_at",
         "branch",
         "started_at",
         "last_event_at",
