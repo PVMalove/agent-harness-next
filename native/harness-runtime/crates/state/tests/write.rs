@@ -1247,3 +1247,142 @@ fn a_pair_record_with_a_bad_id_an_extra_field_or_another_pair_id_is_an_invariant
     assert_eq!(count(&repo, "audit"), audit_before);
     assert!(stored(&repo, &path).is_none());
 }
+
+/// Move the status of `dispatch` to `state` with an audited replace.
+fn set_status(repo: &Repo, id: &str, dispatch: &str, state: &str) {
+    let (mut record, revision) = stored(repo, &status_path(dispatch)).unwrap();
+    record.insert("state".to_owned(), json!(state));
+    write(
+        &repo.state(),
+        &request(
+            id,
+            Some(BATCH),
+            None,
+            json!([{"op": "replace", "path": status_path(dispatch),
+                    "content": canonical(&Value::Object(record)), "expected_revision": revision}]),
+        ),
+    )
+    .unwrap();
+}
+
+/// The mutation that moves the fixture batch to `state`, and its revision before it.
+fn close_batch_mutation(repo: &Repo, state: &str) -> (Value, u64) {
+    let (mut record, revision) = stored(repo, &batch_path()).unwrap();
+    record.insert("state".to_owned(), json!(state));
+    (
+        json!({"op": "replace", "path": batch_path(), "expected_revision": revision,
+               "content": canonical(&Value::Object(record)), "decision": {"kind": "close"}}),
+        revision,
+    )
+}
+
+#[test]
+fn closing_a_batch_while_a_dispatch_is_working_or_approved_is_an_invariant_violation_and_writes_no_audit()
+ {
+    for (live, closed) in [
+        ("approved", "completed"),
+        ("working", "abandoned"),
+        ("approved", "not-required"),
+    ] {
+        let repo = cut_over(&format!("closed-batch-{live}-{closed}"));
+        if live != "approved" {
+            set_status(&repo, "op-seed", SECOND, live);
+        }
+        let audit_before = count(&repo, "audit");
+        let (mutation, revision) = close_batch_mutation(&repo, closed);
+
+        let error = write(
+            &repo.state(),
+            &request("op-close", Some(BATCH), None, json!([mutation])),
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            code(&error),
+            ErrorCode::InvariantViolation,
+            "{live} -> {closed}"
+        );
+        assert!(error.message.contains(SECOND), "{}", error.message);
+        assert!(error.message.contains(live), "{}", error.message);
+        assert_eq!(count(&repo, "audit"), audit_before);
+        let (record, after) = stored(&repo, &batch_path()).unwrap();
+        assert_eq!(after, revision);
+        assert_eq!(record["state"], json!("active"));
+    }
+}
+
+#[test]
+fn closing_a_batch_whose_dispatches_are_blocked_or_failed_commits() {
+    for settled in ["blocked", "failed"] {
+        let repo = cut_over(&format!("closed-batch-{settled}"));
+        set_status(&repo, "op-seed", SECOND, settled);
+        let (mutation, revision) = close_batch_mutation(&repo, "completed");
+
+        write(
+            &repo.state(),
+            &request("op-close", Some(BATCH), None, json!([mutation])),
+        )
+        .unwrap();
+
+        let (record, after) = stored(&repo, &batch_path()).unwrap();
+        assert_eq!(after, revision + 1);
+        assert_eq!(record["state"], json!("completed"));
+    }
+}
+
+#[test]
+fn closing_a_batch_and_settling_its_live_status_in_the_same_request_commits() {
+    let repo = cut_over("closed-batch-same-request");
+    let (mutation, _) = close_batch_mutation(&repo, "abandoned");
+    let (mut status, status_revision) = stored(&repo, &status_path(SECOND)).unwrap();
+    status.insert("state".to_owned(), json!("abandoned"));
+
+    // The batch comes first: the check runs after every mutation of the request.
+    write(
+        &repo.state(),
+        &request(
+            "op-close",
+            Some(BATCH),
+            None,
+            json!([mutation, {"op": "replace", "path": status_path(SECOND),
+                    "content": canonical(&Value::Object(status)),
+                    "expected_revision": status_revision}]),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        stored(&repo, &batch_path()).unwrap().0["state"],
+        json!("abandoned")
+    );
+}
+
+#[test]
+fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
+    let repo = cut_over("closed-batch-warning");
+    let clean = state::validate::validate(&repo.state(), false).unwrap();
+    assert_eq!(clean["warnings"], json!([]));
+    // Only audited writes: the store checks the closing transition, not a later status change
+    // inside a batch that is closed already.
+    set_status(&repo, "op-blocked", SECOND, "blocked");
+    let (mutation, _) = close_batch_mutation(&repo, "abandoned");
+    write(
+        &repo.state(),
+        &request("op-close", Some(BATCH), None, json!([mutation])),
+    )
+    .unwrap();
+    set_status(&repo, "op-revive", SECOND, "working");
+
+    for full in [false, true] {
+        let answer = state::validate::validate(&repo.state(), full).unwrap();
+
+        assert_eq!(answer["valid"], json!(true), "full={full}");
+        assert_eq!(
+            answer["warnings"],
+            json!([{"check": "closed_batch_live_dispatch", "batch_id": BATCH,
+                    "batch_state": "abandoned", "dispatch_id": SECOND,
+                    "dispatch_status": "working"}]),
+            "full={full}"
+        );
+    }
+}

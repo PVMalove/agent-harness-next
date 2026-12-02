@@ -29,9 +29,11 @@ from harness.orchestration.ledger.ledger_ops import (
 from harness.orchestration.ledger.lifecycle import (
     FORCE_RELEASE_COMMAND,
     LEDGER_VERSION,
+    JsonValue,
     STORE_LEDGER_VERSION,
     LifecycleLedger,
     lock_environment,
+    open_dispatch_statuses,
     store_is_authority,
 )
 
@@ -61,14 +63,38 @@ def validate_ledger(args: argparse.Namespace) -> JsonObject:
         return ledger.validate(full=full)
     with read_state(ledger, repo), _ledger_errors():
         result = ledger.validate(full=full)
+        warnings: list[JsonValue] = []
         if result["version"] in (LEDGER_VERSION, STORE_LEDGER_VERSION):
             records = ledger.records_root()
             for batch_id in cast(list[str], result["batches"]):
-                _validate_batch_integrity(
-                    root,
-                    _read_object(records / "batches" / f"{batch_id}.json", "batch"),
-                )
+                batch = _read_object(records / "batches" / f"{batch_id}.json", "batch")
+                _validate_batch_integrity(root, batch)
+                if (
+                    result["version"] == LEDGER_VERSION
+                    and batch.get("state") in TERMINAL_BATCH_STATES
+                ):
+                    warnings.extend(_closed_batch_warnings(records, batch))
+        if result["version"] == STORE_LEDGER_VERSION:
+            store = cast(JsonObject, result["store"])
+            warnings = cast(list[JsonValue], store.get("warnings", []))
+        # Invariant I2 (ADR 0048): an older runtime could close a batch over a live dispatch
+        # status. It is reported, not refused: the ledger stays valid.
+        result["warnings"] = warnings
         return result
+
+
+def _closed_batch_warnings(records: Path, batch: JsonObject) -> list[JsonObject]:
+    """The warnings of a closed file-ledger batch, in the form the runtime store reports them."""
+    return [
+        {
+            "check": "closed_batch_live_dispatch",
+            "batch_id": batch.get("batch_id"),
+            "batch_state": batch.get("state"),
+            "dispatch_id": dispatch_id,
+            "dispatch_status": state,
+        }
+        for dispatch_id, state in open_dispatch_statuses(records, batch)
+    ]
 
 
 # What each command that rewrites the file ledger says in the runtime-store epoch: the store has
