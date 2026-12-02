@@ -212,7 +212,7 @@ describe("the agent activity route", () => {
     const sessions = document.querySelector(".work-sessions") as HTMLElement;
     const groups = [...sessions.querySelectorAll("[data-task-group]")];
     expect(groups.map((group) => group.getAttribute("data-task-group"))).toEqual(["#1349", "#12", ""]);
-    expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "—"]);
+    expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "Без задачи"]);
     const batches = [...groups[0]!.querySelectorAll("[data-batch-group]")].map((batch) => batch.getAttribute("data-batch-group"));
     expect(batches).toEqual(["batch-new", "batch-old"]);
     expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toContain("2026-11-20");
@@ -299,7 +299,7 @@ describe("the agent activity route", () => {
     expect(screen.getByText("No steps yet")).toBeTruthy();
   });
 
-  test("sessions are one filter row and the 5 latest, with a toggle to show all", () => {
+  test("sessions are one filter row and the first 5 in roster order, with a toggle to show all", () => {
     const { socket, id } = renderActivity();
     // The server's roster order: tickets by descending number; the list keeps it.
     const many = Array.from({ length: 7 }, (_, index) => ({
@@ -320,7 +320,7 @@ describe("the agent activity route", () => {
     expect(filters.querySelector(".chips")).not.toBeNull();
     act(() => fireEvent.click(within(sessions).getByRole("button", { name: "Показать все 7" })));
     expect(shown()).toHaveLength(7);
-    expect(within(sessions).getByRole("button", { name: "Показать 5 последних" })).toBeTruthy();
+    expect(within(sessions).getByRole("button", { name: "Показать первые 5" })).toBeTruthy();
   });
 
   test("the session route opens the task and the orchestration", () => {
