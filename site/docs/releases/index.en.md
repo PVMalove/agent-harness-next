@@ -11,6 +11,18 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.1 — 2 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Changed: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.1">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: a cause tree in the RCA phase and the full RCA in the bug-ticket body.</p>
+
+??? note "Full notes"
+
+    **Changed**
+
+    - **[RCA cause tree]:** The RCA phase of `diagnosing-bugs` builds a cause tree instead of a why-chain: every candidate cause is `confirmed` or `refuted` with evidence, or `open` with the next check, so the reader sees what was checked and what is left. The bug-ticket body now holds the full RCA (reproduction, cause tree, evidence, fix direction and FMEA entry) instead of a short summary. (#1371)
+
 ## v2.1.0 — 30 November 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 11 · Changed: 6 · Fixed: 10 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.0">Open on GitHub</a></p>

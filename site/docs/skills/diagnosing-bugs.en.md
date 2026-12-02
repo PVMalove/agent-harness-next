@@ -41,23 +41,27 @@ through a bug ticket and `/tdd`. The phase follows
 [`references/rca.md`](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/diagnosing-bugs/references/rca.md),
 and secrets are redacted in every evidence line and in the draft itself.
 
-1. **Why-chain.** The agent asks "why" up to five times, starting from the exact symptom. A step
-   counts only with evidence: a command with its output, a log line, or a code line as `path:line`.
-   The chain stops at the first cause that harness code, a harness contract or a harness process
-   controls. A remedy or hint that misled or did not help is itself a harness defect. If five steps
-   find no such cause, the agent records the last cause found as
-   `Root cause: unresolved after 5 whys`, which is a valid outcome.
+1. **Cause tree.** The agent builds a tree from the exact symptom down, at most five levels deep.
+   At each level it lists every candidate cause, not only one, and gives each a status: `confirmed`
+   or `refuted` with evidence (a command with its output, a log line, or a code line as
+   `path:line`), or `open` with the next check that decides it. Only confirmed nodes are expanded;
+   refuted ones stay leaves with their evidence, so the reader sees what was checked and what was
+   not. A branch stops at the first cause that harness code, a harness contract or a harness process
+   controls. A remedy or hint that misled or did not help is itself a harness defect. Without such a
+   cause, the agent writes `Root cause: unresolved` with the last confirmed cause and must keep the
+   open branches with their next checks.
 2. **Root-cause class.** `harness` is code, a contract, a process, or a misleading remedy;
    `environment-or-misuse` is the environment (network, credentials, an external service, a machine
    state) or a use of the harness outside its contract. The class decides the draft: `harness` gets
    a bug-ticket draft, `environment-or-misuse` only the proposed FMEA entry.
 3. **RCA draft.** The agent writes `docs/tasks/rca-<symptom-slug>/rca-<symptom-slug>.md`.
    `docs/tasks/` is gitignored, so the draft is never committed. It holds the stopped ticket, the
-   symptom, the why-chain, the root cause and its class, the evidence, and a proposed FMEA entry
+   symptom, the cause tree, the root cause and its class, the evidence, and a proposed FMEA entry
    with six keys and no GUID: only `python scripts/fmea_catalog.py new <title>` in the harness
    repository generates the GUID. `recovery` is written as an action and a retry ("do X and
    retry"). For the `harness` class, the draft also holds a bug-ticket draft labelled `type::bug`
-   and `rca::done` and a decision section the agent fills in: the target tracker,
+   and `rca::done`, whose body is the full RCA (symptom, reproduction, cause tree, root cause,
+   evidence, fix direction, FMEA entry) rather than a summary, and a decision section the agent fills in: the target tracker,
    `Blocks stopped ticket: no`, and `Published:` with the ticket or comment link or the reason the
    publication failed.
 4. **Duplicate search.** Before the bug-ticket draft, the agent searches open `type::bug` tickets

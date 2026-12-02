@@ -11,6 +11,18 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.1, 2 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Изменено: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.1">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: дерево причин в фазе RCA и полный RCA в теле баг-тикета.</p>
+
+??? note "Полные заметки"
+
+    **Изменено**
+
+    - **[Дерево причин в RCA]:** Фаза RCA `diagnosing-bugs` строит дерево причин вместо цепочки «почему»: каждая причина-кандидат получает статус `confirmed` или `refuted` с доказательством либо `open` со следующей проверкой, поэтому видно, что проверено и что осталось. Тело баг-тикета теперь содержит весь RCA — воспроизведение, дерево причин, доказательства, направление исправления и запись FMEA, а не краткую выжимку. (#1371)
+
 ## v2.1.0, 30 ноября 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Добавлено: 11 · Изменено: 6 · Исправлено: 10 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.0">Открыть на GitHub</a></p>
