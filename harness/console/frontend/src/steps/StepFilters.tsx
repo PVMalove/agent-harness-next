@@ -16,6 +16,7 @@ import {
   roleName,
   sessionStatus,
   statusCounts,
+  taskGroups,
 } from "./ActivityViews";
 import type { SessionStatus } from "./ActivityViews";
 import { shortDispatch } from "../dispatchId";
@@ -23,8 +24,8 @@ import { shortDispatch } from "../dispatchId";
 const tone = (state: string): string =>
   state === "dispatched" || state === "working" ? "ok" : state === "failed" || state === "blocked" ? "err" : "";
 
-/** Sessions by their newest activity first; equal times keep the roster order. The list and the
-    session the route shows by default use the same order. */
+/** Sessions by their newest activity first; equal times keep the roster order. Only the session
+    the route shows by default uses this order: the list keeps the roster's task order. */
 export function newestFirst(dispatches: readonly RosterDispatch[]): RosterDispatch[] {
   return dispatches
     .map((entry, index) => ({ entry, index, at: entry.last_event_at || entry.started_at }))
@@ -59,8 +60,8 @@ export function StepFilters({
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
   const [all, setAll] = useState(false);
-  const matching = newestFirst(
-    dispatches.filter((entry) => (filter.role === null || entry.role === filter.role) && (status === "all" || sessionStatus(entry) === status)),
+  const matching = dispatches.filter(
+    (entry) => (filter.role === null || entry.role === filter.role) && (status === "all" || sessionStatus(entry) === status),
   );
   const shown = all ? matching : matching.slice(0, SESSION_LIMIT);
   const chips: ["all" | SessionStatus, string][] = [
@@ -126,41 +127,56 @@ export function StepFilters({
       </div>
       <div className="work-list">
         {shown.length === 0 ? <div className="work-empty">{t("Сессий пока нет")}</div> : null}
-        {shown.map((entry) => {
-          const on = filter.dispatch === entry.dispatch_id;
-          const status = sessionStatus(entry);
-          return (
-            <button
-              key={entry.dispatch_id}
-              type="button"
-              className={`work-row ${on ? "on" : ""}`}
-              aria-pressed={on}
-              data-dispatch={entry.dispatch_id}
-              onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
-            >
-              <span className="work-role">
-                <Icon name={roleIcon(entry.role)} />
-              </span>
-              <span className="work-row-main">
-                <b>
-                  {entry.ticket ? `${entry.ticket} · ` : ""}
-                  {shortDispatch(entry.dispatch_id)}
-                </b>
-                <small>
-                  {roleName(entry.role)} · {entry.branch || entry.batch_id}
-                </small>
-              </span>
-              <span className={`work-status ${STATUS_TONE[status] || tone(entry.state)}`} data-state={entry.state}>
-                <Icon name={STATUS_ICON[status]} />{" "}
-                {status === "other" ? stateText(entry.state) : t(STATUS_LABEL[status])}
-                {entry.silent ? ` · ${t("тишина")}` : ""}
-              </span>
-              <span className="work-time" title={t("{count} шагов", { count: stepCounts.get(entry.dispatch_id) ?? 0 })}>
-                {formatMinutes(ageMinutes(entry.started_at, now), language)}
-              </span>
-            </button>
-          );
-        })}
+        {taskGroups(shown).map((group, index) => (
+          <div key={`${group.ticket}-${index}`} data-task-group={group.ticket}>
+            <div className="small" data-task-title>
+              <b>{group.ticket || t("Без задачи")}</b>
+            </div>
+            {group.batches.map((batch) => (
+              <div key={batch.batch_id} data-batch-group={batch.batch_id}>
+                <div className="small muted" data-batch-title>
+                  {batch.branch || batch.batch_id}
+                  {batch.batch_created_at ? ` · ${batch.batch_created_at.slice(0, 16).replace("T", " ")}` : ""}
+                </div>
+                {batch.dispatches.map((entry) => {
+                  const on = filter.dispatch === entry.dispatch_id;
+                  const status = sessionStatus(entry);
+                  return (
+                    <button
+                      key={entry.dispatch_id}
+                      type="button"
+                      className={`work-row ${on ? "on" : ""}`}
+                      aria-pressed={on}
+                      data-dispatch={entry.dispatch_id}
+                      onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
+                    >
+                      <span className="work-role">
+                        <Icon name={roleIcon(entry.role)} />
+                      </span>
+                      <span className="work-row-main">
+                        <b>
+                          {entry.ticket ? `${entry.ticket} · ` : ""}
+                          {shortDispatch(entry.dispatch_id)}
+                        </b>
+                        <small>
+                          {roleName(entry.role)} · {entry.branch || entry.batch_id}
+                        </small>
+                      </span>
+                      <span className={`work-status ${STATUS_TONE[status] || tone(entry.state)}`} data-state={entry.state}>
+                        <Icon name={STATUS_ICON[status]} />{" "}
+                        {status === "other" ? stateText(entry.state) : t(STATUS_LABEL[status])}
+                        {entry.silent ? ` · ${t("тишина")}` : ""}
+                      </span>
+                      <span className="work-time" title={t("{count} шагов", { count: stepCounts.get(entry.dispatch_id) ?? 0 })}>
+                        {formatMinutes(ageMinutes(entry.started_at, now), language)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
       {matching.length > SESSION_LIMIT && (
         <button className="work-more" type="button" onClick={() => setAll(!all)}>
