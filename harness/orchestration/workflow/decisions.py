@@ -36,6 +36,7 @@ from harness.orchestration.core.constants import (
     DEVELOPER_RETRY_DECISIONS,
     INCOMPLETE_ITEM_TARGET_ROLES,
     dispatch_role_for_action,
+    OPEN_DISPATCH_STATUSES,
     OPERATIONAL_REASON_CATEGORIES,
     RETRY_REASON_CATEGORIES,
     RecoveryRoute,
@@ -1147,6 +1148,30 @@ def _abandon_routing(stage: str, report: JsonObject, moment: str) -> JsonObject:
     }
 
 
+def _close_open_statuses(
+    ledger: LifecycleLedger, root: Path, batch: JsonObject, state: str, moment: str
+) -> None:
+    """Move every live ``dispatch_status`` of the batch to ``state`` (invariant I2, ADR 0048).
+
+    The status row decides, not the batch entry: an entry the batch already counts as settled
+    can still have a live status, and a batch closed over it would break the invariant.
+    """
+    for entry in batch.get("dispatches", []):
+        status_path = (
+            _records_root(root)
+            / DispatchStatusRecord.directory
+            / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
+        )
+        # The store epoch has no file behind the path: ask the view.
+        if not state_view.exists(status_path):
+            continue
+        status = _load_dispatch_status(root, entry["dispatch_id"])
+        if status.get("state") not in OPEN_DISPATCH_STATUSES:
+            continue
+        status.update({"state": state, "updated_at": moment})
+        _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+
+
 def _abandon_open_dispatches(
     ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
 ) -> list[str]:
@@ -1157,16 +1182,7 @@ def _abandon_open_dispatches(
             continue
         entry["state"] = "abandoned"
         abandoned.append(entry["dispatch_id"])
-        status_path = (
-            _records_root(root)
-            / DispatchStatusRecord.directory
-            / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
-        )
-        # The store epoch has no file behind the path: ask the view.
-        if state_view.exists(status_path):
-            status = _load_dispatch_status(root, entry["dispatch_id"])
-            status.update({"state": "abandoned", "updated_at": moment})
-            _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+    _close_open_statuses(ledger, root, batch, "abandoned", moment)
     return abandoned
 
 
