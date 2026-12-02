@@ -202,7 +202,7 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
         "dispatch-1349": ["#1349", "  batch-1349 · 2026-10-01 10:00"],
         "dispatch-new-dev": ["#12", "  batch-0a1b2c3d · 2026-11-20 10:00"],
         "dispatch-old": ["  batch-12-old · 2026-11-01 10:00"],
-        "dispatch-lost": ["—", "  batch-unknown"],
+        "dispatch-lost": ["Без задачи", "  batch-unknown"],
     }
     # The default session is the first one still running in that order.
     assert found.default() == "dispatch-new-qa"
@@ -239,6 +239,22 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
         (None, None),
         ("#12 · developer", "dispatch-b", False),
         (None, None),
+    ]
+
+
+def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> None:
+    from rich.text import Text
+
+    options = session_options(
+        [("· developer", "dispatch-a")],
+        lambda label, dispatch: Text(label),
+        {"dispatch-a": ["Без задачи", "  batch-unknown"]},
+        language="en",
+    )
+
+    assert [str(option.prompt) for option in options if option is not None][:2] == [
+        "No task",
+        "  batch-unknown",
     ]
 
 

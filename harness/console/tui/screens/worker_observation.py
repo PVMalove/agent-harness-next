@@ -278,7 +278,7 @@ def session_choices(view: reports.LedgerView, dispatch: str | None) -> Sessions:
     for stage in ordered:
         lines: list[str] = []
         if previous is None or previous.ticket != stage.ticket:
-            lines.append(stage.ticket or "—")
+            lines.append(stage.ticket or "Без задачи")
         if lines or previous is None or previous.batch_id != stage.batch_id:
             lines.append(_batch_header(stage.batch_id, created.get(stage.batch_id, "")))
         if lines:
@@ -298,15 +298,16 @@ def session_options(
     choices: list[tuple[str, str]],
     card: Callable[[str, str], Text],
     headers: dict[str, list[str]] | None = None,
+    language: str = "ru",
 ) -> list[Option | None]:
     """One option per session with its card, a separator after each; the option id is the
     dispatch. The header lines of a task or batch group come before its first session as
-    disabled options without an id. One list widget draws them all, so a long ledger mounts no
-    widget per session."""
+    disabled options without an id, in `language`. One list widget draws them all, so a long
+    ledger mounts no widget per session."""
     options: list[Option | None] = []
     for label, dispatch in choices:
         for line in (headers or {}).get(dispatch, []):
-            options.append(Option(Text(line), disabled=True))
+            options.append(Option(Text(i18n.tr(language, line)), disabled=True))
         options += [Option(card(label, dispatch), id=dispatch), None]
     return options
 
@@ -1004,7 +1005,9 @@ class WorkerObservationScreen(ConsoleShell):
         )
         picker = self.query_one("#worker-picker", OptionList)
         picker.set_options(
-            session_options(self._choices, self._session_card, self._headers)
+            session_options(
+                self._choices, self._session_card, self._headers, language
+            )
         )
         if self.dispatch is not None:
             picker.highlighted = picker.get_option_index(self.dispatch)
