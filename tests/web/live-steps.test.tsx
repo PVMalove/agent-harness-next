@@ -212,7 +212,7 @@ describe("the agent activity route", () => {
     const sessions = document.querySelector(".work-sessions") as HTMLElement;
     const groups = [...sessions.querySelectorAll("[data-task-group]")];
     expect(groups.map((group) => group.getAttribute("data-task-group"))).toEqual(["#1349", "#12", ""]);
-    expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "Без задачи"]);
+    expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "—"]);
     const batches = [...groups[0]!.querySelectorAll("[data-batch-group]")].map((batch) => batch.getAttribute("data-batch-group"));
     expect(batches).toEqual(["batch-new", "batch-old"]);
     expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toContain("2026-11-20");

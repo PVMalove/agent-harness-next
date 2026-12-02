@@ -130,7 +130,7 @@ export function StepFilters({
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} data-task-group={group.ticket}>
             <div className="small" data-task-title>
-              <b>{group.ticket || t("Без задачи")}</b>
+              <b>{group.ticket || "—"}</b>
             </div>
             {group.batches.map((batch) => (
               <div key={batch.batch_id} data-batch-group={batch.batch_id}>
