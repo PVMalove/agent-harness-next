@@ -19,6 +19,7 @@ from harness.console.backend.domain.live_steps import (
     RosterDispatch,
     execution_summary,
     orchestration_step,
+    roster_from_view,
 )
 from harness.console.backend.domain.worker_steps import (
     WorkerFacts,
@@ -140,6 +141,38 @@ def test_the_reader_takes_auto_decisions_and_the_stop_from_the_batch_record() ->
     batch = observation.batches["batch-1"]
     assert batch.auto_decisions == (AUTO_DECISION,)
     assert batch.auto_stop == AUTO_STOP
+
+
+def test_an_abandoned_batch_with_a_stale_working_status_reaches_the_roster_as_abandoned() -> None:
+    """The batch creation time and the closed batch state travel from the ledger records through
+    the compact journal view to the roster (#1349)."""
+    observation = _observation(
+        "file",
+        {
+            "batches/batch-1.json": {
+                "batch_id": "batch-1",
+                "ticket": "#1349",
+                "state": "abandoned",
+                "created_at": "2026-12-01T09:00:00+00:00",
+                "dispatches": [
+                    {"dispatch_id": "dispatch-x", "role": "developer", "state": "abandoned"}
+                ],
+            }
+        },
+        {"dispatch-status/dispatch-x.json": {"dispatch_id": "dispatch-x", "state": "working"}},
+        {},
+        lambda _dispatch: None,
+    )
+
+    view = compact(observation)
+    [entry] = roster_from_view(view)
+
+    assert observation.batches["batch-1"].created_at == "2026-12-01T09:00:00+00:00"
+    assert cast(dict[str, dict[str, object]], view["batches"])["batch-1"]["created_at"] == (
+        "2026-12-01T09:00:00+00:00"
+    )
+    assert entry.state == "abandoned"
+    assert entry.batch_created_at == "2026-12-01T09:00:00+00:00"
 
 
 def test_an_auto_step_carries_its_approver_and_a_stop_its_category() -> None:

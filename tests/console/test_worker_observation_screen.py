@@ -162,36 +162,28 @@ def test_a_hung_poll_is_reported_as_stalled_and_a_new_view_polls_at_once(
     assert gate.begin(1)
 
 
-def test_the_session_list_puts_running_sessions_first_and_keeps_a_dispatch_the_ledger_lacks() -> (
+def _stage(dispatch: str, batch: str, ticket: str, state: str, started_at: str) -> StageEntry:
+    return StageEntry(dispatch, batch, ticket, "developer", state, started_at, started_at=started_at)
+
+
+def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_a_missing_dispatch_first() -> (
     None
 ):
+    """Tasks by descending ticket number, the batches of one task from newest to oldest and
+    dispatches in pipeline order, as the web roster lists them (#1349)."""
+    batch_new = "batch-0a1b2c3d-1111-2222-3333-444455556666"
     view = LedgerView(
-        batches=[BatchSummary("batch-1", "#1028", "open", "2026-11-26T10:00:00Z")],
+        batches=[
+            BatchSummary("batch-12-old", "#12", "abandoned", "2026-11-01T10:00:00Z"),
+            BatchSummary(batch_new, "#12", "active", "2026-11-20T10:00:00Z"),
+            BatchSummary("batch-1349", "#1349", "active", "2026-10-01T10:00:00Z"),
+        ],
         stages=[
-            StageEntry(
-                "dispatch-old",
-                "batch-1",
-                "#1028",
-                "qa",
-                "abandoned",
-                "2026-11-26T12:00:00Z",
-            ),
-            StageEntry(
-                "dispatch-run",
-                "batch-1",
-                "#1028",
-                "developer",
-                "working",
-                "2026-11-26T11:00:00Z",
-            ),
-            StageEntry(
-                "dispatch-new",
-                "batch-1",
-                "#1028",
-                "code-review",
-                "working",
-                "2026-11-26T13:00:00Z",
-            ),
+            _stage("dispatch-old", "batch-12-old", "#12", "abandoned", "2026-11-01T11:00:00Z"),
+            _stage("dispatch-new-qa", batch_new, "#12", "working", "2026-11-20T12:00:00Z"),
+            _stage("dispatch-new-dev", batch_new, "#12", "reported", "2026-11-20T11:00:00Z"),
+            _stage("dispatch-1349", "batch-1349", "#1349", "reported", "2026-10-01T11:00:00Z"),
+            _stage("dispatch-lost", "batch-unknown", "", "working", "2026-12-01T11:00:00Z"),
         ],
     )
 
@@ -199,14 +191,71 @@ def test_the_session_list_puts_running_sessions_first_and_keeps_a_dispatch_the_l
 
     assert [value for _, value in found.choices] == [
         "dispatch-missing",
-        "dispatch-new",
-        "dispatch-run",
+        "dispatch-1349",
+        "dispatch-new-dev",
+        "dispatch-new-qa",
         "dispatch-old",
+        "dispatch-lost",
     ]
-    assert found.choices[1][0] == "#1028 · code-review"
-    assert found.batches == frozenset({"batch-1"})
-    assert set(found.stages) == {"dispatch-old", "dispatch-run", "dispatch-new"}
+    assert found.choices[1][0] == "#1349 · developer"
+    assert found.headers == {
+        "dispatch-1349": ["#1349", "  batch-1349 · 2026-10-01 10:00"],
+        "dispatch-new-dev": ["#12", "  batch-0a1b2c3d · 2026-11-20 10:00"],
+        "dispatch-old": ["  batch-12-old · 2026-11-01 10:00"],
+        "dispatch-lost": ["Без задачи", "  batch-unknown"],
+    }
+    # The default session is the first one still running in that order.
+    assert found.default() == "dispatch-new-qa"
+    assert found.batches == frozenset({"batch-12-old", batch_new, "batch-1349"})
+    assert set(found.stages) == {
+        "dispatch-old",
+        "dispatch-new-qa",
+        "dispatch-new-dev",
+        "dispatch-1349",
+        "dispatch-lost",
+    }
     assert session_choices(LedgerView(), None).choices == []
+    assert session_choices(LedgerView(), None).default() is None
+
+
+def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
+    from rich.text import Text
+
+    choices = [("#12 · qa", "dispatch-a"), ("#12 · developer", "dispatch-b")]
+
+    options = session_options(
+        choices,
+        lambda label, dispatch: Text(label),
+        {"dispatch-a": ["#12", "  batch-1 · 2026-11-20 10:00"]},
+    )
+
+    assert [
+        (None, None) if option is None else (str(option.prompt), option.id, option.disabled)
+        for option in options
+    ] == [
+        ("#12", None, True),
+        ("  batch-1 · 2026-11-20 10:00", None, True),
+        ("#12 · qa", "dispatch-a", False),
+        (None, None),
+        ("#12 · developer", "dispatch-b", False),
+        (None, None),
+    ]
+
+
+def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> None:
+    from rich.text import Text
+
+    options = session_options(
+        [("· developer", "dispatch-a")],
+        lambda label, dispatch: Text(label),
+        {"dispatch-a": ["Без задачи", "  batch-unknown"]},
+        language="en",
+    )
+
+    assert [str(option.prompt) for option in options if option is not None][:2] == [
+        "No task",
+        "  batch-unknown",
+    ]
 
 
 def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -> None:

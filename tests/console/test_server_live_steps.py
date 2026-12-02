@@ -62,6 +62,7 @@ class Reader:
                         ("dispatch-p", "review", "dispatched"),
                     ),
                     decisions=(),
+                    created_at="2026-11-06T09:00:00+00:00",
                 )
             },
             dispatch_states={"dispatch-s": self.developer, "dispatch-p": "working"},
@@ -200,6 +201,11 @@ def test_steps_subscribe_streams_typed_allowlisted_steps_of_both_sources(
         "roster",
         True,
     )
+    dispatches = cast(list[dict[str, object]], roster["dispatches"])
+    assert [entry["dispatch_id"] for entry in dispatches] == ["dispatch-s", "dispatch-p"]
+    assert {entry["batch_created_at"] for entry in dispatches} == {
+        "2026-11-06T09:00:00+00:00"
+    }
     steps = [
         step
         for reply in replies

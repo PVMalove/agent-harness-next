@@ -367,6 +367,7 @@ export type Steps = WorkerStep[];
 export type Structure1 = "available" | "unavailable";
 export type Type23 = "worker.steps" | "worker.subscribe";
 export type V19 = 1;
+export type BatchCreatedAt = string;
 export type BatchId1 = string;
 export type BatchState = string;
 export type Branch = string;
@@ -1292,12 +1293,15 @@ export interface StepsRosterReply {
  * A dispatch of the journal view; the timing is read for a live dispatch only ("" and
  * false otherwise), and the observation for an in-process dispatch only (null otherwise).
  * `purpose` is `work` or `publish` once its record was read; `execution` is set for a
- * dispatch whose execution the runtime supervises.
+ * dispatch whose execution the runtime supervises. `batch_created_at` is when the batch was
+ * created ("" until the journal view carries it); the roster lists tasks by descending ticket
+ * number and the batches of one task from newest to oldest.
  *
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "RosterDispatch".
  */
 export interface RosterDispatch {
+  batch_created_at: BatchCreatedAt;
   batch_id: BatchId1;
   batch_state: BatchState;
   branch: Branch;
