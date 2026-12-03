@@ -11,6 +11,19 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.2, 3 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Исправлено: 2 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.2">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: `batch auto-decide` применяет `scope_extension` architect-а до gate `commit-plan`, а координатор читает не-ASCII имена файлов.</p>
+
+??? note "Полные заметки"
+
+    **Исправлено**
+
+    - **[Расширение scope в auto-decide]:** Отдельный `batch auto-decide` больше не останавливает batch на gate `commit-plan`, когда architect запросил `scope_extension` внутри write ceiling writer-а: политика оценивает отчёт на scope вместе с расширением, добавляет расширение и принимает отчёт, как это делает цепочка `report submit`. Раньше такой отчёт, например с `risks.status: present`, требовал ручного `batch extend-scope` и `batch resume-stop`. (#1345)
+    - **[Не-ASCII имена файлов]:** Координатор больше не считает файл с кириллицей или другими не-ASCII символами в имени выходом за область batch: имена изменённых файлов читаются без кавычек git, поэтому `auto-decide` не назначает developer retry на чистом отчёте. (#1368)
+
 ## v2.1.1, 2 декабря 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Изменено: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.1">Открыть на GitHub</a></p>

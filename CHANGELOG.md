@@ -2,6 +2,13 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
+## [2.1.2] - 2026-12-03
+
+### Fixed
+
+- **[Расширение scope в auto-decide]:** Отдельный `batch auto-decide` больше не останавливает batch на gate `commit-plan`, когда architect запросил `scope_extension` внутри write ceiling writer-а: политика оценивает отчёт на scope вместе с расширением, добавляет расширение и принимает отчёт, как это делает цепочка `report submit`. Раньше такой отчёт, например с `risks.status: present`, требовал ручного `batch extend-scope` и `batch resume-stop`. (#1345)
+- **[Не-ASCII имена файлов]:** Координатор больше не считает файл с кириллицей или другими не-ASCII символами в имени выходом за область batch: имена изменённых файлов читаются без кавычек git, поэтому `auto-decide` не назначает developer retry на чистом отчёте. (#1368)
+
 ## [2.1.1] - 2026-12-02
 
 ### Changed
