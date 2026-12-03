@@ -3172,6 +3172,15 @@ EN.update(
         "Контейнерный запуск worker: среда, этапы и свидетельства.": "Container launch of a worker: environment, stages and evidence.",
     }
 )
+# The role progress of a batch card and the batch scope of Agent activity (#1351).
+EN.update(
+    {
+        "ждёт решения": "awaiting decision",
+        "отклонено": "rejected",
+        "Сбросить фильтр batch": "Reset the batch filter",
+    }
+)
+
 
 def state_labels() -> dict[str, dict[str, str]]:
     """The state labels as the SPA reads them: state -> {\"ru\": ..., \"en\": ...}."""

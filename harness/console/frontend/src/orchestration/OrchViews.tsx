@@ -10,7 +10,8 @@ import { href } from "../navigation";
 import { Icon } from "../icons";
 import { NoData, roleIcon, roleName } from "../steps/ActivityViews";
 import type { Figure, OrchestrationSnapshot, StageHead } from "../ws/ledger";
-import { liveSteps, miniSteps } from "./format";
+import { liveSteps } from "./format";
+import { PROGRESS_WORDS, progressClass } from "./progress";
 import { shortDispatch } from "../dispatchId";
 
 const ACTIVE = new Set(["working", "dispatched", "approved"]);
@@ -178,9 +179,6 @@ export function GateTrend({ gates }: { gates: Record<string, Figure> }) {
   );
 }
 
-/** The mockup shows three batch cards; older batches are rows of «Все тикеты». */
-export const BATCH_CARD_LIMIT = 3;
-
 const clock = (iso: string, language: string): string => {
   const at = Date.parse(iso);
   return Number.isNaN(at) ? "—" : new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
@@ -191,10 +189,12 @@ const ageSeconds = (iso: string, now: number): number | null => {
 };
 const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 
+/** A card per batch of `batch list` (the snapshot's history, newest first), each with the
+    coordinator's role progress; the ledger adds the last dispatch where it knows the batch. */
 export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnapshot; now?: number }) {
   const { t, duration, state: stateText } = useI18n();
-  const batches = [...data.ledger.batches].sort((a, b) => newestFirst(a.created_at, b.created_at)).slice(0, BATCH_CARD_LIMIT);
-  if (batches.length === 0) return <div className="report-empty">{t("Batch в ledger нет")}</div>;
+  const batches = data.history.batches;
+  if (batches.length === 0) return <div className="report-empty">{data.history.unavailable || t("Batch в ledger нет")}</div>;
   const live = liveSteps(data.ledger);
   return (
     <div className="orch-batches" id="orch-batch-cards">
@@ -207,6 +207,7 @@ export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnap
         const beat = last ? last.heartbeat_at || last.at : "";
         const label = step?.kind === "gate" ? t("ждёт гейта") : stateText(batch.state);
         const batchParam = `?batch=${encodeURIComponent(batch.batch_id)}`;
+        const activity = `${href("agent-activity")}${batchParam}`;
         return (
           <article className={`panel orch-batch ${status}`} key={batch.batch_id} data-batch={batch.batch_id}>
             <div className="orch-batch-head">
@@ -215,7 +216,9 @@ export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnap
                 <StatusIcon tone={tone} /> {label}
               </span>
             </div>
-            <h3 title={t("Названия тикета в ledger нет: показан номер и ветка")}>{`${batch.ticket || batch.batch_id} · ${batch.branch || "—"}`}</h3>
+            <h3 title={t("Названия тикета в ledger нет: показан номер и ветка")}>
+              <a href={activity}>{`${batch.ticket || batch.batch_id} · ${batch.branch || "—"}`}</a>
+            </h3>
             <div className="orch-batch-meta">
               {last ? (
                 <>
@@ -226,14 +229,19 @@ export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnap
               )}
             </div>
             <div className="orch-mini">
-              {miniSteps(data.ledger, batch, step).map((state, index) => (
-                <span key={index} className={`orch-mini-step ${state}`.trim()} title={["Architect", "Developer", "Review", "QA", "PR"][index]} />
+              {batch.progress.map((segment) => (
+                <span
+                  key={segment.role}
+                  className={`orch-mini-step ${progressClass(segment.status)}`.trim()}
+                  data-status={segment.status}
+                  title={`${segment.role} · ${t(PROGRESS_WORDS[segment.status] ?? segment.status)} · ${t("попытки")}: ${segment.attempts}`}
+                />
               ))}
             </div>
             <div className="orch-batch-foot">
               <span>{last ? `${shortDispatch(last.dispatch_id)} · ${duration(ageSeconds(last.started_at || last.at, now))}` : "—"}</span>
               <span className="orch-batch-links">
-                <a href={href("agent-activity")}>
+                <a href={activity}>
                   {t("Ход работы")} <Icon name="chevron" />
                 </a>
                 <a href={`${href("recovery")}${batchParam}`}>{t("Восстановление")}</a>

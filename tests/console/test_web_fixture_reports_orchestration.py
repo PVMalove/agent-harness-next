@@ -43,6 +43,7 @@ from harness.console.kernel.screen_views import (
 )
 from harness.console.tui import icons, stats
 from harness.console.tui.ledger_lock import lock_text
+from harness.console.tui.screens.orchestration import history_batch_label, history_filter_items
 from harness.json_types import JsonObject
 
 from .test_console_container_route import (
@@ -451,7 +452,8 @@ def report_facts(payload: object, body: JsonObject, timeline: object) -> list[st
 def orchestration_facts(payload: JsonObject) -> list[str]:
     """What the TUI Orchestration screen shows for the orchestration fixture: the KPI tiles,
     every analytics tab, the state and statistics fields, the lock panel, the state filter and
-    the batch history."""
+    the batch history of `batch list`. The progress bar line is left out: the web draws the same
+    coordinator segments as a bar, not as glyph text."""
     view = ledger_from_payload(payload["ledger"])
     facts: list[str] = []
     for label, figure, hint, _ in stats.kpi_tiles(
@@ -469,9 +471,10 @@ def orchestration_facts(payload: JsonObject) -> list[str]:
     lock = payload["lock"]
     assert isinstance(lock, dict) and isinstance(lock["lock"], dict)
     facts += lock_text(lock["lock"], "ru").split("\n")
-    facts += [label for _, label in stats.state_filter_items(view)]
-    for batch in view.batches:
-        facts += [line.strip() for line in stats.batch_label(batch).split("\n")]
+    history = History.from_payload(payload["history"])
+    facts += [label for _, label in history_filter_items(history)]
+    for batch in history.batches:
+        facts += [line.strip() for line in history_batch_label(batch).split("\n")[:2]]
     return list(dict.fromkeys(facts))
 
 

@@ -1,9 +1,10 @@
-/* The state filter and the batch history of the Orchestration page; choosing a batch opens its
-   chronology (reports.timeline) and becomes the batch the Recovery and Container route links carry. */
+/* The state filter and the batch history of the Orchestration page over every batch of
+   `batch list`; choosing a batch opens its chronology (reports.timeline) and becomes the batch the
+   Recovery and Container route links carry. */
 import { useI18n } from "../i18n";
 import { Timeline } from "../reports/Timeline";
-import type { Ledger } from "../ws/ledger";
 import { ALL_STATES, STATE_LABELS, batchLabel, batchesInState, stateFilterItems } from "./format";
+import type { BatchRow } from "./format";
 
 /** The filter label in the page language: the state's word, then its count. */
 const filterLabel = (t: (text: string) => string, key: string, label: string) => {
@@ -18,7 +19,7 @@ export function BatchHistory({
   selected,
   onSelect,
 }: {
-  ledger: Ledger;
+  ledger: { batches: readonly BatchRow[] };
   state: string;
   onState: (state: string) => void;
   selected: string | null;

@@ -71,7 +71,17 @@ const historyBatch = exact({
 /** Whether `value` is the history payload of the orchestration snapshot. */
 export const isBatchHistory: Check = exact({ batches: list(historyBatch), unavailable: string });
 
-/** The segment the batch is on: the first role not done, or the last one when all are. */
-export function currentSegment(progress: ProgressSegment[]): ProgressSegment | null {
-  return progress.find((item) => item.status !== "done") ?? progress[progress.length - 1] ?? null;
-}
+/** The Russian word of each status for a segment's title; the catalog translates it. */
+export const PROGRESS_WORDS: Readonly<Record<string, string>> = {
+  done: "готово",
+  running: "выполняется",
+  "awaiting-decision": "ждёт решения",
+  rejected: "отклонено",
+  blocked: "заблокировано",
+  cancelled: "отменено",
+  waiting: "ожидает",
+};
+
+/** The mini-step class of a status: the card's existing `done` and `current` looks. */
+export const progressClass = (status: string): "done" | "current" | "" =>
+  status === "done" ? "done" : status === "running" || status === "awaiting-decision" ? "current" : "";

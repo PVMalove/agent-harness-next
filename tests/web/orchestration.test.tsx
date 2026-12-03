@@ -112,7 +112,8 @@ describe("the Orchestration route", () => {
     renderOrchestration();
     openTab("Runtime");
     const history = () => [...document.querySelectorAll("#batch-history [data-batch]")].map((row) => row.getAttribute("data-batch"));
-    expect(history()).toEqual(["b-887", "b-888", "b-886"]);
+    // Every batch of `batch list`, not only those the file ledger holds.
+    expect(history()).toEqual(["b-887", "b-888", "b-886", "b-885"]);
     act(() => fireEvent.change(document.querySelector("#state-filter") as HTMLElement, { target: { value: "completed" } }));
     expect(history()).toEqual(["b-886"]);
   });
@@ -248,15 +249,23 @@ describe("the Orchestration route", () => {
     expect(content()).toContain("in progress (2)");
   });
 
-  test("the Pipeline tab: three batch cards, five-column dispatch rows, the scope and the all-tickets table", () => {
+  test("the Pipeline tab: a card per batch of the history, five-column dispatch rows, the scope and the all-tickets table", () => {
     renderOrchestration();
     const cards = [...document.querySelectorAll(".orch-batches > article.orch-batch")];
-    expect(cards).toHaveLength(3);
-    expect(cards.map((card) => card.className.split(" ").at(-1))).toEqual(["awaiting", "working", "done"]);
+    // Every batch `batch list` reports, more than the three of the old mockup limit.
+    expect(cards.map((card) => card.getAttribute("data-batch"))).toEqual(ORCHESTRATION.history.batches.map((batch) => batch.batch_id));
+    expect(cards).toHaveLength(4);
+    expect(cards.map((card) => card.className.split(" ").at(-1))).toEqual(["awaiting", "working", "done", "done"]);
     expect(cards[0]!.querySelector("h3")?.textContent).toBe("#887 · feature/issue-887");
     expect(cards[0]!.querySelector(".orch-batch-meta")?.textContent).toContain("QA");
-    expect([...cards[0]!.querySelectorAll(".orch-mini .orch-mini-step")].map((step) => step.className.replace("orch-mini-step", "").trim())).toEqual(["", "done", "done", "done", ""]);
-    expect(cards[0]!.querySelector('.orch-batch-foot a[href="#/agent-activity"]')).not.toBeNull();
+    // The coordinator's progress: a segment per role with its status, never recomputed here.
+    const segments = [...cards[0]!.querySelectorAll(".orch-mini .orch-mini-step")];
+    expect(segments.map((step) => step.className.replace("orch-mini-step", "").trim())).toEqual(["done", "current", "", "", ""]);
+    expect(segments.map((step) => step.getAttribute("data-status"))).toEqual(["done", "running", "waiting", "waiting", "waiting"]);
+    expect(segments[1]!.getAttribute("title")).toBe("developer · выполняется · попытки: 2");
+    expect(cards[3]!.querySelectorAll(".orch-mini .orch-mini-step")).toHaveLength(3);
+    expect(cards[0]!.querySelector('h3 a[href="#/agent-activity?batch=b-887"]')).not.toBeNull();
+    expect(cards[0]!.querySelector('.orch-batch-foot a[href="#/agent-activity?batch=b-887"]')).not.toBeNull();
     expect(cards[0]!.querySelector('.orch-batch-foot a[href="#/recovery?batch=b-887"]')).not.toBeNull();
     expect(cards[0]!.querySelector('.orch-batch-foot a[href="#/container-route?batch=b-887"]')).not.toBeNull();
     expect(cards[0]!.querySelector(".orch-batch-head .ds-status")).not.toBeNull();

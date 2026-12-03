@@ -18,8 +18,8 @@ import {
 import TIMELINE from "./fixtures/reports-timeline.json";
 import ORCH from "./fixtures/orch-snapshot.json";
 
-function renderActivity(dispatches: unknown = ROSTER) {
-  window.location.hash = "#/agent-activity";
+function renderActivity(dispatches: unknown = ROSTER, query = "") {
+  window.location.hash = `#/agent-activity${query}`;
   const client = createConsoleClient({
     url: "ws://127.0.0.1:1/ws",
     WebSocket: FakeSocket,
@@ -186,6 +186,19 @@ describe("the agent activity route", () => {
     act(() => fireEvent.change(picker, { target: { value: "#901" } }));
     expect([...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"))).toEqual(["dispatch-qa-9"]);
     expect(document.querySelector("#work-route")!.textContent).toContain("Маршрут сессии #901");
+  });
+
+  test("?batch= from an Orchestration card shows only that batch's dispatches until the chip is reset", () => {
+    const other = { ...ROSTER[0], dispatch_id: "dispatch-qa-9", batch_id: "batch-901", ticket: "#901", role: "qa", state: "failed" };
+    renderActivity([other, ...ROSTER], "?batch=batch-901");
+    const sessions = document.querySelector(".work-sessions") as HTMLElement;
+    const shown = () => [...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"));
+    expect(shown()).toEqual(["dispatch-qa-9"]);
+    const chip = document.querySelector("#work-batch-chip") as HTMLElement;
+    expect(chip.textContent).toContain("batch-901");
+    act(() => fireEvent.click(within(chip).getByRole("button")));
+    expect(document.querySelector("#work-batch-chip")).toBeNull();
+    expect(shown().length).toBe(1 + ROSTER.length);
   });
 
   test("sessions are grouped by task and batch in the roster order, without sorting", () => {
