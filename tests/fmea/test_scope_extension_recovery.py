@@ -173,3 +173,42 @@ def test_the_auto_policy_extends_the_scope_without_a_human() -> None:
         fixture.tearDown()
         # `_auto_batch` patches config._config with addCleanup: undo it for the next tests.
         fixture.doCleanups()
+
+
+@pytest.mark.parametrize("file_ledger", [True, False])
+def test_a_standalone_auto_decide_extends_the_scope_before_the_commit_plan_gate(
+    file_ledger: bool,
+) -> None:
+    # Issue #1345: a report with risks is not accepted by the report submit chain, so the
+    # separate batch auto-decide decides it and must not stop at the commit-plan gate.
+    fixture = coordinator_tests.CoordinatorRetryRoutingTests()
+    fixture.file_ledger = file_ledger
+    fixture.setUp()
+    try:
+        fixture._auto_batch(
+            allowed_path=["services/**"], definition_of_done=["register the service"]
+        )
+        architect = fixture._auto_dispatch("architect")
+        fixture._start(architect["dispatch_id"])
+        fixture._submit(
+            architect["dispatch_id"],
+            {
+                **fixture._base_report(architect, "architect"),
+                "commit_plan": PLAN,
+                "scope_extension": EXTENSION,
+                "risks": {"status": "present", "details": "the registry is shared"},
+            },
+        )
+        assert "decision" not in fixture._batch_record(fixture.batch_id)["dispatches"][0]
+
+        decided = fixture._auto_decide()
+
+        assert decided["stop"] is None
+        assert decided["decision"] == "accept"
+        batch = fixture._batch_record(fixture.batch_id)
+        assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
+        [extension] = batch["scope_extensions"]
+        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+    finally:
+        fixture.tearDown()
+        fixture.doCleanups()

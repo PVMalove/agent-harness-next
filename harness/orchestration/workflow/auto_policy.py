@@ -63,6 +63,7 @@ from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import carried_items
 from harness.orchestration.workflow import commit_plan as plan_rules
+from harness.orchestration.workflow import scope_extension
 from harness.orchestration.workflow import (
     decisions,
     failure_classifier,
@@ -993,6 +994,20 @@ def pending_stop(
         decisions._revalidate_pending(repo, root, config, batch, dispatch, report)
     except CoordinatorError as exc:
         return validation_stop(repo, batch, exc)
+    # The decision appends the report's scope extension inside the writer's ceiling before its
+    # gates (issue #1345): judge the report on that scope, not on the scope without it.
+    requested = scope_extension.requested_paths(batch, report)
+    if requested:
+        try:
+            scope_extension.check_ceiling(repo, config, batch, requested)
+        except CoordinatorError as exc:
+            return validation_stop(repo, batch, exc)
+        batch = scope_extension.policy_preview(
+            batch,
+            requested,
+            str(report["scope_extension"]["reason"]),
+            pending[0]["dispatch_id"],
+        )
     try:
         return resolve(repo, root, config, batch, dispatch, report, Inputs()).stop
     except CoordinatorError:
