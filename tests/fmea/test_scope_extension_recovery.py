@@ -212,3 +212,61 @@ def test_a_standalone_auto_decide_extends_the_scope_before_the_commit_plan_gate(
     finally:
         fixture.tearDown()
         fixture.doCleanups()
+
+
+@pytest.mark.parametrize("file_ledger", [True, False])
+def test_auto_decide_retries_a_developer_blocked_on_a_scope_extension(
+    file_ledger: bool,
+) -> None:
+    # Issue #1377: the developer is blocked only because it needs a path outside the batch scope.
+    # The auto policy appends the path inside the writer's ceiling and retries the developer with
+    # a structured reason instead of stopping on an unknown one.
+    fixture = coordinator_tests.CoordinatorRetryRoutingTests()
+    fixture.file_ledger = file_ledger
+    fixture.setUp()
+    try:
+        developer = fixture._auto_developer_brief(
+            allowed_path=["services/**"], definition_of_done=["register the service"]
+        )
+        candidate, changed = fixture._developer_commit("x")
+        fixture._submit(
+            developer["dispatch_id"],
+            fixture._developer_report(
+                developer,
+                candidate,
+                changed,
+                outcome="blocked",
+                blockers={
+                    "status": "present",
+                    "details": "the service must also be registered in harness/registry.py",
+                },
+                checks_run=fixture._checks(developer, "not_run"),
+                scope_extension=EXTENSION,
+            ),
+        )
+
+        decided = fixture._auto_decide()
+
+        assert decided["stop"] is None
+        assert (decided["decision"], decided["route"]) == ("retry", "developer-retry")
+        routing = decided["auto_decision"]["evidence"]["route_preview"]
+        assert (routing["reason_category"], routing["failure"]["domain"]) == (
+            "requirements",
+            "code_test",
+        )
+        batch = fixture._batch_record(fixture.batch_id)
+        assert batch.get("auto_stop") is None
+        assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
+        [extension] = batch["scope_extensions"]
+        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+        assert extension["dispatch_id"] == developer["dispatch_id"]
+        if file_ledger:
+            assert any(
+                audit.get("decision") == "scope-extension"
+                for audit in fixture._decision_audits(fixture.batch_id)
+            )
+        retry = fixture._auto_dispatch("developer")
+        assert "harness/registry.py" in retry["write_paths"]
+    finally:
+        fixture.tearDown()
+        fixture.doCleanups()

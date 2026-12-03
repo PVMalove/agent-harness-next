@@ -109,6 +109,7 @@ from harness.orchestration.workflow.history import (
 from harness.orchestration.workflow.reports import (
     _validate_report_in_batch,
     report_scope_warnings,
+    scope_extension_paths,
 )
 
 AUTO_ACCEPT_RATIONALE = "Auto-accepted due to low_risk policy and clean report"
@@ -866,6 +867,19 @@ def _retry_routing(
         category = TOOLING_REASON_CATEGORY
         basis = "the blocked report carries a structured tooling_blocker (tool, command, message)"
         failure = failure_domains.structured(FailureDomain.TOOLING, "tooling_blocker")
+    elif (
+        explicit_category is None
+        and stage == "developer"
+        and outcome == "blocked"
+        and scope_extension_paths(report)
+    ):
+        # Issue #1377: the developer stopped for a path outside the batch scope and asked for it
+        # in scope_extension; the decision appends the extension, so the developer runs again on
+        # the requirements with the wider scope. Its code_test domain spends a
+        # developer retry, which bounds a developer that keeps asking.
+        category = RetryReason.REQUIREMENTS
+        basis = "the blocked developer report carries a structured scope_extension for the paths the batch scope lacked"
+        failure = failure_domains.structured(FailureDomain.CODE_TEST, "scope_extension")
     elif explicit_category == TOOLING_REASON_CATEGORY:
         category = RetryReason.UNKNOWN
         basis = f"the approver named tooling, but outcome={outcome} carries no structured tooling_blocker"

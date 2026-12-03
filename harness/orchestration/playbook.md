@@ -119,7 +119,8 @@ domain `unknown`.
 
 These sources are `code_test`: a review finding, a warning or blocker severity, an explicit reviewer
 retry, a failed check, an open carried item, a confirmed project defect in QA preparation, a
-conflict-resolver report with `resolver.cause` `task-defect`, and a moved candidate. The coordinator
+conflict-resolver report with `resolver.cause` `task-defect`, a blocked developer report with a
+structured `scope_extension` (reason category `requirements`), and a moved candidate. The coordinator
 treats a moved candidate as `code_test` by decision. The ledger proves that the work itself changed,
 so the route stays a developer retry that spends the budget, as before failure domains existed.
 
