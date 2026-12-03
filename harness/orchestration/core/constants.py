@@ -377,6 +377,19 @@ DEFAULT_COMMUNICATION_POLICY = {
     "coordinator_report_language": "ru",
 }
 LIVE_DISPATCH_STATES = {DispatchState.DISPATCHED, DispatchState.WORKING}
+# Unlike LIVE_DISPATCH_STATES (who may send a heartbeat), these are the dispatch statuses that hold
+# a batch open: a batch never moves to a TERMINAL_BATCH_STATES state while one of its dispatches
+# keeps one of them (invariant I2, ADR 0048). Blocked and failed do not hold a batch open.
+OPEN_DISPATCH_STATUSES = frozenset(
+    {
+        DispatchState.PROPOSED,
+        DispatchState.APPROVED,
+        DispatchState.DISPATCHED,
+        DispatchState.WORKING,
+        DispatchState.CHECKPOINTED,
+        DispatchState.RATE_LIMITED,
+    }
+)
 # A dispatch in one of these states needs no worker any more: its container resources may be released.
 TERMINAL_DISPATCH_STATES = frozenset(
     {

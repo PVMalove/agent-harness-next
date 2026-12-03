@@ -38,6 +38,8 @@
 - открытый carried item;
 - подтверждённый дефект проекта при подготовке QA;
 - отчёт conflict-resolver с `resolver.cause: task-defect`;
+- отчёт разработчика с `outcome: blocked` и структурированным `scope_extension`, пути которого
+  scope batch уже содержит (категория причины `requirements`);
 - сдвинутый candidate (он изменился после закрепления dispatch).
 
 Сдвинутый candidate coordinator считает `code_test` намеренно: ledger доказывает, что изменилась

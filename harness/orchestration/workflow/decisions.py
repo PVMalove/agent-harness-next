@@ -36,6 +36,7 @@ from harness.orchestration.core.constants import (
     DEVELOPER_RETRY_DECISIONS,
     INCOMPLETE_ITEM_TARGET_ROLES,
     dispatch_role_for_action,
+    OPEN_DISPATCH_STATUSES,
     OPERATIONAL_REASON_CATEGORIES,
     RETRY_REASON_CATEGORIES,
     RecoveryRoute,
@@ -108,6 +109,7 @@ from harness.orchestration.workflow.history import (
 from harness.orchestration.workflow.reports import (
     _validate_report_in_batch,
     report_scope_warnings,
+    scope_extension_paths,
 )
 
 AUTO_ACCEPT_RATIONALE = "Auto-accepted due to low_risk policy and clean report"
@@ -737,6 +739,7 @@ def _retry_routing(
     explicit_by: str = "approver",
     developer_forced: bool = False,
     writer_role: str = "developer",
+    scope_extended: bool = False,
 ) -> JsonObject:
     """Decide where a ``retry`` goes, from structured report data only (no I/O).
 
@@ -865,6 +868,20 @@ def _retry_routing(
         category = TOOLING_REASON_CATEGORY
         basis = "the blocked report carries a structured tooling_blocker (tool, command, message)"
         failure = failure_domains.structured(FailureDomain.TOOLING, "tooling_blocker")
+    elif (
+        explicit_category is None
+        and stage == "developer"
+        and outcome == "blocked"
+        and scope_extended
+    ):
+        # Issue #1377: the developer stopped for a path outside the batch scope and asked for it
+        # in scope_extension, and the batch scope now holds every requested path (the auto policy
+        # or `batch extend-scope` appended them). The developer runs again on the requirements
+        # with the wider scope. The code_test domain spends a developer retry, so the budget
+        # bounds a developer that keeps asking. Without the extension the cause stays unknown.
+        category = RetryReason.REQUIREMENTS
+        basis = "the blocked developer report carries a structured scope_extension, and the batch scope now holds its paths"
+        failure = failure_domains.structured(FailureDomain.CODE_TEST, "scope_extension")
     elif explicit_category == TOOLING_REASON_CATEGORY:
         category = RetryReason.UNKNOWN
         basis = f"the approver named tooling, but outcome={outcome} carries no structured tooling_blocker"
@@ -1147,6 +1164,30 @@ def _abandon_routing(stage: str, report: JsonObject, moment: str) -> JsonObject:
     }
 
 
+def _close_open_statuses(
+    ledger: LifecycleLedger, root: Path, batch: JsonObject, state: str, moment: str
+) -> None:
+    """Move every live ``dispatch_status`` of the batch to ``state`` (invariant I2, ADR 0048).
+
+    The status row decides, not the batch entry: an entry the batch already counts as settled
+    can still have a live status, and a batch closed over it would break the invariant.
+    """
+    for entry in batch.get("dispatches", []):
+        status_path = (
+            _records_root(root)
+            / DispatchStatusRecord.directory
+            / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
+        )
+        # The store epoch has no file behind the path: ask the view.
+        if not state_view.exists(status_path):
+            continue
+        status = _load_dispatch_status(root, entry["dispatch_id"])
+        if status.get("state") not in OPEN_DISPATCH_STATUSES:
+            continue
+        status.update({"state": state, "updated_at": moment})
+        _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+
+
 def _abandon_open_dispatches(
     ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
 ) -> list[str]:
@@ -1157,16 +1198,7 @@ def _abandon_open_dispatches(
             continue
         entry["state"] = "abandoned"
         abandoned.append(entry["dispatch_id"])
-        status_path = (
-            _records_root(root)
-            / DispatchStatusRecord.directory
-            / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
-        )
-        # The store epoch has no file behind the path: ask the view.
-        if state_view.exists(status_path):
-            status = _load_dispatch_status(root, entry["dispatch_id"])
-            status.update({"state": "abandoned", "updated_at": moment})
-            _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+    _close_open_statuses(ledger, root, batch, "abandoned", moment)
     return abandoned
 
 
@@ -2143,6 +2175,8 @@ def _decide_retry_route(
         narrowed=narrowed,
         developer_forced=force_writer,
         writer_role=owner,
+        scope_extended=bool(scope_extension_paths(report))
+        and not scope_extension.requested_paths(batch, report),
     )
     if (
         force_writer

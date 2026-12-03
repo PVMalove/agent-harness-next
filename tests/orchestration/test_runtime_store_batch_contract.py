@@ -735,3 +735,80 @@ def test_a_state_ledger_validate_rejects_is_refused_by_migrate_and_nothing_chang
     assert "REMEDY:" in result.stderr
     assert tree(tmp_path / STATE_REL) == before
     assert not (tmp_path / ".harness/orchestration/state-snapshots").exists()
+
+
+def _progress_dispatch(role: str, state: str, decision: str | None = None) -> JsonObject:
+    entry: JsonObject = {
+        "dispatch_id": f"dispatch-{uuid.uuid4()}",
+        "role": role,
+        "state": state,
+    }
+    if decision is not None:
+        entry["decision"] = {"decision": decision}
+    return entry
+
+
+def test_progress_shows_an_accepted_architect_and_a_running_second_developer() -> None:
+    from harness.orchestration.workflow.batch_progress import batch_progress
+
+    batch: JsonObject = {
+        "required_gates": ["review", "qa"],
+        "dispatches": [
+            _progress_dispatch("architect", "reported", "accept"),
+            _progress_dispatch("developer", "reported", "retry"),
+            _progress_dispatch("developer", "dispatched"),
+        ],
+    }
+
+    assert batch_progress(batch) == {
+        "segments": [
+            {"role": "architect", "status": "done", "attempts": 1},
+            {"role": "developer", "status": "running", "attempts": 2},
+            {"role": "code-review", "status": "waiting", "attempts": 0},
+            {"role": "qa", "status": "waiting", "attempts": 0},
+            {"role": "publish", "status": "waiting", "attempts": 0},
+        ]
+    }
+
+
+def test_progress_counts_a_writer_after_accepted_qa_as_publish() -> None:
+    from harness.orchestration.workflow.batch_progress import batch_progress
+
+    batch: JsonObject = {
+        "required_gates": ["review", "qa"],
+        "dispatches": [
+            _progress_dispatch("architect", "reported", "accept"),
+            _progress_dispatch("developer", "reported", "accept"),
+            _progress_dispatch("code-review", "reported", "accept"),
+            _progress_dispatch("qa", "reported", "accept"),
+            _progress_dispatch("developer", "working"),
+        ],
+    }
+
+    segments = batch_progress(batch)["segments"]
+
+    assert segments[1] == {"role": "developer", "status": "done", "attempts": 1}
+    assert segments[-1] == {"role": "publish", "status": "running", "attempts": 1}
+
+
+def test_batch_list_carries_progress_for_each_batch(tmp_path: Path) -> None:
+    import argparse
+
+    from harness.orchestration.workflow import batch as batch_module
+
+    from .runtime_store_support import write_coordinator_state
+
+    repo, _ = write_coordinator_state(tmp_path, report=False)
+
+    listed = batch_module.list_batches(
+        argparse.Namespace(
+            repo=str(repo), state_dir=None, ticket=None, state=None, open=False
+        )
+    )
+
+    (only,) = listed["batches"]
+    assert only["progress"]["segments"][0] == {
+        "role": "architect",
+        "status": "running",
+        "attempts": 1,
+    }

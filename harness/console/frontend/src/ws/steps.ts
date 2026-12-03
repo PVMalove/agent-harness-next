@@ -122,6 +122,7 @@ function parseDispatch(value: unknown): RosterDispatch | null {
     "role",
     "state",
     "batch_state",
+    "batch_created_at",
     "branch",
     "started_at",
     "last_event_at",

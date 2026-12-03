@@ -1795,6 +1795,9 @@ EN_PHRASES.update(
         "batch требует внимания": "batch needs attention",
         "ядро не сообщает приостановки или незавершённой операции": "the core reports no suspension or unfinished operation",
         "открытых": "open",
+        "попытки": "attempts",
+        "нет рабочих сессий в ledger": "has no worker sessions in the ledger",
+        "У batch": "Batch",
         "удержание runtime": "runtime hold",
         "есть диагностика": "there is a diagnostic",
         "Выберите способ исправления": "Choose how to fix",
@@ -2767,7 +2770,8 @@ EN.update(
         "снимок Home ещё не получен": "the Home snapshot has not arrived yet",
         "путь не является Git-репозиторием": "the path is not a Git repository",
         "Открыть задачу": "Open task",
-        "Показать {count} последних": "Show the {count} latest",
+        "Показать первые {count}": "Show the first {count}",
+        "Без задачи": "No task",
         "Показать все {count}": "Show all {count}",
         "ожидание": "waiting",
         "последнее": "last",
@@ -3168,6 +3172,15 @@ EN.update(
         "Контейнерный запуск worker: среда, этапы и свидетельства.": "Container launch of a worker: environment, stages and evidence.",
     }
 )
+# The role progress of a batch card and the batch scope of Agent activity (#1351).
+EN.update(
+    {
+        "ждёт решения": "awaiting decision",
+        "отклонено": "rejected",
+        "Сбросить фильтр batch": "Reset the batch filter",
+    }
+)
+
 
 def state_labels() -> dict[str, dict[str, str]]:
     """The state labels as the SPA reads them: state -> {\"ru\": ..., \"en\": ...}."""

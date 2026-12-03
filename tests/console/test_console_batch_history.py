@@ -276,3 +276,81 @@ def test_the_history_and_the_recovery_gate_over_the_console_server() -> None:
     assert entry.enabled and entry.reason == "held"
     client.recovery_facts = RecoveryFacts(History(unavailable="ledger busy"), None)
     assert source.reload() == History(unavailable="ledger busy")
+
+
+def _segments(*triples: tuple[str, str, int]) -> dict[str, object]:
+    return {
+        "segments": [
+            {"role": role, "status": status, "attempts": attempts}
+            for role, status, attempts in triples
+        ]
+    }
+
+
+DOD_PROGRESS = _segments(
+    ("architect", "done", 1),
+    ("developer", "running", 2),
+    ("code-review", "waiting", 0),
+    ("qa", "waiting", 0),
+    ("publish", "waiting", 0),
+)
+
+
+def test_history_carries_the_coordinators_progress_and_drops_broken_segments() -> None:
+    from harness.console.kernel.batch_history import ProgressSegment
+
+    runner = Runner()
+    broken = {
+        "segments": [{"role": "architect", "status": "done", "attempts": 1}, {"role": "qa"}]
+    }
+    runner.reply(
+        "batch list",
+        {
+            "batches": [
+                batch("b-1", "2026-01-01", progress=DOD_PROGRESS),
+                batch("b-2", "2026-02-01", progress=broken),
+                batch("b-3", "2026-03-01"),
+            ]
+        },
+    )
+    history = load_history(CoordinatorApi(REPO, runner))
+    found = {item.batch_id: item.progress for item in history.batches}
+    assert found["b-1"][1] == ProgressSegment("developer", "running", 2)
+    assert len(found["b-1"]) == 5
+    assert found["b-2"] == (ProgressSegment("architect", "done", 1),)
+    assert found["b-3"] == ()
+
+
+def test_a_history_with_progress_round_trips_through_its_payload() -> None:
+    runner = Runner()
+    runner.reply("batch list", {"batches": [batch("b-1", "t", progress=DOD_PROGRESS)]})
+    history = load_history(CoordinatorApi(REPO, runner))
+    payload = json.loads(json.dumps(history.to_payload()))
+    assert History.from_payload(payload) == history
+    payload["batches"][0]["progress"][0].pop("attempts")
+    with pytest.raises(ValueError):
+        History.from_payload(payload)
+
+
+def test_a_progress_line_is_one_glyph_per_role_and_the_current_role() -> None:
+    from harness.console.kernel.batch_history import progress_line
+
+    item = HistoryBatch.of(batch("b-1", "t", progress=DOD_PROGRESS))
+    assert progress_line(item) == "■▶□□□ developer · попытки: 2"
+    assert i18n.tr_text("en", progress_line(item)) == "■▶□□□ developer · attempts: 2"
+    done = HistoryBatch.of(
+        batch("b-2", "t", progress=_segments(("architect", "done", 1), ("publish", "done", 1)))
+    )
+    assert progress_line(done) == "■■ publish · попытки: 1"
+    assert progress_line(HistoryBatch.of(batch("b-3", "t"))) == ""
+
+
+def test_a_history_filters_and_counts_batches_by_state() -> None:
+    history = History(
+        tuple(
+            HistoryBatch.of(batch(name, "t", state))
+            for name, state in (("a", "active"), ("b", "closed"), ("c", "active"))
+        )
+    )
+    assert [item.batch_id for item in history.in_state("active")] == ["a", "c"]
+    assert history.state_counts() == {"active": 2, "closed": 1}

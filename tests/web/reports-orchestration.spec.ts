@@ -166,8 +166,8 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, "orchestration", width, "#orch-mockup-kpis");
     await expect(page.locator("main [role=tablist]")).toHaveCount(1);
-    // The Pipeline tab: three batch cards, five-column dispatch rows and every ticket.
-    await expect(page.locator(".orch-batches > article.orch-batch")).toHaveCount(3);
+    // The Pipeline tab: a card per batch of the history (four), five-column dispatch rows and every ticket.
+    await expect(page.locator(".orch-batches > article.orch-batch")).toHaveCount(4);
     const children = await page.locator(".orch-dispatch-row").evaluateAll((rows) => rows.map((row) => row.children.length));
     expect(children.every((count) => count === 5)).toBe(true);
     await expect(page.locator(".orch-ticket-table .orch-ticket-row")).toHaveCount(3);

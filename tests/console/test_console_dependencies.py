@@ -160,6 +160,8 @@ RULES = {
                 # The plain-data view of a runtime execution (#1296); reading it is
                 # `execution_facts`, outside the domain.
                 f"{KERNEL}.execution_view",
+                # The task order of the work-progress view, shared with the TUI (#1349).
+                f"{KERNEL}.task_order",
             }
         ),
     ),

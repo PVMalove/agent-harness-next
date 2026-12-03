@@ -13,9 +13,11 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 
+from ....orchestration.core.constants import TERMINAL_BATCH_STATES
 from ...kernel.execution_view import ExecutionSummary, execution_summary
 from ...kernel.json_fields import text
 from ...kernel.protocol import ID_BYTES, MESSAGE_BYTES, _clip
+from ...kernel.task_order import TaskOrderKey, task_order_key
 from .worker_steps import StepsPage
 
 __all__ = ["ExecutionSummary", "execution_summary"]
@@ -112,6 +114,8 @@ class RosterDispatch:
     state: str
     batch_state: str = ""
     branch: str = ""
+    # When the batch was created; "" until the journal view carries it.
+    batch_created_at: str = ""
     # Read for a live dispatch only: when it was created, its latest heartbeat or state change,
     # and whether that is older than `SILENT_AFTER_SECONDS`; "" and False otherwise.
     started_at: str = ""
@@ -133,6 +137,7 @@ class RosterDispatch:
             "role": self.role,
             "state": self.state,
             "batch_state": self.batch_state,
+            "batch_created_at": self.batch_created_at,
             "branch": self.branch,
             "started_at": self.started_at,
             "last_event_at": self.last_event_at,
@@ -204,9 +209,24 @@ def _id(value: object) -> str | None:
     return _clip(value, ID_BYTES) if isinstance(value, str) and value else None
 
 
+_CLOSED_BATCH_STATES = frozenset(str(state) for state in TERMINAL_BATCH_STATES)
+
+
+def _batch_order(item: tuple[str, object]) -> TaskOrderKey:
+    batch_id, batch = item
+    found = batch if isinstance(batch, dict) else {}
+    return task_order_key(
+        text(found.get("ticket")), text(found.get("created_at")), batch_id
+    )
+
+
 def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch, ...]:
-    """The dispatches of the compact journal view, batches by id and dispatches in batch order;
-    the state of a dispatch's status record wins over the state of its batch entry."""
+    """The dispatches of the compact journal view, grouped by task: tickets by descending number,
+    the batches of one ticket from newest to oldest, and dispatches in batch order.
+
+    The state of a dispatch's status record wins over the state of its batch entry, except in a
+    closed batch: there a non-empty batch entry wins, so a stale status record of an abandoned or
+    completed batch never shows the dispatch as live."""
     if view is None:
         return ()
     batches = view.get("batches")
@@ -215,10 +235,11 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
     states = states if isinstance(states, dict) else {}
     roster: list[RosterDispatch] = []
     seen: set[str] = set()
-    for batch_id in sorted(batches):
-        batch = batches[batch_id]
+    for batch_id, batch in sorted(batches.items(), key=_batch_order):
         if not isinstance(batch, dict) or not _id(batch_id):
             continue
+        batch_state = _id(batch.get("state")) or ""
+        closed = batch_state in _CLOSED_BATCH_STATES
         entries = batch.get("dispatches")
         for entry in entries if isinstance(entries, list) else []:
             if not isinstance(entry, list) or len(entry) != 3:
@@ -227,15 +248,22 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
             if dispatch_id is None or dispatch_id in seen:
                 continue
             seen.add(dispatch_id)
+            status_state = _id(states.get(dispatch_id))
+            state = (
+                entry_state
+                if closed and entry_state
+                else status_state or entry_state
+            )
             roster.append(
                 RosterDispatch(
                     dispatch_id=dispatch_id,
                     batch_id=_clip(batch_id, ID_BYTES),
                     ticket=_id(batch.get("ticket")) or "",
                     role=role or "",
-                    state=_id(states.get(dispatch_id)) or entry_state or "",
-                    batch_state=_id(batch.get("state")) or "",
+                    state=state or "",
+                    batch_state=batch_state,
                     branch=_id(batch.get("branch")) or "",
+                    batch_created_at=_id(batch.get("created_at")) or "",
                 )
             )
     return tuple(roster)
