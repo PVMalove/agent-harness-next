@@ -162,6 +162,9 @@ def test_the_orchestration_snapshot_and_the_lock_poll() -> None:
     assert ledger_from_payload(payload["ledger"]).batches[0].batch_id == "b-1"
     kpi = pipeline_kpi_from_payload(payload["kpi"])
     assert kpi.wip + kpi.failed + kpi.blocked >= 0 and kpi.qa_tickets >= 0
+    assert History.from_payload(payload["history"]).batches[0].batch_id == "b-1"
+    _read(screens, type="recovery.snapshot")
+    assert facts.calls["history"] == 1  # one cache serves both snapshots
     facts.lock_error = OSError("занят")
     reply = _ask(screens, type="orchestration.lock")
     assert reply["ok"] is True and reply["lock"] is None and reply["error"] == "занят"

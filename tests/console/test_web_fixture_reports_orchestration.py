@@ -33,7 +33,7 @@ from harness.console.kernel.reports import (
     timeline_from_payload,
     timeline_payload,
 )
-from harness.console.kernel.batch_history import History, HistoryBatch
+from harness.console.kernel.batch_history import History, HistoryBatch, ProgressSegment
 from harness.console.kernel.dispatch_containers import container_payload
 from harness.console.kernel.container_route import Authored
 from harness.console.kernel.coordinator_api import ApiResult, Outcome
@@ -343,6 +343,60 @@ def reports_payload(view: LedgerView) -> JsonObject:
     }
 
 
+def _progress(*segments: tuple[str, str, int]) -> tuple[ProgressSegment, ...]:
+    return tuple(ProgressSegment(*segment) for segment in segments)
+
+
+# Every batch `batch list` reports, newest first, with the coordinator's role progress: more
+# batches than the ledger view holds, so a screen that cut the list would be caught.
+ORCHESTRATION_HISTORY = History(
+    (
+        HistoryBatch(
+            "b-887", "#887", "feature/issue-887", "active",
+            "2026-11-08T09:00:00+00:00", False, 4, 1, "developer",
+            _progress(
+                ("architect", "done", 1),
+                ("developer", "running", 2),
+                ("code-review", "waiting", 0),
+                ("qa", "waiting", 0),
+                ("publish", "waiting", 0),
+            ),
+        ),
+        HistoryBatch(
+            "b-888", "#888", "feature/issue-888", "active",
+            "2026-11-08T08:00:00+00:00", False, 1, 1, "architect",
+            _progress(
+                ("architect", "running", 1),
+                ("developer", "waiting", 0),
+                ("code-review", "waiting", 0),
+                ("qa", "waiting", 0),
+                ("publish", "waiting", 0),
+            ),
+        ),
+        HistoryBatch(
+            "b-886", "#886", "feature/issue-886", "completed",
+            "2026-11-01T08:00:00+00:00", True, 5, 0, "",
+            _progress(
+                ("architect", "done", 1),
+                ("developer", "done", 1),
+                ("code-review", "done", 1),
+                ("qa", "done", 1),
+                ("publish", "done", 1),
+            ),
+        ),
+        HistoryBatch(
+            "b-885", "#885", "feature/issue-885", "abandoned",
+            "2026-10-30T08:00:00+00:00", True, 2, 0, "",
+            _progress(
+                ("architect", "done", 1),
+                ("developer", "cancelled", 1),
+                ("publish", "waiting", 0),
+            ),
+        ),
+    )
+)
+
+
 def orchestration_payload(view: LedgerView) -> JsonObject:
     """The orchestration.snapshot payload, as `ScreenService.orchestration` builds it."""
     return {
@@ -351,6 +405,7 @@ def orchestration_payload(view: LedgerView) -> JsonObject:
         "kpi": pipeline_kpi(view, NOW).to_payload(),
         "analytics": pipeline_analytics(view, NOW).to_payload(),
         "containers": container_payload(view),
+        "history": ORCHESTRATION_HISTORY.to_payload(),
     }
 
 
@@ -614,6 +669,8 @@ def test_the_ledger_fixtures_decode_with_the_tui_decoders() -> None:
     assert pipeline_kpi_from_payload(orchestration["kpi"]).wip == 2
     assert pipeline_analytics_from_payload(orchestration["analytics"]).flow
     assert lock_text(orchestration["lock"]["lock"]).startswith("Lock ledger занят")
+    history = History.from_payload(orchestration["history"])
+    assert len(history.batches) == 4 and history.batches[0].progress[1].attempts == 2
 
 
 def test_the_view_fixtures_are_the_kernel_projections_of_their_inputs() -> None:

@@ -1795,6 +1795,7 @@ EN_PHRASES.update(
         "batch требует внимания": "batch needs attention",
         "ядро не сообщает приостановки или незавершённой операции": "the core reports no suspension or unfinished operation",
         "открытых": "open",
+        "попытки": "attempts",
         "удержание runtime": "runtime hold",
         "есть диагностика": "there is a diagnostic",
         "Выберите способ исправления": "Choose how to fix",

@@ -4,6 +4,8 @@
    for Diagnostics. The parsers only check shapes: every KPI and analytics figure is the
    server's and is never recomputed here. A report body is untrusted text. */
 
+import { isBatchHistory, type BatchHistory } from "../orchestration/progress";
+
 /* Shape checks, as in ws/screens.ts; ws/views.ts shares them. */
 export type Check = (value: unknown) => boolean;
 export const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -182,6 +184,8 @@ export interface OrchestrationSnapshot {
   analytics: Analytics;
   /** The dispatch containers of the ledger; null from a server older than the field. */
   containers: ContainerSnapshot | null;
+  /** Every batch from `batch list` with the coordinator's role progress. */
+  history: BatchHistory;
 }
 
 export interface TimelineEvent {
@@ -341,7 +345,13 @@ const figure: Check = (value) =>
 const section: Check = (value) => isObject(value) && Object.values(value).every(figure);
 const analytics = exact(Object.fromEntries(ANALYTICS_SECTIONS.map((name) => [name, section])));
 const lock = exact({ lock: nullable(isObject), error: nullable(string) });
-const orchestration = exact({ ledger: reportsSnapshot, lock, kpi: figures(KPI_KEYS), analytics });
+const orchestration = exact({
+  ledger: reportsSnapshot,
+  lock,
+  kpi: figures(KPI_KEYS),
+  analytics,
+  history: isBatchHistory,
+});
 const containerState: Check = (value) => CONTAINER_STATES.includes(value as ContainerState);
 const container = exact({
   dispatch_id: string,
