@@ -11,6 +11,28 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.3 — 3 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 1 · Changed: 1 · Fixed: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.3">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: a batch no longer closes with a live dispatch or revives a dispatch after closing, `batch auto-decide` continues after a developer blocker with `scope_extension`, and the console shows batch progress by role and groups "Work progress" by task.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[Batch progress by role]:** `batch list` returns a `progress` field for each batch: the pipeline roles in order, with the status and attempt count of each. So the Orchestration tab of the TUI and the web console shows every batch, not only the last three, and draws a progress bar for each. Selecting a batch opens "Work progress" for its dispatches only: in the web console this is `agent-activity?batch=<id>`, in the TUI it is Enter; the batch timeline in the TUI now opens with the `t` key. (#1351)
+
+    **Changed**
+
+    - **["Work progress" by task]:** The web console and the TUI group "Work progress" sessions by task. Tasks go by descending ticket number, batches of one task from newest to oldest, and dispatches inside a batch in pipeline order. The `steps.subscribe` roster got the `batch_created_at` field. A dispatch of a closed batch takes its state from the batch record, so a stale `dispatch-status` record no longer shows it as running. (#1349)
+
+    **Fixed**
+
+    - **[Closing a batch with a live dispatch]:** The runtime store and the coordinator refuse to close a batch while one of its dispatches keeps a live status (`approved`, `working` and other open ones); the refusal names those dispatches. `batch abandon` and `batch not-required` now close live statuses themselves, even when the batch record already considers the dispatch closed, and `ledger validate` shows existing inconsistencies in the `warnings` field and keeps the ledger valid. (#1350)
+    - **[Reviving a dispatch of a closed batch]:** The runtime store and the coordinator no longer move the `dispatch_status` of a dispatch of a closed batch back to a live state, for example when a QA run without a report returns the dispatch to `approved`: the refusal names the batch and its state and writes nothing. A move to `blocked`, `failed` or a closed state still passes, and a new batch continues the work of a closed one. (#1370)
+    - **[Developer blocker with scope_extension]:** `batch auto-decide` no longer stops the batch with `no-automatic-route`/`unknown-reason` when the developer returned `outcome: blocked` because of a path outside the scope and requested it in `scope_extension`: the `auto` policy appends the path inside the write ceiling and routes a developer retry with the `requirements` reason. Such a retry spends an attempt from `retry_policy.max_developer_retries`, so repeated requests do not loop the batch. (#1377)
+
 ## v2.1.2 — 3 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Fixed: 2 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.2">Open on GitHub</a></p>

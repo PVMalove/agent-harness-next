@@ -11,6 +11,28 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.3, 3 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 1 · Изменено: 1 · Исправлено: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.3">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: batch не закрывается с живым dispatch и не оживляет dispatch после закрытия, `batch auto-decide` продолжает работу после блокера разработчика со `scope_extension`, а консоль показывает прогресс batch по ролям и группирует «Ход работы» по задачам.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Прогресс batch по ролям]:** `batch list` возвращает для каждого batch поле `progress`: роли конвейера по порядку, статус и число попыток каждой. Поэтому вкладка Orchestration в TUI и web-консоли показывает все batch, а не только последние три, и рисует у каждого полосу прогресса. Выбор batch открывает «Ход работы» только по его dispatch: в web это `agent-activity?batch=<id>`, в TUI — Enter; хронологию batch в TUI теперь открывает клавиша `t`. (#1351)
+
+    **Изменено**
+
+    - **[«Ход работы» по задачам]:** Web-консоль и TUI группируют сессии «Хода работы» по задаче. Задачи идут по убыванию номера тикета, batch одной задачи — от нового к старому, dispatch внутри batch — в порядке конвейера. Ростер `steps.subscribe` получил поле `batch_created_at`. У dispatch закрытого batch состояние берётся из записи batch, поэтому устаревшая запись `dispatch-status` больше не показывает его как выполняемый. (#1349)
+
+    **Исправлено**
+
+    - **[Закрытие batch с живым dispatch]:** Runtime store и координатор отказываются закрыть batch, пока у одного из его dispatch остаётся живой статус (`approved`, `working` и другие открытые); отказ называет эти dispatch. `batch abandon` и `batch not-required` теперь сами закрывают живые статусы, даже если запись batch уже считает dispatch закрытым, а `ledger validate` показывает уже существующие расхождения в поле `warnings` и оставляет ledger валидным. (#1350)
+    - **[Оживление dispatch закрытого batch]:** Runtime store и координатор больше не переводят `dispatch_status` dispatch закрытого batch обратно в живое состояние, например когда QA-прогон без отчёта возвращает dispatch в `approved`: отказ называет batch и его состояние и ничего не пишет. Перевод в `blocked`, `failed` или закрытое состояние по-прежнему проходит, а работу закрытого batch продолжает новый batch. (#1370)
+    - **[Блокер разработчика со scope_extension]:** `batch auto-decide` больше не останавливает batch со стопом `no-automatic-route`/`unknown-reason`, когда разработчик вернул `outcome: blocked` из-за пути вне scope и запросил его в `scope_extension`: политика `auto` добавляет путь внутри write ceiling и назначает developer retry с причиной `requirements`. Такой retry тратит попытку из `retry_policy.max_developer_retries`, поэтому повторные запросы не зацикливают batch. (#1377)
+
 ## v2.1.2, 3 декабря 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Исправлено: 2 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.2">Открыть на GitHub</a></p>
