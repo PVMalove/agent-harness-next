@@ -254,12 +254,18 @@ def _batch_header(batch_id: str, created_at: str) -> str:
     return f"  {short} · {moment}" if moment else f"  {short}"
 
 
-def session_choices(view: reports.LedgerView, dispatch: str | None) -> Sessions:
+def session_choices(
+    view: reports.LedgerView, dispatch: str | None, batch: str | None = None
+) -> Sessions:
     """The sessions of `view` grouped by task: tickets by descending number, the batches of one
     ticket from newest to oldest, and the dispatches of one batch by creation time. A requested
-    `dispatch` the ledger does not list comes first, without a header."""
+    `dispatch` the ledger does not list comes first, without a header. With `batch`, only the
+    dispatches of that batch are listed."""
     created = {batch.batch_id: batch.created_at for batch in view.batches}
-    indexed = list(enumerate(view.stages))
+    stages = [
+        stage for stage in view.stages if batch is None or stage.batch_id == batch
+    ]
+    indexed = list(enumerate(stages))
     indexed.sort(
         key=lambda item: (
             task_order_key(
@@ -936,11 +942,18 @@ class WorkerObservationScreen(ConsoleShell):
     """)
 
     def __init__(
-        self, repo: Path, dispatch: str | None = None, *, observer: Observer = observe
+        self,
+        repo: Path,
+        dispatch: str | None = None,
+        *,
+        batch: str | None = None,
+        observer: Observer = observe,
     ) -> None:
         super().__init__()
         self.repo = repo
         self.dispatch = dispatch
+        # The batch Orchestration opened this view for: only its sessions are listed.
+        self.batch_scope = batch
         self.observer = observer
         self._stream_offset = 0
         self._observer_offset = 0
@@ -955,7 +968,7 @@ class WorkerObservationScreen(ConsoleShell):
         self._generation = 0
         # The ledger is read off the UI thread after mount; until then only the requested
         # dispatch is listed and already observed.
-        found = session_choices(reports.LedgerView(), dispatch)
+        found = session_choices(reports.LedgerView(), dispatch, batch)
         self._stages, self._batches, self._choices, self._headers = (
             found.stages,
             found.batches,
@@ -1000,8 +1013,9 @@ class WorkerObservationScreen(ConsoleShell):
     def _paint_sessions(self) -> None:
         """The session count and cards in the current language, with the observed one highlighted."""
         language = getattr(self.app, "language", "ru")
+        scope = f" · {_batch_header(self.batch_scope, '').strip()}" if self.batch_scope else ""
         self.query_one("#worker-session-count", Static).update(
-            i18n.tr_text(language, f"РАБОЧИЕ СЕССИИ   {len(self._choices)}")
+            i18n.tr_text(language, f"РАБОЧИЕ СЕССИИ{scope}   {len(self._choices)}")
         )
         picker = self.query_one("#worker-picker", OptionList)
         picker.set_options(
@@ -1013,10 +1027,10 @@ class WorkerObservationScreen(ConsoleShell):
             picker.highlighted = picker.get_option_index(self.dispatch)
 
     def _load_sessions(self) -> None:
-        repo, dispatch = self.repo, self.dispatch
+        repo, dispatch, batch = self.repo, self.dispatch, self.batch_scope
 
         def load() -> None:
-            found = session_choices(reports.load_ledger_view(repo), dispatch)
+            found = session_choices(reports.load_ledger_view(repo), dispatch, batch)
             call_from_worker(self, lambda: self._show_sessions(found))
 
         self.run_worker(load, thread=True, group="sessions", exit_on_error=False)
@@ -1034,11 +1048,21 @@ class WorkerObservationScreen(ConsoleShell):
         elif self.dispatch is None:
             # Nothing to choose: say why instead of asking for a choice.
             language = getattr(self.app, "language", "ru")
-            self.query_one("#worker-subtitle", Static).update(
-                i18n.tr(language, "Рабочих сессий нет: ledger не записал ни одного dispatch")
+            empty = (
+                i18n.tr_text(language, f"У batch {self.batch_scope} нет рабочих сессий в ledger")
+                if self.batch_scope
+                else i18n.tr(
+                    language, "Рабочих сессий нет: ledger не записал ни одного dispatch"
+                )
             )
+            self.query_one("#worker-subtitle", Static).update(empty)
             self.query_one("#worker-status", Static).update(
-                icons.tr(language, "○ Наблюдать нечего. Сессия появится, когда координатор запустит worker.")
+                f"○ {empty}"
+                if self.batch_scope
+                else icons.tr(
+                    language,
+                    "○ Наблюдать нечего. Сессия появится, когда координатор запустит worker.",
+                )
             )
         self._paint_sessions()
 

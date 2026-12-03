@@ -267,8 +267,12 @@ class ScreenService:
 
     async def orchestration(self, *, force: bool = False) -> Paged:
         """The ledger of the Orchestration screen with the ledger lock state, the pipeline
-        KPIs and the dispatch containers computed from that ledger."""
+        KPIs and the dispatch containers computed from that ledger, plus the batch history with
+        the coordinator's role progress from the same cache as `recovery`."""
         ledger, cached, age = await self._cached_ledger(force)
+        history, _, _ = await self._history.get(
+            lambda: self._recovery.history(self._repo), force=force
+        )
         lock = await self.lock()
         kpi = await asyncio.to_thread(pipeline_kpi, ledger.view)
         analytics = await asyncio.to_thread(pipeline_analytics, ledger.view)
@@ -280,6 +284,7 @@ class ScreenService:
                 "kpi": kpi.to_payload(),
                 "analytics": analytics.to_payload(),
                 "containers": containers,
+                "history": history.to_payload(),
             },
             cached,
             age,

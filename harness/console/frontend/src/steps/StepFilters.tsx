@@ -44,6 +44,8 @@ export function StepFilters({
   tickets = [],
   ticket = null,
   onTicket,
+  batch = null,
+  onClearBatch,
 }: {
   dispatches: readonly RosterDispatch[];
   steps: readonly HeldStep[];
@@ -56,6 +58,9 @@ export function StepFilters({
   tickets?: readonly string[];
   ticket?: string | null;
   onTicket?: (ticket: string | null) => void;
+  /** The batch the dispatches are already narrowed to, shown as a chip that resets it. */
+  batch?: string | null;
+  onClearBatch?: () => void;
 }) {
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
@@ -97,6 +102,14 @@ export function StepFilters({
               ))
             : null}
         </div>
+        {batch && onClearBatch ? (
+          <span className="chip on" id="work-batch-chip" data-batch={batch}>
+            batch {batch}{" "}
+            <button type="button" aria-label={t("Сбросить фильтр batch")} onClick={onClearBatch}>
+              ×
+            </button>
+          </span>
+        ) : null}
         {onTicket ? (
           <select
             id="work-ticket"

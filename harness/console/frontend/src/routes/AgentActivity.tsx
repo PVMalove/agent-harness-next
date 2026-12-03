@@ -2,8 +2,10 @@
    (step sources, sessions with ticket, status and role filters, the session route) come from the
    live step feed; the session events from the batch's audit chronology; Timeline and Statistics
    from the ledger snapshot and the live feed. Native-permission decisions have no mockup slot and
-   follow the mockup blocks (H4). */
+   follow the mockup blocks (H4). `?batch=<id>`, the link of an Orchestration batch card, narrows
+   the sessions and steps to that batch's dispatches until its chip is reset. */
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { DecisionPanel } from "../decisions/DecisionPanel";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
@@ -40,17 +42,24 @@ export function AgentActivity() {
   const [status, setStatus] = useState<"all" | SessionStatus>("all");
   const [tab, setTab] = useState<Tab>("overview");
   const [ticket, setTicket] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const batch = params.get("batch") || null;
   const now = Date.now();
   const counts = statusCounts(live.dispatches);
-  const tickets = [...new Set(live.dispatches.map((entry) => entry.ticket).filter(Boolean))].sort((a, b) =>
+  const inBatch = batch ? live.dispatches.filter((entry) => entry.batch_id === batch) : live.dispatches;
+  const tickets = [...new Set(inBatch.map((entry) => entry.ticket).filter(Boolean))].sort((a, b) =>
     b.localeCompare(a, undefined, { numeric: true }),
   );
-  const scoped = ticket ? live.dispatches.filter((entry) => entry.ticket === ticket) : live.dispatches;
+  const scoped = ticket ? inBatch.filter((entry) => entry.ticket === ticket) : inBatch;
   const ids = new Set(scoped.map((entry) => entry.dispatch_id));
-  const steps = ticket ? live.steps.filter(({ step }) => ids.has(step.dispatch_id ?? "")) : live.steps;
+  const steps = ticket || batch ? live.steps.filter(({ step }) => ids.has(step.dispatch_id ?? "")) : live.steps;
   const session = scoped.find((entry) => entry.dispatch_id === filter.dispatch) ?? newestFirst(scoped)[0] ?? null;
   const chooseTicket = (next: string | null) => {
     setTicket(next);
+    setFilter({ ...filter, dispatch: null });
+  };
+  const clearBatch = () => {
+    setParams({});
     setFilter({ ...filter, dispatch: null });
   };
   const prState = session ? (ledger.data?.ledger.batches.find((batch) => batch.batch_id === session.batch_id)?.pr_state ?? null) : null;
@@ -110,6 +119,8 @@ export function AgentActivity() {
               tickets={tickets}
               ticket={ticket}
               onTicket={chooseTicket}
+              batch={batch}
+              onClearBatch={clearBatch}
             />
             <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
               <InProcessPanel session={session} />

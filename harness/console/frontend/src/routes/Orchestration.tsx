@@ -124,7 +124,7 @@ export function Orchestration() {
           <Panel title="Runtime" fill scroll="list" id="orch-runtime" label="Runtime">
             <RuntimeTab data={data} />
             <RuntimeExtras data={data} batch={batch} />
-            <BatchHistory ledger={data.ledger} state={state} onState={setState} selected={batch} onSelect={setBatch} />
+            <BatchHistory ledger={data.history} state={state} onState={setState} selected={batch} onSelect={setBatch} />
           </Panel>
         )}
       </TabPanel>

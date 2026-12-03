@@ -907,3 +907,34 @@ def test_a_job_start_frame_is_measured_as_the_client_sends_it() -> None:
     assert job_start_fits("configuration-apply", {"request": "{}"})
     assert not job_start_fits("configuration-apply", {"request": "я" * 700})
     assert not job_start_fits("x", {"request": "a" * MAX_REQUEST_BYTES})
+
+
+def test_the_orchestration_snapshot_carries_the_batch_history_with_progress() -> None:
+    from harness.console.kernel.batch_history import History, HistoryBatch, ProgressSegment
+    from harness.console.kernel.pipeline_kpi import pipeline_analytics, pipeline_kpi
+
+    view = reports.LedgerView()
+    history = History(
+        (
+            HistoryBatch(
+                "b-1", "#1", "br", "active", "t", False, 2, 1, "qa",
+                (ProgressSegment("architect", "done", 1),),
+            ),
+        )
+    )
+    text = json.dumps(
+        {
+            "ledger": reports.ledger_payload(view),
+            "lock": {"lock": {"locked": False}, "error": None},
+            "kpi": pipeline_kpi(view).to_payload(),
+            "analytics": pipeline_analytics(view).to_payload(),
+            "history": history.to_payload(),
+        }
+    )
+    with _fake_server(_pages(text, 4000)) as endpoint:
+        client = ConsoleClient.connect(endpoint)
+        try:
+            found = client.orchestration()
+        finally:
+            client.close()
+    assert found.history == history
