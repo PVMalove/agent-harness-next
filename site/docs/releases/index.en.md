@@ -11,6 +11,19 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.2 — 3 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Fixed: 2 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.2">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: `batch auto-decide` applies the architect's `scope_extension` before the `commit-plan` gate, and the coordinator reads non-ASCII file names.</p>
+
+??? note "Full notes"
+
+    **Fixed**
+
+    - **[Scope extension in auto-decide]:** A standalone `batch auto-decide` no longer stops the batch at the `commit-plan` gate when the architect requested a `scope_extension` inside the writer's write ceiling: the policy judges the report on the scope with the extension, appends the extension and accepts the report, as the `report submit` chain does. Before, such a report, for example one with `risks.status: present`, needed a manual `batch extend-scope` and `batch resume-stop`. (#1345)
+    - **[Non-ASCII file names]:** The coordinator no longer treats a file with Cyrillic or other non-ASCII characters in its name as outside the batch scope: changed file names are read without git quoting, so `auto-decide` no longer routes a clean report to a developer retry. (#1368)
+
 ## v2.1.1 — 2 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Changed: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.1">Open on GitHub</a></p>
