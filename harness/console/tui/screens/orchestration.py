@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 from rich.table import Table
 from rich.text import Text
@@ -35,6 +35,7 @@ from ...kernel import brand, i18n
 from .. import icons
 from .. import ledger_lock
 from ...kernel import reports as console_reports
+from ...kernel.batch_history import History, HistoryBatch, progress_line
 from .. import stats as console_stats
 from ...kernel.coordinator_catalog import COORDINATOR_COMMANDS, CoordinatorCommand, process_argv
 from ...kernel.runner import CommandRunner, capturing_runner
@@ -171,6 +172,46 @@ class OrchestrationOverview(Vertical):
         yield from self._parts()
 
 
+if TYPE_CHECKING:
+    from .worker_observation import WorkerObservationScreen
+
+
+def history_filter_items(history: History) -> list[tuple[str, str]]:
+    """(key, label) for the state filter over every batch of `batch list`, "all" first."""
+    counts = history.state_counts()
+    items = [(console_stats.ALL_STATES, f"все ({len(history.batches)})")]
+    known = console_stats.BATCH_STATES
+    states = list(known) + sorted(state for state in counts if state not in known)
+    items.extend(
+        (state, f"{console_stats.STATE_LABELS.get(state, state)} ({counts.get(state, 0)})")
+        for state in states
+    )
+    return items
+
+
+def history_rows(history: History, state: str) -> tuple[HistoryBatch, ...]:
+    """The batches of one state, newest first; `ALL_STATES` gives every batch."""
+    if state == console_stats.ALL_STATES:
+        return history.batches
+    return history.in_state(state)
+
+
+def history_batch_label(batch: HistoryBatch) -> str:
+    """The ticket, state and start, the batch id and, under it, the coordinator's progress bar."""
+    state = console_stats.STATE_LABELS.get(batch.state, batch.state)
+    moment = console_stats.short_time(batch.created_at) or "дата неизвестна"
+    label = f"{batch.ticket} · {state} · {moment}\n  {batch.batch_id}"
+    progress = progress_line(batch)
+    return f"{label}\n  {progress}" if progress else label
+
+
+def batch_activity(repo: Path, batch_id: str) -> "WorkerObservationScreen":
+    """Agent activity scoped to one batch: what Enter on a batch of the history opens."""
+    from .worker_observation import WorkerObservationScreen
+
+    return WorkerObservationScreen(repo, batch=batch_id)
+
+
 def read_orchestration(client: ScreenClient) -> OrchestrationView:
     """The Orchestration screen's ledger and lock state from the console server; a client
     failure is the view's unavailable text and the lock's error, never an exception."""
@@ -204,8 +245,9 @@ def lock_panel(state: str, text: str) -> Text:
 
 class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
     """Экран раздела Orchestration на общей оболочке консоли: статистика конвейера, живое состояние
-    lock ledger, история batch с фильтром по состоянию (выбор batch открывает его хронологию) и
-    список команд координатора."""
+    lock ledger, история всех batch из `batch list` с полосой прогресса по ролям и фильтром по
+    состоянию (Enter на batch открывает «Ход работы» этого batch, `t` — его хронологию) и список
+    команд координатора."""
 
     CRUMB = "Оркестрация"
     CRUMBS = "Главная › Оркестрация"
@@ -215,6 +257,7 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
         Binding("b", "open_board_action", "Доска задач"),
         Binding("p", "open_publish_action", "Публикация"),
         Binding("w", "open_workers_action", "Ход работы"),
+        Binding("t", "open_batch_timeline", "Хронология"),
     ]
 
     # The shell's rules plus this screen's own. Textual matches a type selector along the first base
@@ -283,6 +326,7 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
             console_reports.LedgerView(unavailable=LOADING), None, LOADING
         )
         self._view = found.ledger
+        self._history = found.history
         self._kpi = found.kpi
         self._analytics = found.analytics
         self._first_lock = found
@@ -325,24 +369,25 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
 
     def _overview_parts(self) -> ComposeResult:
         """What the operator works with, above the command menu: the KPI, the batch history (the
-        states with their counts on the left, the batches of the chosen state on the right) and
-        the ledger lock. Without a ledger the reason stands in their place."""
+        states with their counts on the left, every batch of `batch list` in the chosen state with
+        its role progress on the right) and the ledger lock. Without a file-ledger view its reason
+        stands in place of the KPI; the history comes from `batch list` and stays."""
         view = self._view
         if view.unavailable:
             with SectionCard(title="Состояние и статистика", id="pipeline-stats-card"):
                 yield self._stats_panel()
-            yield from self._lock_card()
-            return
-        with SectionCard(title="Показатели", id="pipeline-kpi-card"):
-            yield KpiGrid(
-                console_stats.kpi_tiles(self._kpi, self._language), id="pipeline-kpi"
-            )
+        else:
+            with SectionCard(title="Показатели", id="pipeline-kpi-card"):
+                yield KpiGrid(
+                    console_stats.kpi_tiles(self._kpi, self._language),
+                    id="pipeline-kpi",
+                )
         with Horizontal(id="pipeline-history"):
             with SectionCard(title="Состояния", id="state-filter-card"):
                 yield ListView(
                     *(
                         ListItem(Static(label, markup=False), name=key)
-                        for key, label in console_stats.state_filter_items(view)
+                        for key, label in history_filter_items(self._history)
                     ),
                     id="state-filter",
                 )
@@ -427,18 +472,17 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
 
     async def _loaded(self, found: OrchestrationView) -> None:
         self._view, self._first_lock, self._kpi = found.ledger, found, found.kpi
-        self._analytics = found.analytics
+        self._analytics, self._history = found.analytics, found.history
         for overview in self.query(OrchestrationOverview):
             await overview.recompose()
         self._repaint_overview(self._language)
         self.query_one("#worker-sessions", Button).label = self._sessions_label()
-        if not self._view.unavailable:
-            self._show_batches(console_stats.ALL_STATES)
-            # The command menu took focus on arrival, below the fold; the batch history is the
-            # screen's first list, so the arrow keys move a list the operator can see.
-            if self.focused is self.query_one("#command-menu"):
-                # After the recomposed overview is laid out, so the focus scrolls it into view.
-                self.call_after_refresh(self.query_one("#batch-history", ListView).focus)
+        self._show_batches(console_stats.ALL_STATES)
+        # The command menu took focus on arrival, below the fold; the batch history is the
+        # screen's first list, so the arrow keys move a list the operator can see.
+        if self.focused is self.query_one("#command-menu"):
+            # After the recomposed overview is laid out, so the focus scrolls it into view.
+            self.call_after_refresh(self.query_one("#batch-history", ListView).focus)
 
     def _refresh_lock(self) -> None:
         """Перечитать состояние lock ledger без его захвата и обновить панель.
@@ -461,14 +505,15 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
     def _show_batches(self, state: str) -> None:
         history = self.query_one("#batch-history", ListView)
         history.clear()
-        batches = console_stats.batches_in_state(self._view, state)
+        batches = history_rows(self._history, state)
         if not batches:
-            history.append(ListItem(Static("batch в этом состоянии нет", markup=False)))
+            empty = self._history.unavailable or "batch в этом состоянии нет"
+            history.append(ListItem(Static(empty, markup=False)))
             return
         for batch in batches:
             history.append(
                 ListItem(
-                    Static(console_stats.batch_label(batch), markup=False),
+                    Static(history_batch_label(batch), markup=False),
                     name=batch.batch_id,
                 )
             )
@@ -515,8 +560,8 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
         return self._entries[key].cli_line(self.repo)
 
     async def on_list_view_selected(self, event: ListView.Selected) -> None:
-        """Выбор состояния показывает его batch, выбор batch открывает хронологию, выбор команды
-        открывает форму её параметров."""
+        """Выбор состояния показывает его batch, выбор batch открывает «Ход работы» этого batch,
+        выбор команды открывает форму её параметров."""
         if event.item.name is None or event.list_view.id == self.IDS.menu:
             return
         if event.list_view.id == "state-filter":
@@ -524,7 +569,7 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
             self.query_one("#batch-history", ListView).focus()
             return
         if event.list_view.id == "batch-history":
-            self._open_timeline(event.item.name)
+            self.app.push_screen(batch_activity(self.repo, event.item.name))
             return
         entry = self._entries[event.item.name]
 
@@ -536,6 +581,17 @@ class OrchestrationScreen(ConsoleShell, CommandMenuScreen):
         self.app.push_screen(
             CoordinatorCommandFormScreen(entry, self.repo), on_form_closed
         )
+
+    def action_open_batch_timeline(self) -> None:
+        """`t`: the chronology of the batch highlighted in the history."""
+        history = (
+            self.query_one("#batch-history", ListView)
+            if self.query("#batch-history")
+            else None
+        )
+        item = history.highlighted_child if history is not None else None
+        if item is not None and item.name:
+            self._open_timeline(item.name)
 
     def _open_timeline(self, batch_id: str) -> None:
         from .reports import open_timeline

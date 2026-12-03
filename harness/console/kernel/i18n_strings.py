@@ -1796,6 +1796,8 @@ EN_PHRASES.update(
         "ядро не сообщает приостановки или незавершённой операции": "the core reports no suspension or unfinished operation",
         "открытых": "open",
         "попытки": "attempts",
+        "нет рабочих сессий в ledger": "has no worker sessions in the ledger",
+        "У batch": "Batch",
         "удержание runtime": "runtime hold",
         "есть диагностика": "there is a diagnostic",
         "Выберите способ исправления": "Choose how to fix",

@@ -13,6 +13,7 @@ from harness.console.tui.screens import worker_observation
 from harness.console.tui.screens.worker_observation import (
     Poll,
     PollGate,
+    WorkerObservationScreen,
     poll_worker,
     session_choices,
     session_options,
@@ -459,3 +460,31 @@ def test_the_status_lines_word_the_process_ledger_stream_and_heartbeat() -> None
         == "heartbeat 08.11.2026 11:35:00 UTC · событие 2 с назад"
     )
     assert heartbeat_line({}, "en").plain == "heartbeat not observed · no events yet"
+
+
+def test_a_batch_scoped_session_list_holds_only_that_batchs_dispatches() -> None:
+    """Enter on a batch in Orchestration opens Agent activity for that batch alone (#1351)."""
+    view = LedgerView(
+        batches=[
+            BatchSummary("b-1", "#1", "active", "2026-11-01T10:00:00Z"),
+            BatchSummary("b-2", "#2", "active", "2026-11-02T10:00:00Z"),
+        ],
+        stages=[
+            _stage("d-1a", "b-1", "#1", "reported", "2026-11-01T11:00:00Z"),
+            _stage("d-2", "b-2", "#2", "working", "2026-11-02T11:00:00Z"),
+            _stage("d-1b", "b-1", "#1", "working", "2026-11-01T12:00:00Z"),
+        ],
+    )
+
+    found = session_choices(view, None, batch="b-1")
+
+    assert [value for _, value in found.choices] == ["d-1a", "d-1b"]
+    assert set(found.stages) == {"d-1a", "d-1b"}
+    assert found.default() == "d-1b"
+    assert session_choices(view, None, batch="b-9").choices == []
+
+
+def test_the_activity_screen_remembers_the_batch_it_is_scoped_to() -> None:
+    screen = WorkerObservationScreen(Path("."), batch="b-1")
+    assert screen.batch_scope == "b-1" and screen.dispatch is None
+    assert WorkerObservationScreen(Path(".")).batch_scope is None
