@@ -739,6 +739,7 @@ def _retry_routing(
     explicit_by: str = "approver",
     developer_forced: bool = False,
     writer_role: str = "developer",
+    scope_extended: bool = False,
 ) -> JsonObject:
     """Decide where a ``retry`` goes, from structured report data only (no I/O).
 
@@ -871,14 +872,15 @@ def _retry_routing(
         explicit_category is None
         and stage == "developer"
         and outcome == "blocked"
-        and scope_extension_paths(report)
+        and scope_extended
     ):
         # Issue #1377: the developer stopped for a path outside the batch scope and asked for it
-        # in scope_extension; the decision appends the extension, so the developer runs again on
-        # the requirements with the wider scope. Its code_test domain spends a
-        # developer retry, which bounds a developer that keeps asking.
+        # in scope_extension, and the batch scope now holds every requested path (the auto policy
+        # or `batch extend-scope` appended them). The developer runs again on the requirements
+        # with the wider scope. The code_test domain spends a developer retry, so the budget
+        # bounds a developer that keeps asking. Without the extension the cause stays unknown.
         category = RetryReason.REQUIREMENTS
-        basis = "the blocked developer report carries a structured scope_extension for the paths the batch scope lacked"
+        basis = "the blocked developer report carries a structured scope_extension, and the batch scope now holds its paths"
         failure = failure_domains.structured(FailureDomain.CODE_TEST, "scope_extension")
     elif explicit_category == TOOLING_REASON_CATEGORY:
         category = RetryReason.UNKNOWN
@@ -2173,6 +2175,8 @@ def _decide_retry_route(
         narrowed=narrowed,
         developer_forced=force_writer,
         writer_role=owner,
+        scope_extended=bool(scope_extension_paths(report))
+        and not scope_extension.requested_paths(batch, report),
     )
     if (
         force_writer
