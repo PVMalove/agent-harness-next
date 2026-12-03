@@ -19,10 +19,11 @@ import pytest
 from harness.json_types import JsonObject
 from harness.orchestration.core.constants import DispatchState
 from harness.orchestration.core.utils import sealed
-from harness.orchestration.ledger.lifecycle import _canonical
+from harness.orchestration.ledger.lifecycle import LedgerError, LifecycleLedger, _canonical
 from harness.orchestration.ledger.recovery_chain import event_audit
 from harness.orchestration.workflow import startup
 
+from .legacy_state import seed_file_ledger
 from .runtime_store_support import (
     BATCH_ID,
     DISPATCH_IDS,
@@ -812,3 +813,49 @@ def test_batch_list_carries_progress_for_each_batch(tmp_path: Path) -> None:
         "status": "running",
         "attempts": 1,
     }
+
+
+# -- ADR 0048: a closed batch is marked for deletion by the state ``deleting`` --------------------
+
+
+def _batch_in(tmp_path: Path, state: str) -> tuple[LifecycleLedger, Path]:
+    """A file ledger holding one batch without dispatches in ``state``."""
+    ledger = seed_file_ledger(tmp_path / "state")
+    root = ledger.records_root()
+    ledger.write_immutable(root / "plans" / "batch-deleting.json", {"batch_id": "batch-deleting"})
+    path = root / "batches" / "batch-deleting.json"
+    ledger.write_immutable(path, {"batch_id": "batch-deleting", "state": state, "dispatches": []})
+    return ledger, path
+
+
+@pytest.mark.parametrize("closed", ["completed", "not-required", "abandoned"])
+def test_a_closed_batch_moves_to_deleting(tmp_path: Path, closed: str) -> None:
+    ledger, path = _batch_in(tmp_path, closed)
+
+    ledger.replace(path, {**load(path), "state": "deleting"})
+
+    assert load(path)["state"] == "deleting"
+
+
+@pytest.mark.parametrize("open_state", ["active", "failed", "blocked", "paused"])
+def test_an_open_batch_is_refused_deleting_with_a_batch_abandon_hint(
+    tmp_path: Path, open_state: str
+) -> None:
+    ledger, path = _batch_in(tmp_path, open_state)
+    before = path.read_bytes()
+
+    with pytest.raises(LedgerError) as refused:
+        ledger.replace(path, {**load(path), "state": "deleting"})
+
+    assert "batch-deleting" in str(refused.value)
+    assert open_state in str(refused.value)
+    assert "batch abandon" in (refused.value.remedy or "")
+    assert path.read_bytes() == before
+
+
+def test_a_batch_marked_deleting_stays_deleting(tmp_path: Path) -> None:
+    ledger, path = _batch_in(tmp_path, "completed")
+    ledger.replace(path, {**load(path), "state": "deleting"})
+
+    with pytest.raises(LedgerError):
+        ledger.replace(path, {**load(path), "state": "completed"})

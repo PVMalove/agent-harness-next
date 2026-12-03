@@ -43,6 +43,7 @@ use crate::route::{Target, classify};
 use crate::schema;
 use crate::store_error::{self, store_failed};
 use crate::time::iso_now;
+use crate::vocabulary::DELETABLE_BATCH_STATES;
 
 /// The record directories a generation holds outside the typed tables and the audit chain.
 /// `unaccepted-evidence` keeps a submission the coordinator refused (a report or a checkpoint of
@@ -200,6 +201,28 @@ fn closed_batch_refused(live: &[closed_batch::LiveDispatch]) -> ErrorBody {
     .with_fact("batch_id", batch)
     .with_fact("state", state)
     .with_fact("live_dispatches", Value::Array(listed))
+}
+
+/// The refusal of a change that marks batch `batch` for deletion from the open state `from`.
+fn deleting_refused(batch: &str, from: &str) -> ErrorBody {
+    failure(
+        ErrorCode::InvariantViolation,
+        FailureDomain::Tooling,
+        false,
+        format!(
+            "the change moves batch {batch} from {from} to deleting; only a completed, \
+             not-required or abandoned batch is marked for deletion"
+        ),
+        "close the batch first with batch abandon (ADR 0048)",
+    )
+    .with_fact("batch_id", batch)
+    .with_fact("state", from)
+}
+
+/// Whether a batch moving from `from` to `to` is marked for deletion from an open state.
+fn marks_open_batch_deleting(from: Option<&str>, to: Option<&str>) -> bool {
+    to == Some("deleting")
+        && from.is_none_or(|from| from != "deleting" && !DELETABLE_BATCH_STATES.contains(&from))
 }
 
 fn not_found(path: &str) -> ErrorBody {
@@ -837,6 +860,10 @@ impl Applying<'_> {
         match &item.place {
             Place::Typed(spec, id) => {
                 if spec.table == BATCH.table {
+                    if marks_open_batch_deleting(None, record.get("state").and_then(Value::as_str))
+                    {
+                        return Err(deleting_refused(id, "nothing"));
+                    }
                     self.moves_generation = true;
                     if closed_batch::is_closed(record.get("state").and_then(Value::as_str)) {
                         self.closing.insert(id.clone());
@@ -933,6 +960,11 @@ impl Applying<'_> {
                         .map_err(|problem| invariant(format!("{path}: {problem}")))?;
                 }
                 if spec.table == BATCH.table && stored.record.get("state") != record.get("state") {
+                    let from = stored.record.get("state").and_then(Value::as_str);
+                    if marks_open_batch_deleting(from, record.get("state").and_then(Value::as_str))
+                    {
+                        return Err(deleting_refused(id, from.unwrap_or("nothing")));
+                    }
                     self.moves_generation = true;
                     if closed_batch::is_closed(record.get("state").and_then(Value::as_str)) {
                         self.closing.insert(id.clone());
