@@ -90,6 +90,7 @@ from harness.orchestration.ledger.lifecycle import (
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import supersede
+from harness.orchestration.workflow.batch_progress import batch_progress
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
 from harness.orchestration.workflow.approval import (
     _approval,
@@ -756,6 +757,7 @@ def list_batches(args: argparse.Namespace) -> JsonObject:
                     "dispatches": len(dispatches),
                     "open_dispatches": open_dispatches,
                     "next_action": batch.get("next_action"),
+                    "progress": batch_progress(batch),
                     "abandoned": {
                         key: closed.get(key)
                         for key in (
