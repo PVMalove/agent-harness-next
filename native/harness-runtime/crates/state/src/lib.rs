@@ -32,6 +32,7 @@ pub mod parity;
 pub mod platform;
 pub mod policy;
 pub mod project;
+pub mod purge;
 pub mod qa_evidence;
 pub mod read;
 pub mod read_session;
