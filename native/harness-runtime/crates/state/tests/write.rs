@@ -1433,17 +1433,84 @@ fn settling_a_dispatch_status_in_a_closed_batch_commits() {
 }
 
 #[test]
-fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
-    // The store refuses every audited write that leaves a closed batch with a live dispatch, so
-    // the discrepancy comes from the file ledger an older runtime left: a closed batch whose
-    // second dispatch is still `approved`.
-    let repo = Repo::new("closed-batch-warning");
+fn creating_a_live_dispatch_status_in_a_closed_batch_is_an_invariant_violation() {
+    let repo = closed_with_a_blocked_dispatch("create-live", "completed");
+    let third = "dispatch-33333333-0000-4000-8000-000000000003";
+    let (mut dispatch, _) = stored(&repo, &format!("dispatches/{SECOND}.json")).unwrap();
+    dispatch.insert("dispatch_id".to_owned(), json!(third));
+    let status = json!({"dispatch_id": third, "state": "approved"});
+    let audit_before = count(&repo, "audit");
+
+    let error = write(
+        &repo.state(),
+        &request(
+            "op-create",
+            Some(BATCH),
+            None,
+            json!([{"op": "create", "path": format!("dispatches/{third}.json"),
+                    "content": canonical(&Value::Object(dispatch))},
+                   {"op": "create", "path": status_path(third), "content": canonical(&status)}]),
+        ),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        code(&error),
+        ErrorCode::InvariantViolation,
+        "{}",
+        error.message
+    );
+    for named in [BATCH, "completed", third, "approved"] {
+        assert!(error.message.contains(named), "{}", error.message);
+    }
+    assert_eq!(count(&repo, "audit"), audit_before);
+    assert!(stored(&repo, &status_path(third)).is_none());
+}
+
+/// A store cut over from the file ledger an older runtime left: the batch is `abandoned` while
+/// its second dispatch is still `approved`. The store refuses every audited write that leads
+/// there, so only the cutover can import it.
+fn legacy_closed_with_a_live_dispatch(name: &str) -> Repo {
+    let repo = Repo::new(name);
     let batch_file = repo.generation().join(format!("batches/{BATCH}.json"));
     let mut record: Map<String, Value> =
         serde_json::from_str(&std::fs::read_to_string(&batch_file).unwrap()).unwrap();
     record.insert("state".to_owned(), json!("abandoned"));
     std::fs::write(&batch_file, canonical(&Value::Object(record))).unwrap();
     run(&repo.root, &common::approval()).unwrap();
+    repo
+}
+
+#[test]
+fn a_live_status_left_in_a_closed_batch_takes_no_other_live_status_but_settles() {
+    let repo = legacy_closed_with_a_live_dispatch("legacy-live");
+
+    let error = write(
+        &repo.state(),
+        &status_request(&repo, "op-working", SECOND, "working"),
+    )
+    .unwrap_err();
+    assert_eq!(
+        code(&error),
+        ErrorCode::InvariantViolation,
+        "{}",
+        error.message
+    );
+
+    write(
+        &repo.state(),
+        &status_request(&repo, "op-settle", SECOND, "abandoned"),
+    )
+    .unwrap();
+    assert_eq!(
+        stored(&repo, &status_path(SECOND)).unwrap().0["state"],
+        json!("abandoned")
+    );
+}
+
+#[test]
+fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
+    let repo = legacy_closed_with_a_live_dispatch("closed-batch-warning");
 
     for full in [false, true] {
         let answer = state::validate::validate(&repo.state(), full).unwrap();

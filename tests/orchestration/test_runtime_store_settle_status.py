@@ -7,7 +7,6 @@ record has no file, so the status stayed ``dispatched`` beside a batch that says
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 import sys
@@ -18,17 +17,15 @@ from typing import cast
 import pytest
 
 from harness.json_types import JsonObject
-from harness.orchestration.core.constants import STATE_REL
-from harness.orchestration.ledger.lifecycle import LifecycleLedger, _canonical
+from harness.orchestration.ledger.lifecycle import _canonical
 
 from .runtime_store_support import (
     ServingRuntime,
     Store,
     coordinator_with,
-    migrate,
+    legacy_closed_batch_with_live_status,
     store_call,
     store_records,
-    write_coordinator_state,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -172,51 +169,13 @@ def test_not_required_cancels_a_live_status_whose_batch_entry_is_already_settled
     assert _status(store) == "cancelled"
 
 
-def _closed_with_a_live_dispatch(tmp_path: Path) -> tuple[Path, str, str]:
-    """A file ledger an older coordinator left: the batch closed beside an ``approved`` status.
-
-    The store refuses both audited ways there (closing a batch with a live dispatch, and giving a
-    dispatch of a closed batch a live status again, #1370), so the inconsistency is written into
-    the file ledger, with its audit record, before the cutover imports it."""
-    repo, ids = write_coordinator_state(tmp_path, report=False)
-    ledger = LifecycleLedger(repo / STATE_REL)
-    path = ledger.records_root() / f"batches/{ids['batch_id']}.json"
-    before = json.loads(path.read_text(encoding="utf-8"))
-    closed: JsonObject = {
-        **before,
-        "state": "abandoned",
-        "abandoned": {
-            "approved_by": "operator",
-            "approved_at": "2026-11-13T09:00:00Z",
-            "reason": "the worker died",
-        },
-    }
-    generation, relative = ledger._selected_path(path)
-    before_sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    ledger._atomic_write(path, closed)
-    ledger._append_audit(
-        generation,
-        "transition",
-        {
-            "path": relative,
-            "before_sha256": before_sha,
-            "from": before["state"],
-            "to": "abandoned",
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        },
-    )
-    migrated = migrate(repo)
-    assert migrated.returncode == 0, migrated.stderr
-    return repo, ids["batch_id"], ids["dispatch_id"]
-
-
 @pytest.mark.parametrize("full", [False, True], ids=["incremental", "full"])
 def test_ledger_validate_warns_about_a_closed_batch_with_a_live_dispatch(
     tmp_path: Path, full: bool
 ) -> None:
     """An inconsistency an older runtime left behind (#1097, #1100, #1101) is a warning: the
     ledger stays valid and the warning names the batch, the dispatch and the status."""
-    repo, batch, dispatch = _closed_with_a_live_dispatch(tmp_path)
+    repo, batch, dispatch = legacy_closed_batch_with_live_status(tmp_path)
     runtime = ServingRuntime(repo)
     try:
         done = coordinator_with(
