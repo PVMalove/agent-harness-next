@@ -1357,21 +1357,93 @@ fn closing_a_batch_and_settling_its_live_status_in_the_same_request_commits() {
     );
 }
 
-#[test]
-fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
-    let repo = cut_over("closed-batch-warning");
-    let clean = state::validate::validate(&repo.state(), false).unwrap();
-    assert_eq!(clean["warnings"], json!([]));
-    // Only audited writes: the store checks the closing transition, not a later status change
-    // inside a batch that is closed already.
+/// The store closes `SECOND`'s batch after `SECOND` settled to `blocked`.
+fn closed_with_a_blocked_dispatch(name: &str, closed: &str) -> Repo {
+    let repo = cut_over(name);
     set_status(&repo, "op-blocked", SECOND, "blocked");
-    let (mutation, _) = close_batch_mutation(&repo, "abandoned");
+    let (mutation, _) = close_batch_mutation(&repo, closed);
     write(
         &repo.state(),
         &request("op-close", Some(BATCH), None, json!([mutation])),
     )
     .unwrap();
-    set_status(&repo, "op-revive", SECOND, "working");
+    repo
+}
+
+fn status_request(repo: &Repo, id: &str, dispatch: &str, state: &str) -> Request {
+    let (mut record, revision) = stored(repo, &status_path(dispatch)).unwrap();
+    record.insert("state".to_owned(), json!(state));
+    request(
+        id,
+        Some(BATCH),
+        None,
+        json!([{"op": "replace", "path": status_path(dispatch),
+                "content": canonical(&Value::Object(record)), "expected_revision": revision}]),
+    )
+}
+
+#[test]
+fn reviving_a_dispatch_status_in_a_closed_batch_is_an_invariant_violation_and_writes_no_audit() {
+    for (closed, live) in [
+        ("completed", "approved"),
+        ("abandoned", "working"),
+        ("not-required", "dispatched"),
+    ] {
+        let repo = closed_with_a_blocked_dispatch(&format!("revive-{closed}-{live}"), closed);
+        let audit_before = count(&repo, "audit");
+        let (_, revision) = stored(&repo, &status_path(SECOND)).unwrap();
+
+        let error = write(
+            &repo.state(),
+            &status_request(&repo, "op-revive", SECOND, live),
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            code(&error),
+            ErrorCode::InvariantViolation,
+            "{closed} -> {live}"
+        );
+        for named in [BATCH, closed, SECOND, live] {
+            assert!(error.message.contains(named), "{}", error.message);
+        }
+        assert_eq!(count(&repo, "audit"), audit_before);
+        let (record, after) = stored(&repo, &status_path(SECOND)).unwrap();
+        assert_eq!(after, revision);
+        assert_eq!(record["state"], json!("blocked"));
+    }
+}
+
+#[test]
+fn settling_a_dispatch_status_in_a_closed_batch_commits() {
+    for settled in ["failed", "blocked", "abandoned", "completed"] {
+        let repo = closed_with_a_blocked_dispatch(&format!("settle-{settled}"), "abandoned");
+
+        write(
+            &repo.state(),
+            &status_request(&repo, "op-settle", SECOND, settled),
+        )
+        .unwrap();
+
+        assert_eq!(
+            stored(&repo, &status_path(SECOND)).unwrap().0["state"],
+            json!(settled)
+        );
+    }
+}
+
+#[test]
+fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
+    // The store refuses every audited write that leaves a closed batch with a live dispatch, so
+    // the discrepancy comes from the file ledger an older runtime left: a closed batch whose
+    // second dispatch is still `approved`.
+    let repo = Repo::new("closed-batch-warning");
+    let batch_file = repo.generation().join(format!("batches/{BATCH}.json"));
+    let mut record: Map<String, Value> =
+        serde_json::from_str(&std::fs::read_to_string(&batch_file).unwrap()).unwrap();
+    record.insert("state".to_owned(), json!("abandoned"));
+    std::fs::write(&batch_file, canonical(&Value::Object(record))).unwrap();
+    run(&repo.root, &common::approval()).unwrap();
 
     for full in [false, true] {
         let answer = state::validate::validate(&repo.state(), full).unwrap();
@@ -1381,7 +1453,7 @@ fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
             answer["warnings"],
             json!([{"check": "closed_batch_live_dispatch", "batch_id": BATCH,
                     "batch_state": "abandoned", "dispatch_id": SECOND,
-                    "dispatch_status": "working"}]),
+                    "dispatch_status": "approved"}]),
             "full={full}"
         );
     }

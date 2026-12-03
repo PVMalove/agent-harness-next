@@ -760,6 +760,38 @@ def open_dispatch_statuses(generation: Path, batch: JsonObject) -> list[tuple[st
     return live
 
 
+def refuse_live_status_in_closed_batch(
+    batch: JsonObject, dispatch_id: str, status: object
+) -> None:
+    """Invariant I2 the other way round (#1370): a dispatch of a closed batch never takes a live
+    ``dispatch_status`` again; ``blocked``, ``failed`` and the closed statuses stay allowed."""
+    state = batch.get("state")
+    if status not in OPEN_DISPATCH_STATUSES or state not in TERMINAL_BATCH_STATES:
+        return
+    batch_id = batch.get("batch_id")
+    raise LedgerError(
+        f"ledger refuses to move dispatch {dispatch_id} to the live dispatch_status {str(status)!r}: "
+        f"its batch {batch_id} is {state!r}",
+        remedy="a closed batch takes no live dispatch status: leave the dispatch blocked, failed "
+        f"or closed, or continue the work in a new batch (`batch create --supersedes {batch_id}`) "
+        "(ADR 0048)",
+    )
+
+
+def _batch_of_dispatch(generation: Path, dispatch_id: str) -> JsonObject | None:
+    """The batch record ``dispatch_id`` belongs to, when both records exist."""
+    dispatch = generation / DispatchRecord.directory / f"{dispatch_id}.json"
+    if not state_view.exists(dispatch):
+        return None
+    batch_id = _read(dispatch, "dispatch record").get("batch_id")
+    if not isinstance(batch_id, str) or not batch_id:
+        return None
+    batch = generation / BatchRecord.directory / f"{batch_id}.json"
+    if not state_view.exists(batch):
+        return None
+    return _read(batch, "batch record")
+
+
 class LifecycleLedger:
     """Own the selected versioned record generation and its append-only audit."""
 
@@ -1529,6 +1561,10 @@ class LifecycleLedger:
                         remedy="use the recovery command to bind approval and transition in one audit record",
                     )
             transition.update({"from": before.get("state"), "to": value.get("state")})
+        if relative.startswith(f"{DispatchStatusRecord.directory}/"):
+            batch = _batch_of_dispatch(generation, path.stem)
+            if batch is not None:
+                refuse_live_status_in_closed_batch(batch, path.stem, value.get("state"))
         if unit is not None:
             # The runtime derives the transition record (hashes, states) from the stored row.
             unit.replace(relative, value, _canonical(value), decision=decision)

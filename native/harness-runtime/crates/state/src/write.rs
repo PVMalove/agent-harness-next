@@ -202,6 +202,31 @@ fn closed_batch_refused(live: &[closed_batch::LiveDispatch]) -> ErrorBody {
     .with_fact("live_dispatches", Value::Array(listed))
 }
 
+/// The refusal of a request that gives `revived`, a dispatch of a closed batch, a live status again.
+fn revived_refused(revived: &closed_batch::LiveDispatch) -> ErrorBody {
+    let closed_batch::LiveDispatch {
+        batch_id,
+        batch_state,
+        dispatch_id,
+        status,
+    } = revived;
+    failure(
+        ErrorCode::InvariantViolation,
+        FailureDomain::Tooling,
+        false,
+        format!(
+            "the change moves dispatch {dispatch_id} to the live dispatch_status {status} while \
+             its batch {batch_id} is {batch_state}"
+        ),
+        "a closed batch takes no live dispatch status: leave the dispatch blocked, failed or \
+         closed, or continue the work in a new batch (ADR 0048)",
+    )
+    .with_fact("batch_id", batch_id.as_str())
+    .with_fact("state", batch_state.as_str())
+    .with_fact("dispatch_id", dispatch_id.as_str())
+    .with_fact("dispatch_status", status.as_str())
+}
+
 fn not_found(path: &str) -> ErrorBody {
     failure(
         ErrorCode::NotFound,
@@ -744,6 +769,8 @@ struct Applying<'a> {
     moves_generation: bool,
     /// The batches the request moves to a closed state (ADR 0048, invariant I2).
     closing: BTreeSet<String>,
+    /// The dispatches whose status the request writes: none may turn live in a closed batch.
+    statuses: BTreeSet<String>,
     /// The pid of the IPC client, as the kernel reported it.
     peer_pid: Option<u32>,
     /// The QA lease after the last lease operation of the request.
@@ -842,6 +869,9 @@ impl Applying<'_> {
                         self.closing.insert(id.clone());
                     }
                 }
+                if spec.table == DISPATCH_STATUS.table {
+                    self.statuses.insert(id.clone());
+                }
                 let params = spec.split(id, record);
                 sqlite(
                     self.tx
@@ -937,6 +967,9 @@ impl Applying<'_> {
                     if closed_batch::is_closed(record.get("state").and_then(Value::as_str)) {
                         self.closing.insert(id.clone());
                     }
+                }
+                if spec.table == DISPATCH_STATUS.table {
+                    self.statuses.insert(id.clone());
                 }
                 let mut params = spec.split(id, record.clone());
                 let id_param = params.remove(0);
@@ -1211,6 +1244,7 @@ fn run(
         seen: BTreeSet::new(),
         moves_generation: false,
         closing: BTreeSet::new(),
+        statuses: BTreeSet::new(),
         peer_pid,
         lease: None,
     };
@@ -1240,6 +1274,17 @@ fn run(
         ))?;
         if !live.is_empty() {
             return Err(closed_batch_refused(&live));
+        }
+    }
+    // The other way round (issue #1370): a status the request writes does not turn live again
+    // inside a batch that is closed after the request.
+    for dispatch in &applying.statuses {
+        let revived = sqlite(closed_batch::live_dispatches(
+            tx,
+            &closed_batch::Scope::ClosedDispatch(dispatch),
+        ))?;
+        if let Some(first) = revived.first() {
+            return Err(revived_refused(first));
         }
     }
 

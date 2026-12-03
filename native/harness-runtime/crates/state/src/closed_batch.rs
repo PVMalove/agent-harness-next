@@ -1,7 +1,8 @@
 //! Invariant I2 of ADR 0048: a closed batch has no dispatch with a live `dispatch_status`.
 //!
 //! `write` refuses a request that moves a batch to a closed state while one of its dispatches keeps
-//! a status of `OPEN_DISPATCH_STATUSES`, and `validate` reports a closed batch that already breaks
+//! a status of `OPEN_DISPATCH_STATUSES`, and a request that gives a dispatch of a closed batch such
+//! a status again (issue #1370); `validate` reports a closed batch that already breaks
 //! the invariant as a warning. Both read the same query.
 
 use rusqlite::Connection;
@@ -29,6 +30,8 @@ pub(crate) enum Scope<'a> {
     Batch(&'a str),
     /// Every batch in a closed state.
     Closed,
+    /// One dispatch, when its batch is in a closed state.
+    ClosedDispatch(&'a str),
 }
 
 fn placeholders(from: usize, count: usize) -> String {
@@ -52,17 +55,24 @@ pub(crate) fn live_dispatches(
             params.push(Sql::Text((*id).to_owned()));
             format!("b.id = ?{}", params.len())
         }
-        Scope::Closed => {
+        Scope::Closed | Scope::ClosedDispatch(_) => {
             let from = params.len() + 1;
             params.extend(
                 CLOSED_BATCH_STATES
                     .iter()
                     .map(|state| Sql::Text((*state).to_owned())),
             );
-            format!(
+            let closed = format!(
                 "b.state IN ({})",
                 placeholders(from, CLOSED_BATCH_STATES.len())
-            )
+            );
+            match scope {
+                Scope::ClosedDispatch(id) => {
+                    params.push(Sql::Text((*id).to_owned()));
+                    format!("{closed} AND d.id = ?{}", params.len())
+                }
+                _ => closed,
+            }
         }
     };
     let sql = format!(
