@@ -266,11 +266,16 @@ def _remote_branch_tip(
     return None
 
 
+def _nul_separated_paths(output: str) -> list[str]:
+    """Paths from a `-z` name listing: git leaves them unquoted, so a non-ASCII name stays intact."""
+    return [name.replace("\\", "/") for name in output.split("\0") if name.strip()]
+
+
 def _commit_changed_files(repo: Path, commit: str) -> list[str]:
     output = _git(
-        repo, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit, "--"
+        repo, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", commit, "--"
     )
-    return [line.replace("\\", "/") for line in output.splitlines() if line.strip()]
+    return _nul_separated_paths(output)
 
 
 def _commit_parent(repo: Path, commit: str) -> str | None:
@@ -289,8 +294,8 @@ def _git_is_ancestor(repo: Path, base: str, candidate: str) -> bool:
 
 
 def _changed_files_between(repo: Path, base: str, candidate: str) -> list[str]:
-    output = _git(repo, "diff", "--name-only", "--no-renames", base, candidate, "--")
-    return [line.replace("\\", "/") for line in output.splitlines() if line.strip()]
+    output = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, candidate, "--")
+    return _nul_separated_paths(output)
 
 
 def _commits_between(repo: Path, base: str, candidate: str) -> list[str]:
