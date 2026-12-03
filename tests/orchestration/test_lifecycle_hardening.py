@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.orchestration import qa_lane
 from harness.orchestration.ledger.lifecycle import LedgerError, LifecycleLedger
 from tests.orchestration.legacy_state import seed_file_ledger
 
@@ -190,6 +192,21 @@ def test_a_dispatch_of_a_closed_batch_never_takes_a_live_status_again(
     assert json.loads(path.read_text(encoding="utf-8"))["state"] == "blocked"
 
 
+def test_a_live_status_record_is_never_created_for_a_dispatch_of_a_closed_batch(
+    tmp_path: Path,
+) -> None:
+    ledger, root = _generation(tmp_path)
+    path = _closed_batch_with_status(root, "completed", "blocked")
+    path.unlink()
+
+    with pytest.raises(LedgerError) as caught:
+        ledger.write_immutable(path, {"dispatch_id": _LIVE, "state": "approved"})
+
+    assert "batch-0001" in caught.value.message
+    assert "'completed'" in caught.value.message
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("settled", ["failed", "blocked", "abandoned"])
 def test_a_dispatch_of_a_closed_batch_still_settles(tmp_path: Path, settled: str) -> None:
     ledger, root = _generation(tmp_path)
@@ -220,15 +237,15 @@ def test_restoring_an_approved_qa_dispatch_of_a_closed_batch_is_refused(
 ) -> None:
     """``_restore_approved`` ends a QA run without a report; once the batch closed in the
     meantime, it must not bring the dispatch back to ``approved`` (#1370)."""
-    from harness.orchestration import qa_lane
-
     ledger, root = _generation(tmp_path)
     status = _closed_batch_with_status(root, "abandoned", "abandoned")
     batch = root / "batches/batch-0001.json"
     dispatch = {"dispatch_id": _LIVE, "batch_id": "batch-0001"}
 
     with pytest.raises(LedgerError) as caught:
-        qa_lane._restore_approved(ledger, root, dispatch, _RecordOps(root))  # type: ignore[arg-type]
+        qa_lane._restore_approved(
+            ledger, root, dispatch, cast(qa_lane.QaWorkflowOps, _RecordOps(root))
+        )
 
     assert "batch-0001" in caught.value.message
     assert "'abandoned'" in caught.value.message
