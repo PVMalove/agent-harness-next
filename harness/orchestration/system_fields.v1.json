@@ -175,6 +175,7 @@
         "rewind-developer": "A new developer dispatch was created after a human rewind; it spends one developer retry.",
         "resume": "batch resume retired a blocked dispatch and returned the batch to its recorded next action.",
         "not-required": "batch not-required closed the batch without implementation: the pinned snapshot already satisfies the definition of done.",
+        "mark-delete": "Audit record only: batch mark-delete marked a closed batch with its live dispatch statuses, or one dispatch status of a closed batch, for deletion under a human or policy:after-merge approval (ADR 0048).",
         "carry-over": "Coordinator findings or incomplete items were carried into later briefs without a retry.",
         "supersede": "A new batch resumed from the last accepted record of an abandoned batch.",
         "scope-extension": "Audit record only: an approved append-only scope extension added allowed paths to the batch in the same batch_id (ADR 0045).",

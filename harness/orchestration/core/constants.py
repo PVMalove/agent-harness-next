@@ -196,8 +196,9 @@ DECISIONS = {
 # attestation that an infrastructure failure stopped the stage; it leaves an open condition.
 ACCEPTED_DECISIONS = frozenset({"accept", "override-warning", "accept-conditional"})
 # Every decision kind the coordinator records: `batch decide` records DECISIONS, the coordinator
-# records the others itself in coordinator_decisions, and `pause`, `startup-evidence` and
-# `report-relay` appear only as the decision detail of a batch transition audit record.
+# records the others itself in coordinator_decisions, and `pause`, `startup-evidence`,
+# `report-relay` and `mark-delete` appear only as the decision detail of a batch transition audit
+# record.
 COORDINATOR_DECISIONS = (
     "accept",
     "accept-conditional",
@@ -213,6 +214,7 @@ COORDINATOR_DECISIONS = (
     "rewind-developer",
     "resume",
     "not-required",
+    "mark-delete",
     "carry-over",
     "supersede",
     "scope-extension",
