@@ -1507,3 +1507,244 @@ fn marking_a_completed_batch_and_its_live_status_deleting_in_one_request_commits
         json!("deleting")
     );
 }
+
+/// Settle the live dispatch, complete the fixture batch and mark it for deletion (ADR 0048).
+fn mark_deleting(repo: &Repo) {
+    set_status(repo, "op-settle", SECOND, "blocked");
+    for (id, state) in [("op-complete", "completed"), ("op-mark-delete", "deleting")] {
+        let (mutation, _) = close_batch_mutation(repo, state);
+        write(
+            &repo.state(),
+            &request(id, Some(BATCH), None, json!([mutation])),
+        )
+        .unwrap();
+    }
+}
+
+/// An execution row of `dispatch` in `state`, written as the supervisor would hold it.
+fn insert_execution(repo: &Repo, id: &str, dispatch: &str, state: &str) {
+    store(repo)
+        .execute(
+            "INSERT INTO executions (id, dispatch_id, state, launch_json, execution_deadline,
+                 stop_grace_seconds, poll_interval_seconds, lease_owner_json, created_at,
+                 updated_at, host, pid, start_time, exit_json)
+             VALUES (?1, ?2, ?3, '{}', '2026-12-03T00:00:00Z', 30, 15, '{}',
+                 '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z', 'host', 42, '1',
+                 CASE WHEN ?3 = 'exited' THEN '{\"code\":0}' END)",
+            [id, dispatch, state],
+        )
+        .unwrap();
+}
+
+/// The delete mutation of `path`, with the revision a read names for it.
+fn delete_mutation(repo: &Repo, path: &str) -> Value {
+    let answer = read(&repo.state(), Some(&json!({"paths": [path]})), None).unwrap();
+    let revision = answer.revisions.get(path).cloned().unwrap_or(Value::Null);
+    json!({"op": "delete", "path": path, "reason": "batch purge (ADR 0048)",
+           "expected_revision": revision})
+}
+
+/// Every row of the fixture batch, children before parents.
+fn purge_paths() -> Vec<String> {
+    vec![
+        status_path(DISPATCH),
+        status_path(SECOND),
+        format!("dispatches/{DISPATCH}.json"),
+        format!("dispatches/{SECOND}.json"),
+        format!("plans/{BATCH}.json"),
+        batch_path(),
+    ]
+}
+
+fn purge_request(repo: &Repo, id: &str, paths: &[String]) -> Request {
+    let mutations = paths
+        .iter()
+        .map(|path| delete_mutation(repo, path))
+        .collect();
+    request(id, Some(BATCH), None, Value::Array(mutations))
+}
+
+fn rows_of_batch(repo: &Repo) -> i64 {
+    store(repo)
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM batch WHERE id = ?1)
+                  + (SELECT COUNT(*) FROM plan WHERE id = ?1)
+                  + (SELECT COUNT(*) FROM dispatch WHERE batch_id = ?1)
+                  + (SELECT COUNT(*) FROM dispatch_status WHERE id IN (?2, ?3))
+                  + (SELECT COUNT(*) FROM executions WHERE dispatch_id IN (?2, ?3))",
+            [BATCH, DISPATCH, SECOND],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn purging_a_deleting_batch_deletes_its_rows_with_one_deletion_record_per_row() {
+    let repo = cut_over("purge");
+    mark_deleting(&repo);
+    insert_execution(&repo, "execution-1", DISPATCH, "exited");
+    let generation_before = generation_revision(&repo);
+
+    write(
+        &repo.state(),
+        &purge_request(&repo, "op-purge", &purge_paths()),
+    )
+    .unwrap();
+
+    assert_eq!(rows_of_batch(&repo), 0);
+    assert!(stored(&repo, &format!("reports/{DISPATCH}.json")).is_some());
+    let tail = audit_tail(&repo, 7);
+    assert!(
+        tail.iter().all(|(action, _)| action == "deletion"),
+        "{tail:?}"
+    );
+    let paths: Vec<&str> = tail
+        .iter()
+        .map(|(_, details)| details["path"].as_str().unwrap())
+        .collect();
+    let dispatch = format!("dispatches/{DISPATCH}.json");
+    let second = format!("dispatches/{SECOND}.json");
+    let plan = format!("plans/{BATCH}.json");
+    assert_eq!(
+        paths,
+        [
+            status_path(DISPATCH).as_str(),
+            status_path(SECOND).as_str(),
+            "executions/execution-1.json",
+            dispatch.as_str(),
+            second.as_str(),
+            plan.as_str(),
+            batch_path().as_str(),
+        ]
+    );
+    assert!(generation_revision(&repo) > generation_before);
+    let answer = state::validate::validate(&repo.state(), true).unwrap();
+    assert_eq!(answer["valid"], json!(true), "{answer}");
+}
+
+#[test]
+fn deleting_the_rows_of_a_batch_that_is_not_deleting_is_refused_and_writes_nothing() {
+    let repo = cut_over("purge-active");
+    set_status(&repo, "op-settle", SECOND, "blocked");
+    let audit_before = count(&repo, "audit");
+    let rows_before = rows_of_batch(&repo);
+
+    let error = write(
+        &repo.state(),
+        &purge_request(&repo, "op-purge", &purge_paths()),
+    )
+    .unwrap_err();
+
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+    assert!(
+        error.remedy.contains("batch mark-delete"),
+        "{}",
+        error.remedy
+    );
+    assert_eq!(error.facts["batch_id"], json!(BATCH));
+    assert_eq!(error.facts["state"], json!("active"));
+    assert_eq!(count(&repo, "audit"), audit_before);
+    assert_eq!(rows_of_batch(&repo), rows_before);
+}
+
+#[test]
+fn deleting_a_parent_before_its_children_is_refused_and_writes_nothing() {
+    let dispatch = format!("dispatches/{DISPATCH}.json");
+    for paths in [
+        vec![batch_path()],
+        vec![format!("plans/{BATCH}.json"), batch_path()],
+        vec![dispatch.clone()],
+        vec![
+            status_path(DISPATCH),
+            status_path(SECOND),
+            dispatch,
+            format!("dispatches/{SECOND}.json"),
+            batch_path(),
+        ],
+    ] {
+        let repo = cut_over("purge-order");
+        mark_deleting(&repo);
+        let audit_before = count(&repo, "audit");
+        let rows_before = rows_of_batch(&repo);
+
+        let error = write(&repo.state(), &purge_request(&repo, "op-purge", &paths)).unwrap_err();
+
+        assert_eq!(code(&error), ErrorCode::InvariantViolation, "{paths:?}");
+        assert!(error.remedy.contains("dispatch_status"), "{}", error.remedy);
+        assert_eq!(count(&repo, "audit"), audit_before);
+        assert_eq!(rows_of_batch(&repo), rows_before);
+    }
+}
+
+#[test]
+fn deleting_a_dispatch_with_a_live_execution_is_refused_and_a_repeat_after_it_exits_commits() {
+    for live in ["launching", "running"] {
+        let repo = cut_over(&format!("purge-live-{live}"));
+        mark_deleting(&repo);
+        insert_execution(&repo, "execution-1", DISPATCH, live);
+        let audit_before = count(&repo, "audit");
+        let rows_before = rows_of_batch(&repo);
+        let purge = purge_request(&repo, "op-purge", &purge_paths());
+
+        let error = write(&repo.state(), &purge).unwrap_err();
+
+        assert_eq!(code(&error), ErrorCode::InvariantViolation, "{live}");
+        assert_eq!(error.domain, contracts::FailureDomain::Policy);
+        assert_eq!(error.facts["dispatch_id"], json!(DISPATCH));
+        assert_eq!(error.facts["execution_id"], json!("execution-1"));
+        assert_eq!(error.facts["execution_state"], json!(live));
+        assert_eq!(count(&repo, "audit"), audit_before);
+        assert_eq!(rows_of_batch(&repo), rows_before);
+        store(&repo)
+            .execute(
+                "UPDATE executions SET state = 'exited', exit_json = '{\"code\":0}'
+                 WHERE id = 'execution-1'",
+                [],
+            )
+            .unwrap();
+
+        write(&repo.state(), &purge).unwrap();
+
+        assert_eq!(rows_of_batch(&repo), 0, "{live}");
+    }
+}
+
+#[test]
+fn repeating_a_purge_with_the_same_operation_id_returns_the_stored_result_without_a_second_effect()
+{
+    let repo = cut_over("purge-repeat");
+    mark_deleting(&repo);
+    let purge = purge_request(&repo, "op-purge", &purge_paths());
+    let first = write(&repo.state(), &purge).unwrap();
+    let audit_after_first = count(&repo, "audit");
+
+    let second = write(&repo.state(), &purge).unwrap();
+
+    assert_eq!(second.result, first.result);
+    assert_eq!(count(&repo, "audit"), audit_after_first);
+}
+
+#[test]
+fn evidence_of_a_deleting_batch_is_never_deleted() {
+    let repo = cut_over("purge-evidence");
+    mark_deleting(&repo);
+    for path in [
+        "risk-assessments/risk-0001.json",
+        "context-packages/context-package-0001.json",
+        "checkpoints/checkpoint-0001.json",
+        &format!("reports/{DISPATCH}.json"),
+    ] {
+        let error = write(
+            &repo.state(),
+            &request(
+                &format!("op-{path}"),
+                None,
+                None,
+                json!([delete_mutation(&repo, path)]),
+            ),
+        )
+        .unwrap_err();
+
+        assert_eq!(code(&error), ErrorCode::InvariantViolation, "{path}");
+    }
+}
