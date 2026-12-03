@@ -33,6 +33,7 @@ from ...errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 from ...fmea.ids import FmeaId
 from ..core import state_view
 from ..core.constants import (
+    DELETABLE_BATCH_STATES,
     INTEGRATION_SOURCE_BRANCH,
     OPEN_DISPATCH_STATUSES,
     STATE_REL,
@@ -1711,9 +1712,11 @@ class LifecycleLedger:
                 BatchState.ABANDONED,
             },
             BatchState.FAILED: {BatchState.FAILED, BatchState.ABANDONED},
-            BatchState.COMPLETED: {BatchState.COMPLETED},
-            BatchState.NOT_REQUIRED: {BatchState.NOT_REQUIRED},
-            BatchState.ABANDONED: {BatchState.ABANDONED},
+            BatchState.COMPLETED: {BatchState.COMPLETED, BatchState.DELETING},
+            BatchState.NOT_REQUIRED: {BatchState.NOT_REQUIRED, BatchState.DELETING},
+            BatchState.ABANDONED: {BatchState.ABANDONED, BatchState.DELETING},
+            # A batch marked for deletion keeps its mark until purge (ADR 0048).
+            BatchState.DELETING: {BatchState.DELETING},
         }
         for state in (
             BatchState.PLANNED,
@@ -1742,6 +1745,15 @@ class LifecycleLedger:
             BatchState.PAUSED,
         ):
             allowed[state].add(BatchState.COMPLETED)
+        if target is BatchState.DELETING and previous not in (
+            DELETABLE_BATCH_STATES | {BatchState.DELETING}
+        ):
+            raise LedgerError(
+                f"ledger refuses to mark batch {after.get('batch_id')} for deletion while it is "
+                f"{previous.value!r}",
+                remedy="close the batch first with `batch abandon`; only a completed, "
+                "not-required or abandoned batch is marked for deletion (ADR 0048)",
+            )
         if target not in allowed[previous]:
             allowed_targets = sorted(allowed[previous])
             raise LedgerError(

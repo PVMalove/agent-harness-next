@@ -1386,3 +1386,124 @@ fn validate_warns_about_a_closed_batch_with_a_live_dispatch_and_stays_valid() {
         );
     }
 }
+
+#[test]
+fn marking_an_active_batch_deleting_is_an_invariant_violation_that_names_batch_abandon() {
+    for open in ["active", "failed", "blocked", "paused"] {
+        let repo = cut_over(&format!("deleting-from-{open}"));
+        set_status(&repo, "op-seed", SECOND, "blocked");
+        if open != "active" {
+            let (mutation, _) = close_batch_mutation(&repo, open);
+            write(
+                &repo.state(),
+                &request("op-open", Some(BATCH), None, json!([mutation])),
+            )
+            .unwrap();
+        }
+        let audit_before = count(&repo, "audit");
+        let (mutation, revision) = close_batch_mutation(&repo, "deleting");
+
+        let error = write(
+            &repo.state(),
+            &request("op-delete", Some(BATCH), None, json!([mutation])),
+        )
+        .unwrap_err();
+
+        assert_eq!(code(&error), ErrorCode::InvariantViolation, "{open}");
+        assert!(error.message.contains(BATCH), "{}", error.message);
+        assert!(error.message.contains(open), "{}", error.message);
+        assert!(error.remedy.contains("batch abandon"), "{}", error.remedy);
+        assert_eq!(count(&repo, "audit"), audit_before);
+        let (record, after) = stored(&repo, &batch_path()).unwrap();
+        assert_eq!(after, revision);
+        assert_eq!(record["state"], json!(open));
+    }
+}
+
+#[test]
+fn creating_a_batch_already_deleting_is_an_invariant_violation() {
+    let repo = cut_over("deleting-create");
+    let content = batch_record(&repo, OTHER_BATCH, "deleting");
+
+    let error = write(
+        &repo.state(),
+        &request(
+            "op-create-deleting",
+            Some(OTHER_BATCH),
+            None,
+            json!([{"op": "create", "path": format!("batches/{OTHER_BATCH}.json"),
+                    "content": content}]),
+        ),
+    )
+    .unwrap_err();
+
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+    assert!(error.remedy.contains("batch abandon"), "{}", error.remedy);
+}
+
+#[test]
+fn marking_a_completed_batch_deleting_while_a_dispatch_is_working_is_an_invariant_violation() {
+    let repo = cut_over("deleting-live-status");
+    set_status(&repo, "op-blocked", SECOND, "blocked");
+    let (mutation, _) = close_batch_mutation(&repo, "completed");
+    write(
+        &repo.state(),
+        &request("op-complete", Some(BATCH), None, json!([mutation])),
+    )
+    .unwrap();
+    set_status(&repo, "op-revive", SECOND, "working");
+    let audit_before = count(&repo, "audit");
+    let (mutation, revision) = close_batch_mutation(&repo, "deleting");
+
+    let error = write(
+        &repo.state(),
+        &request("op-delete", Some(BATCH), None, json!([mutation])),
+    )
+    .unwrap_err();
+
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+    assert!(error.message.contains(SECOND), "{}", error.message);
+    assert!(error.message.contains("working"), "{}", error.message);
+    assert_eq!(count(&repo, "audit"), audit_before);
+    let (record, after) = stored(&repo, &batch_path()).unwrap();
+    assert_eq!(after, revision);
+    assert_eq!(record["state"], json!("completed"));
+}
+
+#[test]
+fn marking_a_completed_batch_and_its_live_status_deleting_in_one_request_commits() {
+    let repo = cut_over("deleting-same-request");
+    set_status(&repo, "op-blocked", SECOND, "blocked");
+    let (mutation, _) = close_batch_mutation(&repo, "completed");
+    write(
+        &repo.state(),
+        &request("op-complete", Some(BATCH), None, json!([mutation])),
+    )
+    .unwrap();
+    set_status(&repo, "op-revive", SECOND, "working");
+    let (mutation, _) = close_batch_mutation(&repo, "deleting");
+    let (mut status, status_revision) = stored(&repo, &status_path(SECOND)).unwrap();
+    status.insert("state".to_owned(), json!("deleting"));
+
+    write(
+        &repo.state(),
+        &request(
+            "op-delete",
+            Some(BATCH),
+            None,
+            json!([mutation, {"op": "replace", "path": status_path(SECOND),
+                    "content": canonical(&Value::Object(status)),
+                    "expected_revision": status_revision}]),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        stored(&repo, &batch_path()).unwrap().0["state"],
+        json!("deleting")
+    );
+    assert_eq!(
+        stored(&repo, &status_path(SECOND)).unwrap().0["state"],
+        json!("deleting")
+    );
+}

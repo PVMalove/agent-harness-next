@@ -6,6 +6,8 @@
 
 ### Added
 
+- **[Пометка batch на удаление]:** Новая команда `batch mark-delete` переводит закрытый batch (`completed`, `not-required` или `abandoned`) и живые статусы его dispatch в состояние `deleting`; batch выбирается по `--batch`, `--ticket`, `--integration-ref` или `--dispatch`. Пометку одобряет человек (`--approved-by`, `--approved-at`, `--reason`) или политика `policy:after-merge`, если коммит из `--merge-commit` уже есть в `origin/<base_branch>` локального git. Открытый batch сначала закрывают через `batch abandon`, а в эпохе файлового ledger команда отказывает. (#1352)
+
 - **[Прогресс batch по ролям]:** `batch list` возвращает для каждого batch поле `progress`: роли конвейера по порядку, статус и число попыток каждой. Поэтому вкладка Orchestration в TUI и web-консоли показывает все batch, а не только последние три, и рисует у каждого полосу прогресса. Выбор batch открывает «Ход работы» только по его dispatch: в web это `agent-activity?batch=<id>`, в TUI — Enter; хронологию batch в TUI теперь открывает клавиша `t`. (#1351)
 
 ### Changed
