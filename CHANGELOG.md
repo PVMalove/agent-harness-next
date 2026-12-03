@@ -2,6 +2,12 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
+## [Unreleased]
+
+### Fixed
+
+- **[Длинная история batch]:** `dispatch create`, `dispatch heartbeat`, `batch abandon` и другие команды, которые пишут статус dispatch или закрывают batch, больше не падают с `AnswerTooLarge` в хранилище с длинной историей batch. Конвейер `/implement` снова создаёт dispatch и доводит batch до конечного состояния. (#1380)
+
 ## [2.1.3] - 2026-12-03
 
 ### Added
