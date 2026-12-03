@@ -48,7 +48,8 @@ def test_worktree_not_registered_recovers_after_worktree_create(tmp_path: Path) 
     with pytest.raises(HarnessError) as caught:
         _validate_worktree(repo, str(worktree))
     _assert_fmea(caught.value, FmeaId.WORKTREE_NOT_REGISTERED)
-    assert str(worktree) in caught.value.message
+    # The message quotes the path with repr, which doubles Windows backslashes.
+    assert repr(str(worktree)) in caught.value.message
 
     worktree.rmdir()
     _git(repo, "worktree", "add", "-q", "-b", "feature/issue-1-x", str(worktree))
