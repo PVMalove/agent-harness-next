@@ -141,6 +141,8 @@ class OrchestrationView:
     lock_error: str | None
     kpi: PipelineKpi = PipelineKpi()
     analytics: PipelineAnalytics = PipelineAnalytics({}, {}, {}, {})
+    # Every batch from `batch list` with the coordinator's role progress, on both epochs.
+    history: History = History()
 
 
 @dataclass(frozen=True)
@@ -504,7 +506,7 @@ class ConsoleClient:
         found = _object(
             self._paged({"type": ORCHESTRATION_REQUEST, "force": force}), "снимок"
         )
-        if set(found) != {"ledger", "lock", "kpi", "analytics"}:
+        if set(found) != {"ledger", "lock", "kpi", "analytics", "history"}:
             raise MalformedReply("снимок оркестрации сервера консоли не по схеме")
         lock, error = _lock_of(found["lock"])
         ledger = self._decoded(ledger_from_payload, found["ledger"], "ledger")
@@ -512,7 +514,8 @@ class ConsoleClient:
         analytics = self._decoded(
             pipeline_analytics_from_payload, found["analytics"], "аналитика"
         )
-        return OrchestrationView(ledger, lock, error, kpi, analytics)
+        history = self._decoded(History.from_payload, found["history"], "история batch")
+        return OrchestrationView(ledger, lock, error, kpi, analytics, history)
 
     def ledger_lock(self) -> JsonObject:
         """The ledger lock state; `LockUnavailable` carries why the server could not read it."""

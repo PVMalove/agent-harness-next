@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
 import { App } from "../../harness/console/frontend/src/App";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
+import { sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import {
   AGENT_STEP,
@@ -17,8 +18,8 @@ import {
 import TIMELINE from "./fixtures/reports-timeline.json";
 import ORCH from "./fixtures/orch-snapshot.json";
 
-function renderActivity(dispatches: unknown = ROSTER) {
-  window.location.hash = "#/agent-activity";
+function renderActivity(dispatches: unknown = ROSTER, query = "") {
+  window.location.hash = `#/agent-activity${query}`;
   const client = createConsoleClient({
     url: "ws://127.0.0.1:1/ws",
     WebSocket: FakeSocket,
@@ -172,19 +173,74 @@ describe("the agent activity route", () => {
   test("sessions show role icons and localized statuses; the ticket picker narrows them", () => {
     const { socket, id } = renderActivity();
     const other = { ...ROSTER[0], dispatch_id: "dispatch-qa-9", batch_id: "batch-901", ticket: "#901", role: "qa", state: "failed" };
-    act(() => socket.reply(rosterReply(id, true, [...ROSTER, other])));
+    act(() => socket.reply(rosterReply(id, true, [other, ...ROSTER])));
     const sessions = document.querySelector(".work-sessions") as HTMLElement;
     const icons = [...sessions.querySelectorAll(".work-row .work-role [data-icon]")].map((icon) => icon.getAttribute("data-icon"));
-    // Newest activity first: the developer and the QA dispatch were last seen at 10:20, the reviewer at 10:06.
-    expect(icons).toEqual(["developer", "qa", "review"]);
+    // The roster order: the task #901 first, then #885 with its dispatches in pipeline order.
+    expect(icons).toEqual(["qa", "developer", "review"]);
     const statuses = [...sessions.querySelectorAll(".work-row .work-status")].map((status) => status.textContent?.trim());
-    expect(statuses).toEqual(["Выполняется", "Заблокировано", "Выполняется · тишина"]);
+    expect(statuses).toEqual(["Заблокировано", "Выполняется", "Выполняется · тишина"]);
     expect(sessions.textContent).not.toContain("working");
     const picker = screen.getByRole("combobox", { name: "Выбрать задачу" }) as HTMLSelectElement;
     expect([...picker.options].map((option) => option.value)).toEqual(["", "#901", "#885"]);
     act(() => fireEvent.change(picker, { target: { value: "#901" } }));
     expect([...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"))).toEqual(["dispatch-qa-9"]);
     expect(document.querySelector("#work-route")!.textContent).toContain("Маршрут сессии #901");
+  });
+
+  test("?batch= from an Orchestration card shows only that batch's dispatches until the chip is reset", () => {
+    const other = { ...ROSTER[0], dispatch_id: "dispatch-qa-9", batch_id: "batch-901", ticket: "#901", role: "qa", state: "failed" };
+    renderActivity([other, ...ROSTER], "?batch=batch-901");
+    const sessions = document.querySelector(".work-sessions") as HTMLElement;
+    const shown = () => [...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"));
+    expect(shown()).toEqual(["dispatch-qa-9"]);
+    const chip = document.querySelector("#work-batch-chip") as HTMLElement;
+    expect(chip.textContent).toContain("batch-901");
+    act(() => fireEvent.click(within(chip).getByRole("button")));
+    expect(document.querySelector("#work-batch-chip")).toBeNull();
+    expect(shown().length).toBe(1 + ROSTER.length);
+  });
+
+  test("sessions are grouped by task and batch in the roster order, without sorting", () => {
+    const row = (dispatch_id: string, batch_id: string, ticket: string, batch_created_at: string, last_event_at: string) => ({
+      ...ROSTER[0],
+      dispatch_id,
+      batch_id,
+      ticket,
+      batch_created_at,
+      branch: "",
+      state: "reported",
+      last_event_at,
+    });
+    const roster = [
+      row("dispatch-a", "batch-new", "#1349", "2026-11-20T10:00:00+00:00", "2026-11-01T10:00:00+00:00"),
+      row("dispatch-b", "batch-new", "#1349", "2026-11-20T10:00:00+00:00", "2026-11-30T10:00:00+00:00"),
+      row("dispatch-c", "batch-old", "#1349", "2026-11-02T10:00:00+00:00", "2026-11-29T10:00:00+00:00"),
+      row("dispatch-d", "batch-12", "#12", "2026-11-25T10:00:00+00:00", "2026-12-01T10:00:00+00:00"),
+      row("dispatch-e", "batch-none", "", "", ""),
+    ];
+
+    renderActivity(roster);
+
+    const sessions = document.querySelector(".work-sessions") as HTMLElement;
+    const groups = [...sessions.querySelectorAll("[data-task-group]")];
+    expect(groups.map((group) => group.getAttribute("data-task-group"))).toEqual(["#1349", "#12", ""]);
+    expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "Без задачи"]);
+    const batches = [...groups[0]!.querySelectorAll("[data-batch-group]")].map((batch) => batch.getAttribute("data-batch-group"));
+    expect(batches).toEqual(["batch-new", "batch-old"]);
+    expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toContain("2026-11-20");
+    const order = [...sessions.querySelectorAll(".work-row")].map((item) => item.getAttribute("data-dispatch"));
+    expect(order).toEqual(["dispatch-a", "dispatch-b", "dispatch-c", "dispatch-d", "dispatch-e"]);
+  });
+
+  test("a dispatch of an abandoned batch is not shown as running", () => {
+    const abandoned = { ...ROSTER[0], state: "abandoned", batch_state: "abandoned" };
+
+    renderActivity([abandoned]);
+
+    expect(sessionStatus(abandoned)).not.toBe("running");
+    const status = document.querySelector('.work-row[data-dispatch="dispatch-dev"] .work-status') as HTMLElement;
+    expect(status.textContent).not.toContain("Выполняется");
   });
 
   test("the session route carries role icons and localized step labels; session events come from the batch chronology", () => {
@@ -256,15 +312,16 @@ describe("the agent activity route", () => {
     expect(screen.getByText("No steps yet")).toBeTruthy();
   });
 
-  test("sessions are one filter row and the 5 latest, with a toggle to show all", () => {
+  test("sessions are one filter row and the first 5 in roster order, with a toggle to show all", () => {
     const { socket, id } = renderActivity();
+    // The server's roster order: tickets by descending number; the list keeps it.
     const many = Array.from({ length: 7 }, (_, index) => ({
       ...ROSTER[0],
       dispatch_id: `dispatch-${index}`,
       batch_id: `batch-${900 + index}`,
       ticket: `#${900 + index}`,
       last_event_at: `2026-11-05T10:${String(10 + index).padStart(2, "0")}:00+00:00`,
-    }));
+    })).reverse();
     act(() => socket.reply(rosterReply(id, true, many)));
     const sessions = document.querySelector(".work-sessions") as HTMLElement;
     const shown = () => [...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"));
@@ -276,7 +333,7 @@ describe("the agent activity route", () => {
     expect(filters.querySelector(".chips")).not.toBeNull();
     act(() => fireEvent.click(within(sessions).getByRole("button", { name: "Показать все 7" })));
     expect(shown()).toHaveLength(7);
-    expect(within(sessions).getByRole("button", { name: "Показать 5 последних" })).toBeTruthy();
+    expect(within(sessions).getByRole("button", { name: "Показать первые 5" })).toBeTruthy();
   });
 
   test("the session route opens the task and the orchestration", () => {

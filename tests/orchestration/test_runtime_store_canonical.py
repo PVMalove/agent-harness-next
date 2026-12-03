@@ -92,6 +92,16 @@ def _rust_list(name: str) -> list[str]:
     return [part.split('"')[1] for part in block.split(",") if '"' in part]
 
 
+def test_the_rust_closed_batch_lists_equal_their_python_sources() -> None:
+    """The store and the coordinator guard invariant I2 (ADR 0048) with the same two sets."""
+    assert set(_rust_list("OPEN_DISPATCH_STATUSES")) == {
+        str(state) for state in constants.OPEN_DISPATCH_STATUSES
+    }
+    assert set(_rust_list("CLOSED_BATCH_STATES")) == {
+        str(state) for state in constants.TERMINAL_BATCH_STATES
+    }
+
+
 def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
     """``policy.rs`` checks a batch against lists of its own: a list that drifts from the one
     ``history._validate_batch_integrity`` uses makes the two validators disagree."""

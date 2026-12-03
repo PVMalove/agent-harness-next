@@ -55,6 +55,44 @@ export function statusCounts(dispatches: readonly RosterDispatch[]): Record<"all
   return counts;
 }
 
+/** One batch of a task group: its consecutive roster rows. */
+export type BatchGroup = {
+  batch_id: string;
+  batch_created_at: string;
+  batch_state: string;
+  branch: string;
+  dispatches: RosterDispatch[];
+};
+/** One task of the sessions panel: its consecutive batches. */
+export type TaskGroup = { ticket: string; batches: BatchGroup[] };
+
+/** The roster rows grouped by task and batch. The server already orders the roster (tickets by
+    descending number, batches from newest to oldest, dispatches in pipeline order), so only
+    consecutive rows are joined and nothing is sorted here. */
+export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
+  const groups: TaskGroup[] = [];
+  for (const entry of dispatches) {
+    let group = groups.at(-1);
+    if (!group || group.ticket !== entry.ticket) {
+      group = { ticket: entry.ticket, batches: [] };
+      groups.push(group);
+    }
+    let batch = group.batches.at(-1);
+    if (!batch || batch.batch_id !== entry.batch_id) {
+      batch = {
+        batch_id: entry.batch_id,
+        batch_created_at: entry.batch_created_at,
+        batch_state: entry.batch_state,
+        branch: entry.branch,
+        dispatches: [],
+      };
+      group.batches.push(batch);
+    }
+    batch.dispatches.push(entry);
+  }
+  return groups;
+}
+
 /** The mockup's limit of the latest sessions shown at once. */
 export const SESSION_LIMIT = 5;
 /** The rows the event and step lists hold before they say how many they leave out; the lists

@@ -13,6 +13,7 @@ pub mod archive;
 pub mod audit;
 pub mod authority;
 pub mod canonical;
+mod closed_batch;
 pub mod error;
 pub mod executions;
 pub mod export;

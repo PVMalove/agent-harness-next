@@ -128,3 +128,48 @@ def test_a_pointer_generation_never_leaves_the_state_root(
 
     assert caught.value.message == "ledger pointer has an invalid generation"
     assert "one directory name" in caught.value.remedy
+
+
+def _batch_with_status(root: Path, status: str) -> Path:
+    path = root / "batches/batch-0001.json"
+    _write(
+        path,
+        {"batch_id": "batch-0001", "state": "active", "dispatches": [{"dispatch_id": _LIVE}]},
+    )
+    _write(root / "plans/batch-0001.json", {"batch_id": "batch-0001"})
+    for directory in ("dispatches", "dispatch-status"):
+        _write(
+            root / directory / f"{_LIVE}.json",
+            {"dispatch_id": _LIVE, "batch_id": "batch-0001", "state": status},
+        )
+    return path
+
+
+@pytest.mark.parametrize("status", ["working", "approved"])
+def test_a_batch_never_closes_while_a_dispatch_keeps_a_live_status(
+    tmp_path: Path, status: str
+) -> None:
+    """Invariant I2 (ADR 0048): the refusal names each live dispatch and its status."""
+    ledger, root = _generation(tmp_path)
+    path = _batch_with_status(root, status)
+    closed = {**json.loads(path.read_text(encoding="utf-8")), "state": "completed"}
+
+    with pytest.raises(LedgerError) as caught:
+        ledger.replace(path, closed)
+
+    assert f"{_LIVE} ({status})" in caught.value.message
+    assert "batch abandon" in caught.value.remedy
+    assert json.loads(path.read_text(encoding="utf-8"))["state"] == "active"
+
+
+@pytest.mark.parametrize("status", ["blocked", "failed"])
+def test_a_blocked_or_failed_dispatch_does_not_hold_its_batch_open(
+    tmp_path: Path, status: str
+) -> None:
+    ledger, root = _generation(tmp_path)
+    path = _batch_with_status(root, status)
+    closed = {**json.loads(path.read_text(encoding="utf-8")), "state": "completed"}
+
+    ledger.replace(path, closed)
+
+    assert json.loads(path.read_text(encoding="utf-8"))["state"] == "completed"

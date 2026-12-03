@@ -262,7 +262,17 @@ describe("Reports, Orchestration, Recovery and Container route reads", () => {
     expect(parseReports({ ...LEDGER, publish: [{ ...LEDGER.publish[0], verdict: "allowed" }] })).toBeNull();
     const { evidence: _evidence, ...withoutEvidence } = LEDGER;
     expect(parseReports(withoutEvidence)).toBeNull();
-    const orchestration = { ledger: LEDGER, lock: { lock: null, error: "занят" }, kpi: KPI, analytics: ANALYTICS };
+    const historyBatch = {
+      batch_id: "b-1", ticket: "#1", branch: "br", state: "active", created_at: "t", terminal: false,
+      dispatches: 2, open_dispatches: 1, next_action: "developer",
+      progress: [{ role: "architect", status: "done", attempts: 1 }],
+    };
+    const history = { batches: [historyBatch], unavailable: "" };
+    const orchestration = { ledger: LEDGER, lock: { lock: null, error: "занят" }, kpi: KPI, analytics: ANALYTICS, history };
+    const { history: _history, ...withoutHistory } = orchestration;
+    expect(parseOrchestration(withoutHistory)).toBeNull();
+    const brokenSegment = { ...historyBatch, progress: [{ role: "qa", status: "done" }] };
+    expect(parseOrchestration({ ...orchestration, history: { ...history, batches: [brokenSegment] } })).toBeNull();
     // An older server sends no containers: the field is null, not an empty list.
     expect(parseOrchestration(orchestration)).toEqual({ ...orchestration, containers: null });
     const container = { dispatch_id: "d-1", batch_id: "b-1", ticket: "#1", role: "qa", kind: "qa", engine: "", image: "", stage_state: "working", state: "running" };

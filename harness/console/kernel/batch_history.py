@@ -21,6 +21,47 @@ from .runner import CommandRunner, capturing_runner
 
 
 @dataclass(frozen=True)
+class ProgressSegment:
+    """One role of the coordinator's `progress` field: its status enum and attempt count."""
+
+    role: str
+    status: str
+    attempts: int
+
+
+# One glyph per coordinator status; the console reads the statuses, never derives them.
+PROGRESS_GLYPHS = {
+    "done": "■",
+    "running": "▶",
+    "awaiting-decision": "◆",
+    "rejected": "✗",
+    "blocked": "!",
+    "cancelled": "–",
+    "waiting": "□",
+}
+
+
+def _progress_of(value: object) -> tuple[ProgressSegment, ...]:
+    """The segments of a `batch list` `progress` object; a broken segment is dropped."""
+    segments = []
+    for item in items_or_empty(mapping_or_empty(value).get("segments")):
+        data = mapping_or_empty(item)
+        role, status, attempts = (
+            data.get("role"),
+            data.get("status"),
+            data.get("attempts"),
+        )
+        if (
+            isinstance(role, str)
+            and isinstance(status, str)
+            and isinstance(attempts, int)
+            and not isinstance(attempts, bool)
+        ):
+            segments.append(ProgressSegment(role, status, attempts))
+    return tuple(segments)
+
+
+@dataclass(frozen=True)
 class HistoryBatch:
     batch_id: str
     ticket: str
@@ -31,6 +72,7 @@ class HistoryBatch:
     dispatches: int
     open_dispatches: int
     next_action: str
+    progress: tuple[ProgressSegment, ...] = ()
 
     @classmethod
     def of(cls, item: JsonObject) -> "HistoryBatch":
@@ -44,6 +86,7 @@ class HistoryBatch:
             dispatches=_count(item.get("dispatches")),
             open_dispatches=_count(item.get("open_dispatches")),
             next_action=_text(item.get("next_action")),
+            progress=_progress_of(item.get("progress")),
         )
 
     @property
@@ -53,6 +96,17 @@ class HistoryBatch:
         if self.open_dispatches:
             parts.append(f"{self.open_dispatches} открытых")
         return " · ".join(parts)
+
+
+def progress_line(batch: HistoryBatch) -> str:
+    """`■▶□□□ developer · попытки: 2`: a glyph per role and the first role not yet done."""
+    if not batch.progress:
+        return ""
+    bar = "".join(PROGRESS_GLYPHS.get(item.status, "?") for item in batch.progress)
+    current = next(
+        (item for item in batch.progress if item.status != "done"), batch.progress[-1]
+    )
+    return f"{bar} {current.role} · попытки: {current.attempts}"
 
 
 def _count(value: object) -> int:
@@ -69,10 +123,22 @@ class History:
     def find(self, batch_id: str) -> HistoryBatch | None:
         return next((item for item in self.batches if item.batch_id == batch_id), None)
 
+    def in_state(self, state: str) -> tuple[HistoryBatch, ...]:
+        return tuple(item for item in self.batches if item.state == state)
+
+    def state_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for item in self.batches:
+            counts[item.state] = counts.get(item.state, 0) + 1
+        return counts
+
     def to_payload(self) -> dict[str, object]:
         """The JSON-safe form a console server reply carries."""
         return {
-            "batches": [asdict(item) for item in self.batches],
+            "batches": [
+                {**asdict(item), "progress": [asdict(step) for step in item.progress]}
+                for item in self.batches
+            ],
             "unavailable": self.unavailable,
         }
 
@@ -98,6 +164,16 @@ def _history_batch_from(value: object) -> HistoryBatch:
         dispatches=_int(found["dispatches"]),
         open_dispatches=_int(found["open_dispatches"]),
         next_action=_str(found["next_action"]),
+        progress=tuple(_segment_from(item) for item in _list(found["progress"])),
+    )
+
+
+def _segment_from(value: object) -> ProgressSegment:
+    found = _fields(value, ProgressSegment)
+    return ProgressSegment(
+        role=_str(found["role"]),
+        status=_str(found["status"]),
+        attempts=_int(found["attempts"]),
     )
 
 

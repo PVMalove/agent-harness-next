@@ -34,7 +34,9 @@ from ...fmea.ids import FmeaId
 from ..core import state_view
 from ..core.constants import (
     INTEGRATION_SOURCE_BRANCH,
+    OPEN_DISPATCH_STATUSES,
     STATE_REL,
+    TERMINAL_BATCH_STATES,
     BatchState,
     DispatchState,
 )
@@ -736,6 +738,26 @@ def _read(path: Path, label: str) -> JsonObject:
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def open_dispatch_statuses(generation: Path, batch: JsonObject) -> list[tuple[str, str]]:
+    """The ``(dispatch_id, state)`` of every dispatch of ``batch`` whose status holds it open.
+
+    Invariant I2 (ADR 0048): a batch never closes while one of these exists. The store view
+    answers in the store epoch, including the records the running command staged already.
+    """
+    live: list[tuple[str, str]] = []
+    for entry in cast(list[JsonObject], batch.get("dispatches", [])):
+        dispatch_id = entry.get("dispatch_id")
+        if not isinstance(dispatch_id, str) or not dispatch_id:
+            continue
+        path = generation / DispatchStatusRecord.directory / f"{dispatch_id}.json"
+        if not state_view.exists(path):
+            continue
+        state = _read(path, "dispatch status record").get("state")
+        if state in OPEN_DISPATCH_STATUSES:
+            live.append((dispatch_id, str(state)))
+    return live
 
 
 class LifecycleLedger:
@@ -1726,6 +1748,18 @@ class LifecycleLedger:
                 f"ledger rejects batch transition {previous.value!r} -> {target.value!r}",
                 remedy=f"transition through one of the allowed states for {previous.value!r}: {[state.value for state in allowed_targets]}",
             )
+        if target in TERMINAL_BATCH_STATES and previous != target:
+            live = open_dispatch_statuses(generation, after)
+            if live:
+                named = ", ".join(f"{dispatch} ({state})" for dispatch, state in live)
+                raise LedgerError(
+                    f"ledger refuses to close batch {after.get('batch_id')} as "
+                    f"{target.value!r} while dispatches keep a live dispatch_status: {named}",
+                    remedy="settle each listed dispatch first: let it report, `dispatch cancel` "
+                    "an approved unsent one, or close the batch with `batch abandon` / "
+                    "`batch not-required`, which settle open dispatch statuses; blocked and "
+                    "failed do not hold a batch open (ADR 0048)",
+                )
         if previous == "planned" and target == "awaiting-approval":
             approval = after.get("coordinator_approval")
             if not isinstance(approval, dict) or not all(

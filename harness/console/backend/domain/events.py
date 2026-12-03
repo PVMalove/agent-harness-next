@@ -26,6 +26,9 @@ class BatchFacts:
     # the stop of the automatic path (`batch.auto_stop`); none outside that policy.
     auto_decisions: tuple[Record, ...] = ()
     auto_stop: Record | None = None
+    # When the batch was created (`batch.created_at`); "" when the record has none. It never
+    # changes, so it gives no event.
+    created_at: str = ""
 
 
 def stop_key(stop: Record | None) -> str:
@@ -57,6 +60,7 @@ def compact(observation: Observation) -> View:
                 "ticket": batch.ticket,
                 "state": batch.state,
                 "branch": batch.branch,
+                "created_at": batch.created_at,
                 "dispatches": [list(entry) for entry in batch.dispatches],
                 "decisions": len(batch.decisions),
                 "auto_decisions": len(batch.auto_decisions),

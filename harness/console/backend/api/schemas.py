@@ -844,7 +844,9 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     """A dispatch of the journal view; the timing is read for a live dispatch only ("" and
     false otherwise), and the observation for an in-process dispatch only (null otherwise).
     `purpose` is `work` or `publish` once its record was read; `execution` is set for a
-    dispatch whose execution the runtime supervises."""
+    dispatch whose execution the runtime supervises. `batch_created_at` is when the batch was
+    created ("" until the journal view carries it); the roster lists tasks by descending ticket
+    number and the batches of one task from newest to oldest."""
 
     dispatch_id: str
     batch_id: str
@@ -852,6 +854,7 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     role: str
     state: str
     batch_state: str
+    batch_created_at: str
     branch: str
     started_at: str
     last_event_at: str

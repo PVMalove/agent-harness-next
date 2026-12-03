@@ -159,9 +159,10 @@ class FakeHomeClient:
         analytics = pipeline_analytics_from_payload(
             pipeline_analytics(view).to_payload()
         )
+        history = self.recovery_facts.history
         if isinstance(self.lock, str):
-            return OrchestrationView(view, None, self.lock, kpi, analytics)
-        return OrchestrationView(view, self.lock, None, kpi, analytics)
+            return OrchestrationView(view, None, self.lock, kpi, analytics, history)
+        return OrchestrationView(view, self.lock, None, kpi, analytics, history)
 
     def ledger_lock(self) -> JsonObject:
         self.screen_requests.append(("lock",))

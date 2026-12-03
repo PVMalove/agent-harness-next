@@ -115,7 +115,10 @@ export function pipelineStatsFields(stats: PipelineStats): [string, string][] {
 }
 
 /** `state_filter_items`: every lifecycle state with its count, "all" first. */
-export function stateFilterItems(ledger: Ledger): [string, string][] {
+/** What the history panel reads of a batch: the ledger's summary and `batch list`'s row both fit. */
+export type BatchRow = Pick<BatchSummary, "batch_id" | "ticket" | "state" | "created_at">;
+
+export function stateFilterItems(ledger: { batches: readonly BatchRow[] }): [string, string][] {
   const found = counter(ledger.batches.map((batch) => batch.state));
   const states = [
     ...BATCH_STATES,
@@ -127,11 +130,11 @@ export function stateFilterItems(ledger: Ledger): [string, string][] {
   ];
 }
 
-export const batchesInState = (ledger: Ledger, state: string): BatchSummary[] =>
+export const batchesInState = <T extends BatchRow>(ledger: { batches: readonly T[] }, state: string): T[] =>
   state === ALL_STATES ? [...ledger.batches] : ledger.batches.filter((batch) => batch.state === state);
 
 /** `batch_label`: the ticket, state and start, then the batch id. */
-export const batchLabel = (batch: BatchSummary): [string, string] => [
+export const batchLabel = (batch: BatchRow): [string, string] => [
   `${batch.ticket} · ${STATE_LABELS[batch.state] ?? batch.state} · ${shortTime(batch.created_at) || "дата неизвестна"}`,
   batch.batch_id,
 ];
@@ -347,16 +350,4 @@ export function liveSteps(ledger: Ledger): LiveStep[] {
     else if (last.state === "reported") found.push({ ...base, kind: "gate", node: last.role === "qa" ? "Approve QA" : "Итоговый отчёт" });
   }
   return found.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).map(({ at: _at, ...step }) => step);
-}
-
-/** The five steps of a batch card: done when the role reported, current at the live step. */
-export function miniSteps(ledger: Ledger, batch: BatchSummary, live: LiveStep | undefined): ("done" | "current" | "")[] {
-  const stages = ledger.stages.filter((stage) => stage.batch_id === batch.batch_id);
-  const roles: string[][] = [["architect"], ["developer", "conflict-resolver", "rebaser"], ["review", "code-review"], ["qa"]];
-  const steps = roles.map((names): "done" | "current" | "" => {
-    if (live?.kind === "role" && names.includes(live.role)) return "current";
-    return stages.some((stage) => names.includes(stage.role) && stage.report) ? "done" : "";
-  });
-  steps.push(batch.pr_state === "found" ? "done" : "");
-  return steps;
 }

@@ -83,7 +83,6 @@ from harness.orchestration.ledger.ledger_ops import (
 )
 from harness.orchestration.ledger.lifecycle import (
     BatchRecord,
-    DispatchStatusRecord,
     LedgerError,
     LifecycleLedger,
     PlanRecord,
@@ -91,12 +90,14 @@ from harness.orchestration.ledger.lifecycle import (
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import supersede
+from harness.orchestration.workflow.batch_progress import batch_progress
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
 from harness.orchestration.workflow.approval import (
     _approval,
 )
 from harness.orchestration.workflow.decisions import (
     _abandon_open_dispatches,
+    _close_open_statuses,
     _discard_batch_leftovers,
     _record_abandon,
 )
@@ -756,6 +757,7 @@ def list_batches(args: argparse.Namespace) -> JsonObject:
                     "dispatches": len(dispatches),
                     "open_dispatches": open_dispatches,
                     "next_action": batch.get("next_action"),
+                    "progress": batch_progress(batch),
                     "abandoned": {
                         key: closed.get(key)
                         for key in (
@@ -1011,16 +1013,7 @@ def mark_batch_not_required(args: argparse.Namespace) -> JsonObject:
                 continue
             entry["state"] = "cancelled"
             cancelled_dispatches.append(entry["dispatch_id"])
-            status_path = (
-                _records_root(root)
-                / DispatchStatusRecord.directory
-                / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
-            )
-            # The store epoch has no file behind the path: ask the view.
-            if state_view.exists(status_path):
-                status = _load_dispatch_status(root, entry["dispatch_id"])
-                status.update({"state": "cancelled", "updated_at": moment})
-                _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+        _close_open_statuses(ledger, root, batch, "cancelled", moment)
         batch["state"] = "completed"
         batch["completion_kind"] = "no-implementation"
         batch.pop("next_action", None)
