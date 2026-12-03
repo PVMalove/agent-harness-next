@@ -134,6 +134,9 @@ from harness.orchestration.workflow.batch import list_batches as list_batches
 from harness.orchestration.workflow.batch import (
     mark_batch_not_required as mark_batch_not_required,
 )
+from harness.orchestration.workflow.batch import (
+    mark_delete_batch as mark_delete_batch,
+)
 from harness.orchestration.workflow.batch import preflight_batch as preflight_batch
 from harness.orchestration.workflow.batch import resume_batch as resume_batch
 from harness.orchestration.workflow.recovery import (

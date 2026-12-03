@@ -35,6 +35,8 @@ from harness.orchestration.core.utils import sealed as sealed
 
 AUTO_POLICY = "auto"
 AUTO_APPROVER = f"policy:{AUTO_POLICY}"
+# The approver of `batch mark-delete --after-merge`: the merge into the base branch (ADR 0048).
+AFTER_MERGE_APPROVER = "policy:after-merge"
 
 
 def auto_configured(config: JsonObject, batch: JsonObject) -> bool:
