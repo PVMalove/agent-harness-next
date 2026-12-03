@@ -34,6 +34,12 @@ MINIMAL_VALUES = {
         "approved_at": "now",
         "reason": "why",
     },
+    "batch-mark-delete": {
+        "batch": "batch-1",
+        "approved_by": "dev",
+        "approved_at": "now",
+        "reason": "why",
+    },
     "batch-decide": {
         "batch": "batch-1",
         "decision": "accept",
@@ -87,6 +93,7 @@ EXPECTED_HANDLER = {
     "batch-create": "create_batch",
     "batch-approve": "approve_batch",
     "batch-abandon": "abandon_batch",
+    "batch-mark-delete": "mark_delete_batch",
     "batch-decide": "decide_batch",
     "batch-decision-packet": "decision_packet",
     "dispatch-propose": "create_dispatch",
@@ -116,6 +123,7 @@ EXPECTED_REVERSIBILITY = {
     "batch-create": Reversibility.REVERSIBLE,
     "batch-approve": Reversibility.TERMINAL_COORDINATOR_ACTION,
     "batch-abandon": Reversibility.TERMINAL_COORDINATOR_ACTION,
+    "batch-mark-delete": Reversibility.TERMINAL_COORDINATOR_ACTION,
     "batch-decide": Reversibility.TERMINAL_COORDINATOR_ACTION,
     "batch-decision-packet": Reversibility.REVERSIBLE,
     "dispatch-propose": Reversibility.REVERSIBLE,
@@ -265,6 +273,16 @@ def test_the_recovery_fix_preview_never_carries_apply_and_the_apply_entry_always
     assert argv[-1] == "--apply" and argv.count("--apply") == 1
     assert coordinator.parser().parse_args(argv[4:]).apply is True
     assert apply.needs_confirmation and not preview.needs_confirmation
+
+
+def test_the_mark_delete_entry_asks_for_confirmation_and_never_offers_the_policy_approval() -> (
+    None
+):
+    """The console approves a deletion as a human only: ``policy:after-merge`` stays a CLI path."""
+    entry = ENTRIES["batch-mark-delete"]
+    assert {"after_merge", "merge_commit"}.isdisjoint(field.dest for field in entry.fields)
+    assert not entry.accepts({"batch": "batch-1", "merge_commit": "a" * 40})
+    assert entry.needs_confirmation
 
 
 @pytest.mark.parametrize("key", ["recovery-fix-apply", "recovery-resume"])
