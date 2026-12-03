@@ -86,6 +86,9 @@ _TARGETS: tuple[_Target, ...] = (
         hidden=frozenset({"after_merge", "merge_commit"}),
     ),
     _Target(
+        "batch-purge", ("batch", "purge"), "Удалить помеченные batch", "batch", _TERMINAL
+    ),
+    _Target(
         "batch-resume", ("batch", "resume"), "Возобновить batch", "batch", _REVERSIBLE
     ),
     _Target(
