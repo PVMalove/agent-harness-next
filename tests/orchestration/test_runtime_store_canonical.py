@@ -102,6 +102,15 @@ def test_the_rust_closed_batch_lists_equal_their_python_sources() -> None:
     }
 
 
+def test_the_rust_deletable_batch_states_equal_their_python_source() -> None:
+    """Only a completed, not-required or abandoned batch is marked for deletion (ADR 0048)."""
+    assert set(_rust_list("DELETABLE_BATCH_STATES")) == {
+        str(state) for state in constants.DELETABLE_BATCH_STATES
+    }
+    assert set(_rust_list("DELETABLE_BATCH_STATES")) == {"completed", "not-required", "abandoned"}
+    assert "deleting" in _rust_list("CLOSED_BATCH_STATES")
+
+
 def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
     """``policy.rs`` checks a batch against lists of its own: a list that drifts from the one
     ``history._validate_batch_integrity`` uses makes the two validators disagree."""

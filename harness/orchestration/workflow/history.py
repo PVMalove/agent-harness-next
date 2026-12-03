@@ -730,9 +730,10 @@ def _settled(entry: JsonObject) -> bool:
     """A dispatch is settled once nothing further can happen to it.
 
     That is either a report the coordinator has decided on, or an abandonment — both are terminal.
-    Anything else, including a dispatch blocked on a model mismatch, is still open.
+    Anything else, including a dispatch blocked on a model mismatch, is still open. A dispatch
+    marked for deletion (ADR 0048) is settled too.
     """
-    if entry.get("state") in {"abandoned", "cancelled"}:
+    if entry.get("state") in {"abandoned", "cancelled", "deleting"}:
         return True
     return entry.get("state") == "reported" and isinstance(entry.get("decision"), dict)
 

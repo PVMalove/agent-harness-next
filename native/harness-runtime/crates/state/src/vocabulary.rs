@@ -2,7 +2,7 @@
 //! test_runtime_store_canonical.py` fails when a list differs from its Python source in
 //! `harness/orchestration/core/constants.py` and the modules that name it.
 
-pub const BATCH_STATES: [&str; 9] = [
+pub const BATCH_STATES: [&str; 10] = [
     "planned",
     "awaiting-approval",
     "active",
@@ -12,9 +12,10 @@ pub const BATCH_STATES: [&str; 9] = [
     "not-required",
     "abandoned",
     "paused",
+    "deleting",
 ];
 
-pub const DISPATCH_STATES: [&str; 11] = [
+pub const DISPATCH_STATES: [&str; 12] = [
     "proposed",
     "approved",
     "dispatched",
@@ -26,6 +27,7 @@ pub const DISPATCH_STATES: [&str; 11] = [
     "rate_limited",
     "abandoned",
     "cancelled",
+    "deleting",
 ];
 
 /// `OPEN_DISPATCH_STATUSES`: the dispatch statuses that hold a batch open (ADR 0048, invariant
@@ -41,7 +43,10 @@ pub const OPEN_DISPATCH_STATUSES: [&str; 6] = [
 ];
 
 /// `TERMINAL_BATCH_STATES`: the closed states of a batch (ADR 0048, invariant I2).
-pub const CLOSED_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
+pub const CLOSED_BATCH_STATES: [&str; 4] = ["completed", "not-required", "abandoned", "deleting"];
+
+/// `DELETABLE_BATCH_STATES`: the only states a batch moves to `deleting` from (ADR 0048).
+pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
 
 /// `RecoveryRoute`.
 pub const RECOVERY_ROUTES: [&str; 18] = [
