@@ -483,7 +483,10 @@ class StoreUnit:
             return
         mutation: JsonObject = {"op": "delete", "path": relative, "reason": reason}
         self._expect(mutation, relative)
-        self._mutations.append((self._batch_of(relative, None), mutation))
+        # The batch comes from the record as it is now: a deleted dispatch still names its batch,
+        # so its request is not merged into the request of another batch.
+        batch = self._batch_of(relative, self.view.read(relative))
+        self._mutations.append((batch, mutation))
         self.view._staged[relative] = None
 
     def abort(self) -> None:
