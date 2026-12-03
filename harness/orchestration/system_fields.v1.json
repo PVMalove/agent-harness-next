@@ -38,13 +38,15 @@
         "completed": "Terminal: every required stage was accepted and the candidate was published.",
         "not-required": "Terminal: the pinned snapshot already satisfies the definition of done.",
         "abandoned": "Terminal: a human abandoned the batch; its evidence stays in the ledger.",
-        "paused": "A recorded stop paused the batch until a human resumes or rewinds it."
+        "paused": "A recorded stop paused the batch until a human resumes or rewinds it.",
+        "deleting": "Terminal: batch mark-delete marked a completed, not-required or abandoned batch for deletion; the mark is not removed (ADR 0048)."
       },
       "groups": {
         "terminal": [
           "completed",
           "not-required",
-          "abandoned"
+          "abandoned",
+          "deleting"
         ]
       },
       "transition_contract": "harness.orchestration.ledger.lifecycle:LifecycleLedger._validate_batch_transition"
@@ -81,7 +83,8 @@
         "checkpointed": "The worker recorded a checkpoint and waits for a continuation.",
         "rate_limited": "The provider rate limit stopped the worker; a continuation may resume it.",
         "abandoned": "The dispatch was abandoned together with its batch.",
-        "cancelled": "An approved, unsent brief was cancelled with approval and a reason."
+        "cancelled": "An approved, unsent brief was cancelled with approval and a reason.",
+        "deleting": "batch mark-delete marked the dispatch of a closed batch for deletion (ADR 0048)."
       },
       "groups": {
         "live": [
