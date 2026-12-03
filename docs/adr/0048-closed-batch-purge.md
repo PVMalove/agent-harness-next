@@ -31,8 +31,10 @@ Dispatch закрытых batch с устаревшим `dispatch_status` (`work
   risk assessment, записи восстановления и сама цепочка аудита.
 - **Инвариант закрытого batch.** Batch не переходит в конечное состояние или в `deleting`, пока у его
   dispatch есть живой `dispatch_status` (`proposed`, `approved`, `dispatched`, `working`,
-  `checkpointed`, `rate_limited`). `blocked` и `failed` — итог отчёта, а не живое состояние. Инвариант
-  проверяют и хранилище, и координатор. Расхождения, возникшие до этого ADR, `ledger validate`
+  `checkpointed`, `rate_limited`). `blocked` и `failed` — итог отчёта, а не живое состояние. Обратное
+  направление тоже закрыто: dispatch закрытого batch не получает живой `dispatch_status` ни новой
+  записью, ни заменой, а `blocked`, `failed` и закрытые статусы записываются как раньше; работу закрытого
+  batch продолжает новый batch (#1370). Инвариант проверяют и хранилище, и координатор. Расхождения, возникшие до этого ADR, `ledger validate`
   показывает предупреждением; `batch mark-delete` закрывает их тем же запросом.
 
 ## Рассмотренные варианты
