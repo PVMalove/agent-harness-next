@@ -769,8 +769,8 @@ struct Applying<'a> {
     moves_generation: bool,
     /// The batches the request moves to a closed state (ADR 0048, invariant I2).
     closing: BTreeSet<String>,
-    /// The dispatches whose status the request writes: none may turn live in a closed batch.
-    statuses: BTreeSet<String>,
+    /// The dispatches whose status the request writes: none may stay live in a closed batch.
+    status_writes: BTreeSet<String>,
     /// The pid of the IPC client, as the kernel reported it.
     peer_pid: Option<u32>,
     /// The QA lease after the last lease operation of the request.
@@ -870,7 +870,7 @@ impl Applying<'_> {
                     }
                 }
                 if spec.table == DISPATCH_STATUS.table {
-                    self.statuses.insert(id.clone());
+                    self.status_writes.insert(id.clone());
                 }
                 let params = spec.split(id, record);
                 sqlite(
@@ -969,7 +969,7 @@ impl Applying<'_> {
                     }
                 }
                 if spec.table == DISPATCH_STATUS.table {
-                    self.statuses.insert(id.clone());
+                    self.status_writes.insert(id.clone());
                 }
                 let mut params = spec.split(id, record.clone());
                 let id_param = params.remove(0);
@@ -1244,7 +1244,7 @@ fn run(
         seen: BTreeSet::new(),
         moves_generation: false,
         closing: BTreeSet::new(),
-        statuses: BTreeSet::new(),
+        status_writes: BTreeSet::new(),
         peer_pid,
         lease: None,
     };
@@ -1276,9 +1276,9 @@ fn run(
             return Err(closed_batch_refused(&live));
         }
     }
-    // The other way round (issue #1370): a status the request writes does not turn live again
-    // inside a batch that is closed after the request.
-    for dispatch in &applying.statuses {
+    // The reverse direction of invariant I2 (issue #1370), after every mutation of the request:
+    // the request must not leave a dispatch whose status it writes live in a closed batch.
+    for dispatch in &applying.status_writes {
         let revived = sqlite(closed_batch::live_dispatches(
             tx,
             &closed_batch::Scope::ClosedDispatch(dispatch),
