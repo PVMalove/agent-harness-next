@@ -789,15 +789,17 @@ def _refuse_live_status_write(generation: Path, relative: str, value: JsonObject
 
 
 def _batch_of_dispatch(generation: Path, dispatch_id: str) -> JsonObject | None:
-    """The batch record ``dispatch_id`` belongs to, when both records exist."""
+    """The batch record ``dispatch_id`` belongs to, when both records exist.
+
+    Point reads only: the ``dispatches`` collection of a long history exceeds one frame (#1380)."""
     dispatch = generation / DispatchRecord.directory / f"{dispatch_id}.json"
-    if not state_view.exists(dispatch):
+    if not state_view.is_file(dispatch):
         return None
     batch_id = _read(dispatch, "dispatch record").get("batch_id")
     if not isinstance(batch_id, str) or not batch_id:
         return None
     batch = generation / BatchRecord.directory / f"{batch_id}.json"
-    if not state_view.exists(batch):
+    if not state_view.is_file(batch):
         return None
     return _read(batch, "batch record")
 
