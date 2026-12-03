@@ -436,6 +436,15 @@ def build_parser(
         "--merge-commit", help="the merge commit the local git finds in origin/<base_branch>"
     )
     batch_mark_delete.set_defaults(handler=handlers.mark_delete_batch)
+    batch_purge = batch_commands.add_parser(
+        "purge",
+        help="delete the rows of batches marked deleting from the runtime store (ADR 0048)",
+    )
+    _common(batch_purge)
+    batch_purge.add_argument(
+        "--batch", help="one batch marked deleting; without it, every batch marked deleting"
+    )
+    batch_purge.set_defaults(handler=handlers.purge_batch)
     batch_extend_scope = batch_commands.add_parser(
         "extend-scope",
         help="append the paths a pending report's scope_extension (or --add-allowed-path) asks "

@@ -695,6 +695,10 @@ def _canonical(value: JsonObject) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
+# The record directories of a batch that only the runtime store purges (ADR 0048).
+_PURGED_DIRECTORIES = frozenset({"batches", "plans", "dispatches", "dispatch-status"})
+
+
 def store_is_authority(root: Path) -> bool:
     """Whether ``ledger.json`` selects the runtime-store epoch.
 
@@ -1541,7 +1545,11 @@ class LifecycleLedger:
         self._append_audit(generation, "transition", transition)
 
     def delete(self, path: Path, *, reason: str) -> None:
-        """Delete a mutable coordination lease/queue record with immutable evidence of removal."""
+        """Delete a mutable coordination lease/queue record with immutable evidence of removal.
+
+        In the runtime-store epoch ``batch purge`` also deletes the batch, plan, dispatch and
+        dispatch-status records of a batch marked ``deleting`` (ADR 0048); the store decides
+        whether each may go. The file ledger keeps every batch and refuses those records."""
         generation, relative = self._selected_path(path)
         unit = self._unit()
         if not (state_view.is_file(path) if unit is not None else path.is_file()):
@@ -1552,6 +1560,11 @@ class LifecycleLedger:
         if unit is not None:
             unit.delete(relative, reason=reason)
             return
+        if relative.split("/", 1)[0] in _PURGED_DIRECTORIES:
+            raise LedgerError(
+                f"the file ledger keeps every batch record and refuses to delete {relative}",
+                remedy="migrate with `ledger migrate`; only the runtime store purges a batch",
+            )
         previous = _digest(path)
         path.unlink()
         self._append_audit(

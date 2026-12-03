@@ -87,6 +87,7 @@ from harness.orchestration.ledger.ledger_ops import (
 )
 from harness.orchestration.ledger.lifecycle import (
     BatchRecord,
+    DispatchRecord,
     DispatchStatusRecord,
     LedgerError,
     LifecycleLedger,
@@ -1276,5 +1277,88 @@ def mark_delete_batch(args: argparse.Namespace) -> JsonObject:
             for batch_id in batch_ids
         ]
     for bucket, entry in outcomes:
+        cast(list[JsonObject], answer[bucket]).append(entry)
+    return answer
+
+
+# The reason of every deletion record of a purge; the runtime's ``purge::PURGE_REASON`` is the same.
+PURGE_REASON = "batch purge (ADR 0048)"
+_PURGE_MARK_DELETE_REMEDY = (
+    "mark the batch for deletion first with `batch mark-delete`; only a batch marked deleting "
+    "is purged (ADR 0048)"
+)
+
+
+def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str, JsonObject]:
+    """Delete every row of one batch marked ``deleting`` in one store request.
+
+    The rows come from reads filtered by the batch, because the store refuses the batch while any
+    row that names it remains. A refusal of the store, such as an execution that may still run,
+    leaves the batch ``deleting``. The answer is ``("purged" | "refused", entry)``."""
+    from harness.orchestration.runtime_client import RuntimeClientError
+
+    records = _records_root(root)
+    try:
+        with _ledger_lock(ledger):
+            view = state_view.current_view()
+            if view is None:
+                raise CoordinatorError(
+                    "batch purge works only in the runtime-store epoch",
+                    remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+                )
+            statuses = view.collection(DispatchStatusRecord.directory, batch_id=batch_id)
+            dispatches = view.collection(DispatchRecord.directory, batch_id=batch_id)
+            for relative in sorted(statuses) + sorted(dispatches):
+                ledger.delete(records / relative, reason=PURGE_REASON)
+            plan = records / PlanRecord.directory / f"{batch_id}.json"
+            if state_view.exists(plan):
+                ledger.delete(plan, reason=PURGE_REASON)
+            ledger.delete(
+                records / BatchRecord.directory / f"{batch_id}.json", reason=PURGE_REASON
+            )
+    except RuntimeClientError as exc:
+        if exc.code != "invariant_violation":
+            raise
+        return "refused", {"batch_id": batch_id, "reason": exc.message}
+    dispatch_ids = sorted(
+        str(record.get("dispatch_id") or Path(relative).stem)
+        for relative, record in dispatches.items()
+    )
+    return "purged", {"batch_id": batch_id, "dispatches": dispatch_ids}
+
+
+def purge_batch(args: argparse.Namespace) -> JsonObject:
+    """Delete the rows of batches marked ``deleting`` from the runtime store (ADR 0048).
+
+    ``--batch`` names one batch, which must be ``deleting``; without it every batch in
+    ``deleting`` is purged. Each batch is one ``state.write`` request: its dispatch statuses, its
+    dispatches with their finished executions, its plan and the batch. Evidence (reports, QA
+    artifacts, the audit chain) stays. The file ledger refuses the command before any read."""
+    repo = _repo(args)
+    root = _state_root(args, repo)
+    if not store_is_authority(root):
+        raise CoordinatorError(
+            "batch purge works only in the runtime-store epoch",
+            remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+        )
+    selected = getattr(args, "batch", None)
+    if _non_empty(selected):
+        batch = _load_batch(root, selected.strip())
+        if batch.get("state") != BatchState.DELETING:
+            raise CoordinatorError(
+                f"batch {batch['batch_id']} is {batch.get('state')!r} and is not purged",
+                remedy=_PURGE_MARK_DELETE_REMEDY,
+            )
+        batch_ids = [str(batch["batch_id"])]
+    else:
+        batch_ids = [
+            str(record["batch_id"])
+            for record in _batch_records(root)
+            if record.get("state") == BatchState.DELETING
+        ]
+    ledger = LifecycleLedger(root)
+    answer: JsonObject = {"purged": [], "refused": []}
+    for batch_id in batch_ids:
+        bucket, entry = _purge_one(ledger, root, batch_id)
         cast(list[JsonObject], answer[bucket]).append(entry)
     return answer

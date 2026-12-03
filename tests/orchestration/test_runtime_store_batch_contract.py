@@ -1142,3 +1142,105 @@ def test_mark_delete_refuses_the_file_ledger_epoch(tmp_path: Path) -> None:
     assert done.returncode != 0
     assert "runtime-store epoch" in done.stderr
     assert tree(repo / STATE_REL) == before
+
+
+# -- ADR 0048: ``batch purge`` ----------------------------------------------------------------------
+
+
+def _purge(store: Store, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return store.run("batch", "purge", *arguments)
+
+
+def _writes(store: Store) -> int:
+    """The number of ``state.write`` requests the store committed."""
+    with sqlite3.connect(store.database) as connection:
+        (count,) = connection.execute(
+            "SELECT COUNT(*) FROM operations WHERE operation = 'state.write' AND state = 'committed'"
+        ).fetchone()
+    return int(count)
+
+
+def _mark_deleting(store: Store) -> None:
+    _abandon(store, store.batch)
+    _marked(_mark(store, "--batch", store.batch, *HUMAN, "--reason", "merged"))
+
+
+def test_purge_deletes_a_deleting_batch_in_one_request_and_hides_it_everywhere(
+    store: Store,
+) -> None:
+    _mark_deleting(store)
+    writes_before = _writes(store)
+
+    result = _marked(_purge(store, "--batch", store.batch))
+
+    assert result == {
+        "purged": [{"batch_id": store.batch, "dispatches": [store.dispatch]}],
+        "refused": [],
+    }
+    assert _writes(store) == writes_before + 1
+    listed = store.run("batch", "list")
+    assert listed.returncode == 0, listed.stderr
+    assert store.batch not in listed.stdout
+    status = store.run("dispatch", "status")
+    assert status.returncode == 0, status.stderr
+    assert store.dispatch not in status.stdout
+    assert store.validate(full=True)["valid"] is True
+
+
+def test_purge_without_a_selector_purges_every_deleting_batch(store: Store) -> None:
+    _mark_deleting(store)
+
+    result = _marked(_purge(store))
+
+    assert [entry["batch_id"] for entry in result["purged"]] == [store.batch]
+
+
+def test_purge_refuses_a_batch_that_is_not_deleting_with_a_mark_delete_hint(
+    store: Store,
+) -> None:
+    _abandon(store, store.batch)
+    audit_before = store.audit_records()
+
+    done = _purge(store, "--batch", store.batch)
+
+    assert done.returncode != 0
+    assert "batch mark-delete" in done.stderr
+    assert store.audit_records() == audit_before
+    assert _record(store, store.batch_path)["state"] == "abandoned"
+
+
+def test_purge_keeps_a_batch_with_a_live_execution_deleting_and_names_the_reason(
+    store: Store,
+) -> None:
+    _mark_deleting(store)
+    # A process on another host: the supervisor cannot observe it, so it stays alive (`unknown`).
+    with sqlite3.connect(store.database) as connection:
+        connection.execute("DELETE FROM executions WHERE dispatch_id = ?", (store.dispatch,))
+        connection.execute(
+            "INSERT INTO executions (id, dispatch_id, state, launch_json, execution_deadline,"
+            " stop_grace_seconds, poll_interval_seconds, lease_owner_json, created_at, updated_at,"
+            " host, pid, start_time)"
+            " VALUES ('execution-live', ?, 'unknown', '{}', ?, 30, 15, '{}', ?, ?,"
+            " 'another-host', 42, '1')",
+            (store.dispatch, MOMENT, MOMENT, MOMENT),
+        )
+
+    result = _marked(_purge(store, "--batch", store.batch))
+
+    assert result["purged"] == []
+    [refused] = result["refused"]
+    assert refused["batch_id"] == store.batch
+    assert "execution-live" in refused["reason"]
+    assert _record(store, store.batch_path)["state"] == "deleting"
+
+
+def test_purge_refuses_the_file_ledger_epoch(tmp_path: Path) -> None:
+    repo, ids = write_coordinator_state(tmp_path, report=False)
+    before = tree(repo / STATE_REL)
+
+    done = coordinator(repo, "batch", "purge", "--batch", ids["batch_id"])
+
+    assert done.returncode != 0
+    assert "runtime-store epoch" in done.stderr
+    assert "ledger migrate" in done.stderr
+    assert tree(repo / STATE_REL) == before
