@@ -164,8 +164,12 @@ def test_a_hung_poll_is_reported_as_stalled_and_a_new_view_polls_at_once(
     assert gate.begin(1)
 
 
-def _stage(dispatch: str, batch: str, ticket: str, state: str, started_at: str) -> StageEntry:
-    return StageEntry(dispatch, batch, ticket, "developer", state, started_at, started_at=started_at)
+def _stage(
+    dispatch: str, batch: str, ticket: str, state: str, started_at: str
+) -> StageEntry:
+    return StageEntry(
+        dispatch, batch, ticket, "developer", state, started_at, started_at=started_at
+    )
 
 
 def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_a_missing_dispatch_first() -> (
@@ -181,11 +185,29 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
             BatchSummary("batch-1349", "#1349", "active", "2026-10-01T10:00:00Z"),
         ],
         stages=[
-            _stage("dispatch-old", "batch-12-old", "#12", "abandoned", "2026-11-01T11:00:00Z"),
-            _stage("dispatch-new-qa", batch_new, "#12", "working", "2026-11-20T12:00:00Z"),
-            _stage("dispatch-new-dev", batch_new, "#12", "reported", "2026-11-20T11:00:00Z"),
-            _stage("dispatch-1349", "batch-1349", "#1349", "reported", "2026-10-01T11:00:00Z"),
-            _stage("dispatch-lost", "batch-unknown", "", "working", "2026-12-01T11:00:00Z"),
+            _stage(
+                "dispatch-old",
+                "batch-12-old",
+                "#12",
+                "abandoned",
+                "2026-11-01T11:00:00Z",
+            ),
+            _stage(
+                "dispatch-new-qa", batch_new, "#12", "working", "2026-11-20T12:00:00Z"
+            ),
+            _stage(
+                "dispatch-new-dev", batch_new, "#12", "reported", "2026-11-20T11:00:00Z"
+            ),
+            _stage(
+                "dispatch-1349",
+                "batch-1349",
+                "#1349",
+                "reported",
+                "2026-10-01T11:00:00Z",
+            ),
+            _stage(
+                "dispatch-lost", "batch-unknown", "", "working", "2026-12-01T11:00:00Z"
+            ),
         ],
     )
 
@@ -233,7 +255,9 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     )
 
     assert [
-        (None, None) if option is None else (str(option.prompt), option.id, option.disabled)
+        (None, None)
+        if option is None
+        else (str(option.prompt), option.id, option.disabled)
         for option in options
     ] == [
         ("#12 · batch-1 · 20-11 10:00", None, True),
@@ -244,7 +268,9 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     ]
 
 
-def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> None:
+def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> (
+    None
+):
     from rich.text import Text
 
     options = session_options(
@@ -254,7 +280,9 @@ def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language
         language="en",
     )
 
-    assert [str(option.prompt) for option in options if option is not None][0] == "No task · batch-unknown"
+    assert [str(option.prompt) for option in options if option is not None][
+        0
+    ] == "No task · batch-unknown"
 
 
 def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -> None:
@@ -368,12 +396,22 @@ def test_a_finished_qa_stage_shows_its_result_under_the_stage() -> None:
     assert mark("lint: not_run") == "  └  ○ "
 
 
-def test_the_batch_timeline_shows_the_kind_and_the_role_as_icons_with_a_legend() -> None:
-    from harness.console.tui.screens.worker_observation import timeline_legend, timeline_table
+def test_the_batch_timeline_shows_the_kind_and_the_role_as_icons_with_a_legend() -> (
+    None
+):
+    from harness.console.tui.screens.worker_observation import (
+        timeline_legend,
+        timeline_table,
+    )
 
     rows = [
         ("13:01:04", "decision", "-", "политика auto: dispatch"),
-        ("13:01:04", "dispatch", "architect", "architect: dispatch-b7fb27f0-e109-4359-a7d3-f9a12c2983ff, итог: reported"),
+        (
+            "13:01:04",
+            "dispatch",
+            "architect",
+            "architect: dispatch-b7fb27f0-e109-4359-a7d3-f9a12c2983ff, итог: reported",
+        ),
         ("13:03:01", "report", "architect", "отчёт architect: completed"),
         ("13:04:00", "dispatch", "developer", "developer: dispatch-c1"),
     ]
@@ -383,8 +421,13 @@ def test_the_batch_timeline_shows_the_kind_and_the_role_as_icons_with_a_legend()
         "13:03:01 ● ▲ отчёт architect: completed",
         "13:04:00 ► ■ developer: dispatch-c1",
     ]
-    assert timeline_legend(rows).plain == "◊ решение   ► dispatch   ● отчёт   ▲ architect   ■ developer"
-    assert timeline_legend(rows, "en").plain.startswith("◊ decision   ► dispatch   ● report")
+    assert (
+        timeline_legend(rows).plain
+        == "◊ решение   ► dispatch   ● отчёт   ▲ architect   ■ developer"
+    )
+    assert timeline_legend(rows, "en").plain.startswith(
+        "◊ decision   ► dispatch   ● report"
+    )
 
 
 def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
@@ -393,7 +436,9 @@ def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
 
     row = _plain(event_row({"kind": "tool", "text": "Bash pytest\nmore\nlines"}), 60)
     assert row == [" ♦  Bash pytest  +2"]
-    assert _plain(event_row({"kind": "error", "text": "boom"}, "en"), 60) == [" ■  boom"]
+    assert _plain(event_row({"kind": "error", "text": "boom"}, "en"), 60) == [
+        " ■  boom"
+    ]
 
 
 def test_the_legend_names_every_chip_and_never_splits_a_pair() -> None:
@@ -507,7 +552,9 @@ def _trash_view() -> LedgerView:
             _stage("d-done-dev", "b-done", "#1355", "reported", "2026-12-01T11:00:00Z"),
             _stage("d-done-qa", "b-done", "#1355", "reported", "2026-12-01T12:00:00Z"),
             _stage("d-live", "b-live", "#1355", "working", "2026-12-02T11:00:00Z"),
-            _stage("d-gone-left", "b-gone", "#1354", "reported", "2026-11-30T11:00:00Z"),
+            _stage(
+                "d-gone-left", "b-gone", "#1354", "reported", "2026-11-30T11:00:00Z"
+            ),
             _stage("d-gone", "b-gone", "#1354", "deleting", "2026-11-30T12:00:00Z"),
             _stage("d-solo", "b-solo", "#1353", "working", "2026-11-29T11:00:00Z"),
         ],
@@ -522,12 +569,24 @@ def test_the_trash_is_enabled_for_a_closed_batch_and_disabled_for_a_live_one() -
 
     closed = delete_targets(view, "d-done-dev")
     assert closed is not None
-    assert (closed.task.selector, closed.task.value, closed.task.enabled) == ("ticket", "#1355", True)
+    assert (closed.task.selector, closed.task.value, closed.task.enabled) == (
+        "ticket",
+        "#1355",
+        True,
+    )
     assert closed.task.batches == (("b-done", ("d-done-dev", "d-done-qa")),)
     assert closed.task.skipped == ("b-live",)
-    assert (closed.batch.selector, closed.batch.value, closed.batch.enabled) == ("batch", "b-done", True)
+    assert (closed.batch.selector, closed.batch.value, closed.batch.enabled) == (
+        "batch",
+        "b-done",
+        True,
+    )
     assert closed.batch.batches == (("b-done", ("d-done-dev", "d-done-qa")),)
-    assert (closed.dispatch.selector, closed.dispatch.value, closed.dispatch.enabled) == (
+    assert (
+        closed.dispatch.selector,
+        closed.dispatch.value,
+        closed.dispatch.enabled,
+    ) == (
         "dispatch",
         "d-done-dev",
         True,
@@ -541,13 +600,19 @@ def test_the_trash_is_enabled_for_a_closed_batch_and_disabled_for_a_live_one() -
 
     alone = delete_targets(view, "d-solo")
     assert alone is not None
-    assert (alone.task.enabled, alone.batch.enabled, alone.dispatch.enabled) == (False, False, False)
+    assert (alone.task.enabled, alone.batch.enabled, alone.dispatch.enabled) == (
+        False,
+        False,
+        False,
+    )
     deleting = delete_targets(view, "d-gone-left")
     assert deleting is not None and deleting.batch.enabled is False
     assert delete_targets(view, "d-unknown") is None
 
 
-def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is_labelled() -> None:
+def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is_labelled() -> (
+    None
+):
     from rich.text import Text
 
     view = _trash_view()
@@ -557,13 +622,21 @@ def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is
     ids = [value for _, value in found.choices]
     assert "d-gone" not in ids and "d-gone-left" in ids
     assert "d-gone" not in found.stages
-    assert found.headers["d-gone-left"] == [HeaderLine("#1354", "b-gone · 30-11 10:00", deleting=True)]
+    assert found.headers["d-gone-left"] == [
+        HeaderLine("#1354", "b-gone · 30-11 10:00", deleting=True)
+    ]
     assert found.headers["d-done-dev"] == [HeaderLine("#1355", "b-done · 01-12 10:00")]
     assert found.deleting == frozenset({"b-gone"})
 
     def rendered(language: str) -> list[str]:
-        options = session_options(found.choices, lambda label, dispatch: Text(label), found.headers, language)
-        return [str(option.prompt) for option in options if option is not None and option.disabled]
+        options = session_options(
+            found.choices, lambda label, dispatch: Text(label), found.headers, language
+        )
+        return [
+            str(option.prompt)
+            for option in options
+            if option is not None and option.disabled
+        ]
 
     assert "#1354 · b-gone · 30-11 10:00 · × Удаляется" in rendered("ru")
     english = rendered("en")
@@ -578,13 +651,21 @@ def test_a_batch_line_carries_the_deleting_label_only_by_the_batch_state() -> No
     look_alike = [(" b-x", "d-x")]
     headers = {"d-x": [HeaderLine("#1", "b-x · Удаляется")]}
 
-    options = session_options(look_alike, lambda label, dispatch: Text(label), headers, "en")
+    options = session_options(
+        look_alike, lambda label, dispatch: Text(label), headers, "en"
+    )
 
-    lines = [str(option.prompt) for option in options if option is not None and option.disabled]
+    lines = [
+        str(option.prompt)
+        for option in options
+        if option is not None and option.disabled
+    ]
     assert not any("Being deleted" in line for line in lines)
 
 
-def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_with_the_approval() -> None:
+def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_with_the_approval() -> (
+    None
+):
     from datetime import UTC, datetime
 
     from harness.console.tui.screens.worker_observation import (
@@ -599,7 +680,12 @@ def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_wit
     dialog = MarkDeleteDialog(targets, "en")
 
     assert dialog.level == "batch"
-    assert dialog.listing().splitlines() == ["Batch: b-done", "batch b-done", "  d-done-dev", "  d-done-qa"]
+    assert dialog.listing().splitlines() == [
+        "Batch: b-done",
+        "batch b-done",
+        "  d-done-dev",
+        "  d-done-qa",
+    ]
     dialog.level = "task"
     assert dialog.listing().splitlines() == [
         "Task: #1355",
@@ -611,7 +697,10 @@ def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_wit
     ]
     assert MARK_DELETE_COMMAND == "batch-mark-delete"
     assert mark_delete_values(
-        targets.dispatch, " operator ", " closed work ", datetime(2026, 12, 4, 7, 0, 1, 500, tzinfo=UTC)
+        targets.dispatch,
+        " operator ",
+        " closed work ",
+        datetime(2026, 12, 4, 7, 0, 1, 500, tzinfo=UTC),
     ) == {
         "dispatch": "d-done-dev",
         "approved_by": "operator",
@@ -625,13 +714,24 @@ def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_wit
 def test_a_session_shows_its_start_while_running_and_its_end_once_finished() -> None:
     """#1388: the date and time without the year; the end is the report time when there is one."""
     from harness.console.kernel.reports import ReportEntry
-    from harness.console.tui.screens.worker_observation import session_moment, session_ran
+    from harness.console.tui.screens.worker_observation import (
+        session_moment,
+        session_ran,
+    )
 
     running = _stage("d-run", "b-1", "#1", "working", "2026-12-04T08:39:10+00:00")
-    report = ReportEntry("d-done", "b-1", "#1", "developer", "completed", "2026-12-04T09:51:00+00:00", {})
+    report = ReportEntry(
+        "d-done", "b-1", "#1", "developer", "completed", "2026-12-04T09:51:00+00:00", {}
+    )
     done = StageEntry(
-        "d-done", "b-1", "#1", "developer", "reported", "2026-12-04T09:51:00+00:00",
-        report=report, started_at="2026-12-04T08:39:10+00:00",
+        "d-done",
+        "b-1",
+        "#1",
+        "developer",
+        "reported",
+        "2026-12-04T09:51:00+00:00",
+        report=report,
+        started_at="2026-12-04T08:39:10+00:00",
     )
 
     assert session_moment(running) == "04-12 08:39"
@@ -648,5 +748,10 @@ def test_the_batch_crumb_of_the_work_view_is_not_a_link() -> None:
 
     crumbs = WorkerObservationScreen._worker_crumbs(holder, {"batch_id": "batch-1"})  # type: ignore[arg-type]
 
-    assert [crumb.label for crumb in crumbs] == ["Главная", "Оркестрация", "batch-1", "Ход работы"]
+    assert [crumb.label for crumb in crumbs] == [
+        "Главная",
+        "Оркестрация",
+        "batch-1",
+        "Ход работы",
+    ]
     assert not crumbs[2].is_link

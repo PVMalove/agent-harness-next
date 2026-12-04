@@ -133,8 +133,12 @@ def test_status_caption_is_symbol_plus_words_in_the_status_colour() -> None:
 
 def test_a_reported_session_shows_a_failed_or_blocked_report() -> None:
     assert status.session_status("reported", "failed").render("ru") == "✖ Отчёт: ошибка"
-    assert status.session_status("reported", "blocked").render("en") == "⚠ Report: blocked"
-    assert status.session_status("reported", "completed").render("ru") == "✔ Отчёт получен"
+    assert (
+        status.session_status("reported", "blocked").render("en") == "⚠ Report: blocked"
+    )
+    assert (
+        status.session_status("reported", "completed").render("ru") == "✔ Отчёт получен"
+    )
     assert status.session_status("working", "failed").render("ru") == "▶ Выполняется"
 
 
@@ -154,7 +158,10 @@ def test_session_card_is_one_line_of_status_icon_role_dispatch_and_moment() -> N
     running = card("working")
     assert running.plain == "► developer  de98a4a72  04-12 08:39"
     assert card("reported").plain == "● developer  de98a4a72  04-12 08:39"
-    assert card("reported", deleting=True).plain == f"{icons.DELETE} developer  de98a4a72  04-12 08:39"
+    assert (
+        card("reported", deleting=True).plain
+        == f"{icons.DELETE} developer  de98a4a72  04-12 08:39"
+    )
     colors = {str(span.style) for span in running.spans}
     assert f"bold {brand.ROLE_COLORS['developer']}" in colors
     assert status.session_status("working").color in colors

@@ -75,7 +75,10 @@ class InProcessObservation:
     checkpoint_count: int
 
     def to_wire(self) -> dict[str, object]:
-        return {**asdict(self), "checkpoints": [asdict(item) for item in self.checkpoints]}
+        return {
+            **asdict(self),
+            "checkpoints": [asdict(item) for item in self.checkpoints],
+        }
 
 
 def in_process_observation(
@@ -277,9 +280,7 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
             if DispatchState.DELETING in (status_state, entry_state):
                 continue
             state = (
-                entry_state
-                if closed and entry_state
-                else status_state or entry_state
+                entry_state if closed and entry_state else status_state or entry_state
             )
             roster.append(
                 RosterDispatch(

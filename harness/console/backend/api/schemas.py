@@ -273,9 +273,9 @@ class ConfigurationSnapshotRequest(_Strict):  # type: ignore[explicit-any]
     type: Literal["configuration.snapshot"]
     force: bool = False
     # A saved version whose masked content the reply adds as `version`.
-    version: (
-        Annotated[str, Field(pattern=f"^{CONFIGURATION_VERSION_ID}$")] | None
-    ) = None
+    version: Annotated[str, Field(pattern=f"^{CONFIGURATION_VERSION_ID}$")] | None = (
+        None
+    )
 
 
 AdvisorProvider = Literal["codex", "claude"]

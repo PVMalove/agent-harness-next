@@ -205,7 +205,9 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
     assert roster_from_view({"batches": {"b": {"dispatches": [["x"]]}}}) == ()
 
 
-def _batch(ticket: str, created_at: str, *dispatches: list[str], state: str = "active") -> dict[str, object]:
+def _batch(
+    ticket: str, created_at: str, *dispatches: list[str], state: str = "active"
+) -> dict[str, object]:
     return {
         "ticket": ticket,
         "state": state,
@@ -215,7 +217,9 @@ def _batch(ticket: str, created_at: str, *dispatches: list[str], state: str = "a
     }
 
 
-def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_first() -> None:
+def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_first() -> (
+    None
+):
     view = {
         "batches": {
             "batch-a": _batch(
@@ -235,7 +239,11 @@ def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_f
                 ["dispatch-new-dev", "developer", "reported"],
                 ["dispatch-new-qa", "qa", "dispatched"],
             ),
-            "batch-d": _batch("", "2026-12-01T10:00:00+00:00", ["dispatch-none", "developer", "reported"]),
+            "batch-d": _batch(
+                "",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-none", "developer", "reported"],
+            ),
             "batch-e": _batch("#7", "", ["dispatch-seven", "developer", "reported"]),
         },
         "dispatch_states": {},
@@ -720,7 +728,9 @@ def test_an_in_process_observation_shows_the_reason_heartbeat_self_report_and_ch
     assert entry.to_wire()["observation"] is None
 
 
-def test_an_observation_without_a_self_report_keeps_the_newest_twenty_checkpoints() -> None:
+def test_an_observation_without_a_self_report_keeps_the_newest_twenty_checkpoints() -> (
+    None
+):
     checkpoints = [
         {
             "checkpoint_id": f"cp-{number}",
@@ -791,7 +801,9 @@ def test_an_unavailable_ledger_skips_the_tick_without_ending_the_feed() -> None:
     workers = Unavailable({})
 
     async def scenario() -> RosterItem | StepsItem:
-        items = _feed(journal, workers, timing=timing, observation=observation).subscribe()
+        items = _feed(
+            journal, workers, timing=timing, observation=observation
+        ).subscribe()
         first = await anext(items)
         for _ in range(5):
             await asyncio.sleep(0)

@@ -122,7 +122,9 @@ class LiveSteps:
             return
         for entry in roster:
             key = (entry.dispatch_id, entry.state)
-            if entry.state in self._live or (key in self._ended and key in self._settled):
+            if entry.state in self._live or (
+                key in self._ended and key in self._settled
+            ):
                 continue
             try:
                 found = await self._settle_port(entry.dispatch_id)
@@ -202,8 +204,15 @@ class LiveSteps:
             asked, state, ended, summary = cached or (0.0, entry.state, None, None)
             if not live and ended is None:
                 ended = now
-            due = cached is None or state != entry.state or now - asked >= EXECUTION_SECONDS
-            if due and (live or (ended is not None and now - ended < EXECUTION_AFTER_END_SECONDS)):
+            due = (
+                cached is None
+                or state != entry.state
+                or now - asked >= EXECUTION_SECONDS
+            )
+            if due and (
+                live
+                or (ended is not None and now - ended < EXECUTION_AFTER_END_SECONDS)
+            ):
                 try:
                     summary = await self._execution(entry.dispatch_id)
                 except WorkerLedgerUnavailable:
@@ -239,7 +248,9 @@ class LiveSteps:
                 page = self._events.read_after(position, _BATCH_EVENTS)
             roster = roster_from_view(page.view if page is not None else None)
             await self._settle(roster)
-            roster = await self._executed(await self._observed(await self._timed(roster)))
+            roster = await self._executed(
+                await self._observed(await self._timed(roster))
+            )
             source = (
                 "available" if page is not None and page.available else "unavailable"
             )

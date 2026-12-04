@@ -89,7 +89,9 @@ class WorkerStepsQuery:
             await self._observation_of(facts),
         )
 
-    async def _observation_of(self, facts: WorkerFacts | None) -> InProcessObservation | None:
+    async def _observation_of(
+        self, facts: WorkerFacts | None
+    ) -> InProcessObservation | None:
         if facts is None or not in_process(facts):
             return None
         checkpoints = await asyncio.to_thread(self._checkpoints, self.repo, facts)
