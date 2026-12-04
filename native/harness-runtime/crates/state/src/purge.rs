@@ -3,11 +3,13 @@
 //! [`purge_batch`] for each batch it finds in `deleting`; the store decides whether a row may go.
 
 use std::path::Path;
+use std::time::Duration;
 
 use contracts::{ErrorBody, ErrorCode, FailureDomain, PROTOCOL_VERSION, Request};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Value, json};
 
+use crate::authority::STORE_NAME;
 use crate::executions;
 use crate::write::{Written, failure, sqlite, write};
 
@@ -27,6 +29,27 @@ fn rows(
 
 fn delete(path: String, revision: Option<i64>) -> Value {
     json!({"op": "delete", "path": path, "reason": PURGE_REASON, "expected_revision": revision})
+}
+
+/// The batches marked `deleting` in the store of `state`, by id; empty when the runtime store is
+/// not the authority of `state` (the file-ledger epoch has nothing to purge). The store is opened
+/// read-only, so a pass that finds nothing writes nothing.
+///
+/// # Errors
+/// The store cannot be opened or read.
+pub fn deleting_batches(state: &Path) -> Result<Vec<String>, ErrorBody> {
+    if crate::read::store_id(state).is_none() {
+        return Ok(Vec::new());
+    }
+    let connection = sqlite(Connection::open_with_flags(
+        state.join(STORE_NAME),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ))?;
+    sqlite(connection.busy_timeout(Duration::from_secs(5)))?;
+    let mut statement =
+        sqlite(connection.prepare("SELECT id FROM batch WHERE state = 'deleting' ORDER BY id"))?;
+    let found = sqlite(statement.query_map([], |row| row.get(0)))?;
+    sqlite(found.collect())
 }
 
 /// Delete every row of `batch_id` from the store of `state`: its dispatch statuses, its
