@@ -41,7 +41,9 @@ function renderActivity(dispatches: unknown = ROSTER, query = "") {
 }
 
 const list = () => document.querySelector("#work-steps") as HTMLElement;
-const rows = () => [...list().querySelectorAll(".work-event")].map((row) => row.querySelector("b")?.textContent);
+// An event of the «События» timeline: its text, and its head (number, kind, tool) apart (#1388).
+const rows = () => [...list().querySelectorAll(".work-event")].map((row) => row.querySelector(".work-event-text")?.textContent);
+const heads = () => [...list().querySelectorAll(".work-event")].map((row) => row.querySelector(".work-event-head")?.textContent);
 const sessionTabs = () => document.querySelector("#work-session") as HTMLElement;
 const sessionTab = (name: string) => act(() => fireEvent.click(within(sessionTabs()).getByRole("tab", { name })));
 
@@ -365,8 +367,8 @@ describe("the agent activity route", () => {
     const events = document.querySelector("#work-events") as HTMLElement;
     expect(events.getAttribute("role")).toBe("region");
     const first = events.querySelector(".work-event") as HTMLElement;
-    expect(first.querySelector("b")!.textContent).toBe(TIMELINE.events.at(-1)!.text);
-    expect(events.querySelector('[data-kind="report"] small')!.textContent).toBe("отчёт");
+    expect(first.querySelector(".work-event-text")!.textContent).toBe(TIMELINE.events.at(-1)!.text);
+    expect(events.querySelector('[data-kind="report"] .work-event-head')!.textContent).toContain(" · отчёт");
   });
 
   test("statistics count the observed events of the last hour by type", () => {
@@ -419,23 +421,23 @@ describe("the agent activity route", () => {
     expect(within(sessionTabs()).getByText("Шаги worker недоступны: not_found")).toBeTruthy();
   });
 
-  test("the events tab is one row per step with a kind filter and its legend", () => {
+  test("the events tab is a timeline: a head of number, kind and tool over the text, with a kind filter", () => {
     const { socket } = renderActivity();
     answerSteps(socket, DIALOGUE);
     sessionTab("События");
     expect(list().getAttribute("role")).toBe("region");
     expect(list().tabIndex).toBe(0);
-    expect(rows()).toEqual(["Смотрю тесты", "Read", "line 1", "boom", "Готово"]);
-    expect(list().querySelector('[data-kind="tool-result"] small')!.textContent).toBe("+1");
+    // A tool call holds what the tool returned, so it never reads as one word.
+    expect(rows()).toEqual(["Смотрю тесты", "line 1\nline 2", "boom", "Готово"]);
+    expect(heads()).toEqual(["1 · вывод", "2 · инструмент · Read", "3 · ошибка", "4 · итог"]);
     const filter = within(sessionTabs()).getByRole("combobox", { name: "Фильтр событий" }) as HTMLSelectElement;
     expect([...filter.options].map((option) => option.textContent)).toEqual(["Все события", "Вывод", "Инструменты", "Ошибки", "Разрешения"]);
     act(() => fireEvent.change(filter, { target: { value: "tool" } }));
-    expect(rows()).toEqual(["Read", "line 1"]);
+    expect(heads()).toEqual(["1 · инструмент · Read"]);
     act(() => fireEvent.change(filter, { target: { value: "error" } }));
     expect(rows()).toEqual(["boom"]);
-    const legend = sessionTabs().querySelector(".work-legend") as HTMLElement;
-    expect(legend.textContent).toContain("инструмент");
-    expect(legend.textContent).toContain("стадия QA");
+    // The head names each kind, so the tab needs no legend.
+    expect(sessionTabs().querySelector(".work-legend")).toBeNull();
   });
 
   test("the access tab shows the launch facts and the environment checks of worker.context", () => {
@@ -500,7 +502,7 @@ describe("the agent activity route", () => {
       "Access",
     ]);
     sessionTab("Events");
-    expect((sessionTabs().querySelector(".work-legend") as HTMLElement).textContent).toContain("tool");
+    expect(heads()[1]).toBe("2 · tool · Read");
     act(() => socket.reply(rosterReply(id, true, [])));
     expect(within(sessionTabs()).getByText("Select a session on the left.")).toBeTruthy();
   });
@@ -542,7 +544,7 @@ describe("the agent activity route", () => {
     const ask = socket.request("reports.timeline");
     const events = Array.from({ length: 14 }, (_, index) => ({ at: `2026-11-08T09:${String(10 + index)}:00+00:00`, kind: "state", role: null, text: `event ${index}` }));
     act(() => socket.reply(screenPage(ask.id, "reports.timeline", JSON.stringify({ ...TIMELINE, events }))));
-    const shown = [...document.querySelectorAll("#work-events .work-event b")].map((item) => item.textContent);
+    const shown = [...document.querySelectorAll("#work-events .work-event .work-event-text")].map((item) => item.textContent);
     expect(shown).toEqual(Array.from({ length: 14 }, (_, index) => `event ${13 - index}`));
     expect(document.querySelector("#work-events")?.getAttribute("role")).toBe("region");
   });
@@ -561,6 +563,12 @@ describe("the agent activity route", () => {
     expect(row.querySelector(".work-gantt-last")?.textContent).not.toBe("");
     expect(gantt.getAttribute("role")).toBe("region");
     expect([...document.querySelectorAll("#work-timeline .orch-legend span")].map((item) => item.textContent)).toEqual(["готово", "активно", "ожидание", "блок"]);
+    // The task filter keeps one ticket's batches, and the axis follows the rows that stay (#1388).
+    expect(gantt.querySelectorAll(".work-gantt-row")).toHaveLength(3);
+    const filter = within(document.querySelector("#work-timeline") as HTMLElement).getByRole("combobox", { name: "Выбрать задачу" }) as HTMLSelectElement;
+    expect([...filter.options].map((option) => option.value)).toEqual(["", "#888", "#887", "#886"]);
+    act(() => fireEvent.change(filter, { target: { value: "#887" } }));
+    expect([...document.querySelectorAll("#work-timeline .work-gantt-name b")].map((name) => name.textContent)).toEqual(["#887"]);
   });
 
   test("the statistics axis reads 0м … 60м like the mockup, the last label anchored at the end", () => {

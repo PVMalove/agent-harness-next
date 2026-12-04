@@ -241,7 +241,7 @@ export function Reports() {
       </TabPanel>
       <TabPanel id="reports" tab="quality" value={tab} className="ds-tabpanel">
         {ledger && (
-          <Panel title={t("Качество")} fill scroll="list" id="reports-quality-panel" label={t("Качество")}>
+          <Panel title={t("Качество")} meta={`${t("результаты по ролям")} · ${t("попытки")}`} fill scroll="list" id="reports-quality-panel" label={t("Качество")}>
             <KpiTiles id="reports-quality-kpi" tiles={tiles.slice(4)} />
             <QualityTab ledger={ledger} />
           </Panel>

@@ -1,6 +1,7 @@
 /* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the session
    route, the timeline and the statistics. Counts come from the roster
    or the server's analytics; a figure without a source shows an explicit no-data state. */
+import { useState } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "../icons";
 import { compactDuration, useI18n } from "../i18n";
@@ -389,15 +390,31 @@ export function timelineAxis(longest: number, language: Language): { span: numbe
   return { span, ticks };
 }
 
+/** The batches of the ledger on one time axis; the task filter beside the title keeps one ticket's
+    batches, and the axis then spans only them (#1388). */
 export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: number }) {
   const { t, language } = useI18n();
-  const rows = ledger ? timelineRows(ledger.stages, now) : [];
+  const [ticket, setTicket] = useState("");
+  const all = ledger ? timelineRows(ledger.stages, now) : [];
+  // Newest ticket first, as the task filter of the overview.
+  const tickets = [...new Set(all.map((row) => row.ticket).filter(Boolean))].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const rows = ticket ? all.filter((row) => row.ticket === ticket) : all;
   const axis = timelineAxis(Math.max(1, ...rows.map((row) => row.total)), language);
   const max = axis.span;
   return (
     <section className="panel work-analytics" id="work-timeline">
       <div className="panel-head">
-        <h2>{t("Таймлайн")}</h2>
+        <div className="work-timeline-title">
+          <h2>{t("Таймлайн")}</h2>
+          <select aria-label={t("Выбрать задачу")} value={ticket} onChange={(event) => setTicket(event.target.value)}>
+            <option value="">{t("Все задачи")}</option>
+            {tickets.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </div>
         <span className="small muted">{t("прошлое и текущий шаг · без внутренних рассуждений")}</span>
       </div>
       {rows.length === 0 ? (

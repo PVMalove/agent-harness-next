@@ -165,12 +165,15 @@ for (const width of [1440, 390]) {
   test(`orchestration at ${width} px`, async ({ page }) => {
     await mockSocket(page);
     await open(page, "orchestration", width, "#orch-mockup-kpis");
-    await expect(page.locator("main [role=tablist]")).toHaveCount(1);
-    // The Pipeline tab: a card per batch of the history (four), five-column dispatch rows and every ticket.
+    // The pipe tabs, and «Все тикеты» / Batch / Dispatch of the pipeline panel (#1388).
+    await expect(page.locator("main [role=tablist]")).toHaveCount(2);
+    // The Pipeline tab: a card per batch of the history (four), every ticket first, then five-column dispatch rows.
     await expect(page.locator(".orch-batches > article.orch-batch")).toHaveCount(4);
+    await expect(page.locator(".orch-ticket-table .orch-ticket-row")).toHaveCount(3);
+    await page.locator("#orch-queue-tabs").getByRole("tab", { name: "Dispatch" }).click();
+    await expect(page.locator(".orch-dispatch-row").first()).toBeVisible();
     const children = await page.locator(".orch-dispatch-row").evaluateAll((rows) => rows.map((row) => row.children.length));
     expect(children.every((count) => count === 5)).toBe(true);
-    await expect(page.locator(".orch-ticket-table .orch-ticket-row")).toHaveCount(3);
     await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
     await expect(page.getByRole("heading", { name: "Ожидающие решения" })).toBeVisible();
     await page.locator("#orch-tabs").getByRole("tab", { name: /Контейнер/ }).click();
@@ -222,7 +225,7 @@ for (const width of [1440, 390]) {
     const starts = await mockSocket(page);
     await open(page, "container-route?batch=b-887&role=developer", width, "#route-view");
     await expect(page.locator("#route-context")).toContainText("Worker: не создан");
-    await page.getByRole("tab", { name: "✖ Plan / approval" }).click();
+    await page.getByRole("tab", { name: "Plan / approval: заблокировано" }).click();
     await expect(page.locator('#view-actions [data-action="propose"] button')).toBeDisabled();
     expect(await noOverflow(page)).toBe(true);
     expect(starts).toEqual([]);

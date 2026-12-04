@@ -16,7 +16,8 @@
 import { TabList, tabId } from "../views/Tabs";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { ScreenState } from "../ds";
+import { ScreenState, StatusIcon } from "../ds";
+import type { Tone } from "../ds";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
 import { useScreen } from "../screens/useScreen";
@@ -25,6 +26,8 @@ import { parseRouteView } from "../ws/views";
 import type { Stage, ViewAction, ViewRow } from "../ws/views";
 
 export const TUI_ONLY = "Действие доступно только в TUI: команда не входит в каталог job сервера";
+/** The kernel's stage states as status shapes; colour never carries a state alone. */
+const TONE: Record<string, Tone> = { ok: "ok", info: "info", warn: "warn", blocked: "err", failed: "err", pending: "wait" };
 /** The actions that only read: they ask for the view again. */
 const READS = new Set(["recheck"]);
 
@@ -63,22 +66,40 @@ export function ContainerRoute() {
     setParams(next);
   };
 
+  const word = (mark: string) => t(mark).split(" ").slice(1).join(" ");
+  // The pane head repeats the stage state; a reason the blocker box already says is not repeated.
+  const reason = tab?.reason && !current?.blockers.includes(tab.reason) ? t(tab.reason) : "";
+
   return (
     <div className="route-page work-page" data-section="Orchestration">
       <div className="page-title">
         <div>
           <h1>{t("Контейнерный запуск")}</h1>
           <p>{t("Контейнерный запуск worker: среда, этапы и свидетельства.")}</p>
-          {view && (
-            <p id="route-context">
-              {view.context.map(([label, value], index) => (
-                <span key={label}>
-                  {index > 0 && "  ·  "}
-                  {`${t(label)}: ${t(value)}`}
-                </span>
+          <div className="route-facts">
+            {view && (
+              <p id="route-context">
+                {view.context.map(([label, value]) => (
+                  <span key={label}>
+                    {t(label)}: <b>{t(value)}</b>
+                  </span>
+                ))}
+              </p>
+            )}
+            <dl id="route-env" aria-label={t("Факты среды")}>
+              {(
+                [
+                  ["Podman", envFact(view, /podman/i)],
+                  ["SELinux", envFact(view, /selinux/i)],
+                ] as const
+              ).map(([label, row]) => (
+                <div key={label} className="route-env-row">
+                  <dt>{label}</dt>
+                  <dd className={row ? "" : "no-data"}>{row ? t(row.value) : t("нет данных")}</dd>
+                </div>
               ))}
-            </p>
-          )}
+            </dl>
+          </div>
         </div>
         <div className="actions">
           <a className="btn" href={href("orchestration")}>
@@ -88,7 +109,7 @@ export function ContainerRoute() {
       </div>
 
       <form
-        className="panel route-select"
+        className="route-select"
         id="route-select"
         onSubmit={(event) => {
           event.preventDefault();
@@ -119,73 +140,56 @@ export function ContainerRoute() {
 
       <ScreenState screen={screen} noun="Состояние контейнерного запуска не получено" />
 
-      <div className="grid" id="route-summary">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>{t("Маршрут")}</h2>
-          </div>
-          {view ? (
-            <ol className="timeline" id="route-stages">
-              {view.tabs.map((item, index) => (
-                <li key={item.stage} data-state={item.state}>
-                  <b>{`${index + 1} · ${t(item.title)}`}</b>
-                  <small>
-                    {t(item.mark)}
-                    {item.reason ? ` · ${t(item.reason)}` : ""}
-                  </small>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <div className="body">
-              <p className="muted">{t("нет данных")}</p>
-            </div>
-          )}
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>{t("Факты среды")}</h2>
-          </div>
-          <div className="body">
-            <dl className="fields" id="route-env">
-              {(
-                [
-                  ["Podman", envFact(view, /podman/i)],
-                  ["SELinux", envFact(view, /selinux/i)],
-                ] as const
-              ).map(([label, row]) => (
-                <div key={label} className="route-env-row">
-                  <dt>{label}</dt>
-                  <dd className={row ? "" : "muted no-data"}>{row ? t(row.value) : t("нет данных")}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
-      </div>
-
       {view && current && (
-        <section className="panel route-view" id="route-view">
+        <section className="panel route-view" id="route-view" aria-label={t("Маршрут")}>
           <TabList
             id="route"
             label={t("Контейнерный маршрут")}
-            className="orch-tabbar route-tabs"
-            tabs={view.tabs.map((item) => [item.stage, `${item.mark.split(" ")[0]} ${t(item.title)}`] as const)}
+            className="cr-steps"
+            tabClass={(selected) => (selected ? "cr-step on" : "cr-step")}
+            tabs={view.tabs.map(
+              (item, index) =>
+                [
+                  item.stage,
+                  <>
+                    <span className="cr-step-n" aria-hidden="true">
+                      {index + 1}
+                    </span>
+                    <span className="cr-step-text">
+                      <b>{t(item.title)}</b>
+                      <small>{word(item.mark) || "\u00a0"}</small>
+                    </span>
+                    {index < view.tabs.length - 1 && <span className="cr-step-line" aria-hidden="true" />}
+                  </>,
+                ] as const,
+            )}
             value={stage}
             sharedPanel="route-panel"
             attrs={(id) => {
               const item = view.tabs.find((entry) => entry.stage === id);
-              return { "data-stage": id, "data-state": item?.state, title: item?.reason ? t(item.reason) : undefined };
+              const state = item ? word(item.mark) : "";
+              return {
+                "data-stage": id,
+                "data-state": item?.state,
+                "aria-label": item ? (state ? `${t(item.title)}: ${state}` : t(item.title)) : undefined,
+                title: item?.reason ? t(item.reason) : undefined,
+              };
             }}
             onChange={(id) => setStage(id as typeof stage)}
           />
-          {tab && (
-            <p className="route-tab-state" id="route-tab-state">
-              {t(tab.mark)}
-              {tab.reason ? ` · ${t(tab.reason)}` : ""}
-            </p>
-          )}
           <div role="tabpanel" id="route-panel" aria-labelledby={tabId("route", stage)} data-stage={stage}>
+            {tab && (
+              <div className="route-stage-head" id="route-tab-state" data-state={tab.state}>
+                {tab.state !== "info" && <StatusIcon tone={TONE[tab.state] ?? "off"} />}
+                <div>
+                  <h2>
+                    {t(tab.title)}
+                    {word(tab.mark) && <span>{word(tab.mark)}</span>}
+                  </h2>
+                  {reason && <p>{reason}</p>}
+                </div>
+              </div>
+            )}
             <RowList rows={current.rows} blockers={current.blockers} notes={current.notes} actions={current.actions} />
             <ActionBar
               actions={pageActions(current.actions)}

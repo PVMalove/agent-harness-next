@@ -248,53 +248,67 @@ function Chat({ session, steps }: { session: RosterDispatch; steps: Steps }) {
   );
 }
 
-/** «События»: one row per step — the kind's chip, the first line and how many lines it hides. */
-function Events({ steps }: { steps: Steps }) {
-  const { t } = useI18n();
-  const [filter, setFilter] = useState("all");
+/** The events a filter keeps, a tool call joined with its results. */
+const eventTurns = (steps: Steps, filter: string) => {
   const kinds = EVENT_FILTERS.find(([id]) => id === filter)?.[2] ?? null;
-  const shown = steps.steps.filter((step) => kinds === null || kinds.includes(step.kind));
+  return turns(steps.steps.filter((step) => kinds === null || kinds.includes(step.kind)));
+};
+
+/** The «События» filter and its count, on the right of the session tabs as on «Оркестрация». */
+function EventTools({ steps, filter, onFilter }: { steps: Steps; filter: string; onFilter: (filter: string) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="work-tab-tools">
+      <select aria-label={t("Фильтр событий")} value={filter} onChange={(event) => onFilter(event.target.value)}>
+        {EVENT_FILTERS.map(([id, label]) => (
+          <option key={id} value={id}>
+            {t(label)}
+          </option>
+        ))}
+      </select>
+      <span className="small muted">{t("{shown} из {total}", { shown: eventTurns(steps, filter).length, total: turns(steps.steps).length })}</span>
+    </div>
+  );
+}
+
+/** «События»: the steps as a timeline, as «Отчёты» shows a batch (#1388). Each event is a muted
+    head — its number, its kind's mark and name, the tool it called — over the text it carries, up
+    to three lines; a tool call holds what the tool returned, so it never reads as one word. */
+function Events({ steps, filter }: { steps: Steps; filter: string }) {
+  const { t } = useI18n();
+  const shown = eventTurns(steps, filter);
   return (
     <div className="work-step-events">
-      <div className="work-tab-tools">
-        <select aria-label={t("Фильтр событий")} value={filter} onChange={(event) => setFilter(event.target.value)}>
-          {EVENT_FILTERS.map(([id, label]) => (
-            <option key={id} value={id}>
-              {t(label)}
-            </option>
-          ))}
-        </select>
-        <span className="small muted">{t("{shown} из {total}", { shown: shown.length, total: steps.steps.length })}</span>
-      </div>
       <StreamNote page={steps.page} error={steps.error} />
       <div className="work-events" id="work-steps" tabIndex={0} role="region" aria-label={t("События")}>
-        {shown.length === 0 ? <div className="work-empty">{t("Событий нет.")}</div> : null}
-        {shown.map((step, index) => {
+      {shown.length === 0 ? <div className="work-empty">{t("Событий нет.")}</div> : null}
+      <ol className="timeline work-timeline">
+        {shown.map(({ step, results }, index) => {
           const [icon, label, tone] = look(step.kind);
-          const more = extraLines(step.text);
+          const tool = step.kind === "tool";
+          const body = tool ? results.map((item) => item.text).join("\n") : step.text;
+          const lines = body.split("\n");
           return (
-            <div className="work-event work-step-event" key={index} data-kind={step.kind} title={step.text}>
-              <span className={`work-kind ${tone}`} title={t(label)}>
-                <Icon name={icon} />
-              </span>
-              <span className="work-event-main">
-                <b>{firstLine(step.text)}</b>
-                {more ? <small>+{more}</small> : null}
-              </span>
-            </div>
+            <li className={`work-event ${tone}`} key={index} data-kind={step.kind} title={body || undefined}>
+              <small className="work-event-head">
+                <span className={`work-kind ${tone}`}>
+                  <Icon name={icon} />
+                </span>
+                {index + 1} · {t(label)}
+                {tool ? (
+                  <>
+                    {" · "}
+                    <b>{step.text}</b>
+                  </>
+                ) : null}
+              </small>
+              {body ? <span className="work-event-text">{lines.slice(0, 3).join("\n")}</span> : null}
+              {lines.length > 3 ? <small>{t("ещё {count} строк", { count: lines.length - 3 })}</small> : null}
+            </li>
           );
         })}
+      </ol>
       </div>
-      <ul className="work-legend" aria-label={t("Легенда")}>
-        {Object.entries(KIND_LOOK).map(([kind, [icon, label, tone]]) => (
-          <li key={kind}>
-            <span className={`work-kind ${tone}`}>
-              <Icon name={icon} />
-            </span>{" "}
-            {t(label)}
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -357,6 +371,7 @@ function Access({ dispatchId }: { dispatchId: string }) {
 export function SessionTabs({ session }: { session: RosterDispatch | null }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>("session");
+  const [filter, setFilter] = useState("all");
   const steps = useWorkerSteps(session);
   const tabs: [Tab, string][] = [
     ["session", t("Сессия")],
@@ -368,7 +383,10 @@ export function SessionTabs({ session }: { session: RosterDispatch | null }) {
   const executionEmpty = session && !session.observation && !session.execution;
   return (
     <div className="work-session-tabs" id="work-session">
-      <TabList id="work-session" label={t("Вкладки сессии")} className="orch-tabbar work-session-tabbar" tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+      <div className="work-session-head">
+        <TabList id="work-session" label={t("Вкладки сессии")} className="orch-tabbar work-session-tabbar" tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+        {session && tab === "events" ? <EventTools steps={steps} filter={filter} onFilter={setFilter} /> : null}
+      </div>
       {tabs.map(([id]) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="work-session-panel">
           {!session ? (
@@ -376,11 +394,9 @@ export function SessionTabs({ session }: { session: RosterDispatch | null }) {
           ) : id === "session" ? (
             <Chat session={session} steps={steps} />
           ) : id === "events" ? (
-            <Events steps={steps} />
+            <Events steps={steps} filter={filter} />
           ) : id === "timeline" ? (
-            <div className="work-events" id="work-events" tabIndex={0} role="region" aria-label={t("Хронология batch")}>
-              <BatchEvents key={session.batch_id} batchId={session.batch_id} />
-            </div>
+            <BatchEvents key={session.batch_id} batchId={session.batch_id} />
           ) : id === "execution" ? (
             executionEmpty ? (
               <div className="work-empty">{t("Runtime не наблюдает это выполнение: dispatch не in-process и не под надзором runtime.")}</div>

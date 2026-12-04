@@ -120,10 +120,13 @@ test("the session tabs read the selected session: chat, events with a filter, ac
   await expect(chat).not.toContainText("THINK-SECRET");
 
   await tabs(page).getByRole("tab", { name: "События" }).click();
-  await expect(page.locator("#work-steps .work-event")).toHaveCount(5);
+  // A tool call and what it returned are one event of the timeline (#1388).
+  await expect(page.locator("#work-steps .work-event")).toHaveCount(4);
   await expect(page.locator("#work-steps")).not.toContainText("{");
+  await expect(page.locator("#work-steps")).not.toContainText("THINK-SECRET");
   await tabs(page).getByLabel("Фильтр событий").selectOption("tool");
-  await expect(page.locator("#work-steps .work-event-main b")).toHaveText(["Read", "line 1"]);
+  await expect(page.locator("#work-steps .work-event-head")).toHaveText(["1 · инструмент · Read"]);
+  await expect(page.locator("#work-steps .work-event-text")).toHaveText(["line 1\nline 2"]);
 
   await tabs(page).getByRole("tab", { name: "Доступы" }).click();
   await expect(page.locator("#work-access .work-access-facts dt")).toHaveCount(9);

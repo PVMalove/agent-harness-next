@@ -27,28 +27,27 @@ export function BatchEvents({ batchId }: { batchId: string }) {
   if (!screen.data) return <div className="work-empty">{screen.loading ? t("Загрузка…") : t("нет данных")}</div>;
   const events = [...screen.data.events].reverse().slice(0, EVENT_LIMIT);
   if (!events.length) return <div className="work-empty">{t("Событий нет.")}</div>;
+  // One timeline with «События»: the moment, the kind and the role over the recorded text (#1388).
   return (
-    <>
+    <div className="work-events" id="work-events" tabIndex={0} role="region" aria-label={t("Хронология batch")}>
+    <ol className="timeline work-timeline">
       {events.map((event, index) => (
-        <div className="work-event" key={index} data-kind={event.kind}>
-          <span className="work-event-time" title={event.at}>
-            {event.at ? event.at.slice(11, 16) : "—"}
-          </span>
-          <span className="work-event-role">
+        <li className="work-event" key={index} data-kind={event.kind}>
+          <small className="work-event-head" title={event.at}>
+            {event.at ? event.at.slice(5, 19).replace("T", " ") : "—"} · {t(KINDS[event.kind] ?? event.kind)}
             {event.role ? (
               <>
-                <Icon name={roleIcon(event.role)} /> {roleName(event.role)}
+                {" · "}
+                <span className="work-event-role">
+                  <Icon name={roleIcon(event.role)} /> {roleName(event.role)}
+                </span>
               </>
-            ) : (
-              "—"
-            )}
-          </span>
-          <span className="work-event-main">
-            <b>{event.text}</b>
-            <small>{t(KINDS[event.kind] ?? event.kind)}</small>
-          </span>
-        </div>
+            ) : null}
+          </small>
+          <span className="work-event-text">{event.text}</span>
+        </li>
       ))}
-    </>
+    </ol>
+    </div>
   );
 }
