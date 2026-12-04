@@ -646,6 +646,10 @@ def exists(path: Path) -> bool:
     if found is None:
         return path.exists()
     view, relative = found
+    if relative.endswith(".json"):
+        # A record path is never a directory: a point read answers it, while ``is_dir`` loads the
+        # whole collection, which in a long history exceeds one frame (#1380).
+        return view.is_file(relative)
     return view.is_dir(relative) or view.is_file(relative)
 
 

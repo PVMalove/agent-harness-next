@@ -787,6 +787,9 @@
           "$ref": "#/$defs/WorkerStepsReply"
         },
         {
+          "$ref": "#/$defs/WorkerContextReply"
+        },
+        {
           "$ref": "#/$defs/StepsRosterReply"
         },
         {
@@ -846,6 +849,7 @@
           "task_board.specs": "#/$defs/TaskBoardSpecsRequest",
           "update_harness.diff": "#/$defs/UpdateHarnessDiffRequest",
           "update_harness.snapshot": "#/$defs/UpdateHarnessSnapshotRequest",
+          "worker.context": "#/$defs/WorkerContextRequest",
           "worker.steps": "#/$defs/WorkerStepsRequest",
           "worker.subscribe": "#/$defs/WorkerSubscribeRequest"
         },
@@ -965,6 +969,9 @@
         },
         {
           "$ref": "#/$defs/WorkerSubscribeRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkerContextRequest"
         },
         {
           "$ref": "#/$defs/StepsSubscribeRequest"
@@ -3923,6 +3930,36 @@
       "title": "PipelineUsage",
       "type": "object"
     },
+    "ReadinessCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "enum": [
+            "Checkout",
+            "Git metadata",
+            "Ledger / inbox",
+            "Self-report"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "ok",
+            "fail",
+            "skipped"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "state"
+      ],
+      "title": "ReadinessCheck",
+      "type": "object"
+    },
     "RecoverySnapshotRequest": {
       "additionalProperties": false,
       "properties": {
@@ -4146,7 +4183,7 @@
     },
     "RosterDispatch": {
       "additionalProperties": false,
-      "description": "A dispatch of the journal view; the timing is read for a live dispatch only (\"\" and\nfalse otherwise), and the observation for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted.",
+      "description": "A dispatch of the journal view; its timing is \"\" until read, `last_event_at` of a\ndispatch that is not live is when it ended, and `silent` is true for a live dispatch only.\nThe observation is set for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted.",
       "properties": {
         "batch_created_at": {
           "title": "Batch Created At",
@@ -4917,6 +4954,165 @@
         "type"
       ],
       "title": "UpdateHarnessSnapshotRequest",
+      "type": "object"
+    },
+    "WorkerContextReply": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/WorkerContextView"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
+        },
+        "ok": {
+          "const": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "worker.context",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "type",
+        "ok",
+        "context"
+      ],
+      "title": "WorkerContextReply",
+      "type": "object"
+    },
+    "WorkerContextRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch_id": {
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "worker.context",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "dispatch_id"
+      ],
+      "title": "WorkerContextRequest",
+      "type": "object"
+    },
+    "WorkerContextView": {
+      "additionalProperties": false,
+      "description": "The launch facts and environment checks of one dispatch, the «Доступы» tab (#1388); \"\"\nfor a fact the ledger does not record. The worktree is its directory name, never a path;\n`failure_error` is redacted.",
+      "properties": {
+        "access_mode": {
+          "title": "Access Mode",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "effort": {
+          "title": "Effort",
+          "type": "string"
+        },
+        "failure_error": {
+          "title": "Failure Error",
+          "type": "string"
+        },
+        "failure_kind": {
+          "title": "Failure Kind",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "readiness": {
+          "items": {
+            "$ref": "#/$defs/ReadinessCheck"
+          },
+          "title": "Readiness",
+          "type": "array"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "runtime": {
+          "title": "Runtime",
+          "type": "string"
+        },
+        "runtime_session_id": {
+          "title": "Runtime Session Id",
+          "type": "string"
+        },
+        "snapshot_commit": {
+          "title": "Snapshot Commit",
+          "type": "string"
+        },
+        "worktree": {
+          "title": "Worktree",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "role",
+        "runtime",
+        "model",
+        "effort",
+        "access_mode",
+        "runtime_session_id",
+        "snapshot_commit",
+        "worktree",
+        "failure_kind",
+        "failure_error",
+        "readiness"
+      ],
+      "title": "WorkerContextView",
       "type": "object"
     },
     "WorkerStep": {

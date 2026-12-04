@@ -3,22 +3,47 @@
 Read when the RCA phase of `SKILL.md` starts on an error stop. Redact every secret first, as the
 skill's Redact section requires, in each step below.
 
-## 1. Why-chain
+## 1. Cause tree
 
-Ask "why" up to five times, starting from the exact symptom. Each step records:
+Build a tree of causes from the exact symptom down to the root cause. A why-chain is one path
+through this tree; the tree also keeps every cause you ruled out, so the reader sees what was
+checked and what was not.
 
-- **Question** — why did the previous answer happen?
-- **Answer** — the cause one level down.
-- **Evidence** — one of three kinds: a command with its output, a log line, or a code line as
-  `path:line`.
+At each node, ask "why did this happen?" and list every candidate cause you can name, not only the
+first one: the code path, the configuration, the input or report, the data, the installed harness
+version, and the environment. Give each candidate one status:
 
-A step without evidence does not count: find the evidence or stop the chain there.
+- `confirmed` — evidence shows that it happened.
+- `refuted` — evidence shows that it did not happen.
+- `open` — not checked yet. Write the next check that decides it: a command, a file to read, or
+  data to request from a human.
 
-Stop at the first cause that harness code, a harness contract or a harness process controls. A
-remedy or error hint that misled you or did not help is itself a harness defect: stop there.
+Evidence is one of three kinds: a command with its output, a log line, or a code line as
+`path:line`. A candidate without evidence is `open`, never `confirmed` or `refuted`.
 
-If five steps pass without such a cause, record the last cause found and mark it
-`Root cause: unresolved after 5 whys`. That is a valid outcome too.
+Check the cheapest candidates first. Expand only a `confirmed` node; a `refuted` node stays a leaf
+with its evidence. If two candidates at one level are both `confirmed`, expand both. Go at most five
+levels deep.
+
+Stop a branch at the first cause that harness code, a harness contract or a harness process
+controls, and mark that node `root`. A remedy or error hint that misled you or did not help is
+itself a harness defect: stop there.
+
+If no candidate at a level is `confirmed`, or five levels pass without a `root` node, write
+`Root cause: unresolved` with the last confirmed cause. That is a valid outcome too, but the `open`
+candidates with their next checks are then required: they are the work for whoever takes the
+ticket. Never list candidate causes in prose without a status and evidence or a next check.
+
+Draw the tree as a `text` block. Number the nodes by path, and refer to long evidence by label
+(`E1`, `E2`) and put it in full in the `Evidence` section:
+
+```text
+S: <exact symptom>
+├─ [refuted] 1. <candidate> — <short evidence | E1>
+└─ [confirmed] 2. <candidate> — <short evidence | E2>
+   ├─ [confirmed, root] 2.1. <cause> — <short evidence | E3>
+   └─ [open] 2.2. <candidate> — next check: <command | file | data>
+```
 
 ## 2. Classify the root cause
 
@@ -49,17 +74,22 @@ Use this template. Leave out the sections marked `harness only` for `environment
 ## Symptom
 <exact error, redacted>
 
-## Why-chain
-1. Why <question>? — <answer>. Evidence: <command and output | log line | path:line>
-2. ...
+## Cause tree
+```text
+<the tree from step 1>
+```
 
 ## Root cause
-<cause, or "Root cause: unresolved after 5 whys" with the last cause found>
+<cause, or "Root cause: unresolved" with the last confirmed cause>
 
 Class: harness | environment-or-misuse
 
+## Next checks (only when unresolved)
+- <node number>: <command | file | data that decides it>
+
 ## Evidence
-<commands with output, log lines, path:line references; all redacted>
+E1. <command with output | log line | path:line; redacted>
+E2. ...
 
 ## Proposed FMEA entry
 title = "<slug matching ^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$>"
@@ -73,8 +103,26 @@ residual_risk = "<what stays unmitigated>"
 Title: <title>
 Labels: type::bug, rca::done
 
-### RCA
-<short symptom, why-chain and root cause; a pointer to the proposed FMEA entry>
+### Symptom
+<exact error, redacted; the stopped ticket>
+
+### Reproduction
+<harness package_version and source_revision, approval_policy, steps; or "not reproduced: <reason>">
+
+### Cause tree
+<the cause tree, in full>
+
+### Root cause
+<root cause and class; when unresolved, the Next checks list>
+
+### Evidence
+<the Evidence section, in full>
+
+### Fix direction
+<what to change, or "unknown until the next checks run">
+
+### Proposed FMEA entry
+<the six keys, in a toml block>
 
 ## Decision (harness only; filled by the agent)
 Target tracker: <this project's tracker | the harness tracker>
@@ -82,6 +130,10 @@ Blocks stopped ticket: no
 Duplicate of:
 Published: <ticket or comment link | not published: <reason>>
 ````
+
+The bug-ticket body is the RCA itself, not a summary of it: the draft file is gitignored and stays on
+one machine, and whoever fixes the bug reads only the ticket. Copy the cause tree and the evidence
+in full.
 
 The proposed FMEA entry has exactly the six keys above and no GUID key: only
 `python scripts/fmea_catalog.py new <title>` in the harness repository generates the GUID. Never
@@ -102,7 +154,7 @@ tracker with `--label type::bug` and the open state; for the local markdown trac
 `.scratch/*/issues/`. Match on the root cause or the FMEA `title`, never on the symptom alone.
 
 On a match, replace `Bug ticket draft` with a `Comment draft` for the existing ticket: the new
-symptom, the why-chain and the evidence. Set `Duplicate of: #<N>`.
+symptom, the cause tree and the evidence. Set `Duplicate of: #<N>`.
 
 When the search cannot run (for example, the sandbox blocks the tracker host), write
 `Duplicate search: not run (<reason>)` in the draft. Never skip it silently.

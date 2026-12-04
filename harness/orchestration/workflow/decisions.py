@@ -109,6 +109,7 @@ from harness.orchestration.workflow.history import (
 from harness.orchestration.workflow.reports import (
     _validate_report_in_batch,
     report_scope_warnings,
+    scope_extension_paths,
 )
 
 AUTO_ACCEPT_RATIONALE = "Auto-accepted due to low_risk policy and clean report"
@@ -738,6 +739,7 @@ def _retry_routing(
     explicit_by: str = "approver",
     developer_forced: bool = False,
     writer_role: str = "developer",
+    scope_extended: bool = False,
 ) -> JsonObject:
     """Decide where a ``retry`` goes, from structured report data only (no I/O).
 
@@ -866,6 +868,20 @@ def _retry_routing(
         category = TOOLING_REASON_CATEGORY
         basis = "the blocked report carries a structured tooling_blocker (tool, command, message)"
         failure = failure_domains.structured(FailureDomain.TOOLING, "tooling_blocker")
+    elif (
+        explicit_category is None
+        and stage == "developer"
+        and outcome == "blocked"
+        and scope_extended
+    ):
+        # Issue #1377: the developer stopped for a path outside the batch scope and asked for it
+        # in scope_extension, and the batch scope now holds every requested path (the auto policy
+        # or `batch extend-scope` appended them). The developer runs again on the requirements
+        # with the wider scope. The code_test domain spends a developer retry, so the budget
+        # bounds a developer that keeps asking. Without the extension the cause stays unknown.
+        category = RetryReason.REQUIREMENTS
+        basis = "the blocked developer report carries a structured scope_extension, and the batch scope now holds its paths"
+        failure = failure_domains.structured(FailureDomain.CODE_TEST, "scope_extension")
     elif explicit_category == TOOLING_REASON_CATEGORY:
         category = RetryReason.UNKNOWN
         basis = f"the approver named tooling, but outcome={outcome} carries no structured tooling_blocker"
@@ -2159,6 +2175,8 @@ def _decide_retry_route(
         narrowed=narrowed,
         developer_forced=force_writer,
         writer_role=owner,
+        scope_extended=bool(scope_extension_paths(report))
+        and not scope_extension.requested_paths(batch, report),
     )
     if (
         force_writer

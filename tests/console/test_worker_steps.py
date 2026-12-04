@@ -555,6 +555,46 @@ def test_query_observes_an_in_process_dispatch_and_reads_no_checkpoints_for_anot
     assert asked == ["dispatch-a"]
 
 
+def test_query_settles_a_finished_dispatch_from_one_read_of_its_records(
+    tmp_path: Path,
+) -> None:
+    read: list[str] = []
+
+    def facts(_repo: Path, dispatch_id: str) -> WorkerFacts | None:
+        read.append(dispatch_id)
+        if dispatch_id != "dispatch-a":
+            return None
+        return WorkerFacts(
+            dispatch_id=dispatch_id,
+            dispatch={
+                "dispatch_id": dispatch_id,
+                "resolved_transport": "in-process",
+                "created_at": "2026-11-05T10:00:00+00:00",
+            },
+            status={
+                "dispatch_id": dispatch_id,
+                "state": "reported",
+                "updated_at": "2026-11-05T10:12:00+00:00",
+            },
+        )
+
+    sut = WorkerStepsQuery(
+        tmp_path, facts=facts, log=read_worker_log, checkpoints=lambda _repo, _facts: []
+    )
+
+    settled = asyncio.run(sut.settled("dispatch-a"))
+    unknown = asyncio.run(sut.settled("dispatch-c"))
+
+    assert settled.timing is not None
+    assert (settled.timing.started_at, settled.timing.last_event_at) == (
+        "2026-11-05T10:00:00+00:00",
+        "2026-11-05T10:12:00+00:00",
+    )
+    assert settled.observation is not None
+    assert (unknown.timing, unknown.observation) == (None, None)
+    assert read == ["dispatch-a", "dispatch-c"]
+
+
 def _store_project(repo: Path) -> Path:
     """A project whose ledger lives in the runtime store; its old file generation is stale."""
     root = _ledger(repo)

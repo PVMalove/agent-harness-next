@@ -63,6 +63,8 @@ interface Mocks {
   board?: Body;
   roster?: Body;
   steps?: Body[];
+  /** The steps `worker.steps` answers for the selected session. */
+  workerSteps?: Body[];
   home?: Body;
 }
 
@@ -80,6 +82,14 @@ async function mock(page: Page, mocks: Mocks) {
       } else if (request.type === "steps.subscribe") {
         send(ws, { id, type: "steps.subscribe", ...(mocks.roster ?? FEED.roster) });
         send(ws, { id, type: "steps.subscribe", kind: "steps", steps: mocks.steps ?? [] });
+      } else if (request.type === "worker.steps") {
+        const steps = Number(request.offset) === 0 ? (mocks.workerSteps ?? []) : [];
+        const page = { dispatch_id: request.dispatch_id, source: "structured", structure: "available", state: "connected" };
+        send(ws, {
+          id,
+          type: "worker.steps",
+          page: { ...page, reason: null, message: "", offset: Number(request.offset) + 1, reset: false, more: false, last_step_age_seconds: 1, steps },
+        });
       }
     });
   });
@@ -236,23 +246,13 @@ for (const size of SIZES) {
     NOT_SCROLLING(await record(page, "workflow-empty", size));
   });
 
-  test(`Workflow with 600 steps at ${label}: the events scroll, the page does not`, async ({ page }) => {
-    const steps = Array.from({ length: 600 }, (_, index) => ({
-      origin: "agent",
-      dispatch_id: `dispatch-${index % 7}`,
-      batch_id: "batch-885",
-      role: "developer",
-      source: "structured",
-      structure: "available",
-      kind: "output",
-      text: `Шаг ${index}`,
-      observed_at: `2026-11-06T10:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}+00:00`,
-    }));
-    await mock(page, { steps });
+  test(`Workflow with 600 steps at ${label}: the events scroll inside their tab, the page does not`, async ({ page }) => {
+    const workerSteps = Array.from({ length: 600 }, (_, index) => ({ kind: "output", text: `Шаг ${index}` }));
+    await mock(page, { workerSteps });
     await openAt(page, "agent-activity", size);
+    await page.locator("#work-session").getByRole("tab", { name: "События" }).click();
     await expect(page.locator("#work-steps .work-event").first()).toBeVisible();
-    const facts = await record(page, "workflow-long", size);
-    NOT_SCROLLING(facts);
+    NOT_SCROLLING(await record(page, "workflow-long", size));
     const events = await page.locator("#work-steps").evaluate((node) => ({
       overflowY: getComputedStyle(node).overflowY,
       scrolls: node.scrollHeight > node.clientHeight,
@@ -262,9 +262,9 @@ for (const size of SIZES) {
 
   test(`Workflow with no live session at ${label}: no page scroll`, async ({ page }) => {
     const idle = { ...FEED.roster, dispatches: FEED.roster.dispatches.map((entry) => ({ ...entry, state: "reported" })) };
-    await mock(page, { roster: idle, steps: (FEED.steps as Body & { steps: Body[] }).steps });
+    await mock(page, { roster: idle, workerSteps: [{ kind: "result", text: "Готово" }] });
     await openAt(page, "agent-activity", size);
-    await expect(page.locator("#work-steps .work-event").first()).toBeVisible();
+    await expect(page.locator(".work-sessions .work-row").first()).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-idle", size));
   });
 }

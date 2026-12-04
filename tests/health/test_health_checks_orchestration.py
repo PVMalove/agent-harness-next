@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -40,6 +41,7 @@ from tests.orchestration.runtime_store_support import (
     ServingRuntime,
     serve_new_project,
     store_call,
+    store_records,
 )
 
 _NO_CAPABILITY_LOCK: dict[str, object] = {"capabilities": []}
@@ -396,12 +398,22 @@ def test_stale_dispatches_ignores_dispatches_of_terminal_batches(
         "dispatch-old",
         {
             "dispatch_id": "dispatch-old",
-            # Even a "working" status record on a terminal batch must not be flagged: the batch
-            # itself, not the dispatch's own last recorded state, decides whether it is in scope.
-            "state": "working",
+            "state": "blocked",
             "heartbeat_at": "2020-01-01T00:00:00+00:00",
         },
     )
+    # Even a "working" status record on a terminal batch must not be flagged: the batch itself,
+    # not the dispatch's own last recorded state, decides whether it is in scope. The store
+    # refuses such a status since #1370, so the row an older runtime left is written directly.
+    with sqlite3.connect(tmp_path / STATE_REL / "runtime.db") as connection:
+        changed = connection.execute(
+            "UPDATE dispatch_status SET state = 'working', "
+            "body_json = replace(body_json, '\"blocked\"', '\"working\"') WHERE id = ?",
+            ("dispatch-old",),
+        ).rowcount
+    assert changed == 1
+    path = "dispatch-status/dispatch-old.json"
+    assert store_records(ledger.repo, ledger.runtime, path)[path]["state"] == "working"
 
     result = checks.check_stale_dispatches(_context(tmp_path, lock=_ORCHESTRATION_LOCK))
 

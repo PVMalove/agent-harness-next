@@ -227,7 +227,10 @@ body.nav-collapsed .ds-nav-group + .ds-nav-group { margin-top: 8px; padding-top:
 .ds-scrim { display: none; }
 
 /* Main area */
+/* The main area is the containing block of its absolutely positioned text, so the visually hidden
+   label of a row deep in a scrolled list stays inside it and never makes the window scroll (#1388). */
 .ds-main {
+  position: relative;
   grid-column: 2;
   grid-row: 3;
   min-width: 0;

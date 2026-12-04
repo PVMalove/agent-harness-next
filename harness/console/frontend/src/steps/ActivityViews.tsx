@@ -1,21 +1,30 @@
-/* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the summary,
-   the KPI row, the session route, the timeline and the statistics. Counts come from the roster
+/* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the session
+   route, the timeline and the statistics. Counts come from the roster
    or the server's analytics; a figure without a source shows an explicit no-data state. */
-import type { ReactNode } from "react";
+import { useState } from "react";
+import type { CSSProperties } from "react";
 import { Icon } from "../icons";
 import { compactDuration, useI18n } from "../i18n";
 import type { Language } from "../i18n";
-import { href } from "../navigation";
 import type { Analytics, Ledger, StageHead } from "../ws/ledger";
 import type { HeldStep, RosterDispatch } from "../ws/steps";
 
 export type SessionStatus = "running" | "blocked" | "awaiting" | "other";
 
-/** The mockup's status of one roster entry. */
+/** The live dispatch states (`LIVE_DISPATCH_STATES`). */
+const LIVE_STATES: ReadonlySet<string> = new Set(["dispatched", "working"]);
+/** The closed batch states (`TERMINAL_BATCH_STATES`): nothing in such a batch waits for a decision. */
+const CLOSED_BATCH_STATES: ReadonlySet<string> = new Set(["completed", "not-required", "abandoned", "deleting"]);
+
+/** Whether the dispatch is running now. */
+export const isLive = (entry: RosterDispatch): boolean => LIVE_STATES.has(entry.state);
+
+/** The mockup's status of one roster entry; a dispatch of a closed batch waits for nothing (#1388). */
 export function sessionStatus(entry: RosterDispatch): SessionStatus {
+  if (CLOSED_BATCH_STATES.has(entry.batch_state)) return "other";
   if (entry.state === "failed" || entry.state === "blocked" || entry.batch_state === "blocked") return "blocked";
-  if (entry.state === "working" || entry.state === "dispatched") return "running";
-  if (entry.batch_state === "awaiting_approval" || entry.state === "reported" || entry.state === "approved") {
+  if (isLive(entry)) return "running";
+  if (entry.batch_state === "awaiting-approval" || entry.state === "reported" || entry.state === "approved") {
     return "awaiting";
   }
   return "other";
@@ -155,12 +164,9 @@ export function dispatchTarget(entry: RosterDispatch): DeleteTarget {
   };
 }
 
-/** The mockup's limit of the latest sessions shown at once. */
-export const SESSION_LIMIT = 5;
 /** The rows the event and step lists hold before they say how many they leave out; the lists
     scroll in their block. */
 export const EVENT_LIMIT = 50;
-export const STEP_LIMIT = 100;
 
 /** Whole minutes between an ISO time and `now`; null for an unknown time. */
 export function ageMinutes(iso: string, now: number): number | null {
@@ -171,6 +177,31 @@ export function ageMinutes(iso: string, now: number): number | null {
 /** Whole minutes in the console's duration wording (`2 ч 7 мин`), `—` when unknown. */
 export const formatMinutes = (minutes: number | null, language: Language): string =>
   minutes === null ? "—" : compactDuration(minutes * 60, language);
+
+const BATCH_UUID = /^batch-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A batch UUID as `b` and its first eight hex digits (`b33a96be6`); an id of another form is kept.
+    The TUI words it the same way. */
+export const shortBatch = (batchId: string): string => batchId.replace(BATCH_UUID, (_whole, head: string) => `b${head}`);
+
+/** An ISO time as the day, month and minute without the year (`04-12 08:39`), in the time's own
+    zone like the TUI; "" when unreadable. */
+export function shortMoment(iso: string): string {
+  const found = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  return found ? `${found[2]}-${found[1]} ${found[3]}:${found[4]}` : "";
+}
+
+/** The moment a session row shows: the start of a running dispatch, the end of another. */
+export const sessionMoment = (entry: RosterDispatch): string =>
+  shortMoment(isLive(entry) ? entry.started_at : entry.last_event_at || entry.started_at);
+
+/** Whole minutes a dispatch ran: up to `now` while it runs, from its start to its latest state
+    change once it ended (#1388); null when a time is unknown. */
+export function ranMinutes(entry: RosterDispatch, now: number): number | null {
+  if (isLive(entry)) return ageMinutes(entry.started_at, now);
+  const end = Date.parse(entry.last_event_at);
+  return Number.isNaN(end) ? null : ageMinutes(entry.started_at, end);
+}
 
 /** The mockup's bar: the share of `value` in `max`, at least 3% when not zero. */
 export function Bar({ value, max, tone = "cyan" }: { value: number; max: number; tone?: string }) {
@@ -192,85 +223,6 @@ export function NoData({ why }: { why?: string }) {
   );
 }
 
-export function WorkSummary({ dispatches }: { dispatches: readonly RosterDispatch[] }) {
-  const { t } = useI18n();
-  const counts = statusCounts(dispatches);
-  return (
-    <div className="work-summary" id="work-summary">
-      <div>
-        <span>{t("Сессии")}</span>
-        <b>{counts.all}</b>
-        <small>{t("в наблюдении")}</small>
-      </div>
-      <div>
-        <span>{t("Выполняется")}</span>
-        <b className="ok">{counts.running}</b>
-        <small>{t("живой шаг")}</small>
-      </div>
-      <div>
-        <span>{t("Заблокировано")}</span>
-        <b className="err">{counts.blocked}</b>
-        <small>{t("нужно решение")}</small>
-      </div>
-      <div>
-        <span>{t("Ждёт решения")}</span>
-        <b className="warn">{counts.awaiting}</b>
-        <small>{t("не начат следующий шаг")}</small>
-      </div>
-    </div>
-  );
-}
-
-const sum = (figure: unknown): number | null =>
-  figure && typeof figure === "object" && !Array.isArray(figure)
-    ? Object.values(figure as Record<string, number>).reduce((total, value) => total + value, 0)
-    : null;
-
-export function WorkKpis({
-  dispatches,
-  analytics,
-  now,
-}: {
-  dispatches: readonly RosterDispatch[];
-  analytics: Analytics | null;
-  now: number;
-}) {
-  const { t, language } = useI18n();
-  const times = dispatches.map((entry) => entry.last_event_at).filter(Boolean).sort();
-  const last = times.length ? times[times.length - 1]! : "";
-  const silent = dispatches.filter((entry) => entry.silent).length;
-  const running = dispatches.filter((entry) => sessionStatus(entry) === "running" && entry.started_at);
-  const oldest = running.reduce<RosterDispatch | null>(
-    (found, entry) => (found === null || entry.started_at < found.started_at ? entry : found),
-    null,
-  );
-  const retries = analytics ? sum(analytics.quality.rework_by_role) : null;
-  return (
-    <div className="work-kpis" id="work-kpis">
-      <div>
-        <span>{t("Последнее событие")}</span>
-        <b className="cyan">{last ? last.slice(11, 19) : <NoData />}</b>
-        <small>{t("наблюдаемый факт")}</small>
-      </div>
-      <div>
-        <span>{t("Тишина")}</span>
-        <b className="violet">{silent}</b>
-        <small>{t("сессий молчит")}</small>
-      </div>
-      <div>
-        <span>{t("Возраст шага")}</span>
-        <b className="blue">{oldest ? formatMinutes(ageMinutes(oldest.started_at, now), language) : <NoData />}</b>
-        <small>{oldest ? `${oldest.role} · ${oldest.ticket || oldest.batch_id}` : t("нет живого шага")}</small>
-      </div>
-      <div>
-        <span>{t("Повторы")}</span>
-        <b className="lavender">{retries === null ? <NoData /> : retries}</b>
-        <small>{t("по данным ledger")}</small>
-      </div>
-    </div>
-  );
-}
-
 const ROUTE: [string, string[], string][] = [
   ["Architect", ["architect"], "architect"],
   ["Developer", ["developer"], "developer"],
@@ -287,30 +239,27 @@ function onStage(name: string, roles: string[], entry: RosterDispatch): boolean 
   return entry.purpose !== "publish";
 }
 
-/** The route of the selected session's batch: Architect -> Developer -> Review -> QA -> Publish -> PR. */
+/** The route of the selected session's batch: Architect -> Developer -> Review -> QA -> Publish -> PR,
+    the step diagram alone; the session's facts are in its tabs (#1388). */
 export function SessionRoute({
   session,
   dispatches,
   prState,
   now,
-  children,
 }: {
   session: RosterDispatch | null;
   dispatches: readonly RosterDispatch[];
   prState: string | null;
   now: number;
-  /** The session's own observation (in-process ledger facts, the runtime's execution), shown
-      under the route inside its scrolling panel. */
-  children?: ReactNode;
 }) {
-  const { t, language, section, state: stateText } = useI18n();
+  const { t, language, state: stateText } = useI18n();
   if (!session) {
     return (
-      <section className="panel work-route-panel" id="work-route">
+      <div className="work-route-panel" id="work-route">
         <div className="work-empty">
           {dispatches.length ? t("Выберите сессию слева.") : t("Сессий пока нет: маршрут появится, когда batch отправит первый worker.")}
         </div>
-      </section>
+      </div>
     );
   }
   const batch = dispatches.filter((entry) => entry.batch_id === session.batch_id);
@@ -321,12 +270,10 @@ export function SessionRoute({
     return { name, state, icon, label: entry ? stateText(entry.state) : t("Не начат") };
   });
   steps.push({ name: "PR", state: prState ? "done" : "pending", icon: "pr", label: prState ? stateText(prState) : t("нет данных") });
-  const current = steps.find((step) => step.state === "current") ?? null;
   return (
-    <section className="panel work-route-panel" id="work-route">
+    <div className="work-route-panel" id="work-route">
       <div className="panel-head">
         <h2>{t("Маршрут сессии {id}", { id: session.ticket || session.batch_id })}</h2>
-        <span className={`work-status ${tone}`}>{stateText(session.state)}</span>
       </div>
       <div className="work-route-body">
         <div className="work-task-meta">
@@ -338,12 +285,14 @@ export function SessionRoute({
             <b>{session.branch || "—"}</b>
           </span>
           <span>
-            <Icon name="clock" /> {formatMinutes(ageMinutes(session.started_at, now), language)}
-            {session.started_at ? ` · ${t("старт")} ${session.started_at.slice(11, 16)}` : ""}
+            <Icon name="clock" /> {isLive(session) ? "" : `${t("шёл")} `}
+            {formatMinutes(ranMinutes(session, now), language)}
+            {session.started_at ? ` · ${t("старт")} ${shortMoment(session.started_at)}` : ""}
           </span>
         </div>
         <div className="work-flow-scroll" tabIndex={0} role="region" aria-label={t("Маршрут сессии")}>
-          <div className="work-flow">
+          {/* A new session replays the route: its steps come in one by one (off under reduced motion). */}
+          <div className="work-flow" key={session.dispatch_id}>
             {steps.map((step, index) => (
               <span key={step.name} style={{ display: "contents" }}>
                 <div
@@ -351,6 +300,7 @@ export function SessionRoute({
                   key={`${step.name}-${step.state}`}
                   className={`work-flow-node ${step.state} ${step.state === "current" ? tone : ""}`}
                   data-step={step.name}
+                  style={{ "--step": index } as CSSProperties}
                 >
                   <span className="work-flow-icon">
                     <Icon name={step.icon} />
@@ -360,6 +310,7 @@ export function SessionRoute({
                 </div>
                 {index < steps.length - 1 ? (
                   <div
+                    style={{ "--step": index } as CSSProperties}
                     className={`work-flow-edge ${steps[index + 1]!.state === "current" ? `active ${tone}` : step.state === "done" && steps[index + 1]!.state === "done" ? "done" : ""}`}
                   />
                 ) : null}
@@ -367,24 +318,8 @@ export function SessionRoute({
             ))}
           </div>
         </div>
-        <div className={`work-current ${tone}`}>
-          <span>{t("Текущий шаг")}</span>
-          <b>{current ? current.name : "—"}</b>
-          <small>{current ? current.label : t("нет живого шага")}</small>
-        </div>
-        <div className="work-route-actions">
-          {session.ticket && (
-            <a className="btn" href={`${href("board")}?ticket=${encodeURIComponent(session.ticket)}`}>
-              <Icon name="board" /> {t("Открыть задачу")}
-            </a>
-          )}
-          <a className="btn" href={href("orchestration")}>
-            {section("Orchestration")} <Icon name="chevron" />
-          </a>
-        </div>
-        {children}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -455,15 +390,31 @@ export function timelineAxis(longest: number, language: Language): { span: numbe
   return { span, ticks };
 }
 
+/** The batches of the ledger on one time axis; the task filter beside the title keeps one ticket's
+    batches, and the axis then spans only them (#1388). */
 export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: number }) {
   const { t, language } = useI18n();
-  const rows = ledger ? timelineRows(ledger.stages, now) : [];
+  const [ticket, setTicket] = useState("");
+  const all = ledger ? timelineRows(ledger.stages, now) : [];
+  // Newest ticket first, as the task filter of the overview.
+  const tickets = [...new Set(all.map((row) => row.ticket).filter(Boolean))].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const rows = ticket ? all.filter((row) => row.ticket === ticket) : all;
   const axis = timelineAxis(Math.max(1, ...rows.map((row) => row.total)), language);
   const max = axis.span;
   return (
     <section className="panel work-analytics" id="work-timeline">
       <div className="panel-head">
-        <h2>{t("Таймлайн")}</h2>
+        <div className="work-timeline-title">
+          <h2>{t("Таймлайн")}</h2>
+          <select aria-label={t("Выбрать задачу")} value={ticket} onChange={(event) => setTicket(event.target.value)}>
+            <option value="">{t("Все задачи")}</option>
+            {tickets.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </div>
         <span className="small muted">{t("прошлое и текущий шаг · без внутренних рассуждений")}</span>
       </div>
       {rows.length === 0 ? (

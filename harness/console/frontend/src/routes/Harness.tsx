@@ -125,7 +125,7 @@ export function Harness() {
         stats={[
           { label: t("Установлено"), value: state ? (state.installed ? state.installed_version : "—") : "—", caption: data ? t("доступно {version}", { version: data.package_version }) : unavailable },
           { label: "Runtime store", value: store?.schema != null ? `schema ${store.schema}` : t("нет данных"),
-            caption: store ? `generation ${store.generation ?? "—"} · audit ${store.audit_records ?? "—"}` : unavailable },
+            caption: store ? `${store.generation ?? "generation —"} · audit ${store.audit_records ?? "—"}` : unavailable },
           { label: t("Цепочка аудита"), value: store?.audit_records ?? t("нет данных"),
             caption: <>cutover {store?.cutover_at ? store.cutover_at : store?.authority === "file-ledger" ? t("не выполнен") : <NoData />}</> },
           { label: t("Скиллы"), value: state ? state.skills : "—",

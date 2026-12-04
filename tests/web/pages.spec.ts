@@ -178,6 +178,8 @@ const chrome = (page: Page) =>
 test("at 1440 px the legacy screens take the design system's gutter, subtitle, buttons, filters and panel heads", async ({ page }) => {
   await mockSocket(page);
   await open(page, "orchestration", 1440);
+  // The reference filter (Активные / Все) stands on the Dispatch tab of the queue panel (#1388).
+  await page.locator("#orch-queue-tabs").getByRole("tab", { name: "Dispatch" }).click();
   const ds = await chrome(page);
   for (const route of ["", "board", "agent-activity", "recovery", "container-route"]) {
     await open(page, route, 1440);

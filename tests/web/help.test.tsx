@@ -43,7 +43,7 @@ describe("the Help route", () => {
   test("asks for the guide in the UI language; the seven tabs carry counts computed from the data", () => {
     const { request } = renderPage();
     expect(request).toEqual({ id: request.id, type: "help.snapshot", language: "ru" });
-    expect(tabs()).toEqual(["1Начало", "2Разделы13", "3Клавиши4", "4Статусы6", "5Безопасность12", "6Вопросы4", "7Документация3"]);
+    expect(tabs()).toEqual(["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"]);
     expect([...document.querySelectorAll("#help-kpis .ds-stat-label")].map((item) => item.textContent)).toEqual([
       "Разделов", "Сочетаний клавиш", "Правил безопасности", "Вопросов",
     ]);

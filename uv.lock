@@ -103,7 +103,7 @@ wheels = [
 
 [[package]]
 name = "claude-agent-harness"
-version = "2.1.0"
+version = "2.1.4"
 source = { virtual = "." }
 
 [package.dev-dependencies]

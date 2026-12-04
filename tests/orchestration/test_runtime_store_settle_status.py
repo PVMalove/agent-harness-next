@@ -19,7 +19,14 @@ import pytest
 from harness.json_types import JsonObject
 from harness.orchestration.ledger.lifecycle import _canonical
 
-from .runtime_store_support import Store, store_call, store_records
+from .runtime_store_support import (
+    ServingRuntime,
+    Store,
+    coordinator_with,
+    legacy_closed_batch_with_live_status,
+    store_call,
+    store_records,
+)
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the seam tests drive a Unix-socket runtime"
@@ -162,52 +169,20 @@ def test_not_required_cancels_a_live_status_whose_batch_entry_is_already_settled
     assert _status(store) == "cancelled"
 
 
-def _set_status(store: Store, state: str) -> None:
-    """Move the status record with one audited write, as an older runtime could."""
-    revision = store.revisions(store.status_path)[store.status_path]
-    status = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
-    status["state"] = state
-    store_call(
-        store.repo,
-        store.runtime,
-        "state.write",
-        {
-            "mutations": [
-                {
-                    "op": "replace",
-                    "path": store.status_path,
-                    "content": _canonical(status),
-                    "expected_revision": revision,
-                }
-            ]
-        },
-        batch_id=store.batch,
-    )
-
-
 @pytest.mark.parametrize("full", [False, True], ids=["incremental", "full"])
 def test_ledger_validate_warns_about_a_closed_batch_with_a_live_dispatch(
-    store: Store, full: bool
+    tmp_path: Path, full: bool
 ) -> None:
     """An inconsistency an older runtime left behind (#1097, #1100, #1101) is a warning: the
     ledger stays valid and the warning names the batch, the dispatch and the status."""
-    _set_status(store, "blocked")
-    closed = store.run(
-        "batch",
-        "abandon",
-        "--batch",
-        store.batch,
-        "--approved-by",
-        "operator",
-        "--approved-at",
-        "2026-11-13T09:00:00Z",
-        "--reason",
-        "the worker died",
-    )
-    assert closed.returncode == 0, closed.stderr
-    _set_status(store, "working")
-
-    done = store.run("ledger", "validate", *(["--full"] if full else []))
+    repo, batch, dispatch = legacy_closed_batch_with_live_status(tmp_path)
+    runtime = ServingRuntime(repo)
+    try:
+        done = coordinator_with(
+            repo, runtime, "ledger", "validate", *(["--full"] if full else [])
+        )
+    finally:
+        runtime.stop()
 
     assert done.returncode == 0, done.stderr
     result = json.loads(done.stdout)
@@ -215,9 +190,9 @@ def test_ledger_validate_warns_about_a_closed_batch_with_a_live_dispatch(
     assert result["warnings"] == [
         {
             "check": "closed_batch_live_dispatch",
-            "batch_id": store.batch,
+            "batch_id": batch,
             "batch_state": "abandoned",
-            "dispatch_id": store.dispatch,
-            "dispatch_status": "working",
+            "dispatch_id": dispatch,
+            "dispatch_status": "approved",
         }
     ]
