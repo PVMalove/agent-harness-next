@@ -288,6 +288,32 @@ def test_the_mark_delete_entry_asks_for_confirmation_and_never_offers_the_policy
     assert entry.needs_confirmation
 
 
+@pytest.mark.parametrize("selector", ["ticket", "batch", "dispatch"])
+def test_the_mark_delete_entry_passes_one_selector_and_the_operator_approval(
+    selector: str,
+) -> None:
+    """The work-progress trash icon sends one selector with the approval (#1355); the parser of
+    the coordinator reads them back unchanged."""
+    entry = ENTRIES["batch-mark-delete"]
+    values = {
+        selector: "#1355" if selector == "ticket" else f"{selector}-1",
+        "approved_by": "operator",
+        "approved_at": "2026-12-04T07:00:00Z",
+        "reason": "closed work",
+    }
+    assert entry.accepts(values)
+
+    parsed = coordinator.parser().parse_args(entry.cli_argv(REPO, values)[4:])
+
+    assert getattr(parsed, selector) == values[selector]
+    assert (parsed.approved_by, parsed.approved_at, parsed.reason) == (
+        "operator",
+        "2026-12-04T07:00:00Z",
+        "closed work",
+    )
+    assert parsed.after_merge is False
+
+
 def test_the_purge_entry_asks_for_confirmation_and_takes_an_optional_batch() -> None:
     """A purge deletes rows for good, so the console confirms it; without a batch it purges every
     batch marked deleting."""

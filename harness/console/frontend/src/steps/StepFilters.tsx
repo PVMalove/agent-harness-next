@@ -1,5 +1,7 @@
 /* The sessions panel: every dispatch of the roster is a dispatch filter, the selects a ticket and
-   a role filter. Only observed facts: a quiet dispatch is not reported as stopped. */
+   a role filter. Only observed facts: a quiet dispatch is not reported as stopped. With
+   `onMarkDelete` the task, batch and dispatch rows carry a trash icon, enabled by the server's
+   `batch_deletable` only (#1355). */
 import { useState } from "react";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
@@ -16,9 +18,12 @@ import {
   roleName,
   sessionStatus,
   statusCounts,
+  batchTarget,
+  dispatchTarget,
   taskGroups,
+  taskTarget,
 } from "./ActivityViews";
-import type { SessionStatus } from "./ActivityViews";
+import type { DeleteTarget, SessionStatus } from "./ActivityViews";
 import { shortDispatch } from "../dispatchId";
 
 const tone = (state: string): string =>
@@ -46,6 +51,7 @@ export function StepFilters({
   onTicket,
   batch = null,
   onClearBatch,
+  onMarkDelete,
 }: {
   dispatches: readonly RosterDispatch[];
   steps: readonly HeldStep[];
@@ -61,6 +67,8 @@ export function StepFilters({
   /** The batch the dispatches are already narrowed to, shown as a chip that resets it. */
   batch?: string | null;
   onClearBatch?: () => void;
+  /** Asks to mark a task, batch or dispatch for deletion; without it no trash icon is shown. */
+  onMarkDelete?: (target: DeleteTarget) => void;
 }) {
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
@@ -75,6 +83,21 @@ export function StepFilters({
     ["blocked", t("Заблокировано")],
     ["awaiting", t("Ждёт")],
   ];
+  const trash = (target: DeleteTarget, label: string) =>
+    onMarkDelete ? (
+      <button
+        type="button"
+        className="icon-btn work-trash"
+        data-trash={target.selector}
+        data-target={target.value}
+        disabled={!target.enabled}
+        aria-label={label}
+        title={target.enabled ? label : t("Удалить можно только закрытый batch")}
+        onClick={() => onMarkDelete(target)}
+      >
+        <Icon name="trash" />
+      </button>
+    ) : null;
   const stepCounts = new Map<string, number>();
   for (const { step } of steps) {
     if (step.dispatch_id) stepCounts.set(step.dispatch_id, (stepCounts.get(step.dispatch_id) ?? 0) + 1);
@@ -142,21 +165,31 @@ export function StepFilters({
         {shown.length === 0 ? <div className="work-empty">{t("Сессий пока нет")}</div> : null}
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} data-task-group={group.ticket}>
-            <div className="small" data-task-title>
+            <div className="small work-head" data-task-title>
               <b>{group.ticket || t("Без задачи")}</b>
+              {trash(taskTarget(group), t("Пометить задачу на удаление"))}
             </div>
             {group.batches.map((batch) => (
               <div key={batch.batch_id} data-batch-group={batch.batch_id}>
-                <div className="small muted" data-batch-title>
-                  {batch.branch || batch.batch_id}
-                  {batch.batch_created_at ? ` · ${batch.batch_created_at.slice(0, 16).replace("T", " ")}` : ""}
+                <div className="small muted work-head" data-batch-title>
+                  <span>
+                    {batch.branch || batch.batch_id}
+                    {batch.batch_created_at ? ` · ${batch.batch_created_at.slice(0, 16).replace("T", " ")}` : ""}
+                    {batch.batch_state === "deleting" ? (
+                      <span className="work-deleting" data-batch-deleting>
+                        {" · "}
+                        {stateText("deleting")}
+                      </span>
+                    ) : null}
+                  </span>
+                  {trash(batchTarget(batch), t("Пометить batch на удаление"))}
                 </div>
                 {batch.dispatches.map((entry) => {
                   const on = filter.dispatch === entry.dispatch_id;
                   const status = sessionStatus(entry);
                   return (
+                    <div key={entry.dispatch_id} className="work-item">
                     <button
-                      key={entry.dispatch_id}
                       type="button"
                       className={`work-row ${on ? "on" : ""}`}
                       aria-pressed={on}
@@ -184,6 +217,8 @@ export function StepFilters({
                         {formatMinutes(ageMinutes(entry.started_at, now), language)}
                       </span>
                     </button>
+                    {trash(dispatchTarget(entry), t("Пометить dispatch на удаление"))}
+                    </div>
                   );
                 })}
               </div>

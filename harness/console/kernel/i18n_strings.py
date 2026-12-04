@@ -3181,6 +3181,28 @@ EN.update(
         "Сбросить фильтр batch": "Reset the batch filter",
     }
 )
+# The trash icon of the work-progress view and its confirmation (#1355).
+EN.update(
+    {
+        "Корзина": "Trash",
+        "Пометить задачу на удаление": "Mark the task for deletion",
+        "Пометить batch на удаление": "Mark the batch for deletion",
+        "Пометить dispatch на удаление": "Mark the dispatch for deletion",
+        "Пометить на удаление": "Mark for deletion",
+        "Удалить можно только закрытый batch": "Only a closed batch can be deleted",
+        "Будут помечены все закрытые batch задачи.": "Every closed batch of the task will be marked.",
+        "Живые batch не помечаются: {batches}": "Live batches are not marked: {batches}",
+        "Кто подтверждает": "Approved by",
+        "Сервер запустит batch mark-delete как мутирующий job; координатор проверит состояние batch сам.": (
+            "The server runs batch mark-delete as a mutating job; the coordinator checks the batch "
+            "state itself."
+        ),
+        "Пометка на удаление…": "Marking for deletion…",
+        "{target}: помечено на удаление": "{target}: marked for deletion",
+        "{target}: пометка на удаление отклонена — {detail}": "{target}: marking for deletion refused — {detail}",
+        "нет соединения": "no connection",
+    }
+)
 
 
 def state_labels() -> dict[str, dict[str, str]]:

@@ -4,7 +4,7 @@
    from the ledger snapshot and the live feed. Native-permission decisions have no mockup slot and
    follow the mockup blocks (H4). `?batch=<id>`, the link of an Orchestration batch card, narrows
    the sessions and steps to that batch's dispatches until its chip is reset. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { DecisionPanel } from "../decisions/DecisionPanel";
 import { Icon } from "../icons";
@@ -24,9 +24,11 @@ import { ExecutionPanel } from "../steps/ExecutionPanel";
 import { InProcessPanel } from "../steps/InProcessPanel";
 import { SessionEvents } from "../steps/SessionEvents";
 import { StepFilters, newestFirst } from "../steps/StepFilters";
+import { MarkDeleteConfirm } from "../steps/MarkDeleteConfirm";
 import { StepList } from "../steps/StepList";
 import { StepSources } from "../steps/StepSources";
 import { useLiveSteps } from "../steps/useLiveSteps";
+import { useMarkDelete } from "../steps/useMarkDelete";
 import { TabList, TabPanels } from "../views/Tabs";
 import { parseOrchestration } from "../ws/ledger";
 import { filterSteps } from "../ws/steps";
@@ -54,6 +56,12 @@ export function AgentActivity() {
   const ids = new Set(scoped.map((entry) => entry.dispatch_id));
   const steps = ticket || batch ? live.steps.filter(({ step }) => ids.has(step.dispatch_id ?? "")) : live.steps;
   const session = scoped.find((entry) => entry.dispatch_id === filter.dispatch) ?? newestFirst(scoped)[0] ?? null;
+  const marking = useMarkDelete(() => ledger.refresh(true));
+  // A dispatch marked for deletion leaves the roster: its selection is dropped with it.
+  const selectedGone = filter.dispatch !== null && !live.dispatches.some((entry) => entry.dispatch_id === filter.dispatch);
+  useEffect(() => {
+    if (selectedGone) setFilter((current) => ({ ...current, dispatch: null }));
+  }, [selectedGone]);
   const chooseTicket = (next: string | null) => {
     setTicket(next);
     setFilter({ ...filter, dispatch: null });
@@ -121,12 +129,30 @@ export function AgentActivity() {
               onTicket={chooseTicket}
               batch={batch}
               onClearBatch={clearBatch}
+              onMarkDelete={marking.request}
             />
             <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
               <InProcessPanel session={session} />
               <ExecutionPanel session={session} />
             </SessionRoute>
           </div>
+          {marking.running ? (
+            <p className="small muted" role="status" id="mark-delete-notice" data-kind="running">
+              {t("Пометка на удаление…")}
+            </p>
+          ) : marking.notice ? (
+            <p
+              className={marking.notice.kind === "err" ? "command-refusal err" : "small muted"}
+              role={marking.notice.kind === "err" ? "alert" : "status"}
+              id="mark-delete-notice"
+              data-kind={marking.notice.kind}
+            >
+              {marking.notice.text}
+            </p>
+          ) : null}
+          {marking.pending ? (
+            <MarkDeleteConfirm target={marking.pending} onConfirm={marking.confirm} onClose={marking.cancel} />
+          ) : null}
           <SessionEvents session={session} />
           <StepList steps={filterSteps(steps, filter)} unavailable={live.orchestration === "unavailable"} />
           <DecisionPanel kinds={["native-permission"]} hideWhenEmpty />

@@ -585,6 +585,15 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
    status past the row edge; the two selects of the session filter share one row; the route dot of
    the running step keeps its motion without a glow. */
 @media (min-width: 601px) { .work-row { grid-template-columns: 22px minmax(0, 1fr) auto max-content; } }
+/* #1355: a session row is the select button and its trash icon side by side (a button never nests
+   another); task and batch headers keep their trash icon at the right edge. */
+.work-item { display: flex; align-items: center; gap: 4px; }
+.work-item > .work-row { flex: 1 1 auto; min-width: 0; }
+.work-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.work-trash { flex: none; }
+.work-trash:disabled { opacity: .4; cursor: not-allowed; }
+.work-deleting { color: var(--err, var(--muted)); }
+.mark-delete-list { margin: 8px 0; padding-left: 16px; font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
 .work-filters .chips { flex: 1 1 100%; }
 .work-filters select, .work-filters #work-ticket { flex: 1 1 120px; min-width: 0; max-width: 240px; margin-left: 0; }
 .work-flow-edge.active::after { box-shadow: none; }
