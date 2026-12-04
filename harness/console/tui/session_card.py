@@ -18,9 +18,14 @@ from ..kernel.status import Status, session_status
 from . import icons
 
 
+# The width of the role column of a session card: `code-review`, the longest pipeline role (#1388).
+ROLE_WIDTH = 11
+
+
 def role_label(role: str) -> Text:
-    """The role name in its own colour; a role outside `brand.ROLE_COLORS` is shown plainly in the muted tone."""
-    color = brand.ROLE_COLORS.get(role, brand.PALETTE["muted"])
+    """The role name in its own colour; a role outside `brand.ROLE_COLORS` is shown plainly in the muted tone.
+    Trailing padding does not change the colour."""
+    color = brand.ROLE_COLORS.get(role.rstrip(), brand.PALETTE["muted"])
     return Text(role, style=f"bold {color}")
 
 
@@ -43,16 +48,18 @@ def session_card(
     or blocked report `outcome` picks that icon; a batch marked for deletion shows the trash icon
     instead of the status (#1388). The help screen's legend names every icon."""
     status = session_status(state, outcome)
-    card = Text()
+    # One line, never wrapped: a list too narrow cuts the moment rather than adding a second line.
+    card = Text(no_wrap=True, overflow="ellipsis")
     if deleting:
         card.append(icons.DELETE, style=brand.PALETTE["error"])
     else:
         card.append(icons.status_symbol(status), style=status.color)
     card.append(" ")
-    card.append_text(role_label(role))
-    card.append(f"  {brand.short_dispatch(dispatch_id)}", style=brand.PALETTE["muted"])
+    # The role is padded to one width, so the dispatches and moments of a list line up.
+    card.append_text(role_label(role.ljust(ROLE_WIDTH)))
+    card.append(f" {brand.short_dispatch(dispatch_id)}", style=brand.PALETTE["muted"])
     if moment:
-        card.append(f"  {moment}", style=brand.PALETTE["muted"])
+        card.append(f" {moment}", style=brand.PALETTE["muted"])
     return card
 
 

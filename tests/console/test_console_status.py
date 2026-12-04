@@ -156,12 +156,15 @@ def test_session_card_is_one_line_of_status_icon_role_dispatch_and_moment() -> N
         )
 
     running = card("working")
-    assert running.plain == "► developer  de98a4a72  04-12 08:39"
-    assert card("reported").plain == "● developer  de98a4a72  04-12 08:39"
+    # The role is padded to one column, so the dispatches of a list line up (#1388).
+    assert running.plain == "► developer   de98a4a72 04-12 08:39"
+    assert card("reported").plain == "● developer   de98a4a72 04-12 08:39"
     assert (
         card("reported", deleting=True).plain
-        == f"{icons.DELETE} developer  de98a4a72  04-12 08:39"
+        == f"{icons.DELETE} developer   de98a4a72 04-12 08:39"
     )
+    # A narrow list cuts the line instead of wrapping it.
+    assert (running.no_wrap, running.overflow) == (True, "ellipsis")
     colors = {str(span.style) for span in running.spans}
     assert f"bold {brand.ROLE_COLORS['developer']}" in colors
     assert status.session_status("working").color in colors

@@ -246,14 +246,20 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
 def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     from rich.text import Text
 
+    from harness.console.kernel import brand
+
     choices = [("#12 · qa", "dispatch-a"), ("#12 · developer", "dispatch-b")]
 
     options = session_options(
-        choices,
+        [*choices, ("#11 · qa", "dispatch-c")],
         lambda label, dispatch: Text(label),
-        {"dispatch-a": [HeaderLine("#12", "batch-1 · 20-11 10:00")]},
+        {
+            "dispatch-a": [HeaderLine("#12", "batch-1 · 20-11 10:00")],
+            "dispatch-c": [HeaderLine("#11", "batch-2 · 19-11 09:00")],
+        },
     )
 
+    # The sessions of one batch are consecutive lines; a separator parts two groups (#1388).
     assert [
         (None, None)
         if option is None
@@ -262,10 +268,14 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     ] == [
         ("#12 · batch-1 · 20-11 10:00", None, True),
         ("  #12 · qa", "dispatch-a", False),
-        (None, None),
         ("  #12 · developer", "dispatch-b", False),
         (None, None),
+        ("#11 · batch-2 · 19-11 09:00", None, True),
+        ("  #11 · qa", "dispatch-c", False),
     ]
+    header = options[0].prompt  # type: ignore[union-attr]
+    assert header.spans[0].style.endswith(brand.PALETTE["foreground"])  # type: ignore[union-attr]
+    assert "bold" in str(header.spans[0].style)  # type: ignore[union-attr]
 
 
 def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> (
@@ -298,8 +308,8 @@ def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -
     assert [option.id for option in shown] == [dispatch for _, dispatch in choices]
     # A session sits two columns under its group line, so the list reads as a tree (#1388).
     assert str(shown[1].prompt) == "  #1 · developer\ndispatch-1"
-    # A separator follows every card, as the border under each list row did.
-    assert options[1::2] == [None] * len(choices)
+    # Without group headers the list has no separators: one line per session (#1388).
+    assert None not in options
     assert session_options([], lambda label, dispatch: Text(label)) == []
 
 

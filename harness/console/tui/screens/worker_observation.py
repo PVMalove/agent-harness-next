@@ -290,11 +290,20 @@ def _batch_header(batch_id: str, created_at: str) -> str:
     return f"{short} · {moment}" if moment else short
 
 
-def _header_text(language: str, line: HeaderLine) -> str:
-    """The group line in `language`: a batch without a task says so in that language; a batch
+def _header_text(language: str, line: HeaderLine) -> Text:
+    """The group line in `language`: the task in bold, the batch and its minute muted, so a group
+    stands apart from its sessions; a batch without a task says so in that language; a batch
     marked for deletion ends with the trash icon alone (#1388)."""
-    text = f"{line.ticket or i18n.tr(language, 'Без задачи')} · {line.batch}"
-    return f"{text} · {icons.DELETE}" if line.deleting else text
+    text = Text(no_wrap=True, overflow="ellipsis")
+    text.append(
+        line.ticket or i18n.tr(language, "Без задачи"),
+        style=f"bold {brand.PALETTE['foreground']}",
+    )
+    text.append(f" · {line.batch}", style=brand.PALETTE["muted"])
+    if line.deleting:
+        text.append(" · ", style=brand.PALETTE["muted"])
+        text.append(icons.DELETE, style=brand.PALETTE["error"])
+    return text
 
 
 def session_moment(stage: reports.StageEntry) -> str:
@@ -485,18 +494,22 @@ def session_options(
     headers: dict[str, list[HeaderLine]] | None = None,
     language: str = "ru",
 ) -> list[Option | None]:
-    """One option per session with its card, a separator after each; the option id is the
-    dispatch. The header lines of a task or batch group come before its first session as
-    disabled options without an id, in `language`; a session is indented under them by
-    `SESSION_INDENT`, so the list reads as a tree. One list widget draws them all, so a long
-    ledger mounts no widget per session."""
+    """One option per session with its card; the option id is the dispatch. The header lines of a
+    task or batch group come before its first session as disabled options without an id, in
+    `language`, and a separator parts each group from the one before (#1388): sessions of one
+    batch stay on consecutive lines. A session is indented under its header by `SESSION_INDENT`,
+    so the list reads as a tree. One list widget draws them all, so a long ledger mounts no
+    widget per session."""
     options: list[Option | None] = []
     for label, dispatch in choices:
-        for line in (headers or {}).get(dispatch, []):
-            options.append(Option(Text(_header_text(language, line)), disabled=True))
-        row = Text(SESSION_INDENT)
+        lines = (headers or {}).get(dispatch, [])
+        if lines and options:
+            options.append(None)
+        for line in lines:
+            options.append(Option(_header_text(language, line), disabled=True))
+        row = Text(SESSION_INDENT, no_wrap=True, overflow="ellipsis")
         row.append_text(card(label, dispatch))
-        options += [Option(row, id=dispatch), None]
+        options.append(Option(row, id=dispatch))
     return options
 
 
@@ -1245,7 +1258,9 @@ class WorkerObservationScreen(ConsoleShell):
     WorkerObservationScreen #worker-live { width: 2; height: 1; margin-left: 1; color: $success; }
     WorkerObservationScreen #worker-session-count { height: 1; padding: 0 1; color: $text-muted; }
     WorkerObservationScreen #worker-picker { height: 1fr; border: none; margin: 0; padding: 0; }
-    WorkerObservationScreen #worker-picker > .option-list--option { padding: 0 1; }
+    WorkerObservationScreen #worker-picker { scrollbar-size-vertical: 1; }
+    /* One column on the left only: a session line keeps the room of its moment (#1388). */
+    WorkerObservationScreen #worker-picker > .option-list--option { padding: 0 0 0 1; }
     WorkerObservationScreen #worker-picker > .option-list--separator { color: $border-subtle; }
     WorkerObservationScreen #worker-main { width: 1fr; min-width: 0; height: 1fr; }
     WorkerObservationScreen #worker-heading { height: auto; min-height: 1; padding: 0 2; }
