@@ -130,6 +130,7 @@ export function AgentActivity() {
               batch={batch}
               onClearBatch={clearBatch}
               onMarkDelete={marking.request}
+              roster={live.dispatches}
             />
             <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
               <InProcessPanel session={session} />

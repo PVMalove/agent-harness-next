@@ -113,21 +113,35 @@ const listed = (batch: BatchGroup) => ({
   dispatches: batch.dispatches.map((entry) => entry.dispatch_id),
 });
 
-/** The task target: enabled for a task with a ticket and at least one closed batch. */
-export function taskTarget(group: TaskGroup): DeleteTarget {
-  const closed = group.batches.filter((batch) => batch.batch_deletable);
+/** The batches of `ticket` in the whole roster: the coordinator's `--ticket` and `--batch`
+    selectors mark every closed batch and dispatch, so a target never reads a filtered or limited
+    list of the panel. */
+const rosterBatches = (ticket: string, roster: readonly RosterDispatch[]): BatchGroup[] =>
+  taskGroups(roster.filter((entry) => entry.ticket === ticket)).flatMap((group) => group.batches);
+
+/** The task target: enabled for a task with a ticket and at least one closed batch of the roster. */
+export function taskTarget(group: TaskGroup, roster: readonly RosterDispatch[]): DeleteTarget {
+  const batches = rosterBatches(group.ticket, roster);
+  const closed = batches.filter((batch) => batch.batch_deletable);
   return {
     selector: "ticket",
     value: group.ticket,
     enabled: group.ticket !== "" && closed.length > 0,
     batches: closed.map(listed),
-    skipped: group.batches.filter((batch) => !batch.batch_deletable).map((batch) => batch.batch_id),
+    skipped: batches.filter((batch) => !batch.batch_deletable).map((batch) => batch.batch_id),
   };
 }
 
-/** The batch target: enabled for a closed batch only. */
-export function batchTarget(batch: BatchGroup): DeleteTarget {
-  return { selector: "batch", value: batch.batch_id, enabled: batch.batch_deletable, batches: [listed(batch)], skipped: [] };
+/** The batch target: enabled for a closed batch only; it lists every dispatch of the batch in the roster. */
+export function batchTarget(batch: BatchGroup, roster: readonly RosterDispatch[]): DeleteTarget {
+  const dispatches = roster.filter((entry) => entry.batch_id === batch.batch_id);
+  return {
+    selector: "batch",
+    value: batch.batch_id,
+    enabled: batch.batch_deletable,
+    batches: [listed({ ...batch, dispatches })],
+    skipped: [],
+  };
 }
 
 /** The dispatch target: enabled when its batch is closed. */

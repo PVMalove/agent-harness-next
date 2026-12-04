@@ -578,4 +578,35 @@ describe("the trash icon of the sessions panel (#1355)", () => {
 
     expect(socket.request("job.start")).toMatchObject({ values: { dispatch: "dispatch-old" } });
   });
+
+  const listedDispatches = () =>
+    [...(document.querySelector("#mark-delete-confirm") as HTMLElement).querySelectorAll("[data-dispatch]")].map((item) =>
+      item.getAttribute("data-dispatch"),
+    );
+
+  test("the batch confirmation lists every dispatch of the batch beyond the session limit", () => {
+    const many = Array.from({ length: 7 }, (_, index) => ({
+      ...CLOSED[0],
+      dispatch_id: `dispatch-many-${index}`,
+      started_at: `2026-11-05T10:0${index}:00+00:00`,
+    }));
+    renderActivity(many);
+    expect(document.querySelectorAll(".work-row")).toHaveLength(5);
+
+    act(() => fireEvent.click(trash("batch", "batch-old")));
+
+    expect(listedDispatches()).toEqual(many.map((entry) => entry.dispatch_id));
+  });
+
+  test("the task confirmation lists the closed batches a role filter hides", () => {
+    const other = { ...CLOSED[1], dispatch_id: "dispatch-other", batch_id: "batch-other" };
+    renderActivity([ROSTER[0]!, CLOSED[0]!, other]);
+    const role = document.querySelector('select[aria-label="Фильтр по роли"]') as HTMLSelectElement;
+    act(() => fireEvent.change(role, { target: { value: ROSTER[0]!.role } }));
+    expect(document.querySelector('[data-batch-group="batch-other"]')).toBeNull();
+
+    act(() => fireEvent.click(trash("ticket", "#885")));
+
+    expect(listedDispatches()).toEqual(["dispatch-old", "dispatch-other"]);
+  });
 });
