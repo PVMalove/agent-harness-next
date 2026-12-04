@@ -10,6 +10,8 @@
 
 - **[Пометка batch на удаление]:** Новая команда `batch mark-delete` переводит закрытый batch (`completed`, `not-required` или `abandoned`) и живые статусы его dispatch в состояние `deleting`; batch выбирается по `--batch`, `--ticket`, `--integration-ref` или `--dispatch`. Пометку одобряет человек (`--approved-by`, `--approved-at`, `--reason`) или политика `policy:after-merge`, если коммит из `--merge-commit` уже есть в `origin/<base_branch>` локального git. Открытый batch сначала закрывают через `batch abandon`, а в эпохе файлового ledger команда отказывает. (#1352)
 
+- **[Пометка batch после слияния]:** Если в проекте включён opt-in `backend-orchestration`, `/to-pull-requests` после проверенного слияния PR тикета без эпика в `base_branch` помечает batch этого тикета на удаление командой `batch mark-delete --ticket "#<ID>" --after-merge --merge-commit <sha>`. В режиме `--release` агент после слияния релиза в `base_branch` и закрытия эпика ждёт, пока разработчик запустит `/delivery-stats <epic>` или откажется от неё, затем помечает batch эпика через `--integration-ref` и перечисляет пропущенные открытые batch. Релиз в другую ветку `integration/*`, тикет `pipeline::fast` и проект без opt-in ничего не помечают. (#1354)
+
 - **[Прогресс batch по ролям]:** `batch list` возвращает для каждого batch поле `progress`: роли конвейера по порядку, статус и число попыток каждой. Поэтому вкладка Orchestration в TUI и web-консоли показывает все batch, а не только последние три, и рисует у каждого полосу прогресса. Выбор batch открывает «Ход работы» только по его dispatch: в web это `agent-activity?batch=<id>`, в TUI — Enter; хронологию batch в TUI теперь открывает клавиша `t`. (#1351)
 
 ### Changed
