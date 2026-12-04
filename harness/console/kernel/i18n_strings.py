@@ -3201,6 +3201,8 @@ EN.update(
         "{target}: помечено на удаление": "{target}: marked for deletion",
         "{target}: пометка на удаление отклонена — {detail}": "{target}: marking for deletion refused — {detail}",
         "нет соединения": "no connection",
+        "Удалить": "Delete",
+        "Сессия не найдена в ledger": "The session is not in the ledger",
     }
 )
 

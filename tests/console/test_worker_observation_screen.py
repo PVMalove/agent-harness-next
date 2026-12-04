@@ -488,3 +488,112 @@ def test_the_activity_screen_remembers_the_batch_it_is_scoped_to() -> None:
     screen = WorkerObservationScreen(Path("."), batch="b-1")
     assert screen.batch_scope == "b-1" and screen.dispatch is None
     assert WorkerObservationScreen(Path(".")).batch_scope is None
+
+
+def _trash_view() -> LedgerView:
+    """A task with a closed batch and a live one, and another task with a batch being deleted."""
+    return LedgerView(
+        batches=[
+            BatchSummary("b-done", "#1355", "completed", "2026-12-01T10:00:00Z"),
+            BatchSummary("b-live", "#1355", "active", "2026-12-02T10:00:00Z"),
+            BatchSummary("b-gone", "#1354", "deleting", "2026-11-30T10:00:00Z"),
+            BatchSummary("b-solo", "#1353", "active", "2026-11-29T10:00:00Z"),
+        ],
+        stages=[
+            _stage("d-done-dev", "b-done", "#1355", "reported", "2026-12-01T11:00:00Z"),
+            _stage("d-done-qa", "b-done", "#1355", "reported", "2026-12-01T12:00:00Z"),
+            _stage("d-live", "b-live", "#1355", "working", "2026-12-02T11:00:00Z"),
+            _stage("d-gone-left", "b-gone", "#1354", "reported", "2026-11-30T11:00:00Z"),
+            _stage("d-gone", "b-gone", "#1354", "deleting", "2026-11-30T12:00:00Z"),
+            _stage("d-solo", "b-solo", "#1353", "working", "2026-11-29T11:00:00Z"),
+        ],
+    )
+
+
+def test_the_trash_is_enabled_for_a_closed_batch_and_disabled_for_a_live_one() -> None:
+    """#1355: the task, batch and dispatch targets follow the coordinator's deletable states."""
+    from harness.console.tui.screens.worker_observation import delete_targets
+
+    view = _trash_view()
+
+    closed = delete_targets(view, "d-done-dev")
+    assert closed is not None
+    assert (closed.task.selector, closed.task.value, closed.task.enabled) == ("ticket", "#1355", True)
+    assert closed.task.batches == (("b-done", ("d-done-dev", "d-done-qa")),)
+    assert closed.task.skipped == ("b-live",)
+    assert (closed.batch.selector, closed.batch.value, closed.batch.enabled) == ("batch", "b-done", True)
+    assert closed.batch.batches == (("b-done", ("d-done-dev", "d-done-qa")),)
+    assert (closed.dispatch.selector, closed.dispatch.value, closed.dispatch.enabled) == (
+        "dispatch",
+        "d-done-dev",
+        True,
+    )
+
+    live = delete_targets(view, "d-live")
+    assert live is not None
+    assert live.task.enabled is True
+    assert live.batch.enabled is False
+    assert live.dispatch.enabled is False
+
+    alone = delete_targets(view, "d-solo")
+    assert alone is not None
+    assert (alone.task.enabled, alone.batch.enabled, alone.dispatch.enabled) == (False, False, False)
+    deleting = delete_targets(view, "d-gone-left")
+    assert deleting is not None and deleting.batch.enabled is False
+    assert delete_targets(view, "d-unknown") is None
+
+
+def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is_labelled() -> None:
+    from rich.text import Text
+
+    view = _trash_view()
+
+    found = session_choices(view, "d-gone")
+
+    ids = [value for _, value in found.choices]
+    assert "d-gone" not in ids and "d-gone-left" in ids
+    assert "d-gone" not in found.stages
+    header = found.headers["d-gone-left"][-1]
+    assert "Удаляется" in header
+    options = session_options(found.choices, lambda label, dispatch: Text(label), found.headers, "en")
+    lines = [str(option.prompt) for option in options if option is not None and option.disabled]
+    assert any(line.endswith("Being deleted") for line in lines)
+    assert not any("Удаляется" in line for line in lines)
+
+
+def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_with_the_approval() -> None:
+    from datetime import UTC, datetime
+
+    from harness.console.tui.screens.worker_observation import (
+        MARK_DELETE_COMMAND,
+        MarkDeleteDialog,
+        delete_targets,
+        mark_delete_values,
+    )
+
+    targets = delete_targets(_trash_view(), "d-done-dev")
+    assert targets is not None
+    dialog = MarkDeleteDialog(targets, "en")
+
+    assert dialog.level == "batch"
+    assert dialog.listing().splitlines() == ["Batch: b-done", "batch b-done", "  d-done-dev", "  d-done-qa"]
+    dialog.level = "task"
+    assert dialog.listing().splitlines() == [
+        "Task: #1355",
+        "Every closed batch of the task will be marked.",
+        "batch b-done",
+        "  d-done-dev",
+        "  d-done-qa",
+        "Live batches are not marked: b-live",
+    ]
+    assert MARK_DELETE_COMMAND == "batch-mark-delete"
+    assert mark_delete_values(
+        targets.dispatch, " operator ", " closed work ", datetime(2026, 12, 4, 7, 0, 1, 500, tzinfo=UTC)
+    ) == {
+        "dispatch": "d-done-dev",
+        "approved_by": "operator",
+        "approved_at": "2026-12-04T07:00:01Z",
+        "reason": "closed work",
+    }
+    live = delete_targets(_trash_view(), "d-live")
+    assert live is not None and MarkDeleteDialog(live).level == "task"
