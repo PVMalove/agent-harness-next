@@ -360,10 +360,11 @@ class OrchestrationScreen(ConsoleShell):
 
     CSS = SHELL_CSS + brand.shell_css("""
     OrchestrationScreen #orchestration-page { height: 1fr; padding: 0 2; }
-    OrchestrationScreen #orchestration-header { height: auto; margin-bottom: 1; overflow-x: auto; }
-    OrchestrationScreen.-wide #orchestration-header, OrchestrationScreen.-spacious #orchestration-header { margin-bottom: 0; }
-    OrchestrationScreen #orchestration-title { width: auto; height: 1; text-style: bold; padding-right: 2; }
-    OrchestrationScreen #orchestration-subtitle { width: 1fr; height: 1; color: $text-muted; }
+    OrchestrationScreen #orchestration-header { height: auto; overflow-x: auto; }
+    OrchestrationScreen #orchestration-title { width: 1fr; height: 1; text-style: bold; padding-right: 2; }
+    OrchestrationScreen #orchestration-subtitle { width: 1fr; height: auto; margin-bottom: 1; color: $text-muted; }
+    OrchestrationScreen.-wide #orchestration-subtitle, OrchestrationScreen.-spacious #orchestration-subtitle { margin-bottom: 0; }
+    OrchestrationScreen.-narrow #orchestration-header { margin-bottom: 1; }
     OrchestrationScreen #orchestration-header Button { margin-left: 2; color: $primary; text-style: underline; }
     OrchestrationScreen #orchestration-header Button:hover, OrchestrationScreen #orchestration-header Button:focus { text-style: bold underline; }
     OrchestrationScreen .overview { height: auto; margin: 0; padding: 0; border: none; }
@@ -432,16 +433,18 @@ class OrchestrationScreen(ConsoleShell):
 
     def compose_content(self) -> ComposeResult:
         with VerticalScroll(id="orchestration-page"):
+            # The title row holds the links; the subtitle is the line under it, as on every
+            # other screen, so a narrow window never cuts it mid-sentence.
             with Horizontal(id="orchestration-header"):
                 yield Static("Оркестрация", id="orchestration-title")
-                yield Static(
-                    "Конвейер batch, рабочие сессии и команды координатора.",
-                    id="orchestration-subtitle",
-                )
                 yield Button("Команды", id="open-commands", compact=True)
                 yield Button("Восстановление", id="open-recovery", compact=True)
                 yield Button("Контейнерный маршрут", id="container-route", compact=True)
                 yield Button(self._sessions_label(), id="worker-sessions", compact=True)
+            yield Static(
+                "Конвейер batch, рабочие сессии и команды координатора.",
+                id="orchestration-subtitle",
+            )
             yield OrchestrationOverview(self._overview_parts)
 
     def sync_language(self) -> None:
@@ -509,11 +512,12 @@ class OrchestrationScreen(ConsoleShell):
             self._lock = ledger_lock.current_lock_view(
                 self.repo, lambda repo: first_lock(self._first_lock), language
             )
-        self.query_one("#ledger-lock", Static).update(
-            Text(icons.loading("Загрузка…"))
-            if self._lock is None
-            else lock_panel(*self._lock)
-        )
+        # While the ledger loads, the statistics line already says so: the lock line stays hidden
+        # instead of a second «Загрузка…».
+        lock_line = self.query_one("#ledger-lock", Static)
+        lock_line.display = self._lock is not None
+        if self._lock is not None:
+            lock_line.update(lock_panel(*self._lock))
         self.query_one("#pipeline-stats", Static).update(
             stats_line(self._view, language)
         )
@@ -556,7 +560,9 @@ class OrchestrationScreen(ConsoleShell):
     def _show_lock(self, found: tuple[str, str]) -> None:
         self._lock = found
         if self.query("#ledger-lock"):
-            self.query_one("#ledger-lock", Static).update(lock_panel(*found))
+            lock_line = self.query_one("#ledger-lock", Static)
+            lock_line.update(lock_panel(*found))
+            lock_line.display = True
 
     def _show_batches(self, state: str) -> None:
         history = self.query_one("#batch-history", ListView)

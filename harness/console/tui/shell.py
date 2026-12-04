@@ -620,7 +620,6 @@ Screen.shell { background: $background !important; }
 .shell .section-head { height: 2; border-bottom: solid $border-subtle; }
 .shell .section-title { width: 1fr; height: 1; color: $foreground; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
 .shell .section-note { width: auto; height: 1; margin-left: 2; color: $text-muted; }
-.shell .section-card.-alert { border-left: outer $error; }
 .shell .fold { padding: 0 1; background: transparent; }
 .shell .fold > CollapsibleTitle { width: 1fr; padding: 0; color: $foreground; background: transparent; }
 .shell .fold > Contents { padding: 1 0 0 0; height: auto; }
