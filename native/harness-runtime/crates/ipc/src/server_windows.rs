@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use platform_ffi::{
     PipeConnection, PipeListener, create_private_file, current_user_sid, process_user_sid,
@@ -18,7 +19,8 @@ use state::mutex::lock_unpoisoned;
 use crate::paths::RuntimePaths;
 use crate::peer::{PeerId, same_user};
 use crate::server::{
-    ACCEPT_POLL, IDLE_TIMEOUT, StartError, io_context, serve_connection, take_lock,
+    ACCEPT_POLL, IDLE_TIMEOUT, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
+    serve_connection, take_lock,
 };
 use crate::session::Shared;
 use crate::token::generate_token;
@@ -30,6 +32,10 @@ pub struct Server {
     shared: Arc<Shared>,
     /// Set by a `shutdown` request; the accept loop ends as when the caller's stop flag is set.
     shutdown: Arc<AtomicBool>,
+    /// How often the accept loop purges the batches marked `deleting` (ADR 0048).
+    purge_interval: Duration,
+    /// The journal of the background purge.
+    log: ServeLog,
     /// Holds the exclusive lock of this repository's runtime until the server is dropped.
     _lock: File,
 }
@@ -77,8 +83,24 @@ impl Server {
             paths,
             shared,
             shutdown: Arc::default(),
+            purge_interval: PURGE_INTERVAL,
+            log: ServeLog::stderr(),
             _lock: lock,
         })
+    }
+
+    /// Purge the batches marked `deleting` every `interval` instead of once a minute.
+    #[must_use]
+    pub fn with_purge_interval(mut self, interval: Duration) -> Self {
+        self.purge_interval = interval;
+        self
+    }
+
+    /// Write the journal of the background purge to `log` instead of stderr.
+    #[must_use]
+    pub fn with_serve_log(mut self, log: Box<dyn Write + Send>) -> Self {
+        self.log = ServeLog::to(log);
+        self
     }
 
     pub fn paths(&self) -> &RuntimePaths {
@@ -100,6 +122,12 @@ impl Server {
     /// Like [`Server::serve_until`], but a client must run as the user with SID `expected`.
     /// Tests use another SID to see the refusal of a foreign peer on a real pipe.
     pub fn serve_until_as(&self, stop: &AtomicBool, expected: PeerId) -> io::Result<()> {
+        let mut purge = Purge::new(
+            self.shared.state_dir.as_deref(),
+            self.purge_interval,
+            &self.log,
+            Instant::now(),
+        );
         while !stop.load(Ordering::Relaxed) && !self.shutdown.load(Ordering::Relaxed) {
             let accepted = lock_unpoisoned(&self.listener).accept(ACCEPT_POLL)?;
             if let Some(connection) = accepted {
@@ -110,6 +138,8 @@ impl Server {
                     // A broken connection ends its own thread, never the server.
                     let _ = serve_pipe(connection, &expected, &shared, &shutdown);
                 });
+            } else {
+                purge.tick(Instant::now());
             }
         }
         Ok(())
