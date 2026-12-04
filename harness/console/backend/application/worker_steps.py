@@ -14,11 +14,13 @@ from ..domain.live_steps import (
     DispatchTiming,
     ExecutionSummary,
     InProcessObservation,
+    SettledDispatch,
     dispatch_timing,
     in_process_observation,
 )
 from ..domain.worker_steps import (
     STEP_BUDGET_BYTES,
+    WorkerFacts,
     StepsPage,
     in_process,
     no_log_page,
@@ -74,6 +76,20 @@ class WorkerStepsQuery:
         """The ledger facts of an in-process dispatch, which has no step log; None for another
         transport or without a ledger record."""
         facts = await asyncio.to_thread(self._facts, self.repo, dispatch_id)
+        return await self._observation_of(facts)
+
+    async def settled(self, dispatch_id: str) -> SettledDispatch:
+        """The timing and the observation of a dispatch that is not live, from one read of its
+        records (#1388)."""
+        facts = await asyncio.to_thread(self._facts, self.repo, dispatch_id)
+        if facts is None:
+            return SettledDispatch(None, None)
+        return SettledDispatch(
+            dispatch_timing(facts.dispatch, facts.status),
+            await self._observation_of(facts),
+        )
+
+    async def _observation_of(self, facts: WorkerFacts | None) -> InProcessObservation | None:
         if facts is None or not in_process(facts):
             return None
         checkpoints = await asyncio.to_thread(self._checkpoints, self.repo, facts)

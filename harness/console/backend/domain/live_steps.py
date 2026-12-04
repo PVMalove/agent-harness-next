@@ -169,6 +169,15 @@ class DispatchTiming:
     purpose: str = ""
 
 
+@dataclass(frozen=True)
+class SettledDispatch:
+    """What one ledger read gives of a dispatch that is not live: its timing and, for an
+    in-process dispatch, its observation; None when unknown."""
+
+    timing: DispatchTiming | None
+    observation: InProcessObservation | None
+
+
 def _moment(value: str) -> datetime | None:
     try:
         moment = datetime.fromisoformat(value)

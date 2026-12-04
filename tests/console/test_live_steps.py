@@ -20,6 +20,7 @@ from harness.console.backend.domain.live_steps import (
     InProcessObservation,
     OrchestrationStep,
     RosterDispatch,
+    SettledDispatch,
     chunks,
     dispatch_timing,
     followed,
@@ -632,6 +633,49 @@ def test_the_feed_times_a_live_dispatch_every_tick_and_a_finished_one_once() -> 
     assert sorted(asked) == sorted(
         ["dispatch-a", "dispatch-d", "dispatch-q", "dispatch-d", "dispatch-q"]
     )
+
+
+def test_a_finished_dispatch_is_read_once_for_its_timing_and_observation() -> None:
+    # #1388: one ledger read per finished dispatch and state, not one per port, so the first
+    # roster of a long ledger costs one read per dispatch.
+    asked: list[str] = []
+    ported: list[str] = []
+    observed = in_process_observation(None, [])
+    ended = DispatchTiming("2026-11-06T09:00:00+00:00", "2026-11-06T09:12:00+00:00")
+    live = DispatchTiming("2026-11-06T09:30:00+00:00", "2026-11-06T09:55:00+00:00")
+
+    async def settled(dispatch_id: str) -> SettledDispatch:
+        asked.append(dispatch_id)
+        return SettledDispatch(ended, observed)
+
+    async def timing(dispatch_id: str) -> DispatchTiming | None:
+        ported.append(f"timing {dispatch_id}")
+        return live
+
+    async def observation(dispatch_id: str) -> InProcessObservation | None:
+        ported.append(f"observation {dispatch_id}")
+        return None
+
+    journal = Journal(_view({"dispatch-d": "working"}), [])
+    feed = _feed(
+        journal, Workers({}), timing=timing, observation=observation, settled=settled
+    )
+
+    first = asyncio.run(_take(feed.subscribe(), 1))[0]
+    second = asyncio.run(_take(feed.subscribe(), 1))[0]
+
+    assert isinstance(first, RosterItem) and isinstance(second, RosterItem)
+    by_id = {entry.dispatch_id: entry for entry in second.dispatches}
+    finished = by_id["dispatch-a"]
+    assert (finished.started_at, finished.last_event_at, finished.silent) == (
+        "2026-11-06T09:00:00+00:00",
+        "2026-11-06T09:12:00+00:00",
+        False,
+    )
+    assert finished.observation == observed
+    assert by_id["dispatch-d"].last_event_at == "2026-11-06T09:55:00+00:00"
+    assert asked == ["dispatch-a"]
+    assert not any(name.endswith("dispatch-a") for name in ported)
 
 
 def test_an_in_process_observation_shows_the_reason_heartbeat_self_report_and_checkpoints() -> (

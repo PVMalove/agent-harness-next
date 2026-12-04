@@ -21,6 +21,7 @@ from ..domain.live_steps import (
     ExecutionSummary,
     InProcessObservation,
     RosterDispatch,
+    SettledDispatch,
     Step,
     agent_steps,
     chunks,
@@ -89,8 +90,10 @@ class LiveSteps:
         observation: Callable[[str], Awaitable[InProcessObservation | None]]
         | None = None,
         execution: Callable[[str], Awaitable[ExecutionSummary | None]] | None = None,
+        settled: Callable[[str], Awaitable[SettledDispatch]] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._settle_port = settled
         self._timing = timing
         self._observation = observation
         self._execution = execution
@@ -111,6 +114,22 @@ class LiveSteps:
         self._backlog = backlog
         self._cap = max_followed
         self._sleep = sleep
+
+    async def _settle(self, roster: tuple[RosterDispatch, ...]) -> None:
+        """Read the timing and observation of every dispatch that is not live and not yet read
+        in its state, once per dispatch, so `_timed` and `_observed` do not read it twice."""
+        if self._settle_port is None:
+            return
+        for entry in roster:
+            key = (entry.dispatch_id, entry.state)
+            if entry.state in self._live or (key in self._ended and key in self._settled):
+                continue
+            try:
+                found = await self._settle_port(entry.dispatch_id)
+            except WorkerLedgerUnavailable:
+                continue  # Unknown this tick; read again on the next one.
+            self._ended[key] = found.timing
+            self._settled[key] = found.observation
 
     async def _timed(
         self, roster: tuple[RosterDispatch, ...]
@@ -142,13 +161,16 @@ class LiveSteps:
         self, roster: tuple[RosterDispatch, ...]
     ) -> tuple[RosterDispatch, ...]:
         """The roster with the ledger observation of its in-process dispatches, in any state."""
-        if self._observation is None:
+        if self._observation is None and not self._settled:
             return roster
         found: list[RosterDispatch] = []
         for entry in roster:
             key = (entry.dispatch_id, entry.state)
             if key in self._settled:
                 observation = self._settled[key]
+            elif self._observation is None:
+                found.append(entry)
+                continue
             else:
                 try:
                     observation = await self._observation(entry.dispatch_id)
@@ -215,13 +237,9 @@ class LiveSteps:
                 journal_id = page.journal_id
                 position = max(page.floor, page.head - self._backlog)
                 page = self._events.read_after(position, _BATCH_EVENTS)
-            roster = await self._executed(
-                await self._observed(
-                    await self._timed(
-                        roster_from_view(page.view if page is not None else None)
-                    )
-                )
-            )
+            roster = roster_from_view(page.view if page is not None else None)
+            await self._settle(roster)
+            roster = await self._executed(await self._observed(await self._timed(roster)))
             source = (
                 "available" if page is not None and page.available else "unavailable"
             )

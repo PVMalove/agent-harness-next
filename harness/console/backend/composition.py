@@ -307,6 +307,7 @@ def live_steps(
         timing=workers.timing,
         observation=workers.observation,
         execution=workers.execution,
+        settled=workers.settled,
     )
 
 
