@@ -740,14 +740,53 @@ def test_a_session_shows_its_start_while_running_and_its_end_once_finished() -> 
     assert session_ran(running, "ru") == ""
 
 
-def test_the_batch_crumb_of_the_work_view_is_not_a_link() -> None:
-    """#1388: the batch crumb opened another batch's timeline; it is a plain label now."""
+def test_the_work_view_opens_a_running_session_of_an_open_batch_or_else_the_first_one() -> (
+    None
+):
+    """#1388: an approved dispatch that never ran (`#1101 qa`) or a stale live status of a closed
+    batch is not where the view opens: only a dispatched or working dispatch of an open batch
+    is, and without one the view opens the first session of the list."""
+    view = LedgerView(
+        batches=[
+            BatchSummary("b-1356", "#1356", "completed", "2026-12-04T08:39:00Z"),
+            BatchSummary("b-1101", "#1101", "active", "2026-11-13T05:00:00Z"),
+            BatchSummary("b-1097", "#1097", "abandoned", "2026-11-13T10:00:00Z"),
+        ],
+        stages=[
+            _stage("d-1356", "b-1356", "#1356", "reported", "2026-12-04T08:40:00Z"),
+            _stage("d-1101", "b-1101", "#1101", "approved", "2026-11-13T05:26:00Z"),
+            _stage("d-1097", "b-1097", "#1097", "working", "2026-11-13T13:20:00Z"),
+        ],
+    )
+
+    assert session_choices(view, None).default() == "d-1356"
+
+    running = LedgerView(
+        batches=[
+            *view.batches,
+            BatchSummary("b-1400", "#1400", "active", "2026-12-04T09:00:00Z"),
+        ],
+        stages=[
+            *view.stages,
+            _stage("d-1400", "b-1400", "#1400", "dispatched", "2026-12-04T09:01:00Z"),
+        ],
+    )
+    assert session_choices(running, None).default() == "d-1400"
+
+
+def test_the_work_view_path_names_a_batch_only_when_orchestration_scoped_it() -> None:
+    """#1388: opened from Home the path is «Главная › Ход работы», whatever session is observed;
+    opened for a batch from Orchestration it names that batch as a plain label."""
     from types import SimpleNamespace
 
-    holder = SimpleNamespace(_batches=frozenset({"batch-1"}))
+    home = SimpleNamespace(batch_scope=None)
+    scoped = SimpleNamespace(batch_scope="batch-1")
+    snapshot = {"batch_id": "batch-other"}
 
-    crumbs = WorkerObservationScreen._worker_crumbs(holder, {"batch_id": "batch-1"})  # type: ignore[arg-type]
+    unscoped = WorkerObservationScreen._worker_crumbs(home, snapshot)  # type: ignore[arg-type]
+    crumbs = WorkerObservationScreen._worker_crumbs(scoped, snapshot)  # type: ignore[arg-type]
 
+    assert [crumb.label for crumb in unscoped] == ["Главная", "Ход работы"]
     assert [crumb.label for crumb in crumbs] == [
         "Главная",
         "Оркестрация",

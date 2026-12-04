@@ -36,6 +36,8 @@ from textual.widgets.option_list import Option
 
 from harness.orchestration.core.constants import (
     DELETABLE_BATCH_STATES,
+    LIVE_DISPATCH_STATES,
+    TERMINAL_BATCH_STATES,
     BatchState,
     DispatchState,
 )
@@ -243,13 +245,15 @@ class Sessions:
     headers: dict[str, list[HeaderLine]] = field(default_factory=dict)
     # The batches marked for deletion, whose sessions show the trash icon (#1388).
     deleting: frozenset[str] = frozenset()
+    # The dispatches that run now: dispatched or working in a batch that is not closed. An
+    # approved dispatch that never ran or a stale status of a closed batch is not one (#1388).
+    running: frozenset[str] = frozenset()
 
     def default(self) -> str | None:
-        """The session observed when none is requested: the first one still running, otherwise
-        the first one; None without sessions."""
+        """The session observed when none is requested: the first one running now, otherwise
+        the first one of the list; None without sessions."""
         for _, dispatch in self.choices:
-            stage = self.stages.get(dispatch)
-            if stage is not None and not stage.finished:
+            if dispatch in self.running:
                 return dispatch
         return self.choices[0][1] if self.choices else None
 
@@ -381,6 +385,12 @@ def session_choices(
             batch.batch_id
             for batch in view.batches
             if batch.state == BatchState.DELETING
+        ),
+        frozenset(
+            stage.dispatch_id
+            for stage in ordered
+            if stage.state in LIVE_DISPATCH_STATES
+            and states.get(stage.batch_id, "") not in TERMINAL_BATCH_STATES
         ),
     )
 
@@ -1821,17 +1831,20 @@ class WorkerObservationScreen(ConsoleShell):
                 events_log.write(event_row(event, language), expand=True)
         self._events = self._events[-500:]
         bar = self.query_one(TopBar)
-        bar.crumbs = f"Главная › Оркестрация › {snapshot.get('batch_id')} › Сессии"
+        bar.crumbs = " › ".join(crumb.label for crumb in self._worker_crumbs(snapshot))
         bar.refresh_status()
 
     def _worker_crumbs(self, snapshot: JsonObject) -> list[Crumb]:
-        """The path with the observed batch as a plain label."""
-        batch = str(snapshot.get("batch_id") or "—")
+        """The path: «Главная › Ход работы», or, for the batch Orchestration scoped this view
+        to, «Главная › Оркестрация › <batch> › Ход работы» with the batch as a plain label; the
+        observed session never adds its batch (#1388)."""
+        if not self.batch_scope:
+            return [Crumb("Главная", section=HOME_SECTION), Crumb("Ход работы")]
         return [
             Crumb("Главная", section=HOME_SECTION),
             Crumb("Оркестрация", section="Orchestration"),
-            # A plain label: «История batch →» opens the batch's timeline (#1388).
-            Crumb(brand.shorten(batch, 23)),
+            # A plain label: «История batch →» opens the batch's timeline.
+            Crumb(brand.shorten(self.batch_scope, 23)),
             Crumb("Ход работы"),
         ]
 
