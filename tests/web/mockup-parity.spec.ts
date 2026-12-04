@@ -109,7 +109,7 @@ const PAGES: PageSpec[] = [
   {
     route: "agent-activity",
     title: "Ход работы",
-    blocks: ["#work-summary", "#work-kpis", ".work-sources", ".work-sessions", "#work-route", "#work-session"],
+    blocks: ["#work-facts", ".work-sources", ".work-sessions", "#work-route", "#work-session"],
     tabs: ["Обзор", "Таймлайн", "Статистика"],
   },
   {

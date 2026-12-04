@@ -59,7 +59,9 @@ type Pending = { itemKey: string; command: CommandDescriptor; values: Record<str
   | { jobId: string; dialog: ConfirmRequest };
 
 /** Decisions stay in their work context; all choices use the server's existing job boundary. */
-export function DecisionPanel({ kinds, hideWhenEmpty = false }: { kinds?: readonly string[]; hideWhenEmpty?: boolean }) {
+/** `quietErrors`: a page whose own content does not depend on decisions (Ход работы) hides the
+    panel when the decisions cannot be read, as it hides an empty one; nothing is there to decide. */
+export function DecisionPanel({ kinds, hideWhenEmpty = false, quietErrors = false }: { kinds?: readonly string[]; hideWhenEmpty?: boolean; quietErrors?: boolean }) {
   const { t } = useI18n();
   const decisions = useDecisions();
   const jobs = useJobs("decisions");
@@ -93,7 +95,7 @@ export function DecisionPanel({ kinds, hideWhenEmpty = false }: { kinds?: readon
     setPending(null);
   };
   const items = snapshot?.items.filter((item) => !kinds || kinds.includes(item.kind)) ?? [];
-  if (hideWhenEmpty && items.length === 0 && decisions.error === null &&
+  if (hideWhenEmpty && items.length === 0 && (decisions.error === null || quietErrors) &&
       jobs.shown === null && !jobs.starting && jobs.refusal === null && pending === null) return null;
   return <section className="decision-panel">
     <div className="panel-head"><h2>{t("Ожидающие решения")}</h2>

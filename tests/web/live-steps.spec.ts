@@ -4,18 +4,18 @@
    Manual mockup-match checklist (docs/design/web-console-mockups, #agent-activity; PR body):
    - [ ] Заголовок «Ход работы», подзаголовок о том, что внутренние рассуждения не показываются,
          кнопка «Оркестрация» справа, как в .page-title.work-title макета.
-   - [ ] Панель «Источники шагов»: Claude Code с пилюлей «структура доступна» (mint) и Codex
-         с пилюлей «структура недоступна» (violet), две колонки на 1440 и одна на 390.
    - [ ] Панель «Сессии» слева на всю высоту сетки: заголовок batch одной строкой (задача · batch ·
          дата) с одной корзиной, строка .work-row — значок статуса, роль, dispatch, дата без года и
          время работы; статусы, задача, роль и корзина выбранной задачи в одной строке .work-filters.
-   - [ ] Справа «Маршрут сессии» — только схема шагов, под ним вкладки как в TUI: «Сессия»,
+   - [ ] Справа «Маршрут сессии» — только схема шагов без статуса в шапке, под ним вкладки как в TUI: «Сессия»,
          «События», «Хронология batch», «Выполнение», «Доступы».
    - [ ] «Сессия» — чат: сообщения ИИ пузырями с аватаром роли, вызов инструмента строкой
          со свёрнутым результатом, итог и ошибка карточками; прокрутка внутри вкладки.
    - [ ] «События» — строка на шаг со значком вида, фильтр видов и легенда.
    - [ ] Нет thinking, входов инструментов и сырого JSON.
-   - [ ] Страница прокручивается, но не длиннее 1,7 высоты окна; на 390 px сетка в одну колонку,
+   - [ ] Плашек KPI нет; источники шагов — два компактных чипа в шапке рядом с кнопками.
+   - [ ] Маршрут и вкладки — одна панель; шаги маршрута появляются по очереди, живой шаг «дышит».
+   - [ ] Страница помещается в окно без прокрутки; на 390 px сетка в одну колонку,
          горизонтального скролла нет. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -159,12 +159,17 @@ for (const width of [1440, 390]) {
       .evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.className));
     expect(wide).toEqual([]);
     if (width > 980) {
-      // The page scrolls, at most 1.7 window heights; the chips and pickers share one row.
-      const height = await page.evaluate(() => {
+      // The page fits the window; the chips and pickers share one row.
+      const fits = await page.evaluate(() => {
         const main = document.querySelector("main#content") as HTMLElement;
-        return Math.max(main.scrollHeight, document.documentElement.scrollHeight);
+        return main.scrollHeight <= main.clientHeight + 1 && document.documentElement.scrollHeight <= innerHeight;
       });
-      expect(height).toBeLessThanOrEqual(Math.ceil(900 * 1.7));
+      expect(fits).toBe(true);
+      // The date and the run time of every session row start at one left edge.
+      const lefts = await page
+        .locator(".work-sessions .work-row .work-moment")
+        .evaluateAll((items) => [...new Set(items.map((item) => Math.round(item.getBoundingClientRect().left)))]);
+      expect(lefts).toHaveLength(1);
       const tops = await page
         .locator(".work-filters :is(.chips, select)")
         .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));

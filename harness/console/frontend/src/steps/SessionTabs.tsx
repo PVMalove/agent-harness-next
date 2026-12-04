@@ -165,8 +165,9 @@ function turns(steps: readonly WorkerStepItem[]): Turn[] {
   return found;
 }
 
-/** «Сессия»: the dialogue as a chat — the AI's messages as bubbles, a tool call as a compact line
-    with its result folded under it, the outcome and errors as cards, system notes muted. */
+/** «Сессия»: the dialogue as a console — the AI's messages as plain lines, a run of them under one
+    role mark, a tool call as a compact line with its result folded beside it, the outcome and errors
+    marked by their tone, system notes muted. */
 function Chat({ session, steps }: { session: RosterDispatch; steps: Steps }) {
   const { t } = useI18n();
   const log = useRef<HTMLDivElement | null>(null);
@@ -186,13 +187,15 @@ function Chat({ session, steps }: { session: RosterDispatch; steps: Steps }) {
   return (
     <div className="work-chat" id="work-chat" ref={log} role="log" aria-live="polite" aria-label={t("Сессия")}>
       <StreamNote page={steps.page} error={steps.error} />
-      {turns(steps.steps).map(({ step, results }, index) => {
+      {turns(steps.steps).map(({ step, results }, index, all) => {
         const [icon, label, tone] = look(step.kind);
         if (step.kind === "output") {
+          // A run of messages shows the role mark once, on its first line.
+          const more = all[index - 1]?.step.kind === "output";
           return (
-            <div className="chat-msg" key={index} data-kind={step.kind}>
+            <div className={more ? "chat-msg more" : "chat-msg"} key={index} data-kind={step.kind}>
               <span className="chat-avatar" title={roleName(session.role)}>
-                <Icon name={roleIcon(session.role)} />
+                {more ? null : <Icon name={roleIcon(session.role)} />}
               </span>
               <div className="chat-bubble">{step.text}</div>
             </div>
@@ -364,7 +367,7 @@ export function SessionTabs({ session }: { session: RosterDispatch | null }) {
   ];
   const executionEmpty = session && !session.observation && !session.execution;
   return (
-    <section className="panel work-session-tabs" id="work-session">
+    <div className="work-session-tabs" id="work-session">
       <TabList id="work-session" label={t("Вкладки сессии")} className="orch-tabbar work-session-tabbar" tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
       {tabs.map(([id]) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="work-session-panel">
@@ -392,6 +395,6 @@ export function SessionTabs({ session }: { session: RosterDispatch | null }) {
           )}
         </TabPanel>
       ))}
-    </section>
+    </div>
   );
 }

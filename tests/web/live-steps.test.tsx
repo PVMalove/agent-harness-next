@@ -203,8 +203,14 @@ describe("the agent activity route", () => {
 
   test("the mockup summary, KPI row, status chips, session route and tabs", () => {
     renderActivity();
-    expect(document.querySelector("#work-summary")!.textContent).toContain("Сессии2");
-    expect(document.querySelector("#work-kpis")!.textContent).toContain("Последнее событие");
+    // The KPI tiles are gone: the header facts carry the counts, the sources sit beside the buttons.
+    expect(document.querySelector("#work-summary")).toBeNull();
+    expect(document.querySelector("#work-kpis")).toBeNull();
+    expect(document.querySelector("#work-facts")!.textContent).toContain("2 сессий");
+    expect(document.querySelector(".work-title .actions .work-sources")).not.toBeNull();
+    // The route and the session tabs are one panel.
+    expect(document.querySelector("#work-route")!.closest(".panel")).toBe(document.querySelector("#work-session")!.closest(".panel"));
+    expect(document.querySelector("#work-route .panel-head .work-status")).toBeNull();
     const pageTabs = document.querySelector("#work-tabs") as HTMLElement;
     expect(within(pageTabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Обзор", "Таймлайн", "Статистика"]);
     // The session tabs of the TUI, in its order.

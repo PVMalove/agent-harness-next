@@ -166,3 +166,15 @@ test("the work view keeps the decision job result after its last native request 
   expect(screen.queryByText("Choice queued")).not.toBeNull();
   expect(screen.getByText("Код возврата: 0")).toBeTruthy();
 });
+
+test("the work view hides decisions it cannot read, while Orchestration still names the error", () => {
+  // #1388: «Ход работы» does not depend on decisions; an unreadable list is nothing to decide there.
+  for (const route of ["agent-activity", "orchestration"]) {
+    const { socket } = open(route);
+    act(() => socket.reply({ v: 1, id: socket.request("decisions.snapshot").id, type: "decisions.snapshot",
+      ok: false, error: { code: "runtime_unavailable", message: "" } }));
+    expect(document.querySelector('[data-code="runtime_unavailable"]') === null).toBe(route === "agent-activity");
+    document.body.innerHTML = "";
+    FakeSocket.reset();
+  }
+});

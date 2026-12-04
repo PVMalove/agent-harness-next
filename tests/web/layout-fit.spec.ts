@@ -6,13 +6,12 @@ import { expect, test } from "@playwright/test";
 const base = () => process.env.CONSOLE_BASE_URL!;
 const token = () => process.env.CONSOLE_TOKEN!;
 
-// The list ends inside the window; Agent activity scrolls its page up to 1.7 window heights (#1388).
-const PAGES: [route: string, list: string, tab?: RegExp, bottom?: number][] = [
+const PAGES: [route: string, list: string, tab?: RegExp][] = [
   ["diagnostics", "#diag-checks .ds-panel-body", /Проверки/],
-  ["agent-activity", ".work-sessions .work-list", undefined, 900 * 1.7],
+  ["agent-activity", ".work-sessions .work-list"],
 ];
 
-for (const [route, list, tab, bottom = 900] of PAGES) {
+for (const [route, list, tab] of PAGES) {
   test(`${route}: the list scrolls in its block and the page fits 1440×900`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${base()}/?token=${token()}`);
@@ -25,7 +24,7 @@ for (const [route, list, tab, bottom = 900] of PAGES) {
       bottom: node.getBoundingClientRect().bottom,
     }));
     expect(facts.overflow).toBe("auto");
-    expect(facts.bottom).toBeLessThanOrEqual(bottom);
+    expect(facts.bottom).toBeLessThanOrEqual(900);
   });
 }
 
@@ -135,11 +134,6 @@ test.afterAll(() => {
   if (OUT && measures.length) writeFileSync(resolve(OUT, "fit-measurements-1092.json"), JSON.stringify(measures, null, 1));
 });
 
-/** Agent activity scrolls its page (#1388), never past 1.7 window heights. */
-const WORKFLOW_FITS = (facts: Awaited<ReturnType<typeof fit>>) => {
-  expect(Math.max(facts.page.scroll, facts.main.scroll)).toBeLessThanOrEqual(Math.ceil(facts.page.client * 1.7));
-};
-
 const NOT_SCROLLING = (facts: Awaited<ReturnType<typeof fit>>) => {
   expect(facts.page.scroll).toBeLessThanOrEqual(facts.page.client);
   expect(facts.main.scroll).toBeLessThanOrEqual(facts.main.client + 1);
@@ -245,20 +239,20 @@ for (const size of SIZES) {
     });
   }
 
-  test(`Workflow on an empty project at ${label}: at most 1.7 window heights`, async ({ page }) => {
+  test(`Workflow on an empty project at ${label}: no page scroll`, async ({ page }) => {
     await page.goto(`${base()}/?token=${process.env.CONSOLE_TOKEN!}`);
     await openAt(page, "agent-activity", size);
     await expect(page.locator(".work-page")).toBeVisible();
-    WORKFLOW_FITS(await record(page, "workflow-empty", size));
+    NOT_SCROLLING(await record(page, "workflow-empty", size));
   });
 
-  test(`Workflow with 600 steps at ${label}: the events scroll inside their tab`, async ({ page }) => {
+  test(`Workflow with 600 steps at ${label}: the events scroll inside their tab, the page does not`, async ({ page }) => {
     const workerSteps = Array.from({ length: 600 }, (_, index) => ({ kind: "output", text: `Шаг ${index}` }));
     await mock(page, { workerSteps });
     await openAt(page, "agent-activity", size);
     await page.locator("#work-session").getByRole("tab", { name: "События" }).click();
     await expect(page.locator("#work-steps .work-event").first()).toBeVisible();
-    WORKFLOW_FITS(await record(page, "workflow-long", size));
+    NOT_SCROLLING(await record(page, "workflow-long", size));
     const events = await page.locator("#work-steps").evaluate((node) => ({
       overflowY: getComputedStyle(node).overflowY,
       scrolls: node.scrollHeight > node.clientHeight,
@@ -266,11 +260,11 @@ for (const size of SIZES) {
     expect(events).toEqual({ overflowY: "auto", scrolls: true });
   });
 
-  test(`Workflow with no live session at ${label}: at most 1.7 window heights`, async ({ page }) => {
+  test(`Workflow with no live session at ${label}: no page scroll`, async ({ page }) => {
     const idle = { ...FEED.roster, dispatches: FEED.roster.dispatches.map((entry) => ({ ...entry, state: "reported" })) };
     await mock(page, { roster: idle, workerSteps: [{ kind: "result", text: "Готово" }] });
     await openAt(page, "agent-activity", size);
     await expect(page.locator(".work-sessions .work-row").first()).toBeVisible();
-    WORKFLOW_FITS(await record(page, "workflow-idle", size));
+    NOT_SCROLLING(await record(page, "workflow-idle", size));
   });
 }

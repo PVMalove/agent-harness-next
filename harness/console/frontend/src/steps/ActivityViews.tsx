@@ -1,6 +1,7 @@
-/* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the summary,
-   the KPI row, the session route, the timeline and the statistics. Counts come from the roster
+/* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the session
+   route, the timeline and the statistics. Counts come from the roster
    or the server's analytics; a figure without a source shows an explicit no-data state. */
+import type { CSSProperties } from "react";
 import { Icon } from "../icons";
 import { compactDuration, useI18n } from "../i18n";
 import type { Language } from "../i18n";
@@ -221,85 +222,6 @@ export function NoData({ why }: { why?: string }) {
   );
 }
 
-export function WorkSummary({ dispatches }: { dispatches: readonly RosterDispatch[] }) {
-  const { t } = useI18n();
-  const counts = statusCounts(dispatches);
-  return (
-    <div className="work-summary" id="work-summary">
-      <div>
-        <span>{t("Сессии")}</span>
-        <b>{counts.all}</b>
-        <small>{t("в наблюдении")}</small>
-      </div>
-      <div>
-        <span>{t("Выполняется")}</span>
-        <b className="ok">{counts.running}</b>
-        <small>{t("живой шаг")}</small>
-      </div>
-      <div>
-        <span>{t("Заблокировано")}</span>
-        <b className="err">{counts.blocked}</b>
-        <small>{t("нужно решение")}</small>
-      </div>
-      <div>
-        <span>{t("Ждёт решения")}</span>
-        <b className="warn">{counts.awaiting}</b>
-        <small>{t("не начат следующий шаг")}</small>
-      </div>
-    </div>
-  );
-}
-
-const sum = (figure: unknown): number | null =>
-  figure && typeof figure === "object" && !Array.isArray(figure)
-    ? Object.values(figure as Record<string, number>).reduce((total, value) => total + value, 0)
-    : null;
-
-export function WorkKpis({
-  dispatches,
-  analytics,
-  now,
-}: {
-  dispatches: readonly RosterDispatch[];
-  analytics: Analytics | null;
-  now: number;
-}) {
-  const { t, language } = useI18n();
-  const times = dispatches.map((entry) => entry.last_event_at).filter(Boolean).sort();
-  const last = times.length ? times[times.length - 1]! : "";
-  const silent = dispatches.filter((entry) => entry.silent).length;
-  const running = dispatches.filter((entry) => sessionStatus(entry) === "running" && entry.started_at);
-  const oldest = running.reduce<RosterDispatch | null>(
-    (found, entry) => (found === null || entry.started_at < found.started_at ? entry : found),
-    null,
-  );
-  const retries = analytics ? sum(analytics.quality.rework_by_role) : null;
-  return (
-    <div className="work-kpis" id="work-kpis">
-      <div>
-        <span>{t("Последнее событие")}</span>
-        <b className="cyan">{last ? last.slice(11, 19) : <NoData />}</b>
-        <small>{t("наблюдаемый факт")}</small>
-      </div>
-      <div>
-        <span>{t("Тишина")}</span>
-        <b className="violet">{silent}</b>
-        <small>{t("сессий молчит")}</small>
-      </div>
-      <div>
-        <span>{t("Возраст шага")}</span>
-        <b className="blue">{oldest ? formatMinutes(ageMinutes(oldest.started_at, now), language) : <NoData />}</b>
-        <small>{oldest ? `${oldest.role} · ${oldest.ticket || oldest.batch_id}` : t("нет живого шага")}</small>
-      </div>
-      <div>
-        <span>{t("Повторы")}</span>
-        <b className="lavender">{retries === null ? <NoData /> : retries}</b>
-        <small>{t("по данным ledger")}</small>
-      </div>
-    </div>
-  );
-}
-
 const ROUTE: [string, string[], string][] = [
   ["Architect", ["architect"], "architect"],
   ["Developer", ["developer"], "developer"],
@@ -332,11 +254,11 @@ export function SessionRoute({
   const { t, language, state: stateText } = useI18n();
   if (!session) {
     return (
-      <section className="panel work-route-panel" id="work-route">
+      <div className="work-route-panel" id="work-route">
         <div className="work-empty">
           {dispatches.length ? t("Выберите сессию слева.") : t("Сессий пока нет: маршрут появится, когда batch отправит первый worker.")}
         </div>
-      </section>
+      </div>
     );
   }
   const batch = dispatches.filter((entry) => entry.batch_id === session.batch_id);
@@ -348,10 +270,9 @@ export function SessionRoute({
   });
   steps.push({ name: "PR", state: prState ? "done" : "pending", icon: "pr", label: prState ? stateText(prState) : t("нет данных") });
   return (
-    <section className="panel work-route-panel" id="work-route">
+    <div className="work-route-panel" id="work-route">
       <div className="panel-head">
         <h2>{t("Маршрут сессии {id}", { id: session.ticket || session.batch_id })}</h2>
-        <span className={`work-status ${tone}`}>{stateText(session.state)}</span>
       </div>
       <div className="work-route-body">
         <div className="work-task-meta">
@@ -369,7 +290,8 @@ export function SessionRoute({
           </span>
         </div>
         <div className="work-flow-scroll" tabIndex={0} role="region" aria-label={t("Маршрут сессии")}>
-          <div className="work-flow">
+          {/* A new session replays the route: its steps come in one by one (off under reduced motion). */}
+          <div className="work-flow" key={session.dispatch_id}>
             {steps.map((step, index) => (
               <span key={step.name} style={{ display: "contents" }}>
                 <div
@@ -377,6 +299,7 @@ export function SessionRoute({
                   key={`${step.name}-${step.state}`}
                   className={`work-flow-node ${step.state} ${step.state === "current" ? tone : ""}`}
                   data-step={step.name}
+                  style={{ "--step": index } as CSSProperties}
                 >
                   <span className="work-flow-icon">
                     <Icon name={step.icon} />
@@ -386,6 +309,7 @@ export function SessionRoute({
                 </div>
                 {index < steps.length - 1 ? (
                   <div
+                    style={{ "--step": index } as CSSProperties}
                     className={`work-flow-edge ${steps[index + 1]!.state === "current" ? `active ${tone}` : step.state === "done" && steps[index + 1]!.state === "done" ? "done" : ""}`}
                   />
                 ) : null}
@@ -394,7 +318,7 @@ export function SessionRoute({
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 

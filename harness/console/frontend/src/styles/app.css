@@ -218,6 +218,8 @@ main#content:has(> .board-page) { display: flex; flex-direction: column; min-hei
    too short for the header, filters and 420 px of columns, the columns keep that height and the
    content area scrolls instead of crushing them to a strip. */
 #board-columns { min-height: 420px; }
+.board-facts-line { margin: 0 0 8px; }
+.board-facts-line b { color: var(--fg); font-weight: 500; font-variant-numeric: tabular-nums; }
 @media (max-width: 980px) { main#content:has(> .board-page) { padding-bottom: 8px; } }
 .board-card h3, .board-card p, .board-spec-meta, .board-banner span { overflow-wrap: anywhere; }
 .board-specbar select { max-width: 100%; }
@@ -328,16 +330,9 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .board-specbar .board-spec-search { flex: 0 1 200px; }
 .board-spec-missing { color: var(--warn); font: var(--fs-1) var(--mono); }
 /* Agent activity (#1066): wider step sources and the session route replays a step change. */
-.work-sources .work-source-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); padding: 12px 16px; }
-.work-sources .work-source { padding: 12px 16px; }
 .work-filters #work-ticket { max-width: 160px; }
 .work-analytics .work-stat-row { grid-template-columns: minmax(120px, auto) minmax(48px, 1fr) 32px; }
 .work-status .hi { width: 12px; height: 12px; vertical-align: -2px; }
-.work-flow-node.current { animation: work-step-in 0.3s ease-out both; }
-@keyframes work-step-in { from { opacity: 0.4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .work-flow-node.current, .work-flow-node.current .work-flow-icon, .work-flow-edge.active::after { animation: none; }
-}
 /* Agent activity (#1051): an in-process worker's ledger facts in place of its absent event stream. */
 .work-observation-reason, .work-observation-title, .work-observation-facts, .work-observation-checkpoints { margin: 0; padding: 0 16px 12px; }
 .work-observation-title { font-size: var(--fs-1); }
@@ -576,7 +571,11 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 /* UI audit: the age column of a session row sizes to its text, so "5 ч 21 мин" never pushes the
    status past the row edge; the two selects of the session filter share one row; the route dot of
    the running step keeps its motion without a glow. */
-@media (min-width: 601px) { .work-row { grid-template-columns: 16px 22px minmax(0, 1fr) max-content max-content; } }
+/* #1388: fixed columns, so the date and the run time of every row start at one left edge. */
+@media (min-width: 601px) { .work-row { grid-template-columns: 16px 22px 176px 88px minmax(0, 1fr); } }
+.work-row-main b { flex: 0 0 80px; }
+.work-row .work-time { text-align: left; }
+.work-head { padding: 4px 4px 4px 12px; }
 /* #1388: like the TUI, a batch is one header line and a session one row of status icon, role,
    dispatch, moment and run time; the route, events and steps stack right of the sessions. */
 .work-row { padding: 8px 12px; }
@@ -599,6 +598,13 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .work-item > .work-row { flex: 1 1 auto; min-width: 0; }
 .work-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .work-trash { flex: none; }
+/* #1388: a row's trash shows on hover, keyboard focus or selection, so the list reads as data. */
+@media (hover: hover) {
+  .work-item .work-trash, .work-head .work-trash, .work-item .work-trash:disabled, .work-head .work-trash:disabled { opacity: 0; }
+  .work-item:hover .work-trash, .work-head:hover .work-trash, .work-trash:focus-visible,
+  .work-item:has(.work-row.on) .work-trash { opacity: 1; }
+  .work-item:hover .work-trash:disabled, .work-head:hover .work-trash:disabled { opacity: .4; }
+}
 .work-trash:disabled { opacity: .4; cursor: not-allowed; }
 .work-deleting { color: var(--err, var(--muted)); }
 .mark-delete-list { margin: 8px 0; padding-left: 16px; font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
@@ -626,31 +632,23 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
   .work-stats .work-summary, .work-stats .work-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 981px) {
-  /* #1388: the page scrolls, never past 1.7 window heights: the header, the KPIs and the sources
-     take about 420px, and the sessions grid the rest of 170dvh. Inside the grid the session list
-     and the open session tab scroll in their own box. */
-  .work-fit > .page-title { margin-bottom: 8px; }
+  /* #1388: the page fits the window; the session list and the open session tab scroll inside
+     their blocks. The route and the tabs of a session are one panel on the right. */
+  main#content:has(> .work-fit) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 12px; }
+  .work-fit { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .work-fit > .page-title { flex: none; margin-bottom: 8px; }
   .work-fit > .page-title h1 { margin-bottom: 0; }
-  .work-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
-  .work-stats .work-summary, .work-stats .work-kpis { margin: 0; gap: 8px; }
-  .work-stats .work-summary > div, .work-stats .work-kpis > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; padding: 8px 12px; }
-  .work-stats span { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .work-stats b { margin: 0; font-size: var(--fs-3); }
-  .work-stats small { display: none; }
-  .work-fit > .work-tabbar { margin-bottom: 12px; }
-  .work-fit > .work-panel { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); margin: 0; }
+  .work-fit > .work-tabbar { flex: none; margin-bottom: 8px; }
+  .work-fit > .work-panel { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); margin: 0; }
   .work-fit > .work-panel[hidden] { display: none; }
-  .work-fit > .work-panel > * { min-width: 0; margin: 0; }
-  .work-fit .work-sources .panel-head { padding: 4px 16px; }
-  .work-fit .work-sources .work-source-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 16px; gap: 8px; }
-  .work-fit .work-sources .work-source { padding: 4px 12px; }
-  .work-fit .work-sources .work-source small { display: none; }
-  .work-fit .work-grid { display: grid; grid-template-columns: minmax(400px, 0.8fr) minmax(0, 1.2fr); gap: 16px; align-items: stretch; height: max(560px, calc(170dvh - 420px)); margin: 0; }
+  .work-fit > .work-panel > * { min-width: 0; min-height: 0; margin: 0; }
+  .work-fit .work-grid { display: grid; grid-template-columns: minmax(460px, 520px) minmax(0, 1fr); gap: 16px; align-items: stretch; min-height: 0; margin: 0; }
   .work-fit .work-grid > .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   .work-fit .work-sessions .work-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
   .work-fit .work-side { gap: 12px; min-height: 0; }
   .work-fit .work-side > * { flex: none; margin: 0; }
-  .work-fit .work-side > .work-session-tabs { flex: 1 1 0; min-height: 320px; display: flex; flex-direction: column; overflow: hidden; }
+  .work-fit .work-side > .work-session-box { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .work-fit .work-session-box > .work-session-tabs { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .work-fit .work-session-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
   .work-fit .work-session-panel[hidden] { display: none; }
   .work-fit .work-session-panel > *, .work-fit .work-step-events > * { flex: none; }
@@ -658,15 +656,17 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
   .work-fit :is(.work-chat, .work-session-panel > .work-events, .work-step-events > .work-events) { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
   .work-fit #work-events { max-height: none; }
   .work-fit .work-side > .decision-panel { max-height: 160px; overflow-y: auto; }
-  /* Timeline and Statistics hold the panel; their long parts scroll inside. */
-  .work-fit > .work-panel > .work-analytics { display: flex; flex-direction: column; }
+  /* Timeline and Statistics are as tall as their rows, at most the panel; their long parts scroll inside. */
+  .work-fit > .work-panel > .work-analytics { display: flex; flex-direction: column; align-self: start; max-height: 100%; overflow-y: auto; }
 }
 
 /* Orchestration on the v3 shell (#1095): the KPI facts of the summary, the stage strip, the
    StatusIcon status cells and the compact pipeline map (1200×270 of the v3 mockup). The map fits
    its panel instead of the 1000 px minimum of the old wide scheme; a phone scrolls it sideways. */
-.orch-facts { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; }
-.orch-facts b { color: var(--ds-fg); font-weight: 600; }
+/* #1388: each figure is a muted label and its value, parted by a dot, so the row reads as pairs. */
+.orch-facts { display: inline-flex; flex-wrap: wrap; gap: 4px 0; color: var(--muted); }
+.orch-facts > span + span::before { content: "·"; margin: 0 8px; color: var(--muted); }
+.orch-facts b { color: var(--ds-fg); font-weight: 500; font-variant-numeric: tabular-nums; }
 .orch-stage-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 0 4px; color: var(--ds-muted); font-size: var(--ds-fs-2); }
 .orch-stage { display: inline-flex; align-items: center; gap: 8px; }
 .orch-stage b { color: var(--ds-fg); }
@@ -685,7 +685,7 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 #orch-batch-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 8px; }
 #orch-batch-cards .orch-batch-foot { flex-wrap: wrap; }
 /* The batch history buttons: no UA button face under the text, which kept the contrast too low. */
-.orch-history .orch-batch { min-width: 0; border: 1px solid var(--rule); border-top-width: 2px; border-radius: 6px; background: transparent; color: var(--fg); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.orch-history .orch-batch { min-width: 0; border: 1px solid var(--rule); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .orch-history .orch-batch:hover { background: var(--row); }
 .orch-history .orch-batch.on { background: var(--sel); border-color: var(--primary); }
 .orch-history .orch-batch.on .orch-batch-id { color: var(--fg); }
@@ -703,6 +703,12 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .orch-page #orch-dispatch .ds-chip { flex: none; white-space: nowrap; }
 .orch-page .orch-dispatch-filters .ds-select { max-width: 160px; }
 .orch-page .orch-ticket-row > span { min-width: 0; overflow-wrap: anywhere; }
+/* #1388: age and update time are one short value each: one line, right-aligned digits. */
+@media (min-width: 601px) {
+  .orch-page :is(.orch-ticket-head, .orch-ticket-row) { grid-template-columns: 48px minmax(120px, 2fr) minmax(0, 1.1fr) minmax(0, 1fr) 72px 56px; min-width: 0; }
+  .orch-page .orch-ticket-head > span { white-space: nowrap; }
+  .orch-page .orch-ticket-row > span:nth-last-child(-n + 2) { overflow-wrap: normal; white-space: nowrap; font-variant-numeric: tabular-nums; }
+}
 .orch-page .orch-dispatch-main b { overflow-wrap: anywhere; }
 .orch-page .orch-runtime-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .orch-page #orch-mini-flow { margin: 0 16px 12px; }
@@ -711,6 +717,10 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .orch-page .orch-history-grid { margin: 0; padding: 0 16px 16px; }
 .orch-page .orch-history .orch-batches { margin: 0; padding: 12px; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .orch-page .orch-history .orch-batch b { font-weight: 600; overflow-wrap: normal; }
+/* #1388: a batch card's state is its icon and label; the card keeps one hairline, and only a batch
+   that needs attention keeps its red edge. */
+.orch-page :is(.orch-history, #orch-batch-cards) .orch-batch[class] { border-top-width: 1px; border-top-color: var(--rule); }
+.orch-page :is(.orch-history, #orch-batch-cards) .orch-batch.attention[class] { border-top-width: 2px; border-top-color: var(--err); }
 .recovery-page .grid, .route-page .grid { margin-bottom: 12px; }
 .recovery-history .report-row { grid-template-columns: minmax(0, 1fr); }
 .recovery-history .report-row-main { white-space: normal; overflow-wrap: anywhere; }
@@ -859,8 +869,15 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .work-event[data-kind="output"] .work-event-main b { font: var(--fs-1) var(--mono); font-weight: 400; white-space: pre-wrap; }
 /* The session's observation inside the route panel: no second panel frame (#1296). */
 .work-route-panel .work-observation, .work-route-panel .work-execution { border: none; border-top: 1px solid var(--rule); border-radius: 0; box-shadow: none; margin: 12px 0 0; background: transparent; }
-.work-source.plain { border-color: var(--rule); }
-.work-source.plain > span { color: var(--orch-cyan); }
+/* #1388: the step sources are two compact chips in the page header, beside its buttons. */
+/* #1388: the step sources are two quiet lines beside the buttons, not boxes: name and structure. */
+.work-sources { display: grid; gap: 0; margin: 0 8px 0 0; }
+.work-sources .work-source { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-1); line-height: 1.6; white-space: nowrap; }
+.work-sources .work-source > .hi { width: 12px; height: 12px; color: var(--muted); }
+.work-sources .work-source b { display: inline; color: var(--fg); font-size: inherit; font-weight: 500; }
+.work-source-state { font-style: normal; }
+.work-source.structured .work-source-state { color: var(--ok); }
+.work-title .actions { gap: 12px; }
 /* UX review of #1296 (wide): a row's focus ring stays inside its scrolling list; the preflight
    reads name first, status on the right, in one aligned column; Publish gives the candidates
    less width than the detail. */
@@ -928,35 +945,47 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 
 /* The tabs of a session (#1388), as the TUI's work view has them: «Сессия» a chat with the AI,
    «События» one chip-marked row per step, «Доступы» the launch facts and environment checks. */
+/* The route and the tabs share one panel: the route keeps its own height, the tabs follow it. */
+.work-session-box > .work-route-panel { flex: none; }
 .work-session-tabs .work-session-tabbar { max-width: calc(100% - 24px); margin: 8px 12px; }
 .work-session-panel { padding: 0 16px 12px; }
 .work-tab-note { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-1); }
 .work-tab-note.err { color: var(--err); }
-.work-chat { display: flex; flex-direction: column; gap: 12px; max-height: 70dvh; overflow-y: auto; padding: 4px 4px 4px 0; }
-.chat-msg { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; align-items: start; }
-.chat-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--row); color: var(--primary); }
-.chat-bubble { padding: 8px 12px; border: 1px solid var(--rule); border-radius: 4px 12px 12px 12px; background: var(--surface); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-tool, .chat-note, .chat-card { margin-left: 40px; }
-.chat-tool { padding: 4px 8px; border-left: 2px solid var(--primary); color: var(--muted); font: var(--fs-1) var(--mono); }
+/* A console: plain lines, a run of messages under one role mark, 8px between turns. */
+.work-chat { display: flex; flex-direction: column; max-height: 70dvh; overflow-y: auto; }
+.work-chat > * + * { margin-top: 8px; }
+.work-chat > .chat-msg.more { margin-top: 0; }
+.chat-msg { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.chat-avatar { display: grid; place-items: center; width: 16px; color: var(--primary); }
+.chat-avatar .hi { width: 12px; height: 12px; }
+.chat-bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-tool, .chat-note, .chat-card { margin-left: 24px; }
+/* A tool call is one line: its icon and name, then its first result line folded beside them. */
+.chat-tool { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--muted); }
+.chat-tool-head { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
+.chat-tool-result { flex: 1 1 0; min-width: 0; }
+.chat-tool-result[open] { flex-basis: 100%; }
 .chat-tool-head b { color: var(--fg); font-weight: 500; }
 .chat-tool-result summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .chat-tool-result pre { max-height: 240px; margin: 4px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-card-head, .chat-note { align-items: center; }
+.chat-card-head { display: inline-flex; gap: 4px; }
 .chat-card { display: grid; gap: 4px; }
-.chat-card-head { font: var(--fs-1) var(--mono); }
 .chat-card.ok .chat-card-head { color: var(--ok); }
+.chat-card .chat-bubble { padding-left: 8px; border-left: 2px solid var(--rule); }
 .chat-card.ok .chat-bubble { border-color: var(--ok); }
 .chat-card.err .chat-card-head { color: var(--err); }
 .chat-card.err .chat-bubble { border-color: var(--err); }
-.chat-stage { align-self: center; padding: 4px 12px; border-radius: 12px; background: var(--row); font: var(--fs-1) var(--mono); }
-.chat-note { display: flex; gap: 4px; color: var(--muted); font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
+.chat-stage { color: var(--muted); }
+.chat-note { display: flex; gap: 4px; color: var(--muted); overflow-wrap: anywhere; }
 .chat-note.warn { color: var(--warn); }
 .work-tab-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .work-tab-tools select { max-width: 180px; }
-.work-event.work-step-event { grid-template-columns: 24px minmax(0, 1fr); align-items: center; padding: 4px 0; }
+.work-event.work-step-event { grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; padding: 0; border-bottom: 0; }
 .work-step-event .work-event-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .work-step-event .work-event-main b { overflow: hidden; font: var(--fs-1) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .work-step-event .work-event-main small { flex: none; color: var(--muted); }
-.work-kind { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 4px; background: var(--row); color: var(--fg); vertical-align: middle; }
+.work-kind { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: var(--row); color: var(--fg); vertical-align: middle; }
 .work-kind.ok { color: var(--ok); }
 .work-kind.err { color: var(--err); }
 .work-kind.warn { color: var(--warn); }
@@ -972,3 +1001,44 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .work-access-facts dd.muted { color: var(--muted); }
 .work-access h3 { margin: 16px 0 8px; font-size: var(--fs-2); }
 .work-readiness { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+
+/* #1388: the route is a pipeline. On a newly selected session the finished links fill one after
+   another and each step they reach lights up, so the route plays its progress once and then stays
+   still. Only a live step moves for as long as it runs: a stream flows along its incoming link and a
+   strip runs under it. Motion is transform only, inside clipped boxes, so the route never grows a
+   scrollbar; under reduced motion everything stays in its final state. */
+.work-flow-node, .work-flow-edge { position: relative; overflow: hidden; }
+.work-flow-edge { flex-basis: 32px; }
+.work-flow-edge.done, .work-flow-edge.active { background: var(--rule); }
+.work-flow-edge.done::before { content: ""; position: absolute; inset: 0; background: var(--ok); transform-origin: left center; animation: work-edge-fill 0.24s linear both; animation-delay: calc(var(--step, 0) * 240ms + 120ms); }
+.work-flow-node.done .work-flow-icon, .work-flow-node.current .work-flow-icon { animation: work-node-reach 0.2s linear both; animation-delay: calc(var(--step, 0) * 240ms); }
+.work-flow-edge.active::after { top: 0; right: 0; left: -12px; width: auto; height: 100%; border-radius: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 12px); box-shadow: none; animation: work-edge-stream 0.6s linear infinite; }
+.work-flow-edge.active.ok::after { background: repeating-linear-gradient(90deg, var(--ok) 0 6px, transparent 6px 12px); }
+.work-flow-edge.active.err::after { background: repeating-linear-gradient(90deg, var(--err) 0 6px, transparent 6px 12px); }
+.work-flow-edge.active.warn::after { background: repeating-linear-gradient(90deg, var(--warn) 0 6px, transparent 6px 12px); }
+.work-flow-node.current::after { content: ""; position: absolute; bottom: 0; left: 0; width: 40%; height: 2px; background: var(--primary); animation: work-node-run 1.4s ease-in-out infinite; }
+.work-flow-node.current.ok::after { background: var(--ok); }
+.work-flow-node.current.err::after { background: var(--err); }
+.work-flow-node.current.warn::after { background: var(--warn); }
+@keyframes work-edge-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes work-node-reach { from { color: var(--muted); } }
+@keyframes work-edge-stream { from { transform: translateX(0); } to { transform: translateX(12px); } }
+@keyframes work-node-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .work-flow-edge.done::before, .work-flow-node .work-flow-icon, .work-flow-edge.active::after, .work-flow-node.current::after { animation: none; }
+}
+
+/* #1388: «Сессия», «События» and «Хронология batch» read as a console: one sunken monospace box
+   with compact lines, inside the session's panel. */
+:is(#work-chat, #work-steps, .work-session-panel > #work-events) { padding: 8px 12px; border: 1px solid var(--ds-line); border-radius: var(--ds-radius); background: var(--ds-bg); font: var(--fs-1)/1.6 var(--ds-mono); }
+#work-steps { display: flex; flex-direction: column; gap: 4px; }
+.work-session-panel > #work-events .work-event { padding: 4px 0; border-bottom: 0; }
+
+/* #1388: on a laptop window (981-1500 px) the sessions column gives the route room for six whole
+   steps: shorter links, tighter steps, one line per name and state. */
+@media (min-width: 981px) and (max-width: 1500px) {
+  .work-fit .work-grid { grid-template-columns: 460px minmax(0, 1fr); }
+  .work-flow-edge { flex-basis: 12px; }
+  .work-flow-node { padding: 8px; }
+  .work-flow-node b, .work-flow-node small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
