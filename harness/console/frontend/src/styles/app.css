@@ -599,6 +599,8 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .work-head-line b { font-family: var(--text); }
 .work-deleting .hi { width: 12px; height: 12px; vertical-align: -2px; }
 .work-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+/* A session row sits under its batch line, so the list reads as a tree like the TUI. */
+[data-batch-group] > .work-item { padding-left: 16px; }
 /* #1355: a session row is the select button and its trash icon side by side (a button never nests
    another); task and batch headers keep their trash icon at the right edge. */
 .work-item { display: flex; align-items: center; gap: 4px; }

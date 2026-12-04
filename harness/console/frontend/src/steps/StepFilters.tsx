@@ -180,9 +180,10 @@ export function StepFilters({
                       {` · ${shortBatch(batch.batch_id)}`}
                       {created ? ` · ${created}` : ""}
                       {deleting ? (
-                        <span className="work-deleting" data-batch-deleting>
+                        <span className="work-deleting" data-batch-deleting title={stateText("deleting")}>
                           {" · "}
-                          <Icon name="trash" /> {stateText("deleting")}
+                          <Icon name="trash" />
+                          <span className="sr-only">{stateText("deleting")}</span>
                         </span>
                       ) : null}
                     </span>

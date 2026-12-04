@@ -46,7 +46,6 @@ from ...kernel import brand, i18n
 from ...kernel import reports
 from ...kernel.duration import compact_duration
 from ...kernel.execution_facts import ExecutionSummary, observe_execution
-from ...kernel.i18n_strings import STATE_LABELS
 from ...kernel.task_order import task_order_key
 from ..chrome import TopBar
 from ...kernel.runner import CommandRunner
@@ -293,12 +292,9 @@ def _batch_header(batch_id: str, created_at: str) -> str:
 
 def _header_text(language: str, line: HeaderLine) -> str:
     """The group line in `language`: a batch without a task says so in that language; a batch
-    marked for deletion gets the trash icon and the state label of that language."""
+    marked for deletion ends with the trash icon alone (#1388)."""
     text = f"{line.ticket or i18n.tr(language, 'Без задачи')} · {line.batch}"
-    if line.deleting:
-        ru, en = STATE_LABELS[BatchState.DELETING]
-        return f"{text} · {icons.DELETE} {en if language == 'en' else ru}"
-    return text
+    return f"{text} · {icons.DELETE}" if line.deleting else text
 
 
 def session_moment(stage: reports.StageEntry) -> str:
@@ -479,6 +475,10 @@ def mark_delete_values(
     }
 
 
+# A session line sits two columns right of its group line: the list reads as a tree (#1388).
+SESSION_INDENT = "  "
+
+
 def session_options(
     choices: list[tuple[str, str]],
     card: Callable[[str, str], Text],
@@ -487,13 +487,16 @@ def session_options(
 ) -> list[Option | None]:
     """One option per session with its card, a separator after each; the option id is the
     dispatch. The header lines of a task or batch group come before its first session as
-    disabled options without an id, in `language`. One list widget draws them all, so a long
+    disabled options without an id, in `language`; a session is indented under them by
+    `SESSION_INDENT`, so the list reads as a tree. One list widget draws them all, so a long
     ledger mounts no widget per session."""
     options: list[Option | None] = []
     for label, dispatch in choices:
         for line in (headers or {}).get(dispatch, []):
             options.append(Option(Text(_header_text(language, line)), disabled=True))
-        options += [Option(card(label, dispatch), id=dispatch), None]
+        row = Text(SESSION_INDENT)
+        row.append_text(card(label, dispatch))
+        options += [Option(row, id=dispatch), None]
     return options
 
 
@@ -1237,8 +1240,8 @@ class WorkerObservationScreen(ConsoleShell):
     ]
     DEFAULT_CSS = brand.shell_css("""
     WorkerObservationScreen #worker-panes { height: 1fr; }
-    WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 44; }
-    WorkerObservationScreen #worker-sessions { width: 48; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
+    WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 42; }
+    WorkerObservationScreen #worker-sessions { width: 44; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
     WorkerObservationScreen #worker-live { width: 2; height: 1; margin-left: 1; color: $success; }
     WorkerObservationScreen #worker-session-count { height: 1; padding: 0 1; color: $text-muted; }
     WorkerObservationScreen #worker-picker { height: 1fr; border: none; margin: 0; padding: 0; }

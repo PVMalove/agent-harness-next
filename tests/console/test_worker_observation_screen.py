@@ -261,9 +261,9 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
         for option in options
     ] == [
         ("#12 · batch-1 · 20-11 10:00", None, True),
-        ("#12 · qa", "dispatch-a", False),
+        ("  #12 · qa", "dispatch-a", False),
         (None, None),
-        ("#12 · developer", "dispatch-b", False),
+        ("  #12 · developer", "dispatch-b", False),
         (None, None),
     ]
 
@@ -296,7 +296,8 @@ def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -
 
     shown = [option for option in options if option is not None]
     assert [option.id for option in shown] == [dispatch for _, dispatch in choices]
-    assert str(shown[1].prompt) == "#1 · developer\ndispatch-1"
+    # A session sits two columns under its group line, so the list reads as a tree (#1388).
+    assert str(shown[1].prompt) == "  #1 · developer\ndispatch-1"
     # A separator follows every card, as the border under each list row did.
     assert options[1::2] == [None] * len(choices)
     assert session_options([], lambda label, dispatch: Text(label)) == []
@@ -638,10 +639,9 @@ def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is
             if option is not None and option.disabled
         ]
 
-    assert "#1354 · b-gone · 30-11 10:00 · × Удаляется" in rendered("ru")
-    english = rendered("en")
-    assert "#1354 · b-gone · 30-11 10:00 · × Being deleted" in english
-    assert not any("Удаляется" in line for line in english)
+    # The trash icon alone marks the batch, in either language (#1388).
+    assert "#1354 · b-gone · 30-11 10:00 · ×" in rendered("ru")
+    assert "#1354 · b-gone · 30-11 10:00 · ×" in rendered("en")
 
 
 def test_a_batch_line_carries_the_deleting_label_only_by_the_batch_state() -> None:
@@ -660,7 +660,7 @@ def test_a_batch_line_carries_the_deleting_label_only_by_the_batch_state() -> No
         for option in options
         if option is not None and option.disabled
     ]
-    assert not any("Being deleted" in line for line in lines)
+    assert not any(line.endswith("×") for line in lines)
 
 
 def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_with_the_approval() -> (
