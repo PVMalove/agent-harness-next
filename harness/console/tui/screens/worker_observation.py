@@ -1691,10 +1691,7 @@ class WorkerObservationScreen(ConsoleShell):
         return [
             Crumb("Главная", section=HOME_SECTION),
             Crumb("Оркестрация", section="Orchestration"),
-            Crumb(
-                brand.shorten(batch, 23),
-                action="open_batch" if batch in self._batches else None,
-            ),
+            Crumb(brand.shorten(batch, 23)),
             Crumb("Ход работы"),
         ]
 

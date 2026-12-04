@@ -619,3 +619,15 @@ def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_wit
     }
     live = delete_targets(_trash_view(), "d-live")
     assert live is not None and MarkDeleteDialog(live).level == "task"
+
+
+def test_the_batch_crumb_of_the_work_view_is_not_a_link() -> None:
+    """#1388: the batch crumb opened another batch's timeline; it is a plain label now."""
+    from types import SimpleNamespace
+
+    holder = SimpleNamespace(_batches=frozenset({"batch-1"}))
+
+    crumbs = WorkerObservationScreen._worker_crumbs(holder, {"batch_id": "batch-1"})  # type: ignore[arg-type]
+
+    assert [crumb.label for crumb in crumbs] == ["Главная", "Оркестрация", "batch-1", "Ход работы"]
+    assert not crumbs[2].is_link
