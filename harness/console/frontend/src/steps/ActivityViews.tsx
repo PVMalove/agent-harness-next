@@ -1,11 +1,9 @@
 /* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the summary,
    the KPI row, the session route, the timeline and the statistics. Counts come from the roster
    or the server's analytics; a figure without a source shows an explicit no-data state. */
-import type { ReactNode } from "react";
 import { Icon } from "../icons";
 import { compactDuration, useI18n } from "../i18n";
 import type { Language } from "../i18n";
-import { href } from "../navigation";
 import type { Analytics, Ledger, StageHead } from "../ws/ledger";
 import type { HeldStep, RosterDispatch } from "../ws/steps";
 
@@ -167,7 +165,6 @@ export function dispatchTarget(entry: RosterDispatch): DeleteTarget {
 /** The rows the event and step lists hold before they say how many they leave out; the lists
     scroll in their block. */
 export const EVENT_LIMIT = 50;
-export const STEP_LIMIT = 100;
 
 /** Whole minutes between an ISO time and `now`; null for an unknown time. */
 export function ageMinutes(iso: string, now: number): number | null {
@@ -319,23 +316,20 @@ function onStage(name: string, roles: string[], entry: RosterDispatch): boolean 
   return entry.purpose !== "publish";
 }
 
-/** The route of the selected session's batch: Architect -> Developer -> Review -> QA -> Publish -> PR. */
+/** The route of the selected session's batch: Architect -> Developer -> Review -> QA -> Publish -> PR,
+    the step diagram alone; the session's facts are in its tabs (#1388). */
 export function SessionRoute({
   session,
   dispatches,
   prState,
   now,
-  children,
 }: {
   session: RosterDispatch | null;
   dispatches: readonly RosterDispatch[];
   prState: string | null;
   now: number;
-  /** The session's own observation (in-process ledger facts, the runtime's execution), shown
-      under the route inside its scrolling panel. */
-  children?: ReactNode;
 }) {
-  const { t, language, section, state: stateText } = useI18n();
+  const { t, language, state: stateText } = useI18n();
   if (!session) {
     return (
       <section className="panel work-route-panel" id="work-route">
@@ -353,7 +347,6 @@ export function SessionRoute({
     return { name, state, icon, label: entry ? stateText(entry.state) : t("Не начат") };
   });
   steps.push({ name: "PR", state: prState ? "done" : "pending", icon: "pr", label: prState ? stateText(prState) : t("нет данных") });
-  const current = steps.find((step) => step.state === "current") ?? null;
   return (
     <section className="panel work-route-panel" id="work-route">
       <div className="panel-head">
@@ -400,22 +393,6 @@ export function SessionRoute({
             ))}
           </div>
         </div>
-        <div className={`work-current ${tone}`}>
-          <span>{t("Текущий шаг")}</span>
-          <b>{current ? current.name : "—"}</b>
-          <small>{current ? current.label : t("нет живого шага")}</small>
-        </div>
-        <div className="work-route-actions">
-          {session.ticket && (
-            <a className="btn" href={`${href("board")}?ticket=${encodeURIComponent(session.ticket)}`}>
-              <Icon name="board" /> {t("Открыть задачу")}
-            </a>
-          )}
-          <a className="btn" href={href("orchestration")}>
-            {section("Orchestration")} <Icon name="chevron" />
-          </a>
-        </div>
-        {children}
       </div>
     </section>
   );

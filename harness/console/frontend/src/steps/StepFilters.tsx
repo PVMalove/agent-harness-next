@@ -1,6 +1,6 @@
 /* The sessions panel: every dispatch of the roster is a dispatch filter, the selects a ticket and
    a role filter. Only observed facts: a quiet dispatch is not reported as stopped. With
-   `onMarkDelete` the task, batch and dispatch rows carry a trash icon, enabled by the server's
+   `onMarkDelete` the picked task, each batch line and each dispatch row carry one trash icon, enabled by the server's
    `batch_deletable` only (#1355). Like the TUI, a batch is one header line (task · batch · created)
    and a session one row of status icon, role, dispatch, moment and run time (#1388). */
 import { Icon } from "../icons";
@@ -102,6 +102,8 @@ export function StepFilters({
         <Icon name="trash" />
       </button>
     ) : null;
+  // One trash per line: the task's sits beside its picker, so a batch line carries only its own.
+  const taskOf = ticket ? taskGroups(roster.filter((entry) => entry.ticket === ticket))[0] : undefined;
   const stepCounts = new Map<string, number>();
   for (const { step } of steps) {
     if (step.dispatch_id) stepCounts.set(step.dispatch_id, (stepCounts.get(step.dispatch_id) ?? 0) + 1);
@@ -121,10 +123,13 @@ export function StepFilters({
                   className={`chip ${status === key ? "on" : ""}`}
                   type="button"
                   aria-pressed={status === key}
+                  aria-label={`${label} ${counts[key]}`}
+                  title={label}
                   data-status={key}
                   onClick={() => onStatus(key)}
                 >
-                  {label} {counts[key]}
+                  {/* A status chip is its row icon and count, so the chips and pickers share one row. */}
+                  {key === "all" ? label : <Icon name={STATUS_ICON[key]} />} {counts[key]}
                 </button>
               ))
             : null}
@@ -152,6 +157,7 @@ export function StepFilters({
             ))}
           </select>
         ) : null}
+        {ticket && taskOf ? trash(taskTarget(taskOf, roster), t("Пометить задачу на удаление")) : null}
         <select
           aria-label={t("Фильтр по роли")}
           value={filter.role ?? ""}
@@ -169,7 +175,7 @@ export function StepFilters({
         {shown.length === 0 ? <div className="work-empty">{t("Сессий пока нет")}</div> : null}
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} data-task-group={group.ticket}>
-            {group.batches.map((batch, place) => {
+            {group.batches.map((batch) => {
               const deleting = batch.batch_state === "deleting";
               const created = shortMoment(batch.batch_created_at);
               return (
@@ -187,7 +193,6 @@ export function StepFilters({
                         </span>
                       ) : null}
                     </span>
-                    {place === 0 ? trash(taskTarget(group, roster), t("Пометить задачу на удаление")) : null}
                     {trash(batchTarget(batch, roster), t("Пометить batch на удаление"))}
                   </div>
                   {batch.dispatches.map((entry) => {

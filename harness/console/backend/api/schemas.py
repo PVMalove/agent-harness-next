@@ -335,6 +335,12 @@ class WorkerSubscribeRequest(_Strict):  # type: ignore[explicit-any]
     offset: Annotated[int, Field(ge=0)] = 0
 
 
+class WorkerContextRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["worker.context"]
+    dispatch_id: DispatchId
+
+
 class StepsSubscribeRequest(_Strict):  # type: ignore[explicit-any]
     id: RequestId = None
     type: Literal["steps.subscribe"]
@@ -379,6 +385,7 @@ ConsoleRequest = Annotated[
     | SnapshotPageRequest
     | WorkerStepsRequest
     | WorkerSubscribeRequest
+    | WorkerContextRequest
     | StepsSubscribeRequest,
     Field(discriminator="type"),
 ]
@@ -797,6 +804,36 @@ class WorkerStepsReply(_Envelope):  # type: ignore[explicit-any]
     page: WorkerStepsPage
 
 
+class ReadinessCheck(_Strict):  # type: ignore[explicit-any]
+    name: Literal["Checkout", "Git metadata", "Ledger / inbox", "Self-report"]
+    state: Literal["ok", "fail", "skipped"]
+
+
+class WorkerContextView(_Strict):  # type: ignore[explicit-any]
+    """The launch facts and environment checks of one dispatch, the «Доступы» tab (#1388); ""
+    for a fact the ledger does not record. The worktree is its directory name, never a path;
+    `failure_error` is redacted."""
+
+    dispatch_id: str
+    role: str
+    runtime: str
+    model: str
+    effort: str
+    access_mode: str
+    runtime_session_id: str
+    snapshot_commit: str
+    worktree: str
+    failure_kind: str
+    failure_error: str
+    readiness: list[ReadinessCheck]
+
+
+class WorkerContextReply(_Envelope):  # type: ignore[explicit-any]
+    type: Literal["worker.context"]
+    ok: Literal[True]
+    context: WorkerContextView
+
+
 class ObservedSelfReport(_Strict):  # type: ignore[explicit-any]
     """The model an in-process worker reported for itself."""
 
@@ -999,6 +1036,7 @@ ConsoleReply = (
     | SnapshotPageReply
     | OrchestrationLockReply
     | WorkerStepsReply
+    | WorkerContextReply
     | StepsRosterReply
     | StepsReply
     | AdvisorCheckReply

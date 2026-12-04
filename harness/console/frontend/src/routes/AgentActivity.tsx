@@ -20,18 +20,14 @@ import {
   statusCounts,
 } from "../steps/ActivityViews";
 import type { SessionStatus } from "../steps/ActivityViews";
-import { ExecutionPanel } from "../steps/ExecutionPanel";
-import { InProcessPanel } from "../steps/InProcessPanel";
-import { SessionEvents } from "../steps/SessionEvents";
+import { SessionTabs } from "../steps/SessionTabs";
 import { StepFilters, newestFirst } from "../steps/StepFilters";
 import { MarkDeleteConfirm } from "../steps/MarkDeleteConfirm";
-import { StepList } from "../steps/StepList";
 import { StepSources } from "../steps/StepSources";
 import { useLiveSteps } from "../steps/useLiveSteps";
 import { useMarkDelete } from "../steps/useMarkDelete";
 import { TabList, TabPanels } from "../views/Tabs";
 import { parseOrchestration } from "../ws/ledger";
-import { filterSteps } from "../ws/steps";
 import type { StepFilter } from "../ws/steps";
 
 type Tab = "overview" | "timeline" | "stats";
@@ -133,10 +129,7 @@ export function AgentActivity() {
               roster={live.dispatches}
             />
             <div className="work-side">
-              <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
-                <InProcessPanel session={session} />
-                <ExecutionPanel session={session} />
-              </SessionRoute>
+              <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now} />
               {marking.running ? (
                 <p className="small muted" role="status" id="mark-delete-notice" data-kind="running">
                   {t("Пометка на удаление…")}
@@ -154,8 +147,7 @@ export function AgentActivity() {
               {marking.pending ? (
                 <MarkDeleteConfirm target={marking.pending} onConfirm={marking.confirm} onClose={marking.cancel} />
               ) : null}
-              <SessionEvents session={session} />
-              <StepList steps={filterSteps(steps, filter)} unavailable={live.orchestration === "unavailable"} />
+              <SessionTabs session={session} />
               <DecisionPanel kinds={["native-permission"]} hideWhenEmpty />
             </div>
           </div>

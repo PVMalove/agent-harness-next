@@ -1,10 +1,9 @@
-/* "Session events" of the mockup: the audit chronology of the selected session's batch
+/* The «Хронология batch» tab of a session (#1388): the audit chronology of its batch
    (reports.timeline), newest first. Only recorded facts; the agents' reasoning is never shown. */
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { parseTimeline } from "../ws/ledger";
-import type { RosterDispatch } from "../ws/steps";
 import { EVENT_LIMIT, roleIcon, roleName } from "./ActivityViews";
 
 const KINDS: Record<string, string> = {
@@ -15,7 +14,7 @@ const KINDS: Record<string, string> = {
   risk: "риск",
 };
 
-function BatchEvents({ batchId }: { batchId: string }) {
+export function BatchEvents({ batchId }: { batchId: string }) {
   const { t } = useI18n();
   const screen = useScreen({ type: "reports.timeline", params: { batch_id: batchId } }, parseTimeline);
   if (screen.error && !screen.data) {
@@ -51,22 +50,5 @@ function BatchEvents({ batchId }: { batchId: string }) {
         </div>
       ))}
     </>
-  );
-}
-
-export function SessionEvents({ session }: { session: RosterDispatch | null }) {
-  const { t } = useI18n();
-  return (
-    <section className="panel work-events-panel" id="work-events-panel">
-      <div className="panel-head">
-        <h2>
-          {t("События сессии")} <span id="work-events-id">{session ? session.ticket || session.batch_id : "—"}</span>
-        </h2>
-        <span className="small muted">{t("наблюдаемые факты")}</span>
-      </div>
-      <div className="work-events" id="work-events" tabIndex={0} role="region" aria-label={t("События сессии")}>
-        {session ? <BatchEvents key={session.batch_id} batchId={session.batch_id} /> : <div className="work-empty">{t("Событий нет.")}</div>}
-      </div>
-    </section>
   );
 }

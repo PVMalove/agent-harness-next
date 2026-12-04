@@ -1,23 +1,22 @@
-/* Agent activity in the real build over a mocked socket: steps arrive without a reload, the
-   dispatch and role filters narrow the list, and the route fits 1440 and 390 px without
-   horizontal overflow, unfiltered and filtered.
+/* Agent activity in the real build over a mocked socket: the sessions on the left, the route and
+   the session tabs of the TUI on the right (#1388), at 1440 and 390 px without horizontal overflow.
 
    Manual mockup-match checklist (docs/design/web-console-mockups, #agent-activity; PR body):
    - [ ] Заголовок «Ход работы», подзаголовок о том, что внутренние рассуждения не показываются,
          кнопка «Оркестрация» справа, как в .page-title.work-title макета.
-   - [ ] Строка вкладок показывает одну вкладку «Обзор»; «Таймлайн», «Статистика», KPI и сводка
-         сессий не выводятся (вне объёма).
    - [ ] Панель «Источники шагов»: Claude Code с пилюлей «структура доступна» (mint) и Codex
          с пилюлей «структура недоступна» (violet), две колонки на 1440 и одна на 390.
-   - [ ] Панель «Сессии» слева на всю высоту: заголовок batch одной строкой (задача · batch · дата),
-         строка .work-row — значок статуса, роль, dispatch, дата без года и время работы; статусы,
-         тикет и роль в одной строке .work-filters, все сессии без ограничения; выбранная строка
-         подсвечена (.on). Маршрут, события и шаги — справа друг под другом.
-   - [ ] Список «Шаги и события» вместо схемы маршрута: время, роль, текст и детали в .work-event;
-         строки оркестрации подписаны «Оркестрация», Codex-строки несут «структура недоступна».
-   - [ ] В списке нет thinking, входов инструментов и сырого JSON.
-   - [ ] На 390 px сетка складывается в одну колонку, горизонтального скролла страницы нет.
-   - [ ] Цвета, шрифты и отступы взяты из execution-console.css без переопределений. */
+   - [ ] Панель «Сессии» слева на всю высоту сетки: заголовок batch одной строкой (задача · batch ·
+         дата) с одной корзиной, строка .work-row — значок статуса, роль, dispatch, дата без года и
+         время работы; статусы, задача, роль и корзина выбранной задачи в одной строке .work-filters.
+   - [ ] Справа «Маршрут сессии» — только схема шагов, под ним вкладки как в TUI: «Сессия»,
+         «События», «Хронология batch», «Выполнение», «Доступы».
+   - [ ] «Сессия» — чат: сообщения ИИ пузырями с аватаром роли, вызов инструмента строкой
+         со свёрнутым результатом, итог и ошибка карточками; прокрутка внутри вкладки.
+   - [ ] «События» — строка на шаг со значком вида, фильтр видов и легенда.
+   - [ ] Нет thinking, входов инструментов и сырого JSON.
+   - [ ] Страница прокручивается, но не длиннее 1,7 высоты окна; на 390 px сетка в одну колонку,
+         горизонтального скролла нет. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -32,10 +31,37 @@ const FEED = read("live-steps.json") as { roster: Body; steps: Body; later: Body
 
 const send = (ws: WebSocketRoute, body: Body) => ws.send(JSON.stringify({ v: 1, ok: true, ...body }));
 
-/** Answers Home and the step feed; `later()` sends the steps that arrive after the first ones. */
+const WORKER_STEPS = [
+  { kind: "output", text: "Смотрю тесты сервера" },
+  { kind: "tool", text: "Read" },
+  { kind: "tool-result", text: "line 1\nline 2", thinking: "THINK-SECRET" },
+  { kind: "error", text: "Тест упал" },
+  { kind: "result", text: "Тесты сервера прошли" },
+];
+
+const CONTEXT = {
+  role: "developer",
+  runtime: "claude",
+  model: "claude-opus-5-5",
+  effort: "high",
+  access_mode: "container",
+  runtime_session_id: "sess-1",
+  snapshot_commit: "0123456789ab",
+  worktree: "issue-885-x",
+  failure_kind: "",
+  failure_error: "",
+  readiness: [
+    { name: "Checkout", state: "ok" },
+    { name: "Git metadata", state: "skipped" },
+    { name: "Ledger / inbox", state: "skipped" },
+    { name: "Self-report", state: "ok" },
+  ],
+};
+
+/** Answers Home, the step feed and the reads of the session tabs. */
 async function mockSocket(page: Page) {
   const subscriptions: Body[] = [];
-  let later: () => void = () => undefined;
+  const reads: Body[] = [];
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((message) => {
       const request = JSON.parse(String(message)) as Body;
@@ -46,11 +72,29 @@ async function mockSocket(page: Page) {
         subscriptions.push(request);
         send(ws, { id, type: "steps.subscribe", ...FEED.roster });
         send(ws, { id, type: "steps.subscribe", ...FEED.steps });
-        later = () => send(ws, { id, type: "steps.subscribe", ...FEED.later });
+      } else if (request.type === "worker.steps") {
+        reads.push(request);
+        const steps = Number(request.offset) === 0 ? WORKER_STEPS : [];
+        const page = {
+          dispatch_id: request.dispatch_id,
+          source: "structured",
+          structure: "available",
+          state: "connected",
+          reason: null,
+          message: "",
+          offset: Number(request.offset) + 400,
+          reset: false,
+          more: false,
+          last_step_age_seconds: 1,
+          steps,
+        };
+        send(ws, { id, type: "worker.steps", page });
+      } else if (request.type === "worker.context") {
+        send(ws, { id, type: "worker.context", context: { ...CONTEXT, dispatch_id: request.dispatch_id } });
       }
     });
   });
-  return { subscriptions, later: () => later() };
+  return { subscriptions, reads };
 }
 
 async function open(page: Page, width: number) {
@@ -58,32 +102,50 @@ async function open(page: Page, width: number) {
   await page.clock.setFixedTime(new Date("2026-11-06T10:35:00Z"));
   await page.goto(`${base()}/#/agent-activity`);
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
-  // 13 steps; close steps of one source make one row each (8 rows).
-  await expect(page.locator("#work-steps .work-event")).toHaveCount(8);
+  await expect(page.locator("#work-chat .chat-msg")).toHaveCount(1);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
-const texts = (page: Page) => page.locator(".work-event .work-event-main b");
+const tabs = (page: Page) => page.locator("#work-session");
 
-test("new steps arrive without a reload and the filters narrow the list", async ({ page }) => {
+test("the session tabs read the selected session: chat, events with a filter, access", async ({ page }) => {
   const feed = await mockSocket(page);
   await open(page, 1440);
-  const navigations: string[] = [];
-  page.on("framenavigated", (frame) => navigations.push(frame.url()));
-  feed.later();
-  await expect(texts(page).last()).toHaveText("Тесты сервера прошли");
-  expect(navigations).toEqual([]);
   expect(feed.subscriptions).toHaveLength(1);
+  await expect(tabs(page).getByRole("tab")).toHaveText(["Сессия", "События", "Хронология batch", "Выполнение", "Доступы"]);
+  const chat = page.locator("#work-chat");
+  await expect(chat.locator(".chat-bubble").first()).toHaveText("Смотрю тесты сервера");
+  await expect(chat.locator(".chat-tool summary")).toHaveText("line 1 · ещё 1 строк");
+  await expect(chat.locator(".chat-card")).toHaveCount(2);
+  await expect(chat).not.toContainText("THINK-SECRET");
+
+  await tabs(page).getByRole("tab", { name: "События" }).click();
+  await expect(page.locator("#work-steps .work-event")).toHaveCount(5);
   await expect(page.locator("#work-steps")).not.toContainText("{");
+  await tabs(page).getByLabel("Фильтр событий").selectOption("tool");
+  await expect(page.locator("#work-steps .work-event-main b")).toHaveText(["Read", "line 1"]);
+
+  await tabs(page).getByRole("tab", { name: "Доступы" }).click();
+  await expect(page.locator("#work-access .work-access-facts dt")).toHaveCount(9);
+  await expect(page.locator("#work-access .work-readiness li")).toHaveCount(4);
 
   await page.locator('[data-dispatch="dispatch-rev"]').click();
-  await expect(texts(page)).toHaveText(["exec"]);
-  await expect(page.locator("#work-steps .work-cluster-toggle")).toHaveText("×2");
-  await expect(page.locator("#work-steps .orch-pill")).toHaveText(["структура недоступна"]);
-  await page.locator('[data-dispatch="dispatch-rev"]').click();
-  await page.getByLabel("Фильтр по роли").selectOption("architect");
-  await expect(texts(page)).toHaveText(["Гейт dispatch-arch: accept"]);
-  await expect(page.locator("#work-steps .work-cluster-toggle")).toHaveText("×2");
+  await expect.poll(() => feed.reads.at(-1)?.dispatch_id).toBe("dispatch-rev");
+  expect(feed.reads.at(-1)?.offset).toBe(0);
+});
+
+test("a task, a batch and a dispatch each carry one trash icon", async ({ page }) => {
+  await mockSocket(page);
+  await open(page, 1440);
+  const heads = page.locator("[data-batch-title]");
+  const count = await heads.count();
+  expect(count).toBeGreaterThan(0);
+  for (let index = 0; index < count; index += 1) await expect(heads.nth(index).locator(".work-trash")).toHaveCount(1);
+  await expect(page.locator('.work-filters [data-trash="ticket"]')).toHaveCount(0);
+  const ticket = page.locator("#work-ticket");
+  const value = await ticket.locator("option").nth(1).getAttribute("value");
+  await ticket.selectOption(value!);
+  await expect(page.locator('.work-filters [data-trash="ticket"]')).toHaveCount(1);
 });
 
 for (const width of [1440, 390]) {
@@ -91,21 +153,24 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // All 7 sessions and one-line step rows inside their own scroll region.
     await expect(page.locator(".work-sessions .work-row")).toHaveCount(7);
-    const heights = await page.locator("#work-steps .work-event").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-    expect(heights.filter((height) => height > (width > 720 ? 32 : 52))).toEqual([]);
-    const panels = await page.locator(".work-page .panel").evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1).length);
-    expect(panels).toBe(0);
-  });
-
-  test(`agent activity filtered by dispatch at ${width} px`, async ({ page }) => {
-    await mockSocket(page);
-    await open(page, width);
-    await page.locator('[data-dispatch="dispatch-dev"]').click();
-    await expect(page.locator("#work-steps .work-event")).toHaveCount(2);
-    await page.locator("#work-steps").scrollIntoViewIfNeeded();
-    await expect(page.locator("#work-steps .work-event").first()).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const wide = await page
+      .locator(".work-page .panel")
+      .evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.className));
+    expect(wide).toEqual([]);
+    if (width > 980) {
+      // The page scrolls, at most 1.7 window heights; the chips and pickers share one row.
+      const height = await page.evaluate(() => {
+        const main = document.querySelector("main#content") as HTMLElement;
+        return Math.max(main.scrollHeight, document.documentElement.scrollHeight);
+      });
+      expect(height).toBeLessThanOrEqual(Math.ceil(900 * 1.7));
+      const tops = await page
+        .locator(".work-filters :is(.chips, select)")
+        .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(8);
+      const chat = await page.locator("#work-chat").evaluate((node) => getComputedStyle(node).overflowY);
+      expect(chat).toBe("auto");
+    }
   });
 }

@@ -3209,3 +3209,41 @@ EN.update(
 def state_labels() -> dict[str, dict[str, str]]:
     """The state labels as the SPA reads them: state -> {\"ru\": ..., \"en\": ...}."""
     return {state: {"ru": ru, "en": en} for state, (ru, en) in STATE_LABELS.items()}
+
+
+# The tabs of a session in «Ход работы» (#1388): the chat, the step events with their kinds and
+# legend, the launch facts and environment checks of «Доступы».
+EN.update(
+    {
+        "Вкладки сессии": "Session tabs",
+        "Фильтр событий": "Event filter",
+        "Легенда": "Legend",
+        "инструмент": "tool",
+        "результат": "result",
+        "разрешение": "permission",
+        "стадия QA": "QA stage",
+        "система": "system",
+        "лог": "log",
+        "stderr": "stderr",
+        "ещё {count} строк": "{count} more lines",
+        "Шаги worker недоступны: {code}": "Worker steps unavailable: {code}",
+        "Структура недоступна: показан хвост обычного лога worker.": (
+            "Structure unavailable: showing the tail of the plain worker log."
+        ),
+        "Данные проверки не получены: {code}": "Check data not received: {code}",
+        "Runtime": "Runtime",
+        "Worktree": "Worktree",
+        "Snapshot": "Snapshot",
+        "Модель": "Model",
+        "Усилие": "Effort",
+        "Запуск": "Launch",
+        "Готовность окружения": "Environment readiness",
+        "подтверждено": "confirmed",
+        "опровергнуто": "refuted",
+        "не проверено": "not checked",
+        "Runtime не наблюдает это выполнение: dispatch не in-process и не под надзором runtime.": (
+            "The runtime does not observe this execution: the dispatch is neither in-process"
+            " nor supervised by the runtime."
+        ),
+    }
+)
