@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -221,7 +223,11 @@ def test_a_confirmed_mark_delete_runs_the_coordinator_with_the_selector_and_the_
     started: list[list[str]] = []
 
     async def record(
-        argv: list[str], *, cwd: Path, on_output: object, cancel_event: object
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        on_output: Callable[[str, str], None],
+        cancel_event: threading.Event,
     ) -> int:
         started.append(list(argv))
         return 0
