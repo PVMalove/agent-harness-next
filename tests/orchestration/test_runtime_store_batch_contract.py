@@ -33,9 +33,12 @@ from .runtime_store_support import (
     DISPATCH_IDS,
     SNAPSHOT_COMMIT,
     STATE_REL,
+    ServingRuntime,
     Store,
     build_state,
     coordinator,
+    coordinator_with,
+    legacy_closed_batch_with_live_status,
     load as load_object,
     migrate,
     store_call,
@@ -914,28 +917,6 @@ def _decisions(store: Store) -> list[JsonObject]:
     return found
 
 
-def _set_store_status(store: Store, state: str) -> None:
-    revision = store.revisions(store.status_path)[store.status_path]
-    status = _record(store, store.status_path)
-    status["state"] = state
-    store_call(
-        store.repo,
-        store.runtime,
-        "state.write",
-        {
-            "mutations": [
-                {
-                    "op": "replace",
-                    "path": store.status_path,
-                    "content": _canonical(status),
-                    "expected_revision": revision,
-                }
-            ]
-        },
-        batch_id=store.batch,
-    )
-
-
 def _with_base_branch(store: Store) -> None:
     (store.repo / ".harness" / "project.json").write_text(
         json.dumps({"qa_gate_commands": ["true"], "base_branch": "master"}), encoding="utf-8"
@@ -974,18 +955,26 @@ def test_mark_delete_marks_a_closed_batch_and_records_the_human_approval(store: 
 
 
 def test_mark_delete_moves_a_live_status_of_a_closed_batch_in_the_same_request(
-    store: Store,
+    tmp_path: Path,
 ) -> None:
-    _set_store_status(store, "blocked")
-    _abandon(store, store.batch)
-    _set_store_status(store, "working")
+    if sys.platform == "win32":
+        pytest.skip("the seam tests drive a Unix-socket runtime")
+    # The store refuses to give a dispatch of a closed batch a live status again (#1370), so only
+    # a file ledger an older coordinator left brings this state into the store.
+    repo, batch, dispatch = legacy_closed_batch_with_live_status(tmp_path)
+    runtime = ServingRuntime(repo)
+    try:
+        marking = ("batch", "mark-delete", "--batch", batch, *HUMAN, "--reason", "merged")
+        result = _marked(coordinator_with(repo, runtime, *marking))
 
-    result = _marked(_mark(store, "--batch", store.batch, *HUMAN, "--reason", "merged"))
-
-    assert result["marked"] == [{"batch_id": store.batch, "dispatch_statuses": [store.dispatch]}]
-    assert _record(store, store.batch_path)["state"] == "deleting"
-    assert _record(store, store.status_path)["state"] == "deleting"
-    assert store.validate(full=True)["valid"] is True
+        assert result["marked"] == [{"batch_id": batch, "dispatch_statuses": [dispatch]}]
+        batch_path, status_path = f"batches/{batch}.json", f"dispatch-status/{dispatch}.json"
+        records = store_records(repo, runtime, batch_path, status_path)
+        assert records[batch_path]["state"] == "deleting"
+        assert records[status_path]["state"] == "deleting"
+        assert store_call(repo, runtime, "state.validate", {"full": True})["valid"] is True
+    finally:
+        runtime.stop()
 
 
 def test_mark_delete_by_ticket_skips_an_open_batch_and_marks_it_once_closed(store: Store) -> None:

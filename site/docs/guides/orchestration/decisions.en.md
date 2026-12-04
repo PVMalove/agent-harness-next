@@ -27,7 +27,9 @@ or `fallback`, and `fallback` always means `unknown`.
 
 The `code_test` domain is proven by a finding in a review, a warning/blocker severity on an axis, an explicit retry that
 the reviewer assigned, a failed check, an open carried item, a confirmed project defect during
-QA preparation, a conflict-resolver report with `resolver.cause: task-defect`, and a shifted candidate (it
+QA preparation, a conflict-resolver report with `resolver.cause: task-defect`, a developer report with
+`outcome: blocked` and a structured `scope_extension` whose paths the batch scope now holds (reason
+category `requirements`), and a shifted candidate (it
 changed after the dispatch was pinned). The coordinator treats a shifted candidate as `code_test`
 on purpose: the ledger proves that the work itself changed, so the route stays a developer retry
 and spends the budget, as it did before the domains appeared. A `retry_reason_classifier` hint is not proof:

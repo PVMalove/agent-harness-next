@@ -765,6 +765,50 @@ def open_dispatch_statuses(generation: Path, batch: JsonObject) -> list[tuple[st
     return live
 
 
+def refuse_live_status_in_closed_batch(
+    batch: JsonObject, dispatch_id: str, status: object
+) -> None:
+    """The reverse direction of invariant I2 (#1370): a dispatch of a closed batch must not get a
+    live ``dispatch_status``; ``blocked``, ``failed`` and the closed statuses stay allowed."""
+    state = batch.get("state")
+    if status not in OPEN_DISPATCH_STATUSES or state not in TERMINAL_BATCH_STATES:
+        return
+    batch_id = batch.get("batch_id")
+    raise LedgerError(
+        f"ledger refuses to move dispatch {dispatch_id} to the live dispatch_status {str(status)!r}: "
+        f"its batch {batch_id} is {state!r}",
+        remedy="a closed batch takes no live dispatch status: leave the dispatch blocked, failed "
+        f"or closed, or continue the work in a new batch (`batch create --supersedes {batch_id}`) "
+        "(ADR 0048)",
+    )
+
+
+def _refuse_live_status_write(generation: Path, relative: str, value: JsonObject) -> None:
+    """Apply ``refuse_live_status_in_closed_batch`` to a write of a ``dispatch-status`` record."""
+    if not relative.startswith(f"{DispatchStatusRecord.directory}/"):
+        return
+    dispatch_id = Path(relative).stem
+    batch = _batch_of_dispatch(generation, dispatch_id)
+    if batch is not None:
+        refuse_live_status_in_closed_batch(batch, dispatch_id, value.get("state"))
+
+
+def _batch_of_dispatch(generation: Path, dispatch_id: str) -> JsonObject | None:
+    """The batch record ``dispatch_id`` belongs to, when both records exist.
+
+    Point reads only: the ``dispatches`` collection of a long history exceeds one frame (#1380)."""
+    dispatch = generation / DispatchRecord.directory / f"{dispatch_id}.json"
+    if not state_view.is_file(dispatch):
+        return None
+    batch_id = _read(dispatch, "dispatch record").get("batch_id")
+    if not isinstance(batch_id, str) or not batch_id:
+        return None
+    batch = generation / BatchRecord.directory / f"{batch_id}.json"
+    if not state_view.is_file(batch):
+        return None
+    return _read(batch, "batch record")
+
+
 class LifecycleLedger:
     """Own the selected versioned record generation and its append-only audit."""
 
@@ -1448,6 +1492,8 @@ class LifecycleLedger:
         if not artifact:
             _validate_record_state(path.parent.name, value)
         generation, relative = self._selected_path(path)
+        if not artifact:
+            _refuse_live_status_write(generation, relative, value)
         unit = self._unit()
         if unit is not None:
             existing = unit.view.read(relative)
@@ -1534,6 +1580,7 @@ class LifecycleLedger:
                         remedy="use the recovery command to bind approval and transition in one audit record",
                     )
             transition.update({"from": before.get("state"), "to": value.get("state")})
+        _refuse_live_status_write(generation, relative, value)
         if unit is not None:
             # The runtime derives the transition record (hashes, states) from the stored row.
             unit.replace(relative, value, _canonical(value), decision=decision)

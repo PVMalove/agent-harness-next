@@ -17,6 +17,7 @@ from harness.json_types import JsonObject
 from harness.orchestration import coordinator
 from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import CoordinatorError
+from harness.orchestration.workflow import decisions
 from harness.orchestration.workflow.reports import _validate_report, _validate_reported_commit_plan
 from tests.orchestration import test_coordinator as coordinator_tests
 
@@ -92,7 +93,10 @@ def test_report_changed_files_outside_scope_recovers_inside_the_write_paths() ->
 
 
 @pytest.fixture
-def narrow_batch(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[object, str, JsonObject]]:
+def narrow_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[coordinator_tests.CoordinatorRetryRoutingTests]:
+    """A file-ledger fixture whose batch plan allows only ``services/**``."""
     fixture = coordinator_tests.CoordinatorRetryRoutingTests()
     fixture.file_ledger = True
     fixture.setUp()
@@ -103,20 +107,28 @@ def narrow_batch(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[object, str,
         lambda: {**plan, "allowed_path": ["services/**"], "definition_of_done": ["register the service"]},
     )
     try:
-        batch_id = fixture._create_batch()["batch_id"]
-        brief = fixture._dispatch(batch_id, "architect")["brief"]
-        fixture._start(brief["dispatch_id"])
-        report = {
-            **fixture._base_report(brief, "architect"),
-            "commit_plan": PLAN,
-            "scope_extension": EXTENSION,
-        }
-        fixture._submit(brief["dispatch_id"], report)
-        yield fixture, batch_id, brief
+        yield fixture
     finally:
         fixture.tearDown()
         # Undo the fixture's patches (addCleanup), or they leak into the next tests of the worker.
         fixture.doCleanups()
+
+
+@pytest.fixture
+def narrow_batch(
+    narrow_plan: coordinator_tests.CoordinatorRetryRoutingTests,
+) -> tuple[coordinator_tests.CoordinatorRetryRoutingTests, str, JsonObject]:
+    fixture = narrow_plan
+    batch_id = fixture._create_batch()["batch_id"]
+    brief = fixture._dispatch(batch_id, "architect")["brief"]
+    fixture._start(brief["dispatch_id"])
+    report = {
+        **fixture._base_report(brief, "architect"),
+        "commit_plan": PLAN,
+        "scope_extension": EXTENSION,
+    }
+    fixture._submit(brief["dispatch_id"], report)
+    return fixture, batch_id, brief
 
 
 @pytest.mark.fmea
@@ -173,3 +185,137 @@ def test_the_auto_policy_extends_the_scope_without_a_human() -> None:
         fixture.tearDown()
         # `_auto_batch` patches config._config with addCleanup: undo it for the next tests.
         fixture.doCleanups()
+
+
+@pytest.mark.parametrize("file_ledger", [True, False])
+def test_a_standalone_auto_decide_extends_the_scope_before_the_commit_plan_gate(
+    file_ledger: bool,
+) -> None:
+    # Issue #1345: a report with risks is not accepted by the report submit chain, so the
+    # separate batch auto-decide decides it and must not stop at the commit-plan gate.
+    fixture = coordinator_tests.CoordinatorRetryRoutingTests()
+    fixture.file_ledger = file_ledger
+    fixture.setUp()
+    try:
+        fixture._auto_batch(
+            allowed_path=["services/**"], definition_of_done=["register the service"]
+        )
+        architect = fixture._auto_dispatch("architect")
+        fixture._start(architect["dispatch_id"])
+        fixture._submit(
+            architect["dispatch_id"],
+            {
+                **fixture._base_report(architect, "architect"),
+                "commit_plan": PLAN,
+                "scope_extension": EXTENSION,
+                "risks": {"status": "present", "details": "the registry is shared"},
+            },
+        )
+        assert "decision" not in fixture._batch_record(fixture.batch_id)["dispatches"][0]
+
+        decided = fixture._auto_decide()
+
+        assert decided["stop"] is None
+        assert decided["decision"] == "accept"
+        batch = fixture._batch_record(fixture.batch_id)
+        assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
+        [extension] = batch["scope_extensions"]
+        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+    finally:
+        fixture.tearDown()
+        fixture.doCleanups()
+
+
+@pytest.mark.parametrize("file_ledger", [True, False])
+def test_auto_decide_retries_a_developer_blocked_on_a_scope_extension(
+    file_ledger: bool,
+) -> None:
+    # Issue #1377: the developer is blocked only because it needs a path outside the batch scope.
+    # The auto policy appends the path inside the writer's ceiling and retries the developer with
+    # a structured reason instead of stopping on an unknown one.
+    fixture = coordinator_tests.CoordinatorRetryRoutingTests()
+    fixture.file_ledger = file_ledger
+    fixture.setUp()
+    try:
+        developer = fixture._auto_developer_brief(
+            allowed_path=["services/**"], definition_of_done=["register the service"]
+        )
+        candidate, changed = fixture._developer_commit("x")
+        fixture._submit(
+            developer["dispatch_id"],
+            fixture._developer_report(
+                developer,
+                candidate,
+                changed,
+                outcome="blocked",
+                blockers={
+                    "status": "present",
+                    "details": "the service must also be registered in harness/registry.py",
+                },
+                checks_run=fixture._checks(developer, "not_run"),
+                scope_extension=EXTENSION,
+            ),
+        )
+
+        decided = fixture._auto_decide()
+
+        assert decided["stop"] is None
+        assert (decided["decision"], decided["route"]) == ("retry", "developer-retry")
+        routing = decided["auto_decision"]["evidence"]["route_preview"]
+        assert (routing["reason_category"], routing["failure"]["domain"]) == (
+            "requirements",
+            "code_test",
+        )
+        # The retry spends retry_policy.max_developer_retries: the budget bounds repeated requests.
+        assert decisions.spends_developer_budget(routing)
+        batch = fixture._batch_record(fixture.batch_id)
+        assert batch.get("auto_stop") is None
+        assert effective_allowed_paths(batch) == ["services/**", "harness/registry.py"]
+        [extension] = batch["scope_extensions"]
+        assert (extension["approver"], extension["approved_by"]) == ("policy", "policy:auto")
+        assert extension["dispatch_id"] == developer["dispatch_id"]
+        if file_ledger:
+            assert any(
+                audit.get("decision") == "scope-extension"
+                for audit in fixture._decision_audits(fixture.batch_id)
+            )
+        retry = fixture._auto_dispatch("developer")
+        assert "harness/registry.py" in retry["write_paths"]
+    finally:
+        fixture.tearDown()
+        fixture.doCleanups()
+
+
+@pytest.mark.parametrize("extended", [False, True], ids=["no-extension", "extend-scope"])
+def test_a_manual_retry_names_requirements_only_once_the_scope_holds_the_extension(
+    narrow_plan: coordinator_tests.CoordinatorRetryRoutingTests, extended: bool
+) -> None:
+    # Issue #1377 changes the automatic path only: a human retry of a blocked developer report
+    # with a scope_extension stays unknown until `batch extend-scope` appends the paths.
+    fixture = narrow_plan
+    batch_id = fixture._create_batch()["batch_id"]
+    fixture._accepted_architect(batch_id)
+    developer = fixture._dispatch(batch_id, "developer")["brief"]
+    fixture._start(developer["dispatch_id"])
+    candidate, changed = fixture._developer_commit("x")
+    fixture._submit(
+        developer["dispatch_id"],
+        fixture._developer_report(
+            developer,
+            candidate,
+            changed,
+            outcome="blocked",
+            blockers={"status": "present", "details": "harness/registry.py is outside the scope"},
+            checks_run=fixture._checks(developer, "not_run"),
+            scope_extension=EXTENSION,
+        ),
+    )
+    if extended:
+        coordinator.extend_scope(fixture._args(batch=batch_id, **fixture._approval()))
+
+    decided = fixture._decide(batch_id, "retry")
+
+    routing = decided["dispatches"][-1]["decision"]["routing"]
+    expected = ("requirements", "code_test") if extended else ("unknown", "unknown")
+    assert (routing["reason_category"], routing["failure"]["domain"]) == expected
+    assert decisions.spends_developer_budget(routing) is extended

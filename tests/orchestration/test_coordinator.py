@@ -227,6 +227,11 @@ def _init_repo(tmp: Path) -> Path:
     repo = tmp / "work"
     repo.mkdir()
     _git(repo, "init")
+    # A detached auto maintenance after a push or commit writes maintenance.lock while setUp
+    # copies the template, and copytree fails on the vanished file.
+    for path in (origin, repo):
+        _git(path, "config", "maintenance.auto", "false")
+        _git(path, "config", "gc.auto", "0")
     _git(repo, "config", "user.email", "test@example.invalid")
     _git(repo, "config", "user.name", "Test")
     (repo / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")

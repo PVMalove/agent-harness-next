@@ -11,6 +11,53 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.3, 3 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 1 · Изменено: 1 · Исправлено: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.3">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: batch не закрывается с живым dispatch и не оживляет dispatch после закрытия, `batch auto-decide` продолжает работу после блокера разработчика со `scope_extension`, а консоль показывает прогресс batch по ролям и группирует «Ход работы» по задачам.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Прогресс batch по ролям]:** `batch list` возвращает для каждого batch поле `progress`: роли конвейера по порядку, статус и число попыток каждой. Поэтому вкладка Orchestration в TUI и web-консоли показывает все batch, а не только последние три, и рисует у каждого полосу прогресса. Выбор batch открывает «Ход работы» только по его dispatch: в web это `agent-activity?batch=<id>`, в TUI — Enter; хронологию batch в TUI теперь открывает клавиша `t`. (#1351)
+
+    **Изменено**
+
+    - **[«Ход работы» по задачам]:** Web-консоль и TUI группируют сессии «Хода работы» по задаче. Задачи идут по убыванию номера тикета, batch одной задачи — от нового к старому, dispatch внутри batch — в порядке конвейера. Ростер `steps.subscribe` получил поле `batch_created_at`. У dispatch закрытого batch состояние берётся из записи batch, поэтому устаревшая запись `dispatch-status` больше не показывает его как выполняемый. (#1349)
+
+    **Исправлено**
+
+    - **[Закрытие batch с живым dispatch]:** Runtime store и координатор отказываются закрыть batch, пока у одного из его dispatch остаётся живой статус (`approved`, `working` и другие открытые); отказ называет эти dispatch. `batch abandon` и `batch not-required` теперь сами закрывают живые статусы, даже если запись batch уже считает dispatch закрытым, а `ledger validate` показывает уже существующие расхождения в поле `warnings` и оставляет ledger валидным. (#1350)
+    - **[Оживление dispatch закрытого batch]:** Runtime store и координатор больше не переводят `dispatch_status` dispatch закрытого batch обратно в живое состояние, например когда QA-прогон без отчёта возвращает dispatch в `approved`: отказ называет batch и его состояние и ничего не пишет. Перевод в `blocked`, `failed` или закрытое состояние по-прежнему проходит, а работу закрытого batch продолжает новый batch. (#1370)
+    - **[Блокер разработчика со scope_extension]:** `batch auto-decide` больше не останавливает batch со стопом `no-automatic-route`/`unknown-reason`, если разработчик вернул `outcome: blocked` и запросил недостающий путь в `scope_extension`. Политика `auto` добавляет путь, если он не выходит за write ceiling роли, и назначает developer retry с причиной `requirements`. Такой retry тратит попытку из `retry_policy.max_developer_retries`, поэтому повторные запросы не зацикливают batch. (#1377)
+
+## v2.1.2, 3 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Исправлено: 2 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.2">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: `batch auto-decide` применяет `scope_extension` architect-а до gate `commit-plan`, а координатор читает не-ASCII имена файлов.</p>
+
+??? note "Полные заметки"
+
+    **Исправлено**
+
+    - **[Расширение scope в auto-decide]:** Отдельный `batch auto-decide` больше не останавливает batch на gate `commit-plan`, когда architect запросил `scope_extension` внутри write ceiling writer-а: политика оценивает отчёт на scope вместе с расширением, добавляет расширение и принимает отчёт, как это делает цепочка `report submit`. Раньше такой отчёт, например с `risks.status: present`, требовал ручного `batch extend-scope` и `batch resume-stop`. (#1345)
+    - **[Не-ASCII имена файлов]:** Координатор больше не считает файл с кириллицей или другими не-ASCII символами в имени выходом за область batch: имена изменённых файлов читаются без кавычек git, поэтому `auto-decide` не назначает developer retry на чистом отчёте. (#1368)
+
+## v2.1.1, 2 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Изменено: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.1">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: дерево причин в фазе RCA и полный RCA в теле баг-тикета.</p>
+
+??? note "Полные заметки"
+
+    **Изменено**
+
+    - **[Дерево причин в RCA]:** Фаза RCA `diagnosing-bugs` строит дерево причин вместо цепочки «почему»: каждая причина-кандидат получает статус `confirmed` или `refuted` с доказательством либо `open` со следующей проверкой, поэтому видно, что проверено и что осталось. Тело баг-тикета теперь содержит весь RCA — воспроизведение, дерево причин, доказательства, направление исправления и запись FMEA, а не краткую выжимку. (#1371)
+
 ## v2.1.0, 30 ноября 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Добавлено: 11 · Изменено: 6 · Исправлено: 10 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.0">Открыть на GitHub</a></p>

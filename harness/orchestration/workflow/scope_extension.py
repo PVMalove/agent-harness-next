@@ -63,15 +63,7 @@ def append(
     dispatch_id: str | None,
 ) -> JsonObject:
     """Append one extension to ``batch`` and write it; the caller holds the ledger lock."""
-    entry: JsonObject = {
-        "paths": list(dict.fromkeys(paths)),
-        "reason": reason,
-        "approved_by": approval["approved_by"],
-        "approved_at": approval["approved_at"],
-        "approver": approver,
-        "dispatch_id": dispatch_id,
-        "extended_at": utils._now(),
-    }
+    entry = _entry(paths, reason, approval, approver, dispatch_id)
     batch["scope_extensions"] = [*scope_extensions(batch), entry]
     _replace_record(
         ledger,
@@ -85,6 +77,33 @@ def append(
         },
     )
     return batch
+
+
+def _entry(
+    paths: list[str],
+    reason: str,
+    approval: JsonObject,
+    approver: str,
+    dispatch_id: str | None,
+) -> JsonObject:
+    return {
+        "paths": list(dict.fromkeys(paths)),
+        "reason": reason,
+        "approved_by": approval["approved_by"],
+        "approved_at": approval["approved_at"],
+        "approver": approver,
+        "dispatch_id": dispatch_id,
+        "extended_at": utils._now(),
+    }
+
+
+def policy_preview(
+    batch: JsonObject, paths: list[str], reason: str, dispatch_id: str | None
+) -> JsonObject:
+    """A copy of ``batch`` with the extension the approval policy would append; nothing is
+    written. The closed list of stops judges a pending report on this view (issue #1345)."""
+    entry = _entry(paths, reason, policy_approval(), "policy", dispatch_id)
+    return {**batch, "scope_extensions": [*scope_extensions(batch), entry]}
 
 
 def policy_approval() -> JsonObject:

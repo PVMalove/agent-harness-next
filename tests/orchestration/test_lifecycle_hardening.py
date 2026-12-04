@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.orchestration import qa_lane
 from harness.orchestration.ledger.lifecycle import LedgerError, LifecycleLedger
 from tests.orchestration.legacy_state import seed_file_ledger
 
@@ -160,6 +162,97 @@ def test_a_batch_never_closes_while_a_dispatch_keeps_a_live_status(
     assert f"{_LIVE} ({status})" in caught.value.message
     assert "batch abandon" in caught.value.remedy
     assert json.loads(path.read_text(encoding="utf-8"))["state"] == "active"
+
+
+def _closed_batch_with_status(root: Path, closed: str, status: str) -> Path:
+    """A ``closed`` batch whose dispatch keeps ``status``; returns the status record path."""
+    path = _batch_with_status(root, status)
+    _write(path, {**json.loads(path.read_text(encoding="utf-8")), "state": closed})
+    return root / f"dispatch-status/{_LIVE}.json"
+
+
+@pytest.mark.parametrize(
+    ("closed", "live"),
+    [("completed", "approved"), ("abandoned", "working"), ("not-required", "dispatched")],
+)
+def test_a_dispatch_of_a_closed_batch_never_takes_a_live_status_again(
+    tmp_path: Path, closed: str, live: str
+) -> None:
+    """Invariant I2 the other way round (#1370): the refusal names the batch and its state."""
+    ledger, root = _generation(tmp_path)
+    path = _closed_batch_with_status(root, closed, "blocked")
+    revived = {**json.loads(path.read_text(encoding="utf-8")), "state": live}
+
+    with pytest.raises(LedgerError) as caught:
+        ledger.replace(path, revived)
+
+    assert "batch-0001" in caught.value.message
+    assert repr(closed) in caught.value.message
+    assert "new batch" in caught.value.remedy
+    assert json.loads(path.read_text(encoding="utf-8"))["state"] == "blocked"
+
+
+def test_a_live_status_record_is_never_created_for_a_dispatch_of_a_closed_batch(
+    tmp_path: Path,
+) -> None:
+    ledger, root = _generation(tmp_path)
+    path = _closed_batch_with_status(root, "completed", "blocked")
+    path.unlink()
+
+    with pytest.raises(LedgerError) as caught:
+        ledger.write_immutable(path, {"dispatch_id": _LIVE, "state": "approved"})
+
+    assert "batch-0001" in caught.value.message
+    assert "'completed'" in caught.value.message
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("settled", ["failed", "blocked", "abandoned"])
+def test_a_dispatch_of_a_closed_batch_still_settles(tmp_path: Path, settled: str) -> None:
+    ledger, root = _generation(tmp_path)
+    path = _closed_batch_with_status(root, "abandoned", "blocked")
+
+    ledger.replace(path, {**json.loads(path.read_text(encoding="utf-8")), "state": settled})
+
+    assert json.loads(path.read_text(encoding="utf-8"))["state"] == settled
+
+
+class _RecordOps:
+    """The two loads ``_restore_approved`` makes, straight from the generation files."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def _load_batch(self, _root: Path, batch_id: str) -> object:
+        return json.loads((self.root / f"batches/{batch_id}.json").read_text(encoding="utf-8"))
+
+    def _load_dispatch_status(self, _root: Path, dispatch_id: str) -> object:
+        return json.loads(
+            (self.root / f"dispatch-status/{dispatch_id}.json").read_text(encoding="utf-8")
+        )
+
+
+def test_restoring_an_approved_qa_dispatch_of_a_closed_batch_is_refused(
+    tmp_path: Path,
+) -> None:
+    """``_restore_approved`` ends a QA run without a report; once the batch closed in the
+    meantime, it must not bring the dispatch back to ``approved`` (#1370)."""
+    ledger, root = _generation(tmp_path)
+    status = _closed_batch_with_status(root, "abandoned", "abandoned")
+    batch = root / "batches/batch-0001.json"
+    dispatch = {"dispatch_id": _LIVE, "batch_id": "batch-0001"}
+
+    with pytest.raises(LedgerError) as caught:
+        qa_lane._restore_approved(
+            ledger, root, dispatch, cast(qa_lane.QaWorkflowOps, _RecordOps(root))
+        )
+
+    assert "batch-0001" in caught.value.message
+    assert "'abandoned'" in caught.value.message
+    assert "new batch" in caught.value.remedy
+    assert json.loads(status.read_text(encoding="utf-8"))["state"] == "abandoned"
+    assert json.loads(batch.read_text(encoding="utf-8"))["state"] == "abandoned"
+    assert "state" not in json.loads(batch.read_text(encoding="utf-8"))["dispatches"][0]
 
 
 @pytest.mark.parametrize("status", ["blocked", "failed"])

@@ -77,6 +77,7 @@ from .ledger import (
     LedgerRecordVO,
     LifecycleLedger,
 )
+from .ledger.lifecycle import refuse_live_status_in_closed_batch
 from .ledger.ledger_ops import (
     LedgerBusyError,
     store_is_authority,
@@ -1215,8 +1216,12 @@ class _AcquiredLane:
 def _restore_approved(
     ledger: LifecycleLedger, root: Path, dispatch: JsonObject, ops: QaWorkflowOps
 ) -> None:
-    """Return a QA dispatch whose run ended without a report to ``approved``. Caller holds the lock."""
+    """Return a QA dispatch whose run ended without a report to ``approved``. Caller holds the lock.
+
+    A batch that closed in the meantime keeps the dispatch as it is: the refusal names the batch
+    and its state before anything is written (invariant I2, #1370)."""
     batch = ops._load_batch(root, dispatch["batch_id"])
+    refuse_live_status_in_closed_batch(batch, dispatch["dispatch_id"], "approved")
     entry = next(
         item
         for item in batch["dispatches"]
