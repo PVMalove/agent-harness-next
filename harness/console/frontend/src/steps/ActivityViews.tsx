@@ -11,11 +11,20 @@ import type { HeldStep, RosterDispatch } from "../ws/steps";
 
 export type SessionStatus = "running" | "blocked" | "awaiting" | "other";
 
-/** The mockup's status of one roster entry. */
+/** The live dispatch states (`LIVE_DISPATCH_STATES`). */
+const LIVE_STATES: ReadonlySet<string> = new Set(["dispatched", "working"]);
+/** The closed batch states (`TERMINAL_BATCH_STATES`): nothing in such a batch waits for a decision. */
+const CLOSED_BATCH_STATES: ReadonlySet<string> = new Set(["completed", "not-required", "abandoned", "deleting"]);
+
+/** Whether the dispatch is running now. */
+export const isLive = (entry: RosterDispatch): boolean => LIVE_STATES.has(entry.state);
+
+/** The mockup's status of one roster entry; a dispatch of a closed batch waits for nothing (#1388). */
 export function sessionStatus(entry: RosterDispatch): SessionStatus {
+  if (CLOSED_BATCH_STATES.has(entry.batch_state)) return "other";
   if (entry.state === "failed" || entry.state === "blocked" || entry.batch_state === "blocked") return "blocked";
-  if (entry.state === "working" || entry.state === "dispatched") return "running";
-  if (entry.batch_state === "awaiting_approval" || entry.state === "reported" || entry.state === "approved") {
+  if (isLive(entry)) return "running";
+  if (entry.batch_state === "awaiting-approval" || entry.state === "reported" || entry.state === "approved") {
     return "awaiting";
   }
   return "other";

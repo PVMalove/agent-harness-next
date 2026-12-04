@@ -234,6 +234,16 @@ describe("the agent activity route", () => {
     expect(order).toEqual(["dispatch-a", "dispatch-b", "dispatch-c", "dispatch-d", "dispatch-e"]);
   });
 
+  test("only a dispatch of an open batch waits for a decision", () => {
+    const reported = { ...ROSTER[0], state: "reported" };
+
+    for (const batch_state of ["completed", "not-required", "abandoned", "deleting"]) {
+      expect(sessionStatus({ ...reported, batch_state })).toBe("other");
+    }
+    expect(sessionStatus(reported)).toBe("awaiting");
+    expect(sessionStatus({ ...ROSTER[0], state: "approved", batch_state: "awaiting-approval" })).toBe("awaiting");
+  });
+
   test("a dispatch of an abandoned batch is not shown as running", () => {
     const abandoned = { ...ROSTER[0], state: "abandoned", batch_state: "abandoned" };
 
