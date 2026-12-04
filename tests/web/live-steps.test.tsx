@@ -9,6 +9,7 @@ import {
   CODEX_STEP,
   FakeSocket,
   ManualClock,
+  jobReply,
   ORCHESTRATION_STEP,
   ROSTER,
   rosterReply,
@@ -489,5 +490,123 @@ describe("the step list as a timeline (#1092)", () => {
     const stage = events.find((row) => row.getAttribute("data-kind") === "stage-result")!;
     expect(stage.getAttribute("data-result")).toBe("fail");
     expect(stage.querySelector(".orch-pill.err")!.textContent).toBe("итог стадии");
+  });
+});
+
+describe("the trash icon of the sessions panel (#1355)", () => {
+  beforeEach(() => FakeSocket.reset());
+
+  const CLOSED = [
+    { ...ROSTER[0], dispatch_id: "dispatch-old", batch_id: "batch-old", state: "reported", batch_state: "completed", batch_deletable: true },
+    { ...ROSTER[1], dispatch_id: "dispatch-old-rev", batch_id: "batch-old", state: "reported", batch_state: "completed", batch_deletable: true },
+  ];
+  const trash = (kind: string, target: string) =>
+    document.querySelector(`.work-trash[data-trash="${kind}"][data-target="${target}"]`) as HTMLButtonElement;
+
+  test("is enabled on the task, batch and dispatch of a closed batch and disabled for a live batch", () => {
+    renderActivity([...ROSTER, ...CLOSED]);
+
+    expect(trash("ticket", "#885").disabled).toBe(false);
+    expect(trash("batch", "batch-old").disabled).toBe(false);
+    expect(trash("dispatch", "dispatch-old").disabled).toBe(false);
+    expect(trash("batch", "batch-885").disabled).toBe(true);
+    expect(trash("dispatch", "dispatch-dev").disabled).toBe(true);
+    expect(trash("dispatch", "dispatch-dev").title).toBe("Удалить можно только закрытый batch");
+  });
+
+  test("a task without a closed batch has its trash icon disabled", () => {
+    renderActivity(ROSTER);
+
+    expect(trash("ticket", "#885").disabled).toBe(true);
+  });
+
+  test("the confirmation lists the batch and its dispatches and runs batch mark-delete with the approval", () => {
+    const { socket } = renderActivity([...ROSTER, ...CLOSED]);
+
+    act(() => fireEvent.click(trash("ticket", "#885")));
+    const dialog = document.querySelector("#mark-delete-confirm") as HTMLElement;
+    const listed = [...dialog.querySelectorAll("[data-dispatch]")].map((item) => item.getAttribute("data-dispatch"));
+    expect(listed).toEqual(["dispatch-old", "dispatch-old-rev"]);
+    expect(dialog.querySelector('[data-batch="batch-old"]')).toBeTruthy();
+    expect(dialog.querySelector("[data-mark-delete-skipped]")!.textContent).toContain("batch-885");
+    const ok = dialog.querySelector("#mark-delete-ok") as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    act(() => fireEvent.change(dialog.querySelector("#mark-delete-approver")!, { target: { value: "operator" } }));
+    expect(ok.disabled).toBe(true);
+    act(() => fireEvent.change(dialog.querySelector("#mark-delete-reason")!, { target: { value: "closed work" } }));
+    act(() => fireEvent.click(ok));
+
+    const start = socket.request("job.start");
+    expect(start).toMatchObject({
+      command_id: "batch-mark-delete",
+      confirmed: true,
+      values: { ticket: "#885", approved_by: "operator", reason: "closed work" },
+    });
+    const values = start.values as Record<string, string>;
+    expect(values.approved_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(Object.keys(values).sort()).toEqual(["approved_at", "approved_by", "reason", "ticket"]);
+
+    act(() =>
+      socket.reply(
+        jobReply(start.id, "job.start", {
+          id: "job-7",
+          command_id: "batch-mark-delete",
+          phase: "completed",
+          done: true,
+          returncode: 0,
+          cursor: 1,
+          output: [{ channel: "stdout", text: "marked\n" }],
+        }),
+      ),
+    );
+    expect(document.querySelector("#mark-delete-notice")!.getAttribute("data-kind")).toBe("ok");
+  });
+
+  test("a dispatch row sends the dispatch selector and a batch being deleted is labelled", () => {
+    const deleting = { ...CLOSED[1], dispatch_id: "dispatch-left", batch_id: "batch-gone", batch_state: "deleting", batch_deletable: false };
+    const { socket } = renderActivity([...CLOSED, deleting]);
+
+    const title = document.querySelector('[data-batch-group="batch-gone"] [data-batch-title]') as HTMLElement;
+    expect(title.querySelector("[data-batch-deleting]")!.textContent).toContain("Удаляется");
+    expect(trash("batch", "batch-gone").disabled).toBe(true);
+
+    act(() => fireEvent.click(trash("dispatch", "dispatch-old")));
+    const dialog = document.querySelector("#mark-delete-confirm") as HTMLElement;
+    act(() => fireEvent.change(dialog.querySelector("#mark-delete-approver")!, { target: { value: "operator" } }));
+    act(() => fireEvent.change(dialog.querySelector("#mark-delete-reason")!, { target: { value: "noise" } }));
+    act(() => fireEvent.click(dialog.querySelector("#mark-delete-ok")!));
+
+    expect(socket.request("job.start")).toMatchObject({ values: { dispatch: "dispatch-old" } });
+  });
+
+  const listedDispatches = () =>
+    [...(document.querySelector("#mark-delete-confirm") as HTMLElement).querySelectorAll("[data-dispatch]")].map((item) =>
+      item.getAttribute("data-dispatch"),
+    );
+
+  test("the batch confirmation lists every dispatch of the batch beyond the session limit", () => {
+    const many = Array.from({ length: 7 }, (_, index) => ({
+      ...CLOSED[0],
+      dispatch_id: `dispatch-many-${index}`,
+      started_at: `2026-11-05T10:0${index}:00+00:00`,
+    }));
+    renderActivity(many);
+    expect(document.querySelectorAll(".work-row")).toHaveLength(5);
+
+    act(() => fireEvent.click(trash("batch", "batch-old")));
+
+    expect(listedDispatches()).toEqual(many.map((entry) => entry.dispatch_id));
+  });
+
+  test("the task confirmation lists the closed batches a role filter hides", () => {
+    const other = { ...CLOSED[1], dispatch_id: "dispatch-other", batch_id: "batch-other" };
+    renderActivity([ROSTER[0]!, CLOSED[0]!, other]);
+    const role = document.querySelector('select[aria-label="Фильтр по роли"]') as HTMLSelectElement;
+    act(() => fireEvent.change(role, { target: { value: ROSTER[0]!.role } }));
+    expect(document.querySelector('[data-batch-group="batch-other"]')).toBeNull();
+
+    act(() => fireEvent.click(trash("ticket", "#885")));
+
+    expect(listedDispatches()).toEqual(["dispatch-old", "dispatch-other"]);
   });
 });

@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
 
@@ -24,6 +25,7 @@ from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import (
     Button,
+    Input,
     OptionList,
     RichLog,
     Select,
@@ -33,15 +35,21 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
+from harness.orchestration.core.constants import (
+    DELETABLE_BATCH_STATES,
+    BatchState,
+    DispatchState,
+)
 from harness.orchestration.core.utils import JsonObject
 from ...kernel import brand, i18n
 from ...kernel import reports
 from ...kernel.execution_facts import ExecutionSummary, observe_execution
+from ...kernel.i18n_strings import STATE_LABELS
 from ...kernel.task_order import task_order_key
 from ..chrome import TopBar
 from ...kernel.runner import CommandRunner
 from .. import icons
-from ..client import WorkerSteps
+from ..client import ConsoleClientError, ScreenClient, WorkerSteps
 from ..session_card import session_card, status_caption
 from ...kernel.status import PERMISSION_PENDING, process_status, session_status
 from ..crumbs import Crumb
@@ -232,7 +240,7 @@ class Sessions:
     stages: dict[str, reports.StageEntry]
     batches: frozenset[str]
     choices: list[tuple[str, str]]
-    headers: dict[str, list[str]] = field(default_factory=dict)
+    headers: dict[str, list[HeaderLine]] = field(default_factory=dict)
 
     def default(self) -> str | None:
         """The session observed when none is requested: the first one still running, otherwise
@@ -247,11 +255,29 @@ class Sessions:
 _BATCH_UUID = re.compile(r"^(batch-[0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+@dataclass(frozen=True)
+class HeaderLine:
+    """One header line of a task or batch group; `deleting` marks the line of a batch marked
+    for deletion, which is drawn with its being-deleted label (#1355)."""
+
+    text: str
+    deleting: bool = False
+
+
 def _batch_header(batch_id: str, created_at: str) -> str:
     """The batch line of a group: its short id and creation minute, ASCII only."""
     short = _BATCH_UUID.sub(r"\1", batch_id)
     moment = created_at[:16].replace("T", " ")
     return f"  {short} · {moment}" if moment else f"  {short}"
+
+
+def _header_text(language: str, line: HeaderLine) -> str:
+    """A group header line in `language`: a task line is translated, a batch line marked for
+    deletion gets the state label of that language after its text."""
+    if line.deleting:
+        ru, en = STATE_LABELS[BatchState.DELETING]
+        return f"{line.text} · {en if language == 'en' else ru}"
+    return i18n.tr(language, line.text)
 
 
 def session_choices(
@@ -260,10 +286,15 @@ def session_choices(
     """The sessions of `view` grouped by task: tickets by descending number, the batches of one
     ticket from newest to oldest, and the dispatches of one batch by creation time. A requested
     `dispatch` the ledger does not list comes first, without a header. With `batch`, only the
-    dispatches of that batch are listed."""
+    dispatches of that batch are listed. A dispatch marked for deletion is not listed, and the
+    line of a batch marked for deletion carries its label."""
     created = {batch.batch_id: batch.created_at for batch in view.batches}
+    states = {batch.batch_id: batch.state for batch in view.batches}
     stages = [
-        stage for stage in view.stages if batch is None or stage.batch_id == batch
+        stage
+        for stage in view.stages
+        if (batch is None or stage.batch_id == batch)
+        and stage.state != DispatchState.DELETING
     ]
     indexed = list(enumerate(stages))
     indexed.sort(
@@ -279,18 +310,24 @@ def session_choices(
     choices = [
         (f"{stage.ticket} · {stage.role}", stage.dispatch_id) for stage in ordered
     ]
-    headers: dict[str, list[str]] = {}
+    headers: dict[str, list[HeaderLine]] = {}
     previous: reports.StageEntry | None = None
     for stage in ordered:
-        lines: list[str] = []
+        lines: list[HeaderLine] = []
         if previous is None or previous.ticket != stage.ticket:
-            lines.append(stage.ticket or "Без задачи")
+            lines.append(HeaderLine(stage.ticket or "Без задачи"))
         if lines or previous is None or previous.batch_id != stage.batch_id:
-            lines.append(_batch_header(stage.batch_id, created.get(stage.batch_id, "")))
+            lines.append(
+                HeaderLine(
+                    _batch_header(stage.batch_id, created.get(stage.batch_id, "")),
+                    deleting=states.get(stage.batch_id, "") == BatchState.DELETING,
+                )
+            )
         if lines:
             headers[stage.dispatch_id] = lines
         previous = stage
-    if dispatch and not any(value == dispatch for _, value in choices):
+    known = {stage.dispatch_id for stage in view.stages}
+    if dispatch and dispatch not in known and not any(value == dispatch for _, value in choices):
         choices.insert(0, (dispatch, dispatch))
     return Sessions(
         {stage.dispatch_id: stage for stage in ordered},
@@ -300,10 +337,92 @@ def session_choices(
     )
 
 
+@dataclass(frozen=True)
+class DeleteTarget:
+    """What `batch mark-delete` marks with one selector (`ticket`, `batch` or `dispatch`): the
+    batches with their listed dispatches, the live batches a task skips, and whether the
+    coordinator accepts it by the batch state. The coordinator checks the state again."""
+
+    selector: str
+    value: str
+    enabled: bool
+    batches: tuple[tuple[str, tuple[str, ...]], ...]
+    skipped: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DeleteTargets:
+    """The three trash levels of an observed session: its task, its batch and itself."""
+
+    task: DeleteTarget
+    batch: DeleteTarget
+    dispatch: DeleteTarget
+
+
+def delete_targets(view: reports.LedgerView, dispatch: str | None) -> DeleteTargets | None:
+    """The trash targets of the session `dispatch`, with the rule of the web console: a batch
+    and its dispatch are enabled in one of `DELETABLE_BATCH_STATES`, a task with a ticket and at
+    least one such batch. None for a session the ledger does not list."""
+    listed = [stage for stage in view.stages if stage.state != DispatchState.DELETING]
+    stage = next((item for item in listed if item.dispatch_id == dispatch), None)
+    if stage is None:
+        return None
+    states = {batch.batch_id: batch.state for batch in view.batches}
+
+    def dispatches(batch_id: str) -> tuple[str, ...]:
+        return tuple(item.dispatch_id for item in listed if item.batch_id == batch_id)
+
+    def deletable(batch_id: str) -> bool:
+        return states.get(batch_id, "") in DELETABLE_BATCH_STATES
+
+    task_batches = list(
+        dict.fromkeys(item.batch_id for item in listed if item.ticket == stage.ticket)
+    )
+    closed = [batch_id for batch_id in task_batches if deletable(batch_id)]
+    return DeleteTargets(
+        task=DeleteTarget(
+            "ticket",
+            stage.ticket,
+            bool(stage.ticket) and bool(closed),
+            tuple((batch_id, dispatches(batch_id)) for batch_id in closed),
+            tuple(batch_id for batch_id in task_batches if not deletable(batch_id)),
+        ),
+        batch=DeleteTarget(
+            "batch",
+            stage.batch_id,
+            deletable(stage.batch_id),
+            ((stage.batch_id, dispatches(stage.batch_id)),),
+        ),
+        dispatch=DeleteTarget(
+            "dispatch",
+            stage.dispatch_id,
+            deletable(stage.batch_id),
+            ((stage.batch_id, (stage.dispatch_id,)),),
+        ),
+    )
+
+
+MARK_DELETE_COMMAND = "batch-mark-delete"
+
+
+def mark_delete_values(
+    target: DeleteTarget, approved_by: str, reason: str, now: datetime | None = None
+) -> dict[str, str]:
+    """The `batch-mark-delete` values of one target: its selector and the operator's approval,
+    the time in UTC to the second."""
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
+    return {
+        target.selector: target.value,
+        "approved_by": approved_by.strip(),
+        "approved_at": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "reason": reason.strip(),
+    }
+
+
 def session_options(
     choices: list[tuple[str, str]],
     card: Callable[[str, str], Text],
-    headers: dict[str, list[str]] | None = None,
+    headers: dict[str, list[HeaderLine]] | None = None,
     language: str = "ru",
 ) -> list[Option | None]:
     """One option per session with its card, a separator after each; the option id is the
@@ -313,7 +432,7 @@ def session_options(
     options: list[Option | None] = []
     for label, dispatch in choices:
         for line in (headers or {}).get(dispatch, []):
-            options.append(Option(Text(i18n.tr(language, line)), disabled=True))
+            options.append(Option(Text(_header_text(language, line)), disabled=True))
         options += [Option(card(label, dispatch), id=dispatch), None]
     return options
 
@@ -843,6 +962,119 @@ class NativePermissionDialog(Translated, ModalScreen[bool | None]):
         )
 
 
+@dataclass(frozen=True)
+class MarkDeleteRequest:
+    """The confirmed target with the operator's name and reason."""
+
+    target: DeleteTarget
+    approved_by: str
+    reason: str
+
+
+_LEVELS = (("task", "Задача"), ("batch", "Batch"), ("dispatch", "Dispatch"))
+
+
+class MarkDeleteDialog(Translated, ModalScreen[MarkDeleteRequest | None]):
+    """The confirmation of the trash (#1355): a level (task, batch or dispatch; a level the
+    coordinator would refuse is disabled), what it marks, and the operator's name and reason.
+    The confirm button stays disabled until both are filled."""
+
+    BINDINGS = [Binding("escape", "cancel", "Отмена")]
+    DEFAULT_CSS = WorkerDetails.DEFAULT_CSS.replace("WorkerDetails", "MarkDeleteDialog")
+
+    def __init__(self, targets: DeleteTargets, language: str = "ru") -> None:
+        super().__init__()
+        self.targets = targets
+        self.language = language
+        enabled = [key for key, _ in _LEVELS if self._target(key).enabled]
+        # The batch of the observed session first: it is what the trash of its header marks.
+        self.level = "batch" if "batch" in enabled else (enabled[0] if enabled else "batch")
+
+    def _target(self, level: str) -> DeleteTarget:
+        return getattr(self.targets, level)  # type: ignore[no-any-return]
+
+    def listing(self) -> str:
+        """What the selected level marks: each batch with its dispatches, and for a task the
+        note that every closed batch is marked and the live batches it skips."""
+        target = self._target(self.level)
+
+        def tr(text: str) -> str:
+            return i18n.tr(self.language, text)
+
+        lines = [f"{tr(dict(_LEVELS)[self.level])}: {target.value or '—'}"]
+        if not target.enabled:
+            lines.append(tr("Удалить можно только закрытый batch"))
+        if target.selector == "ticket":
+            lines.append(tr("Будут помечены все закрытые batch задачи."))
+        for batch_id, dispatches in target.batches:
+            lines.append(f"batch {batch_id}")
+            lines += [f"  {dispatch}" for dispatch in dispatches]
+        if target.skipped:
+            lines.append(
+                i18n.tr(self.language, "Живые batch не помечаются: {batches}").format(
+                    batches=", ".join(target.skipped)
+                )
+            )
+        return "\n".join(lines)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static("Пометить на удаление", markup=False)
+            with Horizontal(classes="actions"):
+                for key, label in _LEVELS:
+                    yield Button(
+                        label,
+                        id=f"mark-delete-{key}",
+                        disabled=not self._target(key).enabled,
+                    )
+            with VerticalScroll():
+                yield Static(
+                    self.listing(), markup=False, classes="no-i18n", id="mark-delete-list"
+                )
+            yield Input(placeholder="Кто подтверждает", id="mark-delete-approver")
+            yield Input(placeholder="Причина", id="mark-delete-reason")
+            with Horizontal(classes="actions"):
+                yield Button(
+                    "Пометить на удаление",
+                    id="mark-delete-ok",
+                    variant="error",
+                    disabled=True,
+                )
+                yield Button("Отмена", id="mark-delete-cancel")
+
+    def _values(self) -> tuple[str, str]:
+        return (
+            self.query_one("#mark-delete-approver", Input).value.strip(),
+            self.query_one("#mark-delete-reason", Input).value.strip(),
+        )
+
+    def _refresh_ok(self) -> None:
+        approver, reason = self._values()
+        self.query_one("#mark-delete-ok", Button).disabled = not (
+            self._target(self.level).enabled and approver and reason
+        )
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self._refresh_ok()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        button = event.button.id or ""
+        if button == "mark-delete-cancel":
+            self.dismiss(None)
+        elif button == "mark-delete-ok":
+            approver, reason = self._values()
+            target = self._target(self.level)
+            if target.enabled and approver and reason:
+                self.dismiss(MarkDeleteRequest(target, approver, reason))
+        elif button.startswith("mark-delete-"):
+            self.level = button.removeprefix("mark-delete-")
+            self.query_one("#mark-delete-list", Static).update(self.listing())
+            self._refresh_ok()
+
+
 class WorkerObservationScreen(ConsoleShell):
     """A passive view. Closing/reconnecting never starts or terminates a worker."""
 
@@ -867,6 +1099,7 @@ class WorkerObservationScreen(ConsoleShell):
     BINDINGS = [
         Binding("r", "refresh", "Обновить"),
         Binding("ctrl+o", "toggle_results", "Весь вывод"),
+        Binding("delete", "mark_delete", "Удалить"),
         *(Binding(f"alt+{i+1}", f"select_session({i})", show=False) for i in range(3)),
     ]
     DEFAULT_CSS = brand.shell_css("""
@@ -968,7 +1201,8 @@ class WorkerObservationScreen(ConsoleShell):
         self._generation = 0
         # The ledger is read off the UI thread after mount; until then only the requested
         # dispatch is listed and already observed.
-        found = session_choices(reports.LedgerView(), dispatch, batch)
+        self._view = reports.LedgerView()
+        found = session_choices(self._view, dispatch, batch)
         self._stages, self._batches, self._choices, self._headers = (
             found.stages,
             found.batches,
@@ -1030,12 +1264,17 @@ class WorkerObservationScreen(ConsoleShell):
         repo, dispatch, batch = self.repo, self.dispatch, self.batch_scope
 
         def load() -> None:
-            found = session_choices(reports.load_ledger_view(repo), dispatch, batch)
-            call_from_worker(self, lambda: self._show_sessions(found))
+            view = reports.load_ledger_view(repo)
+            found = session_choices(view, dispatch, batch)
+            call_from_worker(self, lambda: self._show_sessions(found, view))
 
         self.run_worker(load, thread=True, group="sessions", exit_on_error=False)
 
-    def _show_sessions(self, found: Sessions) -> None:
+    def _show_sessions(
+        self, found: Sessions, view: reports.LedgerView | None = None
+    ) -> None:
+        if view is not None:
+            self._view = view
         self._stages, self._batches, self._choices, self._headers = (
             found.stages,
             found.batches,
@@ -1178,6 +1417,7 @@ class WorkerObservationScreen(ConsoleShell):
                     stop.tooltip = "Этот адаптер не предоставляет подтверждённый канал остановки. Закрытие панели не останавливает worker."
                     yield stop
                     yield Button(icons.REFRESH, id="worker-reconnect")
+                    yield Button(f"{icons.DELETE} Удалить", id="worker-delete")
                 yield Static(
                     "Наблюдение · без дополнительных LLM-вызовов",
                     id="worker-cost",
@@ -1710,10 +1950,71 @@ class WorkerObservationScreen(ConsoleShell):
                 "Stop/permissions: use the native runtime; observation grants no permissions."
             )
             self.app.push_screen(WorkerDetails("\n".join(lines)))
+        elif event.button.id == "worker-delete":
+            self.action_mark_delete()
         elif event.button.id == "worker-recovery":
             self.action_open_batch()
         elif event.button.id == "worker-back":
             self.app.pop_screen()
+
+    def action_mark_delete(self) -> None:
+        """Open the trash confirmation of the observed session; a confirmed target runs the
+        catalog command `batch-mark-delete` as a console server job (#1355)."""
+        language = getattr(self.app, "language", "ru")
+        targets = delete_targets(self._view, self.dispatch)
+        if targets is None:
+            self.notify(i18n.tr(language, "Сессия не найдена в ledger"), severity="warning")
+            return
+        client: ScreenClient | None = getattr(self.app, "home_client", None)
+        if client is None:
+            self.notify(
+                i18n.tr(language, "нет соединения с сервером консоли"), severity="error"
+            )
+            return
+
+        server = client
+
+        def answered(request: MarkDeleteRequest | None) -> None:
+            if request is not None:
+                self.run_worker(
+                    lambda: self._mark_delete(server, request),
+                    thread=True,
+                    group="mark-delete",
+                    exit_on_error=False,
+                )
+
+        self.app.push_screen(MarkDeleteDialog(targets, language), answered)
+
+    def _mark_delete(self, client: ScreenClient, request: MarkDeleteRequest) -> None:
+        values = mark_delete_values(request.target, request.approved_by, request.reason)
+        try:
+            result = client.run_job(MARK_DELETE_COMMAND, values, confirmed=True)
+        except ConsoleClientError as exc:
+            failure = str(exc)
+            call_from_worker(self, lambda: self.notify(failure, severity="error"))
+            return
+        if result.returncode != 0:
+            failure = (
+                result.error or result.stderr or result.stdout or result.phase
+            ).strip()
+            call_from_worker(self, lambda: self.notify(failure, severity="error"))
+            return
+        marked = {
+            dispatch for _, dispatches in request.target.batches for dispatch in dispatches
+        }
+
+        def done() -> None:
+            language = getattr(self.app, "language", "ru")
+            self.notify(
+                i18n.tr(language, "{target}: помечено на удаление").format(
+                    target=request.target.value
+                )
+            )
+            if self.dispatch in marked:
+                self.dispatch = None
+            self._load_sessions()
+
+        call_from_worker(self, done)
 
     def launch(self, argv: list[str], runner: CommandRunner) -> None:
         """The already-confirmed send runs once, with its visible monitor mounted first."""

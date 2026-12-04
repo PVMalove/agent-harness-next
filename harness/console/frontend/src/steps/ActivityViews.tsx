@@ -60,6 +60,8 @@ export type BatchGroup = {
   batch_id: string;
   batch_created_at: string;
   batch_state: string;
+  /** Whether the coordinator accepts `batch mark-delete` for this batch (server-side rule). */
+  batch_deletable: boolean;
   branch: string;
   dispatches: RosterDispatch[];
 };
@@ -83,6 +85,7 @@ export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
         batch_id: entry.batch_id,
         batch_created_at: entry.batch_created_at,
         batch_state: entry.batch_state,
+        batch_deletable: entry.batch_deletable,
         branch: entry.branch,
         dispatches: [],
       };
@@ -91,6 +94,65 @@ export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
     batch.dispatches.push(entry);
   }
   return groups;
+}
+
+/** What a trash icon of the sessions panel marks for deletion: the `batch mark-delete` selector
+    and its value, the batches with their dispatches the confirmation lists, and the live batches
+    a task selector skips. Whether marking is allowed is the server's `batch_deletable`; the
+    coordinator checks it again. */
+export interface DeleteTarget {
+  selector: "ticket" | "batch" | "dispatch";
+  value: string;
+  enabled: boolean;
+  batches: { batch_id: string; dispatches: string[] }[];
+  skipped: string[];
+}
+
+const listed = (batch: BatchGroup) => ({
+  batch_id: batch.batch_id,
+  dispatches: batch.dispatches.map((entry) => entry.dispatch_id),
+});
+
+/** The batches of `ticket` in the whole roster: the coordinator's `--ticket` and `--batch`
+    selectors mark every closed batch and dispatch, so a target never reads a filtered or limited
+    list of the panel. */
+const rosterBatches = (ticket: string, roster: readonly RosterDispatch[]): BatchGroup[] =>
+  taskGroups(roster.filter((entry) => entry.ticket === ticket)).flatMap((group) => group.batches);
+
+/** The task target: enabled for a task with a ticket and at least one closed batch of the roster. */
+export function taskTarget(group: TaskGroup, roster: readonly RosterDispatch[]): DeleteTarget {
+  const batches = rosterBatches(group.ticket, roster);
+  const closed = batches.filter((batch) => batch.batch_deletable);
+  return {
+    selector: "ticket",
+    value: group.ticket,
+    enabled: group.ticket !== "" && closed.length > 0,
+    batches: closed.map(listed),
+    skipped: batches.filter((batch) => !batch.batch_deletable).map((batch) => batch.batch_id),
+  };
+}
+
+/** The batch target: enabled for a closed batch only; it lists every dispatch of the batch in the roster. */
+export function batchTarget(batch: BatchGroup, roster: readonly RosterDispatch[]): DeleteTarget {
+  const dispatches = roster.filter((entry) => entry.batch_id === batch.batch_id);
+  return {
+    selector: "batch",
+    value: batch.batch_id,
+    enabled: batch.batch_deletable,
+    batches: [listed({ ...batch, dispatches })],
+    skipped: [],
+  };
+}
+
+/** The dispatch target: enabled when its batch is closed. */
+export function dispatchTarget(entry: RosterDispatch): DeleteTarget {
+  return {
+    selector: "dispatch",
+    value: entry.dispatch_id,
+    enabled: entry.batch_deletable,
+    batches: [{ batch_id: entry.batch_id, dispatches: [entry.dispatch_id] }],
+    skipped: [],
+  };
 }
 
 /** The mockup's limit of the latest sessions shown at once. */

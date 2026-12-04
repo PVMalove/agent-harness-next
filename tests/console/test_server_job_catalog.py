@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -23,6 +25,7 @@ from harness.console.kernel.catalog import (
     REVERSIBILITY_LABELS,
     Reversibility,
 )
+from harness.console.kernel.coordinator_catalog import COORDINATOR_COMMANDS
 
 
 async def _idle(argv: object, *, cwd: Path, on_output: object, cancel_event: object) -> int:
@@ -206,6 +209,74 @@ def test_a_job_summary_says_whether_the_job_holds_the_mutation_slot(
         assert summaries["registry"]["mutating"] is True
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("selector", ["ticket", "batch", "dispatch"])
+def test_a_confirmed_mark_delete_runs_the_coordinator_with_the_selector_and_the_approval(
+    tmp_path: Path, selector: str
+) -> None:
+    """The trash icon of the work-progress view starts `batch mark-delete` through `job.start`
+    with one selector and the operator's approval; the coordinator checks the rest (#1355)."""
+    coordinator = tmp_path / ".harness" / "orchestration" / "coordinator.py"
+    coordinator.parent.mkdir(parents=True)
+    coordinator.write_text("", encoding="utf-8")
+    started: list[list[str]] = []
+
+    async def record(
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        on_output: Callable[[str, str], None],
+        cancel_event: threading.Event,
+    ) -> int:
+        started.append(list(argv))
+        return 0
+
+    values = {
+        selector: "#1355" if selector == "ticket" else f"{selector}-1",
+        "approved_by": "operator",
+        "approved_at": "2026-12-04T07:00:00Z",
+        "reason": "closed work",
+    }
+
+    async def scenario() -> None:
+        # The coordinator catalog with an in-memory journal: the real one resolves Git.
+        served = JobService(
+            tmp_path,
+            catalog={entry.key: entry for entry in COORDINATOR_COMMANDS},
+            executor=record,
+            journal=lambda repo, record: None,
+            new_id=iter(("job-1", "job-2")).__next__,
+            now=lambda: "t",
+        )
+        body = {"command_id": "batch-mark-delete", "values": values, "client": "browser"}
+        with pytest.raises(JobRejected) as unconfirmed:
+            served.start(body)
+        assert unconfirmed.value.code == "confirmation_required"
+        with pytest.raises(JobRejected) as policy:
+            served.start(
+                {**body, "values": {**values, "after_merge": "1"}, "confirmed": True}
+            )
+        assert policy.value.code == "bad_request"
+        served.start({**body, "confirmed": True})
+        await served.close()
+
+    asyncio.run(scenario())
+
+    [argv] = started
+    tail = argv[argv.index("mark-delete") - 1 :]
+    assert tail == [
+        "batch",
+        "mark-delete",
+        f"--{selector}",
+        values[selector],
+        "--approved-by",
+        "operator",
+        "--approved-at",
+        "2026-12-04T07:00:00Z",
+        "--reason",
+        "closed work",
+    ]
 
 
 def _reply(raw: dict[str, object], served: JobService) -> list[dict[str, object]]:

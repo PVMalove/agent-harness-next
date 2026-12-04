@@ -2887,6 +2887,7 @@ STATE_LABELS: dict[str, tuple[str, str]] = {
     "canceled": ("Отменено", "Cancelled"),
     "completed": ("Завершено", "Completed"),
     "current": ("Актуально", "Up to date"),
+    "deleting": ("Удаляется", "Being deleted"),
     "dispatched": ("Отправлено", "Dispatched"),
     "done": ("Готово", "Done"),
     "draft": ("Черновик", "Draft"),
@@ -3178,6 +3179,30 @@ EN.update(
         "ждёт решения": "awaiting decision",
         "отклонено": "rejected",
         "Сбросить фильтр batch": "Reset the batch filter",
+    }
+)
+# The trash icon of the work-progress view and its confirmation (#1355).
+EN.update(
+    {
+        "Корзина": "Trash",
+        "Пометить задачу на удаление": "Mark the task for deletion",
+        "Пометить batch на удаление": "Mark the batch for deletion",
+        "Пометить dispatch на удаление": "Mark the dispatch for deletion",
+        "Пометить на удаление": "Mark for deletion",
+        "Удалить можно только закрытый batch": "Only a closed batch can be deleted",
+        "Будут помечены все закрытые batch задачи.": "Every closed batch of the task will be marked.",
+        "Живые batch не помечаются: {batches}": "Live batches are not marked: {batches}",
+        "Кто подтверждает": "Approved by",
+        "Сервер запустит batch mark-delete как мутирующий job; координатор проверит состояние batch сам.": (
+            "The server runs batch mark-delete as a mutating job; the coordinator checks the batch "
+            "state itself."
+        ),
+        "Пометка на удаление…": "Marking for deletion…",
+        "{target}: помечено на удаление": "{target}: marked for deletion",
+        "{target}: пометка на удаление отклонена — {detail}": "{target}: marking for deletion refused — {detail}",
+        "нет соединения": "no connection",
+        "Удалить": "Delete",
+        "Сессия не найдена в ledger": "The session is not in the ledger",
     }
 )
 
