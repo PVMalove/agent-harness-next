@@ -343,6 +343,29 @@ def test_a_session_event_reads_as_in_claude_cli() -> None:
     assert _plain(transcript_row({"kind": "new-kind", "text": "x"})) == ["", "● x"]
 
 
+def test_a_model_message_reads_without_its_markdown_marks() -> None:
+    """#1388: bold stays bold without `**`, code takes the accent without backticks, and a list
+    item starts with `•`; a tool name is shown as it came."""
+    from harness.console.tui.screens.worker_observation import transcript_row
+
+    message = {
+        "kind": "output",
+        "text": "- **Тесты.** Три теста в `crates/ipc`\n  - **`Server`** готов",
+    }
+    assert _plain(transcript_row(message)) == [
+        "",
+        "● • Тесты. Три теста в crates/ipc",
+        "    • Server готов",
+    ]
+    assert _plain(transcript_row({"kind": "log", "text": "**итог** `ok`"})) == [
+        "  итог ok"
+    ]
+    assert _plain(transcript_row({"kind": "tool", "text": "**Bash**"})) == [
+        "",
+        "● **Bash**",
+    ]
+
+
 def test_a_tool_result_with_line_numbers_shows_them_in_a_gutter() -> None:
     """Read output (`number<TAB>line` or `number→line`) keeps the numbers in a muted column
     apart from the code, so a numbered line no longer reads as text."""

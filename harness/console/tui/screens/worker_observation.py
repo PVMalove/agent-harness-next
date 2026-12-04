@@ -282,10 +282,16 @@ def short_moment(value: str) -> str:
         return ""
 
 
+def short_batch(batch_id: str) -> str:
+    """A batch as `b` and the first eight hex digits of its UUID, as a dispatch reads `d…`; any
+    other batch id unchanged."""
+    return _BATCH_UUID.sub(r"b\1", batch_id)
+
+
 def _batch_header(batch_id: str, created_at: str) -> str:
     """The batch part of a group line: the short batch (`b` and its first eight hex digits, as a
     dispatch reads `d…`) and its creation minute."""
-    short = _BATCH_UUID.sub(r"b\1", batch_id)
+    short = short_batch(batch_id)
     moment = short_moment(created_at)
     return f"{short} · {moment}" if moment else short
 
@@ -776,6 +782,28 @@ _DIFF_START = re.compile(r"^(?:@@ |diff --git |\+\+\+ |--- )")
 _RESULT_PREFIX = "  └  "
 
 
+# The light markdown of a model message (#1388): **bold**, `code` and a `- ` list item.
+_INLINE = re.compile(r"\*\*(?P<bold>.+?)\*\*|`(?P<code>[^`\n]+)`")
+_LIST_ITEM = re.compile(r"^(\s*)[-*] ", re.MULTILINE)
+
+
+def inline_markdown(text: str, style: str) -> Text:
+    """A message without its markdown marks: bold stays bold, code takes the accent colour and a
+    list item starts with `•`, so the chat reads like a terminal and not like a source file."""
+    text = _LIST_ITEM.sub(r"\1• ", text)
+    line = Text(style=style)
+    end = 0
+    for match in _INLINE.finditer(text):
+        line.append(text[end : match.start()])
+        if match.group("bold") is not None:
+            line.append(match.group("bold").replace("`", ""), style="bold")
+        else:
+            line.append(match.group("code"), style=brand.PALETTE["primary"])
+        end = match.end()
+    line.append(text[end:])
+    return line
+
+
 def _bullet(kind: str, text: str) -> RenderableType:
     colour = _BULLETS.get(kind, brand.PALETTE["muted"])
     style = {
@@ -788,7 +816,12 @@ def _bullet(kind: str, text: str) -> RenderableType:
     row.add_column(width=2, no_wrap=True)
     row.add_column(ratio=1, overflow="fold")
     row.add_row(
-        Text("●", style=f"bold {colour}"), SeparatorWrap(Text(text, style=style))
+        Text("●", style=f"bold {colour}"),
+        SeparatorWrap(
+            inline_markdown(text, style)
+            if kind in {"output", "result"}
+            else Text(text, style=style)
+        ),
     )
     return Group(Text(""), row)
 
@@ -865,7 +898,10 @@ def transcript_row(
     if kind in {"tool-result", "stderr", "stage-result"}:
         return _result(kind, text, language, expanded)
     if kind == "log":
-        return Text(f"  {text}", style=brand.PALETTE["muted"])
+        # A log line continues the model's message: the same light markdown is read the same way.
+        line = Text("  ", style=brand.PALETTE["muted"])
+        line.append_text(inline_markdown(text, brand.PALETTE["muted"]))
+        return line
     return _bullet(kind, text)
 
 
@@ -1255,7 +1291,7 @@ class WorkerObservationScreen(ConsoleShell):
     WorkerObservationScreen #worker-panes { height: 1fr; }
     WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 42; }
     WorkerObservationScreen #worker-sessions { width: 44; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
-    WorkerObservationScreen #worker-live { width: 2; height: 1; margin-left: 1; color: $success; }
+    WorkerObservationScreen #worker-live { display: none; width: 2; height: 1; margin-left: 1; color: $success; }
     WorkerObservationScreen #worker-session-count { height: 1; padding: 0 1; color: $text-muted; }
     WorkerObservationScreen #worker-picker { height: 1fr; border: none; margin: 0; padding: 0; }
     WorkerObservationScreen #worker-picker { scrollbar-size-vertical: 1; }
@@ -1392,7 +1428,7 @@ class WorkerObservationScreen(ConsoleShell):
         language = getattr(self.app, "language", "ru")
         scope = f" · {_batch_header(self.batch_scope, '')}" if self.batch_scope else ""
         self.query_one("#worker-session-count", Static).update(
-            i18n.tr_text(language, f"РАБОЧИЕ СЕССИИ{scope}   {len(self._choices)}")
+            i18n.tr_text(language, f"Рабочие сессии{scope}   {len(self._choices)}")
         )
         picker = self.query_one("#worker-picker", OptionList)
         picker.set_options(
@@ -1458,7 +1494,7 @@ class WorkerObservationScreen(ConsoleShell):
         with Horizontal(id="worker-panes"):
             with Vertical(id="worker-sessions"):
                 yield Static(
-                    f"РАБОЧИЕ СЕССИИ   {len(self._choices)}",
+                    f"Рабочие сессии   {len(self._choices)}",
                     id="worker-session-count",
                     classes="no-i18n",
                 )
@@ -1571,7 +1607,7 @@ class WorkerObservationScreen(ConsoleShell):
 
     def compose_context(self) -> ComposeResult:
         yield Static(
-            f"{icons.LAUNCH_CONTEXT} КОНТЕКСТ ЗАПУСКА",
+            f"{icons.LAUNCH_CONTEXT} Контекст запуска",
             id="worker-context-title",
             classes="context-label",
         )
@@ -1584,7 +1620,7 @@ class WorkerObservationScreen(ConsoleShell):
         yield Static(
             "Ожидание данных сессии", id="worker-context-facts", classes="context-value"
         )
-        yield Static("ГОТОВНОСТЬ СРЕДЫ", classes="context-label")
+        yield Static("Готовность среды", classes="context-label")
         yield Static(
             "○ Не проверено",
             id="worker-readiness",
@@ -1902,6 +1938,10 @@ class WorkerObservationScreen(ConsoleShell):
         )
         self.query_one("#worker-badge", Static).update(
             Text(icons.render_status(status, language), style=status.color)
+        )
+        # The pulse means "running now": a finished or stopped session keeps a still header (#1388).
+        self.query_one("#worker-live", LiveDot).display = (
+            snapshot.get("state") in {"working", "dispatched"} and worker == "live"
         )
         runtime = {"claude": "Claude Code", "codex": "Codex"}.get(
             str(snapshot.get("runtime") or ""),

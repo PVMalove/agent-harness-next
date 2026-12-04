@@ -126,6 +126,7 @@ EN: dict[str, str] = {
     "◉ КОНТЕКСТ ПРОЕКТА": "◉ PROJECT CONTEXT",
     "◉ КОНТЕКСТ ЗАПУСКА": "◉ LAUNCH CONTEXT",
     "ГОТОВНОСТЬ СРЕДЫ": "ENVIRONMENT READINESS",
+    "Готовность среды": "Environment readiness",
     "Подробный технический отчёт": "Detailed technical report",
     "Активных сессий нет. Откройте «Оркестрация», чтобы выбрать задачу.": "No active sessions. Open Orchestration to choose a task.",
     # messages the health checks and the console share
