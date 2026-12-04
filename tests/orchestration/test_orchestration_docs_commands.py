@@ -36,6 +36,8 @@ DOCUMENTS = (
         )
     ),
     "README.md",
+    "skills/first-party/engineering/to-pull-requests/SKILL.md",
+    "skills/first-party/engineering/to-pull-requests/references/release.md",
 )
 _SPAN = re.compile(r"`([^`\n]+)`")
 _FENCE = re.compile(r"^\s*```")
@@ -156,3 +158,47 @@ def test_existing_commands_alternatives_and_options_pass() -> None:
     )
 
     assert command_problems(text) == []
+
+
+def _section(relative: str, start: str, end: str) -> str:
+    text = (ROOT / relative).read_text(encoding="utf-8")
+    return text[text.index(start) : text.index(end, text.index(start))]
+
+
+@pytest.mark.parametrize(
+    ("relative", "start", "end", "phrases"),
+    [
+        (
+            "skills/first-party/engineering/to-pull-requests/SKILL.md",
+            "\n7. ",
+            "\n8. ",
+            (
+                'batch mark-delete --ticket "#<ID>" --after-merge --merge-commit <sha>',
+                "only in an opt-in project, for a ticket without a parent epic whose step 1 "
+                "target is `base_branch`, after the close; otherwise skip.",
+            ),
+        ),
+        (
+            "skills/first-party/engineering/to-pull-requests/references/release.md",
+            "## 6. After the merge",
+            "## Local markdown tracker",
+            (
+                "batch mark-delete --integration-ref <integration-branch> --after-merge "
+                "--merge-commit <sha>",
+                "only in an opt-in project, as the skill defines\n  it, and only for the target "
+                "`base_branch`, after the epic is closed; otherwise skip this step.",
+                "Wait\n  until the developer runs `/delivery-stats <epic>` or declines it",
+                "work is not in `base_branch` yet. Mark nothing for deletion.",
+            ),
+        ),
+    ],
+)
+def test_the_merge_step_marks_the_batches_for_deletion_after_merge(
+    relative: str, start: str, end: str, phrases: tuple[str, ...]
+) -> None:
+    """ADR 0048: after a verified merge into `base_branch`, an opt-in project marks the merged
+    work's batches `deleting` by the after-merge policy; without the opt-in the mark is skipped,
+    and a release into another `integration/*` branch marks nothing."""
+    step = _section(relative, start, end)
+
+    assert [phrase for phrase in phrases if phrase not in step] == []

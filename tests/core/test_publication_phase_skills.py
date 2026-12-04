@@ -20,7 +20,7 @@ def test_pr_core_names_each_reference_and_stays_compact() -> None:
     core = _text(PR_SKILL)
     assert "`references/integration-route.md`" in core
     assert "`references/release.md`" in core
-    assert len(core.split()) <= 2300
+    assert len(core.split()) <= 2380
 
 
 def test_engineering_suite_ships_the_pr_references() -> None:
