@@ -120,8 +120,9 @@ class RosterDispatch:
     branch: str = ""
     # When the batch was created; "" until the journal view carries it.
     batch_created_at: str = ""
-    # Read for a live dispatch only: when it was created, its latest heartbeat or state change,
-    # and whether that is older than `SILENT_AFTER_SECONDS`; "" and False otherwise.
+    # When it was created and its latest heartbeat or state change ("" until read); for a dispatch
+    # that is not live, that change is when it ended. `silent` is set for a live dispatch only:
+    # its latest event is older than `SILENT_AFTER_SECONDS`.
     started_at: str = ""
     last_event_at: str = ""
     silent: bool = False
@@ -193,14 +194,18 @@ def dispatch_timing(
     )
 
 
-def timed(entry: RosterDispatch, timing: DispatchTiming | None, now: str) -> RosterDispatch:
-    """`entry` with its timing and whether it is silent at `now`."""
+def timed(
+    entry: RosterDispatch, timing: DispatchTiming | None, now: str, *, live: bool = True
+) -> RosterDispatch:
+    """`entry` with its timing and, for a live dispatch, whether it is silent at `now`; a
+    dispatch that is not live is never silent: its latest state change is when it ended."""
     if timing is None:
         return entry
     last, current = _moment(timing.last_event_at), _moment(now)
     since = _moment(timing.started_at) if last is None else last
     silent = (
-        since is not None
+        live
+        and since is not None
         and current is not None
         and (current - since).total_seconds() > SILENT_AFTER_SECONDS
     )

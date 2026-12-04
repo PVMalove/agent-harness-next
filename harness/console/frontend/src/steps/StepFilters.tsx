@@ -1,22 +1,25 @@
 /* The sessions panel: every dispatch of the roster is a dispatch filter, the selects a ticket and
    a role filter. Only observed facts: a quiet dispatch is not reported as stopped. With
    `onMarkDelete` the task, batch and dispatch rows carry a trash icon, enabled by the server's
-   `batch_deletable` only (#1355). */
-import { useState } from "react";
+   `batch_deletable` only (#1355). Like the TUI, a batch is one header line (task · batch · created)
+   and a session one row of status icon, role, dispatch, moment and run time (#1388). */
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { rosterRoles } from "../ws/steps";
 import type { HeldStep, RosterDispatch, StepFilter } from "../ws/steps";
 import {
-  SESSION_LIMIT,
   STATUS_ICON,
   STATUS_LABEL,
   STATUS_TONE,
-  ageMinutes,
   formatMinutes,
+  isLive,
+  ranMinutes,
   roleIcon,
   roleName,
+  sessionMoment,
   sessionStatus,
+  shortBatch,
+  shortMoment,
   statusCounts,
   batchTarget,
   dispatchTarget,
@@ -75,11 +78,9 @@ export function StepFilters({
 }) {
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
-  const [all, setAll] = useState(false);
-  const matching = dispatches.filter(
+  const shown = dispatches.filter(
     (entry) => (filter.role === null || entry.role === filter.role) && (status === "all" || sessionStatus(entry) === status),
   );
-  const shown = all ? matching : matching.slice(0, SESSION_LIMIT);
   const chips: ["all" | SessionStatus, string][] = [
     ["all", t("Все")],
     ["running", t("Выполняется")],
@@ -109,7 +110,7 @@ export function StepFilters({
     <section className="panel work-sessions">
       <div className="panel-head">
         <h2>{t("Сессии")}</h2>
-        <span className="small muted">{t("{shown} из {total}", { shown: shown.length, total: matching.length })}</span>
+        <span className="small muted">{t("{shown} из {total}", { shown: shown.length, total: dispatches.length })}</span>
       </div>
       <div className="work-filters">
         <div className="chips" id="work-status-chips">
@@ -168,72 +169,70 @@ export function StepFilters({
         {shown.length === 0 ? <div className="work-empty">{t("Сессий пока нет")}</div> : null}
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} data-task-group={group.ticket}>
-            <div className="small work-head" data-task-title>
-              <b>{group.ticket || t("Без задачи")}</b>
-              {trash(taskTarget(group, roster), t("Пометить задачу на удаление"))}
-            </div>
-            {group.batches.map((batch) => (
-              <div key={batch.batch_id} data-batch-group={batch.batch_id}>
-                <div className="small muted work-head" data-batch-title>
-                  <span>
-                    {batch.branch || batch.batch_id}
-                    {batch.batch_created_at ? ` · ${batch.batch_created_at.slice(0, 16).replace("T", " ")}` : ""}
-                    {batch.batch_state === "deleting" ? (
-                      <span className="work-deleting" data-batch-deleting>
-                        {" · "}
-                        {stateText("deleting")}
-                      </span>
-                    ) : null}
-                  </span>
-                  {trash(batchTarget(batch, roster), t("Пометить batch на удаление"))}
+            {group.batches.map((batch, place) => {
+              const deleting = batch.batch_state === "deleting";
+              const created = shortMoment(batch.batch_created_at);
+              return (
+                <div key={batch.batch_id} data-batch-group={batch.batch_id}>
+                  <div className="small work-head" data-batch-title title={batch.branch || batch.batch_id}>
+                    <span className="work-head-line">
+                      <b data-task-title>{group.ticket || t("Без задачи")}</b>
+                      {` · ${shortBatch(batch.batch_id)}`}
+                      {created ? ` · ${created}` : ""}
+                      {deleting ? (
+                        <span className="work-deleting" data-batch-deleting>
+                          {" · "}
+                          <Icon name="trash" /> {stateText("deleting")}
+                        </span>
+                      ) : null}
+                    </span>
+                    {place === 0 ? trash(taskTarget(group, roster), t("Пометить задачу на удаление")) : null}
+                    {trash(batchTarget(batch, roster), t("Пометить batch на удаление"))}
+                  </div>
+                  {batch.dispatches.map((entry) => {
+                    const on = filter.dispatch === entry.dispatch_id;
+                    const status = sessionStatus(entry);
+                    const label = deleting ? stateText("deleting") : status === "other" ? stateText(entry.state) : t(STATUS_LABEL[status]);
+                    return (
+                      <div key={entry.dispatch_id} className="work-item">
+                        <button
+                          type="button"
+                          className={`work-row ${on ? "on" : ""}`}
+                          aria-pressed={on}
+                          data-dispatch={entry.dispatch_id}
+                          title={`${label} · ${entry.branch || entry.batch_id}`}
+                          onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
+                        >
+                          <span className={`work-status ${deleting ? "err" : STATUS_TONE[status] || tone(entry.state)}`} data-state={entry.state}>
+                            <Icon name={deleting ? "trash" : STATUS_ICON[status]} />
+                            <span className="sr-only">{label}</span>
+                          </span>
+                          <span className="work-role">
+                            <Icon name={roleIcon(entry.role)} />
+                          </span>
+                          <span className="work-row-main">
+                            <b>{roleName(entry.role)}</b> <small>{shortDispatch(entry.dispatch_id)}</small>
+                          </span>
+                          <span className="work-moment">{sessionMoment(entry)}</span>
+                          <span
+                            className={`work-time${entry.silent ? " silent" : ""}`}
+                            title={t("{count} шагов", { count: stepCounts.get(entry.dispatch_id) ?? 0 })}
+                          >
+                            {isLive(entry) ? "" : `${t("шёл")} `}
+                            {formatMinutes(ranMinutes(entry, now), language)}
+                            {entry.silent ? ` · ${t("тишина")}` : ""}
+                          </span>
+                        </button>
+                        {trash(dispatchTarget(entry), t("Пометить dispatch на удаление"))}
+                      </div>
+                    );
+                  })}
                 </div>
-                {batch.dispatches.map((entry) => {
-                  const on = filter.dispatch === entry.dispatch_id;
-                  const status = sessionStatus(entry);
-                  return (
-                    <div key={entry.dispatch_id} className="work-item">
-                      <button
-                        type="button"
-                        className={`work-row ${on ? "on" : ""}`}
-                        aria-pressed={on}
-                        data-dispatch={entry.dispatch_id}
-                        onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
-                      >
-                        <span className="work-role">
-                          <Icon name={roleIcon(entry.role)} />
-                        </span>
-                        <span className="work-row-main">
-                          <b>
-                            {entry.ticket ? `${entry.ticket} · ` : ""}
-                            {shortDispatch(entry.dispatch_id)}
-                          </b>
-                          <small>
-                            {roleName(entry.role)} · {entry.branch || entry.batch_id}
-                          </small>
-                        </span>
-                        <span className={`work-status ${STATUS_TONE[status] || tone(entry.state)}`} data-state={entry.state}>
-                          <Icon name={STATUS_ICON[status]} />{" "}
-                          {status === "other" ? stateText(entry.state) : t(STATUS_LABEL[status])}
-                          {entry.silent ? ` · ${t("тишина")}` : ""}
-                        </span>
-                        <span className="work-time" title={t("{count} шагов", { count: stepCounts.get(entry.dispatch_id) ?? 0 })}>
-                          {formatMinutes(ageMinutes(entry.started_at, now), language)}
-                        </span>
-                      </button>
-                      {trash(dispatchTarget(entry), t("Пометить dispatch на удаление"))}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+              );
+            })}
           </div>
         ))}
       </div>
-      {matching.length > SESSION_LIMIT && (
-        <button className="work-more" type="button" onClick={() => setAll(!all)}>
-          {all ? t("Показать первые {count}", { count: SESSION_LIMIT }) : t("Показать все {count}", { count: matching.length })}
-        </button>
-      )}
       <div className="work-note">{t("Только наблюдаемые события; отсутствие события не доказывает остановку.")}</div>
     </section>
   );

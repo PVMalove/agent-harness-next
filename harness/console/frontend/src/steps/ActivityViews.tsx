@@ -164,8 +164,6 @@ export function dispatchTarget(entry: RosterDispatch): DeleteTarget {
   };
 }
 
-/** The mockup's limit of the latest sessions shown at once. */
-export const SESSION_LIMIT = 5;
 /** The rows the event and step lists hold before they say how many they leave out; the lists
     scroll in their block. */
 export const EVENT_LIMIT = 50;
@@ -180,6 +178,31 @@ export function ageMinutes(iso: string, now: number): number | null {
 /** Whole minutes in the console's duration wording (`2 ч 7 мин`), `—` when unknown. */
 export const formatMinutes = (minutes: number | null, language: Language): string =>
   minutes === null ? "—" : compactDuration(minutes * 60, language);
+
+const BATCH_UUID = /^batch-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A batch UUID as `b` and its first eight hex digits (`b33a96be6`); an id of another form is kept.
+    The TUI words it the same way. */
+export const shortBatch = (batchId: string): string => batchId.replace(BATCH_UUID, (_whole, head: string) => `b${head}`);
+
+/** An ISO time as the day, month and minute without the year (`04-12 08:39`), in the time's own
+    zone like the TUI; "" when unreadable. */
+export function shortMoment(iso: string): string {
+  const found = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  return found ? `${found[2]}-${found[1]} ${found[3]}:${found[4]}` : "";
+}
+
+/** The moment a session row shows: the start of a running dispatch, the end of another. */
+export const sessionMoment = (entry: RosterDispatch): string =>
+  shortMoment(isLive(entry) ? entry.started_at : entry.last_event_at || entry.started_at);
+
+/** Whole minutes a dispatch ran: up to `now` while it runs, from its start to its latest state
+    change once it ended (#1388); null when a time is unknown. */
+export function ranMinutes(entry: RosterDispatch, now: number): number | null {
+  if (isLive(entry)) return ageMinutes(entry.started_at, now);
+  const end = Date.parse(entry.last_event_at);
+  return Number.isNaN(end) ? null : ageMinutes(entry.started_at, end);
+}
 
 /** The mockup's bar: the share of `value` in `max`, at least 3% when not zero. */
 export function Bar({ value, max, tone = "cyan" }: { value: number; max: number; tone?: string }) {
@@ -347,8 +370,9 @@ export function SessionRoute({
             <b>{session.branch || "—"}</b>
           </span>
           <span>
-            <Icon name="clock" /> {formatMinutes(ageMinutes(session.started_at, now), language)}
-            {session.started_at ? ` · ${t("старт")} ${session.started_at.slice(11, 16)}` : ""}
+            <Icon name="clock" /> {isLive(session) ? "" : `${t("шёл")} `}
+            {formatMinutes(ranMinutes(session, now), language)}
+            {session.started_at ? ` · ${t("старт")} ${shortMoment(session.started_at)}` : ""}
           </span>
         </div>
         <div className="work-flow-scroll" tabIndex={0} role="region" aria-label={t("Маршрут сессии")}>

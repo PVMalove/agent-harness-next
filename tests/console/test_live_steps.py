@@ -606,7 +606,7 @@ def test_a_live_dispatch_without_a_heartbeat_for_ten_minutes_is_silent() -> None
     assert timed(entry, fresh, "2026-11-05T10:30:00+00:00").silent
 
 
-def test_the_feed_times_only_the_live_dispatches_of_its_roster() -> None:
+def test_the_feed_times_a_live_dispatch_every_tick_and_a_finished_one_once() -> None:
     asked: list[str] = []
 
     async def timing(dispatch_id: str) -> DispatchTiming | None:
@@ -615,13 +615,23 @@ def test_the_feed_times_only_the_live_dispatches_of_its_roster() -> None:
 
     journal = Journal(_view({"dispatch-d": "working"}), [])
     feed = _feed(journal, Workers({}), timing=timing)
-    first = asyncio.run(_take(feed.subscribe(), 1))[0]
-    assert isinstance(first, RosterItem)
-    by_id = {entry.dispatch_id: entry for entry in first.dispatches}
+    roster = (
+        roster_from_view(_view({"dispatch-d": "working"})),
+        roster_from_view(_view({"dispatch-d": "working"})),
+    )
+    first, second = (asyncio.run(feed._timed(entries)) for entries in roster)
+    by_id = {entry.dispatch_id: entry for entry in first}
     assert by_id["dispatch-d"].last_event_at == "2026-11-06T09:55:00+00:00"
-    assert not by_id["dispatch-d"].silent
-    assert by_id["dispatch-a"].started_at == ""
-    assert set(asked) == {"dispatch-d", "dispatch-q"}
+    # A finished dispatch keeps when it started and ended, and is never silent.
+    assert (by_id["dispatch-a"].started_at, by_id["dispatch-a"].last_event_at) == (
+        "2026-11-06T09:00:00+00:00",
+        "2026-11-06T09:55:00+00:00",
+    )
+    assert not by_id["dispatch-a"].silent
+    assert second == first
+    assert sorted(asked) == sorted(
+        ["dispatch-a", "dispatch-d", "dispatch-q", "dispatch-d", "dispatch-q"]
+    )
 
 
 def test_an_in_process_observation_shows_the_reason_heartbeat_self_report_and_checkpoints() -> (

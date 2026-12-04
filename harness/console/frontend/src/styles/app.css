@@ -584,7 +584,21 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 /* UI audit: the age column of a session row sizes to its text, so "5 ч 21 мин" never pushes the
    status past the row edge; the two selects of the session filter share one row; the route dot of
    the running step keeps its motion without a glow. */
-@media (min-width: 601px) { .work-row { grid-template-columns: 22px minmax(0, 1fr) auto max-content; } }
+@media (min-width: 601px) { .work-row { grid-template-columns: 16px 22px minmax(0, 1fr) max-content max-content; } }
+/* #1388: like the TUI, a batch is one header line and a session one row of status icon, role,
+   dispatch, moment and run time; the route, events and steps stack right of the sessions. */
+.work-row { padding: 8px 12px; }
+.work-row .work-status { justify-content: center; }
+.work-row .work-status .hi { margin-right: 0; }
+.work-row-main { display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+.work-row-main b, .work-row-main small { display: inline; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-row-main small { font-family: var(--mono); }
+.work-moment, .work-time { color: var(--muted); font: var(--fs-1) var(--mono); white-space: nowrap; }
+.work-time.silent { color: var(--warn); }
+.work-head-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.work-head-line b { font-family: var(--text); }
+.work-deleting .hi { width: 12px; height: 12px; vertical-align: -2px; }
+.work-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 /* #1355: a session row is the select button and its trash icon side by side (a button never nests
    another); task and batch headers keep their trash icon at the right edge. */
 .work-item { display: flex; align-items: center; gap: 4px; }
@@ -602,18 +616,13 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 /* A phone: the event grid is time | role over main (the mockup's two columns plus the duration), and
    a session row keeps its full id on the first line, with the status and age on the second. A
    desktop window of 981-1279 px has the same narrow session panel, so its rows stack the same way. */
-@media (min-width: 981px) and (max-width: 1279px) {
-  .work-row-main { grid-column: 2 / -1; }
-  .work-row .work-status { grid-column: 2; grid-row: 2; }
-  .work-row .work-time { grid-column: 4; grid-row: 2; }
-}
 @media (max-width: 600px) {
   .work-events-panel .work-event { grid-template-columns: 52px minmax(0, 1fr) max-content; }
   .work-events-panel .work-event-main, .work-events-panel .work-cluster-members { grid-column: 2 / -1; }
   .work-events-panel .work-event-duration { grid-column: 3; grid-row: 1; }
-  .work-row-main { grid-column: 2 / -1; }
-  .work-row .work-status { grid-column: 2; grid-row: 2; }
-  .work-row .work-time { grid-column: 3; grid-row: 2; }
+  .work-row { grid-template-columns: 16px 22px minmax(0, 1fr) max-content; }
+  .work-row .work-moment { grid-column: 3; grid-row: 2; }
+  .work-row .work-time { grid-column: 4; grid-row: 2; }
 }
 @media (min-width: 981px) and (max-width: 1199px) {
   .work-stats .work-summary, .work-stats .work-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -631,23 +640,26 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
   .work-stats b { margin: 0; font-size: var(--fs-3); }
   .work-stats small { display: none; }
   .work-fit > .work-tabbar { flex: none; margin-bottom: 8px; }
-  .work-fit > .work-panel { flex: 1 1 auto; min-height: 0; display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1.3fr) minmax(0, 1fr); overflow: hidden; margin: 0; }
+  .work-fit > .work-panel { flex: 1 1 auto; min-height: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; margin: 0; }
   .work-fit > .work-panel > * { min-width: 0; min-height: 0; margin: 0; }
   .work-fit .work-sources, .work-fit .work-grid { grid-column: 1 / -1; }
   .work-fit .work-sources .panel-head { padding: 4px 16px; }
   .work-fit .work-sources .work-source-grid { padding: 8px 16px; gap: 8px; }
   .work-fit .work-sources .work-source { padding: 4px 12px; }
-  .work-fit .work-grid { display: grid; gap: 12px; align-items: stretch; margin: 0; }
+  .work-fit .work-grid { display: grid; grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.1fr); gap: 12px; align-items: stretch; min-height: 0; margin: 0; }
   .work-fit .work-grid > .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   .work-fit .work-sessions .work-list { flex: 1 1 auto; min-height: 120px; max-height: none; overflow-y: auto; }
-  /* Only the session list scrolls in the sessions panel; the route panel scrolls as a whole, so
-     its actions and the session's observation stay reachable (UX review of #1296). */
-  .work-fit .work-grid > .work-route-panel { overflow-y: auto; }
+  /* Only the session list scrolls in the sessions panel, which takes the full height on the left;
+     the right column scrolls as a whole, so the route's actions and the session's observation stay
+     reachable (UX review of #1296), and its event and step lists share the rest (#1388). */
+  .work-fit .work-side { gap: 12px; min-height: 0; overflow-y: auto; }
+  .work-fit .work-side > * { flex: none; margin: 0; }
+  .work-fit .work-side > .work-events-panel { flex: 1 1 0; min-height: 220px; }
   .work-fit .work-sources .work-source small { display: none; }
   .work-fit .work-sources .work-source-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .work-fit .work-events-panel { display: flex; flex-direction: column; overflow: hidden; }
   .work-fit .work-events-panel .work-events { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
-  .work-fit > .work-panel > .decision-panel { grid-column: 1 / -1; max-height: 160px; overflow-y: auto; }
+  .work-fit .work-side > .decision-panel { max-height: 160px; overflow-y: auto; }
   /* Timeline and Statistics hold the panel; their long parts scroll inside. */
   .work-fit > .work-panel > .work-analytics { grid-column: 1 / -1; grid-row: 1 / -1; display: flex; flex-direction: column; overflow-y: auto; }
   .work-fit .work-analytics .work-gantt { flex: 0 1 auto; max-height: none; min-height: 0; overflow-y: auto; }

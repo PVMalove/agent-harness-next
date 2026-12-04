@@ -132,31 +132,33 @@ export function AgentActivity() {
               onMarkDelete={marking.request}
               roster={live.dispatches}
             />
-            <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
-              <InProcessPanel session={session} />
-              <ExecutionPanel session={session} />
-            </SessionRoute>
+            <div className="work-side">
+              <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
+                <InProcessPanel session={session} />
+                <ExecutionPanel session={session} />
+              </SessionRoute>
+              {marking.running ? (
+                <p className="small muted" role="status" id="mark-delete-notice" data-kind="running">
+                  {t("Пометка на удаление…")}
+                </p>
+              ) : marking.notice ? (
+                <p
+                  className={marking.notice.kind === "err" ? "command-refusal err" : "small muted"}
+                  role={marking.notice.kind === "err" ? "alert" : "status"}
+                  id="mark-delete-notice"
+                  data-kind={marking.notice.kind}
+                >
+                  {marking.notice.text}
+                </p>
+              ) : null}
+              {marking.pending ? (
+                <MarkDeleteConfirm target={marking.pending} onConfirm={marking.confirm} onClose={marking.cancel} />
+              ) : null}
+              <SessionEvents session={session} />
+              <StepList steps={filterSteps(steps, filter)} unavailable={live.orchestration === "unavailable"} />
+              <DecisionPanel kinds={["native-permission"]} hideWhenEmpty />
+            </div>
           </div>
-          {marking.running ? (
-            <p className="small muted" role="status" id="mark-delete-notice" data-kind="running">
-              {t("Пометка на удаление…")}
-            </p>
-          ) : marking.notice ? (
-            <p
-              className={marking.notice.kind === "err" ? "command-refusal err" : "small muted"}
-              role={marking.notice.kind === "err" ? "alert" : "status"}
-              id="mark-delete-notice"
-              data-kind={marking.notice.kind}
-            >
-              {marking.notice.text}
-            </p>
-          ) : null}
-          {marking.pending ? (
-            <MarkDeleteConfirm target={marking.pending} onConfirm={marking.confirm} onClose={marking.cancel} />
-          ) : null}
-          <SessionEvents session={session} />
-          <StepList steps={filterSteps(steps, filter)} unavailable={live.orchestration === "unavailable"} />
-          <DecisionPanel kinds={["native-permission"]} hideWhenEmpty />
         </>
       ) : tab === "timeline" ? (
         <ActivityTimeline ledger={ledger.data?.ledger ?? null} now={now} />

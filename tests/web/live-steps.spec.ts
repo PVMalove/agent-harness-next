@@ -9,8 +9,10 @@
          сессий не выводятся (вне объёма).
    - [ ] Панель «Источники шагов»: Claude Code с пилюлей «структура доступна» (mint) и Codex
          с пилюлей «структура недоступна» (violet), две колонки на 1440 и одна на 390.
-   - [ ] Панель «Сессии»: строки .work-row с тикетом, dispatch, ролью, batch, состоянием и числом
-         шагов; статусы, тикет и роль в одной строке .work-filters, 5 последних сессий и «Показать все»; выбранная строка подсвечена (.on).
+   - [ ] Панель «Сессии» слева на всю высоту: заголовок batch одной строкой (задача · batch · дата),
+         строка .work-row — значок статуса, роль, dispatch, дата без года и время работы; статусы,
+         тикет и роль в одной строке .work-filters, все сессии без ограничения; выбранная строка
+         подсвечена (.on). Маршрут, события и шаги — справа друг под другом.
    - [ ] Список «Шаги и события» вместо схемы маршрута: время, роль, текст и детали в .work-event;
          строки оркестрации подписаны «Оркестрация», Codex-строки несут «структура недоступна».
    - [ ] В списке нет thinking, входов инструментов и сырого JSON.
@@ -89,8 +91,8 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // The 5 latest of 7 sessions and one-line step rows inside their own scroll region.
-    await expect(page.locator(".work-sessions .work-row")).toHaveCount(5);
+    // All 7 sessions and one-line step rows inside their own scroll region.
+    await expect(page.locator(".work-sessions .work-row")).toHaveCount(7);
     const heights = await page.locator("#work-steps .work-event").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
     expect(heights.filter((height) => height > (width > 720 ? 32 : 52))).toEqual([]);
     const panels = await page.locator(".work-page .panel").evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1).length);

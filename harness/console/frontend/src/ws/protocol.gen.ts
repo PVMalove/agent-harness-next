@@ -1291,8 +1291,9 @@ export interface StepsRosterReply {
   v: V20;
 }
 /**
- * A dispatch of the journal view; the timing is read for a live dispatch only ("" and
- * false otherwise), and the observation for an in-process dispatch only (null otherwise).
+ * A dispatch of the journal view; its timing is "" until read, `last_event_at` of a
+ * dispatch that is not live is when it ended, and `silent` is true for a live dispatch only.
+ * The observation is set for an in-process dispatch only (null otherwise).
  * `purpose` is `work` or `publish` once its record was read; `execution` is set for a
  * dispatch whose execution the runtime supervises. `batch_created_at` is when the batch was
  * created ("" until the journal view carries it); the roster lists tasks by descending ticket

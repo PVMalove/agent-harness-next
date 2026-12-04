@@ -179,8 +179,10 @@ describe("the agent activity route", () => {
     const icons = [...sessions.querySelectorAll(".work-row .work-role [data-icon]")].map((icon) => icon.getAttribute("data-icon"));
     // The roster order: the task #901 first, then #885 with its dispatches in pipeline order.
     expect(icons).toEqual(["qa", "developer", "review"]);
+    // The status is an icon; its label stays for assistive technology, and a quiet dispatch says so by its run time.
     const statuses = [...sessions.querySelectorAll(".work-row .work-status")].map((status) => status.textContent?.trim());
-    expect(statuses).toEqual(["Заблокировано", "Выполняется", "Выполняется · тишина"]);
+    expect(statuses).toEqual(["Заблокировано", "Выполняется", "Выполняется"]);
+    expect(sessions.querySelector('.work-row[data-dispatch="dispatch-rev"] .work-time.silent')!.textContent).toContain("тишина");
     expect(sessions.textContent).not.toContain("working");
     const picker = screen.getByRole("combobox", { name: "Выбрать задачу" }) as HTMLSelectElement;
     expect([...picker.options].map((option) => option.value)).toEqual(["", "#901", "#885"]);
@@ -229,7 +231,8 @@ describe("the agent activity route", () => {
     expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "Без задачи"]);
     const batches = [...groups[0]!.querySelectorAll("[data-batch-group]")].map((batch) => batch.getAttribute("data-batch-group"));
     expect(batches).toEqual(["batch-new", "batch-old"]);
-    expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toContain("2026-11-20");
+    // Like the TUI, a batch is one header line: task · batch · its creation without the year.
+    expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toBe("#1349 · batch-new · 20-11 10:00");
     const order = [...sessions.querySelectorAll(".work-row")].map((item) => item.getAttribute("data-dispatch"));
     expect(order).toEqual(["dispatch-a", "dispatch-b", "dispatch-c", "dispatch-d", "dispatch-e"]);
   });
@@ -242,6 +245,26 @@ describe("the agent activity route", () => {
     }
     expect(sessionStatus(reported)).toBe("awaiting");
     expect(sessionStatus({ ...ROSTER[0], state: "approved", batch_state: "awaiting-approval" })).toBe("awaiting");
+  });
+
+  test("a running session shows its start and age, a finished one its end and how long it ran", () => {
+    const finished = {
+      ...ROSTER[1],
+      state: "reported",
+      started_at: "2026-11-05T10:05:00+00:00",
+      last_event_at: "2026-11-05T10:17:00+00:00",
+      silent: false,
+    };
+
+    renderActivity([ROSTER[0], finished]);
+
+    const row = (id: string) => document.querySelector(`.work-row[data-dispatch="${id}"]`) as HTMLElement;
+    expect(row("dispatch-dev").querySelector(".work-moment")!.textContent).toBe("05-11 10:00");
+    expect(row("dispatch-dev").querySelector(".work-time")!.textContent).not.toContain("шёл");
+    expect(row("dispatch-rev").querySelector(".work-moment")!.textContent).toBe("05-11 10:17");
+    expect(row("dispatch-rev").querySelector(".work-time")!.textContent).toBe("шёл 12 мин");
+    act(() => fireEvent.click(row("dispatch-rev")));
+    expect(document.querySelector("#work-route .work-task-meta")!.textContent).toContain("шёл 12 мин");
   });
 
   test("a dispatch of an abandoned batch is not shown as running", () => {
@@ -323,7 +346,7 @@ describe("the agent activity route", () => {
     expect(screen.getByText("No steps yet")).toBeTruthy();
   });
 
-  test("sessions are one filter row and the first 5 in roster order, with a toggle to show all", () => {
+  test("sessions are one filter row and all of them in roster order, without a limit", () => {
     const { socket, id } = renderActivity();
     // The server's roster order: tickets by descending number; the list keeps it.
     const many = Array.from({ length: 7 }, (_, index) => ({
@@ -336,15 +359,13 @@ describe("the agent activity route", () => {
     act(() => socket.reply(rosterReply(id, true, many)));
     const sessions = document.querySelector(".work-sessions") as HTMLElement;
     const shown = () => [...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"));
-    expect(shown()).toEqual(["dispatch-6", "dispatch-5", "dispatch-4", "dispatch-3", "dispatch-2"]);
-    expect(sessions.querySelector(".panel-head .small")?.textContent).toBe("5 из 7");
+    expect(shown()).toEqual(["dispatch-6", "dispatch-5", "dispatch-4", "dispatch-3", "dispatch-2", "dispatch-1", "dispatch-0"]);
+    expect(sessions.querySelector(".panel-head .small")?.textContent).toBe("7 из 7");
     expect(within(sessions).queryByRole("button", { name: "Все сессии" })).toBeNull();
     const filters = sessions.querySelector(".work-filters") as HTMLElement;
     expect(filters.querySelectorAll("select")).toHaveLength(2);
     expect(filters.querySelector(".chips")).not.toBeNull();
-    act(() => fireEvent.click(within(sessions).getByRole("button", { name: "Показать все 7" })));
-    expect(shown()).toHaveLength(7);
-    expect(within(sessions).getByRole("button", { name: "Показать первые 5" })).toBeTruthy();
+    expect(within(sessions).queryByRole("button", { name: /Показать/ })).toBeNull();
   });
 
   test("the session route opens the task and the orchestration", () => {
@@ -578,6 +599,8 @@ describe("the trash icon of the sessions panel (#1355)", () => {
 
     const title = document.querySelector('[data-batch-group="batch-gone"] [data-batch-title]') as HTMLElement;
     expect(title.querySelector("[data-batch-deleting]")!.textContent).toContain("Удаляется");
+    const row = document.querySelector('.work-row[data-dispatch="dispatch-left"] .work-status') as HTMLElement;
+    expect(row.querySelector("[data-icon]")!.getAttribute("data-icon")).toBe("trash");
     expect(trash("batch", "batch-gone").disabled).toBe(true);
 
     act(() => fireEvent.click(trash("dispatch", "dispatch-old")));
@@ -594,14 +617,14 @@ describe("the trash icon of the sessions panel (#1355)", () => {
       item.getAttribute("data-dispatch"),
     );
 
-  test("the batch confirmation lists every dispatch of the batch beyond the session limit", () => {
+  test("the batch confirmation lists every dispatch of a long batch", () => {
     const many = Array.from({ length: 7 }, (_, index) => ({
       ...CLOSED[0],
       dispatch_id: `dispatch-many-${index}`,
       started_at: `2026-11-05T10:0${index}:00+00:00`,
     }));
     renderActivity(many);
-    expect(document.querySelectorAll(".work-row")).toHaveLength(5);
+    expect(document.querySelectorAll(".work-row")).toHaveLength(7);
 
     act(() => fireEvent.click(trash("batch", "batch-old")));
 
