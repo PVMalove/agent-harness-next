@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- **[Координатор вне основного checkout]:** `coordinator.py` отказывает с записью FMEA `coordinator-repo-is-linked-worktree`, когда `--repo` указывает на issue worktree, и не читает пустое состояние worktree вместо ledger проекта. `/implement` с шага создания worktree требует читать его только абсолютными путями, без `cd`. (#1387)
 - **[Длинная история batch]:** `dispatch create`, `dispatch heartbeat`, `batch abandon` и другие команды, которые пишут статус dispatch или закрывают batch, больше не падают с `AnswerTooLarge` в хранилище с длинной историей batch. Конвейер `/implement` снова создаёт dispatch и доводит batch до конечного состояния. (#1380)
 
 ## [2.1.3] - 2026-12-03

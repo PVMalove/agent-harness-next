@@ -94,7 +94,11 @@ reference governs `batch approve` and every later decision.
    `references/issue-worktree.md`. Confirm `"writable": true` from
    `worktree check` before `batch create`. If access is missing, open it for this runtime (Claude
    Code: the `EnterWorktree`/`ExitWorktree` pair above) and repeat the check. Stay in the main
-   checkout.
+   checkout. From here on, read the worktree only by absolute path — `rg <pattern> <abs worktree>`,
+   `git -C <abs worktree> …`, `cargo … --manifest-path <abs worktree>/<crate>/Cargo.toml` — and
+   never `cd` into it, not even as `cd <worktree> && …`: the shell's working directory persists, so
+   one `cd` moves the whole session. If it moved anyway, `cd` back to the main checkout before the
+   next command; `coordinator.py` refuses a linked worktree as `--repo`.
 3. **Batch scope.** Run `batch preflight` with the same `--ticket`, `--definition-of-done`,
    `--allowed-path`, `--expected-*`, `--dependency` and `--writer-role` values as `batch create`;
    preflight takes no `--goal`, `--prohibited-change`, `--branch`, `--worktree`,
