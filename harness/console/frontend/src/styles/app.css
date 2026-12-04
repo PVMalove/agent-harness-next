@@ -947,6 +947,8 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
    «События» one chip-marked row per step, «Доступы» the launch facts and environment checks. */
 /* The route and the tabs share one panel: the route keeps its own height, the tabs follow it. */
 .work-session-box > .work-route-panel { flex: none; }
+/* The session list scrolls its own rows, hidden labels included. */
+.work-list { position: relative; }
 .work-session-tabs .work-session-tabbar { max-width: calc(100% - 24px); margin: 8px 12px; }
 .work-session-panel { padding: 0 16px 12px; }
 .work-tab-note { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-1); }

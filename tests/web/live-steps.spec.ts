@@ -59,7 +59,7 @@ const CONTEXT = {
 };
 
 /** Answers Home, the step feed and the reads of the session tabs. */
-async function mockSocket(page: Page) {
+async function mockSocket(page: Page, roster: Body = FEED.roster) {
   const subscriptions: Body[] = [];
   const reads: Body[] = [];
   await page.routeWebSocket("**/ws", (ws) => {
@@ -70,7 +70,7 @@ async function mockSocket(page: Page) {
         send(ws, { id, type: "home.snapshot", cached: true, age_seconds: 3, snapshot: HOME });
       } else if (request.type === "steps.subscribe") {
         subscriptions.push(request);
-        send(ws, { id, type: "steps.subscribe", ...FEED.roster });
+        send(ws, { id, type: "steps.subscribe", ...roster });
         send(ws, { id, type: "steps.subscribe", ...FEED.steps });
       } else if (request.type === "worker.steps") {
         reads.push(request);
@@ -146,6 +146,21 @@ test("a task, a batch and a dispatch each carry one trash icon", async ({ page }
   const value = await ticket.locator("option").nth(1).getAttribute("value");
   await ticket.selectOption(value!);
   await expect(page.locator('.work-filters [data-trash="ticket"]')).toHaveCount(1);
+});
+
+test("a long session list scrolls inside its panel, never the window", async ({ page }) => {
+  // The hidden status label of a row deep in the list must not stretch the document (#1388).
+  const first = (FEED.roster as { dispatches: Body[] }).dispatches[0];
+  const dispatches = Array.from({ length: 80 }, (_, index) => ({
+    ...first,
+    dispatch_id: `dispatch-${index}`,
+    batch_id: `batch-${Math.floor(index / 5)}`,
+    ticket: `#${1300 + Math.floor(index / 10)}`,
+  }));
+  await mockSocket(page, { ...FEED.roster, dispatches });
+  await open(page, 1440);
+  await expect(page.locator(".work-sessions .work-row")).toHaveCount(80);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
 });
 
 for (const width of [1440, 390]) {
