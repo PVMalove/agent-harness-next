@@ -240,7 +240,7 @@ class Sessions:
     stages: dict[str, reports.StageEntry]
     batches: frozenset[str]
     choices: list[tuple[str, str]]
-    headers: dict[str, list[str]] = field(default_factory=dict)
+    headers: dict[str, list[HeaderLine]] = field(default_factory=dict)
 
     def default(self) -> str | None:
         """The session observed when none is requested: the first one still running, otherwise
@@ -255,27 +255,29 @@ class Sessions:
 _BATCH_UUID = re.compile(r"^(batch-[0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-# The label of a batch marked for deletion, after its group line (#1355).
-_DELETING_RU, _DELETING_EN = STATE_LABELS[BatchState.DELETING]
-_DELETING_SUFFIX = f" · {_DELETING_RU}"
+@dataclass(frozen=True)
+class HeaderLine:
+    """One header line of a task or batch group; `deleting` marks the line of a batch marked
+    for deletion, which is drawn with its being-deleted label (#1355)."""
+
+    text: str
+    deleting: bool = False
 
 
-def _batch_header(batch_id: str, created_at: str, state: str = "") -> str:
-    """The batch line of a group: its short id and creation minute, ASCII only, and the
-    being-deleted label of a batch marked for deletion."""
+def _batch_header(batch_id: str, created_at: str) -> str:
+    """The batch line of a group: its short id and creation minute, ASCII only."""
     short = _BATCH_UUID.sub(r"\1", batch_id)
     moment = created_at[:16].replace("T", " ")
-    line = f"  {short} · {moment}" if moment else f"  {short}"
-    return line + _DELETING_SUFFIX if state == BatchState.DELETING else line
+    return f"  {short} · {moment}" if moment else f"  {short}"
 
 
-def _header_text(language: str, line: str) -> str:
-    """A group header line in `language`; the being-deleted label of a batch line is the state
-    label of that language, the rest of the line stays as it is."""
-    if line.endswith(_DELETING_SUFFIX):
-        label = _DELETING_EN if language == "en" else _DELETING_RU
-        return f"{line[: -len(_DELETING_SUFFIX)]} · {label}"
-    return i18n.tr(language, line)
+def _header_text(language: str, line: HeaderLine) -> str:
+    """A group header line in `language`: a task line is translated, a batch line marked for
+    deletion gets the state label of that language after its text."""
+    if line.deleting:
+        ru, en = STATE_LABELS[BatchState.DELETING]
+        return f"{line.text} · {en if language == 'en' else ru}"
+    return i18n.tr(language, line.text)
 
 
 def session_choices(
@@ -308,18 +310,17 @@ def session_choices(
     choices = [
         (f"{stage.ticket} · {stage.role}", stage.dispatch_id) for stage in ordered
     ]
-    headers: dict[str, list[str]] = {}
+    headers: dict[str, list[HeaderLine]] = {}
     previous: reports.StageEntry | None = None
     for stage in ordered:
-        lines: list[str] = []
+        lines: list[HeaderLine] = []
         if previous is None or previous.ticket != stage.ticket:
-            lines.append(stage.ticket or "Без задачи")
+            lines.append(HeaderLine(stage.ticket or "Без задачи"))
         if lines or previous is None or previous.batch_id != stage.batch_id:
             lines.append(
-                _batch_header(
-                    stage.batch_id,
-                    created.get(stage.batch_id, ""),
-                    states.get(stage.batch_id, ""),
+                HeaderLine(
+                    _batch_header(stage.batch_id, created.get(stage.batch_id, "")),
+                    deleting=states.get(stage.batch_id, "") == BatchState.DELETING,
                 )
             )
         if lines:
@@ -421,7 +422,7 @@ def mark_delete_values(
 def session_options(
     choices: list[tuple[str, str]],
     card: Callable[[str, str], Text],
-    headers: dict[str, list[str]] | None = None,
+    headers: dict[str, list[HeaderLine]] | None = None,
     language: str = "ru",
 ) -> list[Option | None]:
     """One option per session with its card, a separator after each; the option id is the

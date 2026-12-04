@@ -11,6 +11,7 @@ from harness.console.kernel.reports import BatchSummary, LedgerView, StageEntry
 from harness.console.tui.client import ConnectionLost, WorkerSteps
 from harness.console.tui.screens import worker_observation
 from harness.console.tui.screens.worker_observation import (
+    HeaderLine,
     Poll,
     PollGate,
     WorkerObservationScreen,
@@ -199,7 +200,7 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
         "dispatch-lost",
     ]
     assert found.choices[1][0] == "#1349 · developer"
-    assert found.headers == {
+    assert {key: [line.text for line in lines] for key, lines in found.headers.items()} == {
         "dispatch-1349": ["#1349", "  batch-1349 · 2026-10-01 10:00"],
         "dispatch-new-dev": ["#12", "  batch-0a1b2c3d · 2026-11-20 10:00"],
         "dispatch-old": ["  batch-12-old · 2026-11-01 10:00"],
@@ -227,7 +228,7 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     options = session_options(
         choices,
         lambda label, dispatch: Text(label),
-        {"dispatch-a": ["#12", "  batch-1 · 2026-11-20 10:00"]},
+        {"dispatch-a": [HeaderLine("#12"), HeaderLine("  batch-1 · 2026-11-20 10:00")]},
     )
 
     assert [
@@ -249,7 +250,7 @@ def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language
     options = session_options(
         [("· developer", "dispatch-a")],
         lambda label, dispatch: Text(label),
-        {"dispatch-a": ["Без задачи", "  batch-unknown"]},
+        {"dispatch-a": [HeaderLine("Без задачи"), HeaderLine("  batch-unknown")]},
         language="en",
     )
 
@@ -553,12 +554,33 @@ def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is
     ids = [value for _, value in found.choices]
     assert "d-gone" not in ids and "d-gone-left" in ids
     assert "d-gone" not in found.stages
-    header = found.headers["d-gone-left"][-1]
-    assert "Удаляется" in header
-    options = session_options(found.choices, lambda label, dispatch: Text(label), found.headers, "en")
+    assert found.headers["d-gone-left"] == [
+        HeaderLine("#1354"),
+        HeaderLine("  b-gone · 2026-11-30 10:00", deleting=True),
+    ]
+    assert found.headers["d-done-dev"][-1] == HeaderLine("  b-done · 2026-12-01 10:00")
+
+    def rendered(language: str) -> list[str]:
+        options = session_options(found.choices, lambda label, dispatch: Text(label), found.headers, language)
+        return [str(option.prompt) for option in options if option is not None and option.disabled]
+
+    assert "  b-gone · 2026-11-30 10:00 · Удаляется" in rendered("ru")
+    english = rendered("en")
+    assert "  b-gone · 2026-11-30 10:00 · Being deleted" in english
+    assert not any("Удаляется" in line for line in english)
+
+
+def test_a_batch_line_carries_the_deleting_label_only_by_the_batch_state() -> None:
+    """#1355: the label follows the structural flag, never the text of the line."""
+    from rich.text import Text
+
+    look_alike = [(" b-x", "d-x")]
+    headers = {"d-x": [HeaderLine("  b-x · Удаляется")]}
+
+    options = session_options(look_alike, lambda label, dispatch: Text(label), headers, "en")
+
     lines = [str(option.prompt) for option in options if option is not None and option.disabled]
-    assert any(line.endswith("Being deleted") for line in lines)
-    assert not any("Удаляется" in line for line in lines)
+    assert not any("Being deleted" in line for line in lines)
 
 
 def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_with_the_approval() -> None:
