@@ -155,6 +155,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "architect",
             "state": "reported",
             "batch_state": "active",
+            "batch_deletable": False,
             "batch_created_at": "",
             "branch": "",
             "started_at": "",
@@ -171,6 +172,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "developer",
             "state": "working",
             "batch_state": "active",
+            "batch_deletable": False,
             "batch_created_at": "",
             "branch": "",
             "started_at": "",
@@ -187,6 +189,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "qa",
             "state": "dispatched",
             "batch_state": "active",
+            "batch_deletable": False,
             "batch_created_at": "",
             "branch": "",
             "started_at": "",
@@ -277,6 +280,93 @@ def test_a_dispatch_of_a_closed_batch_takes_the_state_of_the_batch_record() -> N
     states = {entry.dispatch_id: entry.state for entry in roster_from_view(view)}
 
     assert states == {"dispatch-x": "abandoned", "dispatch-y": "working"}
+
+
+def test_a_dispatch_marked_for_deletion_leaves_the_roster() -> None:
+    view = {
+        "batches": {
+            "batch-x": _batch(
+                "#1355",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-marked", "developer", "reported"],
+                ["dispatch-kept", "qa", "reported"],
+                state="completed",
+            ),
+            "batch-y": _batch(
+                "#1356",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-entry-marked", "developer", "deleting"],
+            ),
+        },
+        "dispatch_states": {"dispatch-marked": "deleting"},
+    }
+
+    ids = [entry.dispatch_id for entry in roster_from_view(view)]
+
+    assert ids == ["dispatch-kept"]
+
+
+def test_a_batch_being_deleted_keeps_its_state_and_settled_dispatches() -> None:
+    view = {
+        "batches": {
+            "batch-x": _batch(
+                "#1355",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-settled", "developer", "reported"],
+                ["dispatch-open", "qa", "deleting"],
+                state="deleting",
+            ),
+        },
+        "dispatch_states": {},
+    }
+
+    roster = roster_from_view(view)
+
+    assert [(entry.dispatch_id, entry.batch_state) for entry in roster] == [
+        ("dispatch-settled", "deleting")
+    ]
+    assert roster[0].batch_deletable is False
+
+
+def test_only_a_closed_batch_is_deletable() -> None:
+    states = [
+        "completed",
+        "not-required",
+        "abandoned",
+        "active",
+        "blocked",
+        "failed",
+        "paused",
+        "deleting",
+    ]
+    view = {
+        "batches": {
+            f"batch-{state}": _batch(
+                "#1355",
+                "2026-12-01T10:00:00+00:00",
+                [f"dispatch-{state}", "developer", "reported"],
+                state=state,
+            )
+            for state in states
+        },
+        "dispatch_states": {},
+    }
+
+    deletable = {
+        entry.batch_state: entry.to_wire()["batch_deletable"]
+        for entry in roster_from_view(view)
+    }
+
+    assert deletable == {
+        "completed": True,
+        "not-required": True,
+        "abandoned": True,
+        "active": False,
+        "blocked": False,
+        "failed": False,
+        "paused": False,
+        "deleting": False,
+    }
 
 
 def test_a_gate_decision_takes_its_role_and_ticket_from_the_roster() -> None:

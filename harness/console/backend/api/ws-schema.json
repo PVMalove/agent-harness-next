@@ -4146,11 +4146,15 @@
     },
     "RosterDispatch": {
       "additionalProperties": false,
-      "description": "A dispatch of the journal view; the timing is read for a live dispatch only (\"\" and\nfalse otherwise), and the observation for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest.",
+      "description": "A dispatch of the journal view; the timing is read for a live dispatch only (\"\" and\nfalse otherwise), and the observation for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted.",
       "properties": {
         "batch_created_at": {
           "title": "Batch Created At",
           "type": "string"
+        },
+        "batch_deletable": {
+          "title": "Batch Deletable",
+          "type": "boolean"
         },
         "batch_id": {
           "title": "Batch Id",
@@ -4224,6 +4228,7 @@
         "role",
         "state",
         "batch_state",
+        "batch_deletable",
         "batch_created_at",
         "branch",
         "started_at",

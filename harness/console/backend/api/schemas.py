@@ -846,7 +846,9 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     `purpose` is `work` or `publish` once its record was read; `execution` is set for a
     dispatch whose execution the runtime supervises. `batch_created_at` is when the batch was
     created ("" until the journal view carries it); the roster lists tasks by descending ticket
-    number and the batches of one task from newest to oldest."""
+    number and the batches of one task from newest to oldest. `batch_deletable` is true when the
+    coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
+    listed."""
 
     dispatch_id: str
     batch_id: str
@@ -854,6 +856,7 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     role: str
     state: str
     batch_state: str
+    batch_deletable: bool
     batch_created_at: str
     branch: str
     started_at: str

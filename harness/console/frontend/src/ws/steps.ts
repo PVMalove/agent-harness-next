@@ -127,7 +127,8 @@ function parseDispatch(value: unknown): RosterDispatch | null {
     "started_at",
     "last_event_at",
   ];
-  if (Object.keys(value).length !== fields.length + 4 || typeof value.silent !== "boolean") return null;
+  if (Object.keys(value).length !== fields.length + 5 || typeof value.silent !== "boolean") return null;
+  if (typeof value.batch_deletable !== "boolean") return null;
   if (!(value.observation === null || isObservation(value.observation))) return null;
   if (!isText(value.purpose) || !(value.execution === null || isExecution(value.execution))) return null;
   return fields.every((key) => isText(value[key])) ? (value as unknown as RosterDispatch) : null;

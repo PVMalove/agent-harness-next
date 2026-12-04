@@ -13,7 +13,11 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 
-from ....orchestration.core.constants import TERMINAL_BATCH_STATES
+from ....orchestration.core.constants import (
+    DELETABLE_BATCH_STATES,
+    TERMINAL_BATCH_STATES,
+    DispatchState,
+)
 from ...kernel.execution_view import ExecutionSummary, execution_summary
 from ...kernel.json_fields import text
 from ...kernel.protocol import ID_BYTES, MESSAGE_BYTES, _clip
@@ -128,6 +132,9 @@ class RosterDispatch:
     purpose: str = ""
     # A dispatch whose execution the runtime supervises: what the runtime observes of it.
     execution: ExecutionSummary | None = None
+    # Whether the coordinator accepts `batch mark-delete` for this batch: its state is one of
+    # `DELETABLE_BATCH_STATES`. The console only enables its trash icon by it.
+    batch_deletable: bool = False
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -137,6 +144,7 @@ class RosterDispatch:
             "role": self.role,
             "state": self.state,
             "batch_state": self.batch_state,
+            "batch_deletable": self.batch_deletable,
             "batch_created_at": self.batch_created_at,
             "branch": self.branch,
             "started_at": self.started_at,
@@ -210,6 +218,7 @@ def _id(value: object) -> str | None:
 
 
 _CLOSED_BATCH_STATES = frozenset(str(state) for state in TERMINAL_BATCH_STATES)
+_DELETABLE_BATCH_STATES = frozenset(str(state) for state in DELETABLE_BATCH_STATES)
 
 
 def _batch_order(item: tuple[str, object]) -> TaskOrderKey:
@@ -226,7 +235,8 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
 
     The state of a dispatch's status record wins over the state of its batch entry, except in a
     closed batch: there a non-empty batch entry wins, so a stale status record of an abandoned or
-    completed batch never shows the dispatch as live."""
+    completed batch never shows the dispatch as live. A dispatch marked for deletion, in its status
+    record or its batch entry, is not listed; its batch stays with the dispatches left."""
     if view is None:
         return ()
     batches = view.get("batches")
@@ -240,6 +250,7 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
             continue
         batch_state = _id(batch.get("state")) or ""
         closed = batch_state in _CLOSED_BATCH_STATES
+        deletable = batch_state in _DELETABLE_BATCH_STATES
         entries = batch.get("dispatches")
         for entry in entries if isinstance(entries, list) else []:
             if not isinstance(entry, list) or len(entry) != 3:
@@ -249,6 +260,8 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
                 continue
             seen.add(dispatch_id)
             status_state = _id(states.get(dispatch_id))
+            if DispatchState.DELETING in (status_state, entry_state):
+                continue
             state = (
                 entry_state
                 if closed and entry_state
@@ -264,6 +277,7 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
                     batch_state=batch_state,
                     branch=_id(batch.get("branch")) or "",
                     batch_created_at=_id(batch.get("created_at")) or "",
+                    batch_deletable=deletable,
                 )
             )
     return tuple(roster)

@@ -2887,6 +2887,7 @@ STATE_LABELS: dict[str, tuple[str, str]] = {
     "canceled": ("Отменено", "Cancelled"),
     "completed": ("Завершено", "Completed"),
     "current": ("Актуально", "Up to date"),
+    "deleting": ("Удаляется", "Being deleted"),
     "dispatched": ("Отправлено", "Dispatched"),
     "done": ("Готово", "Done"),
     "draft": ("Черновик", "Draft"),

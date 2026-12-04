@@ -2492,6 +2492,10 @@
       "en": "Up to date",
       "ru": "Актуально"
     },
+    "deleting": {
+      "en": "Being deleted",
+      "ru": "Удаляется"
+    },
     "dispatched": {
       "en": "Dispatched",
       "ru": "Отправлено"
