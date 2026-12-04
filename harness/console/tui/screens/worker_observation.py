@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
 
-from rich.cells import cell_len
 from rich.columns import Columns
 from rich.console import Group, RenderableType
 from rich.table import Table
@@ -43,6 +42,7 @@ from harness.orchestration.core.constants import (
 from harness.orchestration.core.utils import JsonObject
 from ...kernel import brand, i18n
 from ...kernel import reports
+from ...kernel.duration import compact_duration
 from ...kernel.execution_facts import ExecutionSummary, observe_execution
 from ...kernel.i18n_strings import STATE_LABELS
 from ...kernel.task_order import task_order_key
@@ -241,6 +241,8 @@ class Sessions:
     batches: frozenset[str]
     choices: list[tuple[str, str]]
     headers: dict[str, list[HeaderLine]] = field(default_factory=dict)
+    # The batches marked for deletion, whose sessions show the trash icon (#1388).
+    deleting: frozenset[str] = frozenset()
 
     def default(self) -> str | None:
         """The session observed when none is requested: the first one still running, otherwise
@@ -252,32 +254,68 @@ class Sessions:
         return self.choices[0][1] if self.choices else None
 
 
-_BATCH_UUID = re.compile(r"^(batch-[0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_BATCH_UUID = re.compile(r"^batch-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 @dataclass(frozen=True)
 class HeaderLine:
-    """One header line of a task or batch group; `deleting` marks the line of a batch marked
-    for deletion, which is drawn with its being-deleted label (#1355)."""
+    """The one header line of a batch group: its task (`""` when the batch names none) and its
+    short batch with the creation minute; `deleting` marks a batch marked for deletion, drawn with
+    the trash icon and its being-deleted label (#1355, #1388)."""
 
-    text: str
+    ticket: str
+    batch: str
     deleting: bool = False
 
 
+def short_moment(value: str) -> str:
+    """An ISO timestamp as the day, month and minute without the year (`04-12 08:39`), in the
+    timestamp's own zone; empty when unreadable."""
+    try:
+        return datetime.fromisoformat(value).strftime("%d-%m %H:%M")
+    except ValueError:
+        return ""
+
+
 def _batch_header(batch_id: str, created_at: str) -> str:
-    """The batch line of a group: its short id and creation minute, ASCII only."""
-    short = _BATCH_UUID.sub(r"\1", batch_id)
-    moment = created_at[:16].replace("T", " ")
-    return f"  {short} · {moment}" if moment else f"  {short}"
+    """The batch part of a group line: the short batch (`b` and its first eight hex digits, as a
+    dispatch reads `d…`) and its creation minute."""
+    short = _BATCH_UUID.sub(r"b\1", batch_id)
+    moment = short_moment(created_at)
+    return f"{short} · {moment}" if moment else short
 
 
 def _header_text(language: str, line: HeaderLine) -> str:
-    """A group header line in `language`: a task line is translated, a batch line marked for
-    deletion gets the state label of that language after its text."""
+    """The group line in `language`: a batch without a task says so in that language; a batch
+    marked for deletion gets the trash icon and the state label of that language."""
+    text = f"{line.ticket or i18n.tr(language, 'Без задачи')} · {line.batch}"
     if line.deleting:
         ru, en = STATE_LABELS[BatchState.DELETING]
-        return f"{line.text} · {en if language == 'en' else ru}"
-    return i18n.tr(language, line.text)
+        return f"{text} · {icons.DELETE} {en if language == 'en' else ru}"
+    return text
+
+
+def session_moment(stage: reports.StageEntry) -> str:
+    """When a session is placed in time: its start while it runs, its end (the report time, or
+    the last recorded moment) once it has finished (#1388)."""
+    if not stage.finished:
+        return short_moment(stage.started_at)
+    return short_moment(stage.report.reported_at if stage.report else stage.at)
+
+
+def session_ran(stage: reports.StageEntry, language: str) -> str:
+    """How long a finished session ran, from its start to its end; empty while it runs or when
+    either moment is unknown (#1388)."""
+    if not stage.finished:
+        return ""
+    end = stage.report.reported_at if stage.report else stage.at
+    try:
+        seconds = (
+            datetime.fromisoformat(end) - datetime.fromisoformat(stage.started_at)
+        ).total_seconds()
+    except (TypeError, ValueError):
+        return ""
+    return compact_duration(int(seconds), language) if seconds >= 0 else ""
 
 
 def session_choices(
@@ -313,18 +351,17 @@ def session_choices(
     headers: dict[str, list[HeaderLine]] = {}
     previous: reports.StageEntry | None = None
     for stage in ordered:
-        lines: list[HeaderLine] = []
-        if previous is None or previous.ticket != stage.ticket:
-            lines.append(HeaderLine(stage.ticket or "Без задачи"))
-        if lines or previous is None or previous.batch_id != stage.batch_id:
-            lines.append(
+        if previous is None or (previous.ticket, previous.batch_id) != (
+            stage.ticket,
+            stage.batch_id,
+        ):
+            headers[stage.dispatch_id] = [
                 HeaderLine(
+                    stage.ticket,
                     _batch_header(stage.batch_id, created.get(stage.batch_id, "")),
                     deleting=states.get(stage.batch_id, "") == BatchState.DELETING,
                 )
-            )
-        if lines:
-            headers[stage.dispatch_id] = lines
+            ]
         previous = stage
     known = {stage.dispatch_id for stage in view.stages}
     if dispatch and dispatch not in known and not any(value == dispatch for _, value in choices):
@@ -334,6 +371,9 @@ def session_choices(
         frozenset(batch.batch_id for batch in view.batches),
         choices,
         headers,
+        frozenset(
+            batch.batch_id for batch in view.batches if batch.state == BatchState.DELETING
+        ),
     )
 
 
@@ -519,8 +559,9 @@ def process_line(snapshot: JsonObject, worker: str, language: str) -> Text:
     return line
 
 
-def heartbeat_line(snapshot: JsonObject, language: str) -> Text:
-    """The last heartbeat as a UTC time and the age of the last event in words."""
+def heartbeat_line(snapshot: JsonObject, language: str, ran: str = "") -> Text:
+    """The last heartbeat as a UTC time and the age of the last event in words; a finished
+    dispatch passes `ran`, how long it ran, which replaces the age that would keep growing."""
     en = language == "en"
     beat = reports.timestamp(str(snapshot.get("heartbeat_at") or ""))
     line = Text("heartbeat ", style=brand.PALETTE["muted"])
@@ -532,7 +573,9 @@ def heartbeat_line(snapshot: JsonObject, language: str) -> Text:
     )
     age = snapshot.get("last_event_age_seconds")
     line.append(" · ", style=brand.PALETTE["muted"])
-    if isinstance(age, int | float) and not isinstance(age, bool):
+    if ran:
+        line.append(f"ran {ran}" if en else f"шёл {ran}", style=brand.PALETTE["foreground"])
+    elif isinstance(age, int | float) and not isinstance(age, bool):
         line.append(
             f"event {int(age)} s ago" if en else f"событие {int(age)} с назад",
             style=brand.PALETTE["foreground"],
@@ -1104,8 +1147,8 @@ class WorkerObservationScreen(ConsoleShell):
     ]
     DEFAULT_CSS = brand.shell_css("""
     WorkerObservationScreen #worker-panes { height: 1fr; }
-    WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 26; }
-    WorkerObservationScreen #worker-sessions { width: 34; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
+    WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 44; }
+    WorkerObservationScreen #worker-sessions { width: 48; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
     WorkerObservationScreen #worker-live { width: 2; height: 1; margin-left: 1; color: $success; }
     WorkerObservationScreen #worker-session-count { height: 1; padding: 0 1; color: $text-muted; }
     WorkerObservationScreen #worker-picker { height: 1fr; border: none; margin: 0; padding: 0; }
@@ -1209,6 +1252,7 @@ class WorkerObservationScreen(ConsoleShell):
             found.choices,
             found.headers,
         )
+        self._deleting = found.deleting
         self._timer: Timer | None = None
         # What the runtime observes of the execution and the batch's orchestration timeline,
         # each read at its own cadence (#1296).
@@ -1225,29 +1269,20 @@ class WorkerObservationScreen(ConsoleShell):
                 wrap_value(label, 18) + "\n\n", style=brand.PALETTE["foreground"]
             )
             return card.append_text(status_caption(session_status("unknown"), language))
-        # The text room of an option: the list less the scrollbar it gets once the cards fill it
-        # (the cards are drawn before it shows) and the option's side padding.
-        picker = self.query_one("#worker-picker", OptionList)
-        room = picker.content_size.width - picker.styles.scrollbar_size_vertical - 2
-        outcome = stage.report.outcome if stage.report is not None else ""
-        caption = status_caption(session_status(stage.state, outcome), language).plain
+        # The group line above carries the task and the batch: the card is one line (#1388).
         return session_card(
-            ticket=stage.ticket,
             role=stage.role,
             dispatch_id=dispatch_id,
             state=stage.state,
-            language=language,
-            # The dispatch ID fits one line of the list, however wide the list is.
-            id_limit=max(12, room),
-            # A short dispatch and its caption share a line when the list has room: two lines a card.
-            stacked=cell_len(f"{brand.short_dispatch(dispatch_id)} · {caption}") > room,
-            outcome=outcome,
+            moment=session_moment(stage),
+            outcome=stage.report.outcome if stage.report is not None else "",
+            deleting=stage.batch_id in self._deleting,
         )
 
     def _paint_sessions(self) -> None:
         """The session count and cards in the current language, with the observed one highlighted."""
         language = getattr(self.app, "language", "ru")
-        scope = f" · {_batch_header(self.batch_scope, '').strip()}" if self.batch_scope else ""
+        scope = f" · {_batch_header(self.batch_scope, '')}" if self.batch_scope else ""
         self.query_one("#worker-session-count", Static).update(
             i18n.tr_text(language, f"РАБОЧИЕ СЕССИИ{scope}   {len(self._choices)}")
         )
@@ -1281,6 +1316,7 @@ class WorkerObservationScreen(ConsoleShell):
             found.choices,
             found.headers,
         )
+        self._deleting = found.deleting
         default = found.default()
         if self.dispatch is None and default is not None:
             self._restart(default)
@@ -1605,7 +1641,10 @@ class WorkerObservationScreen(ConsoleShell):
                     :100
                 ]
         process = process_line(snapshot, worker, language)
-        heartbeat = heartbeat_line(snapshot, language)
+        stage = self._stages.get(str(dispatch))
+        heartbeat = heartbeat_line(
+            snapshot, language, session_ran(stage, language) if stage else ""
+        )
         lines = [
             f"{snapshot.get('batch_id')} / {brand.short_dispatch(str(dispatch))} · {snapshot.get('role')}",
             process.plain,
@@ -1686,11 +1725,12 @@ class WorkerObservationScreen(ConsoleShell):
         bar.refresh_status()
 
     def _worker_crumbs(self, snapshot: JsonObject) -> list[Crumb]:
-        """The path with the observed batch, which links to that batch's timeline when there is one."""
+        """The path with the observed batch as a plain label."""
         batch = str(snapshot.get("batch_id") or "—")
         return [
             Crumb("Главная", section=HOME_SECTION),
             Crumb("Оркестрация", section="Orchestration"),
+            # A plain label: «История batch →» opens the batch's timeline (#1388).
             Crumb(brand.shorten(batch, 23)),
             Crumb("Ход работы"),
         ]

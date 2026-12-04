@@ -15,7 +15,7 @@
       "title": "Keys"
     },
     {
-      "markdown": "## Statuses\n\nA status always has a symbol and a label. Colour is supplementary.\n\n| Symbol | Sessions and actions |\n| --- | --- |\n| ✔ | Accepted or successful; “Report received” does not mean the report has been accepted. |\n| ▶ | Running. |\n| Ⅱ | Paused, starting, cancelled or finished; read the label. |\n| ○ | Not started or ready to start. |\n| ✖ | Error or work blocked. Details explain the reason. |\n| ⚠ | Warning, unconfirmed state or permission pending. |\n\nCheck statuses: ✔ ok — successful; ⚠ warn — warning; ✖ fail — error;\n○ skipped — the check was skipped, not successful. Missing data is never replaced with zero.\n",
+      "markdown": "## Statuses\n\nA status always has a symbol and a label. Colour is supplementary. The one exception is the TUI\nlist of working sessions in Agent activity: it shows the symbol alone, and the label of the selected\nsession is in the ledger line on the right.\n\n| Symbol | Sessions and actions |\n| --- | --- |\n| ✔ | Accepted or successful; “Report received” does not mean the report has been accepted. |\n| ▶ | Running. |\n| Ⅱ | Paused, starting, cancelled or finished; read the label. |\n| ○ | Not started or ready to start. |\n| ✖ | Error or work blocked. Details explain the reason. |\n| ⚠ | Warning, unconfirmed state or permission pending. |\n| × | The batch is marked for deletion (“Being deleted”). |\n\nCheck statuses: ✔ ok — successful; ⚠ warn — warning; ✖ fail — error;\n○ skipped — the check was skipped, not successful. Missing data is never replaced with zero.\n",
       "title": "Statuses"
     },
     {

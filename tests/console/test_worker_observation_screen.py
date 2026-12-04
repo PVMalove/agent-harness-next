@@ -200,11 +200,12 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
         "dispatch-lost",
     ]
     assert found.choices[1][0] == "#1349 · developer"
-    assert {key: [line.text for line in lines] for key, lines in found.headers.items()} == {
-        "dispatch-1349": ["#1349", "  batch-1349 · 2026-10-01 10:00"],
-        "dispatch-new-dev": ["#12", "  batch-0a1b2c3d · 2026-11-20 10:00"],
-        "dispatch-old": ["  batch-12-old · 2026-11-01 10:00"],
-        "dispatch-lost": ["Без задачи", "  batch-unknown"],
+    # One line per batch group: the task, the short batch and its creation minute without the year.
+    assert found.headers == {
+        "dispatch-1349": [HeaderLine("#1349", "batch-1349 · 01-10 10:00")],
+        "dispatch-new-dev": [HeaderLine("#12", "b0a1b2c3d · 20-11 10:00")],
+        "dispatch-old": [HeaderLine("#12", "batch-12-old · 01-11 10:00")],
+        "dispatch-lost": [HeaderLine("", "batch-unknown")],
     }
     # The default session is the first one still running in that order.
     assert found.default() == "dispatch-new-qa"
@@ -228,15 +229,14 @@ def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     options = session_options(
         choices,
         lambda label, dispatch: Text(label),
-        {"dispatch-a": [HeaderLine("#12"), HeaderLine("  batch-1 · 2026-11-20 10:00")]},
+        {"dispatch-a": [HeaderLine("#12", "batch-1 · 20-11 10:00")]},
     )
 
     assert [
         (None, None) if option is None else (str(option.prompt), option.id, option.disabled)
         for option in options
     ] == [
-        ("#12", None, True),
-        ("  batch-1 · 2026-11-20 10:00", None, True),
+        ("#12 · batch-1 · 20-11 10:00", None, True),
         ("#12 · qa", "dispatch-a", False),
         (None, None),
         ("#12 · developer", "dispatch-b", False),
@@ -250,14 +250,11 @@ def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language
     options = session_options(
         [("· developer", "dispatch-a")],
         lambda label, dispatch: Text(label),
-        {"dispatch-a": [HeaderLine("Без задачи"), HeaderLine("  batch-unknown")]},
+        {"dispatch-a": [HeaderLine("", "batch-unknown")]},
         language="en",
     )
 
-    assert [str(option.prompt) for option in options if option is not None][:2] == [
-        "No task",
-        "  batch-unknown",
-    ]
+    assert [str(option.prompt) for option in options if option is not None][0] == "No task · batch-unknown"
 
 
 def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -> None:
@@ -461,6 +458,12 @@ def test_the_status_lines_word_the_process_ledger_stream_and_heartbeat() -> None
         == "heartbeat 08.11.2026 11:35:00 UTC · событие 2 с назад"
     )
     assert heartbeat_line({}, "en").plain == "heartbeat not observed · no events yet"
+    # A finished dispatch says how long it ran instead of an event age that keeps growing.
+    finished = {**snapshot, "state": "reported", "last_event_age_seconds": 11820}
+    assert heartbeat_line(finished, "ru", ran="12 мин").plain == (
+        "heartbeat 08.11.2026 11:35:00 UTC · шёл 12 мин"
+    )
+    assert heartbeat_line(finished, "en", ran="12 min").plain.endswith(" · ran 12 min")
 
 
 def test_a_batch_scoped_session_list_holds_only_that_batchs_dispatches() -> None:
@@ -554,19 +557,17 @@ def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is
     ids = [value for _, value in found.choices]
     assert "d-gone" not in ids and "d-gone-left" in ids
     assert "d-gone" not in found.stages
-    assert found.headers["d-gone-left"] == [
-        HeaderLine("#1354"),
-        HeaderLine("  b-gone · 2026-11-30 10:00", deleting=True),
-    ]
-    assert found.headers["d-done-dev"][-1] == HeaderLine("  b-done · 2026-12-01 10:00")
+    assert found.headers["d-gone-left"] == [HeaderLine("#1354", "b-gone · 30-11 10:00", deleting=True)]
+    assert found.headers["d-done-dev"] == [HeaderLine("#1355", "b-done · 01-12 10:00")]
+    assert found.deleting == frozenset({"b-gone"})
 
     def rendered(language: str) -> list[str]:
         options = session_options(found.choices, lambda label, dispatch: Text(label), found.headers, language)
         return [str(option.prompt) for option in options if option is not None and option.disabled]
 
-    assert "  b-gone · 2026-11-30 10:00 · Удаляется" in rendered("ru")
+    assert "#1354 · b-gone · 30-11 10:00 · × Удаляется" in rendered("ru")
     english = rendered("en")
-    assert "  b-gone · 2026-11-30 10:00 · Being deleted" in english
+    assert "#1354 · b-gone · 30-11 10:00 · × Being deleted" in english
     assert not any("Удаляется" in line for line in english)
 
 
@@ -575,7 +576,7 @@ def test_a_batch_line_carries_the_deleting_label_only_by_the_batch_state() -> No
     from rich.text import Text
 
     look_alike = [(" b-x", "d-x")]
-    headers = {"d-x": [HeaderLine("  b-x · Удаляется")]}
+    headers = {"d-x": [HeaderLine("#1", "b-x · Удаляется")]}
 
     options = session_options(look_alike, lambda label, dispatch: Text(label), headers, "en")
 
@@ -619,6 +620,24 @@ def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_wit
     }
     live = delete_targets(_trash_view(), "d-live")
     assert live is not None and MarkDeleteDialog(live).level == "task"
+
+
+def test_a_session_shows_its_start_while_running_and_its_end_once_finished() -> None:
+    """#1388: the date and time without the year; the end is the report time when there is one."""
+    from harness.console.kernel.reports import ReportEntry
+    from harness.console.tui.screens.worker_observation import session_moment, session_ran
+
+    running = _stage("d-run", "b-1", "#1", "working", "2026-12-04T08:39:10+00:00")
+    report = ReportEntry("d-done", "b-1", "#1", "developer", "completed", "2026-12-04T09:51:00+00:00", {})
+    done = StageEntry(
+        "d-done", "b-1", "#1", "developer", "reported", "2026-12-04T09:51:00+00:00",
+        report=report, started_at="2026-12-04T08:39:10+00:00",
+    )
+
+    assert session_moment(running) == "04-12 08:39"
+    assert session_moment(done) == "04-12 09:51"
+    assert session_ran(done, "ru") == "1 ч 11 мин"
+    assert session_ran(running, "ru") == ""
 
 
 def test_the_batch_crumb_of_the_work_view_is_not_a_link() -> None:
