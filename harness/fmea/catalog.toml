@@ -625,3 +625,12 @@ detection = "`summarize` in `skills/first-party/engineering/qa-gate/scripts/test
 recovery = "read the `<tool>: error:` line of the summary, split glued commands so that each `test_summary.py -- bash -lc '<cmd>'` call runs exactly one command, correct the named argument, then run the same check again"
 test = "tests/fmea/test_test_summary_usage_recovery.py::test_test_command_usage_error_recovers_after_the_glued_command_is_split"
 residual_risk = "a tool that reports a usage error without the argparse `usage:` block is summarised as an ordinary failure; its own Diagnostics line still names the error."
+
+[[failure_mode]]
+id = "f9d8832d-8086-4c01-9060-4c9dbfd344e6"
+title = "coordinator-repo-is-linked-worktree"
+mode = "The coordinator session moved into an issue worktree (a `cd <worktree> && …` persists in Claude Code) and runs `coordinator.py --repo .` there; the command would read the worktree's empty orchestration state instead of the main checkout's ledger."
+detection = "`main()` of `harness/orchestration/coordinator_cli.py` reads `<repo>/.git`; a file whose `gitdir:` points into `<common>/worktrees/` raises `CoordinatorError` with this `fmea` id before any state access; `runtime` commands and `worktree create/remove/commit/rebase/merge` are exempt, because the runtime of a linked worktree is the one of its main checkout (ADR 0021)."
+recovery = "cd back to the main checkout, the directory that holds the .git directory; read worktree files only by absolute path (rg <pattern> <abs worktree>, git -C <abs worktree>, cargo --manifest-path <abs Cargo.toml>), then repeat the command with --repo ."
+test = "tests/fmea/test_coordinator_repo_recovery.py::test_coordinator_repo_is_linked_worktree_recovers_from_the_main_checkout"
+residual_risk = "commands other than coordinator.py (git, rg, tests) still run in the worktree after a stray cd; only the next coordinator command detects the move."

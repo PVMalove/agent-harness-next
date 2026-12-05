@@ -81,7 +81,9 @@ init/adopt/update. Установка требует подтверждения 
 
 ## Статусы
 
-Статус всегда показан символом и подписью. Цвет только дополняет их.
+Статус всегда показан символом и подписью. Цвет только дополняет их. Исключение — список
+рабочих сессий в «Ходе работы» TUI: там только символ, а подпись выбранной сессии — в строке
+ledger справа.
 
 | Символ | Сессии и действия |
 | --- | --- |
@@ -91,6 +93,7 @@ init/adopt/update. Установка требует подтверждения 
 | ○ | Не начато или готово к запуску. |
 | ✖ | Ошибка или работа заблокирована. Причина доступна в деталях. |
 | ⚠ | Предупреждение, нет подтверждения или требуется разрешение. |
+| × | Batch помечен на удаление («Удаляется»). |
 
 Статусы проверок: ✔ ok — успешно; ⚠ warn — предупреждение; ✖ fail — ошибка;
 ○ skipped — проверка пропущена, а не завершилась успешно. Отсутствие данных не заменяется нулём.
@@ -211,7 +214,9 @@ every screen. Conflicts in discovery paths and managed files must be resolved be
 
 ## Statuses
 
-A status always has a symbol and a label. Colour is supplementary.
+A status always has a symbol and a label. Colour is supplementary. The one exception is the TUI
+list of working sessions in Agent activity: it shows the symbol alone, and the label of the selected
+session is in the ledger line on the right.
 
 | Symbol | Sessions and actions |
 | --- | --- |
@@ -221,6 +226,7 @@ A status always has a symbol and a label. Colour is supplementary.
 | ○ | Not started or ready to start. |
 | ✖ | Error or work blocked. Details explain the reason. |
 | ⚠ | Warning, unconfirmed state or permission pending. |
+| × | The batch is marked for deletion (“Being deleted”). |
 
 Check statuses: ✔ ok — successful; ⚠ warn — warning; ✖ fail — error;
 ○ skipped — the check was skipped, not successful. Missing data is never replaced with zero.

@@ -13,7 +13,11 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 
-from ....orchestration.core.constants import TERMINAL_BATCH_STATES
+from ....orchestration.core.constants import (
+    DELETABLE_BATCH_STATES,
+    TERMINAL_BATCH_STATES,
+    DispatchState,
+)
 from ...kernel.execution_view import ExecutionSummary, execution_summary
 from ...kernel.json_fields import text
 from ...kernel.protocol import ID_BYTES, MESSAGE_BYTES, _clip
@@ -71,7 +75,10 @@ class InProcessObservation:
     checkpoint_count: int
 
     def to_wire(self) -> dict[str, object]:
-        return {**asdict(self), "checkpoints": [asdict(item) for item in self.checkpoints]}
+        return {
+            **asdict(self),
+            "checkpoints": [asdict(item) for item in self.checkpoints],
+        }
 
 
 def in_process_observation(
@@ -116,8 +123,9 @@ class RosterDispatch:
     branch: str = ""
     # When the batch was created; "" until the journal view carries it.
     batch_created_at: str = ""
-    # Read for a live dispatch only: when it was created, its latest heartbeat or state change,
-    # and whether that is older than `SILENT_AFTER_SECONDS`; "" and False otherwise.
+    # When it was created and its latest heartbeat or state change ("" until read); for a dispatch
+    # that is not live, that change is when it ended. `silent` is set for a live dispatch only:
+    # its latest event is older than `SILENT_AFTER_SECONDS`.
     started_at: str = ""
     last_event_at: str = ""
     silent: bool = False
@@ -128,6 +136,9 @@ class RosterDispatch:
     purpose: str = ""
     # A dispatch whose execution the runtime supervises: what the runtime observes of it.
     execution: ExecutionSummary | None = None
+    # Whether the coordinator accepts `batch mark-delete` for this batch: its state is one of
+    # `DELETABLE_BATCH_STATES`. The console only enables its trash icon by it.
+    batch_deletable: bool = False
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -137,6 +148,7 @@ class RosterDispatch:
             "role": self.role,
             "state": self.state,
             "batch_state": self.batch_state,
+            "batch_deletable": self.batch_deletable,
             "batch_created_at": self.batch_created_at,
             "branch": self.branch,
             "started_at": self.started_at,
@@ -158,6 +170,15 @@ class DispatchTiming:
     started_at: str
     last_event_at: str
     purpose: str = ""
+
+
+@dataclass(frozen=True)
+class SettledDispatch:
+    """What one ledger read gives of a dispatch that is not live: its timing and, for an
+    in-process dispatch, its observation; None when unknown."""
+
+    timing: DispatchTiming | None
+    observation: InProcessObservation | None
 
 
 def _moment(value: str) -> datetime | None:
@@ -185,14 +206,18 @@ def dispatch_timing(
     )
 
 
-def timed(entry: RosterDispatch, timing: DispatchTiming | None, now: str) -> RosterDispatch:
-    """`entry` with its timing and whether it is silent at `now`."""
+def timed(
+    entry: RosterDispatch, timing: DispatchTiming | None, now: str, *, live: bool = True
+) -> RosterDispatch:
+    """`entry` with its timing and, for a live dispatch, whether it is silent at `now`; a
+    dispatch that is not live is never silent: its latest state change is when it ended."""
     if timing is None:
         return entry
     last, current = _moment(timing.last_event_at), _moment(now)
     since = _moment(timing.started_at) if last is None else last
     silent = (
-        since is not None
+        live
+        and since is not None
         and current is not None
         and (current - since).total_seconds() > SILENT_AFTER_SECONDS
     )
@@ -210,6 +235,7 @@ def _id(value: object) -> str | None:
 
 
 _CLOSED_BATCH_STATES = frozenset(str(state) for state in TERMINAL_BATCH_STATES)
+_DELETABLE_BATCH_STATES = frozenset(str(state) for state in DELETABLE_BATCH_STATES)
 
 
 def _batch_order(item: tuple[str, object]) -> TaskOrderKey:
@@ -226,7 +252,8 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
 
     The state of a dispatch's status record wins over the state of its batch entry, except in a
     closed batch: there a non-empty batch entry wins, so a stale status record of an abandoned or
-    completed batch never shows the dispatch as live."""
+    completed batch never shows the dispatch as live. A dispatch marked for deletion, in its status
+    record or its batch entry, is not listed; its batch stays with the dispatches left."""
     if view is None:
         return ()
     batches = view.get("batches")
@@ -240,6 +267,7 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
             continue
         batch_state = _id(batch.get("state")) or ""
         closed = batch_state in _CLOSED_BATCH_STATES
+        deletable = batch_state in _DELETABLE_BATCH_STATES
         entries = batch.get("dispatches")
         for entry in entries if isinstance(entries, list) else []:
             if not isinstance(entry, list) or len(entry) != 3:
@@ -249,10 +277,10 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
                 continue
             seen.add(dispatch_id)
             status_state = _id(states.get(dispatch_id))
+            if DispatchState.DELETING in (status_state, entry_state):
+                continue
             state = (
-                entry_state
-                if closed and entry_state
-                else status_state or entry_state
+                entry_state if closed and entry_state else status_state or entry_state
             )
             roster.append(
                 RosterDispatch(
@@ -264,6 +292,7 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
                     batch_state=batch_state,
                     branch=_id(batch.get("branch")) or "",
                     batch_created_at=_id(batch.get("created_at")) or "",
+                    batch_deletable=deletable,
                 )
             )
     return tuple(roster)

@@ -133,36 +133,38 @@ def test_status_caption_is_symbol_plus_words_in_the_status_colour() -> None:
 
 def test_a_reported_session_shows_a_failed_or_blocked_report() -> None:
     assert status.session_status("reported", "failed").render("ru") == "✖ Отчёт: ошибка"
-    assert status.session_status("reported", "blocked").render("en") == "⚠ Report: blocked"
-    assert status.session_status("reported", "completed").render("ru") == "✔ Отчёт получен"
+    assert (
+        status.session_status("reported", "blocked").render("en") == "⚠ Report: blocked"
+    )
+    assert (
+        status.session_status("reported", "completed").render("ru") == "✔ Отчёт получен"
+    )
     assert status.session_status("working", "failed").render("ru") == "▶ Выполняется"
 
 
-def test_session_card_carries_ticket_role_dispatch_and_caption() -> None:
-    from harness.console.tui import session_card
+def test_session_card_is_one_line_of_status_icon_role_dispatch_and_moment() -> None:
+    """#1388: the status is an icon, the date has no year; a batch marked for deletion shows ×."""
+    from harness.console.tui import icons, session_card
 
-    def card(*, stacked: bool) -> Text:
+    def card(state: str, *, deleting: bool = False) -> Text:
         return session_card.session_card(
-            ticket="#721",
             role="developer",
             dispatch_id="dispatch-e98a4a72-50ac-4fd8-b421-1db55c17f287",
-            state="working",
-            language="ru",
-            id_limit=22,
-            stacked=stacked,
+            state=state,
+            moment="04-12 08:39",
+            deleting=deleting,
         )
 
-    inline = card(stacked=False)
-    assert inline.plain.splitlines() == [
-        "#721  ·  developer",
-        "de98a4a72 · ► Выполняется",
-    ]
-    stacked = card(stacked=True)
-    assert stacked.plain.splitlines() == [
-        "#721  ·  developer",
-        "de98a4a72",
-        "► Выполняется",
-    ]
-    colors = {str(span.style) for span in inline.spans}
+    running = card("working")
+    # The role is padded to one column, so the dispatches of a list line up (#1388).
+    assert running.plain == "► developer   de98a4a72 04-12 08:39"
+    assert card("reported").plain == "● developer   de98a4a72 04-12 08:39"
+    assert (
+        card("reported", deleting=True).plain
+        == f"{icons.DELETE} developer   de98a4a72 04-12 08:39"
+    )
+    # A narrow list cuts the line instead of wrapping it.
+    assert (running.no_wrap, running.overflow) == (True, "ellipsis")
+    colors = {str(span.style) for span in running.spans}
     assert f"bold {brand.ROLE_COLORS['developer']}" in colors
     assert status.session_status("working").color in colors

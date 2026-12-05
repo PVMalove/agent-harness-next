@@ -49,6 +49,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
     sys.modules["harness"] = importlib.util.module_from_spec(_spec)
 
 from harness.errors import HarnessError, print_and_exit
+from harness.fmea.ids import FmeaId
 from harness.orchestration.config_commands import validate_config as validate_config
 from harness.orchestration.coordinator_cli import build_parser
 from harness.orchestration.core import constants
@@ -134,7 +135,11 @@ from harness.orchestration.workflow.batch import list_batches as list_batches
 from harness.orchestration.workflow.batch import (
     mark_batch_not_required as mark_batch_not_required,
 )
+from harness.orchestration.workflow.batch import (
+    mark_delete_batch as mark_delete_batch,
+)
 from harness.orchestration.workflow.batch import preflight_batch as preflight_batch
+from harness.orchestration.workflow.batch import purge_batch as purge_batch
 from harness.orchestration.workflow.batch import resume_batch as resume_batch
 from harness.orchestration.workflow.recovery import (
     resume_stopped_batch as resume_stopped_batch,
@@ -246,6 +251,41 @@ def parser() -> argparse.ArgumentParser:
     return build_parser(sys.modules[__name__], constants)
 
 
+# Commands the runtime serves without reading coordinator state: the runtime of a linked worktree is
+# the one of its main checkout (ADR 0021), so their ``--repo`` may name the worktree.
+_RUNTIME_SERVED: dict[str, frozenset[str] | None] = {
+    "runtime": None,
+    "worktree": frozenset({"create", "remove", "commit", "rebase", "merge"}),
+}
+
+
+def _reads_coordinator_state(command: str | None, subcommand: str | None) -> bool:
+    if command not in _RUNTIME_SERVED:
+        return True
+    served = _RUNTIME_SERVED[command]
+    return served is not None and subcommand not in served
+
+
+def _refuse_linked_worktree(repo: Path) -> None:
+    """Refuse a linked Git worktree as ``--repo``: its orchestration state is not the main
+    checkout's ledger. A coordinator session lands there after a ``cd <worktree>`` (#1387)."""
+    marker = repo / ".git"
+    if not marker.is_file():
+        return
+    try:
+        text = marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    if not text.startswith("gitdir:"):
+        return
+    if Path(text.removeprefix("gitdir:").strip()).parent.name != "worktrees":
+        return
+    raise CoordinatorError(
+        f"--repo {repo} is a linked Git worktree, not the main checkout of the project",
+        fmea=FmeaId.COORDINATOR_REPO_IS_LINKED_WORKTREE,
+    )
+
+
 def main() -> int:
     """Основная точка входа CLI координатора."""
     # Git Bash on Windows can inherit a legacy Windows code page while displaying UTF-8.  Emit
@@ -262,6 +302,8 @@ def main() -> int:
     subcommand = getattr(args, f"{command}_command", None) if command else None
     set_lock_operation(" ".join(str(part) for part in (command, subcommand) if part))
     try:
+        if _reads_coordinator_state(command, subcommand):
+            _refuse_linked_worktree(_repo(args))
         pinned = pinned_runtime_command(args)
         if pinned is not None:
             # No timeout by design: the re-run is this same command on the pinned runtime, which

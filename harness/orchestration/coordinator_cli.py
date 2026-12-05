@@ -407,6 +407,44 @@ def build_parser(
         "--reason", required=True, help="why this batch can no longer be decided"
     )
     batch_abandon.set_defaults(handler=handlers.abandon_batch)
+    batch_mark_delete = batch_commands.add_parser(
+        "mark-delete",
+        help="mark closed batches, or one dispatch of a closed batch, for deletion (ADR 0048)",
+    )
+    _common(batch_mark_delete)
+    mark_delete_selector = batch_mark_delete.add_mutually_exclusive_group(required=True)
+    mark_delete_selector.add_argument("--batch", help="one completed or abandoned batch")
+    mark_delete_selector.add_argument(
+        "--ticket", help="every closed batch of this ticket; open ones are skipped"
+    )
+    mark_delete_selector.add_argument(
+        "--integration-ref",
+        help="every closed batch of this integration/<epic> branch; open ones are skipped",
+    )
+    mark_delete_selector.add_argument(
+        "--dispatch", help="the status of one dispatch of a closed batch"
+    )
+    batch_mark_delete.add_argument("--approved-by", help="the human who approves the deletion")
+    batch_mark_delete.add_argument("--approved-at", help="when the human approved it")
+    batch_mark_delete.add_argument("--reason", help="why the work may be deleted")
+    batch_mark_delete.add_argument(
+        "--after-merge",
+        action="store_true",
+        help="approve by policy:after-merge; needs --merge-commit in origin/<base_branch>",
+    )
+    batch_mark_delete.add_argument(
+        "--merge-commit", help="the merge commit the local git finds in origin/<base_branch>"
+    )
+    batch_mark_delete.set_defaults(handler=handlers.mark_delete_batch)
+    batch_purge = batch_commands.add_parser(
+        "purge",
+        help="delete the rows of batches marked deleting from the runtime store (ADR 0048)",
+    )
+    _common(batch_purge)
+    batch_purge.add_argument(
+        "--batch", help="one batch marked deleting; without it, every batch marked deleting"
+    )
+    batch_purge.set_defaults(handler=handlers.purge_batch)
     batch_extend_scope = batch_commands.add_parser(
         "extend-scope",
         help="append the paths a pending report's scope_extension (or --add-allowed-path) asks "

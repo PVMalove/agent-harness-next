@@ -108,6 +108,15 @@ impl Spec {
         matches!(self.table, "batch" | "dispatch_status")
     }
 
+    /// Whether the store deletes a row of the table when its batch, marked `deleting`, is purged
+    /// (ADR 0048). The other tables hold evidence that outlives the batch.
+    pub fn purgeable(&self) -> bool {
+        matches!(
+            self.table,
+            "batch" | "plan" | "dispatch" | "dispatch_status"
+        )
+    }
+
     /// `SELECT` of every row, ordered by `id`: the same columns, in the same order, and, for a
     /// revisioned table, the `revision` after `body_json`.
     pub fn select_sql(&self) -> String {

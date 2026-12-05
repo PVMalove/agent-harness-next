@@ -22,10 +22,14 @@ use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{Epoch, STORE_NAME, epoch};
+use crate::canonical::{canonical_json, sha256_hex};
 use crate::identity::{Identity, Verdict};
 use crate::schema;
 use crate::store_error::invariant;
 use crate::write::{failure, sqlite};
+
+/// The directory of the audit path `executions/<id>.json` that names a deleted execution row.
+pub const EXECUTIONS_DIRECTORY: &str = "executions";
 
 /// Whether no transition leaves `state`.
 pub const fn is_terminal(state: ExecutionState) -> bool {
@@ -183,6 +187,12 @@ impl Execution {
             "updated_at": self.updated_at,
         })
     }
+
+    /// The SHA-256 of the canonical `to_json` of the row: what the audit record of its deletion
+    /// names.
+    pub fn digest(&self) -> String {
+        sha256_hex(canonical_json(&self.to_json()).as_bytes())
+    }
 }
 
 fn one(connection: &Connection, filter: &str, key: &str) -> Result<Option<Execution>, ErrorBody> {
@@ -219,6 +229,21 @@ pub fn of_dispatch(
         "dispatch_id = ?1 ORDER BY attempt DESC LIMIT 1",
         dispatch_id,
     )
+}
+
+/// Every execution of the dispatch `dispatch_id`, by attempt.
+///
+/// # Errors
+/// A store that cannot be read.
+pub fn every_of_dispatch(
+    connection: &Connection,
+    dispatch_id: &str,
+) -> Result<Vec<Execution>, ErrorBody> {
+    let mut statement = sqlite(connection.prepare(&format!(
+        "SELECT {COLUMNS} FROM executions WHERE dispatch_id = ?1 ORDER BY attempt"
+    )))?;
+    let rows = sqlite(statement.query_map([dispatch_id], Execution::from_row))?;
+    sqlite(rows.collect())
 }
 
 /// Every execution that is not terminal, by id.

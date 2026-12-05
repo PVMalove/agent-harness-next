@@ -10,8 +10,12 @@ one rule at a time is broken.
 from __future__ import annotations
 
 import hashlib
+import json
+import sqlite3
+import subprocess
+import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -19,20 +23,32 @@ import pytest
 from harness.json_types import JsonObject
 from harness.orchestration.core.constants import DispatchState
 from harness.orchestration.core.utils import sealed
-from harness.orchestration.ledger.lifecycle import _canonical
+from harness.orchestration.ledger.lifecycle import (
+    LedgerError,
+    LifecycleLedger,
+    _canonical,
+)
 from harness.orchestration.ledger.recovery_chain import event_audit
 from harness.orchestration.workflow import startup
 
+from .legacy_state import seed_file_ledger
 from .runtime_store_support import (
     BATCH_ID,
     DISPATCH_IDS,
     SNAPSHOT_COMMIT,
     STATE_REL,
+    ServingRuntime,
+    Store,
     build_state,
     coordinator,
+    coordinator_with,
+    legacy_closed_batch_with_live_status,
     load as load_object,
     migrate,
+    store_call,
+    store_records,
     tree,
+    write_coordinator_state,
 )
 
 FIRST, SECOND = DISPATCH_IDS
@@ -737,7 +753,9 @@ def test_a_state_ledger_validate_rejects_is_refused_by_migrate_and_nothing_chang
     assert not (tmp_path / ".harness/orchestration/state-snapshots").exists()
 
 
-def _progress_dispatch(role: str, state: str, decision: str | None = None) -> JsonObject:
+def _progress_dispatch(
+    role: str, state: str, decision: str | None = None
+) -> JsonObject:
     entry: JsonObject = {
         "dispatch_id": f"dispatch-{uuid.uuid4()}",
         "role": role,
@@ -812,3 +830,473 @@ def test_batch_list_carries_progress_for_each_batch(tmp_path: Path) -> None:
         "status": "running",
         "attempts": 1,
     }
+
+
+# -- ADR 0048: a closed batch is marked for deletion by the state ``deleting`` --------------------
+
+
+def _batch_in(tmp_path: Path, state: str) -> tuple[LifecycleLedger, Path]:
+    """A file ledger holding one batch without dispatches in ``state``."""
+    ledger = seed_file_ledger(tmp_path / "state")
+    root = ledger.records_root()
+    ledger.write_immutable(
+        root / "plans" / "batch-deleting.json", {"batch_id": "batch-deleting"}
+    )
+    path = root / "batches" / "batch-deleting.json"
+    ledger.write_immutable(
+        path, {"batch_id": "batch-deleting", "state": state, "dispatches": []}
+    )
+    return ledger, path
+
+
+@pytest.mark.parametrize("closed", ["completed", "not-required", "abandoned"])
+def test_a_closed_batch_moves_to_deleting(tmp_path: Path, closed: str) -> None:
+    ledger, path = _batch_in(tmp_path, closed)
+
+    ledger.replace(path, {**load(path), "state": "deleting"})
+
+    assert load(path)["state"] == "deleting"
+
+
+@pytest.mark.parametrize("open_state", ["active", "failed", "blocked", "paused"])
+def test_an_open_batch_is_refused_deleting_with_a_batch_abandon_hint(
+    tmp_path: Path, open_state: str
+) -> None:
+    ledger, path = _batch_in(tmp_path, open_state)
+    before = path.read_bytes()
+
+    with pytest.raises(LedgerError) as refused:
+        ledger.replace(path, {**load(path), "state": "deleting"})
+
+    assert "batch-deleting" in str(refused.value)
+    assert open_state in str(refused.value)
+    assert "batch abandon" in (refused.value.remedy or "")
+    assert path.read_bytes() == before
+
+
+def test_a_batch_marked_deleting_stays_deleting(tmp_path: Path) -> None:
+    ledger, path = _batch_in(tmp_path, "completed")
+    ledger.replace(path, {**load(path), "state": "deleting"})
+
+    with pytest.raises(LedgerError):
+        ledger.replace(path, {**load(path), "state": "completed"})
+
+
+# -- ADR 0048: ``batch mark-delete`` ----------------------------------------------------------------
+
+HUMAN = ("--approved-by", "operator", "--approved-at", "2026-11-13T09:00:00Z")
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[Store]:
+    if sys.platform == "win32":
+        pytest.skip("the seam tests drive a Unix-socket runtime")
+    opened = Store(tmp_path)
+    yield opened
+    opened.stop_runtime()
+
+
+def _record(store: Store, path: str) -> JsonObject:
+    return store_records(store.repo, store.runtime, path)[path]
+
+
+def _abandon(store: Store, batch: str) -> None:
+    done = store.run("batch", "abandon", "--batch", batch, *HUMAN, "--reason", "closed")
+    assert done.returncode == 0, done.stderr
+
+
+def _mark(store: Store, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return store.run("batch", "mark-delete", *arguments)
+
+
+def _marked(done: subprocess.CompletedProcess[str]) -> JsonObject:
+    assert done.returncode == 0, done.stderr
+    result: JsonObject = json.loads(done.stdout)
+    return result
+
+
+def _decisions(store: Store) -> list[JsonObject]:
+    """The ``mark-delete`` decisions of the store audit, in order."""
+    with sqlite3.connect(store.database) as connection:
+        rows = connection.execute(
+            "SELECT details_json FROM audit ORDER BY seq"
+        ).fetchall()
+    found: list[JsonObject] = []
+    for (details,) in rows:
+        decision = json.loads(details).get("decision")
+        if isinstance(decision, dict) and decision.get("decision") == "mark-delete":
+            found.append(decision)
+    return found
+
+
+def _with_base_branch(store: Store) -> None:
+    (store.repo / ".harness" / "project.json").write_text(
+        json.dumps({"qa_gate_commands": ["true"], "base_branch": "master"}),
+        encoding="utf-8",
+    )
+
+
+def test_mark_delete_refuses_an_open_batch_with_a_batch_abandon_hint(
+    store: Store,
+) -> None:
+    before = _record(store, store.batch_path)
+
+    done = _mark(store, "--batch", store.batch, *HUMAN, "--reason", "merged")
+
+    assert done.returncode != 0
+    assert "batch abandon" in done.stderr
+    assert _record(store, store.batch_path) == before
+
+
+def test_mark_delete_marks_a_closed_batch_and_records_the_human_approval(
+    store: Store,
+) -> None:
+    _abandon(store, store.batch)
+
+    result = _marked(_mark(store, "--batch", store.batch, *HUMAN, "--reason", "merged"))
+
+    assert result["marked"] == [{"batch_id": store.batch, "dispatch_statuses": []}]
+    assert result["already_deleting"] == []
+    assert result["skipped"] == []
+    assert _record(store, store.batch_path)["state"] == "deleting"
+    [decision] = _decisions(store)
+    assert decision["approver"] == {"kind": "human", "name": "operator"}
+    assert decision["approved_at"] == "2026-11-13T09:00:00Z"
+    assert decision["reason"] == "merged"
+    assert decision["selector"] == {"kind": "batch", "value": store.batch}
+
+    again = _marked(_mark(store, "--batch", store.batch, *HUMAN, "--reason", "merged"))
+
+    assert again["marked"] == []
+    assert again["already_deleting"] == [{"batch_id": store.batch}]
+
+
+def test_mark_delete_moves_a_live_status_of_a_closed_batch_in_the_same_request(
+    tmp_path: Path,
+) -> None:
+    if sys.platform == "win32":
+        pytest.skip("the seam tests drive a Unix-socket runtime")
+    # The store refuses to give a dispatch of a closed batch a live status again (#1370), so only
+    # a file ledger an older coordinator left brings this state into the store.
+    repo, batch, dispatch = legacy_closed_batch_with_live_status(tmp_path)
+    runtime = ServingRuntime(repo)
+    try:
+        marking = (
+            "batch",
+            "mark-delete",
+            "--batch",
+            batch,
+            *HUMAN,
+            "--reason",
+            "merged",
+        )
+        result = _marked(coordinator_with(repo, runtime, *marking))
+
+        assert result["marked"] == [
+            {"batch_id": batch, "dispatch_statuses": [dispatch]}
+        ]
+        batch_path, status_path = (
+            f"batches/{batch}.json",
+            f"dispatch-status/{dispatch}.json",
+        )
+        records = store_records(repo, runtime, batch_path, status_path)
+        assert records[batch_path]["state"] == "deleting"
+        assert records[status_path]["state"] == "deleting"
+        assert (
+            store_call(repo, runtime, "state.validate", {"full": True})["valid"] is True
+        )
+    finally:
+        runtime.stop()
+
+
+def test_mark_delete_by_ticket_skips_an_open_batch_and_marks_it_once_closed(
+    store: Store,
+) -> None:
+    ticket = str(_record(store, store.batch_path)["ticket"])
+
+    open_result = _marked(
+        _mark(store, "--ticket", ticket, *HUMAN, "--reason", "merged")
+    )
+
+    assert open_result["marked"] == []
+    assert open_result["skipped"] == [{"batch_id": store.batch, "state": "active"}]
+    _abandon(store, store.batch)
+
+    closed = _marked(_mark(store, "--ticket", ticket, *HUMAN, "--reason", "merged"))
+
+    assert closed["marked"] == [{"batch_id": store.batch, "dispatch_statuses": []}]
+    empty = _marked(_mark(store, "--ticket", "#424242", *HUMAN, "--reason", "merged"))
+    assert empty == {
+        "selector": {"kind": "ticket", "value": "#424242"},
+        "approved_by": "operator",
+        "marked": [],
+        "already_deleting": [],
+        "skipped": [],
+    }
+
+
+def test_mark_delete_by_integration_ref_marks_only_the_batches_of_that_epic(
+    store: Store, tmp_path: Path
+) -> None:
+    _abandon(store, store.batch)
+    subprocess.run(
+        ["git", "push", "origin", "master:integration/epic"],
+        cwd=store.repo,
+        check=True,
+        capture_output=True,
+    )
+    worktree = tmp_path / "epic-worktree"
+    subprocess.run(
+        [
+            "git",
+            "worktree",
+            "add",
+            "-b",
+            "feature/issue-798-epic",
+            str(worktree),
+            "master",
+        ],
+        cwd=store.repo,
+        check=True,
+        capture_output=True,
+    )
+    created = store.run(
+        "batch", "create", "--ticket", "#798", "--branch", "feature/issue-798-epic",
+        "--worktree", str(worktree), "--allowed-path", "services/**",
+        "--integration-ref", "integration/epic", "--definition-of-done", "epic work",
+        "--prohibited-change", "secrets", "--expected-file", "services/x.py",
+        "--expected-service", "core", "--expected-changed-lines", "10",
+    )  # fmt: skip
+    epic = str(_marked(created)["batch_id"])
+    _abandon(store, epic)
+
+    refused = _mark(store, "--integration-ref", "master", *HUMAN, "--reason", "merged")
+    result = _marked(
+        _mark(
+            store, "--integration-ref", "integration/epic", *HUMAN, "--reason", "merged"
+        )
+    )
+
+    assert refused.returncode != 0
+    assert "--ticket" in refused.stderr
+    assert result["marked"] == [{"batch_id": epic, "dispatch_statuses": []}]
+    assert _record(store, store.batch_path)["state"] == "abandoned"
+
+
+def test_mark_delete_after_merge_records_the_policy_and_the_merge_commit(
+    store: Store,
+) -> None:
+    _with_base_branch(store)
+    _abandon(store, store.batch)
+    merged = subprocess.run(
+        ["git", "rev-parse", "refs/remotes/origin/master"],
+        cwd=store.repo, check=True, capture_output=True, text=True,
+    ).stdout.strip()  # fmt: skip
+
+    result = _marked(
+        _mark(store, "--batch", store.batch, "--after-merge", "--merge-commit", merged)
+    )
+
+    assert result["approved_by"] == "policy:after-merge"
+    assert result["marked"] == [{"batch_id": store.batch, "dispatch_statuses": []}]
+    [decision] = _decisions(store)
+    assert decision["approver"] == {"kind": "policy", "name": "policy:after-merge"}
+    assert decision["merge_commit"] == merged
+    assert decision["base_branch"] == "master"
+    assert decision["reason"] == f"merged into origin/master by {merged}"
+
+
+def test_mark_delete_after_merge_refuses_a_commit_outside_the_base_and_marks_nothing(
+    store: Store,
+) -> None:
+    _with_base_branch(store)
+    _abandon(store, store.batch)
+    elsewhere = subprocess.run(
+        ["git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "not merged"],
+        cwd=store.repo, check=True, capture_output=True, text=True,
+    ).stdout.strip()  # fmt: skip
+    audit_before = store.audit_records()
+
+    done = _mark(
+        store, "--batch", store.batch, "--after-merge", "--merge-commit", elsewhere
+    )
+
+    assert done.returncode != 0
+    assert "git fetch origin master" in done.stderr
+    assert store.audit_records() == audit_before
+    assert _record(store, store.batch_path)["state"] == "abandoned"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("--after-merge", "--merge-commit", "a" * 40, *HUMAN, "--reason", "both"),
+        ("--merge-commit", "a" * 40),
+        (),
+        ("--approved-by", "operator", "--approved-at", "2026-11-13T09:00:00Z"),
+    ],
+    ids=["mixed", "commit-without-after-merge", "no-approval", "no-reason"],
+)
+def test_mark_delete_needs_exactly_one_approval_path(
+    store: Store, arguments: tuple[str, ...]
+) -> None:
+    _abandon(store, store.batch)
+
+    done = _mark(store, "--batch", store.batch, *arguments)
+
+    assert done.returncode != 0
+    assert _record(store, store.batch_path)["state"] == "abandoned"
+
+
+def test_mark_delete_by_dispatch_refuses_a_live_batch_and_marks_the_status_of_a_closed_one(
+    store: Store,
+) -> None:
+    refused = _mark(store, "--dispatch", store.dispatch, *HUMAN, "--reason", "merged")
+
+    assert refused.returncode != 0
+    assert store.batch in refused.stderr
+    assert "batch abandon" in refused.stderr
+    _abandon(store, store.batch)
+    batch_before = _record(store, store.batch_path)
+
+    result = _marked(
+        _mark(store, "--dispatch", store.dispatch, *HUMAN, "--reason", "merged")
+    )
+
+    assert result["marked"] == [
+        {"dispatch_id": store.dispatch, "dispatch_statuses": [store.dispatch]}
+    ]
+    assert _record(store, store.status_path)["state"] == "deleting"
+    assert _record(store, store.batch_path) == batch_before
+    again = _marked(
+        _mark(store, "--dispatch", store.dispatch, *HUMAN, "--reason", "merged")
+    )
+    assert again["already_deleting"] == [{"dispatch_id": store.dispatch}]
+    after_merge = _mark(
+        store, "--dispatch", store.dispatch, "--after-merge", "--merge-commit", "a" * 40
+    )
+    assert after_merge.returncode != 0
+
+
+def test_mark_delete_refuses_the_file_ledger_epoch(tmp_path: Path) -> None:
+    repo, ids = write_coordinator_state(tmp_path, report=False)
+    before = tree(repo / STATE_REL)
+
+    done = coordinator(
+        repo,
+        "batch",
+        "mark-delete",
+        "--batch",
+        ids["batch_id"],
+        *HUMAN,
+        "--reason",
+        "merged",
+    )
+
+    assert done.returncode != 0
+    assert "runtime-store epoch" in done.stderr
+    assert tree(repo / STATE_REL) == before
+
+
+# -- ADR 0048: ``batch purge`` ----------------------------------------------------------------------
+
+
+def _purge(store: Store, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return store.run("batch", "purge", *arguments)
+
+
+def _writes(store: Store) -> int:
+    """The number of ``state.write`` requests the store committed."""
+    with sqlite3.connect(store.database) as connection:
+        (count,) = connection.execute(
+            "SELECT COUNT(*) FROM operations WHERE operation = 'state.write' AND state = 'committed'"
+        ).fetchone()
+    return int(count)
+
+
+def _mark_deleting(store: Store) -> None:
+    _abandon(store, store.batch)
+    _marked(_mark(store, "--batch", store.batch, *HUMAN, "--reason", "merged"))
+
+
+def test_purge_deletes_a_deleting_batch_in_one_request_and_hides_it_everywhere(
+    store: Store,
+) -> None:
+    _mark_deleting(store)
+    writes_before = _writes(store)
+
+    result = _marked(_purge(store, "--batch", store.batch))
+
+    assert result == {
+        "purged": [{"batch_id": store.batch, "dispatches": [store.dispatch]}],
+        "refused": [],
+    }
+    assert _writes(store) == writes_before + 1
+    listed = store.run("batch", "list")
+    assert listed.returncode == 0, listed.stderr
+    assert store.batch not in listed.stdout
+    status = store.run("dispatch", "status")
+    assert status.returncode == 0, status.stderr
+    assert store.dispatch not in status.stdout
+    assert store.validate(full=True)["valid"] is True
+
+
+def test_purge_without_a_selector_purges_every_deleting_batch(store: Store) -> None:
+    _mark_deleting(store)
+
+    result = _marked(_purge(store))
+
+    assert [entry["batch_id"] for entry in result["purged"]] == [store.batch]
+
+
+def test_purge_refuses_a_batch_that_is_not_deleting_with_a_mark_delete_hint(
+    store: Store,
+) -> None:
+    _abandon(store, store.batch)
+    audit_before = store.audit_records()
+
+    done = _purge(store, "--batch", store.batch)
+
+    assert done.returncode != 0
+    assert "batch mark-delete" in done.stderr
+    assert store.audit_records() == audit_before
+    assert _record(store, store.batch_path)["state"] == "abandoned"
+
+
+def test_purge_keeps_a_batch_with_a_live_execution_deleting_and_names_the_reason(
+    store: Store,
+) -> None:
+    _mark_deleting(store)
+    # A process on another host: the supervisor cannot observe it, so it stays alive (`unknown`).
+    with sqlite3.connect(store.database) as connection:
+        connection.execute(
+            "DELETE FROM executions WHERE dispatch_id = ?", (store.dispatch,)
+        )
+        connection.execute(
+            "INSERT INTO executions (id, dispatch_id, state, launch_json, execution_deadline,"
+            " stop_grace_seconds, poll_interval_seconds, lease_owner_json, created_at, updated_at,"
+            " host, pid, start_time)"
+            " VALUES ('execution-live', ?, 'unknown', '{}', ?, 30, 15, '{}', ?, ?,"
+            " 'another-host', 42, '1')",
+            (store.dispatch, MOMENT, MOMENT, MOMENT),
+        )
+
+    result = _marked(_purge(store, "--batch", store.batch))
+
+    assert result["purged"] == []
+    [refused] = result["refused"]
+    assert refused["batch_id"] == store.batch
+    assert "execution-live" in refused["reason"]
+    assert _record(store, store.batch_path)["state"] == "deleting"
+
+
+def test_purge_refuses_the_file_ledger_epoch(tmp_path: Path) -> None:
+    repo, ids = write_coordinator_state(tmp_path, report=False)
+    before = tree(repo / STATE_REL)
+
+    done = coordinator(repo, "batch", "purge", "--batch", ids["batch_id"])
+
+    assert done.returncode != 0
+    assert "runtime-store epoch" in done.stderr
+    assert "ledger migrate" in done.stderr
+    assert tree(repo / STATE_REL) == before

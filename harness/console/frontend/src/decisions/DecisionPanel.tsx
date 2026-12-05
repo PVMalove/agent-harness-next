@@ -55,11 +55,22 @@ function DecisionAction({ item, command, disabled, onRun }: {
   </form>;
 }
 
+/** A failed read of the decision list, in words; any other code keeps the general sentence. The
+    code stays beside it for a bug report. `runtime_unavailable`: the console cannot reach the
+    harness-runtime process, which holds the workers' native permission requests. */
+const READ_ERRORS: Readonly<Record<string, string>> = {
+  runtime_unavailable: "Runtime не запущен: запросы разрешений от worker появятся, когда он заработает",
+  busy: "Консоль занята",
+};
+
 type Pending = { itemKey: string; command: CommandDescriptor; values: Record<string, string>; dialog: ConfirmRequest }
   | { jobId: string; dialog: ConfirmRequest };
 
 /** Decisions stay in their work context; all choices use the server's existing job boundary. */
-export function DecisionPanel({ kinds, hideWhenEmpty = false }: { kinds?: readonly string[]; hideWhenEmpty?: boolean }) {
+/** `quietErrors`: a page whose own content does not depend on decisions (Ход работы) shows the
+    panel only for a request to decide or a choice in progress: an unreadable list or a refused
+    catalog read (`busy`, a transient full server) leaves nothing to decide there. */
+export function DecisionPanel({ kinds, hideWhenEmpty = false, quietErrors = false }: { kinds?: readonly string[]; hideWhenEmpty?: boolean; quietErrors?: boolean }) {
   const { t } = useI18n();
   const decisions = useDecisions();
   const jobs = useJobs("decisions");
@@ -93,13 +104,14 @@ export function DecisionPanel({ kinds, hideWhenEmpty = false }: { kinds?: readon
     setPending(null);
   };
   const items = snapshot?.items.filter((item) => !kinds || kinds.includes(item.kind)) ?? [];
-  if (hideWhenEmpty && items.length === 0 && decisions.error === null &&
-      jobs.shown === null && !jobs.starting && jobs.refusal === null && pending === null) return null;
+  if (hideWhenEmpty && items.length === 0 && (decisions.error === null || quietErrors) &&
+      jobs.shown === null && !jobs.starting && (jobs.refusal === null || quietErrors) && pending === null) return null;
   return <section className="decision-panel">
     <div className="panel-head"><h2>{t("Ожидающие решения")}</h2>
+      <span className="decision-note">{t("Решения проверяются сервером и записываются в журнал команд.")}</span>
       <button className="btn small" onClick={decisions.refresh}>{t("Обновить")}</button></div>
-    <p>{t("Решения проверяются сервером и записываются в журнал команд.")}</p>
-    {decisions.error ? <p role="alert" data-code={decisions.error}>{t("Не удалось прочитать ожидающие решения")} <code>{decisions.error}</code></p>
+    {decisions.error ? <p role="alert" className="decision-read-error" data-code={decisions.error}>
+      {t(READ_ERRORS[decisions.error] ?? "Не удалось прочитать ожидающие решения")} <code>{decisions.error}</code></p>
       : snapshot === null ? <p role="status">{t("Загрузка решений…")}</p>
       : snapshot.unavailable ? <p role="status">{t("Оркестрация недоступна")}</p>
       : items.length === 0 ? <p role="status">{t("Нет ожидающих решений")}</p> : null}

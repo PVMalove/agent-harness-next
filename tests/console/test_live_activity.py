@@ -175,6 +175,43 @@ def test_an_abandoned_batch_with_a_stale_working_status_reaches_the_roster_as_ab
     assert entry.batch_created_at == "2026-12-01T09:00:00+00:00"
 
 
+def test_a_dispatch_marked_for_deletion_leaves_the_roster_of_its_closed_batch() -> None:
+    """`batch mark-delete --dispatch` changes only the status record: the ledger records reach
+    the roster without that dispatch, and its closed batch stays deletable (#1355)."""
+    observation = _observation(
+        "file",
+        {
+            "batches/batch-1.json": {
+                "batch_id": "batch-1",
+                "ticket": "#1355",
+                "state": "completed",
+                "dispatches": [
+                    {"dispatch_id": "dispatch-x", "role": "developer", "state": "reported"},
+                    {"dispatch_id": "dispatch-y", "role": "qa", "state": "reported"},
+                ],
+            },
+            "batches/batch-2.json": {
+                "batch_id": "batch-2",
+                "ticket": "#1355",
+                "state": "active",
+                "dispatches": [
+                    {"dispatch_id": "dispatch-z", "role": "developer", "state": "working"}
+                ],
+            },
+        },
+        {"dispatch-status/dispatch-x.json": {"dispatch_id": "dispatch-x", "state": "deleting"}},
+        {},
+        lambda _dispatch: None,
+    )
+
+    roster = roster_from_view(compact(observation))
+
+    assert {entry.dispatch_id: entry.batch_deletable for entry in roster} == {
+        "dispatch-y": True,
+        "dispatch-z": False,
+    }
+
+
 def test_an_auto_step_carries_its_approver_and_a_stop_its_category() -> None:
     roster = (RosterDispatch("dispatch-d", "batch-1", "#885", "developer", "working"),)
     events = diff({}, _observed(AUTO_DECISION, stop=AUTO_STOP))

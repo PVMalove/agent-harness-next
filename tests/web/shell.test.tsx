@@ -144,7 +144,7 @@ describe("the shell", () => {
     expect(screen.queryByText("Этот раздел ещё недоступен в веб-консоли")).toBeNull();
   });
 
-  test("the agent activity route renders its step list inside the shell, not a placeholder", async () => {
+  test("the agent activity route renders its session tabs inside the shell, not a placeholder", async () => {
     renderApp();
     await act(async () => {
       window.location.hash = "#/agent-activity";
@@ -153,8 +153,8 @@ describe("the shell", () => {
     const current = within(navigation()).getByRole("link", { name: "Ход работы" });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ход работы");
-    expect(screen.getByRole("heading", { level: 2, name: "Шаги и события" })).toBeTruthy();
-    expect(document.querySelector(".work-events")?.closest("main")).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "Вкладки сессии" })).toBeTruthy();
+    expect(document.querySelector("#work-session")?.closest("main")).toBeTruthy();
     expect(screen.queryByText("Этот раздел ещё недоступен в веб-консоли")).toBeNull();
   });
 

@@ -8,10 +8,10 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
 
-from rich.cells import cell_len
 from rich.columns import Columns
 from rich.console import Group, RenderableType
 from rich.table import Table
@@ -24,6 +24,7 @@ from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import (
     Button,
+    Input,
     OptionList,
     RichLog,
     Select,
@@ -33,15 +34,23 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
+from harness.orchestration.core.constants import (
+    DELETABLE_BATCH_STATES,
+    LIVE_DISPATCH_STATES,
+    TERMINAL_BATCH_STATES,
+    BatchState,
+    DispatchState,
+)
 from harness.orchestration.core.utils import JsonObject
 from ...kernel import brand, i18n
 from ...kernel import reports
+from ...kernel.duration import compact_duration
 from ...kernel.execution_facts import ExecutionSummary, observe_execution
 from ...kernel.task_order import task_order_key
 from ..chrome import TopBar
 from ...kernel.runner import CommandRunner
 from .. import icons
-from ..client import WorkerSteps
+from ..client import ConsoleClientError, ScreenClient, WorkerSteps
 from ..session_card import session_card, status_caption
 from ...kernel.status import PERMISSION_PENDING, process_status, session_status
 from ..crumbs import Crumb
@@ -232,26 +241,98 @@ class Sessions:
     stages: dict[str, reports.StageEntry]
     batches: frozenset[str]
     choices: list[tuple[str, str]]
-    headers: dict[str, list[str]] = field(default_factory=dict)
+    headers: dict[str, list[HeaderLine]] = field(default_factory=dict)
+    # The batches marked for deletion, whose sessions show the trash icon (#1388).
+    deleting: frozenset[str] = frozenset()
+    # The dispatches that run now: dispatched or working in a batch that is not closed. An
+    # approved dispatch that never ran or a stale status of a closed batch is not one (#1388).
+    running: frozenset[str] = frozenset()
 
     def default(self) -> str | None:
-        """The session observed when none is requested: the first one still running, otherwise
-        the first one; None without sessions."""
+        """The session observed when none is requested: the first one running now, otherwise
+        the first one of the list; None without sessions."""
         for _, dispatch in self.choices:
-            stage = self.stages.get(dispatch)
-            if stage is not None and not stage.finished:
+            if dispatch in self.running:
                 return dispatch
         return self.choices[0][1] if self.choices else None
 
 
-_BATCH_UUID = re.compile(r"^(batch-[0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_BATCH_UUID = re.compile(
+    r"^batch-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+
+
+@dataclass(frozen=True)
+class HeaderLine:
+    """The one header line of a batch group: its task (`""` when the batch names none) and its
+    short batch with the creation minute; `deleting` marks a batch marked for deletion, drawn with
+    the trash icon and its being-deleted label (#1355, #1388)."""
+
+    ticket: str
+    batch: str
+    deleting: bool = False
+
+
+def short_moment(value: str) -> str:
+    """An ISO timestamp as the day, month and minute without the year (`04-12 08:39`), in the
+    timestamp's own zone; empty when unreadable."""
+    try:
+        return datetime.fromisoformat(value).strftime("%d-%m %H:%M")
+    except ValueError:
+        return ""
+
+
+def short_batch(batch_id: str) -> str:
+    """A batch as `b` and the first eight hex digits of its UUID, as a dispatch reads `d…`; any
+    other batch id unchanged."""
+    return _BATCH_UUID.sub(r"b\1", batch_id)
 
 
 def _batch_header(batch_id: str, created_at: str) -> str:
-    """The batch line of a group: its short id and creation minute, ASCII only."""
-    short = _BATCH_UUID.sub(r"\1", batch_id)
-    moment = created_at[:16].replace("T", " ")
-    return f"  {short} · {moment}" if moment else f"  {short}"
+    """The batch part of a group line: the short batch (`b` and its first eight hex digits, as a
+    dispatch reads `d…`) and its creation minute."""
+    short = short_batch(batch_id)
+    moment = short_moment(created_at)
+    return f"{short} · {moment}" if moment else short
+
+
+def _header_text(language: str, line: HeaderLine) -> Text:
+    """The group line in `language`: the task in bold, the batch and its minute muted, so a group
+    stands apart from its sessions; a batch without a task says so in that language; a batch
+    marked for deletion ends with the trash icon alone (#1388)."""
+    text = Text(no_wrap=True, overflow="ellipsis")
+    text.append(
+        line.ticket or i18n.tr(language, "Без задачи"),
+        style=f"bold {brand.PALETTE['foreground']}",
+    )
+    text.append(f" · {line.batch}", style=brand.PALETTE["muted"])
+    if line.deleting:
+        text.append(" · ", style=brand.PALETTE["muted"])
+        text.append(icons.DELETE, style=brand.PALETTE["error"])
+    return text
+
+
+def session_moment(stage: reports.StageEntry) -> str:
+    """When a session is placed in time: its start while it runs, its end (the report time, or
+    the last recorded moment) once it has finished (#1388)."""
+    if not stage.finished:
+        return short_moment(stage.started_at)
+    return short_moment(stage.report.reported_at if stage.report else stage.at)
+
+
+def session_ran(stage: reports.StageEntry, language: str) -> str:
+    """How long a finished session ran, from its start to its end; empty while it runs or when
+    either moment is unknown (#1388)."""
+    if not stage.finished:
+        return ""
+    end = stage.report.reported_at if stage.report else stage.at
+    try:
+        seconds = (
+            datetime.fromisoformat(end) - datetime.fromisoformat(stage.started_at)
+        ).total_seconds()
+    except (TypeError, ValueError):
+        return ""
+    return compact_duration(int(seconds), language) if seconds >= 0 else ""
 
 
 def session_choices(
@@ -260,10 +341,15 @@ def session_choices(
     """The sessions of `view` grouped by task: tickets by descending number, the batches of one
     ticket from newest to oldest, and the dispatches of one batch by creation time. A requested
     `dispatch` the ledger does not list comes first, without a header. With `batch`, only the
-    dispatches of that batch are listed."""
+    dispatches of that batch are listed. A dispatch marked for deletion is not listed, and the
+    line of a batch marked for deletion carries its label."""
     created = {batch.batch_id: batch.created_at for batch in view.batches}
+    states = {batch.batch_id: batch.state for batch in view.batches}
     stages = [
-        stage for stage in view.stages if batch is None or stage.batch_id == batch
+        stage
+        for stage in view.stages
+        if (batch is None or stage.batch_id == batch)
+        and stage.state != DispatchState.DELETING
     ]
     indexed = list(enumerate(stages))
     indexed.sort(
@@ -279,42 +365,157 @@ def session_choices(
     choices = [
         (f"{stage.ticket} · {stage.role}", stage.dispatch_id) for stage in ordered
     ]
-    headers: dict[str, list[str]] = {}
+    headers: dict[str, list[HeaderLine]] = {}
     previous: reports.StageEntry | None = None
     for stage in ordered:
-        lines: list[str] = []
-        if previous is None or previous.ticket != stage.ticket:
-            lines.append(stage.ticket or "Без задачи")
-        if lines or previous is None or previous.batch_id != stage.batch_id:
-            lines.append(_batch_header(stage.batch_id, created.get(stage.batch_id, "")))
-        if lines:
-            headers[stage.dispatch_id] = lines
+        if previous is None or (previous.ticket, previous.batch_id) != (
+            stage.ticket,
+            stage.batch_id,
+        ):
+            headers[stage.dispatch_id] = [
+                HeaderLine(
+                    stage.ticket,
+                    _batch_header(stage.batch_id, created.get(stage.batch_id, "")),
+                    deleting=states.get(stage.batch_id, "") == BatchState.DELETING,
+                )
+            ]
         previous = stage
-    if dispatch and not any(value == dispatch for _, value in choices):
+    known = {stage.dispatch_id for stage in view.stages}
+    if (
+        dispatch
+        and dispatch not in known
+        and not any(value == dispatch for _, value in choices)
+    ):
         choices.insert(0, (dispatch, dispatch))
     return Sessions(
         {stage.dispatch_id: stage for stage in ordered},
         frozenset(batch.batch_id for batch in view.batches),
         choices,
         headers,
+        frozenset(
+            batch.batch_id
+            for batch in view.batches
+            if batch.state == BatchState.DELETING
+        ),
+        frozenset(
+            stage.dispatch_id
+            for stage in ordered
+            if stage.state in LIVE_DISPATCH_STATES
+            and states.get(stage.batch_id, "") not in TERMINAL_BATCH_STATES
+        ),
     )
+
+
+@dataclass(frozen=True)
+class DeleteTarget:
+    """What `batch mark-delete` marks with one selector (`ticket`, `batch` or `dispatch`): the
+    batches with their listed dispatches, the live batches a task skips, and whether the
+    coordinator accepts it by the batch state. The coordinator checks the state again."""
+
+    selector: str
+    value: str
+    enabled: bool
+    batches: tuple[tuple[str, tuple[str, ...]], ...]
+    skipped: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DeleteTargets:
+    """The three trash levels of an observed session: its task, its batch and itself."""
+
+    task: DeleteTarget
+    batch: DeleteTarget
+    dispatch: DeleteTarget
+
+
+def delete_targets(
+    view: reports.LedgerView, dispatch: str | None
+) -> DeleteTargets | None:
+    """The trash targets of the session `dispatch`, with the rule of the web console: a batch
+    and its dispatch are enabled in one of `DELETABLE_BATCH_STATES`, a task with a ticket and at
+    least one such batch. None for a session the ledger does not list."""
+    listed = [stage for stage in view.stages if stage.state != DispatchState.DELETING]
+    stage = next((item for item in listed if item.dispatch_id == dispatch), None)
+    if stage is None:
+        return None
+    states = {batch.batch_id: batch.state for batch in view.batches}
+
+    def dispatches(batch_id: str) -> tuple[str, ...]:
+        return tuple(item.dispatch_id for item in listed if item.batch_id == batch_id)
+
+    def deletable(batch_id: str) -> bool:
+        return states.get(batch_id, "") in DELETABLE_BATCH_STATES
+
+    task_batches = list(
+        dict.fromkeys(item.batch_id for item in listed if item.ticket == stage.ticket)
+    )
+    closed = [batch_id for batch_id in task_batches if deletable(batch_id)]
+    return DeleteTargets(
+        task=DeleteTarget(
+            "ticket",
+            stage.ticket,
+            bool(stage.ticket) and bool(closed),
+            tuple((batch_id, dispatches(batch_id)) for batch_id in closed),
+            tuple(batch_id for batch_id in task_batches if not deletable(batch_id)),
+        ),
+        batch=DeleteTarget(
+            "batch",
+            stage.batch_id,
+            deletable(stage.batch_id),
+            ((stage.batch_id, dispatches(stage.batch_id)),),
+        ),
+        dispatch=DeleteTarget(
+            "dispatch",
+            stage.dispatch_id,
+            deletable(stage.batch_id),
+            ((stage.batch_id, (stage.dispatch_id,)),),
+        ),
+    )
+
+
+MARK_DELETE_COMMAND = "batch-mark-delete"
+
+
+def mark_delete_values(
+    target: DeleteTarget, approved_by: str, reason: str, now: datetime | None = None
+) -> dict[str, str]:
+    """The `batch-mark-delete` values of one target: its selector and the operator's approval,
+    the time in UTC to the second."""
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
+    return {
+        target.selector: target.value,
+        "approved_by": approved_by.strip(),
+        "approved_at": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "reason": reason.strip(),
+    }
+
+
+# A session line sits two columns right of its group line: the list reads as a tree (#1388).
+SESSION_INDENT = "  "
 
 
 def session_options(
     choices: list[tuple[str, str]],
     card: Callable[[str, str], Text],
-    headers: dict[str, list[str]] | None = None,
+    headers: dict[str, list[HeaderLine]] | None = None,
     language: str = "ru",
 ) -> list[Option | None]:
-    """One option per session with its card, a separator after each; the option id is the
-    dispatch. The header lines of a task or batch group come before its first session as
-    disabled options without an id, in `language`. One list widget draws them all, so a long
-    ledger mounts no widget per session."""
+    """One option per session with its card; the option id is the dispatch. The header lines of a
+    task or batch group come before its first session as disabled options without an id, in
+    `language`, and a separator parts each group from the one before (#1388): sessions of one
+    batch stay on consecutive lines. A session is indented under its header by `SESSION_INDENT`,
+    so the list reads as a tree. One list widget draws them all, so a long ledger mounts no
+    widget per session."""
     options: list[Option | None] = []
     for label, dispatch in choices:
-        for line in (headers or {}).get(dispatch, []):
-            options.append(Option(Text(i18n.tr(language, line)), disabled=True))
-        options += [Option(card(label, dispatch), id=dispatch), None]
+        lines = (headers or {}).get(dispatch, [])
+        if lines and options:
+            options.append(None)
+        for line in lines:
+            options.append(Option(_header_text(language, line), disabled=True))
+        row = Text(SESSION_INDENT, no_wrap=True, overflow="ellipsis")
+        row.append_text(card(label, dispatch))
+        options.append(Option(row, id=dispatch))
     return options
 
 
@@ -327,7 +528,9 @@ TIMELINE_SECONDS = 10.0
 TIMELINE_LIMIT = 40
 
 
-def execution_lines(summary: ExecutionSummary | None, t: Callable[[str], str]) -> list[str]:
+def execution_lines(
+    summary: ExecutionSummary | None, t: Callable[[str], str]
+) -> list[str]:
     """What the runtime observes of the session's execution, one fact per line (#1296)."""
     if summary is None:
         return [t("Runtime не надзирает за этим dispatch или не ответил.")]
@@ -338,7 +541,9 @@ def execution_lines(summary: ExecutionSummary | None, t: Callable[[str], str]) -
         f"{t('остановлено')}: {summary.stopped_by}" if summary.stopped_by else "",
         t("нехватка памяти (OOM)") if summary.oom_killed else "",
     ]
-    exit_text = " · ".join(part for part in exit_parts if part) or t("ещё не завершилось")
+    exit_text = " · ".join(part for part in exit_parts if part) or t(
+        "ещё не завершилось"
+    )
     teardown = (
         t("объекты удалены")
         if summary.teardown == "removed"
@@ -367,7 +572,12 @@ def execution_lines(summary: ExecutionSummary | None, t: Callable[[str], str]) -
 _PROCESS_WORDS = {
     "live": ("►", "процесс работает", "process running", "success"),
     "stopped": (icons.STOP, "процесс завершён", "process exited", "muted"),
-    "absent": (icons.STATUS_ICONS["skipped"], "процесс не найден", "process not found", "warning"),
+    "absent": (
+        icons.STATUS_ICONS["skipped"],
+        "процесс не найден",
+        "process not found",
+        "warning",
+    ),
 }
 # The state of the worker's event stream: Russian and English words and colour.
 _STREAM_WORDS = {
@@ -381,7 +591,8 @@ def process_line(snapshot: JsonObject, worker: str, language: str) -> Text:
     """The process, the ledger state and the event stream in words, each in its colour."""
     en = language == "en"
     glyph, ru_word, en_word, colour = _PROCESS_WORDS.get(
-        worker, (icons.UNKNOWN, "процесс не наблюдается", "process not observed", "muted")
+        worker,
+        (icons.UNKNOWN, "процесс не наблюдается", "process not observed", "muted"),
     )
     line = Text(f"{glyph} {en_word if en else ru_word}", style=brand.PALETTE[colour])
     state = session_status(str(snapshot.get("state") or "unknown"))
@@ -400,8 +611,9 @@ def process_line(snapshot: JsonObject, worker: str, language: str) -> Text:
     return line
 
 
-def heartbeat_line(snapshot: JsonObject, language: str) -> Text:
-    """The last heartbeat as a UTC time and the age of the last event in words."""
+def heartbeat_line(snapshot: JsonObject, language: str, ran: str = "") -> Text:
+    """The last heartbeat as a UTC time and the age of the last event in words; a finished
+    dispatch passes `ran`, how long it ran, which replaces the age that would keep growing."""
     en = language == "en"
     beat = reports.timestamp(str(snapshot.get("heartbeat_at") or ""))
     line = Text("heartbeat ", style=brand.PALETTE["muted"])
@@ -413,13 +625,19 @@ def heartbeat_line(snapshot: JsonObject, language: str) -> Text:
     )
     age = snapshot.get("last_event_age_seconds")
     line.append(" · ", style=brand.PALETTE["muted"])
-    if isinstance(age, int | float) and not isinstance(age, bool):
+    if ran:
+        line.append(
+            f"ran {ran}" if en else f"шёл {ran}", style=brand.PALETTE["foreground"]
+        )
+    elif isinstance(age, int | float) and not isinstance(age, bool):
         line.append(
             f"event {int(age)} s ago" if en else f"событие {int(age)} с назад",
             style=brand.PALETTE["foreground"],
         )
     else:
-        line.append("no events yet" if en else "событий ещё нет", style=brand.PALETTE["muted"])
+        line.append(
+            "no events yet" if en else "событий ещё нет", style=brand.PALETTE["muted"]
+        )
     return line
 
 
@@ -467,7 +685,9 @@ def timeline_table(rows: list[tuple[str, str, str, str]]) -> Table:
     return table
 
 
-def timeline_legend(rows: list[tuple[str, str, str, str]], language: str = "ru") -> Text:
+def timeline_legend(
+    rows: list[tuple[str, str, str, str]], language: str = "ru"
+) -> Text:
     """The kinds and then the roles of the shown events, each as its icon and word, under the
     timeline."""
     legend = icons.kinds_legend((kind for _at, kind, _role, _text in rows), language)
@@ -484,30 +704,47 @@ def timeline_legend(rows: list[tuple[str, str, str, str]], language: str = "ru")
 # is a shape of its own in its own colour, drawn as a chip, so the kinds differ at a glance; an
 # unknown kind is shown with the `system` look and its own name.
 EVENT_KINDS: dict[str, tuple[str, str, str, str]] = {
-    "output":       ("›", "вывод",       "output",       brand.PALETTE["foreground"]),
-    "tool":         ("♦", "инструмент",  "tool",         brand.PALETTE["primary"]),
-    "tool-result":  ("◦", "результат",   "result",       brand.PALETTE["muted"]),
-    "result":       (icons.STATUS_ICONS["ok"], "итог",        "outcome",      brand.PALETTE["success"]),
-    "error":        (icons.STATUS_ICONS["fail"], "ошибка",      "error",        brand.PALETTE["error"]),
-    "stderr":       (icons.STATUS_ICONS["warn"], "stderr",      "stderr",       brand.PALETTE["warning"]),
-    "permission":   ("◊", "разрешение",  "permission",   brand.PALETTE["warning"]),
-    "stage":        (icons.STATUS_KIND_ICONS["running"], "стадия QA",   "QA stage",     brand.PALETTE["primary"]),
-    "stage-result": (icons.STATUS_ICONS["ok"], "итог стадии", "stage result", brand.PALETTE["foreground"]),
-    "log":          (icons.PLAIN_LOG, "лог",         "log",          brand.PALETTE["muted"]),
-    "system":       ("▪", "система",     "system",       brand.PALETTE["muted"]),
-    "omitted":      ("▫", "пропущено",   "omitted",      brand.PALETTE["muted"]),
+    "output": ("›", "вывод", "output", brand.PALETTE["foreground"]),
+    "tool": ("♦", "инструмент", "tool", brand.PALETTE["primary"]),
+    "tool-result": ("◦", "результат", "result", brand.PALETTE["muted"]),
+    "result": (icons.STATUS_ICONS["ok"], "итог", "outcome", brand.PALETTE["success"]),
+    "error": (icons.STATUS_ICONS["fail"], "ошибка", "error", brand.PALETTE["error"]),
+    "stderr": (
+        icons.STATUS_ICONS["warn"],
+        "stderr",
+        "stderr",
+        brand.PALETTE["warning"],
+    ),
+    "permission": ("◊", "разрешение", "permission", brand.PALETTE["warning"]),
+    "stage": (
+        icons.STATUS_KIND_ICONS["running"],
+        "стадия QA",
+        "QA stage",
+        brand.PALETTE["primary"],
+    ),
+    "stage-result": (
+        icons.STATUS_ICONS["ok"],
+        "итог стадии",
+        "stage result",
+        brand.PALETTE["foreground"],
+    ),
+    "log": (icons.PLAIN_LOG, "лог", "log", brand.PALETTE["muted"]),
+    "system": ("▪", "система", "system", brand.PALETTE["muted"]),
+    "omitted": ("▫", "пропущено", "omitted", brand.PALETTE["muted"]),
 }
 # The glyph of a finished QA stage follows its result, as `_stage_result` words it.
 _STAGE_RESULTS = {
-    "pass":    (icons.STATUS_ICONS["ok"], brand.PALETTE["success"]),
-    "fail":    (icons.STATUS_ICONS["fail"], brand.PALETTE["error"]),
+    "pass": (icons.STATUS_ICONS["ok"], brand.PALETTE["success"]),
+    "fail": (icons.STATUS_ICONS["fail"], brand.PALETTE["error"]),
     "not_run": (icons.STATUS_ICONS["skipped"], brand.PALETTE["muted"]),
 }
 CHIP_WIDTH = 3
 
 
 def _event_look(kind: str, text: str, language: str) -> tuple[str, str, str]:
-    glyph, ru, en, colour = EVENT_KINDS.get(kind, (icons.UNKNOWN, kind, kind, brand.PALETTE["muted"]))
+    glyph, ru, en, colour = EVENT_KINDS.get(
+        kind, (icons.UNKNOWN, kind, kind, brand.PALETTE["muted"])
+    )
     if kind == "stage-result":
         words = text.partition(":")[2].split()
         glyph, colour = _STAGE_RESULTS.get(words[0] if words else "", (glyph, colour))
@@ -545,6 +782,28 @@ _DIFF_START = re.compile(r"^(?:@@ |diff --git |\+\+\+ |--- )")
 _RESULT_PREFIX = "  └  "
 
 
+# The light markdown of a model message (#1388): **bold**, `code` and a `- ` list item.
+_INLINE = re.compile(r"\*\*(?P<bold>.+?)\*\*|`(?P<code>[^`\n]+)`")
+_LIST_ITEM = re.compile(r"^(\s*)[-*] ", re.MULTILINE)
+
+
+def inline_markdown(text: str, style: str) -> Text:
+    """A message without its markdown marks: bold stays bold, code takes the accent colour and a
+    list item starts with `•`, so the chat reads like a terminal and not like a source file."""
+    text = _LIST_ITEM.sub(r"\1• ", text)
+    line = Text(style=style)
+    end = 0
+    for match in _INLINE.finditer(text):
+        line.append(text[end : match.start()])
+        if match.group("bold") is not None:
+            line.append(match.group("bold").replace("`", ""), style="bold")
+        else:
+            line.append(match.group("code"), style=brand.PALETTE["primary"])
+        end = match.end()
+    line.append(text[end:])
+    return line
+
+
 def _bullet(kind: str, text: str) -> RenderableType:
     colour = _BULLETS.get(kind, brand.PALETTE["muted"])
     style = {
@@ -557,7 +816,12 @@ def _bullet(kind: str, text: str) -> RenderableType:
     row.add_column(width=2, no_wrap=True)
     row.add_column(ratio=1, overflow="fold")
     row.add_row(
-        Text("●", style=f"bold {colour}"), SeparatorWrap(Text(text, style=style))
+        Text("●", style=f"bold {colour}"),
+        SeparatorWrap(
+            inline_markdown(text, style)
+            if kind in {"output", "result"}
+            else Text(text, style=style)
+        ),
     )
     return Group(Text(""), row)
 
@@ -596,7 +860,9 @@ def _result(kind: str, text: str, language: str, expanded: bool) -> RenderableTy
         prefix = Text(_RESULT_PREFIX if index == 0 else "", style=muted)
         if kind == "stage-result" and index == 0:
             words = line.partition(":")[2].split()
-            glyph, colour = _STAGE_RESULTS.get(words[0] if words else "", (icons.STATUS_ICONS["skipped"], muted))
+            glyph, colour = _STAGE_RESULTS.get(
+                words[0] if words else "", (icons.STATUS_ICONS["skipped"], muted)
+            )
             body = Text(f"{glyph} ", style=colour)
             body.append(line, style=default)
         elif code:
@@ -632,7 +898,10 @@ def transcript_row(
     if kind in {"tool-result", "stderr", "stage-result"}:
         return _result(kind, text, language, expanded)
     if kind == "log":
-        return Text(f"  {text}", style=brand.PALETTE["muted"])
+        # A log line continues the model's message: the same light markdown is read the same way.
+        line = Text("  ", style=brand.PALETTE["muted"])
+        line.append_text(inline_markdown(text, brand.PALETTE["muted"]))
+        return line
     return _bullet(kind, text)
 
 
@@ -694,21 +963,41 @@ def context_rows(
         (
             "Dispatch",
             Text(
-                brand.shorten(brand.short_dispatch(str(snapshot.get("dispatch_id") or "—")), room),
+                brand.shorten(
+                    brand.short_dispatch(str(snapshot.get("dispatch_id") or "—")), room
+                ),
                 style=brand.PALETTE["primary"],
             ),
         )
     )
     rows.append(
-        ("Роль", Text(role, style=f"bold {brand.ROLE_COLORS.get(role, brand.PALETTE['foreground'])}"))
+        (
+            "Роль",
+            Text(
+                role,
+                style=f"bold {brand.ROLE_COLORS.get(role, brand.PALETTE['foreground'])}",
+            ),
+        )
     )
     rows.append(("Runtime", Text(runtime, style=brand.PALETTE["foreground"])))
-    rows.append(("Модель", Text(str(snapshot.get("model") or "—"), style=brand.PALETTE["foreground"])))
-    rows.append(("Усилие", Text(str(snapshot.get("effort") or "—"), style=brand.PALETTE["muted"])))
+    rows.append(
+        (
+            "Модель",
+            Text(str(snapshot.get("model") or "—"), style=brand.PALETTE["foreground"]),
+        )
+    )
+    rows.append(
+        (
+            "Усилие",
+            Text(str(snapshot.get("effort") or "—"), style=brand.PALETTE["muted"]),
+        )
+    )
     rows.append(
         (
             "Запуск",
-            Text(mode, style=brand.PALETTE["primary" if mode == "container" else "muted"]),
+            Text(
+                mode, style=brand.PALETTE["primary" if mode == "container" else "muted"]
+            ),
         )
     )
     session = snapshot.get("runtime_session_id")
@@ -732,7 +1021,10 @@ def context_rows(
     rows.append(
         (
             "Worktree",
-            Text(_worktree(str(snapshot.get("worktree") or "—"), room), style=brand.PALETTE["muted"]),
+            Text(
+                _worktree(str(snapshot.get("worktree") or "—"), room),
+                style=brand.PALETTE["muted"],
+            ),
         )
     )
     return rows
@@ -748,7 +1040,9 @@ def context_table(rows: list[tuple[str, Text]], language: str) -> Table:
     """The context facts as a grid: the label column is as wide as its longest label."""
     labels = [i18n.fact_label(language, label) for label, _ in rows]
     table = Table.grid(padding=(0, 1), expand=True)
-    table.add_column(width=CONTEXT_LABEL_WIDTH, no_wrap=True, style=brand.PALETTE["muted"])
+    table.add_column(
+        width=CONTEXT_LABEL_WIDTH, no_wrap=True, style=brand.PALETTE["muted"]
+    )
     table.add_column(ratio=1, overflow="fold")
     for label, (_, value) in zip(labels, rows):
         table.add_row(label, SeparatorWrap(value))
@@ -765,14 +1059,19 @@ def readiness_text(snapshot: JsonObject) -> Text:
             ("Checkout", tree.get("match") if isinstance(tree, dict) else None),
             ("Git metadata", None),
             ("Ledger / inbox", None),
-            ("Self-report", model_report.get("match") if isinstance(model_report, dict) else None),
+            (
+                "Self-report",
+                model_report.get("match") if isinstance(model_report, dict) else None,
+            ),
         )
     ):
         state = "ok" if verified is True else "fail" if verified is False else "skipped"
         if index:
             checks.append("\n")
         checks.append(f"{icons.STATUS_ICONS[state]} ", style=brand.STATUS_COLORS[state])
-        checks.append(name, style=brand.PALETTE["foreground" if state != "skipped" else "muted"])
+        checks.append(
+            name, style=brand.PALETTE["foreground" if state != "skipped" else "muted"]
+        )
     return checks
 
 
@@ -843,6 +1142,124 @@ class NativePermissionDialog(Translated, ModalScreen[bool | None]):
         )
 
 
+@dataclass(frozen=True)
+class MarkDeleteRequest:
+    """The confirmed target with the operator's name and reason."""
+
+    target: DeleteTarget
+    approved_by: str
+    reason: str
+
+
+_LEVELS = (("task", "Задача"), ("batch", "Batch"), ("dispatch", "Dispatch"))
+
+
+class MarkDeleteDialog(Translated, ModalScreen[MarkDeleteRequest | None]):
+    """The confirmation of the trash (#1355): a level (task, batch or dispatch; a level the
+    coordinator would refuse is disabled), what it marks, and the operator's name and reason.
+    The confirm button stays disabled until both are filled."""
+
+    BINDINGS = [Binding("escape", "cancel", "Отмена")]
+    DEFAULT_CSS = WorkerDetails.DEFAULT_CSS.replace("WorkerDetails", "MarkDeleteDialog")
+
+    def __init__(self, targets: DeleteTargets, language: str = "ru") -> None:
+        super().__init__()
+        self.targets = targets
+        self.language = language
+        enabled = [key for key, _ in _LEVELS if self._target(key).enabled]
+        # The batch of the observed session first: it is what the trash of its header marks.
+        self.level = (
+            "batch" if "batch" in enabled else (enabled[0] if enabled else "batch")
+        )
+
+    def _target(self, level: str) -> DeleteTarget:
+        return getattr(self.targets, level)  # type: ignore[no-any-return]
+
+    def listing(self) -> str:
+        """What the selected level marks: each batch with its dispatches, and for a task the
+        note that every closed batch is marked and the live batches it skips."""
+        target = self._target(self.level)
+
+        def tr(text: str) -> str:
+            return i18n.tr(self.language, text)
+
+        lines = [f"{tr(dict(_LEVELS)[self.level])}: {target.value or '—'}"]
+        if not target.enabled:
+            lines.append(tr("Удалить можно только закрытый batch"))
+        if target.selector == "ticket":
+            lines.append(tr("Будут помечены все закрытые batch задачи."))
+        for batch_id, dispatches in target.batches:
+            lines.append(f"batch {batch_id}")
+            lines += [f"  {dispatch}" for dispatch in dispatches]
+        if target.skipped:
+            lines.append(
+                i18n.tr(self.language, "Живые batch не помечаются: {batches}").format(
+                    batches=", ".join(target.skipped)
+                )
+            )
+        return "\n".join(lines)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static("Пометить на удаление", markup=False)
+            with Horizontal(classes="actions"):
+                for key, label in _LEVELS:
+                    yield Button(
+                        label,
+                        id=f"mark-delete-{key}",
+                        disabled=not self._target(key).enabled,
+                    )
+            with VerticalScroll():
+                yield Static(
+                    self.listing(),
+                    markup=False,
+                    classes="no-i18n",
+                    id="mark-delete-list",
+                )
+            yield Input(placeholder="Кто подтверждает", id="mark-delete-approver")
+            yield Input(placeholder="Причина", id="mark-delete-reason")
+            with Horizontal(classes="actions"):
+                yield Button(
+                    "Пометить на удаление",
+                    id="mark-delete-ok",
+                    variant="error",
+                    disabled=True,
+                )
+                yield Button("Отмена", id="mark-delete-cancel")
+
+    def _values(self) -> tuple[str, str]:
+        return (
+            self.query_one("#mark-delete-approver", Input).value.strip(),
+            self.query_one("#mark-delete-reason", Input).value.strip(),
+        )
+
+    def _refresh_ok(self) -> None:
+        approver, reason = self._values()
+        self.query_one("#mark-delete-ok", Button).disabled = not (
+            self._target(self.level).enabled and approver and reason
+        )
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self._refresh_ok()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        button = event.button.id or ""
+        if button == "mark-delete-cancel":
+            self.dismiss(None)
+        elif button == "mark-delete-ok":
+            approver, reason = self._values()
+            target = self._target(self.level)
+            if target.enabled and approver and reason:
+                self.dismiss(MarkDeleteRequest(target, approver, reason))
+        elif button.startswith("mark-delete-"):
+            self.level = button.removeprefix("mark-delete-")
+            self.query_one("#mark-delete-list", Static).update(self.listing())
+            self._refresh_ok()
+
+
 class WorkerObservationScreen(ConsoleShell):
     """A passive view. Closing/reconnecting never starts or terminates a worker."""
 
@@ -867,16 +1284,19 @@ class WorkerObservationScreen(ConsoleShell):
     BINDINGS = [
         Binding("r", "refresh", "Обновить"),
         Binding("ctrl+o", "toggle_results", "Весь вывод"),
+        Binding("delete", "mark_delete", "Удалить"),
         *(Binding(f"alt+{i+1}", f"select_session({i})", show=False) for i in range(3)),
     ]
     DEFAULT_CSS = brand.shell_css("""
     WorkerObservationScreen #worker-panes { height: 1fr; }
-    WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 26; }
-    WorkerObservationScreen #worker-sessions { width: 34; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
-    WorkerObservationScreen #worker-live { width: 2; height: 1; margin-left: 1; color: $success; }
+    WorkerObservationScreen.-spacious.-tight #worker-sessions { width: 42; }
+    WorkerObservationScreen #worker-sessions { width: 44; height: 1fr; background: transparent; border-right: solid $border-subtle; padding: 0 1; }
+    WorkerObservationScreen #worker-live { display: none; width: 2; height: 1; margin-left: 1; color: $success; }
     WorkerObservationScreen #worker-session-count { height: 1; padding: 0 1; color: $text-muted; }
     WorkerObservationScreen #worker-picker { height: 1fr; border: none; margin: 0; padding: 0; }
-    WorkerObservationScreen #worker-picker > .option-list--option { padding: 0 1; }
+    WorkerObservationScreen #worker-picker { scrollbar-size-vertical: 1; }
+    /* One column on the left only: a session line keeps the room of its moment (#1388). */
+    WorkerObservationScreen #worker-picker > .option-list--option { padding: 0 0 0 1; }
     WorkerObservationScreen #worker-picker > .option-list--separator { color: $border-subtle; }
     WorkerObservationScreen #worker-main { width: 1fr; min-width: 0; height: 1fr; }
     WorkerObservationScreen #worker-heading { height: auto; min-height: 1; padding: 0 2; }
@@ -968,13 +1388,15 @@ class WorkerObservationScreen(ConsoleShell):
         self._generation = 0
         # The ledger is read off the UI thread after mount; until then only the requested
         # dispatch is listed and already observed.
-        found = session_choices(reports.LedgerView(), dispatch, batch)
+        self._view = reports.LedgerView()
+        found = session_choices(self._view, dispatch, batch)
         self._stages, self._batches, self._choices, self._headers = (
             found.stages,
             found.batches,
             found.choices,
             found.headers,
         )
+        self._deleting = found.deleting
         self._timer: Timer | None = None
         # What the runtime observes of the execution and the batch's orchestration timeline,
         # each read at its own cadence (#1296).
@@ -991,37 +1413,26 @@ class WorkerObservationScreen(ConsoleShell):
                 wrap_value(label, 18) + "\n\n", style=brand.PALETTE["foreground"]
             )
             return card.append_text(status_caption(session_status("unknown"), language))
-        # The text room of an option: the list less the scrollbar it gets once the cards fill it
-        # (the cards are drawn before it shows) and the option's side padding.
-        picker = self.query_one("#worker-picker", OptionList)
-        room = picker.content_size.width - picker.styles.scrollbar_size_vertical - 2
-        outcome = stage.report.outcome if stage.report is not None else ""
-        caption = status_caption(session_status(stage.state, outcome), language).plain
+        # The group line above carries the task and the batch: the card is one line (#1388).
         return session_card(
-            ticket=stage.ticket,
             role=stage.role,
             dispatch_id=dispatch_id,
             state=stage.state,
-            language=language,
-            # The dispatch ID fits one line of the list, however wide the list is.
-            id_limit=max(12, room),
-            # A short dispatch and its caption share a line when the list has room: two lines a card.
-            stacked=cell_len(f"{brand.short_dispatch(dispatch_id)} · {caption}") > room,
-            outcome=outcome,
+            moment=session_moment(stage),
+            outcome=stage.report.outcome if stage.report is not None else "",
+            deleting=stage.batch_id in self._deleting,
         )
 
     def _paint_sessions(self) -> None:
         """The session count and cards in the current language, with the observed one highlighted."""
         language = getattr(self.app, "language", "ru")
-        scope = f" · {_batch_header(self.batch_scope, '').strip()}" if self.batch_scope else ""
+        scope = f" · {_batch_header(self.batch_scope, '')}" if self.batch_scope else ""
         self.query_one("#worker-session-count", Static).update(
-            i18n.tr_text(language, f"РАБОЧИЕ СЕССИИ{scope}   {len(self._choices)}")
+            i18n.tr_text(language, f"Рабочие сессии{scope}   {len(self._choices)}")
         )
         picker = self.query_one("#worker-picker", OptionList)
         picker.set_options(
-            session_options(
-                self._choices, self._session_card, self._headers, language
-            )
+            session_options(self._choices, self._session_card, self._headers, language)
         )
         if self.dispatch is not None:
             picker.highlighted = picker.get_option_index(self.dispatch)
@@ -1030,18 +1441,24 @@ class WorkerObservationScreen(ConsoleShell):
         repo, dispatch, batch = self.repo, self.dispatch, self.batch_scope
 
         def load() -> None:
-            found = session_choices(reports.load_ledger_view(repo), dispatch, batch)
-            call_from_worker(self, lambda: self._show_sessions(found))
+            view = reports.load_ledger_view(repo)
+            found = session_choices(view, dispatch, batch)
+            call_from_worker(self, lambda: self._show_sessions(found, view))
 
         self.run_worker(load, thread=True, group="sessions", exit_on_error=False)
 
-    def _show_sessions(self, found: Sessions) -> None:
+    def _show_sessions(
+        self, found: Sessions, view: reports.LedgerView | None = None
+    ) -> None:
+        if view is not None:
+            self._view = view
         self._stages, self._batches, self._choices, self._headers = (
             found.stages,
             found.batches,
             found.choices,
             found.headers,
         )
+        self._deleting = found.deleting
         default = found.default()
         if self.dispatch is None and default is not None:
             self._restart(default)
@@ -1049,7 +1466,9 @@ class WorkerObservationScreen(ConsoleShell):
             # Nothing to choose: say why instead of asking for a choice.
             language = getattr(self.app, "language", "ru")
             empty = (
-                i18n.tr_text(language, f"У batch {self.batch_scope} нет рабочих сессий в ledger")
+                i18n.tr_text(
+                    language, f"У batch {self.batch_scope} нет рабочих сессий в ledger"
+                )
                 if self.batch_scope
                 else i18n.tr(
                     language, "Рабочих сессий нет: ledger не записал ни одного dispatch"
@@ -1075,7 +1494,7 @@ class WorkerObservationScreen(ConsoleShell):
         with Horizontal(id="worker-panes"):
             with Vertical(id="worker-sessions"):
                 yield Static(
-                    f"РАБОЧИЕ СЕССИИ   {len(self._choices)}",
+                    f"Рабочие сессии   {len(self._choices)}",
                     id="worker-session-count",
                     classes="no-i18n",
                 )
@@ -1174,10 +1593,13 @@ class WorkerObservationScreen(ConsoleShell):
                 with Horizontal(id="worker-actions"):
                     yield Button("Развернуть сессию", id="worker-focus")
                     yield Button("Детали", id="worker-details")
-                    stop = Button(f"{icons.STOP} Остановить", id="worker-stop", disabled=True)
+                    stop = Button(
+                        f"{icons.STOP} Остановить", id="worker-stop", disabled=True
+                    )
                     stop.tooltip = "Этот адаптер не предоставляет подтверждённый канал остановки. Закрытие панели не останавливает worker."
                     yield stop
                     yield Button(icons.REFRESH, id="worker-reconnect")
+                    yield Button(f"{icons.DELETE} Удалить", id="worker-delete")
                 yield Static(
                     "Наблюдение · без дополнительных LLM-вызовов",
                     id="worker-cost",
@@ -1185,7 +1607,9 @@ class WorkerObservationScreen(ConsoleShell):
 
     def compose_context(self) -> ComposeResult:
         yield Static(
-            f"{icons.LAUNCH_CONTEXT} КОНТЕКСТ ЗАПУСКА", id="worker-context-title", classes="context-label"
+            f"{icons.LAUNCH_CONTEXT} Контекст запуска",
+            id="worker-context-title",
+            classes="context-label",
         )
         yield Button(
             "Запрос native",
@@ -1196,7 +1620,7 @@ class WorkerObservationScreen(ConsoleShell):
         yield Static(
             "Ожидание данных сессии", id="worker-context-facts", classes="context-value"
         )
-        yield Static("ГОТОВНОСТЬ СРЕДЫ", classes="context-label")
+        yield Static("Готовность среды", classes="context-label")
         yield Static(
             "○ Не проверено",
             id="worker-readiness",
@@ -1277,9 +1701,13 @@ class WorkerObservationScreen(ConsoleShell):
                 try:
                     timeline = reports.load_ledger_view(repo).timeline(str(batch_id))
                 except Exception:
-                    timeline = None  # The ledger cannot be read now: keep the last timeline.
+                    timeline = (
+                        None  # The ledger cannot be read now: keep the last timeline.
+                    )
                 if timeline is not None:
-                    call_from_worker(self, lambda: self._timelined(timeline, generation))
+                    call_from_worker(
+                        self, lambda: self._timelined(timeline, generation)
+                    )
 
         self.run_worker(poll, thread=True, group="observation", exit_on_error=False)
 
@@ -1303,8 +1731,12 @@ class WorkerObservationScreen(ConsoleShell):
 
     def _paint_execution(self) -> None:
         language = getattr(self.app, "language", "ru")
-        lines = execution_lines(self._execution, lambda text: i18n.tr_text(language, text))
-        self.query_one("#worker-execution-facts", WrappedValue).set_value("\n".join(lines))
+        lines = execution_lines(
+            self._execution, lambda text: i18n.tr_text(language, text)
+        )
+        self.query_one("#worker-execution-facts", WrappedValue).set_value(
+            "\n".join(lines)
+        )
 
     def _timelined(self, timeline: reports.BatchTimeline, generation: int) -> None:
         if generation != self._generation or not self.dispatch:
@@ -1318,7 +1750,9 @@ class WorkerObservationScreen(ConsoleShell):
         if rows:
             log.write(timeline_table(rows), expand=True)
             log.write(
-                Group(Text(""), timeline_legend(rows, getattr(self.app, "language", "ru"))),
+                Group(
+                    Text(""), timeline_legend(rows, getattr(self.app, "language", "ru"))
+                ),
                 expand=True,
             )
 
@@ -1365,7 +1799,10 @@ class WorkerObservationScreen(ConsoleShell):
                     :100
                 ]
         process = process_line(snapshot, worker, language)
-        heartbeat = heartbeat_line(snapshot, language)
+        stage = self._stages.get(str(dispatch))
+        heartbeat = heartbeat_line(
+            snapshot, language, session_ran(stage, language) if stage else ""
+        )
         lines = [
             f"{snapshot.get('batch_id')} / {brand.short_dispatch(str(dispatch))} · {snapshot.get('role')}",
             process.plain,
@@ -1380,7 +1817,9 @@ class WorkerObservationScreen(ConsoleShell):
         warn = icons.STATUS_ICONS["warn"]
         if snapshot.get("permission_requests"):
             lines.append(
-                t(f"{warn} Требуется разрешение native runtime; решение принимает человек.")
+                t(
+                    f"{warn} Требуется разрешение native runtime; решение принимает человек."
+                )
             )
         failure = snapshot.get("failure")
         if isinstance(failure, dict):
@@ -1398,13 +1837,17 @@ class WorkerObservationScreen(ConsoleShell):
             )
         if startup.get("deadline_exceeded"):
             lines.append(
-                t(f"{warn} Истёк срок первого self-report; таймаут не доказывает остановку.")
+                t(
+                    f"{warn} Истёк срок первого self-report; таймаут не доказывает остановку."
+                )
             )
         if snapshot.get("stream_state") in {"unavailable", "waiting"}:
             lines.append(t("○ Нет новых событий; это не проверка здоровья worker."))
         if snapshot.get("steps_source") == "plain":
             lines.append(
-                t(f"{icons.PLAIN_LOG} Структура недоступна: показан хвост обычного лога worker.")
+                t(
+                    f"{icons.PLAIN_LOG} Структура недоступна: показан хвост обычного лога worker."
+                )
             )
         reason = snapshot.get("steps_reason")
         if isinstance(reason, str) and reason in STEP_REASONS:
@@ -1442,19 +1885,20 @@ class WorkerObservationScreen(ConsoleShell):
                 events_log.write(event_row(event, language), expand=True)
         self._events = self._events[-500:]
         bar = self.query_one(TopBar)
-        bar.crumbs = f"Главная › Оркестрация › {snapshot.get('batch_id')} › Сессии"
+        bar.crumbs = " › ".join(crumb.label for crumb in self._worker_crumbs(snapshot))
         bar.refresh_status()
 
     def _worker_crumbs(self, snapshot: JsonObject) -> list[Crumb]:
-        """The path with the observed batch, which links to that batch's timeline when there is one."""
-        batch = str(snapshot.get("batch_id") or "—")
+        """The path: «Главная › Ход работы», or, for the batch Orchestration scoped this view
+        to, «Главная › Оркестрация › <batch> › Ход работы» with the batch as a plain label; the
+        observed session never adds its batch (#1388)."""
+        if not self.batch_scope:
+            return [Crumb("Главная", section=HOME_SECTION), Crumb("Ход работы")]
         return [
             Crumb("Главная", section=HOME_SECTION),
             Crumb("Оркестрация", section="Orchestration"),
-            Crumb(
-                brand.shorten(batch, 23),
-                action="open_batch" if batch in self._batches else None,
-            ),
+            # A plain label: «История batch →» opens the batch's timeline.
+            Crumb(brand.shorten(self.batch_scope, 23)),
             Crumb("Ход работы"),
         ]
 
@@ -1495,6 +1939,10 @@ class WorkerObservationScreen(ConsoleShell):
         self.query_one("#worker-badge", Static).update(
             Text(icons.render_status(status, language), style=status.color)
         )
+        # The pulse means "running now": a finished or stopped session keeps a still header (#1388).
+        self.query_one("#worker-live", LiveDot).display = (
+            snapshot.get("state") in {"working", "dispatched"} and worker == "live"
+        )
         runtime = {"claude": "Claude Code", "codex": "Codex"}.get(
             str(snapshot.get("runtime") or ""),
             str(snapshot.get("runtime") or "runtime —"),
@@ -1521,7 +1969,9 @@ class WorkerObservationScreen(ConsoleShell):
             f"{ticket} · {role} · {brand.short_dispatch(str(snapshot.get('dispatch_id') or ''))}"
         )
         facts = self.query_one("#worker-context-facts", Static)
-        rows = context_rows(snapshot, facts.content_size.width - CONTEXT_LABEL_WIDTH - 1, t)
+        rows = context_rows(
+            snapshot, facts.content_size.width - CONTEXT_LABEL_WIDTH - 1, t
+        )
         facts.update(context_table(rows, language))
         readiness = readiness_text(snapshot)
         self.query_one("#worker-readiness", Static).update(readiness)
@@ -1710,10 +2160,75 @@ class WorkerObservationScreen(ConsoleShell):
                 "Stop/permissions: use the native runtime; observation grants no permissions."
             )
             self.app.push_screen(WorkerDetails("\n".join(lines)))
+        elif event.button.id == "worker-delete":
+            self.action_mark_delete()
         elif event.button.id == "worker-recovery":
             self.action_open_batch()
         elif event.button.id == "worker-back":
             self.app.pop_screen()
+
+    def action_mark_delete(self) -> None:
+        """Open the trash confirmation of the observed session; a confirmed target runs the
+        catalog command `batch-mark-delete` as a console server job (#1355)."""
+        language = getattr(self.app, "language", "ru")
+        targets = delete_targets(self._view, self.dispatch)
+        if targets is None:
+            self.notify(
+                i18n.tr(language, "Сессия не найдена в ledger"), severity="warning"
+            )
+            return
+        client: ScreenClient | None = getattr(self.app, "home_client", None)
+        if client is None:
+            self.notify(
+                i18n.tr(language, "нет соединения с сервером консоли"), severity="error"
+            )
+            return
+
+        server = client
+
+        def answered(request: MarkDeleteRequest | None) -> None:
+            if request is not None:
+                self.run_worker(
+                    lambda: self._mark_delete(server, request),
+                    thread=True,
+                    group="mark-delete",
+                    exit_on_error=False,
+                )
+
+        self.app.push_screen(MarkDeleteDialog(targets, language), answered)
+
+    def _mark_delete(self, client: ScreenClient, request: MarkDeleteRequest) -> None:
+        values = mark_delete_values(request.target, request.approved_by, request.reason)
+        try:
+            result = client.run_job(MARK_DELETE_COMMAND, values, confirmed=True)
+        except ConsoleClientError as exc:
+            failure = str(exc)
+            call_from_worker(self, lambda: self.notify(failure, severity="error"))
+            return
+        if result.returncode != 0:
+            failure = (
+                result.error or result.stderr or result.stdout or result.phase
+            ).strip()
+            call_from_worker(self, lambda: self.notify(failure, severity="error"))
+            return
+        marked = {
+            dispatch
+            for _, dispatches in request.target.batches
+            for dispatch in dispatches
+        }
+
+        def done() -> None:
+            language = getattr(self.app, "language", "ru")
+            self.notify(
+                i18n.tr(language, "{target}: помечено на удаление").format(
+                    target=request.target.value
+                )
+            )
+            if self.dispatch in marked:
+                self.dispatch = None
+            self._load_sessions()
+
+        call_from_worker(self, done)
 
     def launch(self, argv: list[str], runner: CommandRunner) -> None:
         """The already-confirmed send runs once, with its visible monitor mounted first."""

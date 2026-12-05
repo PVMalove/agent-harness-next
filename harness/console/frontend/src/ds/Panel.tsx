@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 export interface PanelProps {
   title: ReactNode;
+  /** Tabs in place of the title (#1388): the panel switches its body between them. */
+  tabs?: ReactNode;
   /** A count chip next to the title. */
   count?: ReactNode;
   /** A short caption on the right of the header. */
@@ -23,13 +25,13 @@ export interface PanelProps {
   children?: ReactNode;
 }
 
-export function Panel({ title, count, meta, actions, id, className, fill = false, scroll, label, children }: PanelProps) {
+export function Panel({ title, tabs, count, meta, actions, id, className, fill = false, scroll, label, children }: PanelProps) {
   const name = label ?? (typeof title === "string" ? title : undefined);
   const classes = ["ds-panel", fill ? "ds-panel-fill" : "", className ?? ""].filter(Boolean).join(" ");
   return (
     <section id={id} className={classes}>
       <div className="ds-panel-head">
-        <h2 className="ds-panel-title">{title}</h2>
+        {tabs ?? <h2 className="ds-panel-title">{title}</h2>}
         {count !== undefined && count !== null ? <span className="ds-chip">{count}</span> : null}
         <div className="ds-panel-end">
           {meta ? <span className="ds-panel-meta">{meta}</span> : null}

@@ -11,6 +11,7 @@ from harness.console.kernel.reports import BatchSummary, LedgerView, StageEntry
 from harness.console.tui.client import ConnectionLost, WorkerSteps
 from harness.console.tui.screens import worker_observation
 from harness.console.tui.screens.worker_observation import (
+    HeaderLine,
     Poll,
     PollGate,
     WorkerObservationScreen,
@@ -163,8 +164,12 @@ def test_a_hung_poll_is_reported_as_stalled_and_a_new_view_polls_at_once(
     assert gate.begin(1)
 
 
-def _stage(dispatch: str, batch: str, ticket: str, state: str, started_at: str) -> StageEntry:
-    return StageEntry(dispatch, batch, ticket, "developer", state, started_at, started_at=started_at)
+def _stage(
+    dispatch: str, batch: str, ticket: str, state: str, started_at: str
+) -> StageEntry:
+    return StageEntry(
+        dispatch, batch, ticket, "developer", state, started_at, started_at=started_at
+    )
 
 
 def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_a_missing_dispatch_first() -> (
@@ -180,11 +185,29 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
             BatchSummary("batch-1349", "#1349", "active", "2026-10-01T10:00:00Z"),
         ],
         stages=[
-            _stage("dispatch-old", "batch-12-old", "#12", "abandoned", "2026-11-01T11:00:00Z"),
-            _stage("dispatch-new-qa", batch_new, "#12", "working", "2026-11-20T12:00:00Z"),
-            _stage("dispatch-new-dev", batch_new, "#12", "reported", "2026-11-20T11:00:00Z"),
-            _stage("dispatch-1349", "batch-1349", "#1349", "reported", "2026-10-01T11:00:00Z"),
-            _stage("dispatch-lost", "batch-unknown", "", "working", "2026-12-01T11:00:00Z"),
+            _stage(
+                "dispatch-old",
+                "batch-12-old",
+                "#12",
+                "abandoned",
+                "2026-11-01T11:00:00Z",
+            ),
+            _stage(
+                "dispatch-new-qa", batch_new, "#12", "working", "2026-11-20T12:00:00Z"
+            ),
+            _stage(
+                "dispatch-new-dev", batch_new, "#12", "reported", "2026-11-20T11:00:00Z"
+            ),
+            _stage(
+                "dispatch-1349",
+                "batch-1349",
+                "#1349",
+                "reported",
+                "2026-10-01T11:00:00Z",
+            ),
+            _stage(
+                "dispatch-lost", "batch-unknown", "", "working", "2026-12-01T11:00:00Z"
+            ),
         ],
     )
 
@@ -199,11 +222,12 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
         "dispatch-lost",
     ]
     assert found.choices[1][0] == "#1349 · developer"
+    # One line per batch group: the task, the short batch and its creation minute without the year.
     assert found.headers == {
-        "dispatch-1349": ["#1349", "  batch-1349 · 2026-10-01 10:00"],
-        "dispatch-new-dev": ["#12", "  batch-0a1b2c3d · 2026-11-20 10:00"],
-        "dispatch-old": ["  batch-12-old · 2026-11-01 10:00"],
-        "dispatch-lost": ["Без задачи", "  batch-unknown"],
+        "dispatch-1349": [HeaderLine("#1349", "batch-1349 · 01-10 10:00")],
+        "dispatch-new-dev": [HeaderLine("#12", "b0a1b2c3d · 20-11 10:00")],
+        "dispatch-old": [HeaderLine("#12", "batch-12-old · 01-11 10:00")],
+        "dispatch-lost": [HeaderLine("", "batch-unknown")],
     }
     # The default session is the first one still running in that order.
     assert found.default() == "dispatch-new-qa"
@@ -222,41 +246,53 @@ def test_the_session_list_groups_sessions_by_task_in_the_roster_order_and_keeps_
 def test_a_group_header_is_a_disabled_option_before_its_first_session() -> None:
     from rich.text import Text
 
+    from harness.console.kernel import brand
+
     choices = [("#12 · qa", "dispatch-a"), ("#12 · developer", "dispatch-b")]
 
     options = session_options(
-        choices,
+        [*choices, ("#11 · qa", "dispatch-c")],
         lambda label, dispatch: Text(label),
-        {"dispatch-a": ["#12", "  batch-1 · 2026-11-20 10:00"]},
+        {
+            "dispatch-a": [HeaderLine("#12", "batch-1 · 20-11 10:00")],
+            "dispatch-c": [HeaderLine("#11", "batch-2 · 19-11 09:00")],
+        },
     )
 
+    # The sessions of one batch are consecutive lines; a separator parts two groups (#1388).
     assert [
-        (None, None) if option is None else (str(option.prompt), option.id, option.disabled)
+        (None, None)
+        if option is None
+        else (str(option.prompt), option.id, option.disabled)
         for option in options
     ] == [
-        ("#12", None, True),
-        ("  batch-1 · 2026-11-20 10:00", None, True),
-        ("#12 · qa", "dispatch-a", False),
+        ("#12 · batch-1 · 20-11 10:00", None, True),
+        ("  #12 · qa", "dispatch-a", False),
+        ("  #12 · developer", "dispatch-b", False),
         (None, None),
-        ("#12 · developer", "dispatch-b", False),
-        (None, None),
+        ("#11 · batch-2 · 19-11 09:00", None, True),
+        ("  #11 · qa", "dispatch-c", False),
     ]
+    header = options[0].prompt  # type: ignore[union-attr]
+    assert header.spans[0].style.endswith(brand.PALETTE["foreground"])  # type: ignore[union-attr]
+    assert "bold" in str(header.spans[0].style)  # type: ignore[union-attr]
 
 
-def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> None:
+def test_the_header_of_a_group_without_a_ticket_is_shown_in_the_console_language() -> (
+    None
+):
     from rich.text import Text
 
     options = session_options(
         [("· developer", "dispatch-a")],
         lambda label, dispatch: Text(label),
-        {"dispatch-a": ["Без задачи", "  batch-unknown"]},
+        {"dispatch-a": [HeaderLine("", "batch-unknown")]},
         language="en",
     )
 
-    assert [str(option.prompt) for option in options if option is not None][:2] == [
-        "No task",
-        "  batch-unknown",
-    ]
+    assert [str(option.prompt) for option in options if option is not None][
+        0
+    ] == "No task · batch-unknown"
 
 
 def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -> None:
@@ -270,9 +306,10 @@ def test_each_session_is_one_option_with_its_card_and_the_dispatch_as_its_id() -
 
     shown = [option for option in options if option is not None]
     assert [option.id for option in shown] == [dispatch for _, dispatch in choices]
-    assert str(shown[1].prompt) == "#1 · developer\ndispatch-1"
-    # A separator follows every card, as the border under each list row did.
-    assert options[1::2] == [None] * len(choices)
+    # A session sits two columns under its group line, so the list reads as a tree (#1388).
+    assert str(shown[1].prompt) == "  #1 · developer\ndispatch-1"
+    # Without group headers the list has no separators: one line per session (#1388).
+    assert None not in options
     assert session_options([], lambda label, dispatch: Text(label)) == []
 
 
@@ -304,6 +341,29 @@ def test_a_session_event_reads_as_in_claude_cli() -> None:
     ]
     assert _plain(transcript_row({"kind": "error", "text": "boom"})) == ["", "● boom"]
     assert _plain(transcript_row({"kind": "new-kind", "text": "x"})) == ["", "● x"]
+
+
+def test_a_model_message_reads_without_its_markdown_marks() -> None:
+    """#1388: bold stays bold without `**`, code takes the accent without backticks, and a list
+    item starts with `•`; a tool name is shown as it came."""
+    from harness.console.tui.screens.worker_observation import transcript_row
+
+    message = {
+        "kind": "output",
+        "text": "- **Тесты.** Три теста в `crates/ipc`\n  - **`Server`** готов",
+    }
+    assert _plain(transcript_row(message)) == [
+        "",
+        "● • Тесты. Три теста в crates/ipc",
+        "    • Server готов",
+    ]
+    assert _plain(transcript_row({"kind": "log", "text": "**итог** `ok`"})) == [
+        "  итог ok"
+    ]
+    assert _plain(transcript_row({"kind": "tool", "text": "**Bash**"})) == [
+        "",
+        "● **Bash**",
+    ]
 
 
 def test_a_tool_result_with_line_numbers_shows_them_in_a_gutter() -> None:
@@ -370,12 +430,22 @@ def test_a_finished_qa_stage_shows_its_result_under_the_stage() -> None:
     assert mark("lint: not_run") == "  └  ○ "
 
 
-def test_the_batch_timeline_shows_the_kind_and_the_role_as_icons_with_a_legend() -> None:
-    from harness.console.tui.screens.worker_observation import timeline_legend, timeline_table
+def test_the_batch_timeline_shows_the_kind_and_the_role_as_icons_with_a_legend() -> (
+    None
+):
+    from harness.console.tui.screens.worker_observation import (
+        timeline_legend,
+        timeline_table,
+    )
 
     rows = [
         ("13:01:04", "decision", "-", "политика auto: dispatch"),
-        ("13:01:04", "dispatch", "architect", "architect: dispatch-b7fb27f0-e109-4359-a7d3-f9a12c2983ff, итог: reported"),
+        (
+            "13:01:04",
+            "dispatch",
+            "architect",
+            "architect: dispatch-b7fb27f0-e109-4359-a7d3-f9a12c2983ff, итог: reported",
+        ),
         ("13:03:01", "report", "architect", "отчёт architect: completed"),
         ("13:04:00", "dispatch", "developer", "developer: dispatch-c1"),
     ]
@@ -385,8 +455,13 @@ def test_the_batch_timeline_shows_the_kind_and_the_role_as_icons_with_a_legend()
         "13:03:01 ● ▲ отчёт architect: completed",
         "13:04:00 ► ■ developer: dispatch-c1",
     ]
-    assert timeline_legend(rows).plain == "◊ решение   ► dispatch   ● отчёт   ▲ architect   ■ developer"
-    assert timeline_legend(rows, "en").plain.startswith("◊ decision   ► dispatch   ● report")
+    assert (
+        timeline_legend(rows).plain
+        == "◊ решение   ► dispatch   ● отчёт   ▲ architect   ■ developer"
+    )
+    assert timeline_legend(rows, "en").plain.startswith(
+        "◊ decision   ► dispatch   ● report"
+    )
 
 
 def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
@@ -395,7 +470,9 @@ def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
 
     row = _plain(event_row({"kind": "tool", "text": "Bash pytest\nmore\nlines"}), 60)
     assert row == [" ♦  Bash pytest  +2"]
-    assert _plain(event_row({"kind": "error", "text": "boom"}, "en"), 60) == [" ■  boom"]
+    assert _plain(event_row({"kind": "error", "text": "boom"}, "en"), 60) == [
+        " ■  boom"
+    ]
 
 
 def test_the_legend_names_every_chip_and_never_splits_a_pair() -> None:
@@ -460,6 +537,12 @@ def test_the_status_lines_word_the_process_ledger_stream_and_heartbeat() -> None
         == "heartbeat 08.11.2026 11:35:00 UTC · событие 2 с назад"
     )
     assert heartbeat_line({}, "en").plain == "heartbeat not observed · no events yet"
+    # A finished dispatch says how long it ran instead of an event age that keeps growing.
+    finished = {**snapshot, "state": "reported", "last_event_age_seconds": 11820}
+    assert heartbeat_line(finished, "ru", ran="12 мин").plain == (
+        "heartbeat 08.11.2026 11:35:00 UTC · шёл 12 мин"
+    )
+    assert heartbeat_line(finished, "en", ran="12 min").plain.endswith(" · ran 12 min")
 
 
 def test_a_batch_scoped_session_list_holds_only_that_batchs_dispatches() -> None:
@@ -488,3 +571,259 @@ def test_the_activity_screen_remembers_the_batch_it_is_scoped_to() -> None:
     screen = WorkerObservationScreen(Path("."), batch="b-1")
     assert screen.batch_scope == "b-1" and screen.dispatch is None
     assert WorkerObservationScreen(Path(".")).batch_scope is None
+
+
+def _trash_view() -> LedgerView:
+    """A task with a closed batch and a live one, and another task with a batch being deleted."""
+    return LedgerView(
+        batches=[
+            BatchSummary("b-done", "#1355", "completed", "2026-12-01T10:00:00Z"),
+            BatchSummary("b-live", "#1355", "active", "2026-12-02T10:00:00Z"),
+            BatchSummary("b-gone", "#1354", "deleting", "2026-11-30T10:00:00Z"),
+            BatchSummary("b-solo", "#1353", "active", "2026-11-29T10:00:00Z"),
+        ],
+        stages=[
+            _stage("d-done-dev", "b-done", "#1355", "reported", "2026-12-01T11:00:00Z"),
+            _stage("d-done-qa", "b-done", "#1355", "reported", "2026-12-01T12:00:00Z"),
+            _stage("d-live", "b-live", "#1355", "working", "2026-12-02T11:00:00Z"),
+            _stage(
+                "d-gone-left", "b-gone", "#1354", "reported", "2026-11-30T11:00:00Z"
+            ),
+            _stage("d-gone", "b-gone", "#1354", "deleting", "2026-11-30T12:00:00Z"),
+            _stage("d-solo", "b-solo", "#1353", "working", "2026-11-29T11:00:00Z"),
+        ],
+    )
+
+
+def test_the_trash_is_enabled_for_a_closed_batch_and_disabled_for_a_live_one() -> None:
+    """#1355: the task, batch and dispatch targets follow the coordinator's deletable states."""
+    from harness.console.tui.screens.worker_observation import delete_targets
+
+    view = _trash_view()
+
+    closed = delete_targets(view, "d-done-dev")
+    assert closed is not None
+    assert (closed.task.selector, closed.task.value, closed.task.enabled) == (
+        "ticket",
+        "#1355",
+        True,
+    )
+    assert closed.task.batches == (("b-done", ("d-done-dev", "d-done-qa")),)
+    assert closed.task.skipped == ("b-live",)
+    assert (closed.batch.selector, closed.batch.value, closed.batch.enabled) == (
+        "batch",
+        "b-done",
+        True,
+    )
+    assert closed.batch.batches == (("b-done", ("d-done-dev", "d-done-qa")),)
+    assert (
+        closed.dispatch.selector,
+        closed.dispatch.value,
+        closed.dispatch.enabled,
+    ) == (
+        "dispatch",
+        "d-done-dev",
+        True,
+    )
+
+    live = delete_targets(view, "d-live")
+    assert live is not None
+    assert live.task.enabled is True
+    assert live.batch.enabled is False
+    assert live.dispatch.enabled is False
+
+    alone = delete_targets(view, "d-solo")
+    assert alone is not None
+    assert (alone.task.enabled, alone.batch.enabled, alone.dispatch.enabled) == (
+        False,
+        False,
+        False,
+    )
+    deleting = delete_targets(view, "d-gone-left")
+    assert deleting is not None and deleting.batch.enabled is False
+    assert delete_targets(view, "d-unknown") is None
+
+
+def test_a_dispatch_marked_for_deletion_leaves_the_session_list_and_its_batch_is_labelled() -> (
+    None
+):
+    from rich.text import Text
+
+    view = _trash_view()
+
+    found = session_choices(view, "d-gone")
+
+    ids = [value for _, value in found.choices]
+    assert "d-gone" not in ids and "d-gone-left" in ids
+    assert "d-gone" not in found.stages
+    assert found.headers["d-gone-left"] == [
+        HeaderLine("#1354", "b-gone · 30-11 10:00", deleting=True)
+    ]
+    assert found.headers["d-done-dev"] == [HeaderLine("#1355", "b-done · 01-12 10:00")]
+    assert found.deleting == frozenset({"b-gone"})
+
+    def rendered(language: str) -> list[str]:
+        options = session_options(
+            found.choices, lambda label, dispatch: Text(label), found.headers, language
+        )
+        return [
+            str(option.prompt)
+            for option in options
+            if option is not None and option.disabled
+        ]
+
+    # The trash icon alone marks the batch, in either language (#1388).
+    assert "#1354 · b-gone · 30-11 10:00 · ×" in rendered("ru")
+    assert "#1354 · b-gone · 30-11 10:00 · ×" in rendered("en")
+
+
+def test_a_batch_line_carries_the_deleting_label_only_by_the_batch_state() -> None:
+    """#1355: the label follows the structural flag, never the text of the line."""
+    from rich.text import Text
+
+    look_alike = [(" b-x", "d-x")]
+    headers = {"d-x": [HeaderLine("#1", "b-x · Удаляется")]}
+
+    options = session_options(
+        look_alike, lambda label, dispatch: Text(label), headers, "en"
+    )
+
+    lines = [
+        str(option.prompt)
+        for option in options
+        if option is not None and option.disabled
+    ]
+    assert not any(line.endswith("×") for line in lines)
+
+
+def test_the_confirmation_lists_what_each_level_marks_and_sends_one_selector_with_the_approval() -> (
+    None
+):
+    from datetime import UTC, datetime
+
+    from harness.console.tui.screens.worker_observation import (
+        MARK_DELETE_COMMAND,
+        MarkDeleteDialog,
+        delete_targets,
+        mark_delete_values,
+    )
+
+    targets = delete_targets(_trash_view(), "d-done-dev")
+    assert targets is not None
+    dialog = MarkDeleteDialog(targets, "en")
+
+    assert dialog.level == "batch"
+    assert dialog.listing().splitlines() == [
+        "Batch: b-done",
+        "batch b-done",
+        "  d-done-dev",
+        "  d-done-qa",
+    ]
+    dialog.level = "task"
+    assert dialog.listing().splitlines() == [
+        "Task: #1355",
+        "Every closed batch of the task will be marked.",
+        "batch b-done",
+        "  d-done-dev",
+        "  d-done-qa",
+        "Live batches are not marked: b-live",
+    ]
+    assert MARK_DELETE_COMMAND == "batch-mark-delete"
+    assert mark_delete_values(
+        targets.dispatch,
+        " operator ",
+        " closed work ",
+        datetime(2026, 12, 4, 7, 0, 1, 500, tzinfo=UTC),
+    ) == {
+        "dispatch": "d-done-dev",
+        "approved_by": "operator",
+        "approved_at": "2026-12-04T07:00:01Z",
+        "reason": "closed work",
+    }
+    live = delete_targets(_trash_view(), "d-live")
+    assert live is not None and MarkDeleteDialog(live).level == "task"
+
+
+def test_a_session_shows_its_start_while_running_and_its_end_once_finished() -> None:
+    """#1388: the date and time without the year; the end is the report time when there is one."""
+    from harness.console.kernel.reports import ReportEntry
+    from harness.console.tui.screens.worker_observation import (
+        session_moment,
+        session_ran,
+    )
+
+    running = _stage("d-run", "b-1", "#1", "working", "2026-12-04T08:39:10+00:00")
+    report = ReportEntry(
+        "d-done", "b-1", "#1", "developer", "completed", "2026-12-04T09:51:00+00:00", {}
+    )
+    done = StageEntry(
+        "d-done",
+        "b-1",
+        "#1",
+        "developer",
+        "reported",
+        "2026-12-04T09:51:00+00:00",
+        report=report,
+        started_at="2026-12-04T08:39:10+00:00",
+    )
+
+    assert session_moment(running) == "04-12 08:39"
+    assert session_moment(done) == "04-12 09:51"
+    assert session_ran(done, "ru") == "1 ч 11 мин"
+    assert session_ran(running, "ru") == ""
+
+
+def test_the_work_view_opens_a_running_session_of_an_open_batch_or_else_the_first_one() -> (
+    None
+):
+    """#1388: an approved dispatch that never ran (`#1101 qa`) or a stale live status of a closed
+    batch is not where the view opens: only a dispatched or working dispatch of an open batch
+    is, and without one the view opens the first session of the list."""
+    view = LedgerView(
+        batches=[
+            BatchSummary("b-1356", "#1356", "completed", "2026-12-04T08:39:00Z"),
+            BatchSummary("b-1101", "#1101", "active", "2026-11-13T05:00:00Z"),
+            BatchSummary("b-1097", "#1097", "abandoned", "2026-11-13T10:00:00Z"),
+        ],
+        stages=[
+            _stage("d-1356", "b-1356", "#1356", "reported", "2026-12-04T08:40:00Z"),
+            _stage("d-1101", "b-1101", "#1101", "approved", "2026-11-13T05:26:00Z"),
+            _stage("d-1097", "b-1097", "#1097", "working", "2026-11-13T13:20:00Z"),
+        ],
+    )
+
+    assert session_choices(view, None).default() == "d-1356"
+
+    running = LedgerView(
+        batches=[
+            *view.batches,
+            BatchSummary("b-1400", "#1400", "active", "2026-12-04T09:00:00Z"),
+        ],
+        stages=[
+            *view.stages,
+            _stage("d-1400", "b-1400", "#1400", "dispatched", "2026-12-04T09:01:00Z"),
+        ],
+    )
+    assert session_choices(running, None).default() == "d-1400"
+
+
+def test_the_work_view_path_names_a_batch_only_when_orchestration_scoped_it() -> None:
+    """#1388: opened from Home the path is «Главная › Ход работы», whatever session is observed;
+    opened for a batch from Orchestration it names that batch as a plain label."""
+    from types import SimpleNamespace
+
+    home = SimpleNamespace(batch_scope=None)
+    scoped = SimpleNamespace(batch_scope="batch-1")
+    snapshot = {"batch_id": "batch-other"}
+
+    unscoped = WorkerObservationScreen._worker_crumbs(home, snapshot)  # type: ignore[arg-type]
+    crumbs = WorkerObservationScreen._worker_crumbs(scoped, snapshot)  # type: ignore[arg-type]
+
+    assert [crumb.label for crumb in unscoped] == ["Главная", "Ход работы"]
+    assert [crumb.label for crumb in crumbs] == [
+        "Главная",
+        "Оркестрация",
+        "batch-1",
+        "Ход работы",
+    ]
+    assert not crumbs[2].is_link

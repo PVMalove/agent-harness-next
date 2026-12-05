@@ -140,8 +140,17 @@ Act only after the developer confirms the merge.
   explicit close for `Related to #<epic>`, right after the verified auto-close for `Closes #<epic>`. If
   the epic has no `status::specs` or more than one `status::*` label, stop and ask the developer. Offer
   `/delivery-stats <epic>`.
+- **Mark the epic's batches for deletion (ADR 0048)** only in an opt-in project, as the skill defines
+  it, and only for the target `base_branch`, after the epic is closed; otherwise skip this step. Wait
+  until the developer runs `/delivery-stats <epic>` or declines it: its orchestration metrics read the
+  batches that the purge deletes. Take the merge commit `<sha>` as **Check the tree** in skill step 7
+  describes, run `git fetch origin <base-branch>`, then
+  `python .harness/orchestration/coordinator.py --repo . batch mark-delete --integration-ref <integration-branch> --after-merge --merge-commit <sha>`.
+  The command checks that `origin/<base-branch>` of the local git holds `<sha>` and records the
+  approval as `policy:after-merge`. Report the `marked` batches and list every `skipped` batch with
+  its `state`: it is still open and stays. A refusal never reopens the epic: report it to the developer.
 - **Target another `integration/*` branch:** leave the epic open and its labels unchanged, because the
-  work is not in `base_branch` yet.
+  work is not in `base_branch` yet. Mark nothing for deletion.
 - **Worktree:** remove the worktree only when part 3 created it, with `git worktree remove <path>`. If it
   fails because `.git/worktrees` is read-only in the sandbox, give the developer that command. Never
   remove the main checkout or a worktree this mode did not create.

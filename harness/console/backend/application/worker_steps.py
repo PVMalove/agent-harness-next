@@ -14,11 +14,14 @@ from ..domain.live_steps import (
     DispatchTiming,
     ExecutionSummary,
     InProcessObservation,
+    SettledDispatch,
     dispatch_timing,
     in_process_observation,
 )
+from ..domain.worker_context import WorkerContext, worker_context
 from ..domain.worker_steps import (
     STEP_BUDGET_BYTES,
+    WorkerFacts,
     StepsPage,
     in_process,
     no_log_page,
@@ -74,6 +77,22 @@ class WorkerStepsQuery:
         """The ledger facts of an in-process dispatch, which has no step log; None for another
         transport or without a ledger record."""
         facts = await asyncio.to_thread(self._facts, self.repo, dispatch_id)
+        return await self._observation_of(facts)
+
+    async def settled(self, dispatch_id: str) -> SettledDispatch:
+        """The timing and the observation of a dispatch that is not live, from one read of its
+        records (#1388)."""
+        facts = await asyncio.to_thread(self._facts, self.repo, dispatch_id)
+        if facts is None:
+            return SettledDispatch(None, None)
+        return SettledDispatch(
+            dispatch_timing(facts.dispatch, facts.status),
+            await self._observation_of(facts),
+        )
+
+    async def _observation_of(
+        self, facts: WorkerFacts | None
+    ) -> InProcessObservation | None:
         if facts is None or not in_process(facts):
             return None
         checkpoints = await asyncio.to_thread(self._checkpoints, self.repo, facts)
@@ -87,6 +106,14 @@ class WorkerStepsQuery:
         if facts is None:
             return None
         return await asyncio.to_thread(self._execution, self.repo, facts)
+
+    async def context(self, dispatch_id: str) -> WorkerContext:
+        """The launch facts and environment checks of a dispatch for the «Доступы» tab
+        (#1388); `WorkerNotFound` without a ledger record."""
+        facts = await asyncio.to_thread(self._facts, self.repo, dispatch_id)
+        if facts is None:
+            raise WorkerNotFound(dispatch_id)
+        return worker_context(facts.dispatch, facts.status)
 
     async def read(self, dispatch_id: str, offset: int) -> StepsPage:
         facts = await asyncio.to_thread(self._facts, self.repo, dispatch_id)

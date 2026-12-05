@@ -33,6 +33,9 @@ function renderRoute(route = "#/container-route?batch=b-887&role=developer") {
 }
 
 const content = () => document.querySelector("main#content")?.textContent ?? "";
+/** A TUI tab label («✖ Preflight») is a stepper step here: its title, with the state in words. */
+const stepTitles = () => [...document.querySelectorAll('[role="tab"] .cr-step-text b')].map((title) => title.textContent);
+const shown = (fact: string) => content().includes(fact) || stepTitles().includes(fact.replace(/^\S+ /, ""));
 const facts = FACTS as Record<string, string[]>;
 
 describe("the Container route", () => {
@@ -42,7 +45,7 @@ describe("the Container route", () => {
     const { request } = renderRoute();
     expect(request).toMatchObject({ batch: "b-887", role: "developer" });
     expect(request).not.toHaveProperty("force");
-    expect(facts.common.filter((fact) => !content().includes(fact))).toEqual([]);
+    expect(facts.common.filter((fact) => !shown(fact))).toEqual([]);
     for (const stage of ["setup", "preflight", "plan", "worker", "qa", "cleanup"]) {
       act(() => fireEvent.click(document.querySelector(`[role="tab"][data-stage="${stage}"]`) as HTMLElement));
       expect(document.querySelector('[role="tabpanel"]')?.getAttribute("data-stage")).toBe(stage);
@@ -54,15 +57,15 @@ describe("the Container route", () => {
   test("a tab only switches the pane; only the read is interactive and no command starts", () => {
     const { socket } = renderRoute();
     const sent = socket.sent.length;
-    act(() => fireEvent.click(screen.getByRole("tab", { name: "✖ Plan / approval" })));
+    act(() => fireEvent.click(screen.getByRole("tab", { name: "Plan / approval: заблокировано" })));
     expect(socket.sent).toHaveLength(sent);
     const propose = within(document.querySelector('#view-actions [data-action="propose"]') as HTMLElement);
     expect((propose.getByRole("button") as HTMLButtonElement).disabled).toBe(true);
     expect(propose.getByText(TUI_ONLY)).toBeTruthy();
-    act(() => fireEvent.click(screen.getByRole("tab", { name: "· Cleanup" })));
+    act(() => fireEvent.click(screen.getByRole("tab", { name: "Cleanup" })));
     const preview = document.querySelector('#view-actions [data-action="cleanup-preview"] button') as HTMLButtonElement;
     expect(preview.disabled).toBe(true);
-    act(() => fireEvent.click(screen.getByRole("tab", { name: "✖ Preflight" })));
+    act(() => fireEvent.click(screen.getByRole("tab", { name: "Preflight: заблокировано" })));
     const recheck = document.querySelector('#view-actions [data-action="recheck"] button') as HTMLButtonElement;
     expect(recheck.disabled).toBe(false);
     act(() => fireEvent.click(recheck));

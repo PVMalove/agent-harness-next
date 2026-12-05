@@ -20,6 +20,7 @@ from harness.console.backend.domain.live_steps import (
     InProcessObservation,
     OrchestrationStep,
     RosterDispatch,
+    SettledDispatch,
     chunks,
     dispatch_timing,
     followed,
@@ -155,6 +156,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "architect",
             "state": "reported",
             "batch_state": "active",
+            "batch_deletable": False,
             "batch_created_at": "",
             "branch": "",
             "started_at": "",
@@ -171,6 +173,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "developer",
             "state": "working",
             "batch_state": "active",
+            "batch_deletable": False,
             "batch_created_at": "",
             "branch": "",
             "started_at": "",
@@ -187,6 +190,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "role": "qa",
             "state": "dispatched",
             "batch_state": "active",
+            "batch_deletable": False,
             "batch_created_at": "",
             "branch": "",
             "started_at": "",
@@ -201,7 +205,9 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
     assert roster_from_view({"batches": {"b": {"dispatches": [["x"]]}}}) == ()
 
 
-def _batch(ticket: str, created_at: str, *dispatches: list[str], state: str = "active") -> dict[str, object]:
+def _batch(
+    ticket: str, created_at: str, *dispatches: list[str], state: str = "active"
+) -> dict[str, object]:
     return {
         "ticket": ticket,
         "state": state,
@@ -211,7 +217,9 @@ def _batch(ticket: str, created_at: str, *dispatches: list[str], state: str = "a
     }
 
 
-def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_first() -> None:
+def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_first() -> (
+    None
+):
     view = {
         "batches": {
             "batch-a": _batch(
@@ -231,7 +239,11 @@ def test_the_roster_lists_tasks_by_descending_ticket_number_and_batches_newest_f
                 ["dispatch-new-dev", "developer", "reported"],
                 ["dispatch-new-qa", "qa", "dispatched"],
             ),
-            "batch-d": _batch("", "2026-12-01T10:00:00+00:00", ["dispatch-none", "developer", "reported"]),
+            "batch-d": _batch(
+                "",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-none", "developer", "reported"],
+            ),
             "batch-e": _batch("#7", "", ["dispatch-seven", "developer", "reported"]),
         },
         "dispatch_states": {},
@@ -277,6 +289,93 @@ def test_a_dispatch_of_a_closed_batch_takes_the_state_of_the_batch_record() -> N
     states = {entry.dispatch_id: entry.state for entry in roster_from_view(view)}
 
     assert states == {"dispatch-x": "abandoned", "dispatch-y": "working"}
+
+
+def test_a_dispatch_marked_for_deletion_leaves_the_roster() -> None:
+    view = {
+        "batches": {
+            "batch-x": _batch(
+                "#1355",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-marked", "developer", "reported"],
+                ["dispatch-kept", "qa", "reported"],
+                state="completed",
+            ),
+            "batch-y": _batch(
+                "#1356",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-entry-marked", "developer", "deleting"],
+            ),
+        },
+        "dispatch_states": {"dispatch-marked": "deleting"},
+    }
+
+    ids = [entry.dispatch_id for entry in roster_from_view(view)]
+
+    assert ids == ["dispatch-kept"]
+
+
+def test_a_batch_being_deleted_keeps_its_state_and_settled_dispatches() -> None:
+    view = {
+        "batches": {
+            "batch-x": _batch(
+                "#1355",
+                "2026-12-01T10:00:00+00:00",
+                ["dispatch-settled", "developer", "reported"],
+                ["dispatch-open", "qa", "deleting"],
+                state="deleting",
+            ),
+        },
+        "dispatch_states": {},
+    }
+
+    roster = roster_from_view(view)
+
+    assert [(entry.dispatch_id, entry.batch_state) for entry in roster] == [
+        ("dispatch-settled", "deleting")
+    ]
+    assert roster[0].batch_deletable is False
+
+
+def test_only_a_closed_batch_is_deletable() -> None:
+    states = [
+        "completed",
+        "not-required",
+        "abandoned",
+        "active",
+        "blocked",
+        "failed",
+        "paused",
+        "deleting",
+    ]
+    view = {
+        "batches": {
+            f"batch-{state}": _batch(
+                "#1355",
+                "2026-12-01T10:00:00+00:00",
+                [f"dispatch-{state}", "developer", "reported"],
+                state=state,
+            )
+            for state in states
+        },
+        "dispatch_states": {},
+    }
+
+    deletable = {
+        entry.batch_state: entry.to_wire()["batch_deletable"]
+        for entry in roster_from_view(view)
+    }
+
+    assert deletable == {
+        "completed": True,
+        "not-required": True,
+        "abandoned": True,
+        "active": False,
+        "blocked": False,
+        "failed": False,
+        "paused": False,
+        "deleting": False,
+    }
 
 
 def test_a_gate_decision_takes_its_role_and_ticket_from_the_roster() -> None:
@@ -516,7 +615,7 @@ def test_a_live_dispatch_without_a_heartbeat_for_ten_minutes_is_silent() -> None
     assert timed(entry, fresh, "2026-11-05T10:30:00+00:00").silent
 
 
-def test_the_feed_times_only_the_live_dispatches_of_its_roster() -> None:
+def test_the_feed_times_a_live_dispatch_every_tick_and_a_finished_one_once() -> None:
     asked: list[str] = []
 
     async def timing(dispatch_id: str) -> DispatchTiming | None:
@@ -525,13 +624,66 @@ def test_the_feed_times_only_the_live_dispatches_of_its_roster() -> None:
 
     journal = Journal(_view({"dispatch-d": "working"}), [])
     feed = _feed(journal, Workers({}), timing=timing)
-    first = asyncio.run(_take(feed.subscribe(), 1))[0]
-    assert isinstance(first, RosterItem)
-    by_id = {entry.dispatch_id: entry for entry in first.dispatches}
+    roster = (
+        roster_from_view(_view({"dispatch-d": "working"})),
+        roster_from_view(_view({"dispatch-d": "working"})),
+    )
+    first, second = (asyncio.run(feed._timed(entries)) for entries in roster)
+    by_id = {entry.dispatch_id: entry for entry in first}
     assert by_id["dispatch-d"].last_event_at == "2026-11-06T09:55:00+00:00"
-    assert not by_id["dispatch-d"].silent
-    assert by_id["dispatch-a"].started_at == ""
-    assert set(asked) == {"dispatch-d", "dispatch-q"}
+    # A finished dispatch keeps when it started and ended, and is never silent.
+    assert (by_id["dispatch-a"].started_at, by_id["dispatch-a"].last_event_at) == (
+        "2026-11-06T09:00:00+00:00",
+        "2026-11-06T09:55:00+00:00",
+    )
+    assert not by_id["dispatch-a"].silent
+    assert second == first
+    assert sorted(asked) == sorted(
+        ["dispatch-a", "dispatch-d", "dispatch-q", "dispatch-d", "dispatch-q"]
+    )
+
+
+def test_a_finished_dispatch_is_read_once_for_its_timing_and_observation() -> None:
+    # #1388: one ledger read per finished dispatch and state, not one per port, so the first
+    # roster of a long ledger costs one read per dispatch.
+    asked: list[str] = []
+    ported: list[str] = []
+    observed = in_process_observation(None, [])
+    ended = DispatchTiming("2026-11-06T09:00:00+00:00", "2026-11-06T09:12:00+00:00")
+    live = DispatchTiming("2026-11-06T09:30:00+00:00", "2026-11-06T09:55:00+00:00")
+
+    async def settled(dispatch_id: str) -> SettledDispatch:
+        asked.append(dispatch_id)
+        return SettledDispatch(ended, observed)
+
+    async def timing(dispatch_id: str) -> DispatchTiming | None:
+        ported.append(f"timing {dispatch_id}")
+        return live
+
+    async def observation(dispatch_id: str) -> InProcessObservation | None:
+        ported.append(f"observation {dispatch_id}")
+        return None
+
+    journal = Journal(_view({"dispatch-d": "working"}), [])
+    feed = _feed(
+        journal, Workers({}), timing=timing, observation=observation, settled=settled
+    )
+
+    first = asyncio.run(_take(feed.subscribe(), 1))[0]
+    second = asyncio.run(_take(feed.subscribe(), 1))[0]
+
+    assert isinstance(first, RosterItem) and isinstance(second, RosterItem)
+    by_id = {entry.dispatch_id: entry for entry in second.dispatches}
+    finished = by_id["dispatch-a"]
+    assert (finished.started_at, finished.last_event_at, finished.silent) == (
+        "2026-11-06T09:00:00+00:00",
+        "2026-11-06T09:12:00+00:00",
+        False,
+    )
+    assert finished.observation == observed
+    assert by_id["dispatch-d"].last_event_at == "2026-11-06T09:55:00+00:00"
+    assert asked == ["dispatch-a"]
+    assert not any(name.endswith("dispatch-a") for name in ported)
 
 
 def test_an_in_process_observation_shows_the_reason_heartbeat_self_report_and_checkpoints() -> (
@@ -576,7 +728,9 @@ def test_an_in_process_observation_shows_the_reason_heartbeat_self_report_and_ch
     assert entry.to_wire()["observation"] is None
 
 
-def test_an_observation_without_a_self_report_keeps_the_newest_twenty_checkpoints() -> None:
+def test_an_observation_without_a_self_report_keeps_the_newest_twenty_checkpoints() -> (
+    None
+):
     checkpoints = [
         {
             "checkpoint_id": f"cp-{number}",
@@ -647,7 +801,9 @@ def test_an_unavailable_ledger_skips_the_tick_without_ending_the_feed() -> None:
     workers = Unavailable({})
 
     async def scenario() -> RosterItem | StepsItem:
-        items = _feed(journal, workers, timing=timing, observation=observation).subscribe()
+        items = _feed(
+            journal, workers, timing=timing, observation=observation
+        ).subscribe()
         first = await anext(items)
         for _ in range(5):
             await asyncio.sleep(0)

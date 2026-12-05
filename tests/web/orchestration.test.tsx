@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { App } from "../../harness/console/frontend/src/App";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { lockLines } from "../../harness/console/frontend/src/orchestration/format";
-import { TicketList } from "../../harness/console/frontend/src/orchestration/OrchViews";
+import { BatchList, TicketList } from "../../harness/console/frontend/src/orchestration/OrchViews";
 import type { OrchestrationSnapshot } from "../../harness/console/frontend/src/ws/ledger";
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import { CANCEL_REASON, FakeSocket, ManualClock, screenPage } from "./fake-socket";
@@ -125,7 +125,8 @@ describe("the Orchestration route", () => {
     expect(actions.map((item) => item.getAttribute("aria-label") ?? item.textContent?.trim())).toEqual(["Обновить", "Отчёты"]);
     expect(document.querySelectorAll("#orch-summary .ds-stat")).toHaveLength(4);
     expect(document.querySelector("#orch-summary #orch-mockup-kpis")?.textContent).toContain("QA с первого раза");
-    expect(document.querySelectorAll("main [role=tablist]")).toHaveLength(1);
+    // The pipe tabs, and «Все тикеты» / Batch / Dispatch of the pipeline panel (#1388).
+    expect(document.querySelectorAll("main [role=tablist]")).toHaveLength(2);
     const labels = [...document.querySelectorAll("#orch-tabs .ds-pipe-label")].map((label) => label.textContent);
     expect(labels).toEqual(["Конвейер", "Поток", "Качество", "Runtime", "Контейнер", "Решения"]);
     expect(document.querySelector("main .orch-pill, main .orch-status")).toBeNull();
@@ -205,7 +206,15 @@ describe("the Orchestration route", () => {
     expect(node("Разработчик").getAttribute("class")).not.toContain("active");
     expect(node("Разработчик").querySelector(".orch-map-count text")?.textContent).toBe("1");
     expect(map.querySelectorAll(".orch-map-edge.active")).toHaveLength(2);
-    expect(map.querySelector(".orch-map-statusbar .orch-live")?.textContent).toBe("живой шаг: #887 · Approve QA; #888 · Architect");
+    expect(map.querySelector("#orch-map-facts .orch-live")?.textContent).toBe("живой шаг: #887 · Approve QA; #888 · Architect");
+    // The task filter narrows the map and its figures to one ticket (#1388).
+    const filter = within(map).getByRole("combobox", { name: "Выбрать задачу" }) as HTMLSelectElement;
+    expect([...filter.options].map((option) => option.value)).toEqual(["", "#888", "#887", "#886"]);
+    act(() => fireEvent.change(filter, { target: { value: "#888" } }));
+    expect(map.querySelector("#orch-map-facts .orch-live")?.textContent).toBe("живой шаг: #888 · Architect");
+    expect(node("Approve QA").getAttribute("class")).not.toContain("live");
+    expect(node("Разработчик").querySelector(".orch-map-count text")?.textContent).toBe("0");
+    act(() => fireEvent.change(filter, { target: { value: "" } }));
     const flow = document.querySelector('#orch-tab-view[data-tab="flow"]') as HTMLElement;
     expect([...flow.querySelectorAll(".orch-chart h3")].map((h) => h.textContent)).toContain("Время цикла p50 / p95");
     expect(flow.textContent).toContain("Developer");
@@ -269,6 +278,16 @@ describe("the Orchestration route", () => {
     expect(cards[0]!.querySelector('.orch-batch-foot a[href="#/recovery?batch=b-887"]')).not.toBeNull();
     expect(cards[0]!.querySelector('.orch-batch-foot a[href="#/container-route?batch=b-887"]')).not.toBeNull();
     expect(cards[0]!.querySelector(".orch-batch-head .ds-status")).not.toBeNull();
+    // «Все тикеты», «Batch» and «Dispatch» are tabs of one panel with one scroll (#1388); the tickets open first.
+    const queueTab = (name: string) => act(() => fireEvent.click(within(document.querySelector("#orch-queue-tabs") as HTMLElement).getByRole("tab", { name })));
+    expect([...document.querySelectorAll("#orch-queue-tabs [role=tab]")].map((tab) => tab.textContent)).toEqual(["Все тикеты", "Batch", "Dispatch"]);
+    expect(document.querySelector("#orch-dispatch-list")).toBeNull();
+    const table = document.querySelector("#orch-tickets .orch-ticket-table") as HTMLElement;
+    expect([...table.querySelectorAll(".orch-ticket-head span")].map((cell) => cell.textContent)).toEqual(["тикет", "название", "стадия / роль", "статус", "возраст", "обновлён"]);
+    expect(table.querySelectorAll(".orch-ticket-row")).toHaveLength(3);
+    expect(document.querySelector("#orch-dispatch .orch-tickets-count")?.textContent).toBe("3 в выборке");
+    queueTab("Dispatch");
+    expect(document.querySelector("#orch-tickets")).toBeNull();
     const rows = [...document.querySelectorAll("#orch-dispatch-list .orch-dispatch-row")];
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
@@ -277,11 +296,14 @@ describe("the Orchestration route", () => {
       expect(row.querySelector(".orch-state .ds-status")).not.toBeNull();
       expect(row.querySelector(".orch-dispatch-main small")?.textContent).not.toMatch(/T\d{2}:\d{2}/);
     }
-    const table = document.querySelector("#orch-tickets .orch-ticket-table") as HTMLElement;
-    expect([...table.querySelectorAll(".orch-ticket-head span")].map((cell) => cell.textContent)).toEqual(["тикет", "название", "стадия / роль", "статус", "возраст", "обновлён"]);
-    expect(table.querySelectorAll(".orch-ticket-row")).toHaveLength(3);
-    expect(document.querySelector("#orch-tickets .orch-tickets-count")?.textContent).toBe("3 в выборке");
-    // «Активные» keeps the working and blocked dispatches only and drops the ticket list.
+    // «Batch» lists every batch of the ledger, newest first, with its dispatches and a Recovery link.
+    queueTab("Batch");
+    const batchRows = [...document.querySelectorAll("#orch-batch-list .orch-ticket-row")];
+    expect(batchRows.map((row) => row.getAttribute("data-batch"))).toHaveLength(ORCHESTRATION.ledger.batches.length);
+    expect(batchRows[0]!.querySelector(".orch-state")?.getAttribute("href")).toMatch(/^#\/recovery\?batch=/);
+    expect(document.querySelector("#orch-dispatch .orch-dispatch-filters")).toBeNull();
+    // «Активные» keeps the working and blocked dispatches only.
+    queueTab("Dispatch");
     act(() => fireEvent.click(screen.getByRole("button", { name: "Активные" })));
     const active = [...document.querySelectorAll("#orch-dispatch-list .orch-dispatch-row")].map((row) => row.getAttribute("data-dispatch"));
     expect(active.sort()).toEqual(["d-arch-888", "d-wip"]);
@@ -310,5 +332,25 @@ describe("the All tickets table", () => {
     );
     const rows = [...document.querySelectorAll("#orch-tickets .orch-ticket-row")];
     expect(rows.map((row) => row.getAttribute("data-batch"))).toEqual(["b-new"]);
+  });
+});
+
+describe("the Batch table", () => {
+  test("a batch shows how long it ran: an active one until now, a closed one until its last record", () => {
+    render(
+      <LanguageProvider>
+        <BatchList data={ORCHESTRATION as unknown as OrchestrationSnapshot} now={Date.parse("2026-11-08T12:30:00+00:00")} />
+      </LanguageProvider>,
+    );
+    const head = [...document.querySelectorAll("#orch-batch-list .orch-ticket-head span")].map((cell) => cell.textContent);
+    expect(head).toEqual(["batch", "ветка", "dispatch", "статус", "длительность", "старт"]);
+    const ran = (batch: string) => document.querySelector(`#orch-batch-list [data-batch="${batch}"] .orch-batch-ran`)?.textContent;
+    // b-887 is active since 09:00; b-886 completed when its PR opened, 2026-11-02 10:30.
+    expect(ran("b-887")).toBe("3 ч 30 мин");
+    expect(ran("b-886")).toBe("1 дн 2 ч");
+    // Dispatch is a row of role icons, oldest first, named for assistive technology; no number.
+    const icons = document.querySelector('#orch-batch-list [data-batch="b-887"] .orch-batch-dispatches') as HTMLElement;
+    expect(icons.querySelectorAll(".orch-role")).toHaveLength(4);
+    expect(icons.textContent).toBe("");
   });
 });

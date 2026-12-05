@@ -609,8 +609,9 @@ jobs:
 
   diff-coverage:
     # Measures its own pytest run under coverage, so it runs beside `verify` instead of after it:
-    # the suite no longer executes twice in one job.
-    needs: [lint, docs]
+    # the suite no longer executes twice in one job. It runs the runtime-store tests on the binary of
+    # `runtime-build`: without it they skip, and the changed lines they run count as uncovered.
+    needs: [lint, docs, runtime-build]
     if: github.event_name == 'pull_request' && !startsWith(github.base_ref, 'integration/')
     runs-on: ubuntu-latest
     # The full measured suite exceeded 60 minutes at 67% on a hosted runner (#943).
@@ -634,9 +635,18 @@ jobs:
           echo "::group::make bootstrap"
           make bootstrap
           echo "::endgroup::"
+      - name: Download the debug harness-runtime of the runtime-build job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: harness-runtime-linux-debug
+          path: native/harness-runtime/target/debug
+      - name: Make harness-runtime executable
+        run: chmod +x native/harness-runtime/target/debug/harness-runtime
       - name: Diff coverage of changed Python lines
         env:
           DIFF_COVERAGE_BASE: ${{ github.event.pull_request.base.sha }}
+          HARNESS_RUNTIME_BIN: ${{ github.workspace }}/native/harness-runtime/target/debug/harness-runtime
+          HARNESS_REQUIRE_RUNTIME: "1"
         run: .harness/.venv/bin/python scripts/diff_coverage.py
 
   docker-smoke:

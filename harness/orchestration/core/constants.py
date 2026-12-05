@@ -164,6 +164,7 @@ class BatchState(StrEnum):
     NOT_REQUIRED = "not-required"
     ABANDONED = "abandoned"
     PAUSED = "paused"
+    DELETING = "deleting"
 
 
 class DispatchState(StrEnum):
@@ -178,6 +179,7 @@ class DispatchState(StrEnum):
     RATE_LIMITED = "rate_limited"
     ABANDONED = "abandoned"
     CANCELLED = "cancelled"
+    DELETING = "deleting"
 
 
 REPORT_OUTCOMES = frozenset(ReportOutcome)
@@ -194,8 +196,9 @@ DECISIONS = {
 # attestation that an infrastructure failure stopped the stage; it leaves an open condition.
 ACCEPTED_DECISIONS = frozenset({"accept", "override-warning", "accept-conditional"})
 # Every decision kind the coordinator records: `batch decide` records DECISIONS, the coordinator
-# records the others itself in coordinator_decisions, and `pause`, `startup-evidence` and
-# `report-relay` appear only as the decision detail of a batch transition audit record.
+# records the others itself in coordinator_decisions, and `pause`, `startup-evidence`,
+# `report-relay` and `mark-delete` appear only as the decision detail of a batch transition audit
+# record.
 COORDINATOR_DECISIONS = (
     "accept",
     "accept-conditional",
@@ -211,6 +214,7 @@ COORDINATOR_DECISIONS = (
     "rewind-developer",
     "resume",
     "not-required",
+    "mark-delete",
     "carry-over",
     "supersede",
     "scope-extension",
@@ -229,11 +233,16 @@ CONTINUATION_DECISIONS = frozenset(
 RATE_LIMIT_RESUME_DECISIONS = frozenset({"continue-automatic", "continue-rate-limit"})
 DEVELOPER_RETRY_DECISIONS = frozenset({"retry", "rewind-developer"})
 INFRASTRUCTURE_RETRY_DECISIONS = frozenset({"retry", "cancel"})
-TERMINAL_BATCH_STATES = {
-    BatchState.COMPLETED,
-    BatchState.NOT_REQUIRED,
-    BatchState.ABANDONED,
-}
+# Only a batch in one of these states may be marked for deletion (ADR 0048).
+DELETABLE_BATCH_STATES = frozenset(
+    {
+        BatchState.COMPLETED,
+        BatchState.NOT_REQUIRED,
+        BatchState.ABANDONED,
+    }
+)
+# A batch marked for deletion stays closed until purge removes it (ADR 0048).
+TERMINAL_BATCH_STATES = {*DELETABLE_BATCH_STATES, BatchState.DELETING}
 # Blocked and failed batches remain recoverable and retain their work until explicit abandon.
 FINISHED_BATCH_STATES = TERMINAL_BATCH_STATES
 # Why a role stopped, as the coordinator records it. Only the first two are operational evidence:

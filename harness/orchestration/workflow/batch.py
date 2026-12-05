@@ -37,6 +37,8 @@ from harness.orchestration.core.config import (
 from harness.orchestration.core.constants import (
     ATTENTION_STATE_FIELDS,
     BATCH_WRITER_ROLES,
+    DELETABLE_BATCH_STATES,
+    INTEGRATION_SHA_PATTERN,
     LIVE_DISPATCH_STATES,
     PLAN_FIELDS,
     TERMINAL_BATCH_STATES,
@@ -48,6 +50,7 @@ from harness.orchestration.core.git_utils import (
     _git,
     _git_is_ancestor,
     _head_commit,
+    _run_git,
 )
 from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
@@ -75,6 +78,7 @@ from harness.orchestration.ledger.ledger_ops import (
     _ledger_lock,
     read_state,
     _load_batch,
+    _load_dispatch,
     _load_dispatch_status,
     _records_root,
     _replace_record,
@@ -83,9 +87,13 @@ from harness.orchestration.ledger.ledger_ops import (
 )
 from harness.orchestration.ledger.lifecycle import (
     BatchRecord,
+    DispatchRecord,
+    DispatchStatusRecord,
     LedgerError,
     LifecycleLedger,
     PlanRecord,
+    open_dispatch_statuses,
+    store_is_authority,
 )
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
@@ -1042,3 +1050,315 @@ def mark_batch_not_required(args: argparse.Namespace) -> JsonObject:
         "tracker_resolution": "resolution::wontfix",
         "cancelled_dispatches": cancelled_dispatches,
     }
+
+
+_MARK_DELETE_SELECTORS = ("batch", "ticket", "integration_ref", "dispatch")
+_MARK_DELETE_ABANDON_REMEDY = (
+    "close the batch first with `batch abandon`; only a completed, not-required or abandoned "
+    "batch is marked for deletion (ADR 0048)"
+)
+
+
+def _mark_delete_selector(args: argparse.Namespace) -> tuple[str, str]:
+    """The one selector of ``batch mark-delete`` as ``(kind, value)``."""
+    chosen = [
+        (kind, value.strip())
+        for kind in _MARK_DELETE_SELECTORS
+        if _non_empty(value := getattr(args, kind, None))
+    ]
+    if len(chosen) != 1:
+        raise CoordinatorError(
+            "batch mark-delete needs exactly one selector",
+            remedy="pass one of --batch, --ticket, --integration-ref or --dispatch",
+        )
+    kind, value = chosen[0]
+    if kind == "integration_ref" and not value.startswith("integration/"):
+        raise CoordinatorError(
+            f"--integration-ref {value} names no epic integration branch",
+            remedy="pass an integration/<epic> branch; select the batches of a ticket without "
+            "an epic with --ticket",
+        )
+    return kind, value
+
+
+def _merge_in_base(repo: Path, sha: str) -> str:
+    """The base branch whose ``origin/<base>`` in the local git holds ``sha``."""
+    base = _required_base_branch(repo)
+    remote = f"refs/remotes/origin/{base}"
+    merged = (
+        INTEGRATION_SHA_PATTERN.fullmatch(sha) is not None
+        and _run_git(repo, ("rev-parse", "--verify", "--quiet", remote)).returncode == 0
+        and _run_git(repo, ("cat-file", "-e", f"{sha}^{{commit}}")).returncode == 0
+        and _git_is_ancestor(repo, sha, remote)
+    )
+    if not merged:
+        raise CoordinatorError(
+            f"merge commit {sha} is not in origin/{base} of the local repository",
+            remedy=f"run `git fetch origin {base}` and repeat; nothing was marked",
+        )
+    return base
+
+
+def _mark_delete_approval(
+    args: argparse.Namespace, repo: Path, kind: str
+) -> tuple[str, JsonObject]:
+    """The approver name and the audit decision base of ``batch mark-delete``.
+
+    Exactly one path: a human (``--approved-by``, ``--approved-at``, ``--reason``) or the merge
+    policy (``--after-merge --merge-commit``), which the local git verifies before any write."""
+    after_merge = bool(getattr(args, "after_merge", False))
+    merge_commit = getattr(args, "merge_commit", None)
+    human = any(
+        _non_empty(getattr(args, key, None))
+        for key in ("approved_by", "approved_at", "reason")
+    )
+    if merge_commit is not None and not after_merge:
+        raise CoordinatorError(
+            "--merge-commit belongs to the after-merge approval",
+            remedy="pass --after-merge with --merge-commit, or approve as a human",
+        )
+    if after_merge:
+        if human:
+            raise CoordinatorError(
+                "batch mark-delete takes one approval: a human or --after-merge",
+                remedy="drop --approved-by, --approved-at and --reason, or drop --after-merge",
+            )
+        if kind == "dispatch":
+            raise CoordinatorError(
+                "--after-merge marks whole batches only",
+                remedy="select the batch with --batch, --ticket or --integration-ref",
+            )
+        if not _non_empty(merge_commit):
+            raise CoordinatorError(
+                "--after-merge needs the merge commit",
+                remedy="pass --merge-commit <sha> of the merge into the base branch",
+            )
+        sha = merge_commit.strip()
+        base = _merge_in_base(repo, sha)
+        return approvals.AFTER_MERGE_APPROVER, {
+            "approver": {"kind": "policy", "name": approvals.AFTER_MERGE_APPROVER},
+            "approved_at": utils._now(),
+            "reason": f"merged into origin/{base} by {sha}",
+            "merge_commit": sha,
+            "base_branch": base,
+        }
+    approval = _approval(args)
+    reason = args.reason.strip() if _non_empty(getattr(args, "reason", None)) else ""
+    if not reason:
+        raise CoordinatorError(
+            "marking for deletion requires a recorded reason",
+            remedy="pass --reason explaining why this work may be deleted",
+        )
+    _reject_sensitive({"reason": reason}, "mark-delete reason")
+    return approval["approved_by"], {
+        "approver": {"kind": "human", "name": approval["approved_by"]},
+        "approved_at": approval["approved_at"],
+        "reason": reason,
+    }
+
+
+def _mark_batch_deleting(
+    ledger: LifecycleLedger,
+    root: Path,
+    batch_id: str,
+    kind: str,
+    decision: JsonObject,
+) -> tuple[str, JsonObject]:
+    """Mark one batch and its live dispatch statuses ``deleting`` in one store request.
+
+    The answer is ``("marked" | "already_deleting" | "skipped", entry)``."""
+    with _ledger_lock(ledger):
+        batch = _load_batch(root, batch_id)
+        state = batch.get("state")
+        if state == BatchState.DELETING:
+            return "already_deleting", {"batch_id": batch_id}
+        if state not in DELETABLE_BATCH_STATES:
+            if kind == "batch":
+                raise CoordinatorError(
+                    f"batch {batch_id} is {state!r} and cannot be marked for deletion",
+                    remedy=_MARK_DELETE_ABANDON_REMEDY,
+                )
+            return "skipped", {"batch_id": batch_id, "state": state}
+        moment = utils._now()
+        live = [
+            dispatch for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
+        ]
+        for entry in batch.get("dispatches", []):
+            if not _settled(entry):
+                entry["state"] = BatchState.DELETING.value
+        # Statuses move before the batch: the coordinator checks invariant I2 on staged records.
+        _close_open_statuses(ledger, root, batch, BatchState.DELETING.value, moment)
+        batch["state"] = BatchState.DELETING.value
+        _replace_record(
+            ledger,
+            BatchRecord.from_dict(batch),
+            decision={**decision, "dispatch_statuses": live},
+        )
+    return "marked", {"batch_id": batch_id, "dispatch_statuses": live}
+
+
+def _mark_dispatch_deleting(
+    ledger: LifecycleLedger, root: Path, dispatch_id: str, decision: JsonObject
+) -> tuple[str, JsonObject]:
+    """Mark the status of one dispatch of a closed batch ``deleting``; the batch stays as is."""
+    with _ledger_lock(ledger):
+        dispatch = _load_dispatch(root, dispatch_id)
+        batch_id = str(dispatch.get("batch_id"))
+        batch = _load_batch(root, batch_id)
+        state = batch.get("state")
+        if state == BatchState.DELETING:
+            return "already_deleting", {"dispatch_id": dispatch_id}
+        if state not in DELETABLE_BATCH_STATES:
+            raise CoordinatorError(
+                f"dispatch {dispatch_id} belongs to live batch {batch_id} ({state})",
+                remedy=_MARK_DELETE_ABANDON_REMEDY,
+            )
+        status_path = (
+            _records_root(root)
+            / DispatchStatusRecord.directory
+            / f"{_safe_id(dispatch_id, 'dispatch')}.json"
+        )
+        if not state_view.exists(status_path):
+            raise CoordinatorError(
+                f"dispatch {dispatch_id} has no dispatch status to mark",
+                remedy="select its batch with --batch instead",
+            )
+        status = _load_dispatch_status(root, dispatch_id)
+        if status.get("state") == BatchState.DELETING:
+            return "already_deleting", {"dispatch_id": dispatch_id}
+        status.update({"state": BatchState.DELETING.value, "updated_at": utils._now()})
+        _replace_record(
+            ledger,
+            DispatchStatusRecord.from_dict(status),
+            decision={**decision, "dispatch_statuses": [dispatch_id]},
+        )
+    return "marked", {"dispatch_id": dispatch_id, "dispatch_statuses": [dispatch_id]}
+
+
+def mark_delete_batch(args: argparse.Namespace) -> JsonObject:
+    """Mark closed batches, or one dispatch of a closed batch, for deletion (ADR 0048).
+
+    Nothing is deleted here: the state ``deleting`` hides the work and hands it to purge. Only a
+    completed, not-required or abandoned batch is marked; the runtime-store epoch alone has the
+    state, so the file ledger refuses the command before any read."""
+    repo = _repo(args)
+    root = _state_root(args, repo)
+    if not store_is_authority(root):
+        raise CoordinatorError(
+            "batch mark-delete works only in the runtime-store epoch",
+            remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+        )
+    kind, value = _mark_delete_selector(args)
+    approver, approval = _mark_delete_approval(args, repo, kind)
+    selector = {"kind": kind, "value": value}
+    decision: JsonObject = {"decision": "mark-delete", **approval, "selector": selector}
+    ledger = LifecycleLedger(root)
+    answer: JsonObject = {
+        "selector": selector,
+        "approved_by": approver,
+        "marked": [],
+        "already_deleting": [],
+        "skipped": [],
+    }
+    if kind == "dispatch":
+        outcomes = [_mark_dispatch_deleting(ledger, root, value, decision)]
+    else:
+        if kind == "batch":
+            batch_ids = [str(_load_batch(root, value)["batch_id"])]
+        else:
+            field = "ticket" if kind == "ticket" else "integration_ref"
+            batch_ids = [
+                str(record["batch_id"])
+                for record in _batch_records(root)
+                if record.get(field) == value
+            ]
+        outcomes = [
+            _mark_batch_deleting(ledger, root, batch_id, kind, decision)
+            for batch_id in batch_ids
+        ]
+    for bucket, entry in outcomes:
+        cast(list[JsonObject], answer[bucket]).append(entry)
+    return answer
+
+
+# The reason of every deletion record of a purge; the runtime's ``purge::PURGE_REASON`` is the same.
+PURGE_REASON = "batch purge (ADR 0048)"
+_PURGE_MARK_DELETE_REMEDY = (
+    "mark the batch for deletion first with `batch mark-delete`; only a batch marked deleting "
+    "is purged (ADR 0048)"
+)
+
+
+def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str, JsonObject]:
+    """Delete every row of one batch marked ``deleting`` in one store request.
+
+    The rows come from reads filtered by the batch, because the store refuses the batch while any
+    row that names it remains. A refusal of the store, such as an execution that may still run,
+    leaves the batch ``deleting``. The answer is ``("purged" | "refused", entry)``."""
+    from harness.orchestration.runtime_client import RuntimeClientError
+
+    records = _records_root(root)
+    try:
+        with _ledger_lock(ledger):
+            view = state_view.current_view()
+            if view is None:
+                raise CoordinatorError(
+                    "batch purge works only in the runtime-store epoch",
+                    remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+                )
+            statuses = view.collection(DispatchStatusRecord.directory, batch_id=batch_id)
+            dispatches = view.collection(DispatchRecord.directory, batch_id=batch_id)
+            for relative in sorted(statuses) + sorted(dispatches):
+                ledger.delete(records / relative, reason=PURGE_REASON)
+            plan = records / PlanRecord.directory / f"{batch_id}.json"
+            if state_view.exists(plan):
+                ledger.delete(plan, reason=PURGE_REASON)
+            ledger.delete(
+                records / BatchRecord.directory / f"{batch_id}.json", reason=PURGE_REASON
+            )
+    except RuntimeClientError as exc:
+        if exc.code != "invariant_violation":
+            raise
+        return "refused", {"batch_id": batch_id, "reason": exc.message}
+    dispatch_ids = sorted(
+        str(record.get("dispatch_id") or Path(relative).stem)
+        for relative, record in dispatches.items()
+    )
+    return "purged", {"batch_id": batch_id, "dispatches": dispatch_ids}
+
+
+def purge_batch(args: argparse.Namespace) -> JsonObject:
+    """Delete the rows of batches marked ``deleting`` from the runtime store (ADR 0048).
+
+    ``--batch`` names one batch, which must be ``deleting``; without it every batch in
+    ``deleting`` is purged. Each batch is one ``state.write`` request: its dispatch statuses, its
+    dispatches with their finished executions, its plan and the batch. Evidence (reports, QA
+    artifacts, the audit chain) stays. The file ledger refuses the command before any read."""
+    repo = _repo(args)
+    root = _state_root(args, repo)
+    if not store_is_authority(root):
+        raise CoordinatorError(
+            "batch purge works only in the runtime-store epoch",
+            remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+        )
+    selected = getattr(args, "batch", None)
+    if _non_empty(selected):
+        batch = _load_batch(root, selected.strip())
+        if batch.get("state") != BatchState.DELETING:
+            raise CoordinatorError(
+                f"batch {batch['batch_id']} is {batch.get('state')!r} and is not purged",
+                remedy=_PURGE_MARK_DELETE_REMEDY,
+            )
+        batch_ids = [str(batch["batch_id"])]
+    else:
+        batch_ids = [
+            str(record["batch_id"])
+            for record in _batch_records(root)
+            if record.get("state") == BatchState.DELETING
+        ]
+    ledger = LifecycleLedger(root)
+    answer: JsonObject = {"purged": [], "refused": []}
+    for batch_id in batch_ids:
+        bucket, entry = _purge_one(ledger, root, batch_id)
+        cast(list[JsonObject], answer[bucket]).append(entry)
+    return answer

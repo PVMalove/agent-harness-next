@@ -3,12 +3,14 @@
 //! check the peer and serve one thread per connection (ADR 0021, section 2). A lock file in the
 //! runtime directory makes the start of two runtimes for one repository exclusive.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use contracts::{
     ErrorBody, ErrorCode, FailureDomain, FrameError, Response, encode, read_frame, write_frame,
@@ -256,6 +258,120 @@ pub(crate) fn secure_directory(dir: &std::path::Path, owner: u32) -> Result<(), 
 #[cfg(not(unix))]
 pub(crate) fn secure_directory(dir: &std::path::Path, _owner: u32) -> Result<(), StartError> {
     std::fs::create_dir_all(dir).map_err(io_context(format!("cannot create {}", dir.display())))
+}
+
+/// How often a serving runtime purges the batches marked `deleting` (ADR 0048).
+pub(crate) const PURGE_INTERVAL: Duration = Duration::from_secs(60);
+
+/// The journal of a serving runtime: stderr, which the autostart hook sends to
+/// `<runtime dir>/<repo-id>.serve.log`, unless a test gives another writer.
+pub(crate) struct ServeLog(Mutex<Box<dyn Write + Send>>);
+
+impl ServeLog {
+    pub(crate) fn stderr() -> Self {
+        Self::to(Box::new(io::stderr()))
+    }
+
+    pub(crate) fn to(writer: Box<dyn Write + Send>) -> Self {
+        Self(Mutex::new(writer))
+    }
+
+    /// Write `text` as one line. A journal that cannot be written never stops the runtime.
+    pub(crate) fn line(&self, text: &str) {
+        let mut writer = state::mutex::lock_unpoisoned(&self.0);
+        let _ = writeln!(writer, "{text}");
+        let _ = writer.flush();
+    }
+}
+
+impl fmt::Debug for ServeLog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ServeLog")
+    }
+}
+
+/// The background purge of the accept loop (ADR 0048): every `interval` it deletes each batch
+/// marked `deleting` from the store. A refusal is written to the journal once while it stays the
+/// same, and it never stops the purge of the other batches.
+pub(crate) struct Purge<'a> {
+    state: Option<&'a Path>,
+    interval: Duration,
+    last: Instant,
+    /// The last journal line of each batch whose purge was refused; the key `""` holds the
+    /// failure to list the batches.
+    refused: BTreeMap<String, String>,
+    log: &'a ServeLog,
+}
+
+impl<'a> Purge<'a> {
+    pub(crate) fn new(
+        state: Option<&'a Path>,
+        interval: Duration,
+        log: &'a ServeLog,
+        now: Instant,
+    ) -> Self {
+        Self {
+            state,
+            interval,
+            last: now,
+            refused: BTreeMap::new(),
+            log,
+        }
+    }
+
+    /// Purge the batches marked `deleting` once `interval` has passed since the last pass.
+    pub(crate) fn tick(&mut self, now: Instant) {
+        let Some(state) = self.state else {
+            return;
+        };
+        if now.saturating_duration_since(self.last) < self.interval {
+            return;
+        }
+        self.last = now;
+        let batches = match state::purge::deleting_batches(state) {
+            Ok(batches) => batches,
+            Err(err) => {
+                self.refuse(
+                    "",
+                    format!(
+                        "harness-runtime: cannot list the batches marked deleting: [{}] {}",
+                        err.code.as_str(),
+                        err.message
+                    ),
+                );
+                return;
+            }
+        };
+        self.refused
+            .retain(|id, _| batches.iter().any(|batch| batch == id));
+        for batch in &batches {
+            match state::purge::purge_batch(state, batch) {
+                Ok(_) => {
+                    self.refused.remove(batch);
+                    self.log
+                        .line(&format!("harness-runtime: purged batch {batch} (ADR 0048)"));
+                }
+                // `batch purge` deleted it meanwhile.
+                Err(err) if err.code == ErrorCode::NotFound => {}
+                Err(err) => self.refuse(
+                    batch,
+                    format!(
+                        "harness-runtime: cannot purge batch {batch}: [{}] {}",
+                        err.code.as_str(),
+                        err.message
+                    ),
+                ),
+            }
+        }
+    }
+
+    /// Journal `line` for `key` unless it is the line already written for it.
+    fn refuse(&mut self, key: &str, line: String) {
+        if self.refused.get(key) != Some(&line) {
+            self.log.line(&line);
+            self.refused.insert(key.to_owned(), line);
+        }
+    }
 }
 
 pub(crate) fn now_ms() -> u64 {

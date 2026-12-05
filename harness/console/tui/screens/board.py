@@ -104,7 +104,9 @@ def _detail_text(card: BoardCard, language: str) -> Text:
     ]
     text.append(" · ".join(part for part in facts if part) + "\n", style=muted)
     if card.what:
-        text.append("\n" + i18n.tr(language, "Контекст") + "\n", style=f"bold {primary}")
+        text.append(
+            "\n" + i18n.tr(language, "Контекст") + "\n", style=f"bold {primary}"
+        )
         text.append(_short(card.what, 400) + "\n")
     if card.blockers:
         text.append("\n" + i18n.tr(language, "Блокеры") + "\n", style=f"bold {primary}")
@@ -119,10 +121,14 @@ def _detail_text(card: BoardCard, language: str) -> Text:
                 + "\n"
             )
     if card.criteria:
-        text.append("\n" + i18n.tr(language, "Критерии") + "\n", style=f"bold {primary}")
+        text.append(
+            "\n" + i18n.tr(language, "Критерии") + "\n", style=f"bold {primary}"
+        )
         for item in card.criteria[:8]:
             text.append(f"• {_short(item, 120)}\n")
-    text.append("\n" + i18n.tr(language, "Enter — промпт и полная карточка"), style=muted)
+    text.append(
+        "\n" + i18n.tr(language, "Enter — промпт и полная карточка"), style=muted
+    )
     return text
 
 
@@ -279,7 +285,7 @@ class BoardScreen(ConsoleShell):
     BoardScreen.-wide #board-segment, BoardScreen.-spacious #board-segment { margin-bottom: 0; }
     BoardScreen #board-segment Button { height: 1; min-width: 0; border: none; padding: 0 1; color: $text-muted; }
     BoardScreen #board-segment Button.-on { background: $selection-background; color: $selection-foreground; text-style: bold; }
-    BoardScreen #board-body { height: 1fr; }
+    BoardScreen #board-panes { height: 1fr; }
     BoardScreen #board-list-card { width: 1fr; height: 1fr; }
     BoardScreen #board-detail-card { width: 44; height: 1fr; margin-left: 1; }
     BoardScreen #board-list { height: 1fr; border: none; padding: 0; background: transparent; }
@@ -287,8 +293,8 @@ class BoardScreen(ConsoleShell):
     BoardScreen #board-list > ListItem.board-group { height: 1; margin-top: 1; padding: 0 1; color: $text-muted; text-style: bold; }
     BoardScreen #board-list > ListItem.board-group:first-of-type { margin-top: 0; }
     BoardScreen #board-list > ListItem.-highlight, BoardScreen #board-list:focus > ListItem.-highlight { background: $row-highlight; color: $foreground; border-left: solid $selection-edge; }
-    BoardScreen #board-body.-empty, BoardScreen #board-body.-empty #board-list-card, BoardScreen #board-body.-empty #board-list { height: auto; }
-    BoardScreen #board-body.-empty #board-detail-card { display: none; }
+    BoardScreen #board-panes.-empty, BoardScreen #board-panes.-empty #board-list-card, BoardScreen #board-panes.-empty #board-list { height: auto; }
+    BoardScreen #board-panes.-empty #board-detail-card { display: none; }
     BoardScreen #board-detail-scroll { height: 1fr; }
     BoardScreen #board-detail { height: auto; }
     BoardScreen .board-empty { color: $text-muted; height: auto; padding: 1; }
@@ -351,19 +357,22 @@ class BoardScreen(ConsoleShell):
                         compact=True,
                     )
                     yield Checkbox(
-                        i18n.tr(language, "Без блокеров"), id="board-free"
+                        i18n.tr(language, "Без блокеров"), id="board-free", compact=True
                     )
             with Horizontal(id="board-status-line"):
                 yield LiveDot(id="board-live")
                 yield Static("", id="board-status")
             with Horizontal(id="board-segment"):
                 yield from self._segment_buttons()
-            with Horizontal(id="board-body"):
+            # Not `board-body`: that is the shell's body, and the empty mark must reach these panes.
+            with Horizontal(id="board-panes"):
                 with SectionCard(title="Задачи", id="board-list-card"):
                     yield ListView(id="board-list")
                 with SectionCard(title="Карточка", id="board-detail-card"):
                     with VerticalScroll(id="board-detail-scroll"):
-                        yield Static("", id="board-detail", classes="no-i18n", markup=False)
+                        yield Static(
+                            "", id="board-detail", classes="no-i18n", markup=False
+                        )
 
     def _segment_labels(self) -> dict[str, str]:
         """Each segment button's text: the status, then the number of shown cards."""
@@ -403,7 +412,7 @@ class BoardScreen(ConsoleShell):
         super().on_resize(event)
         if self.query("#board-seg-all"):
             self._paint_segment()
-        self.query_one("#board-body").set_class(not self._shown, "-empty")
+        self.query_one("#board-panes").set_class(not self._shown, "-empty")
 
     def _language(self) -> str:
         return getattr(self.app, "language", "ru")
@@ -511,12 +520,11 @@ class BoardScreen(ConsoleShell):
             if board is not None
             else []
         )
-        self._shown = [
-            card for card in cards if self._column in ("all", card.column)
-        ]
+        self._shown = [card for card in cards if self._column in ("all", card.column)]
         self._fill_list(self.query_one("#board-list", ListView), language)
         self._paint_segment()
         self.query_one("#board-list-card", SectionCard).set_note(str(len(self._shown)))
+        self.query_one("#board-panes").set_class(not self._shown, "-empty")
         self._show_detail(self._shown[0] if self._shown else None)
 
     def _fill_list(self, list_view: ListView, language: str) -> None:
@@ -552,7 +560,7 @@ class BoardScreen(ConsoleShell):
                 items.append(
                     ListItem(
                         Static(
-                            f"{_column_label(card.column, language).upper()}  {total}",
+                            f"{_column_label(card.column, language)}  {total}",
                             classes="no-i18n",
                             markup=False,
                         ),
