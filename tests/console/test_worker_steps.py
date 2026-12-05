@@ -205,6 +205,33 @@ def test_unknown_dispatch_is_not_found() -> None:
         asyncio.run(_query(FakeFacts(None), FakeLog([])).read("dispatch-a", 0))
 
 
+def test_the_access_context_of_a_dispatch_comes_from_its_ledger_record() -> None:
+    """#1388: «Доступы» reads the launch facts of the record; no record is `WorkerNotFound`."""
+    facts = _facts(
+        {
+            "dispatch_id": "dispatch-a",
+            "role": "developer",
+            "worktree": "/home/someone/project/.harness/.sandboxes/worktrees/issue-1-x",
+        },
+        {"worktree_attestation": {"match": True}},
+    )
+
+    context = asyncio.run(
+        _query(FakeFacts(facts), FakeLog([])).context("dispatch-a")
+    ).to_wire()
+
+    assert (context["dispatch_id"], context["role"], context["worktree"]) == (
+        "dispatch-a",
+        "developer",
+        "issue-1-x",
+    )
+    readiness = context["readiness"]
+    assert isinstance(readiness, list)
+    assert {"name": "Checkout", "state": "ok"} in readiness
+    with pytest.raises(WorkerNotFound):
+        asyncio.run(_query(FakeFacts(None), FakeLog([])).context("dispatch-a"))
+
+
 def test_follow_sends_new_steps_and_state_changes_only() -> None:
     log = FakeLog(
         [
