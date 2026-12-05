@@ -83,7 +83,7 @@ STAGES = {
     "verify-windows-unit": {"docs", GATE_JOB, LIGHT_JOB},
     "verify-windows-integration": {"docs", GATE_JOB, LIGHT_JOB},
     GROUPS_JOB: PLATFORM_GROUP_JOBS,
-    "diff-coverage": {GATE_JOB, "docs"},
+    "diff-coverage": {GATE_JOB, "docs", BUILD_JOB},
     "repo-map-bundle": {"parser-bundle", GATE_JOB},
     "runtime-ipc-windows": {GATE_JOB},
     "docker-smoke": {GATE_JOB, BUILD_JOB},
@@ -313,9 +313,12 @@ class StageTests(unittest.TestCase):
 
         self.assertIn("name: harness-runtime-linux-debug", jobs[BUILD_JOB])
         self.assertNotIn("name: harness-runtime-linux-debug", jobs["rust"])
-        for name in ("verify", "docker-smoke", "fault-injection"):
+        # diff-coverage too: without the binary every runtime-store test skips, and the changed
+        # lines it would run count as uncovered.
+        for name in ("verify", "docker-smoke", "fault-injection", "diff-coverage"):
             with self.subTest(job=name):
                 self.assertIn("name: harness-runtime-linux-debug", jobs[name])
+                self.assertIn('HARNESS_REQUIRE_RUNTIME: "1"', jobs[name])
                 self.assertNotIn("cargo build", jobs[name])
 
     def test_both_lint_jobs_restore_the_mypy_cache_before_make_lint(self) -> None:
