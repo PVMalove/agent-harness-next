@@ -68,3 +68,19 @@ hook по хэшу. Проверка `hooks.policy` в `harness health` пока
 Профиль не ограничивает доступ: скилл вне профиля остаётся в `.harness/skills/`, и
 `files.skill_snapshot` не считает суженный набор расхождением. `harness uninstall` удаляет каталоги
 профилей, resolved-файл и схему; `.harness/skill-profiles.json` сохраняется в резервной копии.
+
+### Субагенты и in-process роли
+
+Субагент Claude Code наследует список скиллов родительской сессии: в его первом запросе те же
+инструмент `Skill` и описания скиллов, что и у родителя. Это проверено на Claude Code 2.1.332
+(ADR 0044, гипотеза H5). Поэтому субагенту нельзя задать собственный профиль: `harness update` не
+пишет поле `skills` во frontmatter `.claude/agents/*.md`, и субагент видит набор сессии, которая
+его запустила, включая скиллы вне проекта.
+
+В Claude Code роль оркестрации с `transport: in-process` работает как субагент coordinator-сессии
+в main checkout. Поэтому она видит профиль `interactive`, а без него — весь `.harness/skills/`.
+Профили `worker.roles` и `worker.default` из `.harness/skill-profiles.json` её набор не сужают, хотя
+`dispatch create` закрепляет снимок профиля роли в brief. Эти профили рассчитаны на внешний worker
+с `transport: external`: по ADR 0044 его набор строит adapter worker-а из снимка brief. Пока adapter
+этого не делает, внешний worker видит тот же набор, что и без профиля роли. Профиль и здесь не
+ограничивает доступ: субагент может прочитать любой `SKILL.md` по пути.

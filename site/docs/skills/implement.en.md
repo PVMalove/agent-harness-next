@@ -235,6 +235,14 @@ main checkout, and `EnterWorktree` refuses it there. Two paths exist; state whic
   `git -C <worker_worktree>` for the top-level, branch, and HEAD, runs every command with `git -C` or
   `cd <worker_worktree> &&`, and uses absolute paths for every file. Its self-report then proves the
   checkout it works in, not its working directory; say so in the final report.
+  - Skill profile: a Claude Code subagent inherits its parent's skill list (verified on Claude
+    Code 2.1.332). An `in-process` subagent therefore sees the coordinator session's set: the main
+    checkout's `interactive` profile, or all of `.harness/skills` when `interactive` is not set,
+    plus the skills outside the project that the parent sees. The brief still pins `skill_profile`
+    and `skill_profile_sha256` for that role, but neither the snapshot nor the `worker.roles` and
+    `worker.default` profiles narrow the subagent's set. If a role must run with its own profile,
+    use the `external` path for it. The external worker gets the narrowed set only when its
+    adapter applies the brief snapshot (ADR 0044 §2).
 
 **The test author in the full route** (`references/test-author.md`). The developer role owns the
 route (preflight, executor, brief permission, log root, in-process launcher and refusals):

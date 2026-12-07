@@ -66,3 +66,20 @@ A profile is not an access boundary: a skill outside the profile stays in `.harn
 `files.skill_snapshot` does not count the narrowed set as drift. `harness uninstall` removes the
 profile directories, the resolved file, and the schema; `.harness/skill-profiles.json` is kept in the
 backup.
+
+### Subagents and in-process roles
+
+A Claude Code subagent inherits the skill list of its parent session: its first request carries the
+same `Skill` tool and skill descriptions as the parent's request. This was verified on Claude Code
+2.1.332 (ADR 0044, hypothesis H5). Therefore a subagent cannot get its own profile: `harness update`
+does not write the `skills` field into the frontmatter of `.claude/agents/*.md`, and the subagent
+sees the set of the session that started it, including the skills outside the project.
+
+In Claude Code, an orchestration role with `transport: in-process` runs as a subagent of the
+coordinator session in the main checkout. Therefore it sees the `interactive` profile, or all of
+`.harness/skills/` without it. The `worker.roles` and `worker.default` profiles from
+`.harness/skill-profiles.json` do not narrow its set, although `dispatch create` pins a snapshot of the
+role profile in the brief. These profiles are meant for an external worker with
+`transport: external`: under ADR 0044 the worker adapter builds that worker's set from the brief
+snapshot. Until the adapter does so, the external worker sees the same set as without a role profile.
+Here, too, a profile does not restrict access: the subagent can read any `SKILL.md` by its path.
