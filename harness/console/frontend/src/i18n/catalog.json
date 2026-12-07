@@ -2198,6 +2198,10 @@
       "en": "AGENTS.md is the agents' first instruction; template placeholders give them wrong project rules.",
       "ru": "AGENTS.md — первая инструкция агентам; плейсхолдеры шаблона дают им неверные правила проекта."
     },
+    "files.context_budget": {
+      "en": "A start context over budget fills the model window before work begins; the check shows totals and the largest sources.",
+      "ru": "Стартовый контекст сверх бюджета занимает окно модели до начала работы; проверка показывает итоги и крупнейшие источники."
+    },
     "files.discovery_links": {
       "en": "Runtimes find the project's skills through the discovery links; a broken link hides skills from the agent.",
       "ru": "Через discovery-ссылки runtime находит скиллы проекта; битая ссылка скрывает скиллы от агента."
@@ -2788,6 +2792,10 @@
     "files.agents_md": {
       "en": "AGENTS.md instructions",
       "ru": "Инструкция AGENTS.md"
+    },
+    "files.context_budget": {
+      "en": "Start context budget",
+      "ru": "Бюджет стартового контекста"
     },
     "files.discovery_links": {
       "en": "Skill discovery links",
