@@ -5,6 +5,8 @@
 упоминание вне профиля, раздел `worker` без backend-orchestration и расхождение каталогов
 `.harness/skill-profiles/` или `.harness/skill-profiles.lock.json` с конфигурацией дают `warn`.
 Расхождение исправляют `harness update` и `harness health --fix` одной функцией сборки.
+Заданный профиль даёт `warn` «изоляция не гарантирована» для каждого runtime, который
+`runtime_contract.py` помечает `not_guaranteed`.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from harness import skill_profiles
 
 from ..context import HealthContext
 from ..model import CheckResult, Fix
+from ..runtime_contract import ISOLATION_NOT_GUARANTEED, NATIVE_ADAPTERS
 
 CHECK_ID = "files.skill_profiles"
 FIX_TEXT = (
@@ -32,6 +35,16 @@ def _drift_fix(context: HealthContext) -> Fix:
         text=DRIFT_FIX_TEXT,
         command=context.harness_command("update", str(context.repo)),
     )
+
+
+def _isolation_warnings() -> list[str]:
+    return [
+        f"изоляция не гарантирована для runtime {adapter.runtime}: "
+        f"{adapter.profile_isolation.reason}"
+        for adapter in NATIVE_ADAPTERS
+        if adapter.profile_isolation is not None
+        and adapter.profile_isolation.status == ISOLATION_NOT_GUARANTEED
+    ]
 
 
 def check_skill_profiles(context: HealthContext) -> CheckResult:
@@ -71,6 +84,8 @@ def check_skill_profiles(context: HealthContext) -> CheckResult:
     problems = list(resolution.warnings)
     if divergent:
         problems.append(_drift_message(divergent))
+    if resolution.resolved.get("profiles"):
+        problems.extend(_isolation_warnings())
     if problems:
         return CheckResult(
             id=CHECK_ID,

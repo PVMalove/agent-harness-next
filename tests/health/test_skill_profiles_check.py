@@ -19,6 +19,17 @@ def _checks(repo: Path, *flags: str) -> dict[str, dict[str, object]]:
     return {check["id"]: check for check in report["checks"]}
 
 
+def _isolation_only(check: dict[str, object]) -> bool:
+    """Профиль без расхождений: остаётся только предупреждение об изоляции Claude Code (ADR 0044, H4)."""
+    message = str(check["message"])
+    return (
+        check["status"] == "warn"
+        and message.startswith("изоляция не гарантирована для runtime claude")
+        and ";" not in message
+        and not check.get("fix")
+    )
+
+
 def test_a_deleted_profile_directory_is_restored_by_health_fix(tmp_path: Path) -> None:
     repo = tmp_path / "project"
     repo.mkdir()
@@ -27,7 +38,7 @@ def test_a_deleted_profile_directory_is_restored_by_health_fix(tmp_path: Path) -
     mentions = ["diagnosing-bugs", "fast-implement", "implement"]
     _config(repo, {"profiles": {"core": {"skills": ["tdd"], "ignore_mentions": mentions}}})
     assert harness("update", str(repo)).returncode == 0
-    assert _checks(repo)["files.skill_profiles"]["status"] == "ok"
+    assert _isolation_only(_checks(repo)["files.skill_profiles"])
     shutil.rmtree(repo / ".harness/skill-profiles/core")
 
     checks = _checks(repo)
@@ -39,6 +50,6 @@ def test_a_deleted_profile_directory_is_restored_by_health_fix(tmp_path: Path) -
 
     fixed = _checks(repo, "--fix")
 
-    assert fixed["files.skill_profiles"]["status"] == "ok"
+    assert _isolation_only(fixed["files.skill_profiles"])
     assert fixed["files.skill_snapshot"]["status"] == "ok"
     assert (repo / ".harness/skill-profiles/core/tdd/SKILL.md").is_file()
