@@ -171,6 +171,17 @@ def test_moved_procedures_keep_their_rules() -> None:
     assert "in-process" in _text(references / "claude-code-runtime.md")
 
 
+def test_claude_code_runtime_names_the_in_process_skill_set() -> None:
+    runtime = _text(ENGINEERING / "implement/references/claude-code-runtime.md")
+    assert "`interactive`" in runtime
+    assert "`worker.roles`" in runtime
+    assert "`skill_profile`" in runtime
+    assert "use the `external` path for it" in runtime
+    discovery = _text(ROOT / "site/docs/runtime-discovery.md")
+    assert "### Субагенты и in-process роли" in discovery
+    assert "В Claude Code роль оркестрации с `transport: in-process`" in discovery
+
+
 def test_engineering_suite_ships_the_implement_references() -> None:
     files = package_files(["engineering-suite"])
     for name in IMPLEMENT_REFERENCES:
