@@ -24,6 +24,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `worktree-remove` | Removes a managed worktree and keeps the branch | yes |
 | `branch-delete` | Deletes the local branch of a merged ticket: the branch matches `branch_pattern`, no worktree has it checked out, and its tip is reachable from `refs/remotes/origin/*` or is the head of a merged PR/MR; a refusal names the unmet condition | yes |
 | `worktree-venv` | Links an issue worktree's `.harness/.venv` to the main checkout's venv when `uv.lock` and `pyproject.toml` match | yes |
+| `worktree-skills` | Points a user worktree's `.claude/skills` and `.agents/skills` links at the main checkout's `interactive` profile; `--clear` restores the original links | yes, in the worktree |
 | `self-update` | Moves the harness clone this CLI runs from to the latest commit of an `origin` branch (`--ref`, default `origin/HEAD`); takes no `<repo>` | yes, in the harness clone |
 | `uninstall` | Plan and full removal of harness from the project | only with `--apply` |
 | `console` | Interactive console: TUI; `--web` starts a server | through the selected commands |
@@ -136,6 +137,23 @@ not provider billing. The "outside the project" row shows the user's global prof
 (`~/.claude/CLAUDE.md`, `~/.claude/skills`, `~/.agents/skills`) and is excluded from the total. MCP is
 not measured. `--json` prints the same structure. The command writes nothing and exits with code 0 even
 over budget; the `files.context_budget` check of `harness health` compares the totals with the budget.
+
+## worktree-skills
+
+`harness worktree-skills <repo> <worktree>` gives a user worktree the same skill set as the main
+checkout: the worktree's `.claude/skills` and `.agents/skills` links point at
+`<repo>/.harness/skill-profiles/<interactive>`. The command sets `skip-worktree` on a tracked link in
+the worktree index and creates a missing link when Git ignores it, so `git status` stays clean. It
+records the original link targets and index flags once in the worktree's git directory; a repeated run
+changes nothing. `--clear` returns the links and the `git ls-files -v` output to their state before the
+command.
+
+The command refuses with code 1 and a `remedy` when the worktree is not registered in `git worktree
+list` of `<repo>`, when the profile directory is missing (`harness health --fix <repo>` builds it), or
+when Git neither tracks nor ignores a link path. Without an `interactive` profile in
+`.harness/skill-profiles.json` it reports so, exits with code 0, and leaves the links untouched.
+SessionStart does not run the command. A profile narrows the startup context, not access: an agent can
+still read any `SKILL.md`.
 
 ## Project memory
 

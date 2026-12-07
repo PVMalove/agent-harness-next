@@ -24,6 +24,7 @@
 | `worktree-remove` | Удаляет управляемый worktree, сохраняя ветку | да |
 | `branch-delete` | Удаляет локальную ветку слитого тикета: ветка соответствует `branch_pattern`, не извлечена ни в одном worktree, а её вершина достижима из `refs/remotes/origin/*` или совпадает с head слитого PR/MR; при отказе называет невыполненное условие | да |
 | `worktree-venv` | Связывает `.harness/.venv` worktree задачи с venv основного checkout, если `uv.lock` и `pyproject.toml` совпадают | да |
+| `worktree-skills` | Направляет ссылки `.claude/skills` и `.agents/skills` worktree пользователя на профиль `interactive` main checkout; `--clear` возвращает исходные ссылки | да, в worktree |
 | `self-update` | Переводит клон harness, из которого запущен CLI, на последний коммит ветки `origin` (`--ref`, по умолчанию `origin/HEAD`); `<repo>` не принимает | да, в клоне harness |
 | `uninstall` | План и полное удаление harness из проекта | только с `--apply` |
 | `console` | Интерактивная консоль: TUI; с `--web` поднимает сервер | через выбранные команды |
@@ -136,6 +137,22 @@ authority (`runtime-store`) и версию схемы, незавершённы
 `~/.claude/skills`, `~/.agents/skills`) и в итог не входит. MCP не измеряется. `--json` выводит тот же
 состав. Команда ничего не пишет и завершается с кодом 0 и при превышении бюджета; сравнение с бюджетом
 показывает проверка `files.context_budget` в `harness health`.
+
+## worktree-skills
+
+`harness worktree-skills <repo> <worktree>` даёт worktree пользователя тот же набор скиллов, что и main
+checkout: ссылки `.claude/skills` и `.agents/skills` worktree начинают указывать на
+`<repo>/.harness/skill-profiles/<interactive>`. Отслеживаемой ссылке команда ставит `skip-worktree` в
+индексе worktree, а отсутствующую создаёт, если Git её игнорирует, поэтому `git status` остаётся чистым.
+Исходные цели ссылок и флаги индекса команда один раз записывает в git-каталог worktree, повторный
+запуск ничего не меняет. `--clear` возвращает ссылки и вывод `git ls-files -v` к состоянию до команды.
+
+Команда отказывает с кодом 1 и `remedy`, если worktree не зарегистрирован в `git worktree list`
+репозитория `<repo>`, если каталога профиля нет (`harness health --fix <repo>` его собирает) или если
+Git не отслеживает и не игнорирует путь ссылки. Без профиля `interactive` в
+`.harness/skill-profiles.json` команда сообщает об этом, завершается с кодом 0 и ссылки не трогает.
+SessionStart команду не запускает. Профиль сокращает стартовый контекст, но не ограничивает доступ:
+агент по-прежнему может прочитать любой `SKILL.md`.
 
 ## Память проекта
 

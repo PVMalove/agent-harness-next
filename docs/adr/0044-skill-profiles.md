@@ -59,7 +59,9 @@ ADR 0039. Спайк runtime проверил поведение Claude Code и 
   видит тот же набор.
 - Worktree пользователя получает интерактивный профиль командой `harness worktree-skills <repo>
   <worktree>` тем же механизмом, что и worker (ниже); `--clear` восстанавливает ссылки.
-  Автоматический запуск из SessionStart не используется.
+  В отличие от worker-а, ссылки ведут прямо на `<main>/.harness/skill-profiles/<interactive>`,
+  без каталога сессии, а исходное состояние ссылок команда записывает в git-каталог worktree
+  (`harness-worktree-skills.json`). Автоматический запуск из SessionStart не используется.
 - Внешний worker. Adapter (`claude_worker.py`, `codex_worker.py`) перед запуском:
   1. сверяет SHA-256 каждого `SKILL.md` main checkout со снимком профиля из brief и отказывает в
      запуске при расхождении;

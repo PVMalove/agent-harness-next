@@ -80,6 +80,7 @@ from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
 from harness import skill_profiles
+from harness import worktree_skills
 from harness import context_budget
 from harness.seed_links import propose_contract_links, print_contract_proposals
 from harness.health import registry as health_registry
@@ -2171,6 +2172,25 @@ def cmd_worktree_venv(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_worktree_skills(args: argparse.Namespace) -> int:
+    """Apply the interactive skill profile to a user worktree, or restore its links with --clear."""
+    operation = (
+        worktree_skills.clear_worktree_skills
+        if args.clear
+        else worktree_skills.apply_worktree_skills
+    )
+    try:
+        result = operation(Path(args.repo), Path(args.worktree))
+    except skill_profiles.SkillProfileError as exc:
+        result = {"status": "refused", "reason": exc.message, "remedy": exc.remedy}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1
+    except OSError as exc:
+        fail(f"cannot switch the worktree skill links: {exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_self_update(args: argparse.Namespace) -> int:
     """Move this harness source checkout to the latest commit of an `origin` branch."""
     try:
@@ -2354,6 +2374,19 @@ def parser() -> argparse.ArgumentParser:
     worktree_venv.add_argument("repo")
     worktree_venv.add_argument("worktree")
     worktree_venv.set_defaults(func=cmd_worktree_venv)
+
+    worktree_skills = commands.add_parser(
+        "worktree-skills",
+        help="point a user worktree's skill discovery links at the interactive skill profile",
+    )
+    worktree_skills.add_argument("repo")
+    worktree_skills.add_argument("worktree")
+    worktree_skills.add_argument(
+        "--clear",
+        action="store_true",
+        help="restore the worktree's original discovery links and index flags",
+    )
+    worktree_skills.set_defaults(func=cmd_worktree_skills)
 
     self_update = commands.add_parser(
         "self-update",
