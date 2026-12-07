@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
 
+from harness import skill_profiles
 from tests.core.test_uninstall import git, harness
 
 CONFIG = ".harness/skill-profiles.json"
@@ -212,3 +214,74 @@ def test_record_seed_baseline_skips_the_profile_check_and_leaves_skills_untouche
     }
     assert skills_after == skills_before
     assert _health_check(repo)["status"] == "fail"
+
+
+PROFILES = ".harness/skill-profiles"
+RESOLVED = ".harness/skill-profiles.lock.json"
+
+
+def _profile_state(repo: Path) -> dict[str, object]:
+    """Link targets and file bytes of the profile directories plus the resolved file."""
+    state: dict[str, object] = {}
+    root = repo / PROFILES
+    if root.exists():
+        for path in sorted(root.rglob("*")):
+            relative = path.relative_to(repo).as_posix()
+            if path.is_symlink():
+                state[relative] = ("link", os.readlink(path))
+                continue
+            if path.is_file():
+                state[relative] = ("file", path.read_bytes(), path.stat().st_mtime_ns)
+    resolved = repo / RESOLVED
+    if resolved.exists():
+        state[RESOLVED] = ("file", resolved.read_bytes(), resolved.stat().st_mtime_ns)
+    return state
+
+
+def test_update_builds_the_profiles_and_a_repeated_update_changes_no_byte(
+    tmp_path: Path,
+) -> None:
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+
+    first = harness("update", str(repo))
+    assert first.returncode == 0, first.stderr
+    built = _profile_state(repo)
+    assert built[f"{PROFILES}/core/tdd"] == ("link", os.path.join("..", "..", "skills", "tdd"))
+    assert f"{PROFILES}/core/REGISTRY.md" in built
+
+    second = harness("update", str(repo))
+    assert second.returncode == 0, second.stderr
+    assert _profile_state(repo) == built
+
+
+def test_the_resolved_file_has_the_resolver_format_and_digest(tmp_path: Path) -> None:
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}})
+
+    result = harness("update", str(repo))
+
+    assert result.returncode == 0, result.stderr
+    resolved = json.loads((repo / RESOLVED).read_text(encoding="utf-8"))
+    assert list(resolved) == ["schema", "config_sha256", "profiles", "interactive", "worker"]
+    core = resolved["profiles"]["core"]
+    assert list(core) == ["skills", "skill_profile_sha256"]
+    assert [list(skill) for skill in core["skills"]] == [["name", "path", "sha256"]]
+    expected = skill_profiles.check(repo, orchestration_enabled=False)
+    assert expected is not None
+    assert resolved == expected.resolved
+    assert (repo / RESOLVED).read_bytes() == skill_profiles.resolved_bytes(expected.resolved)
+
+
+def test_an_invalid_config_after_a_build_keeps_the_built_bytes(tmp_path: Path) -> None:
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    assert harness("update", str(repo)).returncode == 0
+    built = _profile_state(repo)
+    _write_config(repo, {"profiles": {"core": {"skills": ["ghost"]}}})
+
+    result = harness("update", str(repo))
+
+    assert result.returncode == 2
+    assert "skill 'ghost' is not installed" in result.stderr
+    assert _profile_state(repo) == built

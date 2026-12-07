@@ -1378,6 +1378,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         claude.write_text(CLAUDE_MD_SEED, encoding="utf-8", newline="\n")
 
     written = write_snapshot(repo, selected, force=False, explicit=explicit)
+    profiles = skill_profiles.build(
+        repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+    )
+    written.extend(profiles.changed)
     written.extend(
         ensure_links(
             repo,
@@ -1712,6 +1716,10 @@ def cmd_adopt(args: argparse.Namespace) -> int:
             shutil.rmtree(path)
 
     written = write_snapshot(repo, selected, force=False, explicit=explicit)
+    profiles = skill_profiles.build(
+        repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+    )
+    written.extend(profiles.changed)
     ensure_links(
         repo, replace=args.replace_conflicts, fix_hint="re-run with --replace-conflicts"
     )
@@ -1828,6 +1836,10 @@ def cmd_update(args: argparse.Namespace) -> int:
             path.unlink()
 
     written = write_snapshot(repo, selected, force=force_managed, explicit=explicit)
+    profiles = skill_profiles.build(
+        repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+    )
+    written.extend(profiles.changed)
     ensure_links(
         repo,
         replace=force_managed,
