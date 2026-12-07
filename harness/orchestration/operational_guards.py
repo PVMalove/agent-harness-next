@@ -49,6 +49,7 @@ OPTIONAL_TRANSITION_FIELDS = (
     "verification_plan_sha256",
     "hook_policy_sha256",
     "allowed_tools_sha256",
+    "skill_profile_sha256",
 )
 # A new dispatch (issue #624) always binds the sha256 of its resolved runtime access plan.
 ACCESS_TRANSITION_FIELD = "runtime_access_sha256"
@@ -179,7 +180,8 @@ def transition_digest(transition: Mapping[str, object]) -> str:
             "only when a policy retry binds a recorded operation refusal, and "
             "runtime_images_sha256 only when a docker brief pins its images, and "
             "verification_plan_sha256 only when a brief carries a verification plan, and "
-            "hook_policy_sha256 with allowed_tools_sha256 only when a brief pins its hook policy",
+            "hook_policy_sha256 with allowed_tools_sha256 only when a brief pins its hook policy, "
+            "and skill_profile_sha256 only when a brief pins a role skill profile",
         )
     return _digest(dict(transition))
 
@@ -221,6 +223,7 @@ def _brief_bindings(brief: Mapping[str, object]) -> dict[str, object]:
     plan = brief.get("verification_plan")
     hook_policy_sha256 = brief.get("hook_policy_sha256")
     tools = brief.get("allowed_tools")
+    skill_profile_sha256 = brief.get("skill_profile_sha256")
     # The allowed tools join the binding only with the pinned hook policy, so a brief written
     # before it keeps the digest it was approved with.
     pinned = isinstance(hook_policy_sha256, str)
@@ -248,6 +251,10 @@ def _brief_bindings(brief: Mapping[str, object]) -> dict[str, object]:
         "hook_policy_sha256": hook_policy_sha256 if pinned else None,
         "allowed_tools_sha256": allowed_tools_digest(tools)
         if pinned and isinstance(tools, list)
+        else None,
+        # Bound by value, like the hook policy (issue #1316); a brief without it keeps its digest.
+        "skill_profile_sha256": skill_profile_sha256
+        if isinstance(skill_profile_sha256, str)
         else None,
     }
 
@@ -333,6 +340,7 @@ def validate_binding(dispatch: Mapping[str, object], batch_id: object) -> None:
         "verification_plan_sha256": ("verification plan", "verification_plan"),
         "hook_policy_sha256": ("pinned hook policy", "hook_policy_sha256"),
         "allowed_tools_sha256": ("allowed tools", "allowed_tools"),
+        "skill_profile_sha256": ("pinned skill profile", "skill_profile_sha256"),
     }
     for field, expected in _brief_bindings(dispatch).items():
         if transition.get(field) != expected:

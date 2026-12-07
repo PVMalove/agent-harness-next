@@ -1,0 +1,125 @@
+{
+  "cases": [
+    {
+      "name": "unsorted-skills",
+      "snapshot": {
+        "name": "lean",
+        "skills": [
+          {
+            "name": "tdd",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          {
+            "name": "grilling",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "name": "code-review",
+            "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "sha256": "5043c0ac812395223ac8031b1ec75bc9d83cdc968418b1a2bc034c7564f47dfa"
+    },
+    {
+      "name": "single-skill",
+      "snapshot": {
+        "name": "solo",
+        "skills": [
+          {
+            "name": "developer",
+            "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          }
+        ]
+      },
+      "sha256": "fbfa1a52d5cfa4815623b0711780c83949652f6804a3f1b5226ea08dd0f2e51f"
+    },
+    {
+      "name": "names-with-digits-dash-underscore",
+      "snapshot": {
+        "name": "p_1-x",
+        "skills": [
+          {
+            "name": "z9",
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          {
+            "name": "a-b_c",
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          {
+            "name": "a",
+            "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ]
+      },
+      "sha256": "d28903c8cfd44ca49d846c950b2228bdf2d32d6165c83636f8e77259a41cb8f6"
+    }
+  ],
+  "refused": [
+    {
+      "name": "lean"
+    },
+    {
+      "skills": [
+        {
+          "name": "tdd",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "name": "lean",
+      "skills": "tdd"
+    },
+    {
+      "name": "lean",
+      "skills": [
+        {
+          "name": "tdd"
+        }
+      ]
+    },
+    {
+      "name": "lean",
+      "skills": [
+        {
+          "name": "tdd",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "path": ".harness/skills/tdd"
+        }
+      ]
+    },
+    {
+      "name": "lean",
+      "skills": [
+        {
+          "name": "tdd",
+          "sha256": 7
+        }
+      ]
+    },
+    {
+      "name": 7,
+      "skills": [
+        {
+          "name": "tdd",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "name": "lean",
+      "skills": [
+        {
+          "name": "tdd",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "extra": true
+    },
+    [
+      "lean"
+    ]
+  ]
+}
