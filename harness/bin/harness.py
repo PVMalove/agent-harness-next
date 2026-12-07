@@ -80,6 +80,7 @@ from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
 from harness import skill_profiles
+from harness import context_budget
 from harness.seed_links import propose_contract_links, print_contract_proposals
 from harness.health import registry as health_registry
 from harness.health import render as health_render
@@ -1699,6 +1700,26 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_context_budget(args: argparse.Namespace) -> int:
+    """Print the start-context estimate; an exceeded budget is reported, never an error code."""
+    repo = Path(args.repo).expanduser().resolve()
+    capabilities = (load_lock(repo) or {}).get("capabilities") or []
+    try:
+        home: Path | None = Path.home()
+    except RuntimeError:
+        home = None
+    measurement = context_budget.measure(
+        repo,
+        orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in capabilities,
+        home=home,
+    )
+    if args.json:
+        print(json.dumps(context_budget.to_json(measurement), ensure_ascii=False, indent=2))
+    else:
+        print(context_budget.render_text(measurement), end="")
+    return 0
+
+
 def cmd_adopt(args: argparse.Namespace) -> int:
     """Внедрить harness в существующий проект с сохранением собственных скиллов."""
     repo = Path(args.repo).expanduser().resolve()
@@ -2373,6 +2394,14 @@ def parser() -> argparse.ArgumentParser:
     inventory.add_argument("repo")
     inventory.add_argument("--json", action="store_true")
     inventory.set_defaults(func=cmd_inventory)
+
+    budget = commands.add_parser(
+        "context-budget",
+        help="estimate the start context per runtime and skill profile",
+    )
+    budget.add_argument("repo")
+    budget.add_argument("--json", action="store_true")
+    budget.set_defaults(func=cmd_context_budget)
 
     overlays = commands.add_parser("workflow-overlays", help="resolve named workflow slots")
     overlays.add_argument("repo")

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
+import pytest
+
 from harness import skill_profiles
-from harness.health import registry
+from harness.health import registry, runtime_contract
+from harness.health.checks import skills as skills_check
 from harness.health.checks.skills import check_skill_profiles, fix_skill_profiles
 from harness.health.context import HealthContext
 
@@ -81,8 +85,9 @@ def test_a_soft_mention_warns_and_ignore_mentions_silences_it(tmp_path: Path) ->
     )
     skill_profiles.build(tmp_path, orchestration_enabled=False)
     result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
-    assert result.status == "ok"
-    assert result.message == "профили скиллов корректны, профилей: 1"
+    assert "mentions /grilling" not in result.message
+    assert result.message.startswith("изоляция не гарантирована для runtime claude")
+    assert result.fix is None
 
 
 def test_schema_problems_fail_with_the_whole_list(tmp_path: Path) -> None:
@@ -139,7 +144,7 @@ def test_the_fixer_rebuilds_a_drifted_profile_and_leaves_a_failure_alone(
 
     assert applied is not None
     assert (tmp_path / ".harness/skill-profiles/core/REGISTRY.md").is_file()
-    assert check_skill_profiles(context).status == "ok"
+    assert check_skill_profiles(context).fix is None
     assert fix_skill_profiles(context, check_skill_profiles(context)) is None
 
     _config(tmp_path, {"profiles": {"core": {"skills": ["ghost"]}}})
@@ -151,3 +156,77 @@ def test_the_fixer_rebuilds_a_drifted_profile_and_leaves_a_failure_alone(
 
 def test_the_fixer_is_registered() -> None:
     assert registry.FIXERS["files.skill_profiles"] is fix_skill_profiles
+
+
+ISOLATION_WARNING = "изоляция не гарантирована для runtime"
+
+
+def test_a_profile_warns_that_isolation_is_not_guaranteed_for_claude_only(
+    tmp_path: Path,
+) -> None:
+    _skill(tmp_path, "tdd", "Write a test.")
+    _config(tmp_path, {"profiles": {"core": {"skills": ["tdd"]}}})
+    skill_profiles.build(tmp_path, orchestration_enabled=False)
+
+    result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
+
+    assert result.status == "warn"
+    assert f"{ISOLATION_WARNING} claude" in result.message
+    assert "codex" not in result.message
+    assert result.fix is None
+
+
+def test_a_budget_without_profiles_gives_no_isolation_warning(tmp_path: Path) -> None:
+    _skill(tmp_path, "tdd", "Write a test.")
+    _config(tmp_path, {"budget": {"total_tokens": 1000}})
+    skill_profiles.build(tmp_path, orchestration_enabled=False)
+
+    result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
+
+    assert result.status == "ok"
+    assert ISOLATION_WARNING not in result.message
+
+
+def test_isolation_follows_the_runtime_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _skill(tmp_path, "tdd", "Write a test.")
+    _config(tmp_path, {"profiles": {"core": {"skills": ["tdd"]}}})
+    skill_profiles.build(tmp_path, orchestration_enabled=False)
+    verified = runtime_contract.ProfileIsolation(runtime_contract.ISOLATION_VERIFIED)
+    unverified = runtime_contract.ProfileIsolation(
+        runtime_contract.ISOLATION_NOT_GUARANTEED, "причина"
+    )
+    adapters = tuple(
+        dataclasses.replace(
+            adapter,
+            profile_isolation=unverified if adapter.runtime == "codex" else verified,
+        )
+        for adapter in runtime_contract.NATIVE_ADAPTERS
+    )
+    monkeypatch.setattr(skills_check, "NATIVE_ADAPTERS", adapters)
+
+    result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
+
+    assert result.status == "warn"
+    assert result.message == f"{ISOLATION_WARNING} codex: причина"
+
+
+def test_the_runtime_contract_records_the_spike_facts() -> None:
+    adapters = runtime_contract.NATIVE_ADAPTER_BY_RUNTIME
+    claude, codex, cursor = adapters["claude"], adapters["codex"], adapters["cursor"]
+    assert claude.invocation_hides_metadata and codex.invocation_hides_metadata
+    assert claude.profile_isolation is not None
+    assert claude.profile_isolation.status == runtime_contract.ISOLATION_NOT_GUARANTEED
+    assert claude.profile_isolation.reason
+    assert codex.profile_isolation == runtime_contract.ProfileIsolation(
+        runtime_contract.ISOLATION_VERIFIED
+    )
+    assert cursor.profile_isolation is None and cursor.start_context is None
+    assert not cursor.invocation_hides_metadata
+    assert claude.start_context == runtime_contract.StartContext(
+        "CLAUDE.md", expand_imports=True, agents_dir=".claude/agents"
+    )
+    assert codex.start_context == runtime_contract.StartContext(
+        "AGENTS.md", expand_imports=False, agents_dir=None
+    )

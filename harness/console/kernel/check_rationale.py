@@ -50,6 +50,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Ошибка в профилях скиллов оставляет агенту неверный набор скиллов; update и init останавливаются до записи.",
         "An error in the skill profiles gives the agent a wrong skill set; update and init stop before writing.",
     ),
+    "files.context_budget": (
+        "Стартовый контекст сверх бюджета занимает окно модели до начала работы; проверка показывает итоги и крупнейшие источники.",
+        "A start context over budget fills the model window before work begins; the check shows totals and the largest sources.",
+    ),
     "files.overlay_locks": (
         "Overlay-локи фиксируют локальные правки поверх пакета; рассогласованный лок теряет правки при update.",
         "Overlay locks record local edits over the package; an inconsistent lock loses those edits on update.",
@@ -323,6 +327,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "files.skill_snapshot": ("Снимок скиллов", "Skill snapshot"),
     "files.skill_registry": ("Реестр скиллов", "Skill registry"),
     "files.skill_profiles": ("Профили скиллов", "Skill profiles"),
+    "files.context_budget": ("Бюджет стартового контекста", "Start context budget"),
     "files.overlay_locks": ("Блокировки оверлеев", "Overlay locks"),
     "files.integrations": ("Интеграции", "Integrations"),
     "files.verification_routing": ("Маршрутизация проверок", "Verification routing"),

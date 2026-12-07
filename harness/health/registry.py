@@ -51,6 +51,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("files.skill_snapshot", files_checks.check_skill_snapshot),
     ("files.skill_registry", files_checks.check_skill_registry),
     ("files.skill_profiles", skills_checks.check_skill_profiles),
+    ("files.context_budget", skills_checks.check_context_budget),
     ("files.overlay_locks", files_checks.check_overlay_locks),
     ("files.integrations", files_checks.check_integrations),
     ("files.verification_routing", files_checks.check_verification_routing),

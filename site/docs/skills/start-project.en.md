@@ -229,6 +229,15 @@ before any write. Without the file nothing changes: the runtime sees the whole `
 `files.skill_profiles` check of `harness health` shows drift of the profile directories, and
 `harness health --fix` rebuilds them.
 
+##### Start context budget
+
+When the owner wants to limit the start context, propose in the same `.harness/skill-profiles.json` a
+`budget.total_tokens` threshold for every skill set, `budget.profiles.<profile>` thresholds for single
+profiles, and the model window size `context_window_tokens`. `harness context-budget <repo>` shows the
+totals per runtime and profile. The `files.context_budget` check of `harness health` gives only `warn`:
+over a threshold it names the total, the threshold, and the three largest sources; without a budget it
+stays `ok` and shows the totals.
+
 ##### `backend-orchestration` only
 
 - **Runtime store.** The owner runs `harness-runtime init` as `SKILL.md` Assemble step 5 shows.

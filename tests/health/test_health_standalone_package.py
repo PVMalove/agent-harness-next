@@ -22,6 +22,7 @@ _FILE_RESOURCES = (
     "configuration.py",
     "configuration_schema.py",
     "skill_profiles.py",
+    "context_budget.py",
 )
 _DIR_RESOURCES = ("repo_map", "health", "memory", "gate_runner")
 
@@ -132,6 +133,7 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "files.skill_snapshot",
         "files.skill_registry",
         "files.skill_profiles",
+        "files.context_budget",
         "files.overlay_locks",
         "files.integrations",
         "files.verification_routing",
