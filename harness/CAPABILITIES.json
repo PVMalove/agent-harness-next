@@ -80,6 +80,7 @@
       "errors.py",
       "json_types.py",
       "skill_profiles.py",
+      "project/skill-profiles.schema.json",
       "health",
       "memory"
     ]

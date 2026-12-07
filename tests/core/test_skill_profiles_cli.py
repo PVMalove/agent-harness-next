@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from harness import skill_profiles
+from harness.uninstall import CONFIRM_WORD, apply_uninstall, plan_uninstall
 from tests.core.test_uninstall import git, harness
 
 CONFIG = ".harness/skill-profiles.json"
@@ -392,3 +393,41 @@ def test_update_does_not_replace_a_foreign_discovery_path(tmp_path: Path, kind: 
         assert (path / "mine.md").is_file()
     else:
         assert os.readlink(path) == os.path.join("..", "elsewhere")
+
+
+def test_the_schema_is_installed_as_a_managed_file(tmp_path: Path) -> None:
+    repo = _init(tmp_path)
+    schema = repo / ".harness/skill-profiles.schema.json"
+    source = Path(__file__).resolve().parents[2] / "harness/project/skill-profiles.schema.json"
+
+    assert schema.read_bytes() == source.read_bytes()
+    lock = json.loads((repo / ".harness/harness.lock").read_text(encoding="utf-8"))
+    assert ".harness/skill-profiles.schema.json" in lock["files"]
+
+
+def test_uninstall_leaves_no_profile_artifacts(tmp_path: Path) -> None:
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    assert harness("update", str(repo)).returncode == 0
+
+    plan = plan_uninstall(repo)
+    assert plan["blocked"] is None
+    assert {"kind": "link", "path": ".claude/skills", "backup": False} in plan["remove"]
+    assert ".harness/skill-profiles.json" in plan["backup"]
+    assert not any(
+        relative.startswith(".harness/skill-profiles/")
+        or relative
+        in (".harness/skill-profiles.lock.json", ".harness/skill-profiles.schema.json")
+        for relative in plan["backup"]
+    )
+    result = apply_uninstall(repo, plan, confirm=CONFIRM_WORD)
+
+    assert result["failed"] == []
+    for relative in (
+        PROFILES,
+        RESOLVED,
+        ".harness/skill-profiles.schema.json",
+        *DISCOVERY,
+    ):
+        path = repo / relative
+        assert not path.exists() and not path.is_symlink(), relative

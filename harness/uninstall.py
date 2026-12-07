@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypedDict
 
-from harness import runtime_events
+from harness import runtime_events, skill_profiles
 from harness.cleanup import _active_worktrees, _clear_read_only, _git
 from harness.runtime_adapters import ADAPTER_ROOT, adapter_problem
 from harness.health.hook_settings import ADAPTERS
@@ -26,7 +26,6 @@ from harness.health.project_files import (
     HOOK_POLICY_REL,
     LOCK_REL,
     REGISTRY_REL,
-    native_link_target,
 )
 
 PACKAGE = Path(__file__).resolve().parent
@@ -70,9 +69,12 @@ def seed_sources(templates: Path, folder: str, suffixes: frozenset[str]) -> list
 
 
 # Regenerated or disposable content inside .harness that is never worth a backup.
-_NO_BACKUP_PREFIXES = (".sandboxes/", ".venv/")
+# The skill-profile directories and their resolved file are rebuilt from
+# `.harness/skill-profiles.json`, which stays in the backup like `project.json` (ADR 0044).
+_NO_BACKUP_PREFIXES = (".sandboxes/", ".venv/", "skill-profiles/")
 _NO_BACKUP_FILES = {
     LOCK_REL.relative_to(HARNESS_DIR).as_posix(),
+    skill_profiles.LOCK_REL.relative_to(HARNESS_DIR).as_posix(),
     REGISTRY_REL.relative_to(HARNESS_DIR).as_posix(),
     HOOK_POLICY_REL.relative_to(HARNESS_DIR).as_posix(),
     ".gitignore",
@@ -270,9 +272,11 @@ def plan_uninstall(repo: Path) -> UninstallPlan:
         else:
             remove.append({"kind": "directory", "path": HARNESS_DIR, "backup": False})
 
-    for relative, target in DISCOVERY_LINKS.items():
+    for relative in DISCOVERY_LINKS:
         path = checkout / relative
-        if path.is_symlink() and os.readlink(path) == native_link_target(target):
+        if path.is_symlink() and skill_profiles.is_managed_discovery_target(
+            os.readlink(path)
+        ):
             remove.append({"kind": "link", "path": relative, "backup": False})
         elif path.exists() or path.is_symlink():
             skipped.append(
