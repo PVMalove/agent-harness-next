@@ -7,6 +7,7 @@
 ### Added
 
 - **[Сборка профилей скиллов]:** `harness init`, `adopt` и `update` собирают профили из `.harness/skill-profiles.json` в каталоги `.harness/skill-profiles/<профиль>/` со ссылками на скиллы и своим `REGISTRY.md`, записывают `.harness/skill-profiles.lock.json` и направляют `.claude/skills` и `.agents/skills` на профиль `interactive`, поэтому runtime в main checkout видит только выбранный набор. `files.skill_profiles` в `harness health` сообщает расхождение каталогов профилей, `harness health --fix` пересобирает их той же функцией, а `harness uninstall` удаляет каталоги, resolved-файл и схему. Без файла профилей ссылки ведут на весь `.harness/skills/`, как раньше. (#1315)
+- **[Профиль скиллов в brief]:** `dispatch create` закрепляет в brief снимок профиля скиллов роли `skill_profile` и `skill_profile_sha256` из `.harness/skill-profiles.lock.json`, approval привязан к digest, а supervisor отказывает в запуске, если снимок не совпадает с digest. Изменение профилей после approval не меняет запущенный dispatch, restart сохраняет закреплённый digest, а brief без этих полей запускается, как раньше. Устаревший resolved-файл останавливает `dispatch create` до `harness health --fix`. (#1316)
 
 ### Changed
 
