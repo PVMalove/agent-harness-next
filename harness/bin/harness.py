@@ -215,13 +215,18 @@ def ensure_git_repo(repo: Path) -> None:
 def ensure_links(
     repo: Path,
     *,
+    target: str = skill_profiles.SKILLS_LINK_TARGET,
     replace: bool = False,
     fix_hint: str = "remove or rename it, then retry",
 ) -> list[str]:
-    """Создать или обновить символические ссылки обнаружения скиллов для сред выполнения."""
+    """Создать или обновить символические ссылки обнаружения скиллов для сред выполнения.
+
+    `target` — весь набор скиллов или каталог профиля `interactive` (ADR 0044). Ссылку с целью,
+    поставленной harness, заменяет без `replace`; чужую ссылку — только с `replace`, каталог — никогда.
+    """
     changed: list[str] = []
-    for relative, target in DISCOVERY_LINKS.items():
-        native_target = native_link_target(target)
+    native_target = native_link_target(target)
+    for relative in DISCOVERY_LINKS:
         path = repo / relative
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -230,7 +235,10 @@ def ensure_links(
         if path.is_symlink() and os.readlink(path) == native_target and path.is_dir():
             continue
         if path.exists() or path.is_symlink():
-            if not replace:
+            managed = path.is_symlink() and skill_profiles.is_managed_discovery_target(
+                os.readlink(path)
+            )
+            if not managed and not replace:
                 fail(
                     f"discovery path already exists and is not managed: {path} ({fix_hint})"
                 )
@@ -238,6 +246,8 @@ def ensure_links(
                 fail(f"refusing to replace directory: {path}")
             try:
                 path.unlink()
+            except IsADirectoryError:
+                os.rmdir(path)
             except PermissionError:
                 continue
         try:
@@ -1385,6 +1395,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     written.extend(
         ensure_links(
             repo,
+            target=skill_profiles.discovery_target(profiles.interactive),
             fix_hint="remove it manually, or use 'harness adopt' instead of 'init' if this "
             "project already has its own skills there",
         )
@@ -1721,7 +1732,10 @@ def cmd_adopt(args: argparse.Namespace) -> int:
     )
     written.extend(profiles.changed)
     ensure_links(
-        repo, replace=args.replace_conflicts, fix_hint="re-run with --replace-conflicts"
+        repo,
+        target=skill_profiles.discovery_target(profiles.interactive),
+        replace=args.replace_conflicts,
+        fix_hint="re-run with --replace-conflicts",
     )
     written.extend(seed_capability_extras(repo, args, selected))
     print(f"adopted agent-harness {version()} in {repo}")
@@ -1842,6 +1856,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     written.extend(profiles.changed)
     ensure_links(
         repo,
+        target=skill_profiles.discovery_target(profiles.interactive),
         replace=force_managed,
         fix_hint="re-run with --force or --force-managed-files",
     )

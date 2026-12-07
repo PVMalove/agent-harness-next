@@ -313,3 +313,82 @@ def test_update_and_health_fix_build_identical_bytes(tmp_path: Path) -> None:
     built = _bytes_only(_profile_state(by_update))
     assert f"{PROFILES}/lean/REGISTRY.md" in built
     assert _bytes_only(_profile_state(by_fix)) == built
+
+
+@pytest.mark.parametrize(
+    ("raw", "managed"),
+    [
+        ("../.harness/skills", True),
+        ("../.harness/skill-profiles/core", True),
+        ("..\\.harness\\skill-profiles\\core", True),
+        ("../.harness/skill-profiles/Core", False),
+        ("../.harness/skill-profiles/core/alpha", False),
+        ("../elsewhere", False),
+    ],
+)
+def test_managed_discovery_targets(raw: str, managed: bool) -> None:
+    if "\\" in raw and os.sep != "\\":
+        managed = False
+    assert skill_profiles.is_managed_discovery_target(raw) is managed
+
+
+def test_expected_discovery_target_follows_the_resolved_file(tmp_path: Path) -> None:
+    repo = _init(tmp_path)
+    assert skill_profiles.expected_discovery_target(repo) == "../.harness/skills"
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    skill_profiles.build(repo, orchestration_enabled=False)
+    assert (
+        skill_profiles.expected_discovery_target(repo) == "../.harness/skill-profiles/core"
+    )
+    assert skill_profiles.discovery_target(None) == "../.harness/skills"
+    assert skill_profiles.discovery_target("lean") == "../.harness/skill-profiles/lean"
+
+
+DISCOVERY = (".agents/skills", ".claude/skills")
+
+
+def _links(repo: Path) -> dict[str, str]:
+    return {relative: os.readlink(repo / relative).replace(os.sep, "/") for relative in DISCOVERY}
+
+
+def test_discovery_links_follow_interactive_and_return_to_the_whole_set(
+    tmp_path: Path,
+) -> None:
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+
+    assert harness("update", str(repo)).returncode == 0
+    assert _links(repo) == dict.fromkeys(DISCOVERY, "../.harness/skill-profiles/core")
+    assert (repo / ".claude/skills/tdd/SKILL.md").is_file()
+    assert not (repo / ".claude/skills/grill-me").exists()
+    checks = json.loads(harness("health", str(repo), "--json").stdout)["checks"]
+    assert next(c for c in checks if c["id"] == "files.discovery_links")["status"] == "ok"
+
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}})
+    assert harness("update", str(repo)).returncode == 0
+    assert _links(repo) == dict.fromkeys(DISCOVERY, "../.harness/skills")
+    checks = json.loads(harness("health", str(repo), "--json").stdout)["checks"]
+    assert next(c for c in checks if c["id"] == "files.discovery_links")["status"] == "ok"
+
+
+@pytest.mark.parametrize("kind", ["foreign-link", "directory"])
+def test_update_does_not_replace_a_foreign_discovery_path(tmp_path: Path, kind: str) -> None:
+    repo = _init(tmp_path)
+    _write_config(repo, {"profiles": {"core": {"skills": ["tdd"]}}, "interactive": "core"})
+    path = repo / ".claude/skills"
+    path.unlink()
+    if kind == "directory":
+        path.mkdir()
+        (path / "mine.md").write_text("own\n", encoding="utf-8")
+    else:
+        (repo / "elsewhere").mkdir()
+        path.symlink_to(os.path.join("..", "elsewhere"), target_is_directory=True)
+
+    result = harness("update", str(repo))
+
+    assert result.returncode != 0
+    assert str(path) in result.stderr
+    if kind == "directory":
+        assert (path / "mine.md").is_file()
+    else:
+        assert os.readlink(path) == os.path.join("..", "elsewhere")
