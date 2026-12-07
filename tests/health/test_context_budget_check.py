@@ -101,7 +101,7 @@ def test_a_budget_that_fits_is_ok_with_the_thresholds(tmp_path: Path) -> None:
         "not an object",
     ],
 )
-def test_no_input_gives_fail(tmp_path: Path, config: object) -> None:
+def test_an_invalid_config_warns_and_never_fails(tmp_path: Path, config: object) -> None:
     _project(tmp_path)
     _config(tmp_path, config)
 
