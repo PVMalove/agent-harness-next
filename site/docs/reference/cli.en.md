@@ -17,6 +17,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `memory build/search/rebuild/sync/eval` | Local memory index and pointers to allowed sources | `build`, `rebuild`, `sync` — yes; `search`, `eval` — no |
 | `parsers status/install` | Project graph parsers: bundle state and language installation | `install` — yes; `status` — no |
 | `health` | Diagnostics of the installation and the environment | only with `--fix` |
+| `context-budget` | Estimates the start context per runtime and profile | no |
 | `ticket-status` | Moves a spec's ticket to a task-board column: replaces its `status::*` label on GitHub, GitLab or in the local tracker when the transition is allowed | only for the local `.scratch/` tracker |
 | `list` | List of installed skills | no |
 | `cleanup` | Plan and removal of disposable `.harness` data and abandoned container resources | only with `--apply` |
@@ -120,6 +121,21 @@ python3 .harness/orchestration/coordinator.py --repo . integration next --ticket
 The "Orchestration" group appears only when `backend-orchestration` is installed: it shows
 the authority (`runtime-store`) and the schema version, unfinished batches, dispatches without activity, and
 unaccounted worktrees.
+
+## context-budget
+
+`harness context-budget <repo>` prints a source → token estimate table for Claude Code and Codex: the
+instruction file (`CLAUDE.md` with expanded `@` imports for Claude Code, `AGENTS.md` for Codex),
+`.claude/rules/*.md`, skill metadata, and the descriptions of `.claude/agents/*.md`. A skill whose
+explicit invocation is hidden counts as 0 in the runtime where that hiding is confirmed. The table
+covers the full skill set and, when `.harness/skill-profiles.json` exists, the `interactive`,
+`worker.default`, and role profiles; with `context_window_tokens` it shows the share of the window.
+
+The estimate is an upper bound from the calibrated estimator, whose version the header prints; it is
+not provider billing. The "outside the project" row shows the user's global profile
+(`~/.claude/CLAUDE.md`, `~/.claude/skills`, `~/.agents/skills`) and is excluded from the total. MCP is
+not measured. `--json` prints the same structure. The command writes nothing and exits with code 0 even
+over budget; the `files.context_budget` check of `harness health` compares the totals with the budget.
 
 ## Project memory
 
