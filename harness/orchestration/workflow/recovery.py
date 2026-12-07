@@ -144,11 +144,13 @@ def require_restart_contract(
     )
     changed = [k for k in keys if original.get(k) != renewed.get(k)]
     # A restart renews the brief with the current config: an original that pinned a hook policy
-    # (issue #794) must keep it; a brief approved before the pin has nothing to preserve.
-    if "hook_policy_sha256" in original and original.get(
-        "hook_policy_sha256"
-    ) != renewed.get("hook_policy_sha256"):
-        changed.append("hook_policy_sha256")
+    # (issue #794) or a skill profile (issue #1316) must keep it; a brief approved before the pin
+    # has nothing to preserve.
+    changed.extend(
+        field
+        for field in ("hook_policy_sha256", "skill_profile_sha256")
+        if field in original and original.get(field) != renewed.get(field)
+    )
     if changed:
         raise CoordinatorError(
             "environment restart changed the approved contract: " + ", ".join(changed),

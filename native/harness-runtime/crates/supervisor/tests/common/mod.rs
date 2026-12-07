@@ -62,6 +62,22 @@ pub fn policy_sha256(project_hook_policy: &Value) -> String {
     hook_policy::sha256(&hook_policy::normalize(Some(project_hook_policy)).unwrap())
 }
 
+/// Pin the skill profile `snapshot` into `brief` as `dispatch create` pins it (issue #1316): the
+/// snapshot, its digest, the digest in the transition, and the approval bound to the result.
+pub fn pin_skill_profile(brief: &mut Map<String, Value>, snapshot: &Value) {
+    let pinned = supervisor::skill_profile::sha256(snapshot).unwrap();
+    let mut transition = brief
+        .get("transition")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| transition_of(brief));
+    transition.insert("skill_profile_sha256".to_owned(), json!(pinned));
+    brief.insert("transition".to_owned(), Value::Object(transition));
+    brief.insert("skill_profile".to_owned(), snapshot.clone());
+    brief.insert("skill_profile_sha256".to_owned(), json!(pinned));
+    bind_approval(brief);
+}
+
 /// Bind the approval to the transition `brief` holds now: `transition_digest` and
 /// `coordinator_approval.transition_digest`.
 pub fn bind_approval(brief: &mut Map<String, Value>) {

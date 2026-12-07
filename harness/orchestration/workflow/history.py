@@ -1423,11 +1423,31 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         "verification_plan",
         # The pinned hook policy (issue #794) of every new brief.
         "hook_policy_sha256",
+        # The pinned role skill profile and its digest (issue #1316), only for a role with a profile.
+        "skill_profile",
+        "skill_profile_sha256",
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",
     }
 )
+
+
+def _validate_skill_profile(dispatch: JsonObject) -> None:
+    """The pinned skill profile snapshot must match its pinned digest (issue #1316)."""
+    if "skill_profile" not in dispatch and "skill_profile_sha256" not in dispatch:
+        return
+    from harness import skill_profiles
+
+    problems = skill_profiles.snapshot_problems(
+        dispatch.get("skill_profile"), dispatch.get("skill_profile_sha256")
+    )
+    if problems:
+        raise CoordinatorError(
+            "dispatch skill_profile does not match its skill_profile_sha256: "
+            + "; ".join(problems),
+            remedy="restore the approved dispatch record; do not replace its pinned skill profile",
+        )
 
 
 def _dispatch_fields_accepted(fields: frozenset[str]) -> bool:
@@ -1668,6 +1688,9 @@ def _validate_dispatch(
         )
     if "transition" in dispatch:
         _validate_transition_binding(dispatch, batch)
+    # After the binding, so a substituted skill_profile_sha256 is refused by the approval binding.
+    _validate_skill_profile(dispatch)
+    if "transition" in dispatch:
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
             or dispatch["transition"].get("allowed_paths") != batch.get("allowed_paths")

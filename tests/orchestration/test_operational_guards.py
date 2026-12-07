@@ -134,6 +134,7 @@ class TransitionDigestTests(unittest.TestCase):
                 "verification_plan_sha256",
                 "hook_policy_sha256",
                 "allowed_tools_sha256",
+                "skill_profile_sha256",
             ),
         )
         self.assertNotEqual(

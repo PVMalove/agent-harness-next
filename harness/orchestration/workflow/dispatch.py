@@ -1629,6 +1629,16 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             transition,
             {"hook_policy_sha256": hook_policy_sha256, "allowed_tools": allowed_tools},
         )
+        # The role skill profile is pinned with the approval as well (issue #1316): a later edit
+        # of .harness/skill-profiles.json does not change an approved dispatch.
+        from harness import skill_profiles
+
+        try:
+            pinned_profile = skill_profiles.brief_snapshot(repo, role_name)
+        except skill_profiles.SkillProfileError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+        if pinned_profile is not None:
+            transition = operational_guards.bind_transition(transition, pinned_profile)
         pinned_config = pinned_configuration.snapshot(config, project_snapshot, role)
         orchestration_policy["configuration"] = pinned_config
         transition[pinned_configuration.TRANSITION_FIELD] = pinned_config[
@@ -1693,6 +1703,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 proposal["runtime_images"] = runtime_images
             if qa_execution is not None:
                 proposal["qa_execution"] = qa_execution
+            if pinned_profile is not None:
+                proposal["skill_profile"] = pinned_profile["skill_profile"]
             return proposal
         if approval_mode is None:
             # Only a proposal skips the approval mode, and a proposal returned above.
@@ -1804,6 +1816,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             brief["qa_execution"] = qa_execution
         if plan is not None:
             brief["verification_plan"] = plan
+        if pinned_profile is not None:
+            # Absent rather than null for a role without a profile.
+            brief.update(pinned_profile)
         if role_name == rebaser.REBASER_ROLE:
             target = brief.get("rebase_target_commit")
             if not isinstance(target, str):

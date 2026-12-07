@@ -31,7 +31,7 @@ use state::store_error;
 use state::time::{iso_from_micros, iso_now, now_micros};
 
 pub(crate) use crate::os::log_directory;
-use crate::{Supervisor, hook_policy, os};
+use crate::{Supervisor, hook_policy, os, skill_profile};
 
 /// The label that names the operation id of a launch in the environment of its process.
 pub const LABEL_OPERATION: &str = "HARNESS_OPERATION_ID";
@@ -254,6 +254,8 @@ fn admit(
         .with_fact("expected_operation_id", expected));
     }
     hook_policy::verify(brief)?;
+    // After the hook policy check, which proves the approval binds the transition (issue #1316).
+    skill_profile::verify(brief)?;
     Ok(limits)
 }
 

@@ -337,6 +337,104 @@ def profile_for_role(resolved: JsonObject, role: str) -> str | None:
     return profile if isinstance(profile, str) else None
 
 
+REBUILD_REMEDY = (
+    "run `harness health --fix` to rebuild .harness/skill-profiles.lock.json "
+    "from .harness/skill-profiles.json, then repeat the command"
+)
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _stale(reason: str) -> SkillProfileError:
+    return SkillProfileError(
+        f".harness/skill-profiles.lock.json {reason}", remedy=REBUILD_REMEDY
+    )
+
+
+def brief_snapshot(repo: Path, role: str) -> JsonObject | None:
+    """Снимок профиля роли для brief: `{"skill_profile": {name, skills}, "skill_profile_sha256"}`.
+
+    Источник — resolved-файл, привязанный к `.harness/skill-profiles.json` через
+    `config_sha256` (ADR 0044). Без конфигурации возвращает None (оставшийся lock не читается);
+    роль без профиля и без `worker.default` тоже даёт None. Некорректная конфигурация поднимает
+    `SkillProfileError` с `SCHEMA_REMEDY`, устаревший или повреждённый lock — с `REBUILD_REMEDY`.
+    Функция только читает файлы.
+    """
+    config, problems = load_config(repo)
+    if config is None and not problems:
+        return None
+    problems = problems or validate_config(config)
+    if problems or config is None:
+        raise SkillProfileError(
+            "invalid .harness/skill-profiles.json:\n  - " + "\n  - ".join(problems),
+            remedy=SCHEMA_REMEDY,
+        )
+    try:
+        lock = json.loads((repo / LOCK_REL).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise _stale(f"cannot be read: {type(exc).__name__}") from exc
+    if not isinstance(lock, dict):
+        raise _stale("is not a JSON object")
+    if lock.get("config_sha256") != _sha256(canonical_json(config)):
+        raise _stale("was built from another .harness/skill-profiles.json")
+    if "worker" in config and lock.get("worker") is None:
+        raise _stale("was built without backend-orchestration")
+    name = profile_for_role(lock, role)
+    if name is None:
+        return None
+    profiles = lock.get("profiles")
+    profile = profiles.get(name) if isinstance(profiles, dict) else None
+    if not isinstance(profile, dict) or not isinstance(profile.get("skills"), list):
+        raise _stale(f"has no profile '{name}'")
+    skills: list[JsonObject] = [
+        {"name": entry.get("name"), "sha256": entry.get("sha256")}
+        for entry in profile["skills"]
+        if isinstance(entry, dict)
+    ]
+    snapshot: JsonObject = {"name": name, "skills": skills}
+    pinned = profile.get("skill_profile_sha256")
+    if len(skills) != len(profile["skills"]) or snapshot_problems(snapshot, pinned):
+        raise _stale(f"has an inconsistent profile '{name}'")
+    return {"skill_profile": snapshot, "skill_profile_sha256": pinned}
+
+
+def snapshot_problems(snapshot: object, pinned: object) -> list[str]:
+    """Нарушения пары brief-а `skill_profile` / `skill_profile_sha256`; пустой список — пара согласована.
+
+    Последняя проверка пересчитывает `skill_profile_sha256` по снимку и сравнивает с `pinned`.
+    """
+    problems: list[str] = []
+    if not isinstance(pinned, str) or not _SHA256.fullmatch(pinned):
+        problems.append("skill_profile_sha256 must be a sha256 hex digest")
+    if not isinstance(snapshot, dict):
+        return [*problems, "skill_profile must be an object"]
+    if set(snapshot) != {"name", "skills"}:
+        problems.append("skill_profile must have exactly the keys name and skills")
+    name = snapshot.get("name")
+    if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name):
+        problems.append(f"skill_profile.name: invalid name {name!r}")
+    skills = snapshot.get("skills")
+    if not isinstance(skills, list) or not skills:
+        return [*problems, "skill_profile.skills must be a non-empty array"]
+    seen: set[str] = set()
+    for index, entry in enumerate(skills):
+        where = f"skill_profile.skills[{index}]"
+        if not isinstance(entry, dict) or set(entry) != {"name", "sha256"}:
+            problems.append(f"{where}: must have exactly the keys name and sha256")
+            continue
+        skill = entry["name"]
+        if not isinstance(skill, str) or not NAME_PATTERN.fullmatch(skill):
+            problems.append(f"{where}.name: invalid name {skill!r}")
+        elif skill in seen:
+            problems.append(f"{where}.name: duplicate '{skill}'")
+        else:
+            seen.add(skill)
+        if not isinstance(entry["sha256"], str) or not _SHA256.fullmatch(entry["sha256"]):
+            problems.append(f"{where}.sha256 must be a sha256 hex digest")
+    if not problems and skill_profile_sha256(str(name), skills) != pinned:
+        problems.append("skill_profile does not match skill_profile_sha256")
+    return problems
+
+
 def _skill_files(root: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     for path in sorted(root.rglob("*")):

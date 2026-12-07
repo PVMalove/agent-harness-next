@@ -124,7 +124,7 @@ pub fn verify(brief: &Map<String, Value>) -> Result<(), ErrorBody> {
     }
 }
 
-fn is_sha256(text: &str) -> bool {
+pub(crate) fn is_sha256(text: &str) -> bool {
     text.len() == 64
         && text
             .bytes()
@@ -137,12 +137,24 @@ fn mismatch(
     pinned: Option<Value>,
     computed: Option<Value>,
 ) -> ErrorBody {
+    approval_mismatch(message, MISMATCH_REMEDY, binding, pinned, computed)
+}
+
+/// The refusal of an admission whose approved brief does not bind what it pins: the shared
+/// format of the hook policy and the skill profile checks.
+pub(crate) fn approval_mismatch(
+    message: &str,
+    remedy: &str,
+    binding: &str,
+    pinned: Option<Value>,
+    computed: Option<Value>,
+) -> ErrorBody {
     ErrorBody::new(
         ErrorCode::ApprovalMismatch,
         FailureDomain::Policy,
         false,
         message,
-        MISMATCH_REMEDY,
+        remedy,
     )
     .with_fact("binding", binding)
     .with_fact("pinned", pinned.unwrap_or(Value::Null))
