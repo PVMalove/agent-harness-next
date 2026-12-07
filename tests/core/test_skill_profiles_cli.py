@@ -17,7 +17,7 @@ CONFIG = ".harness/skill-profiles.json"
 
 def _init(tmp_path: Path, *capabilities: str) -> Path:
     root = tmp_path / "project"
-    root.mkdir()
+    root.mkdir(parents=True)
     git(root, "init", "-b", "main")
     flags = [arg for name in capabilities or ("engineering-suite",) for arg in ("--capability", name)]
     result = harness("init", str(root), *flags)
@@ -285,3 +285,31 @@ def test_an_invalid_config_after_a_build_keeps_the_built_bytes(tmp_path: Path) -
     assert result.returncode == 2
     assert "skill 'ghost' is not installed" in result.stderr
     assert _profile_state(repo) == built
+
+
+def _bytes_only(state: dict[str, object]) -> dict[str, object]:
+    return {
+        relative: entry[:2] if isinstance(entry, tuple) else entry
+        for relative, entry in state.items()
+    }
+
+
+def test_update_and_health_fix_build_identical_bytes(tmp_path: Path) -> None:
+    config = {
+        "profiles": {
+            "core": {"skills": ["tdd", "grill-me"]},
+            "lean": {"skills": ["grill-me"]},
+        },
+        "interactive": "core",
+    }
+    by_update = _init(tmp_path / "a")
+    by_fix = _init(tmp_path / "b")
+    for repo in (by_update, by_fix):
+        _write_config(repo, config)
+
+    assert harness("update", str(by_update)).returncode == 0
+    harness("health", str(by_fix), "--fix", "--json")
+
+    built = _bytes_only(_profile_state(by_update))
+    assert f"{PROFILES}/lean/REGISTRY.md" in built
+    assert _bytes_only(_profile_state(by_fix)) == built
