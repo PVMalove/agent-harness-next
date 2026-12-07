@@ -1,11 +1,16 @@
 """Профили скиллов: валидатор `.harness/skill-profiles.json`, сканер зависимостей и resolver (ADR 0044).
 
-Модуль работает только над данными: файлом конфигурации, деревом скиллов
+Resolver работает только над данными: файлом конфигурации, деревом скиллов
 `{имя: {путь внутри каталога скилла: bytes}}` и множеством ролей (или `None`, когда
-backend-orchestration не установлен). Он импортирует только stdlib, `harness.errors` и
-`harness.json_types` и ставится в проект ресурсом engineering-suite, поэтому работает и без
-`harness.orchestration`. Resolver не читает окружение и не принимает параметр выбора профиля:
-результат зависит только от файла и установленных скиллов.
+backend-orchestration не установлен). Модуль импортирует только stdlib, `harness.errors`,
+`harness.json_types` и `harness.health.project_files` и ставится в проект ресурсом
+engineering-suite рядом с `.harness/health/`, поэтому работает и без `harness.orchestration`.
+Resolver не читает окружение и не принимает параметр выбора профиля: результат зависит только
+от файла и установленных скиллов.
+
+`build` — единственная функция сборки `.harness/skill-profiles/<профиль>/` (ссылки на скиллы и
+`REGISTRY.md`) и `.harness/skill-profiles.lock.json`; её вызывают `harness init|adopt|update` и
+`harness health --fix`, поэтому их байты совпадают по построению.
 
 JSON Schema для редакторов лежит в `harness/project/skill-profiles.schema.json`; рукописный
 валидатор повторяет её, `tests/core/test_skill_profiles.py` держит их согласованными.
@@ -15,16 +20,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import AbstractSet
 
 from harness.errors import HarnessError
+from harness.health.project_files import native_link_target, profile_registry
 from harness.json_types import JsonObject
 
 CONFIG_REL = Path(".harness/skill-profiles.json")
+LOCK_REL = Path(".harness/skill-profiles.lock.json")
+PROFILES_REL = Path(".harness/skill-profiles")
+SKILLS_LINK_TARGET = "../.harness/skills"
+PROFILE_LINK_PREFIX = "../.harness/skill-profiles/"
 SKILLS_REL = Path(".harness/skills")
 ROLES_REL = Path(".harness/orchestration/roles")
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -411,14 +424,18 @@ def preflight(
             planned_skills(repo, package, previous_managed),
             planned_roles(package),
         )
+    _raise_errors(resolution)
+    for warning in resolution.warnings:
+        print(f"warning: {warning}")
+    return resolution
+
+
+def _raise_errors(resolution: Resolution) -> None:
     if resolution.errors:
         raise SkillProfileError(
             "invalid .harness/skill-profiles.json:\n  - " + "\n  - ".join(resolution.errors),
             remedy=SCHEMA_REMEDY,
         )
-    for warning in resolution.warnings:
-        print(f"warning: {warning}")
-    return resolution
 
 
 def check(repo: Path, *, orchestration_enabled: bool) -> Resolution | None:
@@ -430,3 +447,216 @@ def check(repo: Path, *, orchestration_enabled: bool) -> Resolution | None:
         return Resolution(errors=tuple(problems))
     roles = disk_roles(repo) if orchestration_enabled else None
     return resolve(config, disk_skills(repo), roles)
+
+
+# --- Build of profile directories and the resolved file ---------------------------------------
+
+
+@dataclass(frozen=True)
+class Entry:
+    """Ожидаемая запись каталога профилей: ссылка (`target`) или файл (`data`)."""
+
+    target: str | None = None
+    data: bytes | None = None
+
+
+@dataclass(frozen=True)
+class BuildResult:
+    """Итог сборки: профиль `interactive` (или None) и repo-relative пути, которые изменились."""
+
+    interactive: str | None
+    changed: tuple[str, ...]
+
+
+def resolved_bytes(resolved: JsonObject) -> bytes:
+    """Байты `.harness/skill-profiles.lock.json`: порядок ключей resolver, отступ 2, перевод строки."""
+    return (json.dumps(resolved, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _profile_skills(resolved: JsonObject) -> dict[str, list[str]]:
+    return {
+        name: [str(skill["name"]) for skill in profile["skills"]]
+        for name, profile in (resolved.get("profiles") or {}).items()
+    }
+
+
+def expected_state(repo: Path, resolved: JsonObject) -> dict[str, Entry]:
+    """Ожидаемое содержимое `.harness/skill-profiles/` и resolved-файл по resolved-структуре.
+
+    Ссылка скилла относительна (`../../skills/<скилл>`), поэтому жёсткая ссылка `../<dep>/`
+    из каталога профиля попадает в ссылку того же профиля.
+    """
+    state: dict[str, Entry] = {}
+    for profile, skills in sorted(_profile_skills(resolved).items()):
+        root = PROFILES_REL / profile
+        for skill in skills:
+            state[(root / skill).as_posix()] = Entry(
+                target=native_link_target(f"../../skills/{skill}")
+            )
+        state[(root / "REGISTRY.md").as_posix()] = Entry(
+            data=profile_registry(repo, profile, frozenset(skills)).encode("utf-8")
+        )
+    state[LOCK_REL.as_posix()] = Entry(data=resolved_bytes(resolved))
+    return state
+
+
+def _present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _matches(path: Path, entry: Entry) -> bool:
+    if entry.target is not None:
+        return path.is_symlink() and os.readlink(path) == entry.target
+    try:
+        return not path.is_symlink() and path.is_file() and path.read_bytes() == entry.data
+    except OSError:
+        return False
+
+
+def _extra_paths(repo: Path, state: Mapping[str, Entry]) -> list[str]:
+    """Записи внутри `PROFILES_REL`, которых нет в ожидаемом состоянии: лишний профиль целиком."""
+    root = repo / PROFILES_REL
+    if root.is_symlink() or not root.is_dir():
+        return []
+    profiles = {Path(relative).parts[2] for relative in state if Path(relative).parts[:2] == PROFILES_REL.parts}
+    extra: list[str] = []
+    for child in sorted(root.iterdir()):
+        relative = (PROFILES_REL / child.name).as_posix()
+        if child.name not in profiles:
+            extra.append(relative)
+            continue
+        if child.is_symlink() or not child.is_dir():
+            continue
+        extra.extend(
+            (PROFILES_REL / child.name / entry.name).as_posix()
+            for entry in sorted(child.iterdir())
+            if (PROFILES_REL / child.name / entry.name).as_posix() not in state
+        )
+    return extra
+
+
+def drift(repo: Path, resolved: JsonObject | None) -> list[str]:
+    """Отсортированные repo-relative пути, где диск расходится с ожидаемым состоянием профилей.
+
+    `resolved=None` (конфигурации нет) — расхождение составляют оставшиеся `PROFILES_REL` и
+    `LOCK_REL`.
+    """
+    if resolved is None:
+        return [
+            relative.as_posix()
+            for relative in (PROFILES_REL, LOCK_REL)
+            if _present(repo / relative)
+        ]
+    state = expected_state(repo, resolved)
+    divergent = [
+        relative for relative, entry in state.items() if not _matches(repo / relative, entry)
+    ]
+    return sorted({*divergent, *_extra_paths(repo, state)})
+
+
+def _remove(path: Path) -> None:
+    """Удалить ссылку, файл или каталог; ссылку на каталог в Windows снимает только `rmdir`."""
+    if path.is_symlink():
+        try:
+            path.unlink()
+        except (IsADirectoryError, PermissionError):
+            os.rmdir(path)
+    elif path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _ensure_directory(path: Path, changed: list[str], repo: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        return
+    if _present(path):
+        _remove(path)
+        changed.append(path.relative_to(repo).as_posix())
+    path.mkdir(parents=True)
+
+
+def build(repo: Path, *, orchestration_enabled: bool) -> BuildResult:
+    """Собрать `.harness/skill-profiles/<профиль>/` и `.harness/skill-profiles.lock.json` по диску.
+
+    Единственная функция сборки для `harness init|adopt|update` и `harness health --fix`.
+    Без конфигурации удаляет оставшиеся артефакты; некорректная конфигурация поднимает
+    `SkillProfileError` до первой записи. Совпадающие записи не переписываются.
+    """
+    resolution = check(repo, orchestration_enabled=orchestration_enabled)
+    changed: list[str] = []
+    if resolution is None:
+        for leftover in drift(repo, None):
+            _remove(repo / leftover)
+            changed.append(leftover)
+        return BuildResult(interactive=None, changed=tuple(changed))
+    _raise_errors(resolution)
+    resolved = resolution.resolved
+    state = expected_state(repo, resolved)
+    for extra in _extra_paths(repo, state):
+        _remove(repo / extra)
+        changed.append(extra)
+    _ensure_directory(repo / PROFILES_REL, changed, repo)
+    for profile in sorted(_profile_skills(resolved)):
+        _ensure_directory(repo / PROFILES_REL / profile, changed, repo)
+    for relative, entry in state.items():
+        path = repo / relative
+        if _matches(path, entry):
+            continue
+        if entry.target is not None:
+            if _present(path):
+                _remove(path)
+            os.symlink(entry.target, path, target_is_directory=True)
+        else:
+            if path.is_symlink() or path.is_dir():
+                _remove(path)
+            assert entry.data is not None
+            _write_bytes(path, entry.data)
+        changed.append(relative)
+    interactive = resolved.get("interactive")
+    return BuildResult(
+        interactive=interactive if isinstance(interactive, str) else None,
+        changed=tuple(sorted(set(changed))),
+    )
+
+
+def discovery_target(interactive: str | None) -> str:
+    """Цель discovery-ссылок main checkout: профиль `interactive` или весь набор скиллов."""
+    return SKILLS_LINK_TARGET if interactive is None else PROFILE_LINK_PREFIX + interactive
+
+
+def is_managed_discovery_target(raw: str) -> bool:
+    """Цель ссылки поставлена harness: весь набор скиллов или каталог одного профиля."""
+    target = raw.replace(os.sep, "/")
+    if target == SKILLS_LINK_TARGET:
+        return True
+    return target.startswith(PROFILE_LINK_PREFIX) and bool(
+        NAME_PATTERN.fullmatch(target[len(PROFILE_LINK_PREFIX) :])
+    )
+
+
+def expected_discovery_target(repo: Path) -> str:
+    """Цель discovery-ссылок по resolved-файлу: `interactive` из него, иначе весь набор скиллов."""
+    try:
+        data = json.loads((repo / LOCK_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return SKILLS_LINK_TARGET
+    interactive = data.get("interactive") if isinstance(data, dict) else None
+    if isinstance(interactive, str) and NAME_PATTERN.fullmatch(interactive):
+        return discovery_target(interactive)
+    return SKILLS_LINK_TARGET

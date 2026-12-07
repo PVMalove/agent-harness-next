@@ -46,3 +46,25 @@ hook по хэшу. Проверка `hooks.policy` в `harness health` пока
 
 Если в CLI есть маршрут для другого runtime, это ещё не подтверждает совместимость. Здесь описаны
 только два runtime из таблицы, остальные сочетания нужно проверять отдельно.
+
+## Профили скиллов
+
+Профиль скиллов сужает набор, который runtime видит в main checkout, без удаления скиллов из
+`.harness/skills/`. Профили описывает необязательный файл `.harness/skill-profiles.json`; рядом
+`harness init`, `adopt` и `update` ставят его JSON Schema `.harness/skill-profiles.schema.json`.
+
+Те же команды собирают профили одной функцией: для каждого профиля создают каталог
+`.harness/skill-profiles/<профиль>/` со ссылками на скиллы из `.harness/skills/` и собственным
+`REGISTRY.md`, а результат resolver записывают в `.harness/skill-profiles.lock.json`. Если в файле
+задан `interactive`, ссылки `.claude/skills` и `.agents/skills` ведут на
+`.harness/skill-profiles/<interactive>`; без `interactive` и без файла профилей они ведут на
+`.harness/skills`, как раньше. Некорректный файл останавливает команду с кодом 2 до первой записи,
+поэтому уже собранные каталоги не меняются.
+
+Ссылку обнаружения, которую поставил harness, `update` переключает без `--force`. Чужую ссылку или
+каталог на её месте команда не заменяет и называет путь. Проверка `files.skill_profiles` в
+`harness health` сообщает `warn`, когда каталоги профилей или resolved-файл расходятся с
+конфигурацией, а `harness health --fix` пересобирает их той же функцией, что и `harness update`.
+Профиль не ограничивает доступ: скилл вне профиля остаётся в `.harness/skills/`, и
+`files.skill_snapshot` не считает суженный набор расхождением. `harness uninstall` удаляет каталоги
+профилей, resolved-файл и схему; `.harness/skill-profiles.json` сохраняется в резервной копии.

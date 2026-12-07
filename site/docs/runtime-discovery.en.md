@@ -42,3 +42,27 @@ For details, see [install-and-update](hooks/install-and-update.md).
 
 The CLI and the sources may contain routes for other runtimes. They are not part of the declared
 compatibility described on this page, because their operation was not verified in this project.
+
+## Skill profiles
+
+A skill profile narrows the set the runtime sees in the main checkout without removing skills from
+`.harness/skills/`. The optional `.harness/skill-profiles.json` file describes the profiles;
+`harness init`, `adopt`, and `update` install its JSON Schema next to it as
+`.harness/skill-profiles.schema.json`.
+
+The same commands build the profiles with one function: for each profile they create
+`.harness/skill-profiles/<profile>/` with links to the skills in `.harness/skills/` and its own
+`REGISTRY.md`, and they write the resolver result to `.harness/skill-profiles.lock.json`. When the file
+sets `interactive`, the `.claude/skills` and `.agents/skills` links point to
+`.harness/skill-profiles/<interactive>`; without `interactive` or without the profiles file they point
+to `.harness/skills` as before. An invalid file stops the command with exit code 2 before the first
+write, so already built directories stay unchanged.
+
+`update` switches a discovery link that Harness created without `--force`. It does not replace a
+foreign link or a directory in that place and names the path. The `files.skill_profiles` check of
+`harness health` reports `warn` when the profile directories or the resolved file diverge from the
+configuration, and `harness health --fix` rebuilds them with the same function as `harness update`.
+A profile is not an access boundary: a skill outside the profile stays in `.harness/skills/`, and
+`files.skill_snapshot` does not count the narrowed set as drift. `harness uninstall` removes the
+profile directories, the resolved file, and the schema; `.harness/skill-profiles.json` is kept in the
+backup.

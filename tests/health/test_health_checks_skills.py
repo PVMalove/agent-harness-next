@@ -5,15 +5,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from harness import skill_profiles
 from harness.health import registry
-from harness.health.checks.skills import check_skill_profiles
+from harness.health.checks.skills import check_skill_profiles, fix_skill_profiles
 from harness.health.context import HealthContext
 
 
 def _skill(repo: Path, name: str, body: str) -> None:
     root = repo / ".harness/skills" / name
     root.mkdir(parents=True)
-    (root / "SKILL.md").write_text(f"---\nname: {name}\n---\n{body}\n", encoding="utf-8")
+    (root / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: Skill {name}.\n---\n{body}\n", encoding="utf-8"
+    )
 
 
 def _config(repo: Path, data: object) -> None:
@@ -76,6 +79,7 @@ def test_a_soft_mention_warns_and_ignore_mentions_silences_it(tmp_path: Path) ->
         tmp_path,
         {"profiles": {"core": {"skills": ["tdd"], "ignore_mentions": ["grilling"]}}},
     )
+    skill_profiles.build(tmp_path, orchestration_enabled=False)
     result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
     assert result.status == "ok"
     assert result.message == "профили скиллов корректны, профилей: 1"
@@ -95,3 +99,55 @@ def test_schema_problems_fail_with_the_whole_list(tmp_path: Path) -> None:
 def test_the_check_is_registered_right_after_the_skill_registry() -> None:
     ids = [check_id for check_id, _ in registry.REGISTRY]
     assert ids[ids.index("files.skill_registry") + 1] == "files.skill_profiles"
+
+
+def test_a_config_that_is_not_built_warns_with_harness_update(tmp_path: Path) -> None:
+    _skill(tmp_path, "tdd", "Write a test.")
+    _config(tmp_path, {"profiles": {"core": {"skills": ["tdd"]}}})
+
+    result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
+
+    assert result.status == "warn"
+    assert ".harness/skill-profiles/core/tdd" in result.message
+    assert ".harness/skill-profiles.lock.json" in result.message
+    assert result.fix is not None
+    assert result.fix.command is not None
+    assert "update" in result.fix.command
+
+
+def test_leftover_artifacts_without_a_config_warn(tmp_path: Path) -> None:
+    _skill(tmp_path, "tdd", "Write a test.")
+    _config(tmp_path, {"profiles": {"core": {"skills": ["tdd"]}}})
+    skill_profiles.build(tmp_path, orchestration_enabled=False)
+    (tmp_path / ".harness/skill-profiles.json").unlink()
+
+    result = check_skill_profiles(_context(tmp_path, ["engineering-suite"]))
+
+    assert result.status == "warn"
+    assert ".harness/skill-profiles.lock.json" in result.message
+    assert result.fix is not None
+
+
+def test_the_fixer_rebuilds_a_drifted_profile_and_leaves_a_failure_alone(
+    tmp_path: Path,
+) -> None:
+    _skill(tmp_path, "tdd", "Write a test.")
+    _config(tmp_path, {"profiles": {"core": {"skills": ["tdd"]}}})
+    context = _context(tmp_path, ["engineering-suite"])
+
+    applied = fix_skill_profiles(context, check_skill_profiles(context))
+
+    assert applied is not None
+    assert (tmp_path / ".harness/skill-profiles/core/REGISTRY.md").is_file()
+    assert check_skill_profiles(context).status == "ok"
+    assert fix_skill_profiles(context, check_skill_profiles(context)) is None
+
+    _config(tmp_path, {"profiles": {"core": {"skills": ["ghost"]}}})
+    failed = check_skill_profiles(context)
+    assert failed.status == "fail"
+    assert fix_skill_profiles(context, failed) is None
+    assert (tmp_path / ".harness/skill-profiles/core/tdd").is_symlink()
+
+
+def test_the_fixer_is_registered() -> None:
+    assert registry.FIXERS["files.skill_profiles"] is fix_skill_profiles

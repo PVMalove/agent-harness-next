@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **[Сборка профилей скиллов]:** `harness init`, `adopt` и `update` собирают профили из `.harness/skill-profiles.json` в каталоги `.harness/skill-profiles/<профиль>/` со ссылками на скиллы и своим `REGISTRY.md`, записывают `.harness/skill-profiles.lock.json` и направляют `.claude/skills` и `.agents/skills` на профиль `interactive`, поэтому runtime в main checkout видит только выбранный набор. `files.skill_profiles` в `harness health` сообщает расхождение каталогов профилей, `harness health --fix` пересобирает их той же функцией, а `harness uninstall` удаляет каталоги, resolved-файл и схему. Без файла профилей ссылки ведут на весь `.harness/skills/`, как раньше. (#1315)
+
 ### Changed
 
 - **[Оценщик токенов по замерам]:** оценка токенов для Context Package, Repo Map, памяти и старта повтора разработчика считает ASCII- и не-ASCII-байты UTF-8 с разными коэффициентами из замеров Codex и Claude Code (ADR 0044), поэтому английский текст оценивается ниже, а русский — заметно выше прежнего. Новый Context Package записывает `schema_version` 4 и `token_estimator_version`, пакет прежней версии читается как `utf8-bytes-per-2-v1` и не переиспользуется для новых dispatch, а запущенные dispatch сохраняют закреплённый `context_budget`. (#1314)

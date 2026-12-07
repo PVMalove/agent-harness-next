@@ -112,6 +112,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
 
 FIXERS: dict[str, FixFn] = {
     "files.skill_registry": files_checks.fix_skill_registry,
+    "files.skill_profiles": skills_checks.fix_skill_profiles,
     **{
         check_id: directory_checks.make_fix(check_id)
         for check_id in directory_checks.DIRECTORY_PATHS

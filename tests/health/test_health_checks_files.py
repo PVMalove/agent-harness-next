@@ -170,6 +170,48 @@ def test_check_discovery_links_fails_when_absent(tmp_path: Path) -> None:
     assert "удалите" in result.fix.text
 
 
+def _discovery(repo: Path, target: str) -> None:
+    for relative in project_files.DISCOVERY_LINKS:
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.symlink_to(project_files.native_link_target(target), target_is_directory=True)
+
+
+@pytest.mark.parametrize("interactive", [None, "core"])
+def test_check_discovery_links_follows_the_interactive_profile(
+    tmp_path: Path, interactive: str | None
+) -> None:
+    """Discovery-ссылки исправны, когда ведут на профиль interactive из resolved-файла или на весь набор."""
+    (tmp_path / ".harness/skills").mkdir(parents=True)
+    (tmp_path / ".harness/skill-profiles/core").mkdir(parents=True)
+    (tmp_path / ".harness/skill-profiles.lock.json").write_text(
+        json.dumps({"interactive": interactive}), encoding="utf-8"
+    )
+    target = (
+        "../.harness/skills"
+        if interactive is None
+        else f"../.harness/skill-profiles/{interactive}"
+    )
+    _discovery(tmp_path, target)
+
+    assert checks.check_discovery_links(_context(tmp_path)).status == "ok"
+
+
+def test_check_discovery_links_fails_on_a_stale_profile_target(tmp_path: Path) -> None:
+    """Ссылка на весь набор при interactive в resolved-файле — неисправна, сообщение называет цель."""
+    (tmp_path / ".harness/skills").mkdir(parents=True)
+    (tmp_path / ".harness/skill-profiles/core").mkdir(parents=True)
+    (tmp_path / ".harness/skill-profiles.lock.json").write_text(
+        json.dumps({"interactive": "core"}), encoding="utf-8"
+    )
+    _discovery(tmp_path, "../.harness/skills")
+
+    result = checks.check_discovery_links(_context(tmp_path))
+
+    assert result.status == "fail"
+    assert "-> ../.harness/skill-profiles/core" in result.message
+
+
 def test_check_project_json_ok_when_absent(tmp_path: Path) -> None:
     """Проверить, что отсутствие опционального project.json возвращает статус ok."""
     result = checks.check_project_json(_context(tmp_path))

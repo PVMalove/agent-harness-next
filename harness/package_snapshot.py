@@ -234,11 +234,18 @@ RULES_SOURCE = PACKAGE / "project" / "rules"
 RULES_TARGET = ".claude/rules"
 
 
+# The skill-profile schema sits next to `.harness/skill-profiles.json`, which names it as
+# `./skill-profiles.schema.json` (ADR 0044).
+SKILL_PROFILES_SCHEMA_SOURCE = PACKAGE / "project" / "skill-profiles.schema.json"
+
+
 def _resource_target(source: Path) -> Path:
     """Where a capability resource file is installed: an instruction into `.harness/instructions/`,
-    any other file at its path below `.harness/`."""
+    the skill-profile schema into `.harness/`, any other file at its path below `.harness/`."""
     if source.parent == INSTRUCTIONS_SOURCE:
         return Path(INSTRUCTIONS_TARGET) / source.name
+    if source == SKILL_PROFILES_SCHEMA_SOURCE:
+        return Path(".harness") / source.name
     return Path(".harness") / source.relative_to(PACKAGE)
 
 
