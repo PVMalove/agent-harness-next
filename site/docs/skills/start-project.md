@@ -210,6 +210,16 @@ capability — `engineering-suite` или `backend-orchestration`, это дей
 состоянием `linked`, `missing`, `foreign` (не ссылка Harness) или `unresolved`. Слой Wired подтверждён, когда
 каждый путь обнаружения, которым пользуется проект, в состоянии `linked`.
 
+##### Профили скиллов
+
+Если проекту нужен в main checkout не весь набор скиллов, предложите владельцу файл
+`.harness/skill-profiles.json` с профилями и полем `interactive`. После подтверждения запишите файл и
+выполните `harness update <repo>`: команда соберёт `.harness/skill-profiles/<профиль>/` и
+`.harness/skill-profiles.lock.json` и направит `.claude/skills` и `.agents/skills` на профиль
+`interactive`. Ошибка в файле останавливает `update` с кодом 2 до записи. Без файла поведение не
+меняется: runtime видит весь `.harness/skills/`. Расхождение каталогов профилей показывает
+`files.skill_profiles` в `harness health`, а `harness health --fix` пересобирает их.
+
 ##### Только для `backend-orchestration`
 
 - **Хранилище runtime.** Владелец запускает `harness-runtime init`, как показывает шаг 5 раздела Assemble.

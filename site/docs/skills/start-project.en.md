@@ -218,6 +218,17 @@ source, selecting capability, project path and drift, and in `discovery` each ru
 with its state: `linked`, `missing`, `foreign` (not a Harness link) or `unresolved`. Wired holds
 when every discovery path the project uses is `linked`.
 
+##### Skill profiles
+
+When the project needs less than the whole skill set in the main checkout, propose a
+`.harness/skill-profiles.json` file with profiles and an `interactive` field to the owner. After
+confirmation, write the file and run `harness update <repo>`: the command builds
+`.harness/skill-profiles/<profile>/` and `.harness/skill-profiles.lock.json` and points `.claude/skills`
+and `.agents/skills` to the `interactive` profile. An error in the file stops `update` with exit code 2
+before any write. Without the file nothing changes: the runtime sees the whole `.harness/skills/`. The
+`files.skill_profiles` check of `harness health` shows drift of the profile directories, and
+`harness health --fix` rebuilds them.
+
 ##### `backend-orchestration` only
 
 - **Runtime store.** The owner runs `harness-runtime init` as `SKILL.md` Assemble step 5 shows.
