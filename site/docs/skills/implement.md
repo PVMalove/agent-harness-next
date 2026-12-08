@@ -477,6 +477,14 @@ auto-report → auto-decide → человеческий `resume-stop --restart`
 отчёт идёт по разделу playbook «Delivering a worker report after a tool refusal», а не через новый
 запуск developer. Сохраните исходные результаты файлов и проверок и происхождение передачи.
 
+Внешний worker, чей brief закрепляет `skill_profile`, видит только скиллы профиля. Его adapter
+сверяет SHA-256 каждого `SKILL.md` основной копии со снимком и при расхождении отказывает в запуске;
+предложите dispatch заново. Затем adapter направляет ссылки worktree на
+`.harness/.sandboxes/skill-sessions/<dispatch>/` с флагом `skip-worktree` до выхода worker-а
+(`issue-worktree.md` → «Ссылки профиля скиллов»). Brief с `rebase_target_commit` и контейнерный
+исполнитель запускаются без профиля. Если runtime остановлен, ссылки восстанавливает
+`dispatch cancel --runtime-stopped`.
+
 #### Промпт воркера
 
 Каждый промпт воркера это шаблон ниже, заполненный из результата `dispatch send` и вызова CLI,
@@ -685,6 +693,8 @@ python .harness/orchestration/coordinator.py --repo . worktree merge --path <iss
 До обращения к runtime каждая команда отклоняет detached HEAD (остановленный rebase считается
 своей веткой), базовую ветку и ветку `integration/*`. Для интерактивного rebase служебный каталог
 Git по-прежнему должен быть доступен на запись: откройте его парой вызовов выше.
+
+**Ссылки профиля скиллов.** Если brief внешнего worker-а закрепляет `skill_profile`, его adapter переключает ссылки `.claude/skills` и `.agents/skills` worktree на время работы worker-а. Adapter строит в основной копии каталог `.harness/.sandboxes/skill-sessions/<dispatch>/` и записывает исходные ссылки в его `state.json`. Отслеживаемой ссылке он ставит `skip-worktree` и направляет её на этот каталог, а отсутствующую ссылку создаёт, только если Git игнорирует путь. `git status` worktree остаётся чистым, а после выхода worker-а adapter восстанавливает ссылки. Не чините переключённую ссылку вручную. Если runtime остановлен или adapter упал, выполните `dispatch cancel --runtime-stopped` или recovery (`batch resume-stop`, `batch rewind`): обе команды восстанавливают ссылки по `state.json`. `dispatch publish` отказывает, если коммит batch меняет любую из этих ссылок.
 
 **Пустой каталог после `worktree remove`.** Сессия, которая открыла запись в worktree парой `EnterWorktree` с `path` и `ExitWorktree` с `action: keep`, держит его путь в конфигурации песочницы до своего конца. Перед каждой командой песочница заново создаёт по этому пути пустой каталог как точку монтирования, поэтому каталог появляется снова после `worktree remove`, хотя git этот worktree уже не показывает. Кроме того, песочница создаёт маски относительно рабочего каталога сессии: после `cd` в `.harness/.sandboxes/worktrees/` или `.claude/worktrees/` там появляется каталог `.claude/` с `.cc-writes` и пустыми файлами вроде `settings.json`. Ни то, ни другое не worktree, и `git worktree prune` их не убирает. `harness health` называет такие каталоги отдельно и не выдаёт предупреждение. `harness cleanup --mode hard` удаляет каталог, в котором есть только каталоги и пустые файлы; каталог, который ещё монтирует живая сессия, остаётся, и причина указана в `skipped`. Запускайте очистку после конца этой сессии. Повторный `worktree create` с тем же путём работает поверх пустого каталога.
 
