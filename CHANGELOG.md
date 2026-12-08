@@ -2,7 +2,7 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
-## [Unreleased]
+## [2.1.5] - 2026-12-08
 
 ### Added
 
