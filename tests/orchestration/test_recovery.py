@@ -1279,6 +1279,31 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self._skill_session(brief["dispatch_id"]).exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    def test_a_skill_session_without_the_installed_adapter_refuses_the_cancel(self) -> None:
+        self._track_discovery_links()
+        batch = self._create_batch()
+        self._accepted_architect(batch["batch_id"])
+        brief = self._dispatch(batch["batch_id"], "developer")["brief"]
+        self._start(brief["dispatch_id"])
+        self._crashed_skill_session(brief["dispatch_id"])
+        switched = self._discovery_links()
+        (self.repo / ".harness/adapters/skill_session.py").unlink()
+
+        with self.assertRaises(coordinator.CoordinatorError) as refused:
+            coordinator.cancel_dispatch(
+                self._args(
+                    dispatch=brief["dispatch_id"],
+                    runtime_stopped=True,
+                    reason="runtime stopped",
+                    **self._approval(),
+                )
+            )
+
+        self.assertIn("harness update", refused.exception.remedy)
+        self.assertIn("git update-index --no-skip-worktree", refused.exception.remedy)
+        self.assertEqual(self._discovery_links(), switched)
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
     def test_resume_stop_restores_the_skill_session_links_of_a_crashed_adapter(self) -> None:
         self._track_discovery_links()
         batch, old = self._failed_launch()
@@ -1338,6 +1363,10 @@ class RecoveryTests(unittest.TestCase):
             link = self.repo / relative
             link.parent.mkdir(parents=True, exist_ok=True)
             os.symlink("../.harness/skills", link, target_is_directory=True)
+        # The installed adapter module the coordinator restores a session with.
+        installed = self.repo / ".harness/adapters/skill_session.py"
+        installed.parent.mkdir(parents=True)
+        shutil.copyfile(skill_session.__file__, installed)
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-m", "discovery links")
         _git(self.repo, "push", "origin", "master")

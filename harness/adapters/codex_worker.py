@@ -745,7 +745,7 @@ def start(args: argparse.Namespace) -> int:
         job["skill_session"] = str(session)
     code = 1
     try:
-        code = start_detached(brief, worktree, job)
+        code = start_detached(brief, log_path(brief), worktree, job)
     finally:
         # A refused or failed start leaves no worker behind to restore them.
         if code:
@@ -759,9 +759,8 @@ def restore_skill_session(state: Path | str | None) -> None:
         skill_session.restore(Path(state))
 
 
-def start_detached(brief: Brief, worktree: Path, job: Job) -> int:
+def start_detached(brief: Brief, log: Path, worktree: Path, job: Job) -> int:
     """Start the detached worker and return after its native readiness."""
-    log = log_path(brief)
     log.parent.mkdir(parents=True, exist_ok=True)
     receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
     receipt.unlink(missing_ok=True)

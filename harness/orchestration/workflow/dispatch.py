@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import sys
 import uuid
 from functools import partial
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
@@ -156,6 +159,10 @@ CANCEL_REMEDY = (
     "only cancel an approved, unsent dispatch, or a sent one with --runtime-stopped while its "
     "worker may still run; " + PRESERVED_REWIND_REMEDY
 )
+# The skill sessions of external workers and the installed adapter module that restores them
+# (ADR 0044 §2); the paths of harness/adapters/skill_session.py.
+SKILL_SESSIONS_REL = ".harness/.sandboxes/skill-sessions"
+SKILL_SESSION_MODULE_REL = ".harness/adapters/skill_session.py"
 
 
 def _dispatch_verification_commands(
@@ -789,14 +796,45 @@ def restore_skill_session_links(repo: Path, dispatch_ids: list[str]) -> None:
     """Return the worktree discovery links an adapter left switched for these dispatches.
 
     The adapter restores them when its worker exits; a stopped runtime or a crashed adapter leaves
-    the saved `state.json` of the session behind, and the coordinator restores from it."""
-    from harness.adapters import skill_session
-
-    for dispatch_id in dispatch_ids:
+    the saved `state.json` of the session behind, and the coordinator restores from it with the
+    installed `.harness/adapters/skill_session.py` that wrote it. The adapters live outside the
+    hashed runtime package, so a pinned runtime cannot import them as `harness.adapters`."""
+    sessions = repo / SKILL_SESSIONS_REL
+    pending = [
+        dispatch_id
+        for dispatch_id in dispatch_ids
+        if (sessions / dispatch_id / "state.json").is_file()
+    ]
+    if not pending:
+        return
+    module = _installed_skill_session(repo, pending[0])
+    for dispatch_id in pending:
         try:
-            skill_session.restore_dispatch(repo, dispatch_id)
-        except skill_session.SkillSessionError as exc:
+            module.restore_dispatch(repo, dispatch_id)
+        except module.SkillSessionError as exc:
             raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+
+
+def _installed_skill_session(repo: Path, dispatch_id: str) -> ModuleType:
+    """Load the installed adapter module `skill_session.py` by path, writing no bytecode."""
+    path = repo / SKILL_SESSION_MODULE_REL
+    spec = importlib.util.spec_from_file_location("harness_installed_skill_session", path)
+    if not path.is_file() or spec is None or spec.loader is None:
+        raise CoordinatorError(
+            f"{dispatch_id} left a skill session, but '{path}' is missing",
+            remedy="run harness update to reinstall the adapters, then repeat the command; or, in "
+            "the worktree, run git update-index --no-skip-worktree -- <path> and "
+            "git restore --source=HEAD --worktree -- <path> for each tracked discovery link and "
+            f"delete '{repo / SKILL_SESSIONS_REL / dispatch_id}'",
+        )
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
 
 
 def cancel_dispatch(args: argparse.Namespace) -> JsonObject:

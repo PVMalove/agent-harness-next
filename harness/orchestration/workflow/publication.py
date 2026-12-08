@@ -11,7 +11,6 @@ import argparse
 import subprocess
 from pathlib import Path
 
-from harness.adapters.skill_session import DISCOVERY_LINKS
 from harness.orchestration import hook_policy, operation_access, operational_hold
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
@@ -61,6 +60,9 @@ from harness.orchestration.workflow.reports import _persist_report
 
 # A push of one already verified commit is bounded; the limit only stops a hung transport.
 PUBLISH_PUSH_TIMEOUT_SECONDS = 600
+# The discovery links the worker adapter switches (harness/adapters/skill_session.py). The adapters
+# live outside the hashed runtime package, so the runtime repeats the literal.
+DISCOVERY_LINKS = (".agents/skills", ".claude/skills")
 
 
 def _record_publish_pair(

@@ -293,6 +293,14 @@ def test_an_unreadable_state_names_the_manual_restore(
     assert "git restore --source=HEAD --worktree" in refused.value.remedy
 
 
+def test_the_runtime_repeats_the_adapter_literals() -> None:
+    from harness.orchestration.workflow import dispatch, publication
+
+    assert publication.DISCOVERY_LINKS == skill_session.DISCOVERY_LINKS
+    assert dispatch.SKILL_SESSIONS_REL == skill_session.SESSIONS_REL
+    assert dispatch.SKILL_SESSION_MODULE_REL == ".harness/adapters/skill_session.py"
+
+
 def test_an_invalid_dispatch_id_is_refused(main: Path) -> None:
     with pytest.raises(skill_session.SkillSessionError):
         skill_session.restore_dispatch(main, "../dispatch-test")
