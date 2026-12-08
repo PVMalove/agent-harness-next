@@ -81,6 +81,37 @@ hook по хэшу. Проверка `hooks.policy` в `harness health` пока
 в main checkout. Поэтому она видит профиль `interactive`, а без него — весь `.harness/skills/`.
 Профили `worker.roles` и `worker.default` из `.harness/skill-profiles.json` её набор не сужают, хотя
 `dispatch create` закрепляет снимок профиля роли в brief. Эти профили рассчитаны на внешний worker
-с `transport: external`: по ADR 0044 его набор строит adapter worker-а из снимка brief. Пока adapter
-этого не делает, внешний worker видит тот же набор, что и без профиля роли. Профиль и здесь не
-ограничивает доступ: субагент может прочитать любой `SKILL.md` по пути.
+с `transport: external`: его набор строит adapter worker-а из снимка brief (подраздел «Внешний
+worker»). Профиль и здесь не ограничивает доступ: субагент может прочитать любой `SKILL.md` по пути.
+
+### Внешний worker
+
+Внешний worker с `transport: external` получает профиль своей роли из brief: `dispatch create`
+закрепляет в нём снимок `skill_profile` с SHA-256 каждого `SKILL.md`. Перед запуском adapter worker-а
+(`claude_worker.py` или `codex_worker.py`) сверяет SHA-256 `SKILL.md` в main checkout со снимком.
+Если скилл изменился после approval, adapter отказывает в запуске и советует заново предложить
+dispatch (`coordinator.py dispatch propose`), поэтому worker не получает набор, который человек не
+одобрял.
+
+Затем adapter строит каталог сессии `.harness/.sandboxes/skill-sessions/<dispatch>/` со ссылками на
+скиллы профиля в `<main>/.harness/skills/` и записывает в его `state.json` исходное состояние ссылок
+`.claude/skills` и `.agents/skills` issue worktree. Отслеживаемой ссылке adapter ставит флаг
+`skip-worktree` и направляет её на каталог сессии, а отсутствующую ссылку создаёт: без ссылки в
+linked worktree Claude Code находит набор main checkout через Git (ADR 0044, гипотеза H4). Поэтому
+`git status` worktree остаётся чистым, а переключённые ссылки не попадают в `changed_files`. Ссылку,
+которую Git не отслеживает и не игнорирует, adapter не создаёт: он отказывает в запуске и советует
+добавить путь в `.gitignore`.
+
+После выхода worker-а adapter возвращает ссылкам исходные цели и флаги и удаляет каталог сессии.
+То же происходит, когда runtime останавливает worker сигналом SIGTERM, например по дедлайну.
+Если adapter убит или упал, ссылки по `state.json` восстанавливают
+`dispatch cancel --runtime-stopped` и recovery (`batch resume-stop`, `batch rewind`).
+`dispatch publish` отказывает, если хотя бы один коммит batch меняет `.claude/skills` или
+`.agents/skills`, и советует восстановить ссылку и пересобрать коммит.
+
+В двух случаях adapter профиль не применяет: worker видит весь набор, а причина выводится в stderr.
+Brief с `rebase_target_commit` (rebaser и developer-retry по маршруту `rebase-fix-forward`)
+запускается без профиля, потому что при выставленном `skip-worktree` rebase останавливается, если
+целевая ветка меняет ссылки. Контейнерный исполнитель (`HARNESS_EXECUTOR=docker`) тоже работает без
+профиля: ссылки сессии указывают на пути хоста, которых в контейнере может не быть. Профиль не
+ограничивает доступ: worker может прочитать любой `SKILL.md` по пути.

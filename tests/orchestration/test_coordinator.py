@@ -5317,6 +5317,64 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
             published["access"]["plan_digest"], brief["runtime_access"]["plan_digest"]
         )
 
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    @file_ledger_source
+    def test_publish_refuses_a_batch_commit_that_changes_a_discovery_link(self) -> None:
+        link = self.repo / ".claude/skills"
+        link.parent.mkdir()
+        os.symlink("../.harness/skills", link, target_is_directory=True)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-m", "discovery link")
+        _git(self.repo, "push", "origin", "master")
+        developer_commit = self._developer_commit
+
+        def switch_and_restore(name: str) -> tuple[str, list[str]]:
+            # A later commit restores the link: the refusal reads every commit, not the net diff.
+            worker_link = self.worktree / ".claude/skills"
+            worker_link.unlink()
+            os.symlink("/elsewhere/skills", worker_link, target_is_directory=True)
+            developer_commit(name)
+            worker_link.unlink()
+            os.symlink("../.harness/skills", worker_link, target_is_directory=True)
+            _git(self.worktree, "add", "-A")
+            _git(self.worktree, "commit", "-m", "fix: restore the discovery link")
+            candidate = _git(self.worktree, "rev-parse", "HEAD")
+            base = self._batch_record(self.batch_id)["base_commit"]
+            return candidate, git_utils._changed_files_between(self.repo, base, candidate)
+
+        developer_report = self._developer_report
+
+        def report_both_commits(
+            brief: JsonObject, candidate: str, changed: list[str], **overrides: object
+        ) -> JsonObject:
+            base = self._batch_record(self.batch_id)["base_commit"]
+            commits = git_utils._commits_between(self.repo, base, candidate)
+            entry = brief["commit_plan"][0]["id"]
+            return developer_report(
+                brief,
+                candidate,
+                changed,
+                commit_map=[{"commit_sha": sha, "plan_entry_id": entry} for sha in commits],
+                dod_coverage=[{"dod_item": 1, "commits": commits}],
+                divergence_justification="the second commit restores the discovery link",
+                **overrides,
+            )
+
+        with (
+            mock.patch.object(self, "_developer_commit", switch_and_restore),
+            mock.patch.object(self, "_developer_report", report_both_commits),
+        ):
+            _, brief, candidate = self._publish_brief_under(None)
+
+        with self.assertRaises(coordinator.CoordinatorError) as refused:
+            coordinator.publish_dispatch(
+                self._args(dispatch=brief["dispatch_id"], remote="origin")
+            )
+
+        self.assertIn(".claude/skills", str(refused.exception))
+        self.assertIn("restore the discovery link", refused.exception.remedy)
+        self._assert_nothing_published(brief, "origin", candidate)
+
     @file_ledger_source
     def test_publish_stops_before_the_push_when_the_remote_host_is_not_approved(
         self,

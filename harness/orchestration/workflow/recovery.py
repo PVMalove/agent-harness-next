@@ -197,6 +197,17 @@ def _no_live_worker(root: Path, batch: JsonObject, *, repo: Path | None = None) 
             )
 
 
+def _restore_skill_sessions(repo: Path, batch: JsonObject) -> None:
+    """Return the discovery links a crashed adapter left switched (ADR 0044 §2).
+
+    Only after `_no_live_worker`: a running worker still owns its session."""
+    from harness.orchestration.workflow.dispatch import restore_skill_session_links
+
+    restore_skill_session_links(
+        repo, [entry["dispatch_id"] for entry in batch.get("dispatches", [])]
+    )
+
+
 def _recovery_result(batch: JsonObject, event: JsonObject) -> JsonObject:
     return {
         "batch_id": batch["batch_id"],
@@ -451,6 +462,7 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="inspect batch auto-report or use batch rewind to choose an earlier gate",
             )
         _no_live_worker(root, batch, repo=repo)
+        _restore_skill_sessions(repo, batch)
         if batch.get("needs_attention"):
             raise CoordinatorError(
                 "unresolved attention prevents recovery",
@@ -699,6 +711,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         _validate_batch_integrity(root, batch)
         _recoverable(batch)
         _no_live_worker(root, batch, repo=repo)
+        _restore_skill_sessions(repo, batch)
         entries = active_dispatches(batch)
         current_rank = max(
             [

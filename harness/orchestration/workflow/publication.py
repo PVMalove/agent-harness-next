@@ -17,6 +17,7 @@ from harness.orchestration.core import utils
 from harness.orchestration.core.git_utils import (
     _changed_files_between,
     _commit_changed_files,
+    _commits_between,
     _git,
     _remote_branch_tip,
     git_environment,
@@ -59,6 +60,9 @@ from harness.orchestration.workflow.reports import _persist_report
 
 # A push of one already verified commit is bounded; the limit only stops a hung transport.
 PUBLISH_PUSH_TIMEOUT_SECONDS = 600
+# The discovery links the worker adapter switches (harness/adapters/skill_session.py). The adapters
+# live outside the hashed runtime package, so the runtime repeats the literal.
+DISCOVERY_LINKS = (".agents/skills", ".claude/skills")
 
 
 def _record_publish_pair(
@@ -174,6 +178,7 @@ def _require_release_boundaries(
 ) -> None:
     """Accepted QA, the Release Gate and the strict hook boundary of the candidate."""
     accepted_qa = _accepted_qa_for_candidate(root, batch, candidate)
+    _require_untouched_discovery_links(repo, batch, candidate)
     # The Release Gate (ADR 0026, section 4): in the runtime-store epoch nothing is pushed
     # unless the runtime confirms a full QA run of exactly the pair this push publishes.
     release_gate.require_evidence(
@@ -189,6 +194,27 @@ def _require_release_boundaries(
         candidate=candidate,
         plan=_load_dispatch(root, accepted_qa["dispatch_id"]).get("verification_plan"),
     )
+
+
+def _require_untouched_discovery_links(
+    repo: Path, batch: JsonObject, candidate: str
+) -> None:
+    """No batch commit may change `.claude/skills` or `.agents/skills` (ADR 0044 §4).
+
+    The adapter hides its switched links behind `skip-worktree`; this is the last line of defence
+    when the flag was cleared or a link was changed around the adapter. Every commit is read, so a
+    later commit that restores the link does not hide an earlier change."""
+    for commit in _commits_between(repo, batch["base_commit"], candidate):
+        changed = [
+            path
+            for path in _commit_changed_files(repo, commit)
+            if any(path == link or path.startswith(link + "/") for link in DISCOVERY_LINKS)
+        ]
+        if changed:
+            raise CoordinatorError(
+                f"batch commit {commit} changes the discovery link {', '.join(changed)}",
+                remedy="restore the discovery link and rebuild the commit, then publish again",
+            )
 
 
 def _publish_access(
