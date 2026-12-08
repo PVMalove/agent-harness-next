@@ -16,6 +16,8 @@ from harness import skill_profiles, worktree_skills
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TRACKED = ".claude/skills"
 IGNORED = ".agents/skills"
+# Windows returns an absolute link target with this prefix.
+WINDOWS_PREFIX = "\\\\?\\"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -57,7 +59,7 @@ def _config(repo: Path, data: object) -> None:
 
 def _links(worktree: Path) -> dict[str, str | None]:
     return {
-        relative: os.readlink(worktree / relative)
+        relative: os.readlink(worktree / relative).removeprefix(WINDOWS_PREFIX)
         if (worktree / relative).is_symlink()
         else None
         for relative in (TRACKED, IGNORED)
@@ -118,7 +120,9 @@ def windows_readlink(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def readlink(path: str | os.PathLike[str]) -> str:
         target = real(path)
-        return "\\\\?\\" + target if os.path.isabs(target) else target
+        if target.startswith(WINDOWS_PREFIX) or not os.path.isabs(target):
+            return target  # a real Windows target already carries the prefix
+        return WINDOWS_PREFIX + target
 
     monkeypatch.setattr(os, "readlink", readlink)
 
