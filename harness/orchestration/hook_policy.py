@@ -24,6 +24,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 from ..errors import PolicyError
+from ..fmea.catalog import find_entry
 from ..health.hook_settings import HOOK_CATALOG
 from ..health.project_files import HOOK_PROFILES, hook_policy_problems
 from .contract import ContractError
@@ -404,6 +405,7 @@ HOOK_RESPONSE_FIELDS = (
     "profile",
     "decision",
     "reason_code",
+    "fmea",
     "remedy",
     "evidence_ref",
 )
@@ -424,7 +426,8 @@ def parse_hook_response(text: str) -> dict[str, object]:
     """Разобрать вердикт управляемого hook: последняя непустая строка вывода — JSON-объект.
 
     Объект несёт ровно поля ``HOOK_RESPONSE_FIELDS``; ``hook_id``, ``profile``, ``decision`` и
-    ``reason_code`` обязаны быть значениями реестра systemFields.v1, иначе — ``ContractError``.
+    ``reason_code`` обязаны быть значениями реестра systemFields.v1, а ``fmea`` — ``null`` или GUID
+    записи каталога FMEA (ADR 0041), иначе — ``ContractError``.
     """
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
@@ -440,7 +443,7 @@ def parse_hook_response(text: str) -> dict[str, object]:
     if not isinstance(data, dict) or set(data) != set(HOOK_RESPONSE_FIELDS):
         raise _contract_error(
             f"must be an object with exactly: {', '.join(HOOK_RESPONSE_FIELDS)}",
-            "emit the six verdict fields and no others",
+            "emit the seven verdict fields and no others",
         )
     registry = load_registry()
     for key, field_id in _HOOK_RESPONSE_ENUMS:
@@ -450,6 +453,12 @@ def parse_hook_response(text: str) -> dict[str, object]:
                 problem.removeprefix("hook response "),
                 enum_remedy(f"hook response {key}", allowed),
             )
+    fmea = data["fmea"]
+    if fmea is not None and (not isinstance(fmea, str) or find_entry(fmea) is None):
+        raise _contract_error(
+            "fmea must be null or an id of the FMEA catalog",
+            "set fmea to a failure-mode id of harness/fmea/catalog.toml or null",
+        )
     if not isinstance(data["remedy"], str):
         raise _contract_error("remedy must be a string", "set remedy to text")
     if data["evidence_ref"] is not None and not isinstance(data["evidence_ref"], str):

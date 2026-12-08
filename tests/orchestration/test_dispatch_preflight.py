@@ -226,7 +226,8 @@ class PrepareTests(_PreflightFixture):
     def test_rejects_unregistered_worktree(self) -> None:
         other = Path(self._tmp.name).resolve() / "other"
         other.mkdir()
-        error = self._assert_rejected(f"worktree add {other}", worktree=str(other))
+        error = self._assert_rejected("git worktree add", worktree=str(other))
+        self.assertIn(f"worktree add {other}", error.message)
         self.assertIn("not registered", error.message)
         self.assertIn("is lost", error.message)
 

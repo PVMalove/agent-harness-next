@@ -268,7 +268,8 @@ def build(
         outcome = "stopped"
         action = (
             f"resolve the stop ({stop['category']}: {stop['reason']}); every later step of "
-            f"this batch needs --approved-by; {PR_RULE}"
+            "this batch needs --approved-by until a human recovers it with batch resume-stop "
+            f"--resume-auto; {PR_RULE}"
         )
     elif batch.get("state") == "completed":
         outcome = "completed"
@@ -276,6 +277,14 @@ def build(
     elif approvals.auto_active(config, batch):
         outcome = "in-progress"
         action = f"continue the automatic path with batch auto-decide; {PR_RULE}"
+    elif approvals.auto_configured(config, batch):
+        # A human recovered the stop without handing the batch back (ADR 0047).
+        outcome = "in-progress"
+        action = (
+            "a human recovered the stop without --resume-auto, so every later step of this "
+            "batch needs --approved-by until a human recovery hands it back with "
+            f"--resume-auto; {PR_RULE}"
+        )
     else:
         # The project left `auto`: batch auto-decide refuses this batch.
         outcome = "in-progress"

@@ -205,6 +205,33 @@ def test_unknown_dispatch_is_not_found() -> None:
         asyncio.run(_query(FakeFacts(None), FakeLog([])).read("dispatch-a", 0))
 
 
+def test_the_access_context_of_a_dispatch_comes_from_its_ledger_record() -> None:
+    """#1388: «Доступы» reads the launch facts of the record; no record is `WorkerNotFound`."""
+    facts = _facts(
+        {
+            "dispatch_id": "dispatch-a",
+            "role": "developer",
+            "worktree": "/home/someone/project/.harness/.sandboxes/worktrees/issue-1-x",
+        },
+        {"worktree_attestation": {"match": True}},
+    )
+
+    context = asyncio.run(
+        _query(FakeFacts(facts), FakeLog([])).context("dispatch-a")
+    ).to_wire()
+
+    assert (context["dispatch_id"], context["role"], context["worktree"]) == (
+        "dispatch-a",
+        "developer",
+        "issue-1-x",
+    )
+    readiness = context["readiness"]
+    assert isinstance(readiness, list)
+    assert {"name": "Checkout", "state": "ok"} in readiness
+    with pytest.raises(WorkerNotFound):
+        asyncio.run(_query(FakeFacts(None), FakeLog([])).context("dispatch-a"))
+
+
 def test_follow_sends_new_steps_and_state_changes_only() -> None:
     log = FakeLog(
         [
@@ -553,6 +580,46 @@ def test_query_observes_an_in_process_dispatch_and_reads_no_checkpoints_for_anot
     assert observed.to_wire()["checkpoints"] == [checkpoint]
     assert (external, unknown) == (None, None)
     assert asked == ["dispatch-a"]
+
+
+def test_query_settles_a_finished_dispatch_from_one_read_of_its_records(
+    tmp_path: Path,
+) -> None:
+    read: list[str] = []
+
+    def facts(_repo: Path, dispatch_id: str) -> WorkerFacts | None:
+        read.append(dispatch_id)
+        if dispatch_id != "dispatch-a":
+            return None
+        return WorkerFacts(
+            dispatch_id=dispatch_id,
+            dispatch={
+                "dispatch_id": dispatch_id,
+                "resolved_transport": "in-process",
+                "created_at": "2026-11-05T10:00:00+00:00",
+            },
+            status={
+                "dispatch_id": dispatch_id,
+                "state": "reported",
+                "updated_at": "2026-11-05T10:12:00+00:00",
+            },
+        )
+
+    sut = WorkerStepsQuery(
+        tmp_path, facts=facts, log=read_worker_log, checkpoints=lambda _repo, _facts: []
+    )
+
+    settled = asyncio.run(sut.settled("dispatch-a"))
+    unknown = asyncio.run(sut.settled("dispatch-c"))
+
+    assert settled.timing is not None
+    assert (settled.timing.started_at, settled.timing.last_event_at) == (
+        "2026-11-05T10:00:00+00:00",
+        "2026-11-05T10:12:00+00:00",
+    )
+    assert settled.observation is not None
+    assert (unknown.timing, unknown.observation) == (None, None)
+    assert read == ["dispatch-a", "dispatch-c"]
 
 
 def _store_project(repo: Path) -> Path:

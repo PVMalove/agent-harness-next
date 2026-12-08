@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.errors import HarnessError
+from harness.fmea.ids import FmeaId
 
 # One `git cat-file` batch gets the policy timeout once per this many objects it reads.
 BLOBS_PER_TIMEOUT = 1000
@@ -53,12 +54,12 @@ def run_git(
     except subprocess.TimeoutExpired as exc:
         raise RepoMapGitError(
             f"git {' '.join(args)} timed out after {timeout_seconds} seconds",
-            remedy="raise repo_map_policy.timeout_seconds or retry on a less loaded machine",
+            fmea=FmeaId.REPO_MAP_GIT_TIMEOUT,
         ) from exc
     except OSError as exc:
         raise RepoMapGitError(
             f"could not run git {args[0]}: {exc}",
-            remedy="install Git or restore it on PATH for the Repo Map process, then retry",
+            fmea=FmeaId.GIT_NOT_FOUND,
         ) from exc
     if result.returncode:
         raise RepoMapGitError(

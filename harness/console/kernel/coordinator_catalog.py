@@ -76,6 +76,18 @@ _TARGETS: tuple[_Target, ...] = (
     _Target(
         "batch-abandon", ("batch", "abandon"), "Отказаться от batch", "batch", _TERMINAL
     ),
+    # The console approves a deletion as a human only: policy:after-merge stays a CLI path.
+    _Target(
+        "batch-mark-delete",
+        ("batch", "mark-delete"),
+        "Пометить batch на удаление",
+        "batch",
+        _TERMINAL,
+        hidden=frozenset({"after_merge", "merge_commit"}),
+    ),
+    _Target(
+        "batch-purge", ("batch", "purge"), "Удалить помеченные batch", "batch", _TERMINAL
+    ),
     _Target(
         "batch-resume", ("batch", "resume"), "Возобновить batch", "batch", _REVERSIBLE
     ),

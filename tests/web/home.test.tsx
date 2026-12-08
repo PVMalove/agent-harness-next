@@ -74,7 +74,7 @@ describe("Home", () => {
       "ошибки",
       "внимание",
     ]);
-    expect(within(attention).getAllByRole("link", { name: "Открыть →" }).map((link) => link.getAttribute("href"))).toEqual([
+    expect(within(attention).getAllByRole("link", { name: "Открыть" }).map((link) => link.getAttribute("href"))).toEqual([
       "#/diagnostics",
       "#/update-harness",
       "#/diagnostics",

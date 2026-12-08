@@ -70,6 +70,8 @@ MAX_PATH_CHARS = 512
 # stream of such pages in a subscription slot.
 WORKER_STEPS_REQUEST = "worker.steps"
 WORKER_SUBSCRIBE_REQUEST = "worker.subscribe"
+# The launch facts and environment checks of one dispatch: the «Доступы» tab (#1388).
+WORKER_CONTEXT_REQUEST = "worker.context"
 # How many diagnostics one `recovery.snapshot` may skip.
 MAX_SKIPPED = 32
 

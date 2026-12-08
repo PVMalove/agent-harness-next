@@ -105,7 +105,7 @@ function AttentionRows({ problems }: { problems: Problem[] }) {
               {problem.group ? ` · ${groupLabel(language, problem.group)}` : ""}
             </small>
           </div>
-          <a href={href(areaRoute(problem.group))}>{t("Открыть →")}</a>
+          <a href={href(areaRoute(problem.group))}>{t("Открыть")}</a>
         </div>
       ))}
     </>
@@ -612,7 +612,7 @@ export function Home() {
           <div className="panel-head">
             <h2>{t("Требует внимания")}</h2>
             <a className="small" href={href("diagnostics")}>
-              {t("Все проверки →")}
+              {t("Все проверки")}
             </a>
             <span id="problem-count" className="small muted">
               {snapshot
@@ -644,7 +644,7 @@ export function Home() {
                 <Icon name="harness" /> Harness
               </h3>
               <dl className="kv">
-                <Fact label={fact("Пакет")} value={snapshot ? `${snapshot.harness_version}${channel}` : null} tone="good" />
+                <Fact label={fact("Пакет")} value={snapshot ? `${snapshot.harness_version}${channel}` : null} />
                 <Fact
                   label={fact("Установлено")}
                   value={install ? (install.installed ? install.installed_version : t("не установлен")) : null}
@@ -662,7 +662,7 @@ export function Home() {
                 <Icon name="store" /> Runtime store
               </h3>
               <dl className="kv">
-                <Fact label="Authority" value={store?.authority ?? null} tone="good" />
+                <Fact label="Authority" value={store?.authority ?? null} />
                 <Fact label="Schema" value={store?.schema != null ? String(store.schema) : null} />
                 <Fact label="Generation" value={store?.generation ?? null} />
                 <Fact
@@ -677,7 +677,7 @@ export function Home() {
                 <Icon name="map" /> Repo Map
               </h3>
               <dl className="kv">
-                <Fact label={fact("Уровень")} value={snapshot?.repo_map.tier ?? null} tone="good" />
+                <Fact label={fact("Уровень")} value={snapshot?.repo_map.tier ?? null} />
                 <Fact label={t("Файлы")} value={map ? number(map.files) : null} />
                 <Fact label={t("Связи")} value={map ? number(map.edges) : null} />
                 <Fact
@@ -793,7 +793,7 @@ export function Home() {
                 <div className="subhead">
                   <h3>{t("По областям")}</h3>
                   <a href={href("diagnostics")} className="small">
-                    {t("Все проверки →")}
+                    {t("Все проверки")}
                   </a>
                 </div>
                 <div className="health-areas-grid">

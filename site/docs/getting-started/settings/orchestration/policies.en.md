@@ -57,8 +57,11 @@ shape, not a recommendation to enable it:
 ```
 
 The policy is pinned when a batch is created. For `auto`, both project config and batch plan
-must continue to select `auto`, with no `auto_stop` or manual recovery. `resume-stop` and
-`rewind` preserve history and return subsequent steps to `manual_all`. Editing the file does
+must continue to select `auto`. A stop (`auto_stop`) turns the automatic route off. `resume-stop`
+and `rewind` preserve history and by default return subsequent steps to `manual_all`. When the
+human approves the recovery with the `--resume-auto` flag, the `auto` policy approves steps again
+until the next stop, which records a new `pause` event; the first `auto_stop` stays unchanged. The
+flag is allowed only when both project config and batch plan chose `auto`. Editing the file does
 not resume a stopped automatic route. Auto policy does not open a PR: separate explicit human
 confirmation is required; auto-merge is forbidden. See the
 [backend guide](../../../backend-orchestration.md) for batches and approvals.

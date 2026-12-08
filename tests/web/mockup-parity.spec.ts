@@ -104,18 +104,19 @@ const PAGES: PageSpec[] = [
     route: "help",
     title: "Справка",
     blocks: ["#help-kpis", ".ds-toolbar", "#help-tabs", "#help-intro", "#help-next"],
-    tabs: ["1Начало", "2Разделы13", "3Клавиши4", "4Статусы6", "5Безопасность12", "6Вопросы4", "7Документация3"],
+    tabs: ["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"],
   },
   {
     route: "agent-activity",
     title: "Ход работы",
-    blocks: ["#work-summary", "#work-kpis", ".work-sources", ".work-sessions", "#work-route", "#work-events-panel"],
+    blocks: ["#work-facts", ".work-sources", ".work-sessions", "#work-route", "#work-session"],
     tabs: ["Обзор", "Таймлайн", "Статистика"],
   },
   {
     route: "orchestration",
     title: "Оркестрация",
-    blocks: ["#orch-summary", "#orch-mockup-kpis", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-tickets", "#orch-batch-cards"],
+    // «Все тикеты» is a tab of the Dispatch panel since #1388: the tabs stand for it.
+    blocks: ["#orch-summary", "#orch-mockup-kpis", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-queue-tabs", "#orch-batch-cards"],
     tabs: ["1Конвейер", "2Поток", "3Качество", "4Runtime", "5Контейнер", "6Решения0"],
   },
   {
@@ -131,7 +132,7 @@ const PAGES: PageSpec[] = [
     tabs: ["1Обзор", "2Preflight", "3PR / MR", "4Evidence"],
   },
   { route: "recovery?batch=b-887", title: "Восстановление", blocks: ["#recovery-note", "#recovery-summary", "#recovery-history"] },
-  { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-summary", "#route-stages", "#route-env"] },
+  { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-context", "#route-env", "#route-select", "#route-tabs", "#route-tab-state", "#view-actions"] },
 ];
 
 /** True when every selector follows the previous one in document order. */

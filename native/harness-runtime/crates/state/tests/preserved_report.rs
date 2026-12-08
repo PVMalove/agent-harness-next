@@ -220,3 +220,31 @@ fn migrate_checks_the_hash_of_a_retired_blocked_report() {
 
     assert_refused_without_changes(&repo);
 }
+
+#[test]
+fn migrate_accepts_a_human_rewind_that_hands_the_batch_back_to_auto() {
+    // ADR 0047: the human recovery event carries `resume_policy: auto`.
+    let repo = blocked_rewind();
+    edit_batch(&repo, |batch| {
+        batch["recovery_events"][0]["evidence"]["resume_policy"] = json!("auto");
+    });
+
+    migrate::run(&repo.root, &common::approval()).unwrap();
+
+    assert_eq!(read(&repo.state().join("ledger.json"))["version"], 4);
+}
+
+#[test]
+fn migrate_refuses_a_resume_policy_other_than_auto() {
+    let repo = blocked_rewind();
+    edit_batch(&repo, |batch| {
+        batch["recovery_events"][0]["evidence"]["resume_policy"] = json!("milestone");
+    });
+    let before = repo.tree();
+
+    let error = migrate::run(&repo.root, &common::approval()).unwrap_err();
+
+    assert_eq!(error.exit_code(), 2);
+    assert!(error.to_string().contains("resume policy"), "{error}");
+    assert_eq!(repo.tree(), before);
+}

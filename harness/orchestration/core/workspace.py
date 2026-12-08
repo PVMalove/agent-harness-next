@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.config import (
     _project,
 )
@@ -25,6 +26,7 @@ from harness.orchestration.core.constants import (
 )
 from harness.orchestration.core.git_utils import (
     _git,
+    _run_git,
 )
 from harness.orchestration.core.utils import (
     CoordinatorError,
@@ -68,7 +70,7 @@ def _reject_non_english(values: object, field: str) -> None:
                 f"{field} is handed to a role as agent-to-agent protocol text and must be written "
                 "in English; translate it before creating the batch and keep commands, paths, IDs "
                 "and quoted evidence verbatim",
-                remedy=f"rewrite {field} in English, keeping commands, paths, IDs and quoted evidence verbatim",
+                fmea=FmeaId.BRIEF_TEXT_NOT_ENGLISH,
             )
 
 
@@ -92,19 +94,6 @@ def _registered_worktrees(repo: Path) -> set[Path]:
     }
 
 
-WORKTREE_WRITE_REMEDY = (
-    "the session cannot write to that directory; run the coordinator from a session rooted in the "
-    "main checkout that can write to the issue worktree and its git metadata. A sandboxed session "
-    "cannot write a worktree it did not create until it opens that access: in Claude Code call "
-    "EnterWorktree with path=<issue worktree>, then ExitWorktree with action=keep, and repeat the "
-    "command from the main checkout. For Codex, use 'worktree prepare --runtime codex "
-    "--worktree <issue worktree> --launch' from the operator's terminal. "
-    "When only the git metadata is read-only, start harness-runtime with protocol 1.9 or later: "
-    "the writer then commits with 'worktree commit'. "
-    "Otherwise use the single-session route (/fast-implement)"
-)
-
-
 def _require_writable_worktree(worktree: str) -> None:
     """Refuse an issue worktree whose directory or git metadata this session cannot write.
 
@@ -118,10 +107,14 @@ def _require_writable_worktree(worktree: str) -> None:
         ("issue worktree", path),
         ("git metadata directory", git_metadata),
     ):
-        _probe_writable_directory(directory, label, remedy=WORKTREE_WRITE_REMEDY)
+        _probe_writable_directory(
+            directory, label, fmea=FmeaId.WORKTREE_SESSION_NOT_WRITABLE
+        )
 
 
-def _probe_writable_directory(directory: Path, label: str, *, remedy: str) -> None:
+def _probe_writable_directory(
+    directory: Path, label: str, *, remedy: str = "", fmea: FmeaId | None = None
+) -> None:
     """Test the actual write and unlink permissions of the calling session."""
     try:
         descriptor, probe = tempfile.mkstemp(
@@ -130,10 +123,10 @@ def _probe_writable_directory(directory: Path, label: str, *, remedy: str) -> No
         os.close(descriptor)
         os.unlink(probe)
     except OSError as exc:
-        raise CoordinatorError(
-            f"the session cannot write to the {label} {directory}: {exc.strerror or exc}",
-            remedy=remedy,
-        ) from exc
+        message = f"the session cannot write to the {label} {directory}: {exc.strerror or exc}"
+        if fmea is not None:
+            raise CoordinatorError(message, fmea=fmea) from exc
+        raise CoordinatorError(message, remedy=remedy) from exc
 
 
 def _worktree_roots(repo: Path) -> set[Path]:
@@ -161,7 +154,7 @@ def _agent_authored_file(repo: Path, value: str, label: str) -> Path:
     raise CoordinatorError(
         f"{label} must be written inside the repository or one of its worktrees, not at {path}; "
         f"use the canonical staging path {_agent_inbox(repo)}",
-        remedy=f"write role-authored files under the repository or one of its worktrees, e.g. {_agent_inbox(repo)}",
+        fmea=FmeaId.ROLE_FILE_OUTSIDE_REPO,
     )
 
 
@@ -194,7 +187,7 @@ def _runtime_hashes(package: Path) -> set[str]:
 
 def _runtime_files(package: Path) -> list[Path]:
     """The runtime package at `package` (the directory holding `orchestration/`): its top-level
-    modules and every subpackage, without volatile state or bytecode."""
+    modules and every subpackage, without volatile state, bytecode or git-ignored files."""
     files: list[Path] = []
     for item in package.iterdir():
         if item.is_file() and item.suffix == ".py":
@@ -203,7 +196,55 @@ def _runtime_files(package: Path) -> list[Path]:
             item.name == "orchestration" or (item / "__init__.py").is_file()
         ):
             files.extend(_tree_files(item))
-    return sorted(files)
+    ignored = _git_ignored(package)
+    return sorted(
+        path
+        for path in files
+        if not _is_ignored(path.relative_to(package).as_posix(), ignored)
+    )
+
+
+def _git_ignored(package: Path) -> frozenset[str]:
+    """Paths under `package` that git ignores, relative to it; a directory ends with `/`.
+
+    Only a source checkout filters. An installed `.harness/` is ignored as a whole, even with
+    tracked files inside, and a pinned snapshot lies outside a work tree; there every file counts,
+    so a snapshot hashes like its source."""
+    if _run_git(package, ["check-ignore", "--no-index", "-q", "."]).returncode != 1:
+        return frozenset()
+    listed = _run_git(
+        package,
+        [
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "--",
+            ".",
+        ],
+    )
+    if listed.returncode != 0:
+        raise CoordinatorError(
+            f"cannot list the git-ignored files of the runtime at {package}",
+            remedy=f"fix the repository so that 'git -C {package} ls-files --others --ignored "
+            "--exclude-standard' succeeds, then retry",
+        )
+    return frozenset(
+        entry
+        for entry in listed.stdout.decode("utf-8", "surrogateescape").split("\0")
+        if entry
+    )
+
+
+def _is_ignored(relative: str, ignored: frozenset[str]) -> bool:
+    if relative in ignored:
+        return True
+    parts = relative.split("/")
+    return any(
+        "/".join(parts[:depth]) + "/" in ignored for depth in range(1, len(parts))
+    )
 
 
 def _tree_files(root: Path) -> list[Path]:
@@ -387,7 +428,5 @@ def _validate_worktree(repo: Path, worktree: str) -> None:
     if resolved not in _registered_worktrees(repo):
         raise CoordinatorError(
             f"worktree {worktree!r} is not registered by git worktree",
-            remedy=f"create {worktree} with 'worktree create' (harness-runtime runs git outside the "
-            "agent sandbox) or with 'git worktree add', or pass a worktree already registered by "
-            "git worktree",
+            fmea=FmeaId.WORKTREE_NOT_REGISTERED,
         )

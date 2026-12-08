@@ -1,9 +1,12 @@
-/* Agent activity: the mockup's #agent-activity. The summary, the KPI row and the Overview tab
-   (step sources, sessions with ticket, status and role filters, the session route) come from the
-   live step feed; the session events from the batch's audit chronology; Timeline and Statistics
-   from the ledger snapshot and the live feed. Native-permission decisions have no mockup slot and
-   follow the mockup blocks (H4). */
-import { useState } from "react";
+/* Agent activity: the mockup's #agent-activity. The header carries the session facts and the step
+   sources; the Overview tab holds the sessions with ticket, status and role filters on the left
+   and, on the right, one panel of the session route and its tabs (#1388). Timeline and Statistics
+   come from the ledger snapshot and the live feed. Native-permission decisions have no mockup slot
+   and follow the mockup blocks (H4). `?batch=<id>`, the link of an Orchestration batch card,
+   narrows the sessions to that batch's dispatches until its chip is reset. On a desktop window
+   the page fits the window: the lists and the open tab scroll inside their blocks. */
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { DecisionPanel } from "../decisions/DecisionPanel";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
@@ -13,21 +16,17 @@ import {
   ActivityStats,
   ActivityTimeline,
   SessionRoute,
-  WorkKpis,
-  WorkSummary,
   statusCounts,
 } from "../steps/ActivityViews";
 import type { SessionStatus } from "../steps/ActivityViews";
-import { ExecutionPanel } from "../steps/ExecutionPanel";
-import { InProcessPanel } from "../steps/InProcessPanel";
-import { SessionEvents } from "../steps/SessionEvents";
+import { SessionTabs } from "../steps/SessionTabs";
 import { StepFilters, newestFirst } from "../steps/StepFilters";
-import { StepList } from "../steps/StepList";
+import { MarkDeleteConfirm } from "../steps/MarkDeleteConfirm";
 import { StepSources } from "../steps/StepSources";
 import { useLiveSteps } from "../steps/useLiveSteps";
+import { useMarkDelete } from "../steps/useMarkDelete";
 import { TabList, TabPanels } from "../views/Tabs";
 import { parseOrchestration } from "../ws/ledger";
-import { filterSteps } from "../ws/steps";
 import type { StepFilter } from "../ws/steps";
 
 type Tab = "overview" | "timeline" | "stats";
@@ -40,17 +39,30 @@ export function AgentActivity() {
   const [status, setStatus] = useState<"all" | SessionStatus>("all");
   const [tab, setTab] = useState<Tab>("overview");
   const [ticket, setTicket] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const batch = params.get("batch") || null;
   const now = Date.now();
   const counts = statusCounts(live.dispatches);
-  const tickets = [...new Set(live.dispatches.map((entry) => entry.ticket).filter(Boolean))].sort((a, b) =>
+  const inBatch = batch ? live.dispatches.filter((entry) => entry.batch_id === batch) : live.dispatches;
+  const tickets = [...new Set(inBatch.map((entry) => entry.ticket).filter(Boolean))].sort((a, b) =>
     b.localeCompare(a, undefined, { numeric: true }),
   );
-  const scoped = ticket ? live.dispatches.filter((entry) => entry.ticket === ticket) : live.dispatches;
+  const scoped = ticket ? inBatch.filter((entry) => entry.ticket === ticket) : inBatch;
   const ids = new Set(scoped.map((entry) => entry.dispatch_id));
-  const steps = ticket ? live.steps.filter(({ step }) => ids.has(step.dispatch_id ?? "")) : live.steps;
+  const steps = ticket || batch ? live.steps.filter(({ step }) => ids.has(step.dispatch_id ?? "")) : live.steps;
   const session = scoped.find((entry) => entry.dispatch_id === filter.dispatch) ?? newestFirst(scoped)[0] ?? null;
+  const marking = useMarkDelete(() => ledger.refresh(true));
+  // A dispatch marked for deletion leaves the roster: its selection is dropped with it.
+  const selectedGone = filter.dispatch !== null && !live.dispatches.some((entry) => entry.dispatch_id === filter.dispatch);
+  useEffect(() => {
+    if (selectedGone) setFilter((current) => ({ ...current, dispatch: null }));
+  }, [selectedGone]);
   const chooseTicket = (next: string | null) => {
     setTicket(next);
+    setFilter({ ...filter, dispatch: null });
+  };
+  const clearBatch = () => {
+    setParams({});
     setFilter({ ...filter, dispatch: null });
   };
   const prState = session ? (ledger.data?.ledger.batches.find((batch) => batch.batch_id === session.batch_id)?.pr_state ?? null) : null;
@@ -73,6 +85,7 @@ export function AgentActivity() {
           </div>
         </div>
         <div className="actions">
+          <StepSources />
           <button className="btn" type="button" onClick={() => ledger.refresh(true)}>
             <Icon name="refresh" /> {t("Обновить")}
           </button>
@@ -89,15 +102,10 @@ export function AgentActivity() {
           </div>
         </div>
       ) : null}
-      <div className="work-stats">
-        <WorkSummary dispatches={live.dispatches} />
-        <WorkKpis dispatches={live.dispatches} analytics={ledger.data?.analytics ?? null} now={now} />
-      </div>
       <TabList id="work" label={section("Ход работы")} className="orch-tabbar work-tabbar" tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
       <TabPanels id="work" tabs={tabs} value={tab} className="work-panel">
       {tab === "overview" ? (
         <>
-          <StepSources />
           <div className="work-grid">
             <StepFilters
               dispatches={scoped}
@@ -110,15 +118,37 @@ export function AgentActivity() {
               tickets={tickets}
               ticket={ticket}
               onTicket={chooseTicket}
+              batch={batch}
+              onClearBatch={clearBatch}
+              onMarkDelete={marking.request}
+              roster={live.dispatches}
             />
-            <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now}>
-              <InProcessPanel session={session} />
-              <ExecutionPanel session={session} />
-            </SessionRoute>
+            <div className="work-side">
+              {/* The route and the tabs are one session: one panel (#1388). */}
+              <section className="panel work-session-box">
+                <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now} />
+                <SessionTabs session={session} />
+              </section>
+              {marking.running ? (
+                <p className="small muted" role="status" id="mark-delete-notice" data-kind="running">
+                  {t("Пометка на удаление…")}
+                </p>
+              ) : marking.notice ? (
+                <p
+                  className={marking.notice.kind === "err" ? "command-refusal err" : "small muted"}
+                  role={marking.notice.kind === "err" ? "alert" : "status"}
+                  id="mark-delete-notice"
+                  data-kind={marking.notice.kind}
+                >
+                  {marking.notice.text}
+                </p>
+              ) : null}
+              {marking.pending ? (
+                <MarkDeleteConfirm target={marking.pending} onConfirm={marking.confirm} onClose={marking.cancel} />
+              ) : null}
+              <DecisionPanel kinds={["native-permission"]} hideWhenEmpty quietErrors />
+            </div>
           </div>
-          <SessionEvents session={session} />
-          <StepList steps={filterSteps(steps, filter)} unavailable={live.orchestration === "unavailable"} />
-          <DecisionPanel kinds={["native-permission"]} hideWhenEmpty />
         </>
       ) : tab === "timeline" ? (
         <ActivityTimeline ledger={ledger.data?.ledger ?? null} now={now} />

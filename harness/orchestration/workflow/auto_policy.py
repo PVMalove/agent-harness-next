@@ -18,8 +18,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration import verification_plan
 from harness.orchestration.core import utils
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.config import (
     _auto_retry_min_severity,
     _continuation_policy,
@@ -61,6 +63,7 @@ from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import carried_items
 from harness.orchestration.workflow import commit_plan as plan_rules
+from harness.orchestration.workflow import scope_extension
 from harness.orchestration.workflow import (
     decisions,
     failure_classifier,
@@ -525,6 +528,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
             "sign": "configuration",
             "stages": _stage_evidence(failed),
             "remedy": PLAN_CONFIGURATION_REMEDY,
+            "fmea": FmeaId.VERIFICATION_PLAN_PATH_REJECTED.value,
         },
     )
 
@@ -990,6 +994,20 @@ def pending_stop(
         decisions._revalidate_pending(repo, root, config, batch, dispatch, report)
     except CoordinatorError as exc:
         return validation_stop(repo, batch, exc)
+    # The decision appends the report's scope extension inside the writer's ceiling before its
+    # gates (issue #1345): judge the report on that scope, not on the scope without it.
+    requested = scope_extension.requested_paths(batch, report)
+    if requested:
+        try:
+            scope_extension.check_ceiling(repo, config, batch, requested)
+        except CoordinatorError as exc:
+            return validation_stop(repo, batch, exc)
+        batch = scope_extension.policy_preview(
+            batch,
+            requested,
+            str(report["scope_extension"]["reason"]),
+            pending[0]["dispatch_id"],
+        )
     try:
         return resolve(repo, root, config, batch, dispatch, report, Inputs()).stop
     except CoordinatorError:
@@ -1027,10 +1045,12 @@ def resolve(
             "project that still chooses it",
             remedy="decide the report with batch decide and --approved-by",
         )
-    if "auto_stop" in batch or batch.get("manual_recovery"):
+    if not approvals.auto_resumed(batch):
         raise CoordinatorError(
-            "the automatic path of this batch stopped, so a human decides every later step",
-            remedy="show batch auto-report to a human; decide with batch decide and --approved-by",
+            "the automatic path of this batch stopped, so a human decides every later step "
+            "until a human recovery hands it back with --resume-auto",
+            remedy="show batch auto-report to a human; the human decides with batch decide and "
+            "--approved-by, or recovers the stop with batch resume-stop --resume-auto",
         )
     if dispatch.get("role") == resolver_state.RESOLVER_ROLE:
         raise CoordinatorError(
@@ -1111,7 +1131,7 @@ def resolve(
                     )
                 )
             outside = plan_rules.paths_outside_scope(
-                plan or [], batch.get("allowed_paths")
+                plan or [], effective_allowed_paths(batch)
             )
             if outside:
                 return Resolution(
@@ -1255,7 +1275,7 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         None,
     )
     route = record["evidence"]["route_preview"] if record is not None else None
-    stop = batch.get("auto_stop")
+    stop = approvals.current_stop(batch)
     return {
         "batch_id": batch["batch_id"],
         "outcome": "stopped" if stop is not None else "decided",
@@ -1266,7 +1286,8 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         "stop": stop,
         "batch_state": batch["state"],
         "next_action": "show the final auto report (batch auto-report) to a human; every "
-        "later step of this batch needs --approved-by"
+        "later step of this batch needs --approved-by until the human recovers the stop with "
+        "batch resume-stop --resume-auto"
         if stop is not None
         else batch.get("next_action"),
     }

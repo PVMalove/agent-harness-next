@@ -31,6 +31,20 @@ TOOL_ERROR_RE = re.compile(
     re.IGNORECASE,
 )
 ERROR_MESSAGE_RE = re.compile(r"^(?:ERROR|FATAL):\s*(?P<message>.+)$")
+# An argparse usage error of the wrapped command itself: no check ran (ADR 0041, FMEA
+# test-command-usage-error). The literals repeat harness/fmea/catalog.toml, which a target
+# project does not install; a parity test keeps them equal.
+USAGE_LINE_RE = re.compile(r"^(?:ERROR:\s*)?usage:\s", re.IGNORECASE)
+USAGE_ERROR_RE = re.compile(
+    r"^\S.*?: error: (?:unrecognized arguments|the following arguments are required|argument )"
+)
+USAGE_FMEA_ID = "780459a6-a824-4bd0-9cd2-71eb9624633a"
+USAGE_FMEA_TITLE = "test-command-usage-error"
+USAGE_FMEA_RECOVERY = (
+    "read the `<tool>: error:` line of the summary, split glued commands so that each "
+    "`test_summary.py -- bash -lc '<cmd>'` call runs exactly one command, correct the named "
+    "argument, then run the same check again"
+)
 _GATE_RUNNER: ModuleType | None = None
 
 
@@ -154,6 +168,14 @@ def collect_diagnostics(lines: list[str], max_diagnostics: int) -> list[str]:
     return diagnostics
 
 
+def usage_error(lines: list[str]) -> str | None:
+    """The `<tool>: error:` line of an argparse usage error in the output, if any."""
+    stripped = [line.strip() for line in lines if not line.strip().startswith("$ ")]
+    if not any(USAGE_LINE_RE.match(line) for line in stripped):
+        return None
+    return next((line for line in stripped if USAGE_ERROR_RE.match(line)), None)
+
+
 def _start_failure(capture: IO[str], error: BaseException) -> int:
     """Remove the unused log and print the summary of a command that could not start."""
     # Windows cannot delete a file that is still open.
@@ -251,6 +273,11 @@ def summarize(
         for diagnostic in diagnostics:
             print(f"- {diagnostic}")
     print(f"Full log: {log_path.as_posix()}")
+    usage = usage_error(sanitized_lines)
+    if usage is not None:
+        print(f"Usage error: {usage}")
+        print(f"FMEA: {USAGE_FMEA_ID} ({USAGE_FMEA_TITLE})")
+        print(f"Remedy: {USAGE_FMEA_RECOVERY}")
     return exit_code
 
 

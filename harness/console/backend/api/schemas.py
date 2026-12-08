@@ -273,9 +273,9 @@ class ConfigurationSnapshotRequest(_Strict):  # type: ignore[explicit-any]
     type: Literal["configuration.snapshot"]
     force: bool = False
     # A saved version whose masked content the reply adds as `version`.
-    version: (
-        Annotated[str, Field(pattern=f"^{CONFIGURATION_VERSION_ID}$")] | None
-    ) = None
+    version: Annotated[str, Field(pattern=f"^{CONFIGURATION_VERSION_ID}$")] | None = (
+        None
+    )
 
 
 AdvisorProvider = Literal["codex", "claude"]
@@ -335,6 +335,12 @@ class WorkerSubscribeRequest(_Strict):  # type: ignore[explicit-any]
     offset: Annotated[int, Field(ge=0)] = 0
 
 
+class WorkerContextRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["worker.context"]
+    dispatch_id: DispatchId
+
+
 class StepsSubscribeRequest(_Strict):  # type: ignore[explicit-any]
     id: RequestId = None
     type: Literal["steps.subscribe"]
@@ -379,6 +385,7 @@ ConsoleRequest = Annotated[
     | SnapshotPageRequest
     | WorkerStepsRequest
     | WorkerSubscribeRequest
+    | WorkerContextRequest
     | StepsSubscribeRequest,
     Field(discriminator="type"),
 ]
@@ -797,6 +804,36 @@ class WorkerStepsReply(_Envelope):  # type: ignore[explicit-any]
     page: WorkerStepsPage
 
 
+class ReadinessCheck(_Strict):  # type: ignore[explicit-any]
+    name: Literal["Checkout", "Git metadata", "Ledger / inbox", "Self-report"]
+    state: Literal["ok", "fail", "skipped"]
+
+
+class WorkerContextView(_Strict):  # type: ignore[explicit-any]
+    """The launch facts and environment checks of one dispatch, the «Доступы» tab (#1388); ""
+    for a fact the ledger does not record. The worktree is its directory name, never a path;
+    `failure_error` is redacted."""
+
+    dispatch_id: str
+    role: str
+    runtime: str
+    model: str
+    effort: str
+    access_mode: str
+    runtime_session_id: str
+    snapshot_commit: str
+    worktree: str
+    failure_kind: str
+    failure_error: str
+    readiness: list[ReadinessCheck]
+
+
+class WorkerContextReply(_Envelope):  # type: ignore[explicit-any]
+    type: Literal["worker.context"]
+    ok: Literal[True]
+    context: WorkerContextView
+
+
 class ObservedSelfReport(_Strict):  # type: ignore[explicit-any]
     """The model an in-process worker reported for itself."""
 
@@ -841,10 +878,15 @@ class ExecutionSummary(_Strict):  # type: ignore[explicit-any]
 
 
 class RosterDispatch(_Strict):  # type: ignore[explicit-any]
-    """A dispatch of the journal view; the timing is read for a live dispatch only ("" and
-    false otherwise), and the observation for an in-process dispatch only (null otherwise).
+    """A dispatch of the journal view; its timing is "" until read, `last_event_at` of a
+    dispatch that is not live is when it ended, and `silent` is true for a live dispatch only.
+    The observation is set for an in-process dispatch only (null otherwise).
     `purpose` is `work` or `publish` once its record was read; `execution` is set for a
-    dispatch whose execution the runtime supervises."""
+    dispatch whose execution the runtime supervises. `batch_created_at` is when the batch was
+    created ("" until the journal view carries it); the roster lists tasks by descending ticket
+    number and the batches of one task from newest to oldest. `batch_deletable` is true when the
+    coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
+    listed."""
 
     dispatch_id: str
     batch_id: str
@@ -852,6 +894,8 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     role: str
     state: str
     batch_state: str
+    batch_deletable: bool
+    batch_created_at: str
     branch: str
     started_at: str
     last_event_at: str
@@ -992,6 +1036,7 @@ ConsoleReply = (
     | SnapshotPageReply
     | OrchestrationLockReply
     | WorkerStepsReply
+    | WorkerContextReply
     | StepsRosterReply
     | StepsReply
     | AdvisorCheckReply

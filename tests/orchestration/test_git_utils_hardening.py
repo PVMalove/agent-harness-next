@@ -108,3 +108,17 @@ def test_patch_id_of_a_real_commit_is_stable(repo: Path) -> None:
     assert first == git_utils._patch_id(repo, "HEAD")
     assert git_utils._git_is_ancestor(repo, "HEAD~1", "HEAD") is True
     assert git_utils._git_is_ancestor(repo, "HEAD", "HEAD~1") is False
+
+
+def test_changed_files_keep_a_non_ascii_path_unquoted(repo: Path) -> None:
+    # core.quotepath=true is git's default: without -z git prints this path quoted in octal.
+    _run(repo, "config", "core.quotepath", "true")
+    base = _run(repo, "rev-parse", "HEAD")
+    name = "service/migrations/2026_12_02_1200_uuid_и_outbox.py"
+    (repo / "service" / "migrations").mkdir(parents=True)
+    (repo / name).write_text("revision = '1'\n", encoding="utf-8")
+    _run(repo, "add", name)
+    _run(repo, "commit", "-q", "-m", "cyrillic migration")
+
+    assert git_utils._changed_files_between(repo, base, "HEAD") == [name]
+    assert git_utils._commit_changed_files(repo, "HEAD") == [name]

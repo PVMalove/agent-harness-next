@@ -25,6 +25,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
     sys.modules["harness"] = importlib.util.module_from_spec(_spec)
 
 from harness.errors import HarnessError, PolicyError, print_and_exit
+from harness.fmea.ids import FmeaId
 from harness.repo_map.backend import BundleParserBackend, ParserBackend
 from harness.repo_map.budget import select_within_budget, sized
 from harness.repo_map.cache import cache_key, read_cache, write_cache
@@ -119,8 +120,8 @@ def _build_map(
     }
     if sized(payload)[1] > max_tokens:
         raise PolicyError(
-            "--max-tokens is too small for Repo Map metadata",
-            remedy="raise --max-tokens or use a smaller policy tier and limits",
+            f"--max-tokens={max_tokens} is too small for Repo Map metadata",
+            fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED,
         )
     return select_within_budget(payload, ordered, files, edges, diagnostics, max_tokens)
 
@@ -134,8 +135,8 @@ def _check_budget(max_tokens: int, policy: RepoMapPolicy) -> None:
         )
     if policy.max_tokens is not None and max_tokens > policy.max_tokens:
         raise PolicyError(
-            "--max-tokens exceeds repo_map_policy.max_tokens",
-            remedy="lower --max-tokens or raise repo_map_policy.max_tokens in the project config",
+            f"--max-tokens={max_tokens} exceeds repo_map_policy.max_tokens={policy.max_tokens}",
+            fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED,
         )
 
 
@@ -149,7 +150,7 @@ def _allowed_paths(repo: Path, pinned: str, policy: RepoMapPolicy) -> list[str]:
     if len(paths) > policy.max_files:
         raise PolicyError(
             f"Repo Map has {len(paths)} policy-approved files, above repo_map_policy.max_files={policy.max_files}",
-            remedy="narrow repo_map_policy.allow_paths or raise repo_map_policy.max_files deliberately",
+            fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED,
         )
     return paths
 

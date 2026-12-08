@@ -28,7 +28,7 @@ export function installRows(
     ["Skills snapshot", String(state.skills), `drift ${overview.drift_files ?? "—"} · ${t("{count} управляемых файлов", { count: state.managed_files })}`, word(overview.drift === "clean" ? "clean" : "drift"), overview.drift === "clean" ? "ok" : "warn"],
     ["Managed files", String(state.managed_files), ".harness/harness.lock", word("ok"), "ok"],
     ["Hook policy", t("нет данных"), t("Снимок не содержит политику хуков"), t("нет данных"), "info"],
-    ["Runtime store", store?.schema != null ? `schema ${store.schema}` : t("нет данных"), store ? `generation ${store.generation ?? "—"} · audit ${store.audit_records ?? "—"}` : "—", store ? store.authority : t("нет данных"), store ? "ok" : "info"],
+    ["Runtime store", store?.schema != null ? `schema ${store.schema}` : t("нет данных"), store ? `${store.generation ?? "generation —"} · audit ${store.audit_records ?? "—"}` : "—", store ? store.authority : t("нет данных"), store ? "ok" : "info"],
     ["harness.lock", state.updated_at || "—", t("Lock обновлён"), word(state.updated_at ? "ok" : "missing"), state.updated_at ? "ok" : "err"],
   ];
 }

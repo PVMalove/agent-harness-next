@@ -240,8 +240,16 @@ def test_invalid_gate_thresholds_are_rejected(
 
 
 def _baseline_corpus(tmp_path: Path, filename: str) -> Path:
-    """Build current or historical source bytes, with every input pinned by its stored hash."""
+    """Build current or historical source bytes, with every input pinned by its stored hash.
+
+    The corpus comes from the snapshots in ``fixtures/``, never from the live ``CONTEXT.md`` and
+    ADRs, so editing them does not break the measurement (#1311). The historical baseline takes
+    its archived originals first and the current snapshot for every unchanged source.
+    """
     baseline = json.loads(GOLDEN.with_name(filename).read_text(encoding="utf-8"))
+    current = json.loads(
+        (GOLDEN.parent / "fixtures/current-corpus.json").read_text(encoding="utf-8")
+    )
     archived = (
         json.loads(
             (GOLDEN.parent / "fixtures/initial-corpus.json").read_text(encoding="utf-8")
@@ -249,17 +257,12 @@ def _baseline_corpus(tmp_path: Path, filename: str) -> Path:
         if filename == "baseline_fts5_initial.json"
         else {}
     )
-    root = GOLDEN.resolve().parents[2]
     configure(tmp_path)
     for path, digest in baseline["source_hashes"].items():
-        raw = (
-            archived[path].encode("utf-8")
-            if path in archived
-            else (root / path).read_bytes()
-        )
+        raw = (archived[path] if path in archived else current[path]).encode("utf-8")
         assert (
             hashlib.sha256(raw).hexdigest() == digest
-        ), "baseline corpus changed; re-evaluate explicitly"
+        ), "baseline corpus changed; run python scripts/memory_baseline.py refresh"
         source(tmp_path, path, raw.decode("utf-8"))
     assert build(tmp_path)["indexed"] == len(baseline["source_hashes"])
     return tmp_path

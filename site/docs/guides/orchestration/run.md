@@ -43,7 +43,8 @@ candidate commit после finding или упавшего QA снова про
 Режим, независимый от runtime, не имеет команды «запустить всех». Coordinator CLI ведёт записи по
 пути `planned → awaiting-approval ↔ active → completed`. Состояния `paused`, `blocked` и `failed`
 восстановимы, `abandoned` означает окончательный отказ. После ручного восстановления действует
-политика `manual_all`.
+политика `manual_all`, если человек не вернул batch в `auto` флагом `--resume-auto` команды
+`batch resume-stop` или `batch rewind`.
 
 Что делает coordinator при каждой `approval_policy`:
 
@@ -120,7 +121,8 @@ candidate commit после finding или упавшего QA снова про
    Architect кладёт предложенный план коммитов в поле `commit_plan` отчёта. `report submit`
    проверяет его по тем же правилам, что и файл плана ниже. Команда отказывает, если путь плана
    лежит вне `allowed_paths` batch. Brief каждой роли называет эти пути в поле `allowed_paths`.
-   Accept такого отчёта закрепляет план без файла. Если в отчёте плана нет, accept может закрепить
+   Исключение — путь, который отчёт объявил в поле `scope_extension`: тогда batch расширяет scope
+   (см. [«Расширение scope batch»](decisions.md#scope-extension)). Accept такого отчёта закрепляет план без файла. Если в отчёте плана нет, accept может закрепить
    план из файла:
 
    ```bash
@@ -181,7 +183,7 @@ candidate commit после finding или упавшего QA снова про
    coordinator снова проверяет report, поэтому старый записанный отчёт с неизвестным результатом
    тоже получит отказ. Неизменяемый report не редактируют. Для уже записанного отчёта или
    остановленного batch оператор отдельно выбирает существующий маршрут восстановления. После
-   `resume-stop` политика `auto` не возвращается.
+   `resume-stop` политика `auto` возвращается, только если человек передал `--resume-auto`.
 
    До следующего dispatch coordinator записывает отдельное решение. При `manual_all` или нечистом
    report человек принимает report, делает override предупреждения или требует retry. При

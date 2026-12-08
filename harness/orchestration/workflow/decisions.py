@@ -36,6 +36,7 @@ from harness.orchestration.core.constants import (
     DEVELOPER_RETRY_DECISIONS,
     INCOMPLETE_ITEM_TARGET_ROLES,
     dispatch_role_for_action,
+    OPEN_DISPATCH_STATUSES,
     OPERATIONAL_REASON_CATEGORIES,
     RETRY_REASON_CATEGORIES,
     RecoveryRoute,
@@ -48,6 +49,7 @@ from harness.orchestration.core.git_utils import (
     _fetch_ref_tip,
     _remote_branch_tip,
 )
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -88,6 +90,7 @@ from harness.orchestration.workflow import rebase
 from harness.orchestration.workflow import rebaser
 from harness.orchestration.workflow import resolver_state
 from harness.orchestration.workflow import supersede
+from harness.orchestration.workflow import scope_extension
 from harness.orchestration.workflow.attention import (
     _apply_attention,
     _attention_findings,
@@ -106,6 +109,7 @@ from harness.orchestration.workflow.history import (
 from harness.orchestration.workflow.reports import (
     _validate_report_in_batch,
     report_scope_warnings,
+    scope_extension_paths,
 )
 
 AUTO_ACCEPT_RATIONALE = "Auto-accepted due to low_risk policy and clean report"
@@ -126,7 +130,7 @@ def _auto_accept_policy(
     config: JsonObject, batch: JsonObject, dispatch: JsonObject, report: JsonObject
 ) -> str | None:
     """Return the policy authorized to decide this clean, non-milestone report."""
-    if batch.get("manual_recovery"):
+    if not approvals.auto_resumed(batch):
         return None
     policy = config.get("approval_policy")
     if policy != batch.get("approval_policy") or policy not in {
@@ -135,8 +139,8 @@ def _auto_accept_policy(
         "auto",
     }:
         return None
-    # A recorded auto stop is irreversible for the batch: a human decides every report after it.
-    if policy == "auto" and "auto_stop" in batch:
+    # A stop holds the batch until a human recovery hands it back with --resume-auto (ADR 0047).
+    if policy == "auto" and not approvals.auto_resumed(batch):
         return None
     if (
         report.get("outcome") != "completed"
@@ -735,6 +739,7 @@ def _retry_routing(
     explicit_by: str = "approver",
     developer_forced: bool = False,
     writer_role: str = "developer",
+    scope_extended: bool = False,
 ) -> JsonObject:
     """Decide where a ``retry`` goes, from structured report data only (no I/O).
 
@@ -863,6 +868,20 @@ def _retry_routing(
         category = TOOLING_REASON_CATEGORY
         basis = "the blocked report carries a structured tooling_blocker (tool, command, message)"
         failure = failure_domains.structured(FailureDomain.TOOLING, "tooling_blocker")
+    elif (
+        explicit_category is None
+        and stage == "developer"
+        and outcome == "blocked"
+        and scope_extended
+    ):
+        # Issue #1377: the developer stopped for a path outside the batch scope and asked for it
+        # in scope_extension, and the batch scope now holds every requested path (the auto policy
+        # or `batch extend-scope` appended them). The developer runs again on the requirements
+        # with the wider scope. The code_test domain spends a developer retry, so the budget
+        # bounds a developer that keeps asking. Without the extension the cause stays unknown.
+        category = RetryReason.REQUIREMENTS
+        basis = "the blocked developer report carries a structured scope_extension, and the batch scope now holds its paths"
+        failure = failure_domains.structured(FailureDomain.CODE_TEST, "scope_extension")
     elif explicit_category == TOOLING_REASON_CATEGORY:
         category = RetryReason.UNKNOWN
         basis = f"the approver named tooling, but outcome={outcome} carries no structured tooling_blocker"
@@ -1145,6 +1164,30 @@ def _abandon_routing(stage: str, report: JsonObject, moment: str) -> JsonObject:
     }
 
 
+def _close_open_statuses(
+    ledger: LifecycleLedger, root: Path, batch: JsonObject, state: str, moment: str
+) -> None:
+    """Move every live ``dispatch_status`` of the batch to ``state`` (invariant I2, ADR 0048).
+
+    The status row decides, not the batch entry: an entry the batch already counts as settled
+    can still have a live status, and a batch closed over it would break the invariant.
+    """
+    for entry in batch.get("dispatches", []):
+        status_path = (
+            _records_root(root)
+            / DispatchStatusRecord.directory
+            / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
+        )
+        # The store epoch has no file behind the path: ask the view.
+        if not state_view.exists(status_path):
+            continue
+        status = _load_dispatch_status(root, entry["dispatch_id"])
+        if status.get("state") not in OPEN_DISPATCH_STATUSES:
+            continue
+        status.update({"state": state, "updated_at": moment})
+        _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+
+
 def _abandon_open_dispatches(
     ledger: LifecycleLedger, root: Path, batch: JsonObject, moment: str
 ) -> list[str]:
@@ -1155,16 +1198,7 @@ def _abandon_open_dispatches(
             continue
         entry["state"] = "abandoned"
         abandoned.append(entry["dispatch_id"])
-        status_path = (
-            _records_root(root)
-            / DispatchStatusRecord.directory
-            / f"{_safe_id(entry['dispatch_id'], 'dispatch')}.json"
-        )
-        # The store epoch has no file behind the path: ask the view.
-        if state_view.exists(status_path):
-            status = _load_dispatch_status(root, entry["dispatch_id"])
-            status.update({"state": "abandoned", "updated_at": moment})
-            _replace_record(ledger, DispatchStatusRecord.from_dict(status))
+    _close_open_statuses(ledger, root, batch, "abandoned", moment)
     return abandoned
 
 
@@ -1319,7 +1353,7 @@ def _scope_warnings(
     """
     if report.get("role") == "architect":
         return (
-            plan_rules.paths_outside_scope(plan, batch.get("allowed_paths"))
+            plan_rules.paths_outside_scope(plan, effective_allowed_paths(batch))
             if plan is not None
             else []
         )
@@ -1527,6 +1561,34 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 auto_policy.validation_stop(repo, batch, exc),
                 detected_by="batch auto-decide",
             )
+        # A report that names a scope extension (issue #1330): the approval policy appends it
+        # inside the writer's ceiling; a manual accept waits for 'batch extend-scope'.
+        requested = scope_extension.requested_paths(batch, report)
+        by_policy = auto_inputs is not None or getattr(args, "_policy_auto_accept", False)
+        if requested and by_policy and approvals.auto_active(config, batch):
+            try:
+                scope_extension.check_ceiling(repo, config, batch, requested)
+            except CoordinatorError as exc:
+                return auto_policy.persist_stop(
+                    ledger,
+                    repo,
+                    root,
+                    config,
+                    batch,
+                    auto_policy.validation_stop(repo, batch, exc),
+                    detected_by="batch auto-decide",
+                )
+            batch = scope_extension.append(
+                ledger,
+                batch,
+                requested,
+                str(report["scope_extension"]["reason"]),
+                scope_extension.policy_approval(),
+                "policy",
+                pending[0]["dispatch_id"],
+            )
+        elif requested and args.decision in {"accept", "override-warning"}:
+            raise scope_extension.pending_error(requested)
         if auto_inputs is not None:
             resolution = auto_policy.resolve(
                 repo, root, config, batch, dispatch, report, auto_inputs
@@ -1933,6 +1995,14 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 # developer-retry (issue #506); every other batch with the initial developer.
                 batch["next_action"] = supersede.developer_next_action(batch)
             elif report["role"] == "verification":
+                # A verified candidate may sit on a rebase target newer than the pinned base: the
+                # rebaser's HEAD a check-only developer retry continued (issue #1306). Pin it as
+                # an accepted writer candidate pins it.
+                verified = dispatch.get("candidate_commit")
+                if isinstance(verified, str):
+                    approved = rebase.approved_target(repo, root, batch, verified)
+                    if approved is not None:
+                        batch["integration_base_commit"] = approved
                 batch["next_action"] = "risk-assessment"
             elif report["role"] == "code-review":
                 batch["next_action"] = "qa"
@@ -2033,6 +2103,23 @@ def _approver_source(approved_by: object) -> str:
     return "approver"
 
 
+def _continues_a_candidate(
+    repo: Path, batch: JsonObject, dispatch: JsonObject, report: JsonObject
+) -> bool:
+    """Whether a writer report that created no commit stopped on a candidate, not on the base.
+
+    A developer retry that only reruns its checks reports its unchanged ``snapshot_commit`` with
+    empty ``changed_files``; that snapshot is still a candidate a read-only verification can
+    judge (issue #1306). An early stop of the initial writer stays on the base and is not one."""
+    snapshot = dispatch.get("snapshot_commit")
+    if not isinstance(snapshot, str) or snapshot in {
+        batch.get("base_commit"),
+        batch.get("integration_base_commit"),
+    }:
+        return False
+    return _candidate_commit(repo, report["commit_sha"]) == snapshot
+
+
 def _decide_retry_route(
     repo: Path,
     root: Path,
@@ -2088,6 +2175,8 @@ def _decide_retry_route(
         narrowed=narrowed,
         developer_forced=force_writer,
         writer_role=owner,
+        scope_extended=bool(scope_extension_paths(report))
+        and not scope_extension.requested_paths(batch, report),
     )
     if (
         force_writer
@@ -2119,7 +2208,10 @@ def _decide_retry_route(
         stage == "developer"
         and routing["reason_category"] in OPERATIONAL_REASON_CATEGORIES
         and report.get("outcome") == "blocked"
-        and report.get("changed_files")
+        and (
+            report.get("changed_files")
+            or _continues_a_candidate(repo, batch, dispatch, report)
+        )
     ):
         candidate = _candidate_commit(repo, report["commit_sha"])
         routing = {
@@ -2265,9 +2357,11 @@ def _rebase_routing(
         )
         if carried is not None:
             return {**carried, "failure": routing.get("failure")}
+    # A rebaser rebases in the issue branch, so its report's commit is the history the retry
+    # continues, as a developer report's is (issue #1306).
     snapshot = (
         _candidate_commit(repo, report["commit_sha"])
-        if stage == "developer"
+        if stage in {"developer", "rebaser"}
         else current_candidate
     ) or batch["base_commit"]
     target = rebase.propose_target(repo, batch, snapshot)

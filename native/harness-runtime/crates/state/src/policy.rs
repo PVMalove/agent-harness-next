@@ -36,6 +36,9 @@ type Check = std::result::Result<(), String>;
 static NULL: Value = Value::Null;
 
 const AUTO_APPROVER: &str = "policy:auto";
+const AUTO_POLICY: &str = "auto";
+/// The evidence key of a human recovery event that hands a batch back to `auto` (ADR 0047).
+const RESUME_POLICY: &str = "resume_policy";
 const REMEDY: &str = "restore the record from a backup or the snapshot of installation 1.x; \
     'coordinator.py ledger validate' on installation 1.x names the same defect";
 
@@ -417,6 +420,12 @@ fn recovery_events(records: &Records<'_>, batch: &Object) -> Check {
         }
         let evidence = evidence.unwrap_or(&Object::new()).clone();
         let policy = kind == "pause";
+        // ADR 0047: only a human recovery hands a stopped batch back to `auto`.
+        if let Some(resume) = evidence.get(RESUME_POLICY)
+            && (policy || resume.as_str() != Some(AUTO_POLICY))
+        {
+            return fail("invalid recovery resume policy");
+        }
         let upgrade = field(&evidence, "runtime_upgrade");
         if !upgrade.is_null() {
             let valid = !policy
@@ -927,6 +936,57 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
     fail("batch record is incomplete")
 }
 
+/// The fields of one `scope_extensions` entry (issue #1330, ADR 0045).
+const EXTENSION_FIELDS: [&str; 7] = [
+    "approved_at",
+    "approved_by",
+    "approver",
+    "dispatch_id",
+    "extended_at",
+    "paths",
+    "reason",
+];
+
+fn non_empty_text(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.trim().is_empty())
+}
+
+/// `scope_extensions`: an absent list or a list of well-formed, approved extensions.
+pub fn scope_extensions(batch: &Object) -> Check {
+    for entry in list(batch, "scope_extensions")? {
+        let Some(entry) = entry.as_object() else {
+            return fail("batch scope_extensions holds a malformed entry");
+        };
+        let keys: std::collections::BTreeSet<&str> = entry.keys().map(String::as_str).collect();
+        let expected: std::collections::BTreeSet<&str> = EXTENSION_FIELDS.into_iter().collect();
+        let paths = entry.get("paths").and_then(Value::as_array);
+        let dispatch = field(entry, "dispatch_id");
+        let well_formed = keys == expected
+            && paths.is_some_and(|paths| !paths.is_empty() && paths.iter().all(non_empty_text))
+            && ["reason", "approved_by", "approved_at", "extended_at"]
+                .iter()
+                .all(|key| non_empty_text(field(entry, key)))
+            && matches!(field(entry, "approver").as_str(), Some("human" | "policy"))
+            && (dispatch.is_null() || non_empty_text(dispatch));
+        if !well_formed {
+            return fail("batch scope_extensions holds a malformed entry");
+        }
+    }
+    Ok(())
+}
+
+/// A replaced batch keeps every scope extension it had, in order: the list only grows.
+pub fn scope_extensions_append_only(before: &Object, after: &Object) -> Check {
+    let old = list(before, "scope_extensions")?;
+    let new = list(after, "scope_extensions")?;
+    if new.len() < old.len() || new[..old.len()] != *old {
+        return fail(
+            "batch scope_extensions is append-only: an earlier extension changed or vanished",
+        );
+    }
+    scope_extensions(after)
+}
+
 /// Check every batch of the selected generation against the batch contract of the ledger.
 ///
 /// # Errors
@@ -939,6 +999,7 @@ pub fn validate_batches(records: &Records<'_>) -> Result<()> {
         let checked = recovery_events(records, batch)
             .and_then(|()| startup_evidence(records, batch))
             .and_then(|()| operational_fields(batch))
+            .and_then(|()| scope_extensions(batch))
             .and_then(|()| immutable_plan(records, batch));
         if let Err(reason) = checked {
             return Err(Error::refused(
@@ -960,6 +1021,46 @@ mod tests {
             &text.chars().collect::<Vec<_>>(),
             &pattern.chars().collect::<Vec<_>>(),
         )
+    }
+
+    fn extension(paths: &[&str]) -> Value {
+        serde_json::json!({
+            "paths": paths,
+            "reason": "the plan needs the registry",
+            "approved_by": "policy:auto",
+            "approved_at": "2026-11-30T00:00:00+00:00",
+            "approver": "policy",
+            "dispatch_id": "dispatch-1",
+            "extended_at": "2026-11-30T00:00:01+00:00",
+        })
+    }
+
+    fn batch_with(extensions: Vec<Value>) -> Object {
+        serde_json::json!({ "scope_extensions": extensions })
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_scope_extension_must_be_well_formed() {
+        assert!(scope_extensions(&batch_with(vec![extension(&["a/**"])])).is_ok());
+        assert!(scope_extensions(&Object::new()).is_ok());
+        assert!(scope_extensions(&batch_with(vec![extension(&[])])).is_err());
+        let mut human_less = extension(&["a/**"]);
+        human_less["approver"] = Value::from("robot");
+        assert!(scope_extensions(&batch_with(vec![human_less])).is_err());
+    }
+
+    #[test]
+    fn scope_extensions_only_grow() {
+        let one = batch_with(vec![extension(&["a/**"])]);
+        let two = batch_with(vec![extension(&["a/**"]), extension(&["b/**"])]);
+        assert!(scope_extensions_append_only(&one, &two).is_ok());
+        assert!(scope_extensions_append_only(&Object::new(), &one).is_ok());
+        assert!(scope_extensions_append_only(&two, &one).is_err());
+        let rewritten = batch_with(vec![extension(&["c/**"])]);
+        assert!(scope_extensions_append_only(&one, &rewritten).is_err());
     }
 
     #[test]

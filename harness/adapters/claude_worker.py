@@ -61,6 +61,17 @@ WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 # Headless `claude -p` stops background tasks 10 minutes after the last turn and exits 0, so a
 # check left in the background loses the report (#1283). The worker session cannot start one.
 WORKER_ENVIRONMENT = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+
+
+def worker_environment(worktree: Path) -> dict[str, str]:
+    """Bind the worker's hooks to its own checkout, not to the coordinator's.
+
+    A coordinator started from a Claude Code session exports its own CLAUDE_PROJECT_DIR, the main
+    checkout. Inherited by the worker, it sends every hook and the test-author preflight there,
+    which answers project_dir_mismatch, and the developer never reaches the test author (#1331).
+    """
+    return {**os.environ, **WORKER_ENVIRONMENT, "CLAUDE_PROJECT_DIR": str(worktree)}
+
 # The notice Claude Code prints on stderr when it stops them.
 BACKGROUND_STOP_NOTICE = "Background tasks still running"
 # The line the adapter adds for that stop. The coordinator reads it from the execution stderr and
@@ -553,7 +564,7 @@ def run_worker(job: WorkerJob, receipt: Path | None = None) -> int:
     """Send task input only after the same CLI process completes the native probe."""
     with subprocess.Popen(
         job["command"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8", env={**os.environ, **WORKER_ENVIRONMENT},
+        text=True, encoding="utf-8", env=worker_environment(Path.cwd().resolve()),
     ) as process:
         assert process.stdin is not None
         output: queue.Queue[str | None] = queue.Queue(maxsize=64)

@@ -21,6 +21,7 @@ import pytest
 from harness.storage import storage_path
 
 from harness.errors import HarnessError
+from harness.fmea.ids import FmeaId
 from harness.gate_runner.gate_runner import (
     CleanRoomPolicy,
     CommandGroup,
@@ -213,9 +214,13 @@ class GateRunnerTests(unittest.TestCase):
             unknown_commit = "0" * 40
             abbreviated_commit = candidate_commit[:12]
 
-            for candidate, expected_message in (
-                (unknown_commit, "is not a commit in"),
-                (abbreviated_commit, "clean QA checkout HEAD does not match the pinned candidate commit"),
+            for candidate, expected_message, carrier in (
+                (unknown_commit, "is not a commit in", "message"),
+                (
+                    abbreviated_commit,
+                    "clean QA checkout HEAD does not match the pinned candidate commit",
+                    "remedy",
+                ),
             ):
                 with self.subTest(candidate=candidate):
                     with self.assertRaises(GateRunnerError) as raised:
@@ -226,7 +231,7 @@ class GateRunnerTests(unittest.TestCase):
                         )
                     self.assertIsInstance(raised.exception, HarnessError)
                     self.assertIn(expected_message, raised.exception.message)
-                    self.assertIn(candidate, raised.exception.remedy)
+                    self.assertIn(candidate, getattr(raised.exception, carrier))
 
     def test_dirty_clean_room_worktree_raises_with_a_status_specific_remedy(
         self,
@@ -280,7 +285,7 @@ class GateRunnerTests(unittest.TestCase):
                     subprocess.CompletedProcess(
                         [], 0, stdout="?? stray.txt\n", stderr=""
                     ),
-                    "internal invariant violated",
+                    "RCA phase of the diagnosing-bugs skill",
                 ),
             ):
                 with self.subTest(returncode=status_result.returncode):
@@ -529,7 +534,7 @@ def test_a_refused_write_of_the_checkout_is_an_environment_refusal_with_an_opera
             run_gate(["true"], CleanRoomPolicy(repo, head), stop_on_failure=True)
     runs = storage_path(repo, "runs", "qa")
     assert raised.value.remedy.startswith("environment refusal:")
-    assert str(runs) in raised.value.remedy
+    assert str(runs) in raised.value.message
     assert "test -w" in raised.value.remedy
     assert "outside the sandbox" in raised.value.remedy
     assert list(runs.iterdir()) == []
@@ -542,8 +547,8 @@ def test_an_unknown_candidate_commit_is_a_repository_or_candidate_problem(
     unknown = "0" * 40
     with pytest.raises(GateRunnerError) as raised:
         run_gate(["true"], CleanRoomPolicy(repo, unknown), stop_on_failure=True)
-    assert raised.value.remedy.startswith("repository or candidate problem:")
-    assert unknown in raised.value.remedy
+    assert raised.value.fmea is FmeaId.QA_CANDIDATE_COMMIT_MISSING
+    assert unknown in raised.value.message
     assert "environment refusal" not in raised.value.remedy
 
 
@@ -576,7 +581,7 @@ def test_an_unwritable_alternates_file_is_an_environment_refusal(
             run_gate(["true"], CleanRoomPolicy(repo, head), stop_on_failure=True)
     assert "(alternates)" in raised.value.message
     assert raised.value.remedy.startswith("environment refusal:")
-    assert "objects" in raised.value.remedy
+    assert "objects" in raised.value.message
 
 
 def test_an_unlaunchable_git_is_a_gate_error_and_leaves_no_checkout_directory(

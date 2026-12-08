@@ -27,6 +27,23 @@ Measured FTS5 with the corrected labels: recall@1/@3/@5 **0.95**, noise **0.61**
 The default quality gate **passes** its unchanged 0.60 recall@5 floor and 0.70 noise ceiling.
 The reproducibility test checks the complete report and CLI exit code 0 on that real corpus.
 
+Since #1311 the measured corpus is pinned in `fixtures/current-corpus.json`: the tests and
+`scripts/memory_vector_worker.py` read the sources from that snapshot, not from the live
+`CONTEXT.md` and ADRs, so editing the glossary or an ADR no longer breaks `scripts/verify.py`.
+Re-evaluate explicitly with one command:
+
+```bash
+python scripts/memory_baseline.py refresh   # pin the live sources and rewrite the baseline
+python scripts/memory_baseline.py --check   # list sources whose live bytes left the snapshot
+```
+
+`refresh` copies the live sources into the snapshot, moves any original bytes the initial
+baseline still needs into `fixtures/initial-corpus.json`, re-runs the FTS5 evaluation and, when the
+hashes or the report changed, writes them to `baseline_fts5.json` with the next `version`. It
+refuses to record a corpus that fails the quality gate: a retrieval regression still fails the
+test and is fixed in the code. The version notes below describe the manual re-evaluations made
+before this command existed.
+
 `baseline_fts5_initial.json` preserves the original single-label measurement byte-for-byte:
 recall@1 **0.70**, recall@3 **0.75**, recall@5 **0.85**, noise **0.83**, FAIL.
 The historical test reconstructs that dataset, verifies its original SHA-256, reproduces the
@@ -99,9 +116,11 @@ version 15.
 `fixtures/initial-corpus.json` (`CONTEXT.md`, ADR 0001 and ADR 0003). Their hashes in
 `baseline_fts5_initial.json` are re-pinned; the initial report, measured with its original labels,
 is unchanged and still fails the gate.
-Version 17 (#1312) re-evaluates `CONTEXT.md` after `b3ba27f4` adds the skill profile terms on
-`integration/skill-profiles`; only the source hash changes and the report is identical to
-version 16. `baseline_fts5_initial.json` stays unchanged.
+On `integration/skill-profiles`, #1312 re-evaluated `CONTEXT.md` after `b3ba27f4` added the skill
+profile terms, as its own version 17; only the source hash changed and the report was identical to
+version 16. The merge of `master` into that branch (#1401) replaces it: `refresh` pins the merged
+`CONTEXT.md` as version 19, and its report is identical to version 18 of `master`.
+`baseline_fts5_initial.json` stays unchanged.
 Vector comparisons must use the same reviewed
 multi-label dataset and corpus as the active FTS5 baseline; never compare across label revisions.
 

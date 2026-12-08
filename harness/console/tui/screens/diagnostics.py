@@ -508,7 +508,7 @@ class DiagnosticsScreen(ConsoleShell):
 
         text = Text()
         if self._state == "running":
-            text = _icon("skipped", muted=True) + Text(
+            text = Text(
                 tr(_RUNNING) + " " + tr("Сводка и список появятся после завершения."),
                 style=brand.PALETTE["muted"],
             )

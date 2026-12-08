@@ -24,7 +24,7 @@ _FILE_RESOURCES = (
     "skill_profiles.py",
     "context_budget.py",
 )
-_DIR_RESOURCES = ("repo_map", "health", "memory", "gate_runner")
+_DIR_RESOURCES = ("repo_map", "health", "memory", "gate_runner", "fmea")
 
 
 def _install_shipped_only_tree(tmp_path: Path) -> Path:

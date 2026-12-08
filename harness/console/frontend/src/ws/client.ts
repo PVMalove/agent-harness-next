@@ -30,6 +30,8 @@ import { advisorReader } from "./advisor";
 import type { AdvisorEvent, AdvisorProvider } from "./advisor";
 import { decisionsReader } from "./decisions";
 import type { DecisionsEvent } from "./decisions";
+import { workerReader } from "./worker";
+import type { WorkerEvent } from "./worker";
 
 export const FIRST_DELAY_MS = 500;
 export const MAX_DELAY_MS = 8000;
@@ -174,6 +176,11 @@ export interface ConsoleClient {
   readonly url: string;
   requestDecisions(): boolean;
   subscribeDecisions(listener: (event: DecisionsEvent) => void): () => void;
+  /** Read one page of a dispatch's worker steps from a log offset; a newer read supersedes it. */
+  readWorkerSteps(dispatchId: string, offset: number): boolean;
+  /** Read a dispatch's launch facts and environment checks (the «Доступы» tab). */
+  readWorkerContext(dispatchId: string): boolean;
+  subscribeWorker(listener: (event: WorkerEvent) => void): () => void;
   requestRepoMap(force?: boolean): boolean;
   subscribeRepoMap(listener: (event: RepoMapEvent) => void): () => void;
   start(): void;
@@ -231,6 +238,7 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
   const jobListeners = new Set<(event: JobEvent) => void>();
   const mapListeners = new Set<(event: RepoMapEvent) => void>();
   const decisionListeners = new Set<(event: DecisionsEvent) => void>();
+  const workerListeners = new Set<(event: WorkerEvent) => void>();
   const advisorListeners = new Set<(event: AdvisorEvent) => void>();
   // The followed jobs by id: the held output and cursor survive reconnects.
   const followed = new Map<string, LocalJob | null>();
@@ -311,6 +319,9 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
 
   const mapReader = repoMapReader(send, settle, (event) => {
     for (const listener of [...mapListeners]) listener(event);
+  });
+  const worker = workerReader(send, settle, (event) => {
+    for (const listener of [...workerListeners]) listener(event);
   });
   const decisionReader = decisionsReader(send, settle, (event) => {
     for (const listener of [...decisionListeners]) listener(event);
@@ -507,6 +518,7 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
     if (typeof id !== "string" || !id.startsWith(`${generation}-`)) return;
     if (mapReader.reply(reply)) return;
     if (decisionReader.reply(reply)) return;
+    if (worker.reply(reply)) return;
     if (advisor.reply(reply)) return;
     if (jobRequests.has(id)) {
       onJobReply(id, reply);
@@ -595,6 +607,7 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
     clearPending();
     mapReader.reset();
     decisionReader.reset();
+    worker.reset();
     // A replaced or stopped socket never reaches its onclose: pending advice ends here.
     advisor.reset();
     latestHome = null;
@@ -635,6 +648,7 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
       clearPending();
       mapReader.reset();
       decisionReader.reset();
+      worker.reset();
       advisor.reset();
       socket = null;
       stepsSubscription = null;
@@ -657,6 +671,12 @@ export function createConsoleClient(options: ClientOptions): ConsoleClient {
   return {
     url,
     requestDecisions: decisionReader.request,
+    readWorkerSteps: worker.steps,
+    readWorkerContext: worker.context,
+    subscribeWorker(listener) {
+      workerListeners.add(listener);
+      return () => workerListeners.delete(listener);
+    },
     subscribeDecisions(listener) {
       decisionListeners.add(listener);
       return () => decisionListeners.delete(listener);

@@ -375,6 +375,12 @@ def test_state_labels_cover_the_ledger_and_screen_states_in_both_languages() -> 
         assert en.isascii() and en != state.upper(), state
 
 
+def test_a_batch_being_deleted_has_its_own_state_label() -> None:
+    from harness.console.kernel.i18n_strings import state_labels
+
+    assert state_labels()["deleting"] == {"ru": "Удаляется", "en": "Being deleted"}
+
+
 def test_the_web_catalog_ships_check_titles_and_state_labels() -> None:
     import json
 

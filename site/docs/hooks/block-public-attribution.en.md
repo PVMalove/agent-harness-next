@@ -28,7 +28,7 @@ The execution logic includes:
    - `glab api` — the fields `-F`/`--field` and `-f`/`--raw-field` with the key `body`, `description`, or `title`; the value `-F key=@<path>` is read from a file.
 
    In gh, `-d` is `--draft`, in glab `-b` is `--target-branch`, and `-m` outside notes is a milestone: such flags do not count as text. All forms are read: `-t X`, `-tX`, `-t=X`, the cluster `-dt X`, `--title=X`, and repeated flags.
-5. Check of the string values and of the content of the specified files against the shared attribution pattern. The file must be reachable by a literal path: a shell variable, `-` or `@-` (stdin), and a nonexistent path block the command.
+5. Check of the string values and of the content of the specified files against the shared attribution pattern. The file must be reachable by a literal path: a shell variable, `-` or `@-` (stdin), and a nonexistent path block the command with the code `public-metadata-file-unreadable` and an FMEA entry: write the text to a file with a separate call, then repeat the publication with the literal path.
 6. For push commands and for PR/MR create/edit commands, the messages of local (unpushed) commits reachable from `HEAD` (`git log --no-merges HEAD --not --remotes`) are also checked.
 7. If the script finds prohibited substrings or hits an error while reading files or strings, it aborts the command, returns error code `2`, and prints a warning to stderr.
 

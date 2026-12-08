@@ -45,7 +45,7 @@ except Exception:
   PATTERN=${PATTERN:-^feature/issue-[0-9]+-.+}
 
   if ! echo "$BRANCH" | grep -qE "$PATTERN"; then
-    echo "Ветка '$BRANCH' не соответствует branch_pattern из .harness/project.json ('$PATTERN', .harness/instructions/git-workflow.md)." >&2
+    echo "[branch-name] Ветка '$BRANCH' не соответствует branch_pattern из .harness/project.json ('$PATTERN', .harness/instructions/git-workflow.md)." >&2
     exit 2
   fi
 

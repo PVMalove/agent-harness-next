@@ -407,6 +407,63 @@ def build_parser(
         "--reason", required=True, help="why this batch can no longer be decided"
     )
     batch_abandon.set_defaults(handler=handlers.abandon_batch)
+    batch_mark_delete = batch_commands.add_parser(
+        "mark-delete",
+        help="mark closed batches, or one dispatch of a closed batch, for deletion (ADR 0048)",
+    )
+    _common(batch_mark_delete)
+    mark_delete_selector = batch_mark_delete.add_mutually_exclusive_group(required=True)
+    mark_delete_selector.add_argument("--batch", help="one completed or abandoned batch")
+    mark_delete_selector.add_argument(
+        "--ticket", help="every closed batch of this ticket; open ones are skipped"
+    )
+    mark_delete_selector.add_argument(
+        "--integration-ref",
+        help="every closed batch of this integration/<epic> branch; open ones are skipped",
+    )
+    mark_delete_selector.add_argument(
+        "--dispatch", help="the status of one dispatch of a closed batch"
+    )
+    batch_mark_delete.add_argument("--approved-by", help="the human who approves the deletion")
+    batch_mark_delete.add_argument("--approved-at", help="when the human approved it")
+    batch_mark_delete.add_argument("--reason", help="why the work may be deleted")
+    batch_mark_delete.add_argument(
+        "--after-merge",
+        action="store_true",
+        help="approve by policy:after-merge; needs --merge-commit in origin/<base_branch>",
+    )
+    batch_mark_delete.add_argument(
+        "--merge-commit", help="the merge commit the local git finds in origin/<base_branch>"
+    )
+    batch_mark_delete.set_defaults(handler=handlers.mark_delete_batch)
+    batch_purge = batch_commands.add_parser(
+        "purge",
+        help="delete the rows of batches marked deleting from the runtime store (ADR 0048)",
+    )
+    _common(batch_purge)
+    batch_purge.add_argument(
+        "--batch", help="one batch marked deleting; without it, every batch marked deleting"
+    )
+    batch_purge.set_defaults(handler=handlers.purge_batch)
+    batch_extend_scope = batch_commands.add_parser(
+        "extend-scope",
+        help="append the paths a pending report's scope_extension (or --add-allowed-path) asks "
+        "for to the batch scope, under a human approval; the batch keeps its id",
+    )
+    _common(batch_extend_scope)
+    batch_extend_scope.add_argument("--batch", required=True)
+    batch_extend_scope.add_argument(
+        "--add-allowed-path",
+        action="append",
+        help="a repository-relative path or glob to add; repeat it; optional when the pending "
+        "report carries scope_extension",
+    )
+    batch_extend_scope.add_argument(
+        "--reason", help="why the work needs the paths; defaults to the report's reason"
+    )
+    batch_extend_scope.add_argument("--approved-by", required=True)
+    batch_extend_scope.add_argument("--approved-at", required=True)
+    batch_extend_scope.set_defaults(handler=handlers.extend_scope)
     batch_resume = batch_commands.add_parser(
         "resume", help="resume a startup-blocked batch from its accepted ledger history"
     )
@@ -436,6 +493,12 @@ def build_parser(
         action="store_true",
         help="operator confirms the worker whose self-report was refused, or whose outcome is "
         "unknown, has actually stopped; silence or a timeout is insufficient",
+    )
+    resume_stop.add_argument(
+        "--resume-auto",
+        action="store_true",
+        help="hand the batch back to approval_policy auto after this human recovery, until "
+        "its next stop; without it every later step needs --approved-by",
     )
     resume_stop.set_defaults(
         handler=handlers.resume_stopped_batch, installed_runtime_only=True
@@ -471,6 +534,12 @@ def build_parser(
         action="append",
         default=[],
         help="confirm one pending repository-relative writer path; repeat for every dirty file",
+    )
+    rewind.add_argument(
+        "--resume-auto",
+        action="store_true",
+        help="hand the batch back to approval_policy auto after this human recovery, until "
+        "its next stop; without it every later step needs --approved-by",
     )
     rewind.set_defaults(handler=handlers.rewind_batch, installed_runtime_only=True)
     batch_restore_runtime = batch_commands.add_parser(

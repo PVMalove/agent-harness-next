@@ -315,7 +315,7 @@ class CheckReportTests(unittest.TestCase):
             {"commit_map": [*MERGED, *_pairs((C1, "step-9"))]},
             r"unknown plan entries \['step-9'\]",
         )
-        self.assertIn("step-1, step-2, step-3, step-4, step-5", unknown.remedy)
+        self.assertIn("step-1, step-2, step-3, step-4, step-5", unknown.message)
         self._refused(
             {"commit_map": [*MERGED, *_pairs((C1, "step-1"))]}, "repeats the pairs"
         )
@@ -425,13 +425,13 @@ class CheckReportTests(unittest.TestCase):
 
     def test_commit_map_shape_errors_keep_their_messages(self) -> None:
         missing = self._refused({"commit_map": []}, "requires commit_map")
-        self.assertIn("one or more commit_plan entries", missing.remedy)
-        self.assertIn("rebase target", missing.remedy)
+        self.assertIn("one or more commit_plan entries", missing.message)
+        self.assertIn("rebase target", missing.message)
         missing_retry = self._refused(
             {}, "requires commit_map", _dispatch(retry=True), [C1]
         )
-        self.assertIn("one distinct commit_plan entry", missing_retry.remedy)
-        self.assertNotIn("one or more", missing_retry.remedy)
+        self.assertIn("one distinct commit_plan entry", missing_retry.message)
+        self.assertNotIn("one or more", missing_retry.message)
         self._refused(
             {"commit_map": [{"commit_sha": C1}]},
             "must contain only commit_sha and plan_entry_id",
@@ -464,7 +464,7 @@ class CheckReportTests(unittest.TestCase):
                     retry,
                     [C1, C2],
                 )
-                self.assertIn("need not close every plan entry", refused.remedy)
+                self.assertIn("need not close every plan entry", refused.message)
                 self.assertNotIn("full plan", refused.remedy)
 
     def test_a_malformed_reported_sha_names_its_report_field(self) -> None:

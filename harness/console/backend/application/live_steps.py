@@ -21,6 +21,7 @@ from ..domain.live_steps import (
     ExecutionSummary,
     InProcessObservation,
     RosterDispatch,
+    SettledDispatch,
     Step,
     agent_steps,
     chunks,
@@ -89,8 +90,10 @@ class LiveSteps:
         observation: Callable[[str], Awaitable[InProcessObservation | None]]
         | None = None,
         execution: Callable[[str], Awaitable[ExecutionSummary | None]] | None = None,
+        settled: Callable[[str], Awaitable[SettledDispatch]] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._settle_port = settled
         self._timing = timing
         self._observation = observation
         self._execution = execution
@@ -101,6 +104,8 @@ class LiveSteps:
         ] = {}
         # A dispatch out of the live states records nothing new until its state changes.
         self._settled: dict[tuple[str, str], InProcessObservation | None] = {}
+        # The timing of a dispatch out of the live states, read once until its state changes.
+        self._ended: dict[tuple[str, str], DispatchTiming | None] = {}
         self._events = events
         self._workers = workers
         self._now = now
@@ -110,35 +115,64 @@ class LiveSteps:
         self._cap = max_followed
         self._sleep = sleep
 
+    async def _settle(self, roster: tuple[RosterDispatch, ...]) -> None:
+        """Read the timing and observation of every dispatch that is not live and not yet read
+        in its state, once per dispatch, so `_timed` and `_observed` do not read it twice."""
+        if self._settle_port is None:
+            return
+        for entry in roster:
+            key = (entry.dispatch_id, entry.state)
+            if entry.state in self._live or (
+                key in self._ended and key in self._settled
+            ):
+                continue
+            try:
+                found = await self._settle_port(entry.dispatch_id)
+            except WorkerLedgerUnavailable:
+                continue  # Unknown this tick; read again on the next one.
+            self._ended[key] = found.timing
+            self._settled[key] = found.observation
+
     async def _timed(
         self, roster: tuple[RosterDispatch, ...]
     ) -> tuple[RosterDispatch, ...]:
-        """The roster with the timing of its live dispatches; the others keep none."""
+        """The roster with the timing of its dispatches: a live one is read every tick, another
+        once per state, so a finished dispatch keeps when it started and ended (#1388)."""
         if self._timing is None:
             return roster
         now = self._now()
         found: list[RosterDispatch] = []
         for entry in roster:
-            timing = None
-            if entry.state in self._live:
-                try:
-                    timing = await self._timing(entry.dispatch_id)
-                except WorkerLedgerUnavailable:
-                    pass  # Unknown this tick; the roster goes on without the timing.
-            found.append(timed(entry, timing, now))
+            live = entry.state in self._live
+            key = (entry.dispatch_id, entry.state)
+            if not live and key in self._ended:
+                found.append(timed(entry, self._ended[key], now, live=False))
+                continue
+            try:
+                timing = await self._timing(entry.dispatch_id)
+            except WorkerLedgerUnavailable:
+                # Unknown this tick; the roster goes on without the timing.
+                found.append(entry)
+                continue
+            if not live:
+                self._ended[key] = timing
+            found.append(timed(entry, timing, now, live=live))
         return tuple(found)
 
     async def _observed(
         self, roster: tuple[RosterDispatch, ...]
     ) -> tuple[RosterDispatch, ...]:
         """The roster with the ledger observation of its in-process dispatches, in any state."""
-        if self._observation is None:
+        if self._observation is None and not self._settled:
             return roster
         found: list[RosterDispatch] = []
         for entry in roster:
             key = (entry.dispatch_id, entry.state)
             if key in self._settled:
                 observation = self._settled[key]
+            elif self._observation is None:
+                found.append(entry)
+                continue
             else:
                 try:
                     observation = await self._observation(entry.dispatch_id)
@@ -170,8 +204,15 @@ class LiveSteps:
             asked, state, ended, summary = cached or (0.0, entry.state, None, None)
             if not live and ended is None:
                 ended = now
-            due = cached is None or state != entry.state or now - asked >= EXECUTION_SECONDS
-            if due and (live or (ended is not None and now - ended < EXECUTION_AFTER_END_SECONDS)):
+            due = (
+                cached is None
+                or state != entry.state
+                or now - asked >= EXECUTION_SECONDS
+            )
+            if due and (
+                live
+                or (ended is not None and now - ended < EXECUTION_AFTER_END_SECONDS)
+            ):
                 try:
                     summary = await self._execution(entry.dispatch_id)
                 except WorkerLedgerUnavailable:
@@ -205,12 +246,10 @@ class LiveSteps:
                 journal_id = page.journal_id
                 position = max(page.floor, page.head - self._backlog)
                 page = self._events.read_after(position, _BATCH_EVENTS)
+            roster = roster_from_view(page.view if page is not None else None)
+            await self._settle(roster)
             roster = await self._executed(
-                await self._observed(
-                    await self._timed(
-                        roster_from_view(page.view if page is not None else None)
-                    )
-                )
+                await self._observed(await self._timed(roster))
             )
             source = (
                 "available" if page is not None and page.available else "unavailable"

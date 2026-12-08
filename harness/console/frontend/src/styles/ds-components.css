@@ -84,6 +84,7 @@
 }
 .ds-tag {
   padding: 0 8px;
+  font-style: normal;
   border-radius: 4px;
   background: var(--ds-hover);
   color: var(--ds-muted);

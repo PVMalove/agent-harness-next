@@ -1085,3 +1085,204 @@ fn an_owned_runtime_keeps_serving_while_the_store_is_busy() {
     assert!(paths.socket.exists(), "a held lease keeps the runtime");
     assert!(!runtime.thread.as_ref().unwrap().is_finished());
 }
+
+/// The batch of the fixture ledger and its two dispatches (ADR 0048 purge tests).
+const PURGE_BATCH: &str = "batch-aaaaaaaa-0000-4000-8000-000000000001";
+const PURGE_FIRST: &str = "dispatch-11111111-0000-4000-8000-000000000001";
+const PURGE_SECOND: &str = "dispatch-22222222-0000-4000-8000-000000000002";
+/// A second batch the purge tests create next to the fixture batch.
+const OTHER_BATCH: &str = "batch-bbbbbbbb-0000-4000-8000-000000000002";
+/// The purge interval of a test runtime.
+const TEST_PURGE_INTERVAL: Duration = Duration::from_millis(20);
+
+/// Apply one `mutation` to the store of `state` in its own `state.write` request.
+fn store_write(state: &Path, id: &str, batch: &str, mutation: Value) {
+    let request = contracts::Request {
+        protocol_version: contracts::PROTOCOL_VERSION,
+        operation_id: id.to_owned(),
+        operation: "state.write".to_owned(),
+        request_deadline: u64::MAX,
+        batch_id: Some(batch.to_owned()),
+        dispatch_id: None,
+        candidate_sha: None,
+        plan_digest: None,
+        expected_revision: None,
+        fencing_token: None,
+        payload: Some(json!({"mutations": [mutation]})),
+    };
+    state::write::write(state, &request).unwrap();
+}
+
+/// The stored record at `path` with its `state` set to `value`, and its revision.
+fn with_state(state: &Path, path: &str, value: &str) -> (String, Value) {
+    let answer = state::read::read(state, Some(&json!({"paths": [path]})), None).unwrap();
+    let Value::Object(mut record) = answer.records[path].clone() else {
+        panic!("a record is an object")
+    };
+    record.insert("state".to_owned(), json!(value));
+    (
+        state::canonical::canonical_json(&Value::Object(record)),
+        json!(answer.revisions[path]),
+    )
+}
+
+/// Replace the record at `path` with its `state` set to `value`.
+fn set_state(state: &Path, id: &str, batch: &str, path: &str, value: &str) {
+    let (content, revision) = with_state(state, path, value);
+    store_write(
+        state,
+        id,
+        batch,
+        json!({"op": "replace", "path": path, "content": content, "expected_revision": revision}),
+    );
+}
+
+/// Settle the fixture batch, close it and mark it `deleting`, as `batch mark-delete` does.
+fn mark_deleting(state: &Path) {
+    let batch = format!("batches/{PURGE_BATCH}.json");
+    set_state(
+        state,
+        "op-settle",
+        PURGE_BATCH,
+        &format!("dispatch-status/{PURGE_SECOND}.json"),
+        "blocked",
+    );
+    set_state(state, "op-complete", PURGE_BATCH, &batch, "completed");
+    set_state(state, "op-mark-delete", PURGE_BATCH, &batch, "deleting");
+}
+
+/// Create the batch `OTHER_BATCH`, a copy of the fixture batch, and mark it `deleting`.
+fn other_batch_marked_deleting(state: &Path) {
+    let (content, _) = with_state(state, &format!("batches/{PURGE_BATCH}.json"), "completed");
+    let Value::Object(mut record) = serde_json::from_str::<Value>(&content).unwrap() else {
+        panic!("a record is an object")
+    };
+    record.insert("batch_id".to_owned(), json!(OTHER_BATCH));
+    let path = format!("batches/{OTHER_BATCH}.json");
+    store_write(
+        state,
+        "op-create-other",
+        OTHER_BATCH,
+        json!({"op": "create", "path": path,
+               "content": state::canonical::canonical_json(&Value::Object(record))}),
+    );
+    set_state(state, "op-mark-other", OTHER_BATCH, &path, "deleting");
+}
+
+fn batches_named(state: &Path, id: &str) -> i64 {
+    state::executions::connect(state)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM batch WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+fn audit_records(state: &Path) -> i64 {
+    state::executions::connect(state)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM audit", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// A runtime of `fixture` that serves the store of `state` and purges every `TEST_PURGE_INTERVAL`,
+/// writing its journal to `log`.
+fn purging(fixture: &Fixture, state: &Path, log: &Path) -> Running {
+    let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
+    let journal = fs::File::create(log).unwrap();
+    Running::start(
+        Server::bind_serving(paths, Some(state.to_path_buf()))
+            .unwrap()
+            .with_purge_interval(TEST_PURGE_INTERVAL)
+            .with_serve_log(Box::new(journal)),
+    )
+}
+
+/// Wait up to 10 s until `done` holds.
+fn eventually(mut done: impl FnMut() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if done() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    done()
+}
+
+/// A serving runtime deletes a batch marked `deleting` by itself, without any command.
+#[test]
+fn a_serving_runtime_purges_a_batch_marked_deleting_after_the_interval() {
+    let fixture = Fixture::new("purge-one");
+    let state_dir = cut_over(&fixture);
+    mark_deleting(&state_dir);
+    let log = fixture.root.join("serve.log");
+
+    let _runtime = purging(&fixture, &state_dir, &log);
+
+    assert!(
+        eventually(|| batches_named(&state_dir, PURGE_BATCH) == 0),
+        "the batch marked deleting stays: {}",
+        fs::read_to_string(&log).unwrap_or_default()
+    );
+}
+
+/// With no batch marked `deleting`, the purge loop writes neither the store nor the journal.
+#[test]
+fn a_serving_runtime_without_a_deleting_batch_writes_no_audit_record() {
+    let fixture = Fixture::new("purge-none");
+    let state_dir = cut_over(&fixture);
+    let log = fixture.root.join("serve.log");
+    let before = audit_records(&state_dir);
+
+    let runtime = purging(&fixture, &state_dir, &log);
+    thread::sleep(TEST_PURGE_INTERVAL * 15);
+    drop(runtime);
+
+    assert_eq!(audit_records(&state_dir), before);
+    assert_eq!(batches_named(&state_dir, PURGE_BATCH), 1);
+    assert_eq!(fs::read_to_string(&log).unwrap(), "");
+}
+
+/// A batch whose execution may still run stays, its refusal is written to the journal once, and
+/// the other batch marked `deleting` is purged all the same.
+#[test]
+fn a_batch_with_a_live_execution_stays_and_its_refusal_is_logged_while_the_other_is_purged() {
+    let fixture = Fixture::new("purge-live");
+    let state_dir = cut_over(&fixture);
+    other_batch_marked_deleting(&state_dir);
+    mark_deleting(&state_dir);
+    // A running execution of the first dispatch, as the supervisor holds it; no supervisor runs in
+    // this process, so it never becomes `lost`.
+    state::executions::connect(&state_dir)
+        .unwrap()
+        .execute(
+            "INSERT INTO executions (id, dispatch_id, state, launch_json, execution_deadline,
+                 stop_grace_seconds, poll_interval_seconds, lease_owner_json, created_at,
+                 updated_at, host, pid, start_time)
+             VALUES (?1, ?2, 'running', '{}', '2026-12-03T00:00:00Z', 30, 15, '{}',
+                 '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z', 'host', 42, '1')",
+            ["execution-live", PURGE_FIRST],
+        )
+        .unwrap();
+    let log = fixture.root.join("serve.log");
+
+    let runtime = purging(&fixture, &state_dir, &log);
+    let purged = eventually(|| batches_named(&state_dir, OTHER_BATCH) == 0);
+    thread::sleep(TEST_PURGE_INTERVAL * 10);
+    drop(runtime);
+
+    let journal = fs::read_to_string(&log).unwrap();
+    assert!(purged, "the other batch stays: {journal}");
+    assert_eq!(batches_named(&state_dir, PURGE_BATCH), 1);
+    let refusals: Vec<&str> = journal
+        .lines()
+        .filter(|line| line.contains(&format!("cannot purge batch {PURGE_BATCH}")))
+        .collect();
+    assert_eq!(refusals.len(), 1, "{journal}");
+    assert!(refusals[0].contains("execution"), "{journal}");
+    assert!(
+        !journal.contains(&format!("cannot purge batch {OTHER_BATCH}")),
+        "{journal}"
+    );
+}
