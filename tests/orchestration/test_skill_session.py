@@ -364,11 +364,14 @@ def test_release_reports_a_failed_restore_instead_of_raising(
 
 
 def test_the_runtime_repeats_the_adapter_literals() -> None:
+    from harness import skill_profiles
     from harness.orchestration.workflow import dispatch, publication
 
     assert publication.DISCOVERY_LINKS == skill_session.DISCOVERY_LINKS
     assert dispatch.SKILL_SESSIONS_REL == skill_session.SESSIONS_REL
+    assert dispatch.SKILL_SESSION_STATE == skill_session.STATE_NAME
     assert dispatch.SKILL_SESSION_MODULE_REL == ".harness/adapters/skill_session.py"
+    assert skill_session.NAME_PATTERN.pattern == skill_profiles.NAME_PATTERN.pattern
 
 
 def test_an_invalid_dispatch_id_is_refused(main: Path) -> None:

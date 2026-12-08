@@ -162,6 +162,7 @@ CANCEL_REMEDY = (
 # The skill sessions of external workers and the installed adapter module that restores them
 # (ADR 0044 §2); the paths of harness/adapters/skill_session.py.
 SKILL_SESSIONS_REL = ".harness/.sandboxes/skill-sessions"
+SKILL_SESSION_STATE = "state.json"
 SKILL_SESSION_MODULE_REL = ".harness/adapters/skill_session.py"
 
 
@@ -803,7 +804,7 @@ def restore_skill_session_links(repo: Path, dispatch_ids: list[str]) -> None:
     pending = [
         dispatch_id
         for dispatch_id in dispatch_ids
-        if (sessions / dispatch_id / "state.json").is_file()
+        if (sessions / dispatch_id / SKILL_SESSION_STATE).is_file()
     ]
     if not pending:
         return
