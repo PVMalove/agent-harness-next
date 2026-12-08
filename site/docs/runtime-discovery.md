@@ -103,7 +103,8 @@ linked worktree Claude Code находит набор main checkout через G
 добавить путь в `.gitignore`.
 
 После выхода worker-а adapter возвращает ссылкам исходные цели и флаги и удаляет каталог сессии.
-Если runtime остановлен или adapter упал, ссылки по `state.json` восстанавливают
+То же происходит, когда runtime останавливает worker сигналом SIGTERM, например по дедлайну.
+Если adapter убит или упал, ссылки по `state.json` восстанавливают
 `dispatch cancel --runtime-stopped` и recovery (`batch resume-stop`, `batch rewind`).
 `dispatch publish` отказывает, если хотя бы один коммит batch меняет `.claude/skills` или
 `.agents/skills`, и советует восстановить ссылку и пересобрать коммит.

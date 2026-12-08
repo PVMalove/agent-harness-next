@@ -103,8 +103,9 @@ switched links never reach `changed_files`. The adapter does not create a link t
 tracks nor ignores: it refuses the launch and advises adding the path to `.gitignore`.
 
 After the worker exits, the adapter returns the original targets and flags and removes the session
-directory. If the runtime was stopped or the adapter crashed, `dispatch cancel --runtime-stopped`
-and recovery (`batch resume-stop`, `batch rewind`) restore the links from `state.json`.
+directory. It does the same when the runtime stops the worker with SIGTERM, for example at its
+deadline. If the adapter was killed or crashed, `dispatch cancel --runtime-stopped` and recovery
+(`batch resume-stop`, `batch rewind`) restore the links from `state.json`.
 `dispatch publish` refuses when any batch commit changes `.claude/skills` or `.agents/skills`, and
 advises restoring the link and rebuilding the commit.
 
