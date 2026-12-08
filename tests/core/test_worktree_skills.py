@@ -112,6 +112,31 @@ def test_apply_points_links_at_the_main_profile_hides_them_from_git_and_is_idemp
     assert git(worktree, "ls-files", "-v", "--", TRACKED) == f"S {TRACKED}"
 
 
+def windows_readlink(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Emulate Windows: `os.readlink` returns an absolute target with the `\\\\?\\` prefix."""
+    real = os.readlink
+
+    def readlink(path: str | os.PathLike[str]) -> str:
+        target = real(path)
+        return "\\\\?\\" + target if os.path.isabs(target) else target
+
+    monkeypatch.setattr(os, "readlink", readlink)
+
+
+def test_a_repeat_on_windows_sees_its_own_links_and_rewrites_nothing(
+    main: Path, worktree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    windows_readlink(monkeypatch)
+    assert worktree_skills.apply_worktree_skills(main, worktree)["status"] == "applied"
+    inodes = {relative: (worktree / relative).lstat().st_ino for relative in (TRACKED, IGNORED)}
+
+    assert worktree_skills.apply_worktree_skills(main, worktree)["status"] == "unchanged"
+
+    assert {
+        relative: (worktree / relative).lstat().st_ino for relative in (TRACKED, IGNORED)
+    } == inodes
+
+
 def test_clear_restores_the_link_targets_and_index_flags_from_before(
     main: Path, worktree: Path
 ) -> None:
@@ -206,7 +231,7 @@ def test_discovery_path_taken_by_a_directory_is_refused_before_any_write(
     code, answer = run_cli(str(main), str(worktree))
 
     assert (code, answer["status"]) == (1, "refused")
-    assert IGNORED in str(answer["reason"])
+    assert str(Path(IGNORED)) in str(answer["reason"])
     assert _links(worktree) == links
     assert git(worktree, "ls-files", "-v") == flags
     assert run_cli(str(main), str(worktree), "--clear")[1]["status"] == "not_applied"

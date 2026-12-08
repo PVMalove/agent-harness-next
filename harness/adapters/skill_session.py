@@ -34,6 +34,9 @@ SESSIONS_REL = ".harness/.sandboxes/skill-sessions"
 SKILLS_REL = ".harness/skills"
 STATE_NAME = "state.json"
 STATE_SCHEMA = 1
+# Windows returns an absolute link target as `\\?\D:\...` or `\\?\UNC\server\share\...`.
+_WINDOWS_PREFIX = "\\\\?\\"
+_WINDOWS_UNC_PREFIX = "\\\\?\\UNC\\"
 # The skill name rule of harness/skill_profiles.py (NAME_PATTERN), repeated: no package import.
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 DISPATCH_PATTERN = re.compile(r"^dispatch-[A-Za-z0-9-]+$")
@@ -326,7 +329,13 @@ def _skip_worktree_flag(worktree: Path, relative: str) -> bool | None:
 
 
 def _link_target(path: Path) -> str | None:
-    return os.readlink(path) if path.is_symlink() else None
+    """The link target without the `\\\\?\\` prefix Windows adds to an absolute target."""
+    if not path.is_symlink():
+        return None
+    target = os.readlink(path)
+    if target.startswith(_WINDOWS_UNC_PREFIX):
+        return "\\\\" + target[len(_WINDOWS_UNC_PREFIX) :]
+    return target.removeprefix(_WINDOWS_PREFIX)
 
 
 def _require_link_or_absent(

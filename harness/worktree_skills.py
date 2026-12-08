@@ -28,6 +28,9 @@ from harness.skill_profiles import (
 
 STATE_NAME = "harness-worktree-skills.json"
 STATE_SCHEMA = 1
+# Windows returns an absolute link target as `\\?\D:\...` or `\\?\UNC\server\share\...`.
+_WINDOWS_PREFIX = "\\\\?\\"
+_WINDOWS_UNC_PREFIX = "\\\\?\\UNC\\"
 CHECKOUT_REMEDY = "check that the path is a Git checkout and repeat the command"
 INDEX_REMEDY = (
     "repeat the command; harness worktree-skills <repo> <worktree> --clear restores the saved links"
@@ -245,7 +248,13 @@ def _read_state(path: Path) -> dict[str, LinkState] | None:
 
 
 def _link_target(path: Path) -> str | None:
-    return os.readlink(path) if path.is_symlink() else None
+    """Цель ссылки без префикса `\\\\?\\`, который Windows добавляет к абсолютной цели."""
+    if not path.is_symlink():
+        return None
+    target = os.readlink(path)
+    if target.startswith(_WINDOWS_UNC_PREFIX):
+        return "\\\\" + target[len(_WINDOWS_UNC_PREFIX) :]
+    return target.removeprefix(_WINDOWS_PREFIX)
 
 
 def _require_link_or_absent(worktree: Path, relative: str) -> None:

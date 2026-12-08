@@ -188,6 +188,44 @@ def test_a_repeated_apply_keeps_the_first_saved_state(
     assert git(worktree, "status", "--porcelain") == ""
 
 
+def windows_readlink(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Emulate Windows: `os.readlink` returns an absolute target with the `\\\\?\\` prefix."""
+    real = os.readlink
+
+    def readlink(path: str | os.PathLike[str]) -> str:
+        target = real(path)
+        return "\\\\?\\" + target if os.path.isabs(target) else target
+
+    monkeypatch.setattr(os, "readlink", readlink)
+
+
+def test_a_repeated_apply_on_windows_rewrites_no_link(
+    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    windows_readlink(monkeypatch)
+    state = skill_session.apply(main, worktree, brief)
+    assert state is not None
+    links = [worktree / TRACKED, worktree / IGNORED, *session_dir(main).iterdir()]
+    inodes = {path: path.lstat().st_ino for path in links if path.is_symlink()}
+
+    assert skill_session.apply(main, worktree, brief) == state
+
+    assert {path: path.lstat().st_ino for path in inodes} == inodes
+
+
+def test_a_worktree_held_by_another_session_is_refused_on_windows(
+    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    windows_readlink(monkeypatch)
+    skill_session.apply(main, worktree, brief)
+
+    with pytest.raises(skill_session.SkillSessionError) as refused:
+        skill_session.apply(main, worktree, {**brief, "dispatch_id": "dispatch-other"})
+
+    assert DISPATCH in refused.value.remedy
+    assert not session_dir(main, "dispatch-other").exists()
+
+
 def test_a_link_git_neither_tracks_nor_ignores_is_refused(
     main: Path, worktree: Path, brief: dict[str, object]
 ) -> None:
