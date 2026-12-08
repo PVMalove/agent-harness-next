@@ -119,6 +119,17 @@ allowed paths. Protected branches and `integration/*` are never direct write tar
 active writer; role handoffs are sequential. A commit is evidence only after the required checks pass and its
 SHA is included in the completion report.
 
+A worker started in its worktree runs every git step as a plain single command from that directory:
+`git add <paths>`, then `git commit -m "<title>"` in a separate call. It never writes `cd <path> && git`,
+`git -C <path>`, `$VAR`, `$(...)` or a pipe around git: the runtime refuses such a command in an isolated
+worktree session, and the commit hook cannot determine its checkout.
+
+When the work needs a path outside the brief's `allowed_paths` (a registry, a generated pair, a test
+of the changed code), do not write it and do not stop silently: return `outcome: blocked` with
+`scope_extension: {"paths": [<repository-relative paths or globs>], "reason": "<why>"}` and no
+change to those paths. The batch appends the extension and keeps its id (ADR 0045); the next
+dispatch gets the wider `write_paths`.
+
 When `git add`, `git commit`, `git rebase` or `git merge` fails because the worktree's Git admin
 directory is read-only (`Unable to create '.../.git/worktrees/<name>/index.lock': Read-only file system`),
 run the same step through the runtime with

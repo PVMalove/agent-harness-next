@@ -42,7 +42,8 @@ finding or a failed QA goes through the risk assessment again.
 Runtime-neutral mode has no "start everyone" command. The coordinator CLI manages records through
 `planned → awaiting-approval ↔ active → completed`, with the recoverable states `paused`,
 `blocked`, `failed` and the final rejection `abandoned`. After a manual recovery, the effective
-policy is `manual_all`. Under `manual_all`, every
+policy is `manual_all` unless the human hands the batch back to `auto` with the `--resume-auto`
+flag of `batch resume-stop` or `batch rewind`. Under `manual_all`, every
 report leaves its dispatch in `reported` until a human decides. Under `low_risk`, the coordinator
 automatically accepts a clean completed report batch if the whole batch scope lies inside
 `low_risk_paths`. The coordinator records the decision in the ledger. Blockers, failed checks, disclosed risks, risk
@@ -109,7 +110,9 @@ in "Decisions and retries"). Opening a PR and the merge remain manual.
 
    The architect puts the proposed commit plan in the report's `commit_plan` field. `report submit`
    checks it by the same rules as the plan file below and refuses if the plan path is outside the
-   batch's `allowed_paths`: each role brief names them in `allowed_paths`. Accepting such a report pins
+   batch's `allowed_paths`: each role brief names them in `allowed_paths`. A path the report declares
+   in its `scope_extension` field is the exception: the batch then extends its scope (see
+   ["Batch scope extension"](decisions.md#scope-extension)). Accepting such a report pins
    the plan without a file. If the report does not carry a plan, accept may pin the plan from a file:
 
    ```bash
@@ -164,7 +167,8 @@ in "Decisions and retries"). Opening a PR and the merge remain manual.
    Before the decision, the coordinator checks the report again, so an old recorded report
    with an unknown result is also refused. Do not edit an immutable report;
    for an already recorded report or a stopped batch, the operator chooses an existing
-   recovery route separately. After `resume-stop`, the `auto` policy does not return.
+   recovery route separately. After `resume-stop`, the `auto` policy returns only when the human
+   passed `--resume-auto`.
 
    Before the next dispatch, the coordinator records a separate decision. Under `manual_all` or with an unclean
    report, a human accepts the report, overrides the warning, or requires a retry. Under `low_risk` and with a clean

@@ -73,7 +73,8 @@ for (const width of [1440, 390]) {
     ]);
     await expect(page.locator("[data-board-ticket]")).toHaveCount(7);
     await expect(page.locator("#board-spec")).toHaveValue("#501");
-    await expect(page.locator("#board-kpis > div")).toHaveCount(4);
+    // #1388: the counts are one line of four facts over the filters, not four tiles.
+    await expect(page.locator("#board-kpis > span")).toHaveCount(4);
     await expect(page.locator(".board-toolbar .board-search svg.hi")).toBeVisible();
     await page.locator("#board-search").fill("фильтры");
     await expect(page.locator("[data-board-ticket]")).toHaveCount(1);

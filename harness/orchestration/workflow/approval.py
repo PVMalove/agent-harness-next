@@ -35,6 +35,8 @@ from harness.orchestration.core.utils import sealed as sealed
 
 AUTO_POLICY = "auto"
 AUTO_APPROVER = f"policy:{AUTO_POLICY}"
+# The approver of `batch mark-delete --after-merge`: the merge into the base branch (ADR 0048).
+AFTER_MERGE_APPROVER = "policy:after-merge"
 
 
 def auto_configured(config: JsonObject, batch: JsonObject) -> bool:
@@ -49,16 +51,68 @@ def auto_configured(config: JsonObject, batch: JsonObject) -> bool:
     )
 
 
-def auto_active(config: JsonObject, batch: JsonObject) -> bool:
-    """Whether ``auto`` approves this batch's next step: configured and not stopped.
+# The evidence key of a human recovery event that hands the batch back to ``auto`` (ADR 0047).
+RESUME_POLICY = "resume_policy"
+RECOVERY_KINDS = frozenset({"resume-stop", "rewind"})
 
-    A recorded ``auto_stop`` is irreversible for the batch: every later step needs a human.
+
+def auto_resumed(batch: JsonObject) -> bool:
+    """Whether the batch is on its automatic path now, read from its sealed history.
+
+    A batch that never stopped is. Each ``pause`` event stops it; a human ``resume-stop`` or
+    ``rewind`` restarts it only when its evidence carries ``resume_policy: auto``, otherwise the
+    batch stays ``manual_all`` until the next human recovery that hands it back (ADR 0047).
     """
-    return (
-        auto_configured(config, batch)
-        and "auto_stop" not in batch
-        and not batch.get("manual_recovery")
-    )
+    resumed = "auto_stop" not in batch and not batch.get("manual_recovery")
+    for event in batch.get("recovery_events", []):
+        if not isinstance(event, dict):
+            return False
+        kind = event.get("kind")
+        evidence = event.get("evidence")
+        if kind == "pause":
+            resumed = False
+        elif kind in RECOVERY_KINDS:
+            resumed = (
+                isinstance(evidence, dict) and evidence.get(RESUME_POLICY) == AUTO_POLICY
+            )
+    return resumed
+
+
+def current_stop(batch: JsonObject) -> JsonObject | None:
+    """The stop that holds the automatic path now: the last pause's, else the recorded one."""
+    if auto_resumed(batch):
+        return None
+    pauses = [
+        event for event in batch.get("recovery_events", []) if event.get("kind") == "pause"
+    ]
+    if pauses and isinstance(pauses[-1].get("evidence"), dict):
+        stop = pauses[-1]["evidence"].get("stop")
+        if isinstance(stop, dict):
+            return stop
+    stop = batch.get("auto_stop")
+    return stop if isinstance(stop, dict) else None
+
+
+def auto_active(config: JsonObject, batch: JsonObject) -> bool:
+    """Whether ``auto`` approves this batch's next step: configured and not stopped now.
+
+    A stop pauses the automatic path until a human recovery hands the batch back with
+    ``--resume-auto``; without it every later step needs a human (ADR 0047).
+    """
+    return auto_configured(config, batch) and auto_resumed(batch)
+
+
+def resume_evidence(args: object, config: JsonObject, batch: JsonObject) -> JsonObject:
+    """The ``resume_policy`` evidence of a human recovery, or nothing without ``--resume-auto``."""
+    if not getattr(args, "resume_auto", False):
+        return {}
+    if not auto_configured(config, batch):
+        raise CoordinatorError(
+            "--resume-auto applies only to a batch planned under approval_policy auto in a "
+            "project that still chooses it",
+            remedy="omit --resume-auto; every later step of this batch needs --approved-by",
+        )
+    return {RESUME_POLICY: AUTO_POLICY}
 
 
 def record_auto(

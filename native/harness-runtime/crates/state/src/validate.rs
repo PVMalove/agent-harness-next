@@ -23,6 +23,7 @@ use crate::approval::{self, Approval};
 use crate::audit::{self, Broken, Verified};
 use crate::authority::{Authority, Epoch, STORE_NAME, epoch};
 use crate::canonical::sha256_hex;
+use crate::closed_batch::{LiveDispatch, Scope, live_dispatches};
 use crate::import::manifest_of;
 use crate::write::row_sha;
 
@@ -387,17 +388,35 @@ pub fn validate(state: &Path, full: bool) -> Result<Value, ErrorBody> {
     connection
         .execute_batch("PRAGMA query_only = ON;")
         .map_err(|err| Broken::from(err).to_error())?;
-    let result = (|| -> Result<Verified, Broken> {
+    let result = (|| -> Result<(Verified, Vec<LiveDispatch>), Broken> {
         connection.execute_batch("BEGIN")?;
         let verified = if full {
             full_check(&connection, &authority, state)
         } else {
             audit::verify_tail(&connection)
         };
+        // Invariant I2 (ADR 0048): a closed batch an older runtime left with a live dispatch is
+        // reported, not refused; the store stays valid.
+        let live = verified
+            .is_ok()
+            .then(|| live_dispatches(&connection, &Scope::Closed))
+            .transpose();
         let _ = connection.execute_batch("COMMIT");
-        verified
+        Ok((verified?, live?.unwrap_or_default()))
     })();
-    let verified = result.map_err(|broken: Broken| broken.to_error())?;
+    let (verified, live) = result.map_err(|broken: Broken| broken.to_error())?;
+    let warnings: Vec<Value> = live
+        .into_iter()
+        .map(|item| {
+            json!({
+                "check": "closed_batch_live_dispatch",
+                "batch_id": item.batch_id,
+                "batch_state": item.batch_state,
+                "dispatch_id": item.dispatch_id,
+                "dispatch_status": item.status,
+            })
+        })
+        .collect();
     if let Some(last) = &verified.last {
         rebuild_checkpoint(state, last);
     }
@@ -406,5 +425,6 @@ pub fn validate(state: &Path, full: bool) -> Result<Value, ErrorBody> {
         "mode": if full { "full" } else { "incremental" },
         "audit_records": verified.last.as_ref().map_or(0, |(seq, _)| *seq),
         "checked": verified.checked,
+        "warnings": warnings,
     }))
 }

@@ -26,33 +26,26 @@ import {
 import type { BoardFilters } from "./format";
 import { dropClass, moveOf, refusalCaption } from "./statusChange";
 
+/** The board's counts as one quiet line of facts over the filters, not four tiles (#1388): the
+    columns keep the height of the window; what a count forbids is its tooltip. */
 export function BoardKpis({ board }: { board: TaskBoard }) {
   const { t } = useI18n();
   const { kpis } = board;
   return (
-    <div className="board-kpis" id="board-kpis">
-      <div>
-        <span>{t("Открыто")}</span>
-        <b className="cyan">{kpis.open}</b>
-        <small>{t("из {total} задач", { total: kpis.total })}</small>
-      </div>
-      <div>
-        <span>{t("С блокерами")}</span>
-        <b className="lavender">{kpis.with_open_blockers}</b>
-        <small>{t("нельзя перенести")}</small>
-      </div>
-      <div>
-        <span>{t("В активном batch")}</span>
-        <b className="violet">{board.ledger === "ok" ? kpis.active_batch : <NoData why={t("Ledger недоступен")} />}</b>
-        <small>{t("нельзя взять в другой batch")}</small>
-      </div>
-      <div>
-        <span>{t("Обновлено")}</span>
-        <b className="blue" id="board-age">
-          {ageText(t, board.age_seconds)}
-        </b>
-        <small>{board.stale ? t("трекер недоступен") : t("назад")}</small>
-      </div>
+    <div className="home-facts board-facts-line" id="board-kpis">
+      <span>
+        {t("Открыто")} <b>{kpis.open}</b> {t("из {total} задач", { total: kpis.total })}
+      </span>
+      <span title={t("нельзя перенести")}>
+        {t("С блокерами")} <b>{kpis.with_open_blockers}</b>
+      </span>
+      <span title={t("нельзя взять в другой batch")}>
+        {t("В активном batch")} <b>{board.ledger === "ok" ? kpis.active_batch : <NoData why={t("Ledger недоступен")} />}</b>
+      </span>
+      <span>
+        {t("Обновлено")}{" "}
+        <b id="board-age">{ageText(t, board.age_seconds)}</b> {board.stale ? t("трекер недоступен") : t("назад")}
+      </span>
     </div>
   );
 }

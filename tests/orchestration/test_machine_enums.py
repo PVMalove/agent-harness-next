@@ -32,6 +32,13 @@ from tests.orchestration.legacy_state import seed_file_ledger
 
 
 class MachineStateBoundaryTests(unittest.TestCase):
+    def test_deleting_is_a_batch_and_a_dispatch_state(self) -> None:
+        """ADR 0048: a closed batch and its dispatches are marked for deletion by state."""
+        self.assertEqual(BatchState("deleting"), BatchState.DELETING)
+        self.assertEqual(DispatchState("deleting"), DispatchState.DELETING)
+        restored = DispatchStatusRecord.from_dict({"state": "deleting", "dispatches": []})
+        self.assertIs(restored.state, DispatchState.DELETING)
+
     def test_each_declared_state_round_trips_as_a_typed_value(self) -> None:
         for record, vocabulary in (
             (BatchRecord, BatchState),

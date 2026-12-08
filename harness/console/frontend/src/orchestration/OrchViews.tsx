@@ -10,8 +10,10 @@ import { href } from "../navigation";
 import { Icon } from "../icons";
 import { NoData, roleIcon, roleName } from "../steps/ActivityViews";
 import type { Figure, OrchestrationSnapshot, StageHead } from "../ws/ledger";
-import { liveSteps, miniSteps } from "./format";
+import { liveSteps } from "./format";
+import { PROGRESS_WORDS, progressClass } from "./progress";
 import { shortDispatch } from "../dispatchId";
+import { TabList, TabPanels } from "../views/Tabs";
 
 const ACTIVE = new Set(["working", "dispatched", "approved"]);
 const ATTENTION = new Set(["failed", "blocked", "auto_stop"]);
@@ -178,9 +180,6 @@ export function GateTrend({ gates }: { gates: Record<string, Figure> }) {
   );
 }
 
-/** The mockup shows three batch cards; older batches are rows of «Все тикеты». */
-export const BATCH_CARD_LIMIT = 3;
-
 const clock = (iso: string, language: string): string => {
   const at = Date.parse(iso);
   return Number.isNaN(at) ? "—" : new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
@@ -191,10 +190,29 @@ const ageSeconds = (iso: string, now: number): number | null => {
 };
 const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 
+/** How long a batch ran: an active one until now, any other until its last ledger record (a
+ * stage, a heartbeat, a report or its PR); null when the ledger records no end. The ledger keeps no
+ * close time of a batch, so its last record stands for it. */
+function batchRunSeconds(data: OrchestrationSnapshot, batch: OrchestrationSnapshot["ledger"]["batches"][number], now: number): number | null {
+  const start = Date.parse(batch.created_at);
+  if (Number.isNaN(start)) return null;
+  if (batch.state === "active") return Math.max(0, (now - start) / 1000);
+  const ends = [
+    ...data.ledger.stages.filter((stage) => stage.batch_id === batch.batch_id).flatMap((stage) => [stage.at, stage.heartbeat_at]),
+    ...data.ledger.reports.filter((report) => report.batch_id === batch.batch_id).map((report) => report.reported_at),
+    batch.pr_created_at,
+  ]
+    .map((at) => Date.parse(at))
+    .filter((at) => !Number.isNaN(at));
+  return ends.length === 0 ? null : Math.max(0, (Math.max(...ends) - start) / 1000);
+}
+
+/** A card per batch of `batch list` (the snapshot's history, newest first), each with the
+    coordinator's role progress; the ledger adds the last dispatch where it knows the batch. */
 export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnapshot; now?: number }) {
   const { t, duration, state: stateText } = useI18n();
-  const batches = [...data.ledger.batches].sort((a, b) => newestFirst(a.created_at, b.created_at)).slice(0, BATCH_CARD_LIMIT);
-  if (batches.length === 0) return <div className="report-empty">{t("Batch в ledger нет")}</div>;
+  const batches = data.history.batches;
+  if (batches.length === 0) return <div className="report-empty">{data.history.unavailable || t("Batch в ledger нет")}</div>;
   const live = liveSteps(data.ledger);
   return (
     <div className="orch-batches" id="orch-batch-cards">
@@ -207,6 +225,7 @@ export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnap
         const beat = last ? last.heartbeat_at || last.at : "";
         const label = step?.kind === "gate" ? t("ждёт гейта") : stateText(batch.state);
         const batchParam = `?batch=${encodeURIComponent(batch.batch_id)}`;
+        const activity = `${href("agent-activity")}${batchParam}`;
         return (
           <article className={`panel orch-batch ${status}`} key={batch.batch_id} data-batch={batch.batch_id}>
             <div className="orch-batch-head">
@@ -215,7 +234,9 @@ export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnap
                 <StatusIcon tone={tone} /> {label}
               </span>
             </div>
-            <h3 title={t("Названия тикета в ledger нет: показан номер и ветка")}>{`${batch.ticket || batch.batch_id} · ${batch.branch || "—"}`}</h3>
+            <h3 title={t("Названия тикета в ledger нет: показан номер и ветка")}>
+              <a href={activity}>{`${batch.ticket || batch.batch_id} · ${batch.branch || "—"}`}</a>
+            </h3>
             <div className="orch-batch-meta">
               {last ? (
                 <>
@@ -226,14 +247,19 @@ export function BatchCards({ data, now = Date.now() }: { data: OrchestrationSnap
               )}
             </div>
             <div className="orch-mini">
-              {miniSteps(data.ledger, batch, step).map((state, index) => (
-                <span key={index} className={`orch-mini-step ${state}`.trim()} title={["Architect", "Developer", "Review", "QA", "PR"][index]} />
+              {batch.progress.map((segment) => (
+                <span
+                  key={segment.role}
+                  className={`orch-mini-step ${progressClass(segment.status)}`.trim()}
+                  data-status={segment.status}
+                  title={`${segment.role} · ${t(PROGRESS_WORDS[segment.status] ?? segment.status)} · ${t("попытки")}: ${segment.attempts}`}
+                />
               ))}
             </div>
             <div className="orch-batch-foot">
               <span>{last ? `${shortDispatch(last.dispatch_id)} · ${duration(ageSeconds(last.started_at || last.at, now))}` : "—"}</span>
               <span className="orch-batch-links">
-                <a href={href("agent-activity")}>
+                <a href={activity}>
                   {t("Ход работы")} <Icon name="chevron" />
                 </a>
                 <a href={`${href("recovery")}${batchParam}`}>{t("Восстановление")}</a>
@@ -251,13 +277,20 @@ const statusOf = (stage: StageHead): string =>
   ACTIVE.has(stage.state) ? "working" : ATTENTION.has(stage.state) ? "attention" : stage.report ? "reported" : "awaiting";
 const STATUS_TONE: Readonly<Record<string, Tone>> = { working: "ok", attention: "err", awaiting: "wait", reported: "info" };
 
-/** The dispatch queue of the map tab: role and status filters and the «Активные» / «Все» scope;
-    «Все» also lists every ticket with its newest batch. */
+/** The dispatch queue of the map tab: three tabs in one panel with one scroll (#1388) — «Все
+    тикеты», every ticket with its newest batch, open first; «Batch», every batch of the ledger; and
+    «Dispatch» with its role and status filters and the «Активные» / «Все» scope on the right of the tabs. */
 export function DispatchQueue({ data, now = Date.now() }: { data: OrchestrationSnapshot; now?: number }) {
   const { t, language, duration, state: stateText } = useI18n();
   const [role, setRole] = useState("all");
   const [status, setStatus] = useState("all");
   const [scope, setScope] = useState<"active" | "all">("all");
+  const [view, setView] = useState<"dispatch" | "tickets" | "batches">("tickets");
+  const views: [string, string][] = [
+    ["tickets", t("Все тикеты")],
+    ["batches", "Batch"],
+    ["dispatch", "Dispatch"],
+  ];
   const roles = [...new Set(data.ledger.stages.map((stage) => stage.role))].sort();
   const shown = data.ledger.stages.filter(
     (stage) =>
@@ -295,13 +328,32 @@ export function DispatchQueue({ data, now = Date.now() }: { data: OrchestrationS
   return (
     <Panel
       title="Dispatch"
-      count={<span id="orch-dispatch-count">{t("{count} из {total}", { count: shown.length, total: data.ledger.stages.length })}</span>}
-      actions={filters}
+      tabs={<TabList id="orch-queue" label="Dispatch" className="orch-tabbar orch-queue-tabs" tabs={views} value={view} onChange={(id) => setView(id as typeof view)} />}
+      count={
+        view === "dispatch" ? (
+          <span id="orch-dispatch-count">{t("{count} из {total}", { count: shown.length, total: data.ledger.stages.length })}</span>
+        ) : null
+      }
+      actions={
+        view === "dispatch" ? (
+          filters
+        ) : (
+          <span className="orch-tickets-count">
+            {t("{count} в выборке", { count: view === "tickets" ? ticketRows(data).length : data.ledger.batches.length })}
+          </span>
+        )
+      }
       fill
       scroll="list"
       id="orch-dispatch"
       label="Dispatch"
     >
+      <TabPanels id="orch-queue" tabs={views} value={view}>
+      {view === "tickets" ? (
+        <TicketList data={data} now={now} />
+      ) : view === "batches" ? (
+        <BatchList data={data} now={now} />
+      ) : (
       <div id="orch-dispatch-list">
         {shown.length === 0 ? (
           <div className="report-empty">
@@ -331,21 +383,78 @@ export function DispatchQueue({ data, now = Date.now() }: { data: OrchestrationS
           ))
         )}
       </div>
-      {scope === "all" && <TicketList data={data} now={now} />}
+      )}
+      </TabPanels>
     </Panel>
   );
 }
 
+/** Every batch of the ledger, newest first, in the columns of «Все тикеты» (#1388): the batch,
+    its branch and ticket, its dispatches, its state (a link to Recovery), age and start. */
+export function BatchList({ data, now = Date.now() }: { data: OrchestrationSnapshot; now?: number }) {
+  const { t, language, duration, state: stateText } = useI18n();
+  const rows = [...data.ledger.batches].sort((a, b) => newestFirst(a.created_at, b.created_at));
+  return (
+    <section className="orch-tickets orch-batch-list" id="orch-batch-list" aria-label="Batch">
+      {rows.length === 0 ? (
+        <div className="report-empty">{t("Batch в ledger нет")}</div>
+      ) : (
+        <div className="orch-ticket-table">
+          <div className="orch-ticket-head">
+            <span>batch</span>
+            <span>{t("ветка")}</span>
+            <span>dispatch</span>
+            <span>{t("статус")}</span>
+            <span>{t("длительность")}</span>
+            <span>{t("старт")}</span>
+          </div>
+          {rows.map((batch) => {
+            const tone: Tone = ATTENTION.has(batch.state) ? "err" : batch.state === "active" ? "ok" : "info";
+            // Oldest first: the icons read as the batch's route, one per dispatch, coloured by its status.
+            const dispatches = data.ledger.stages
+              .filter((stage) => stage.batch_id === batch.batch_id)
+              .sort((a, b) => -newestFirst(a.started_at || a.at, b.started_at || b.at));
+            return (
+              <div className="orch-ticket-row" key={batch.batch_id} data-batch={batch.batch_id}>
+                <b title={batch.batch_id}>{batch.batch_id.replace(/^batch-/, "").slice(0, 8)}</b>
+                <div className="orch-ticket-title">
+                  <span>{batch.branch || "—"}</span>
+                  <small>{batch.ticket || "—"}</small>
+                </div>
+                <span className="orch-batch-dispatches" role="img" aria-label={dispatches.map((stage) => roleName(stage.role)).join(", ") || "—"}>
+                  {dispatches.length === 0
+                    ? "—"
+                    : dispatches.map((stage) => (
+                        <span key={stage.dispatch_id} className="orch-role" data-status={statusOf(stage)} title={`${roleName(stage.role)} · ${stateText(stage.state)}`}>
+                          <Icon name={roleIcon(stage.role)} />
+                        </span>
+                      ))}
+                </span>
+                <a className="orch-state" href={`${href("recovery")}?batch=${encodeURIComponent(batch.batch_id)}`}>
+                  <StatusIcon tone={tone} /> {stateText(batch.state)}
+                </a>
+                <span className="orch-batch-ran">{duration(batchRunSeconds(data, batch, now))}</span>
+                <span>{batch.created_at ? clock(batch.created_at, language) : "—"}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** One row per ticket, its newest batch: the batches are newest first, so the first one of a ticket wins. */
+function ticketRows(data: OrchestrationSnapshot) {
+  const batches = [...data.ledger.batches].sort((a, b) => newestFirst(a.created_at, b.created_at));
+  return batches.filter((batch, index) => batches.findIndex((other) => (other.ticket || other.batch_id) === (batch.ticket || batch.batch_id)) === index);
+}
+
 export function TicketList({ data, now = Date.now() }: { data: OrchestrationSnapshot; now?: number }) {
   const { t, language, duration, state: stateText } = useI18n();
-  const batches = [...data.ledger.batches].sort((a, b) => newestFirst(a.created_at, b.created_at));
-  // One row per ticket, its newest batch: `batches` is newest first, so the first one of a ticket wins.
-  const rows = batches.filter((batch, index) => batches.findIndex((other) => (other.ticket || other.batch_id) === (batch.ticket || batch.batch_id)) === index);
+  const rows = ticketRows(data);
   return (
     <section className="orch-tickets" id="orch-tickets" aria-label={t("Все тикеты")}>
-      <h3 className="ds-group-title">
-        {t("Все тикеты")} · <span className="orch-tickets-count">{t("{count} в выборке", { count: rows.length })}</span>
-      </h3>
       {rows.length === 0 ? (
         <div className="report-empty">{t("Batch в ledger нет")}</div>
       ) : (

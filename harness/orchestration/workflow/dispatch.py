@@ -19,6 +19,7 @@ from types import ModuleType
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
+from harness.fmea.ids import FmeaId
 from harness.orchestration import (
     hook_policy,
     infrastructure_retry,
@@ -66,6 +67,7 @@ from harness.orchestration.core.git_utils import (
     _commit_evidence,
     _git_is_ancestor,
 )
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -400,17 +402,16 @@ def _dispatch_approval_mode(
         getattr(args, "approved_at", None)
     ):
         return "explicit"
-    if getattr(args, "_policy_infrastructure_retry", False) and not (
-        batch.get("manual_recovery") or batch.get("auto_stop")
-    ):
+    resumed = approvals.auto_resumed(batch)
+    if getattr(args, "_policy_infrastructure_retry", False) and resumed:
         return "policy:infrastructure-retry"
     policy = (
         "manual_all"
-        if batch.get("manual_recovery")
+        if batch.get("manual_recovery") and not resumed
         else batch.get("approval_policy", _approval_policy(config))
     )
     if policy == approvals.AUTO_POLICY:
-        if "auto_stop" in batch:
+        if not resumed:
             raise CoordinatorError(
                 "the automatic path of this batch stopped "
                 f"({batch['auto_stop']['category']}: {batch['auto_stop']['reason']}), so this "
@@ -495,8 +496,9 @@ def _bind_dispatch_approval(
     supplied = getattr(args, "transition_digest", None)
     if not _non_empty(supplied):
         raise CoordinatorError(
-            "an explicit approval must name the transition digest it approves",
-            remedy=f"run 'dispatch propose' with the same arguments and pass its transition_digest as --transition-digest (currently {digest})",
+            "an explicit approval must name the transition digest it approves "
+            f"(currently proposed: {digest})",
+            fmea=FmeaId.DISPATCH_TRANSITION_DIGEST_MISSING,
         )
     if supplied.strip() != digest:
         raise CoordinatorError(
@@ -624,7 +626,7 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
             "worktree": batch["worktree"],
             "worker_worktree": getattr(args, "worktree", None) or batch["worktree"],
             "zone": batch.get("zone"),
-            "allowed_paths": batch.get("allowed_paths"),
+            "allowed_paths": effective_allowed_paths(batch),
             "base_sha": batch["base_commit"],
             "candidate_sha": candidate,
             "snapshot_sha": snapshot,
@@ -1247,8 +1249,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             )
         if (role_name, purpose) not in required.get(next_action, set()):
             raise CoordinatorError(
-                "dispatch does not match the coordinator-prepared next action",
-                remedy="dispatch exactly the role/action the coordinator prepared next",
+                f"dispatch {role_name}/{purpose} does not match the coordinator-prepared next "
+                f"action {next_action!r}",
+                fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION,
             )
         # The architect step cannot be skipped, whatever the entry point: no coding dispatch exists
         # for a batch whose architect report has not been accepted.
@@ -1274,7 +1277,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         # A writer's scope is the batch's explicit scope; a batch planned before scopes existed
         # was bounded by the role's write ceiling alone.
         write_paths = (
-            batch.get("allowed_paths", ceiling) if role["mode"] == "write" else []
+            (effective_allowed_paths(batch) or ceiling) if role["mode"] == "write" else []
         )
         if not paths_inside(write_paths, ceiling):
             raise CoordinatorError(
@@ -1310,7 +1313,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if role_name in {"verification", "code-review", "qa"} and candidate is None:
             raise CoordinatorError(
                 f"{role_name} dispatch requires candidate_commit",
-                remedy=f"pass --candidate-commit before dispatching the {role_name} role",
+                fmea=FmeaId.DISPATCH_CANDIDATE_MISSING,
             )
         if purpose == "publish":
             if role_name != writer_role or candidate is None:
@@ -1648,7 +1651,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         ]
         if "writer_role" in batch:
             transition["writer_role"] = writer_role
-            transition["allowed_paths"] = batch["allowed_paths"]
+            transition["allowed_paths"] = effective_allowed_paths(batch)
         if runtime_images is not None:
             transition = operational_guards.bind_transition(
                 transition, {"runtime_images": runtime_images}
@@ -1798,7 +1801,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             "zone": batch.get("zone"),
             "write_paths": write_paths,
             # The batch scope every role sees, so a read-only architect plans inside it (#1015).
-            "allowed_paths": batch.get("allowed_paths"),
+            "allowed_paths": effective_allowed_paths(batch),
             "branch": batch["branch"],
             "worktree": batch["worktree"],
             "definition_of_done": batch["definition_of_done"],

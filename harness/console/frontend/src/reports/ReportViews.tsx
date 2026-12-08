@@ -199,9 +199,6 @@ export function QualityTab({ ledger }: { ledger: ReportsSnapshot }) {
   const notInSnapshot = <p className="orch-note">{t("нет данных в снимке отчётов")}</p>;
   return (
     <div className="report-analytics ds-analytics" id="reports-quality">
-      <p className="ds-note">
-        {t("результаты по ролям")} · {t("попытки")}
-      </p>
       <div className="orch-analytics-grid">
         <article className="orch-chart" id="reports-results-by-role">
           <div className="orch-chart-head">

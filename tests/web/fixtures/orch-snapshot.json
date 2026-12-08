@@ -186,6 +186,153 @@
       "stopped": 1
     }
   },
+  "history": {
+    "batches": [
+      {
+        "batch_id": "b-887",
+        "branch": "feature/issue-887",
+        "created_at": "2026-11-08T09:00:00+00:00",
+        "dispatches": 4,
+        "next_action": "developer",
+        "open_dispatches": 1,
+        "progress": [
+          {
+            "attempts": 1,
+            "role": "architect",
+            "status": "done"
+          },
+          {
+            "attempts": 2,
+            "role": "developer",
+            "status": "running"
+          },
+          {
+            "attempts": 0,
+            "role": "code-review",
+            "status": "waiting"
+          },
+          {
+            "attempts": 0,
+            "role": "qa",
+            "status": "waiting"
+          },
+          {
+            "attempts": 0,
+            "role": "publish",
+            "status": "waiting"
+          }
+        ],
+        "state": "active",
+        "terminal": false,
+        "ticket": "#887"
+      },
+      {
+        "batch_id": "b-888",
+        "branch": "feature/issue-888",
+        "created_at": "2026-11-08T08:00:00+00:00",
+        "dispatches": 1,
+        "next_action": "architect",
+        "open_dispatches": 1,
+        "progress": [
+          {
+            "attempts": 1,
+            "role": "architect",
+            "status": "running"
+          },
+          {
+            "attempts": 0,
+            "role": "developer",
+            "status": "waiting"
+          },
+          {
+            "attempts": 0,
+            "role": "code-review",
+            "status": "waiting"
+          },
+          {
+            "attempts": 0,
+            "role": "qa",
+            "status": "waiting"
+          },
+          {
+            "attempts": 0,
+            "role": "publish",
+            "status": "waiting"
+          }
+        ],
+        "state": "active",
+        "terminal": false,
+        "ticket": "#888"
+      },
+      {
+        "batch_id": "b-886",
+        "branch": "feature/issue-886",
+        "created_at": "2026-11-01T08:00:00+00:00",
+        "dispatches": 5,
+        "next_action": "",
+        "open_dispatches": 0,
+        "progress": [
+          {
+            "attempts": 1,
+            "role": "architect",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "developer",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "code-review",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "qa",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "publish",
+            "status": "done"
+          }
+        ],
+        "state": "completed",
+        "terminal": true,
+        "ticket": "#886"
+      },
+      {
+        "batch_id": "b-885",
+        "branch": "feature/issue-885",
+        "created_at": "2026-10-30T08:00:00+00:00",
+        "dispatches": 2,
+        "next_action": "",
+        "open_dispatches": 0,
+        "progress": [
+          {
+            "attempts": 1,
+            "role": "architect",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "developer",
+            "status": "cancelled"
+          },
+          {
+            "attempts": 0,
+            "role": "publish",
+            "status": "waiting"
+          }
+        ],
+        "state": "abandoned",
+        "terminal": true,
+        "ticket": "#885"
+      }
+    ],
+    "unavailable": ""
+  },
   "kpi": {
     "awaiting_approval": 0,
     "batches": 3,

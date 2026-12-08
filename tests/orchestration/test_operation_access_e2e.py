@@ -191,7 +191,7 @@ class CleanRoomQaTests(QaFixture):
                 self.run_qa(brief)
 
         self.assertIn("clean QA checkout storage", failed.exception.message)
-        self.assertIn(str(self.clean_room), failed.exception.remedy)
+        self.assertIn(str(self.clean_room), failed.exception.message)
         self.assert_lane_is_free_and_dispatch_approved(brief)
         (attempt,) = self.attempts()
         self.assertEqual(attempt["stage"], "gate-run")

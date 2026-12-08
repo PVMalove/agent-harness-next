@@ -15,6 +15,15 @@ test-author, обычно через общую команду `.harness/health/
 `{"status":"disabled","reason":"<причина>"}`. Отказ не создаёт состояния оркестрации, а developer
 продолжает обычный маршрут.
 
+Отказ с проверенным сценарием восстановления несёт поле `fmea` с GUID записи
+[каталога FMEA](../concepts/fmea.md): `project_dir_mismatch` (`test-author-project-dir-mismatch`:
+запустить developer в сессии своего worktree — адаптер Claude ставит воркеру `CLAUDE_PROJECT_DIR`
+его worktree), `checkout_mismatch` (`test-author-checkout-mismatch`: вызвать preflight своего
+worktree) и отсутствующий файл агента, guard или runner (`test-author-runtime-missing`: повторить
+`worktree create` — `harness-runtime` засевает в worktree установленный рантайм основного checkout
+без состояния ledger). Сломанный, но существующий файл даёт ту же причину без `fmea`. Developer
+применяет сценарий и повторяет preflight не больше двух раз.
+
 **Аргументы.** Вызов: `test-author-preflight.sh [--worktree <путь>] [--brief <brief> | --planned]`.
 
 - `--worktree <путь>`. Скрипт проверяет только тот checkout, в котором лежит сам, то есть

@@ -71,7 +71,8 @@ python .harness/orchestration/coordinator.py --repo . batch resume-stop \
 
 The command keeps the accepted reports, the original stop, and `next_action`, marks the failed dispatch as
 `abandoned`, and moves the batch to `awaiting-approval`. The next `dispatch create` requires a new approval and keeps
-the contract of the interrupted role. The detailed limits are described in the section ["Manual recovery and stage
+the contract of the interrupted role. By default, a human gives that approval; with the
+`--resume-auto` flag, the `auto` policy gives it again until the next stop. The detailed limits are described in the section ["Manual recovery and stage
 repeat"](recovery.md#manual-recovery-and-stage-repeat). For an unknown reason, or to return to an earlier gate, use `batch rewind`. `completed` and `abandoned` are
 final.
 

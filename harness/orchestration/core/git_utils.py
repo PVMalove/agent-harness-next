@@ -13,6 +13,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.utils import CoordinatorError
 
 
@@ -63,10 +64,6 @@ _ACCESS_REMEDY = {
         "grant the credentials this process uses permission on the Git remote (and the network "
         "access to its host), then repeat the command; the lifecycle state was not advanced"
     ),
-    REMOTE_UNREACHABLE: (
-        "restore connectivity to the Git remote from this environment, then repeat the command; "
-        "the lifecycle state was not advanced"
-    ),
 }
 
 
@@ -90,9 +87,18 @@ class GitAccessError(CoordinatorError):
     """A Git command that the environment refused: metadata write, remote access or reachability."""
 
     def __init__(
-        self, message: str, *, remedy: str, category: str, detail: str
+        self,
+        message: str,
+        *,
+        category: str,
+        detail: str,
+        remedy: str | None = None,
+        fmea: FmeaId | None = None,
     ) -> None:
-        super().__init__(message, remedy=remedy)
+        if fmea is not None:
+            super().__init__(message, fmea=fmea)
+        else:
+            super().__init__(message, remedy=remedy or "")
         self.category = category
         self.detail = detail
 
@@ -102,6 +108,10 @@ def git_failure(message: str, detail: str, *, remedy: str) -> CoordinatorError:
     category = classify_git_failure(detail)
     if category is None:
         return CoordinatorError(message, remedy=remedy)
+    if category == REMOTE_UNREACHABLE:
+        return GitAccessError(
+            message, fmea=FmeaId.GIT_REMOTE_UNREACHABLE, category=category, detail=detail
+        )
     return GitAccessError(
         message, remedy=_ACCESS_REMEDY[category], category=category, detail=detail
     )
@@ -256,11 +266,16 @@ def _remote_branch_tip(
     return None
 
 
+def _nul_separated_paths(output: str) -> list[str]:
+    """Paths from a `-z` name listing: git leaves them unquoted, so a non-ASCII name stays intact."""
+    return [name.replace("\\", "/") for name in output.split("\0") if name.strip()]
+
+
 def _commit_changed_files(repo: Path, commit: str) -> list[str]:
     output = _git(
-        repo, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit, "--"
+        repo, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", commit, "--"
     )
-    return [line.replace("\\", "/") for line in output.splitlines() if line.strip()]
+    return _nul_separated_paths(output)
 
 
 def _commit_parent(repo: Path, commit: str) -> str | None:
@@ -279,8 +294,8 @@ def _git_is_ancestor(repo: Path, base: str, candidate: str) -> bool:
 
 
 def _changed_files_between(repo: Path, base: str, candidate: str) -> list[str]:
-    output = _git(repo, "diff", "--name-only", "--no-renames", base, candidate, "--")
-    return [line.replace("\\", "/") for line in output.splitlines() if line.strip()]
+    output = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, candidate, "--")
+    return _nul_separated_paths(output)
 
 
 def _commits_between(repo: Path, base: str, candidate: str) -> list[str]:

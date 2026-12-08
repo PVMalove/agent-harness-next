@@ -120,13 +120,14 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
   "update-harness": ["Как обновить"],
   "open-project": [],
   configuration: ["Файл"],
-  orchestration: [],
+  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
+  orchestration: ["Dispatch"],
   reports: [],
   publish: [],
 };
 
 for (const [route, ready] of [
-  ["orchestration", "#orch-dispatch-list .orch-dispatch-row"],
+  ["orchestration", "#orch-tickets .orch-ticket-row"],
   ["reports", "#report-list [data-stage]"],
   ["publish", "#publish-candidates [data-batch]"],
   ["diagnostics", "#features-list [data-feature]"],

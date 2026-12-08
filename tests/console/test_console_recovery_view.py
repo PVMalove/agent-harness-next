@@ -1009,7 +1009,9 @@ class RecordingApi:
         return self._api.cleanup(apply_digest=apply_digest)
 
 
-def test_only_confirmed_writes_and_the_exit_forward_the_operators_confirmation() -> None:
+def test_only_confirmed_writes_and_the_exit_forward_the_operators_confirmation() -> (
+    None
+):
     runner = Coordinator()
     runner.reply("recovery status", held_document())
     runner.reply("recovery reload", {"action": "reload", "outcome": "done"})
@@ -1080,15 +1082,15 @@ def test_a_session_over_the_console_server_runs_every_action_as_a_job() -> None:
     assert reads == [("recovery", "batch-1", ())] * 2
 
 
-def test_the_orchestration_command_menu_offers_no_recovery_command_to_run_locally() -> None:
+def test_the_orchestration_command_menu_offers_no_recovery_command_to_run_locally() -> (
+    None
+):
     """Recovery commands run only as server jobs from the Recovery screen: the Orchestration
     menu, which runs its entries through the local runner, must not offer any of them."""
-    from harness.console.tui.screens.orchestration import OrchestrationScreen
+    from harness.console.tui.screens.orchestration import OrchestrationCommandsScreen
 
-    from ._home_client import FakeHomeClient
-    from ._screen_facts import ledger
-
-    screen = OrchestrationScreen(REPO, client=FakeHomeClient(REPO, load_ledger=lambda repo: ledger()))
+    # The commands live on their own screen, opened from the Orchestration header (#1388).
+    screen = OrchestrationCommandsScreen(REPO)
     keys = [key for key, _ in screen.menu_items()]
     assert "dispatch-send" in keys
     assert [key for key in keys if key.startswith("recovery")] == []

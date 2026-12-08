@@ -14,7 +14,7 @@ import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
 import { BatchHistory } from "../orchestration/BatchHistory";
-import { FlowTab, GatesTab, PipelineMap, QualityTab, RuntimeTab } from "../orchestration/Charts";
+import { FlowTab, GatesTab, PipelineMap, QualityTab, RuntimeTab, TAB_NOTES } from "../orchestration/Charts";
 import { ContainerTab } from "../orchestration/ContainerTab";
 import { ALL_STATES } from "../orchestration/format";
 import { FlowExtras, QualityExtras, RuntimeExtras } from "../orchestration/TabExtras";
@@ -92,7 +92,7 @@ export function Orchestration() {
             <StageStrip data={data} />
             <div className="ds-split">
               <DispatchQueue data={data} />
-              <Panel title="Batch" fill scroll="list" id="orch-batch-panel" meta={t("новые batch: шаги и переходы")}>
+              <Panel title="Batch" fill scroll="list" id="orch-batch-panel">
                 <BatchCards data={data} />
               </Panel>
             </div>
@@ -103,7 +103,7 @@ export function Orchestration() {
         {data && (
           <>
             <PipelineMap data={data} />
-            <Panel title={t("Поток")} fill scroll="list" id="orch-flow" label={t("Поток")}>
+            <Panel title={t("Поток")} meta={t(TAB_NOTES.flow!)} fill scroll="list" id="orch-flow" label={t("Поток")}>
               <FlowTab data={data} />
               <FlowExtras data={data} />
             </Panel>
@@ -112,7 +112,7 @@ export function Orchestration() {
       </TabPanel>
       <TabPanel id="orch" tab="quality" value={tab} className="ds-tabpanel">
         {data && (
-          <Panel title={t("Качество")} fill scroll="list" id="orch-quality" label={t("Качество")}>
+          <Panel title={t("Качество")} meta={t(TAB_NOTES.quality!)} fill scroll="list" id="orch-quality" label={t("Качество")}>
             <QualityTab data={data} />
             <QualityExtras data={data} />
             <QaLane ledger={data.ledger} ticket={data.ledger.batches[0]?.ticket ?? ""} />
@@ -121,10 +121,10 @@ export function Orchestration() {
       </TabPanel>
       <TabPanel id="orch" tab="runtime" value={tab} className="ds-tabpanel">
         {data && (
-          <Panel title="Runtime" fill scroll="list" id="orch-runtime" label="Runtime">
+          <Panel title="Runtime" meta={t(TAB_NOTES.runtime!)} fill scroll="list" id="orch-runtime" label="Runtime">
             <RuntimeTab data={data} />
             <RuntimeExtras data={data} batch={batch} />
-            <BatchHistory ledger={data.ledger} state={state} onState={setState} selected={batch} onSelect={setBatch} />
+            <BatchHistory ledger={data.history} state={state} onState={setState} selected={batch} onSelect={setBatch} />
           </Panel>
         )}
       </TabPanel>
@@ -133,7 +133,7 @@ export function Orchestration() {
       </TabPanel>
       <TabPanel id="orch" tab="gates" value={tab} className="ds-tabpanel">
         {data && (
-          <Panel title={t("Решения")} fill scroll="list" id="orch-gates" label={t("Решения")}>
+          <Panel title={t("Решения")} meta={t(TAB_NOTES.gates!)} fill scroll="list" id="orch-gates" label={t("Решения")}>
             <GatesTab data={data} />
             <div className="ds-legacy-island">
               <DecisionPanel />

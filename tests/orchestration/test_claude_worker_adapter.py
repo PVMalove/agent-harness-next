@@ -565,6 +565,28 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         # A stop that still happens is named on stderr for the coordinator's exit reaction.
         self.assertIn(claude_worker.BACKGROUND_TASKS_STOPPED, stderr.getvalue())
 
+    @POSIX_ONLY
+    def test_the_worker_hooks_bind_to_its_own_worktree(self) -> None:
+        """#1331: an inherited CLAUDE_PROJECT_DIR of the coordinator's checkout is replaced."""
+        brief = json.loads(self.brief.read_text())
+        brief["execution"] = {"kind": "process"}
+        self.brief.write_text(json.dumps(brief))
+        env_dump = self.bin.parent / "project-dir.txt"
+        self.fake_claude(
+            0,
+            after_prompt=(
+                f"Path({str(env_dump)!r}).write_text("
+                "os.environ.get('CLAUDE_PROJECT_DIR', ''))\n"
+                "emit({'type': 'result', 'subtype': 'success', 'is_error': False,"
+                " 'result': 'done'})\n"
+            ),
+        )
+
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.repo)}):
+            self.assertEqual(self.run_adapter(), 0)
+
+        self.assertEqual(env_dump.read_text(), str(self.worktree.resolve()))
+
     def test_background_stop_line_matches_the_coordinator_literal(self) -> None:
         from harness.orchestration.workflow.execution_reaction import (
             BACKGROUND_TASKS_STOPPED,

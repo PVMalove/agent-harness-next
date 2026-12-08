@@ -18,8 +18,8 @@ use crate::lifetime::Lifetime;
 use crate::paths::RuntimePaths;
 use crate::peer::{PeerId, own_uid, peer_pid, peer_uid, same_user};
 use crate::server::{
-    ACCEPT_POLL, IDLE_TIMEOUT, StartError, io_context, secure_directory, serve_connection,
-    take_lock,
+    ACCEPT_POLL, IDLE_TIMEOUT, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
+    secure_directory, serve_connection, take_lock,
 };
 use crate::session::Shared;
 use crate::token::generate_token;
@@ -32,6 +32,10 @@ pub struct Server {
     shared: Arc<Shared>,
     /// Set by a `shutdown` request; the accept loop ends as when the caller's stop flag is set.
     shutdown: Arc<AtomicBool>,
+    /// How often the accept loop purges the batches marked `deleting` (ADR 0048).
+    purge_interval: Duration,
+    /// The journal of the background purge.
+    log: ServeLog,
     /// Holds the exclusive lock of this repository's runtime until the server is dropped.
     _lock: File,
     /// A shared lock on the runtime directory: `systemd-tmpfiles` never ages a directory that a
@@ -92,9 +96,25 @@ impl Server {
             paths,
             shared,
             shutdown: Arc::default(),
+            purge_interval: PURGE_INTERVAL,
+            log: ServeLog::stderr(),
             _lock: lock,
             _directory: directory,
         })
+    }
+
+    /// Purge the batches marked `deleting` every `interval` instead of once a minute.
+    #[must_use]
+    pub fn with_purge_interval(mut self, interval: Duration) -> Self {
+        self.purge_interval = interval;
+        self
+    }
+
+    /// Write the journal of the background purge to `log` instead of stderr.
+    #[must_use]
+    pub fn with_serve_log(mut self, log: Box<dyn Write + Send>) -> Self {
+        self.log = ServeLog::to(log);
+        self
     }
 
     pub fn paths(&self) -> &RuntimePaths {
@@ -124,6 +144,12 @@ impl Server {
     pub fn serve_until_as(&self, stop: &AtomicBool, expected_uid: PeerId) -> io::Result<()> {
         let own = expected_uid;
         let mut checked = Instant::now();
+        let mut purge = Purge::new(
+            self.shared.state_dir.as_deref(),
+            self.purge_interval,
+            &self.log,
+            checked,
+        );
         while !stop.load(Ordering::Relaxed) && !self.shutdown.load(Ordering::Relaxed) {
             match self.listener.accept() {
                 Ok((stream, _)) => {
@@ -145,6 +171,8 @@ impl Server {
                             return Ok(());
                         }
                     }
+                    // Never after the decision to stop: the purge keeps no runtime alive.
+                    purge.tick(Instant::now());
                     wait_for_a_connection(&self.listener);
                 }
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}

@@ -3,7 +3,7 @@
 
 Каждый управляемый hook событий перезапускается через этот модуль: ``hook_response.py run
 <hook_id> <команда...>`` читает stdin, запускает исходный сценарий с тем же stdin и печатает вердикт
-``{hook_id, profile, decision, reason_code, remedy, evidence_ref}`` последней строкой stderr.
+``{hook_id, profile, decision, reason_code, fmea, remedy, evidence_ref}`` последней строкой stderr.
 Код возврата: 0 для allow/warn, 2 для block. JSON не пишется в stdout: Claude Code разбирает stdout
 при коде 0 как собственный протокол, а значения ``allow``/``warn`` в нём не определены.
 
@@ -24,6 +24,10 @@
 Их внутренняя ошибка (префикс ``[internal-error]``, иной код, тайм-аут ``ADVISORY_TIMEOUT_SECONDS``
 или свой из ``TIMEOUTS``) даёт warn с кодом 0 и пустым stdout. Advisory-hook ``runtime-autostart``
 (ADR 0031) запускает и освобождает runtime во всех профилях.
+Проанализированный режим отказа (ADR 0041) тело называет префиксом ``[<reason_code>] `` первой строки
+stderr: тогда ``fmea`` — GUID записи каталога FMEA, а ``remedy`` — её ``recovery`` из генерируемого
+соседнего модуля ``hook_fmea.py``. Прочие вердикты несут ``fmea: null`` и подсказку из stderr тела;
+старая установка без ``hook_fmea.py`` тоже даёт ``fmea: null``, решение блокировки не меняется.
 Только стандартная библиотека, Python 3.9+.
 """
 
@@ -37,7 +41,29 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple
+
+# Соседний генерируемый модуль: hook запускается как скрипт или грузится тестом по пути файла.
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+# reason_code -> (GUID, title, recovery) проанализированных режимов отказа каталога FMEA.
+HOOK_FMEA: Dict[str, Tuple[str, str, str]] = {}
+try:
+    if TYPE_CHECKING:
+        from harness.project.hooks import hook_fmea
+    else:
+        # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
+        # The flag is restored so that later imports of the process keep their own setting.
+        _write_bytecode_flag = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            import hook_fmea
+        finally:
+            sys.dont_write_bytecode = _write_bytecode_flag
+    HOOK_FMEA = dict(hook_fmea.HOOK_FMEA)
+except ImportError:  # установка до hook_fmea.py: вердикт без fmea, решение то же
+    pass
 
 # hook_id -> (reason_code блокировки, критичность); ``ok`` — hook не блокирует по замыслу.
 # Значения зарегистрированы в systemFields.v1 (hook.id, hook.reason_code);
@@ -82,7 +108,10 @@ EXTRA_REASONS: Dict[str, Tuple[str, ...]] = {
         "agent-config-edit",
         "apply-patch-unparseable",
     ),
-    "block-scratch-outside-docs-tasks": ("apply-patch-unparseable",),
+    "block-scratch-outside-docs-tasks": ("apply-patch-unparseable", "pr-body-location"),
+    "block-public-attribution": ("public-metadata-file-unreadable",),
+    "block-direct-master": ("direct-commit-unresolved",),
+    "block-dangerous-git": ("branch-force-delete",),
 }
 PROFILES = ("minimal", "standard", "strict")
 DEFAULT_PROFILE = "standard"
@@ -106,6 +135,7 @@ ENVELOPE_FIELDS = (
     "profile",
     "decision",
     "reason_code",
+    "fmea",
     "remedy",
     "evidence_ref",
 )
@@ -135,8 +165,11 @@ def build_response(
     reason_code: str,
     remedy: str = "",
     evidence_ref: Optional[str] = None,
+    fmea: Optional[str] = None,
 ) -> Dict[str, object]:
-    """Собрать вердикт; незарегистрированное значение — ошибка контракта (ValueError)."""
+    """Собрать вердикт; незарегистрированное значение — ошибка контракта (ValueError).
+
+    ``fmea`` — ``None`` или GUID режима отказа из ``HOOK_FMEA``."""
     for field, value, allowed in (
         ("hook_id", hook_id, tuple(HOOKS)),
         ("profile", profile, PROFILES),
@@ -147,11 +180,14 @@ def build_response(
             raise ValueError(
                 f"{field} {value!r} is not registered; allowed: {', '.join(allowed)}"
             )
+    if fmea is not None and fmea not in {guid for guid, _, _ in HOOK_FMEA.values()}:
+        raise ValueError(f"fmea {fmea!r} is not a hook failure mode of the FMEA catalog")
     return {
         "hook_id": hook_id,
         "profile": profile,
         "decision": decision,
         "reason_code": reason_code,
+        "fmea": fmea,
         "remedy": remedy,
         "evidence_ref": evidence_ref,
     }
@@ -262,12 +298,19 @@ def decide(
         decision = "ask" if os.environ.get("CLAUDE_PROJECT_DIR") else "block"
         return build_response(hook_id, profile, decision, named.group(1), remedy, evidence)
     if code == 2 and block_reason != REASON_OK:
+        fmea: Optional[str] = None
+        if named and named.group(1) == block_reason and block_reason in HOOK_FMEA:
+            fmea, _, recovery = HOOK_FMEA[block_reason]
+            remedy = recovery[:REMEDY_LIMIT]
         if not critical and profile == "minimal":
             note = "профиль minimal понижает блокировку до предупреждения"
             return build_response(
-                hook_id, profile, "warn", block_reason, f"{note}: {remedy}", evidence
+                hook_id, profile, "warn", block_reason, f"{note}: {remedy}",
+                evidence, fmea,
             )
-        return build_response(hook_id, profile, "block", block_reason, remedy, evidence)
+        return build_response(
+            hook_id, profile, "block", block_reason, remedy, evidence, fmea
+        )
     reason = f"hook вернул код {code}" if code is not None else "hook не отработал"
     if remedy:
         reason = f"{reason}: {remedy}"

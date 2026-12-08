@@ -29,9 +29,13 @@ the completion report's `output`: the developer receives only that field, as
 Propose the commit plan in the report field `commit_plan` as ordered entries
 `{id, summary, expected_paths, covers}`, one entry per independently reviewable commit, where
 `covers` lists the Definition of Done item numbers (counted from one) the entry implements and every
-item is covered at least once. Every `expected_paths` entry lies inside the brief's `allowed_paths`:
-a path the plan needs beyond them is a risk in `risks`, not a plan entry. `report submit` refuses a
-plan that breaks these rules and names the reason. The coordinator's default plan is one entry per
+item is covered at least once. Every `expected_paths` entry lies inside the brief's `allowed_paths`,
+or the report names it in `scope_extension: {"paths": [...], "reason": "..."}`: a registry, a
+generated pair or a companion test the work cannot avoid goes into the plan and into
+`scope_extension`, never only into `risks`. The batch then extends its scope and keeps its id
+(ADR 0045): under `approval_policy: auto` the policy appends the extension inside the writer's write
+ceiling, otherwise the coordinator runs `batch extend-scope`. `report submit` refuses a plan that
+breaks these rules and names the reason. The coordinator's default plan is one entry per
 item. When the proposed plan differs from it, set `risks.status: present` and say so in
 `risks.details`. Under every other approval policy that report waits for a manual accept. Under
 `approval_policy: auto`, `batch auto-decide` records the risk as accepted. Either accept pins the

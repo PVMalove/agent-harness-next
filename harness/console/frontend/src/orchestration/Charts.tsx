@@ -2,6 +2,7 @@
    "Поток" and the chart cards of "Поток", "Качество", "Runtime" and "Решения". Every figure is
    the kernel's (analytics) or the ledger's (open stages); a mockup card without a source keeps
    an explicit no-data state with its reason. Only an edge into a running role moves. */
+import { useState } from "react";
 import { Panel as DsPanel } from "../ds";
 import { useI18n } from "../i18n";
 import { Bar, NoData, roleName } from "../steps/ActivityViews";
@@ -137,10 +138,18 @@ function Missing({ title, why }: { title: string; why: string }) {
 
 /** The body of an analytics tab. The v3 panel around it carries the tab's title, so this draws no
     frame and no heading of its own, only the tab's note above the charts. */
-function Panel({ tab, note, children }: { tab: string; title: string; note: string; children: React.ReactNode }) {
+/** The hint of each tab («срез, не тренд», …) stands beside the panel title on the page (#1388):
+    `TAB_NOTES` gives it, so the body starts with the charts. */
+export const TAB_NOTES: Readonly<Record<string, string>> = {
+  flow: "срез, не тренд",
+  quality: "переработки и evidence",
+  runtime: "heartbeat · lease · восстановление",
+  gates: "ожидание решения человека",
+};
+
+function Panel({ tab, children }: { tab: string; title: string; children: React.ReactNode }) {
   return (
     <div className="orch-analytics ds-analytics" id="orch-tab-view" data-tab={tab}>
-      <p className="ds-note">{note}</p>
       <div className="orch-analytics-grid">{children}</div>
     </div>
   );
@@ -152,7 +161,7 @@ export function FlowTab({ data }: { data: OrchestrationSnapshot }) {
   const aging = counts(flow.aging);
   const prs = Array.isArray(flow.pr_per_day) ? flow.pr_per_day.reduce<number>((sum, value) => sum + (value ?? 0), 0) : 0;
   return (
-    <Panel tab="flow" title={t("Поток")} note={t("срез, не тренд")}>
+    <Panel tab="flow" title={t("Поток")}>
       <Card title={t("В работе по состояниям")} note={t("{count} batch", { count: total(counts(flow.by_state)) })} wide>
         <Stack values={counts(flow.by_state)} name={state} />
       </Card>
@@ -208,7 +217,7 @@ export function QualityTab({ data }: { data: OrchestrationSnapshot }) {
   const tickets = typeof quality.qa_tickets === "number" ? quality.qa_tickets : 0;
   const why = t("Источника в ledger нет");
   return (
-    <Panel tab="quality" title={t("Качество")} note={t("переработки и evidence")}>
+    <Panel tab="quality" title={t("Качество")}>
       <Card title={t("Повторы по ролям")} note={t("{count} возвратов", { count: total(counts(quality.rework_by_role)) })}>
         <Rows values={counts(quality.rework_by_role)} tone="violet" name={roleName} />
         <div className="orch-findings">
@@ -247,7 +256,7 @@ export function RuntimeTab({ data }: { data: OrchestrationSnapshot }) {
   const num = (value: Figure | undefined) => (typeof value === "number" ? value : 0);
   const why = t("Источника в ledger нет");
   return (
-    <Panel tab="runtime" title="Runtime" note={t("heartbeat · lease · восстановление")}>
+    <Panel tab="runtime" title="Runtime">
       <Card title={t("Наблюдаемые факты")} wide>
         <div className="orch-health">
           <div>
@@ -284,7 +293,7 @@ export function GatesTab({ data }: { data: OrchestrationSnapshot }) {
   const { t, language, state } = useI18n();
   const gates = data.analytics.gates;
   return (
-    <Panel tab="gates" title={t("Гейты")} note={t("ожидание решения человека")}>
+    <Panel tab="gates" title={t("Гейты")}>
       <GateTrend gates={gates} />
       <Card title={t("Ожидание по гейтам")} note={t("p50 / p95, минуты")} wide>
         <Pairs p50={counts(gates.latency_p50_by_gate)} p95={counts(gates.latency_p95_by_gate)} />
@@ -324,9 +333,23 @@ interface Place {
 }
 
 /** The mockup's grouped pipeline: plan and approve, build and review with findings, evidence and
-    publish. A role node holds the ledger's open stages; the edge into it moves only then. */
-export function PipelineMap({ data }: { data: OrchestrationSnapshot }) {
+    publish. A role node holds the ledger's open stages; the edge into it moves only then. The task
+    filter beside the title narrows the map and its figures to one ticket's batches (#1388). */
+export function PipelineMap({ data: snapshot }: { data: OrchestrationSnapshot }) {
   const { t } = useI18n();
+  const [ticket, setTicket] = useState("");
+  // Newest ticket first, as the task filter of «Ход работы».
+  const tickets = [...new Set(snapshot.ledger.batches.map((batch) => batch.ticket).filter(Boolean))].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const data: OrchestrationSnapshot = ticket
+    ? {
+        ...snapshot,
+        ledger: {
+          ...snapshot.ledger,
+          batches: snapshot.ledger.batches.filter((batch) => batch.ticket === ticket),
+          stages: snapshot.ledger.stages.filter((stage) => stage.ticket === ticket),
+        },
+      }
+    : snapshot;
   const live = liveSteps(data.ledger);
   const liveNodes = new Set(live.map((step) => step.node));
   // Only the live step moves: an open stage that is not the newest of its batch stays still.
@@ -346,7 +369,8 @@ export function PipelineMap({ data }: { data: OrchestrationSnapshot }) {
   const working = batches.filter((batch) => batch.state === "active").length;
   const blocked = batches.filter((batch) => ATTENTION.has(batch.state)).length;
   const awaiting = batches.filter((batch) => batch.state === "awaiting_approval").length;
-  const gate = typeof data.analytics.gates.awaiting === "number" && data.analytics.gates.awaiting > 0 ? "wait" : "idle";
+  // The gate figure is the whole ledger's; under a task filter the ticket's own batches say it.
+  const gate = (ticket ? awaiting > 0 : typeof data.analytics.gates.awaiting === "number" && data.analytics.gates.awaiting > 0) ? "wait" : "idle";
   // The mockup's compact geometry (screens-orch-map.js): 1200×270, every node 42 high.
   const h = 42;
   const node = (x: number, y: number, w: number, type: string, tone: string, title: string, sub: string, at?: Place, name: string = title) => (
@@ -371,19 +395,20 @@ export function PipelineMap({ data }: { data: OrchestrationSnapshot }) {
   const edge = (d: string, tone: string, into?: Place, dashed = false) => (
     <path className={`orch-map-edge ${tone} ${into?.tone === "active" ? "active" : ""} ${dashed ? "dashed" : ""}`} d={d} markerEnd={`url(#om-${tone})`} />
   );
+  // One quiet facts line, as under the summary tiles: only a blocked or waiting figure above zero takes a tone.
   const status = (
-      <span className="orch-map-statusbar">
-        <span className="ok">
+      <span className="orch-facts orch-map-facts" id="orch-map-facts">
+        <span>
           <b>{working}</b> {t("в работе")}
         </span>
-        <span className="err">
+        <span className={blocked ? "err" : ""}>
           <b>{blocked}</b> {t("заблокировано")}
         </span>
-        <span className="warn">
+        <span className={awaiting ? "warn" : ""}>
           <b>{awaiting}</b> {t("ждёт")}
         </span>
-        <span className="muted">{t("{count} задач в конвейере", { count: working + blocked + awaiting })}</span>
-        <span className="orch-live">
+        <span>{t("{count} задач в конвейере", { count: working + blocked + awaiting })}</span>
+        <span className={live.length ? "orch-live" : ""}>
           {live.length
             ? `${t("живой шаг")}: ${live.map((step) => `${step.ticket} · ${step.kind === "role" ? roleName(step.role) : step.node === "Approve QA" ? "Approve QA" : t(step.node)}`).join("; ")}`
             : t("живого шага нет")}
@@ -391,7 +416,25 @@ export function PipelineMap({ data }: { data: OrchestrationSnapshot }) {
       </span>
   );
   return (
-    <DsPanel title={t("Конвейер")} meta={status} id="orch-scheme" className="orch-map-panel orch-scheme">
+    <DsPanel
+      title={t("Конвейер")}
+      tabs={
+        <>
+          <h2 className="ds-panel-title">{t("Конвейер")}</h2>
+          <select className="ds-select orch-map-ticket" aria-label={t("Выбрать задачу")} value={ticket} onChange={(event) => setTicket(event.target.value)}>
+            <option value="">{t("Все задачи")}</option>
+            {tickets.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </>
+      }
+      meta={status}
+      id="orch-scheme"
+      className="orch-scheme"
+    >
       {/* A phone scrolls the map sideways inside this focusable region, so the keyboard reaches it (WCAG 2.1.1). */}
       <div className="orch-map-scroll" role="region" tabIndex={0} aria-label={t("Конвейер")}>
         <svg className="orch-map" viewBox="0 0 1200 270" role="img" aria-label={t("Схема ролей оркестрации")}>

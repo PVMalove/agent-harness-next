@@ -38,6 +38,8 @@
 - открытый carried item;
 - подтверждённый дефект проекта при подготовке QA;
 - отчёт conflict-resolver с `resolver.cause: task-defect`;
+- отчёт разработчика с `outcome: blocked` и структурированным `scope_extension`, пути которого
+  scope batch уже содержит (категория причины `requirements`);
 - сдвинутый candidate (он изменился после закрепления dispatch).
 
 Сдвинутый candidate coordinator считает `code_test` намеренно: ledger доказывает, что изменилась
@@ -447,8 +449,9 @@ python .harness/orchestration/coordinator.py --repo . batch create ... \
 полями `confirmed_by` и `confirmed_at`. Batch начинает с `next_action: developer` от своей base.
 `commit_plan` отчёта coordinator проверяет по Definition of Done и `allowed_paths` нового batch и
 закрепляет, как при accept. Поэтому замещающий batch можно спланировать с более широким scope и
-сохранить отчёт architect. Расширение scope живого batch без нового batch идёт отдельным маршрутом
-(#1017). Источник, который сам перенёс подтверждённый отчёт, передаёт его дальше:
+сохранить отчёт architect. Недостающий путь живого batch замещения не требует: его добавляет
+маршрут `scope-extension` (см. [«Расширение scope batch»](#scope-extension) ниже). Источник,
+который сам перенёс подтверждённый отчёт, передаёт его дальше:
 `--carry-architect` называет тот же dispatch, а ссылка указывает на batch, где лежит отчёт.
 
 Не переносятся никогда: оценки риска, code-review, QA, carried items, регистрации candidate и
@@ -459,6 +462,81 @@ batch свой бюджет. Abandoned batch только читается. Work
 тупиковая попытка оставила выше непринятые коммиты, runtime attestation отклонит developer с
 remedy. Вернуть ветку назад решает человек. Coordinator ищет источник только в текущем поколении
 ledger.
+
+### Расширение scope batch: `batch extend-scope` {#scope-extension}
+
+`batch create` замораживает `allowed_paths` в неизменяемом плане batch. Раньше, если работе
+оказывался нужен файл вне scope (реестр, сгенерированная пара, тест изменяемого модуля), отчёт
+отклонялся, и batch приходилось бросать через `batch abandon` и пересоздавать через
+`batch create --supersedes` с повтором флагов, одобрений и стадий. Маршрут `scope-extension`
+(ADR 0045) дописывает одобренные пути в тот же batch: `batch_id` сохраняется, а принятые стадии не
+повторяются. `supersede` остаётся для тупика, но для недостающего пути не нужен.
+
+**Запрос в отчёте.** Роль просит путь необязательным полем отчёта `scope_extension`:
+
+```json
+"scope_extension": {
+  "paths": ["tests/payments/test_validation.py"],
+  "reason": "<почему работе нужны пути>"
+}
+```
+
+Поле — объект ровно с двумя ключами: `paths` — непустой список путей или glob относительно корня
+репозитория без ведущего `/`, обратной косой черты и сегмента `..`, и `reason` — непустая причина.
+Поле другой формы coordinator отклоняет с remedy.
+
+- Developer, которому нужен путь вне `write_paths` brief, этот путь не пишет. Он возвращает
+  `outcome: blocked` со `scope_extension` и без изменений в запрошенных путях. После расширения
+  следующий dispatch получает расширенные `write_paths`.
+- Architect включает в `commit_plan` путь вне `allowed_paths`, только если объявил его в
+  `scope_extension`: реестр, сгенерированная пара или companion-тест идут в план и в
+  `scope_extension`, а не только в `risks`. План с необъявленным путём вне scope `report submit` не
+  записывает и называет пути (FMEA `report-plan-outside-scope`).
+- Другая write-роль (conflict-resolver, rebaser, профильный writer), которая сообщила
+  `changed_files` вне `write_paths`, тоже получает отказ `report submit` с перечнем файлов (FMEA
+  `report-changed-files-outside-scope`). Сценарий восстановления: отменить эту часть коммита и сдать
+  отчёт `blocked` со `scope_extension`, чтобы роль запустилась снова в расширенном scope. Изменение
+  developer вне `write_paths` по-прежнему записывается как `scope_warnings` (см.
+  [шаг 4](run.md#4-coordinator-cli-lifecycle) в главе «Запуск и отчёты»).
+
+**Кто одобряет расширение.** При `approval_policy: auto` расширение дописывает сама политика с
+`approved_by: policy:auto`, в цепочке `report submit` или в `batch auto-decide`, если запрошенные
+пути вместе с текущим scope остаются внутри write ceiling роли-writer batch. Путь за пределами
+ceiling останавливает batch штатной остановкой автоматического пути, потому что ceiling в
+`assignment_plans` меняет только человек. При остальных политиках расширение одобряет человек:
+
+```bash
+python .harness/orchestration/coordinator.py --repo . batch extend-scope \
+  --batch <batch-id> --approved-by 'имя утверждающего' --approved-at <approval-time-utc>
+```
+
+Пути и причину команда берёт из ожидающего отчёта со `scope_extension`. Повторяемый
+`--add-allowed-path <путь или glob>` добавляет пути явно, а `--reason` заменяет причину из отчёта;
+без ожидающего отчёта нужны оба флага. Команда отказывает, если batch уже `completed`, `abandoned`
+или `failed`, если batch спланирован до явных scope и `allowed_paths` у него нет, если все пути уже
+внутри scope, если причины нет и если пути выходят за write ceiling writer. Ответ содержит
+`added_paths`, действующие `allowed_paths`, число записей `scope_extensions` и `next_action`. После
+расширения отчёт решается как обычно. Ручной `accept` или `override-warning` отчёта, чьё расширение
+ещё не применено, coordinator отклоняет (FMEA `scope-extension-pending`): иначе следующий dispatch
+получил бы пути вне своего scope. Под `approval_policy: auto` `batch auto-decide` дописывает такое
+расширение сам.
+
+**Запись и действующий scope.** `allowed_paths` batch всегда равен плану. Одобренное расширение
+дописывается в список `scope_extensions` записи batch в виде `{paths, reason, approved_by,
+approved_at, approver, dispatch_id, extended_at}`. `approver` равен `human` или `policy`, а
+`dispatch_id` называет отчёт, который запросил расширение, или равен `null`, если пути переданы
+только флагом `--add-allowed-path`. Список только растёт: хранилище runtime отклоняет замену batch,
+в которой прежние записи изменены или исчезли, а `ledger validate` проверяет форму записей.
+
+Действующий scope batch — `allowed_paths` плюс пути всех расширений по порядку. Его получают
+`write_paths` и `allowed_paths` следующего brief, transition dispatch, проверка плана architect и
+гейт плана под `approval_policy: auto`. Профиль проверки по-прежнему выбирается по замороженному
+`allowed_paths`. Dispatch, созданный до расширения, хранит scope момента создания, и проверка
+целостности его принимает. Audit-запись замены batch несёт решение `scope-extension` с одобрившим,
+путями и причиной, поэтому история batch показывает исходный scope плана и каждое расширение.
+
+Чаще всего batch расширяют тестом изменяемого модуля. Такие тесты заранее называет поле
+`scope_hints` в ответе `batch preflight` (см. [«Бюджет контекста и preflight»](setup.md#preflight)).
 
 ### Поле `route`: routing record, decision packet и audit
 
@@ -491,7 +569,6 @@ ledger.
 - `rebase-fix-forward` записывает `retry`, который ведёт в `developer-retry`, пока integration base
   ушла вперёд (см. выше). Его routing record дополнительно называет `rebase_target_commit` и
   `integration_base_commit`.
-- `supersede` `batch decide` не записывает. Его записывает `batch create --supersedes` в
 - `rebase` записывает accept отчёта code-review или qa либо retry с `candidate-change`, пока
   integration base ушла вперёд и исправлять нечего (см. выше); routing record называет
   `rebase_target_commit`, `integration_base_commit` и `candidate_commit`.
@@ -503,6 +580,9 @@ ledger.
   [«Восстановление»](recovery.md#_8)).
 - `accept-conditional` записывает `batch decide --decision accept-conditional`. Routing record
   содержит `stage` и `candidate_commit` (см. [«Восстановление»](recovery.md#_8)).
+- `scope-extension` `batch decide` не записывает как маршрут retry. Его решение записывают
+  `batch extend-scope` и политика `auto` в audit-запись замены batch, а сам batch получает запись
+  в `scope_extensions` (см. [«Расширение scope batch»](#scope-extension) выше).
 
 Каждый routing record с `next_action: developer-retry` (`developer-retry`, `fix-forward`,
 `rebase-fix-forward` и `tooling-retry` developer) дополнительно называет `retry_item_ids`. Маршрут
@@ -565,7 +645,9 @@ remedy при записи и при чтении batch.
 - `dispatch create`, включая вехи `publish`, `risk-trigger`, `risk-reassessment-required`,
   `bypass-rerun`, `rebase-fix-forward`, `rebase-target` и `rebase`;
 - `dispatch resume --trigger` для планового продолжения, кроме `human-decision`;
-- `batch carry-over`: решение пишется как `policy:auto`, а не `policy:carry-over`.
+- `batch carry-over`: решение пишется как `policy:auto`, а не `policy:carry-over`;
+- расширение scope из поля отчёта `scope_extension`, если пути остаются внутри write ceiling
+  writer (см. [«Расширение scope batch»](#scope-extension)).
 
 Явный `--approved-by` при `auto` остаётся approval человека. Каждое согласование политики
 записывается одной хешируемой записью в `batch.auto_decisions` (`sequence`, `kind`, `dispatch_id`,
@@ -634,7 +716,12 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 означает, что стадия `pytest` завершилась с кодом 4: это ошибка использования до запуска тестов,
 например тестовый путь, который скрипт стадии не принимает. `batch create` заморозил стадию в батче,
 поэтому человек исправляет `verification_plan_policy` или скрипт стадии и перепланирует батч через
-`batch abandon` и `batch create --supersedes`. Признак `sign: repeated` означает, что стадия
+`batch abandon` и `batch create --supersedes`. Evidence остановки с `sign: configuration` несёт
+`fmea` записи `verification-plan-path-rejected`. Если стадия ticket-diff получила тестовый модуль
+другого runner (e2e-набор, собственные тесты инструмента вне корней pytest), задайте
+`tool.pytest.ini_options.testpaths` в `pyproject.toml` ветки тикета или перенесите тест под эти
+корни и закоммитьте правку. Следующий developer dispatch перестроит план ticket-diff и оставит
+такие тесты вне стадии. Признак `sign: repeated` означает, что стадия
 провалилась с тем же evidence, что и при предыдущем запуске; evidence остановки называет
 `previous_dispatch_id`. Ни один признак не тратит `retry_policy.max_developer_retries`.
 

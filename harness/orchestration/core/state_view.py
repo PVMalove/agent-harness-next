@@ -483,7 +483,10 @@ class StoreUnit:
             return
         mutation: JsonObject = {"op": "delete", "path": relative, "reason": reason}
         self._expect(mutation, relative)
-        self._mutations.append((self._batch_of(relative, None), mutation))
+        # The batch comes from the record as it is now: a deleted dispatch still names its batch,
+        # so its request is not merged into the request of another batch.
+        batch = self._batch_of(relative, self.view.read(relative))
+        self._mutations.append((batch, mutation))
         self.view._staged[relative] = None
 
     def abort(self) -> None:
@@ -643,6 +646,10 @@ def exists(path: Path) -> bool:
     if found is None:
         return path.exists()
     view, relative = found
+    if relative.endswith(".json"):
+        # A record path is never a directory: a point read answers it, while ``is_dir`` loads the
+        # whole collection, which in a long history exceeds one frame (#1380).
+        return view.is_file(relative)
     return view.is_dir(relative) or view.is_file(relative)
 
 

@@ -32,7 +32,9 @@ use serde_json::{Map, Value, json};
 use crate::audit;
 use crate::authority::{Epoch, STORE_NAME, epoch};
 use crate::canonical::{canonical_json, sha256_hex};
+use crate::closed_batch;
 use crate::error::Error;
+use crate::executions::{self, EXECUTIONS_DIRECTORY};
 use crate::hooks;
 use crate::lease::{self, LeaseRequest};
 use crate::project::{BATCH, DISPATCH, DISPATCH_STATUS, PLAN, Spec};
@@ -42,6 +44,7 @@ use crate::route::{Target, classify};
 use crate::schema;
 use crate::store_error::{self, store_failed};
 use crate::time::iso_now;
+use crate::vocabulary::DELETABLE_BATCH_STATES;
 
 /// The record directories a generation holds outside the typed tables and the audit chain.
 /// `unaccepted-evidence` keeps a submission the coordinator refused (a report or a checkpoint of
@@ -168,6 +171,84 @@ fn invariant(detail: impl AsRef<str>) -> ErrorBody {
         "the change breaks a store invariant: {}",
         detail.as_ref()
     ))
+}
+
+/// The refusal of a request that closes a batch while `live` (not empty, one batch) hold it open.
+fn closed_batch_refused(live: &[closed_batch::LiveDispatch]) -> ErrorBody {
+    let (batch, state) = live
+        .first()
+        .map(|first| (first.batch_id.as_str(), first.batch_state.as_str()))
+        .unwrap_or_default();
+    let named = live
+        .iter()
+        .map(|item| format!("{} ({})", item.dispatch_id, item.status))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let listed: Vec<Value> = live
+        .iter()
+        .map(|item| json!({"dispatch_id": item.dispatch_id, "dispatch_status": item.status}))
+        .collect();
+    failure(
+        ErrorCode::InvariantViolation,
+        FailureDomain::Tooling,
+        false,
+        format!(
+            "the change moves batch {batch} to {state} while its dispatches keep a live \
+             dispatch_status: {named}"
+        ),
+        "settle every listed dispatch first (its report, dispatch cancel, batch abandon or batch \
+         not-required close it); blocked and failed do not hold a batch open (ADR 0048)",
+    )
+    .with_fact("batch_id", batch)
+    .with_fact("state", state)
+    .with_fact("live_dispatches", Value::Array(listed))
+}
+
+/// The refusal of a change that marks batch `batch` for deletion from the open state `from`.
+fn deleting_refused(batch: &str, from: &str) -> ErrorBody {
+    failure(
+        ErrorCode::InvariantViolation,
+        FailureDomain::Tooling,
+        false,
+        format!(
+            "the change moves batch {batch} from {from} to deleting; only a completed, \
+             not-required or abandoned batch is marked for deletion"
+        ),
+        "close the batch first with batch abandon (ADR 0048)",
+    )
+    .with_fact("batch_id", batch)
+    .with_fact("state", from)
+}
+
+/// Whether a batch moving from `from` to `to` is marked for deletion from an open state.
+fn marks_open_batch_deleting(from: Option<&str>, to: Option<&str>) -> bool {
+    to == Some("deleting")
+        && from.is_none_or(|from| from != "deleting" && !DELETABLE_BATCH_STATES.contains(&from))
+}
+
+/// The refusal of a request that gives `revived`, a dispatch of a closed batch, a live status again.
+fn revived_refused(revived: &closed_batch::LiveDispatch) -> ErrorBody {
+    let closed_batch::LiveDispatch {
+        batch_id,
+        batch_state,
+        dispatch_id,
+        status,
+    } = revived;
+    failure(
+        ErrorCode::InvariantViolation,
+        FailureDomain::Tooling,
+        false,
+        format!(
+            "the change moves dispatch {dispatch_id} to the live dispatch_status {status} while \
+             its batch {batch_id} is {batch_state}"
+        ),
+        "a closed batch takes no live dispatch status: leave the dispatch blocked, failed or \
+         closed, or continue the work in a new batch (ADR 0048)",
+    )
+    .with_fact("batch_id", batch_id.as_str())
+    .with_fact("state", batch_state.as_str())
+    .with_fact("dispatch_id", dispatch_id.as_str())
+    .with_fact("dispatch_status", status.as_str())
 }
 
 fn not_found(path: &str) -> ErrorBody {
@@ -544,10 +625,12 @@ fn batch_of(
         return Ok(Some(id.clone()));
     }
     if spec.table == DISPATCH.table {
-        return Ok(planned
-            .record
-            .as_ref()
-            .and_then(|record| record.get("batch_id"))
+        // A delete carries no record: the stored row names the batch.
+        let Some(record) = planned.record.as_ref() else {
+            return dispatch_batch(tx, id);
+        };
+        return Ok(record
+            .get("batch_id")
             .and_then(Value::as_str)
             .map(str::to_owned));
     }
@@ -555,14 +638,19 @@ fn batch_of(
         if let Some(batch) = created.get(id) {
             return Ok(Some(batch.clone()));
         }
-        return sqlite(
-            tx.query_row("SELECT batch_id FROM dispatch WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
-            .optional(),
-        );
+        return dispatch_batch(tx, id);
     }
     Ok(None)
+}
+
+/// The batch of the stored dispatch `id`, if the store holds it.
+fn dispatch_batch(tx: &Connection, id: &str) -> Result<Option<String>, ErrorBody> {
+    sqlite(
+        tx.query_row("SELECT batch_id FROM dispatch WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .optional(),
+    )
 }
 
 /// One batch per request (ADR 0020, section 3).
@@ -614,6 +702,11 @@ fn object(text: &str) -> Result<Map<String, Value>, ErrorBody> {
 /// # Errors
 /// A path that no row can have, or a store that cannot be read.
 pub(crate) fn row_sha(connection: &Connection, path: &str) -> Result<Option<String>, ErrorBody> {
+    // The store writes an execution row itself; its path appears only in the record of its
+    // deletion, and a command never names it (`place_of` refuses the directory).
+    if let Some(id) = execution_id(path) {
+        return Ok(executions::load(connection, id)?.map(|execution| execution.digest()));
+    }
     let target = if path.ends_with(".json") {
         classify(path, b"{}")
     } else {
@@ -635,6 +728,14 @@ pub(crate) fn row_sha(connection: &Connection, path: &str) -> Result<Option<Stri
             )
             .optional(),
     )
+}
+
+/// The id of the execution the audit path `executions/<id>.json` names.
+fn execution_id(path: &str) -> Option<&str> {
+    path.strip_prefix(EXECUTIONS_DIRECTORY)?
+        .strip_prefix('/')?
+        .strip_suffix(".json")
+        .filter(|id| !id.is_empty() && !id.contains('/'))
 }
 
 fn load(tx: &Connection, place: &Place, path: &str) -> Result<Option<Stored>, ErrorBody> {
@@ -710,6 +811,10 @@ struct Applying<'a> {
     seen: BTreeSet<String>,
     /// The request created a batch or changed the state of one: the generation moves.
     moves_generation: bool,
+    /// The batches the request moves to a closed state (ADR 0048, invariant I2).
+    closing: BTreeSet<String>,
+    /// The dispatches whose status the request writes: none may stay live in a closed batch.
+    status_writes: BTreeSet<String>,
     /// The pid of the IPC client, as the kernel reported it.
     peer_pid: Option<u32>,
     /// The QA lease after the last lease operation of the request.
@@ -803,7 +908,17 @@ impl Applying<'_> {
         match &item.place {
             Place::Typed(spec, id) => {
                 if spec.table == BATCH.table {
+                    if marks_open_batch_deleting(None, record.get("state").and_then(Value::as_str))
+                    {
+                        return Err(deleting_refused(id, "nothing"));
+                    }
                     self.moves_generation = true;
+                    if closed_batch::is_closed(record.get("state").and_then(Value::as_str)) {
+                        self.closing.insert(id.clone());
+                    }
+                }
+                if spec.table == DISPATCH_STATUS.table {
+                    self.status_writes.insert(id.clone());
                 }
                 let params = spec.split(id, record);
                 sqlite(
@@ -890,8 +1005,24 @@ impl Applying<'_> {
         let record = item.record.clone().unwrap_or_default();
         match &item.place {
             Place::Typed(spec, id) => {
+                if spec.table == BATCH.table {
+                    // Issue #1330: a scope extension is appended, never rewritten or dropped.
+                    crate::policy::scope_extensions_append_only(&stored.record, &record)
+                        .map_err(|problem| invariant(format!("{path}: {problem}")))?;
+                }
                 if spec.table == BATCH.table && stored.record.get("state") != record.get("state") {
+                    let from = stored.record.get("state").and_then(Value::as_str);
+                    if marks_open_batch_deleting(from, record.get("state").and_then(Value::as_str))
+                    {
+                        return Err(deleting_refused(id, from.unwrap_or("nothing")));
+                    }
                     self.moves_generation = true;
+                    if closed_batch::is_closed(record.get("state").and_then(Value::as_str)) {
+                        self.closing.insert(id.clone());
+                    }
+                }
+                if spec.table == DISPATCH_STATUS.table {
+                    self.status_writes.insert(id.clone());
                 }
                 let mut params = spec.split(id, record.clone());
                 let id_param = params.remove(0);
@@ -943,11 +1074,12 @@ impl Applying<'_> {
         })
     }
 
-    fn delete(&self, item: &Planned) -> Result<Effect, ErrorBody> {
+    fn delete(&mut self, item: &Planned) -> Result<Vec<Effect>, ErrorBody> {
         let path = &item.mutation.path;
         let deletable = match &item.place {
             Place::Record(collection) => !EVIDENCE_COLLECTIONS.contains(&collection.as_str()),
             Place::QaLease | Place::QaQueue(_) => true,
+            Place::Typed(spec, id) if spec.purgeable() => return self.purge_row(item, spec, id),
             Place::Typed(..) | Place::Artifact => false,
         };
         if !deletable {
@@ -970,15 +1102,138 @@ impl Applying<'_> {
             }
             Place::Typed(..) | Place::Artifact => {}
         }
-        Ok(Effect {
-            action: "deletion",
-            details: json!({
-                "path": path,
-                "sha256": sha_of(&stored.record),
-                "reason": item.mutation.reason,
-            }),
-            revision: None,
-        })
+        Ok(vec![deletion(
+            path,
+            sha_of(&stored.record),
+            item.mutation.reason.as_deref(),
+        )])
+    }
+
+    /// Delete one row of a batch marked `deleting` (ADR 0048): every check runs before any row
+    /// goes, and a dispatch takes its finished executions with it, each with its own record.
+    fn purge_row(
+        &mut self,
+        item: &Planned,
+        spec: &Spec,
+        id: &str,
+    ) -> Result<Vec<Effect>, ErrorBody> {
+        let path = &item.mutation.path;
+        let reason = item.mutation.reason.as_deref();
+        let Some(stored) = load(self.tx, &item.place, path)? else {
+            return Err(not_found(path));
+        };
+        let batch = if spec.table == BATCH.table || spec.table == PLAN.table {
+            Some(id.to_owned())
+        } else if spec.table == DISPATCH.table {
+            stored
+                .record
+                .get("batch_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        } else {
+            dispatch_batch(self.tx, id)?
+        };
+        self.require_deleting(path, batch.as_deref())?;
+        self.require_children_gone(path, spec, id)?;
+        // A plan is immutable and a read names no revision for it.
+        if spec.revisioned() {
+            self.check_revision(item, stored.revision)?;
+        }
+        let mut effects = Vec::new();
+        if spec.table == DISPATCH.table {
+            let found = executions::every_of_dispatch(self.tx, id)?;
+            if let Some(live) = found
+                .iter()
+                .find(|execution| !executions::is_terminal(execution.state))
+            {
+                return Err(live_execution_refused(id, live));
+            }
+            for execution in found {
+                sqlite(
+                    self.tx
+                        .execute("DELETE FROM executions WHERE id = ?1", [&execution.id]),
+                )?;
+                effects.push(deletion(
+                    &format!("{EXECUTIONS_DIRECTORY}/{}.json", execution.id),
+                    execution.digest(),
+                    reason,
+                ));
+            }
+        }
+        if spec.table == BATCH.table {
+            self.moves_generation = true;
+        }
+        sqlite(
+            self.tx
+                .execute(&format!("DELETE FROM {} WHERE id = ?1", spec.table), [id]),
+        )?;
+        effects.push(deletion(path, sha_of(&stored.record), reason));
+        Ok(effects)
+    }
+
+    /// The row at `path` belongs to `batch`, and the batch is marked `deleting`.
+    fn require_deleting(&self, path: &str, batch: Option<&str>) -> Result<(), ErrorBody> {
+        let state: Option<String> = match batch {
+            Some(batch) => sqlite(
+                self.tx
+                    .query_row("SELECT state FROM batch WHERE id = ?1", [batch], |row| {
+                        row.get(0)
+                    })
+                    .optional(),
+            )?,
+            None => None,
+        };
+        if state.as_deref() == Some("deleting") {
+            return Ok(());
+        }
+        Err(failure(
+            ErrorCode::InvariantViolation,
+            FailureDomain::Tooling,
+            false,
+            format!(
+                "the change deletes {path}, whose batch {} is {}; only the rows of a batch \
+                 marked deleting are deleted",
+                batch.unwrap_or("(none)"),
+                state.as_deref().unwrap_or("not stored")
+            ),
+            "mark the batch for deletion first with batch mark-delete (ADR 0048)",
+        )
+        .with_fact("batch_id", batch.map_or(Value::Null, |batch| json!(batch)))
+        .with_fact("state", state.map_or(Value::Null, Value::String)))
+    }
+
+    /// A parent row goes only after its children: the statuses of a dispatch before it, the plan
+    /// and the dispatches of a batch before the batch.
+    fn require_children_gone(&self, path: &str, spec: &Spec, id: &str) -> Result<(), ErrorBody> {
+        let children: i64 = if spec.table == BATCH.table {
+            sqlite(self.tx.query_row(
+                "SELECT (SELECT COUNT(*) FROM plan WHERE id = ?1)
+                      + (SELECT COUNT(*) FROM dispatch WHERE batch_id = ?1)",
+                [id],
+                |row| row.get(0),
+            ))?
+        } else if spec.table == DISPATCH.table {
+            sqlite(self.tx.query_row(
+                "SELECT COUNT(*) FROM dispatch_status WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            ))?
+        } else {
+            0
+        };
+        if children == 0 {
+            return Ok(());
+        }
+        Err(failure(
+            ErrorCode::InvariantViolation,
+            FailureDomain::Tooling,
+            false,
+            format!("the change deletes {path} while {children} of its child rows remain"),
+            "delete the rows of a batch in the order dispatch_status -> dispatch -> plan -> batch \
+             (ADR 0048)",
+        )
+        .with_fact("path", path)
+        .with_fact("remaining_children", children))
     }
 
     fn lease(&mut self, item: &Planned) -> Result<Effect, ErrorBody> {
@@ -1022,17 +1277,48 @@ impl Applying<'_> {
         }
     }
 
-    fn apply(&mut self, item: &Planned) -> Result<Effect, ErrorBody> {
+    /// The effects of one mutation; the effect on its own path comes last.
+    fn apply(&mut self, item: &Planned) -> Result<Vec<Effect>, ErrorBody> {
         self.require_batch(item)?;
-        let effect = match item.mutation.op {
-            Op::Create | Op::CreateArtifact => self.create(item)?,
-            Op::Replace => self.replace(item)?,
+        let effects = match item.mutation.op {
+            Op::Create | Op::CreateArtifact => vec![self.create(item)?],
+            Op::Replace => vec![self.replace(item)?],
             Op::Delete => self.delete(item)?,
-            Op::Lease(_) => self.lease(item)?,
+            Op::Lease(_) => vec![self.lease(item)?],
         };
         self.seen.insert(item.mutation.path.clone());
-        Ok(effect)
+        Ok(effects)
     }
+}
+
+/// The audit effect of a deleted row.
+fn deletion(path: &str, sha256: String, reason: Option<&str>) -> Effect {
+    Effect {
+        action: "deletion",
+        details: json!({"path": path, "sha256": sha256, "reason": reason}),
+        revision: None,
+    }
+}
+
+/// The refusal to delete dispatch `dispatch` while `live`, one of its executions, may still run.
+/// It is in the policy domain: the store does not remember it, so the same purge succeeds once
+/// the execution has finished.
+fn live_execution_refused(dispatch: &str, live: &executions::Execution) -> ErrorBody {
+    failure(
+        ErrorCode::InvariantViolation,
+        FailureDomain::Policy,
+        false,
+        format!(
+            "the change deletes dispatch {dispatch} while its execution {} is {}",
+            live.id,
+            live.state.as_str()
+        ),
+        "wait until the execution exits or is lost (dispatch cancel stops it), then purge the \
+         batch again (ADR 0048)",
+    )
+    .with_fact("dispatch_id", dispatch)
+    .with_fact("execution_id", live.id.as_str())
+    .with_fact("execution_state", live.state.as_str())
 }
 
 /// How a request ended inside its transaction.
@@ -1165,17 +1451,19 @@ fn run(
         tx,
         seen: BTreeSet::new(),
         moves_generation: false,
+        closing: BTreeSet::new(),
+        status_writes: BTreeSet::new(),
         peer_pid,
         lease: None,
     };
-    let mut effects: Vec<Option<Effect>> = planned.iter().map(|_| None).collect();
+    let mut effects: Vec<Vec<Effect>> = planned.iter().map(|_| Vec::new()).collect();
     let mut touched: Vec<&'static str> = Vec::new();
     let mut revisions = Map::new();
     for index in order {
         let item = &planned[index];
-        let effect = applying.apply(item)?;
+        let applied = applying.apply(item)?;
         touched.push(item.place.class());
-        match effect.revision {
+        match applied.last().and_then(|effect| effect.revision) {
             Some(revision) => {
                 revisions.insert(item.mutation.path.clone(), json!(revision));
             }
@@ -1183,7 +1471,29 @@ fn run(
                 revisions.remove(&item.mutation.path);
             }
         }
-        effects[index] = Some(effect);
+        effects[index] = applied;
+    }
+    // Invariant I2 (ADR 0048), after every mutation of the request: a status the same request
+    // settles no longer holds its batch open, whatever the order of the mutations.
+    for batch in &applying.closing {
+        let live = sqlite(closed_batch::live_dispatches(
+            tx,
+            &closed_batch::Scope::Batch(batch),
+        ))?;
+        if !live.is_empty() {
+            return Err(closed_batch_refused(&live));
+        }
+    }
+    // The reverse direction of invariant I2 (issue #1370), after every mutation of the request:
+    // the request must not leave a dispatch whose status it writes live in a closed batch.
+    for dispatch in &applying.status_writes {
+        let revived = sqlite(closed_batch::live_dispatches(
+            tx,
+            &closed_batch::Scope::ClosedDispatch(dispatch),
+        ))?;
+        if let Some(first) = revived.first() {
+            return Err(revived_refused(first));
+        }
     }
 
     // The generation class: the guard of the shared state, then one audit record per mutation, in

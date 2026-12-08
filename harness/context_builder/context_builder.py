@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from ..errors import HarnessError
+from ..fmea.ids import FmeaId
 from ..memory.search import select_pointers
 from ..repo_map.contract import validation_error as repo_map_validation_error
 from ..repo_map.policy import RepoMapPolicy, load_policy
@@ -122,12 +123,12 @@ def _run_git(repository: Path, *args: str) -> str:
     except subprocess.TimeoutExpired as exc:
         raise ContextPackageError(
             f"git {' '.join(args)} did not finish within {GIT_TIMEOUT_SECONDS} seconds",
-            remedy="check the repository for a held Git lock or an overloaded disk, then retry",
+            fmea=FmeaId.GIT_TIMEOUT,
         ) from exc
     except OSError as exc:
         raise ContextPackageError(
             f"could not run git {' '.join(args)}: {exc}",
-            remedy="restore Git and its execution environment for the coordinator process, then retry",
+            fmea=FmeaId.GIT_NOT_FOUND,
         ) from exc
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
@@ -198,10 +199,13 @@ def _changed_files(
 
 
 def _repo_map_error_from_stderr(stderr: str) -> ContextPackageError:
-    r"""Распарсить ошибку и рекомендацию из контракта `ERROR: <msg>\nREMEDY: <action>` в stderr Repo Map CLI."""
+    r"""Распарсить ошибку и рекомендацию из контракта `ERROR: <msg>\nREMEDY: <action>` в stderr Repo Map CLI.
+
+    Завершающая строка `FMEA: <guid> (<title>)` от `print_and_exit` в рекомендацию не попадает.
+    """
     text: str = (stderr or "").strip()
     match: re.Match[str] | None = re.match(
-        r"ERROR:\s*(.+?)\s*\nREMEDY:\s*(.+)", text, re.DOTALL
+        r"ERROR:\s*(.+?)\s*\nREMEDY:\s*(.+?)(?:\s*\nFMEA:[^\n]*)?\s*\Z", text, re.DOTALL
     )
     if match:
         return ContextPackageError(
@@ -482,7 +486,7 @@ def _select_starting_files(
             f"only {len(ordered)} starting file(s) available (changed files plus their direct "
             f"import-graph neighbours) but min_starting_files={min_files}; fails clearly rather "
             "than silently returning fewer than the configured minimum",
-            remedy=f"lower min_starting_files below {min_files}, widen the diff, or pass explicit seed_paths",
+            fmea=FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT,
         )
 
     ordered.sort()
@@ -704,8 +708,8 @@ def build_context_package(
     required = list(dict.fromkeys(required_paths or []))
     if len(required) > max_starting_files:
         raise ContextPackageError(
-            "explicit starting files exceed max_starting_files",
-            remedy="supply fewer starting files or approve a larger starting-file limit",
+            f"{len(required)} explicit starting files exceed max_starting_files={max_starting_files}",
+            fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
     repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or list(
         seed_paths or []
@@ -784,7 +788,7 @@ def build_context_package(
         if len(requested) < min_starting_files:
             raise ContextPackageError(
                 f"only {len(requested)} static starting file(s) available but min_starting_files={min_starting_files}",
-                remedy=f"lower min_starting_files below {min_starting_files} or pass more seed_paths that exist at {candidate_commit}",
+                fmea=FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT,
             )
         starting_files = [
             StartingFile(path=path, reason="role preflight seed at pinned snapshot")
@@ -836,7 +840,7 @@ def build_context_package(
         raise ContextPackageError(
             f"related_tests count {len(related_tests)} exceeds max_related_tests={max_related_tests}; "
             "narrow the batch scope or raise context_package_policy.max_related_tests",
-            remedy=f"narrow the batch's changed files or raise context_package_policy.max_related_tests above {len(related_tests)}",
+            fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
 
     keywords: set[str] = _keywords_for(starting_paths)
@@ -989,7 +993,7 @@ def build_context_package(
         if memory_tokens > memory_max_tokens:
             raise ContextPackageError(
                 f"memory section estimate {memory_tokens} tokens exceeds memory_max_tokens={memory_max_tokens}",
-                remedy=f"raise memory_policy.max_tokens to at least {memory_tokens} so the mandatory envelope fits",
+                fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
             )
     payload_text = render_payload(frozen_memory)
     size_bytes: int = len(payload_text.encode("utf-8"))
@@ -997,12 +1001,12 @@ def build_context_package(
     if max_package_size_bytes is not None and size_bytes > max_package_size_bytes:
         raise ContextPackageError(
             f"context package size {size_bytes} bytes exceeds max_package_size_bytes={max_package_size_bytes}",
-            remedy=f"narrow the batch scope or raise max_package_size_bytes above {size_bytes}",
+            fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
     if max_package_tokens is not None and estimated_tokens > max_package_tokens:
         raise ContextPackageError(
             f"context package estimate {estimated_tokens} tokens exceeds max_package_tokens={max_package_tokens}",
-            remedy=f"narrow the batch scope or raise context_package_policy.max_package_tokens above {estimated_tokens}",
+            fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
 
     return ContextPackage(

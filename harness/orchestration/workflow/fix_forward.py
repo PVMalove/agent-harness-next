@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
     BATCH_WRITER_ROLES,
@@ -415,9 +416,12 @@ class FixForwardHistory:
                 else _commit_changed_files(repo, resolved)
             )
             if actual_files != changed_files:
+                only_reported = sorted(set(changed_files) - set(actual_files))
+                only_in_diff = sorted(set(actual_files) - set(changed_files))
                 raise CoordinatorError(
-                    "completion report changed_files must exactly match commit_sha",
-                    remedy="regenerate completion report changed_files from the actual diff at commit_sha",
+                    "completion report changed_files must exactly match commit_sha "
+                    f"(only in the report: {only_reported}, only in the diff: {only_in_diff})",
+                    fmea=FmeaId.REPORT_CHANGED_FILES_MISMATCH,
                 )
         # The commit plan and the carried-item closure are verified against Git history, so they
         # need the repository, like the changed_files check above.

@@ -34,7 +34,7 @@ the `backend-orchestration` capability, or that the developer may relabel the ti
 A `ledger_busy` answer is not unavailability: another coordinator operation holds the ledger lock,
 so repeat the command after its `retry_after_seconds`.
 Do not infer or repair an opt-in capability. Process one ticket to a terminal batch state before
-beginning another.
+beginning another. The only exception is an error stop (`references/error-stops.md`).
 
 Before any tracker write, confirm this session is rooted in the main checkout. For an existing
 issue worktree, follow `references/issue-worktree.md` → Session write access for this runtime (Claude
@@ -94,7 +94,11 @@ reference governs `batch approve` and every later decision.
    `references/issue-worktree.md`. Confirm `"writable": true` from
    `worktree check` before `batch create`. If access is missing, open it for this runtime (Claude
    Code: the `EnterWorktree`/`ExitWorktree` pair above) and repeat the check. Stay in the main
-   checkout.
+   checkout. From here on, read the worktree only by absolute path — `rg <pattern> <abs worktree>`,
+   `git -C <abs worktree> …`, `cargo … --manifest-path <abs worktree>/<crate>/Cargo.toml` — and
+   never `cd` into it, not even as `cd <worktree> && …`: the shell's working directory persists, so
+   one `cd` moves the whole session. If it moved anyway, `cd` back to the main checkout before the
+   next command; `coordinator.py` refuses a linked worktree as `--repo`.
 3. **Batch scope.** Run `batch preflight` with the same `--ticket`, `--definition-of-done`,
    `--allowed-path`, `--expected-*`, `--dependency` and `--writer-role` values as `batch create`;
    preflight takes no `--goal`, `--prohibited-change`, `--branch`, `--worktree`,
@@ -229,6 +233,12 @@ unsent dispatch. `dispatch runtime-probe` diagnoses an app-server runtime withou
 infrastructure-only failure, a failed check the diff may not cause, a block bypass or tooling
 blocker, and a defect in a clean developer report. Never accept or warning-override a report whose worker worked around a hook or tool block.
 
+## Error stops
+
+Before calling a human about an error, follow
+[references/error-stops.md](references/error-stops.md): at most two `FMEA:` recoveries, then on an
+error stop (at once without `FMEA:`) the RCA phase, its bug ticket and the next free ticket.
+
 ## Worker prompt
 
 Every worker prompt is this template, filled from the `dispatch send` result and the CLI invocation
@@ -351,5 +361,5 @@ Under `approval_policy: auto`, first show the final report of `batch auto-report
 Then offer `/to-pull-requests <ticket>`. Do not invoke it automatically, open
 or merge a PR, write to an integration branch, or close the ticket in this skill. A pull request
 needs the developer's explicit confirmation under every `approval_policy`; auto-merge is forbidden. Leave
-`status::in-progress` on the ticket: closing it and moving its unblocked dependents to
-`status::ready` belong to `/to-pull-requests` after the merge.
+`status::in-progress` on the ticket: replacing it with `status::done`, closing the ticket and moving its
+unblocked dependents to `status::ready` belong to `/to-pull-requests` after the merge.

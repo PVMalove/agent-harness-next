@@ -65,6 +65,8 @@ const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   diagnostics: { Функция: 3 },
   "update-harness": { "Как обновить": 4 },
   configuration: { Файл: 2 },
+  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
+  orchestration: { Dispatch: 3 },
 };
 const MAX_STRIP = 24;
 

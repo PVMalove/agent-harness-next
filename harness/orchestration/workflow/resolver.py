@@ -24,6 +24,7 @@ from harness.orchestration.core.git_utils import (
     _remote_branch_tip,
 )
 from harness.orchestration.core import state_view
+from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -426,7 +427,7 @@ def _result(
         "target_sha": resolver["target_sha"],
         "trigger": resolver.get("trigger", "conflict"),
         "conflicting_files": resolver["conflicting_files"],
-        "allowed_paths": batch["allowed_paths"],
+        "allowed_paths": effective_allowed_paths(batch),
         "budget": budget(root, config, record["integration_record_id"]),
         "next": [
             "batch approve --batch <batch_id> --approved-by <name> --approved-at <time>",

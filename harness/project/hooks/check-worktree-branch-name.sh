@@ -18,7 +18,7 @@ if [ -n "$NAME" ]; then
   PATTERN=${PATTERN:-^feature/issue-[0-9]+-.+}
 
   if ! echo "$NAME" | grep -qE "$PATTERN"; then
-    echo "Имя worktree/ветки '$NAME' не соответствует branch_pattern из .harness/project.json ('$PATTERN', .harness/instructions/git-workflow.md, .harness/instructions/worktrees.md)." >&2
+    echo "[worktree-branch-name] Имя worktree/ветки '$NAME' не соответствует branch_pattern из .harness/project.json ('$PATTERN', .harness/instructions/git-workflow.md, .harness/instructions/worktrees.md)." >&2
     exit 2
   fi
 

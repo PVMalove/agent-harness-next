@@ -321,6 +321,124 @@ def test_project_scratchpad_requires_the_current_runtime_session(
     assert process.returncode == expected, process.stderr
 
 
+def _scratch_guard(project: Path, file_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run the scratch-location hook for a `Write` of `file_path` in `project`."""
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("Bash hook")
+    return subprocess.run(
+        [bash, str(HOOKS / "block-scratch-outside-docs-tasks.sh")],
+        input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(file_path)}}),
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+INBOX = Path(".harness/.sandboxes/scratch/inbox")
+
+
+def test_a_worktree_worker_may_write_its_report_to_the_main_checkout_inbox(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path, "master")
+    worker = _worktree(tmp_path, repo, "feature/issue-1-x")
+    process = _scratch_guard(worker, repo / INBOX / "dispatch-1.json")
+    assert process.returncode == 0, process.stderr
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        lambda repo, other: repo / INBOX / "dispatch-1.md",
+        lambda repo, other: repo / INBOX / "nested" / "dispatch-1.json",
+        lambda repo, other: repo / "docs" / "x.json",
+        lambda repo, other: other / INBOX / "dispatch-1.json",
+    ],
+    ids=["markdown-in-inbox", "nested-in-inbox", "elsewhere-in-main", "other-repo-inbox"],
+)
+def test_a_worktree_worker_is_still_blocked_outside_the_main_checkout_inbox(
+    tmp_path: Path, target: object
+) -> None:
+    repo = _repo(tmp_path, "master")
+    worker = _worktree(tmp_path, repo, "feature/issue-1-x")
+    other = tmp_path / "other"
+    other.mkdir()
+    process = _scratch_guard(worker, target(repo, other))  # type: ignore[operator]
+    assert process.returncode == 2
+    assert "вне проекта" in process.stderr
+
+
+def test_the_main_checkout_still_blocks_another_repository_inbox(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "master")
+    other = tmp_path / "other"
+    other.mkdir()
+    assert _scratch_guard(repo, other / INBOX / "dispatch-1.json").returncode == 2
+    assert _scratch_guard(repo, repo / INBOX / "dispatch-1.json").returncode == 0
+
+
+def _nested_worktree(repo: Path) -> Path:
+    """A linked worktree of `repo` inside the project, where the coordinator creates them."""
+    worktree = repo / ".harness" / ".sandboxes" / "worktrees" / "issue-1-x"
+    _git(repo, "worktree", "add", "-q", "-b", "feature/issue-1-x", str(worktree))
+    return worktree
+
+
+@pytest.mark.parametrize(
+    ("relative", "expected"),
+    [
+        (".harness/.sandboxes/pr_body/issue-comment-1-x.md", 0),
+        (".harness/.sandboxes/pr_body/pr-body-1-x.md", 0),
+        ("docs/tasks/issue-1-x/notes.md", 0),
+        (".harness/.sandboxes/pr_body/notes.md", 2),
+        ("docs/tasks/pr-body-1-x.md", 2),
+    ],
+)
+def test_a_worktree_session_writes_artifacts_in_its_own_checkout_folders(
+    tmp_path: Path, relative: str, expected: int
+) -> None:
+    repo = _repo(tmp_path, "master")
+    worktree = _nested_worktree(repo)
+    process = _scratch_guard(repo, worktree / relative)
+    assert process.returncode == expected, process.stderr
+
+
+def _runtime_scratchpad_guard(
+    project: Path, file_path: Path, session: str
+) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("Bash hook")
+    return subprocess.run(
+        [bash, str(HOOKS / "block-scratch-outside-docs-tasks.sh")],
+        input=json.dumps(
+            {"session_id": session, "tool_name": "Write", "tool_input": {"file_path": str(file_path)}}
+        ),
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize(
+    ("session", "name", "expected"),
+    [
+        ("session-1", "notes.md", 0),
+        ("session-2", "notes.md", 2),
+        ("session-1", "issue-comment-1-x.md", 2),
+    ],
+)
+def test_the_runtime_scratchpad_of_this_session_is_allowed(
+    tmp_path: Path, session: str, name: str, expected: int
+) -> None:
+    repo = _repo(tmp_path, "master")
+    scratchpad = tmp_path / "tmp" / "claude-1001" / "-repo" / "session-1" / "scratchpad"
+    process = _runtime_scratchpad_guard(repo, scratchpad / name, session)
+    assert process.returncode == expected, process.stderr
+
+
 def _worktree(tmp_path: Path, repo: Path, branch: str) -> Path:
     """A linked worktree of `repo` on `branch`, under the same temporary root."""
     worker = tmp_path / "worker"

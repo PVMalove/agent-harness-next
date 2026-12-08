@@ -30,10 +30,14 @@ from pathlib import Path
 from typing import BinaryIO, ClassVar, Protocol, cast
 
 from ...errors import INTERNAL_INVARIANT_REMEDY, HarnessError
+from ...fmea.ids import FmeaId
 from ..core import state_view
 from ..core.constants import (
+    DELETABLE_BATCH_STATES,
     INTEGRATION_SOURCE_BRANCH,
+    OPEN_DISPATCH_STATUSES,
     STATE_REL,
+    TERMINAL_BATCH_STATES,
     BatchState,
     DispatchState,
 )
@@ -167,18 +171,9 @@ FORCE_RELEASE_COMMAND = (
     "coordinator.py ledger release-lock --force --approved-by <operator> "
     "--approved-at <time> --reason <why>"
 )
-LOCK_BUSY_REMEDY = (
-    "repeat the command once the other operation finishes; 'coordinator.py ledger lock-status' "
-    "shows the holder, its age and when a timeout release becomes available. If the lock stays "
-    "held, run 'coordinator.py ledger release-lock', which releases it only when its owner process "
-    f"is gone; for the lock of a stopped sandboxed worker, an operator can run "
-    f"'{FORCE_RELEASE_COMMAND}'"
-)
-
-
 def _lock_busy() -> LedgerLockBusy:
     return LedgerLockBusy(
-        "ledger is locked by another operation", remedy=LOCK_BUSY_REMEDY
+        "ledger is locked by another operation", fmea=FmeaId.LEDGER_LOCK_BUSY
     )
 
 
@@ -700,6 +695,10 @@ def _canonical(value: JsonObject) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
+# The record directories of a batch that only the runtime store purges (ADR 0048).
+_PURGED_DIRECTORIES = frozenset({"batches", "plans", "dispatches", "dispatch-status"})
+
+
 def store_is_authority(root: Path) -> bool:
     """Whether ``ledger.json`` selects the runtime-store epoch.
 
@@ -744,6 +743,70 @@ def _read(path: Path, label: str) -> JsonObject:
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def open_dispatch_statuses(generation: Path, batch: JsonObject) -> list[tuple[str, str]]:
+    """The ``(dispatch_id, state)`` of every dispatch of ``batch`` whose status holds it open.
+
+    Invariant I2 (ADR 0048): a batch never closes while one of these exists. The store view
+    answers in the store epoch, including the records the running command staged already.
+    """
+    live: list[tuple[str, str]] = []
+    for entry in cast(list[JsonObject], batch.get("dispatches", [])):
+        dispatch_id = entry.get("dispatch_id")
+        if not isinstance(dispatch_id, str) or not dispatch_id:
+            continue
+        path = generation / DispatchStatusRecord.directory / f"{dispatch_id}.json"
+        if not state_view.exists(path):
+            continue
+        state = _read(path, "dispatch status record").get("state")
+        if state in OPEN_DISPATCH_STATUSES:
+            live.append((dispatch_id, str(state)))
+    return live
+
+
+def refuse_live_status_in_closed_batch(
+    batch: JsonObject, dispatch_id: str, status: object
+) -> None:
+    """The reverse direction of invariant I2 (#1370): a dispatch of a closed batch must not get a
+    live ``dispatch_status``; ``blocked``, ``failed`` and the closed statuses stay allowed."""
+    state = batch.get("state")
+    if status not in OPEN_DISPATCH_STATUSES or state not in TERMINAL_BATCH_STATES:
+        return
+    batch_id = batch.get("batch_id")
+    raise LedgerError(
+        f"ledger refuses to move dispatch {dispatch_id} to the live dispatch_status {str(status)!r}: "
+        f"its batch {batch_id} is {state!r}",
+        remedy="a closed batch takes no live dispatch status: leave the dispatch blocked, failed "
+        f"or closed, or continue the work in a new batch (`batch create --supersedes {batch_id}`) "
+        "(ADR 0048)",
+    )
+
+
+def _refuse_live_status_write(generation: Path, relative: str, value: JsonObject) -> None:
+    """Apply ``refuse_live_status_in_closed_batch`` to a write of a ``dispatch-status`` record."""
+    if not relative.startswith(f"{DispatchStatusRecord.directory}/"):
+        return
+    dispatch_id = Path(relative).stem
+    batch = _batch_of_dispatch(generation, dispatch_id)
+    if batch is not None:
+        refuse_live_status_in_closed_batch(batch, dispatch_id, value.get("state"))
+
+
+def _batch_of_dispatch(generation: Path, dispatch_id: str) -> JsonObject | None:
+    """The batch record ``dispatch_id`` belongs to, when both records exist.
+
+    Point reads only: the ``dispatches`` collection of a long history exceeds one frame (#1380)."""
+    dispatch = generation / DispatchRecord.directory / f"{dispatch_id}.json"
+    if not state_view.is_file(dispatch):
+        return None
+    batch_id = _read(dispatch, "dispatch record").get("batch_id")
+    if not isinstance(batch_id, str) or not batch_id:
+        return None
+    batch = generation / BatchRecord.directory / f"{batch_id}.json"
+    if not state_view.is_file(batch):
+        return None
+    return _read(batch, "batch record")
 
 
 class LifecycleLedger:
@@ -1429,6 +1492,8 @@ class LifecycleLedger:
         if not artifact:
             _validate_record_state(path.parent.name, value)
         generation, relative = self._selected_path(path)
+        if not artifact:
+            _refuse_live_status_write(generation, relative, value)
         unit = self._unit()
         if unit is not None:
             existing = unit.view.read(relative)
@@ -1515,6 +1580,7 @@ class LifecycleLedger:
                         remedy="use the recovery command to bind approval and transition in one audit record",
                     )
             transition.update({"from": before.get("state"), "to": value.get("state")})
+        _refuse_live_status_write(generation, relative, value)
         if unit is not None:
             # The runtime derives the transition record (hashes, states) from the stored row.
             unit.replace(relative, value, _canonical(value), decision=decision)
@@ -1526,7 +1592,11 @@ class LifecycleLedger:
         self._append_audit(generation, "transition", transition)
 
     def delete(self, path: Path, *, reason: str) -> None:
-        """Delete a mutable coordination lease/queue record with immutable evidence of removal."""
+        """Delete a mutable coordination lease/queue record with immutable evidence of removal.
+
+        In the runtime-store epoch ``batch purge`` also deletes the batch, plan, dispatch and
+        dispatch-status records of a batch marked ``deleting`` (ADR 0048); the store decides
+        whether each may go. The file ledger keeps every batch and refuses those records."""
         generation, relative = self._selected_path(path)
         unit = self._unit()
         if not (state_view.is_file(path) if unit is not None else path.is_file()):
@@ -1537,6 +1607,11 @@ class LifecycleLedger:
         if unit is not None:
             unit.delete(relative, reason=reason)
             return
+        if relative.split("/", 1)[0] in _PURGED_DIRECTORIES:
+            raise LedgerError(
+                f"the file ledger keeps every batch record and refuses to delete {relative}",
+                remedy="migrate with `ledger migrate`; only the runtime store purges a batch",
+            )
         previous = _digest(path)
         path.unlink()
         self._append_audit(
@@ -1697,9 +1772,11 @@ class LifecycleLedger:
                 BatchState.ABANDONED,
             },
             BatchState.FAILED: {BatchState.FAILED, BatchState.ABANDONED},
-            BatchState.COMPLETED: {BatchState.COMPLETED},
-            BatchState.NOT_REQUIRED: {BatchState.NOT_REQUIRED},
-            BatchState.ABANDONED: {BatchState.ABANDONED},
+            BatchState.COMPLETED: {BatchState.COMPLETED, BatchState.DELETING},
+            BatchState.NOT_REQUIRED: {BatchState.NOT_REQUIRED, BatchState.DELETING},
+            BatchState.ABANDONED: {BatchState.ABANDONED, BatchState.DELETING},
+            # A batch marked for deletion keeps its mark until purge (ADR 0048).
+            BatchState.DELETING: {BatchState.DELETING},
         }
         for state in (
             BatchState.PLANNED,
@@ -1728,12 +1805,33 @@ class LifecycleLedger:
             BatchState.PAUSED,
         ):
             allowed[state].add(BatchState.COMPLETED)
+        if target is BatchState.DELETING and previous not in (
+            DELETABLE_BATCH_STATES | {BatchState.DELETING}
+        ):
+            raise LedgerError(
+                f"ledger refuses to mark batch {after.get('batch_id')} for deletion while it is "
+                f"{previous.value!r}",
+                remedy="close the batch first with `batch abandon`; only a completed, "
+                "not-required or abandoned batch is marked for deletion (ADR 0048)",
+            )
         if target not in allowed[previous]:
             allowed_targets = sorted(allowed[previous])
             raise LedgerError(
                 f"ledger rejects batch transition {previous.value!r} -> {target.value!r}",
                 remedy=f"transition through one of the allowed states for {previous.value!r}: {[state.value for state in allowed_targets]}",
             )
+        if target in TERMINAL_BATCH_STATES and previous != target:
+            live = open_dispatch_statuses(generation, after)
+            if live:
+                named = ", ".join(f"{dispatch} ({state})" for dispatch, state in live)
+                raise LedgerError(
+                    f"ledger refuses to close batch {after.get('batch_id')} as "
+                    f"{target.value!r} while dispatches keep a live dispatch_status: {named}",
+                    remedy="settle each listed dispatch first: let it report, `dispatch cancel` "
+                    "an approved unsent one, or close the batch with `batch abandon` / "
+                    "`batch not-required`, which settle open dispatch statuses; blocked and "
+                    "failed do not hold a batch open (ADR 0048)",
+                )
         if previous == "planned" and target == "awaiting-approval":
             approval = after.get("coordinator_approval")
             if not isinstance(approval, dict) or not all(

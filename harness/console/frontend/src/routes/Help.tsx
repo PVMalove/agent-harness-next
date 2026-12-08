@@ -47,9 +47,9 @@ const QUICK: readonly (readonly [string, string, string])[] = [
   ["configuration", "settings", "Настроить Harness"],
 ];
 const PILLARS: readonly (readonly [string, string])[] = [
-  ["01 · Наблюдай", "Сессии, dispatch, heartbeat и события."],
-  ["02 · Проверяй", "Health, QA evidence, Release Gate."],
-  ["03 · Решай", "Подтверждения, повторы, передача человеку."],
+  ["Наблюдай", "Сессии, dispatch, heartbeat и события."],
+  ["Проверяй", "Health, QA evidence, Release Gate."],
+  ["Решай", "Подтверждения, повторы, передача человеку."],
 ];
 const KEY_ROUTES = Object.entries(SHORTCUTS);
 const SHORTCUT_OF = new Map(KEY_ROUTES.map(([key, route]) => [route, key]));
@@ -126,7 +126,7 @@ export function Help() {
         return (
           <>
             <div className="ds-split">
-              <Panel id="help-intro" fill scroll="text" title={`${t("СПРАВКА")}${version ? ` · ${version}` : ""}`} label={t("СПРАВКА")}>
+              <Panel id="help-intro" fill scroll="text" title={`${t("Справка")}${version ? ` · ${version}` : ""}`} label={t("Справка")}>
                 {guide && <Markdown text={guide.intro} />}
                 <div className="ds-pillars">{PILLARS.map(([head, text]) => (<div key={head}><b>{t(head)}</b><span>{t(text)}</span></div>))}</div>
                 {sections[0] && <Markdown text={sections[0].markdown} />}

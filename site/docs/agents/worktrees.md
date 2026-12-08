@@ -23,12 +23,19 @@
 - **Очистка.** Когда задача в worktree готова и её PR слит (или задача заброшена), выйдите через `ExitWorktree`. `remove` выбирайте для завершённой или заброшенной задачи, `keep` только если разработчик хочет вернуться к ней позже. Не оставляйте worktree копиться в `.claude/worktrees/`.
 - **Управляемые worktree harness.** Checkout задач, которыми владеют coordinator и CLI, создавайте в `.harness/.sandboxes/worktrees/` основного checkout. Устаревшие чистые worktree показывает `harness cleanup <repo> --mode hard`; `--apply --confirm HARD` удаляет подходящие каталоги и их локальные ветки. Под очистку подпадают и worktree на ветках `integration/*`, и чистые worktree с отсоединённым HEAD (например, для code review), если их коммиты уже в `origin`; у отсоединённых worktree нет ветки, которую можно удалить. Worktree из ledger, грязные, текущие и с неотправленными коммитами остаются на месте. Удалённые ветки остаются.
 
+- **Внутри сессии worktree git запускается простой одиночной командой из каталога worktree.** Сессия, изолированная в worktree (`EnterWorktree` в Claude Code или воркер, запущенный там), получает только git-команды, которые она может проверить: без `cd <путь> && git …`, без `git -C <путь>`, без `$VAR`, `$(…)` и pipe вокруг git, без цепочки из нескольких git-команд в одном вызове. Каждый шаг — отдельный вызов: `git add <пути>`, затем `git commit -m "<сообщение>"`, затем `git push origin <ветка>`. Coordinator в основном checkout по-прежнему использует `git -C <абсолютный путь worktree>` и не делает `cd` в worktree.
+- **Право записи в git-метаданные открывается до первого коммита.** Песочница видит `.git/worktrees/<имя>` только на чтение (`index.lock: Read-only file system`), пока сессия не откроет доступ: в Claude Code вызовите `EnterWorktree` с `path=<worktree>`; coordinator, который остаётся в основном checkout, сразу после этого вызывает `ExitWorktree` с `action: keep`. Не создавайте worktree сырым `git worktree add` из песочницы: `coordinator.py worktree create` выполняет Git через `harness-runtime` вне песочницы.
+
 ## Worktree задачи для coordinator { #coordinator-issue-worktree }
 
 Процедурой worktree задачи владеет coordinator (`/implement`): `worktree create`,
 `harness worktree-venv`, право записи сессии, auto-gc, восстановление после частичного сбоя и выбор
 checkout для worker. Её источник для агентов — `.harness/skills/implement/references/issue-worktree.md`
 (ставится с `engineering-suite`), перевод — в [описании скила implement](../skills/implement.md#issue-worktree).
+Два отказа этой процедуры имеют записи [каталога FMEA](../concepts/fmea.md):
+`worktree-not-registered` (путь не числится в `git worktree list`: сообщение называет команду
+регистрации) и `worktree-lost` (каталог worktree исчез во время dispatch: сообщение называет
+команду восстановления).
 
 ## Окружение worker checkout { #worker-checkout-environment }
 

@@ -63,6 +63,7 @@ def _observation(
             ticket=text(record.get("ticket")),
             state=text(record.get("state")),
             branch=text(record.get("branch")),
+            created_at=text(record.get("created_at")),
             dispatches=tuple(
                 (
                     text(entry.get("dispatch_id")),
