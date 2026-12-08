@@ -46,9 +46,12 @@ from typing import NotRequired, TypedDict, cast
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
+    # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import skill_session  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
 else:
-    from harness.adapters import worker_write_probe
+    from harness.adapters import skill_session, worker_write_probe
 
 STARTUP_CHECK_SECONDS = 3
 WRITE_PROBE_TIMEOUT_SECONDS = 45
@@ -95,6 +98,8 @@ class WorkerJob(TypedDict):
     command: list[str]
     probe: str
     prompt: str
+    # The `state.json` of the role's skill session, restored when the worker exits.
+    skill_session: NotRequired[str]
 
 
 # The developer skill line of a developer prompt (#1161). The adapter is stdlib-only and installed
@@ -653,13 +658,44 @@ def start(args: argparse.Namespace) -> int:
         "probe": native_write_probe(brief, worktree, directories),
         "prompt": prompt,
     }
+    skip = skill_session.skip_reason(brief, os.environ)
+    if skip is not None:
+        print(f"claude worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
     if args.dry_run:
+        if skip is None:
+            skill_session.verify_brief(repo, brief)
         print(json.dumps({"cwd": str(worktree), **job}))
         return 0
     # A fresh install has no runner or cache directory yet; the probe must find them.
     worker_write_probe.prepare_directories(directories)
+    # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
+    session = None if skip is not None else skill_session.apply(repo, worktree, brief)
     if supervised(brief):
-        return run_worker(job)
+        try:
+            return run_worker(job)
+        finally:
+            restore_skill_session(session)
+    if session is not None:
+        # The detached worker restores the links itself when it exits.
+        job = {**job, "skill_session": str(session)}
+    code = 1
+    try:
+        code = start_detached(brief, worktree, job)
+    finally:
+        # A refused or failed start leaves no worker behind to restore them.
+        if code:
+            restore_skill_session(session)
+    return code
+
+
+def restore_skill_session(state: Path | str | None) -> None:
+    """Return the worktree's discovery links of the worker's skill session; idempotent."""
+    if state is not None:
+        skill_session.restore(Path(state))
+
+
+def start_detached(brief: Brief, worktree: Path, job: WorkerJob) -> int:
+    """Start the detached worker and return on its probe verdict."""
     log = log_path(brief)
     log.parent.mkdir(parents=True, exist_ok=True)
     receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
@@ -750,12 +786,15 @@ def read_context_section(args: argparse.Namespace) -> int:
 
 def main(argv: list[str]) -> int:
     if argv == ["_run"]:
+        job: dict[str, object] = {}
         try:
             job = json.load(sys.stdin)
-            return run_worker(cast(WorkerJob, job), Path(job["receipt"]))
+            return run_worker(cast(WorkerJob, job), Path(str(job["receipt"])))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"claude worker could not start: {exc}", file=sys.stderr)
             return 1
+        finally:
+            restore_skill_session(cast("str | None", job.get("skill_session")))
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     dispatch = sub.add_parser(
