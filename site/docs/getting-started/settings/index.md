@@ -62,6 +62,9 @@ policy и память. `orchestration.json` описывает, как coordina
 
 - `.harness/integrations.json`: инвентарь native-конфигов. В нём пути, sha256, runtime'ы,
   `secret_refs` и действие `verify`. Файл проверяет `files.integrations`.
+- `.harness/skill-profiles.json`: необязательные профили скиллов для main checkout и внешних
+  worker-ов и бюджет стартового контекста. Профили собирает `harness update`, проверяют
+  `files.skill_profiles` и `files.context_budget`.
 - `.harness/hook-policy.json`: его генерирует установщик, вручную файл не правят. Дрейф показывает
   `hooks.policy`, исправляет `harness update`. Формат и проверка описаны в
   [установке hooks](../../hooks/install-and-update.md).
@@ -76,7 +79,7 @@ policy и память. `orchestration.json` описывает, как coordina
   (для сборки нужен Rust 1.89 или новее), контейнеру нужен Docker или Podman. Проверки окружения
   имеют префикс `environment.*`. Зависимости вашего проекта harness не устанавливает.
 
-Они описаны на страницах [«Интеграции»](integrations.md),
+Они описаны на страницах [«Профили скиллов»](skill-profiles.md), [«Интеграции»](integrations.md),
 [«Секреты и токены»](secrets.md) и [«Зависимости и окружение»](environment.md).
 
 ## Где лежат схемы
@@ -84,6 +87,8 @@ policy и память. `orchestration.json` описывает, как coordina
 - `.harness/project.schema.json`: схема `project.json`. В самом файле стоит `"$schema": "./project.schema.json"`.
 - `.harness/orchestration/orchestration.schema.json`: схема `orchestration.json`. В файле стоит
   `"$schema": "./orchestration/orchestration.schema.json"`.
+- `.harness/skill-profiles.schema.json`: схема `skill-profiles.json`. В файле стоит
+  `"$schema": "./skill-profiles.schema.json"`.
 - `.harness/orchestration.example.json`: управляемый пример полной конфигурации. Его дрейф
   показывает `harness diff`.
 
@@ -135,6 +140,8 @@ python3 .harness/orchestration/coordinator.py --repo . config validate --fix --d
   контейнерным исполнителем.
 - [Верификация](orchestration/verification.md): команды QA, профили и планы проверки, Repo Map и
   Context Package.
+- [Профили скиллов](skill-profiles.md): `.harness/skill-profiles.json`, профили для main checkout и
+  ролей, зависимости скиллов и бюджет стартового контекста.
 - [Интеграции](integrations.md): `.harness/integrations.json`, native-конфиги, `secret_refs` и `verify`.
 - [Секреты и токены](secrets.md): доступ к модели, секреты интеграций, токены runtime и консоли.
 - [Зависимости и окружение](environment.md): Python, uv, Git, Rust и runtime, Docker или Podman, окружение.

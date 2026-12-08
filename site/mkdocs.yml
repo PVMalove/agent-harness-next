@@ -81,6 +81,7 @@ plugins:
             Политики: Policies
             Доступ и контейнер: Access and container
             Верификация: Verification
+            Профили скиллов: Skill profiles
             Интеграции: Integrations
             Секреты и токены: Secrets and tokens
             Зависимости и окружение: Dependencies and environment
@@ -177,6 +178,7 @@ nav:
               - Политики: getting-started/settings/orchestration/policies.md
               - Доступ и контейнер: getting-started/settings/orchestration/access.md
               - Верификация: getting-started/settings/orchestration/verification.md
+          - Профили скиллов: getting-started/settings/skill-profiles.md
           - Интеграции: getting-started/settings/integrations.md
           - Секреты и токены: getting-started/settings/secrets.md
           - Зависимости и окружение: getting-started/settings/environment.md
