@@ -785,6 +785,20 @@ def _reject_active_duplicate(root: Path, batch: JsonObject, key: str) -> None:
             )
 
 
+def restore_skill_session_links(repo: Path, dispatch_ids: list[str]) -> None:
+    """Return the worktree discovery links an adapter left switched for these dispatches.
+
+    The adapter restores them when its worker exits; a stopped runtime or a crashed adapter leaves
+    the saved `state.json` of the session behind, and the coordinator restores from it."""
+    from harness.adapters import skill_session
+
+    for dispatch_id in dispatch_ids:
+        try:
+            skill_session.restore_dispatch(repo, dispatch_id)
+        except skill_session.SkillSessionError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+
+
 def cancel_dispatch(args: argparse.Namespace) -> JsonObject:
     """Cancel one approved brief before it reaches any runtime.
 
@@ -857,6 +871,8 @@ def cancel_dispatch(args: argparse.Namespace) -> JsonObject:
                 "approved_by": "policy:infrastructure-retry",
                 "approved_at": utils._now(),
             }
+        # A worker stopped by its runtime may leave the skill session links switched (ADR 0044 §2).
+        restore_skill_session_links(repo, [dispatch["dispatch_id"]])
         moment = utils._now()
         entry["state"] = "cancelled"
         entry["cancellation"] = {**approval, "cancelled_at": moment, "reason": reason}

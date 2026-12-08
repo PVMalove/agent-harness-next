@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from datetime import datetime, timedelta, tzinfo
 from typing import cast
 from unittest import mock
 from pathlib import Path
+from harness.adapters import skill_session
 from harness.orchestration import coordinator
 from harness.orchestration.core import git_utils, workspace
 from harness.orchestration.core.utils import JsonObject
@@ -1253,6 +1255,125 @@ class RecoveryTests(unittest.TestCase):
                 self.assertTrue(coordinator.validate_ledger(self._args())["valid"])
             self.tearDown()
             self.setUp()
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    def test_cancelling_a_stopped_worker_restores_its_skill_session_links(self) -> None:
+        self._track_discovery_links()
+        batch = self._create_batch()
+        self._accepted_architect(batch["batch_id"])
+        brief = self._dispatch(batch["batch_id"], "developer")["brief"]
+        self._start(brief["dispatch_id"])
+        before = self._discovery_links()
+        self._crashed_skill_session(brief["dispatch_id"])
+
+        coordinator.cancel_dispatch(
+            self._args(
+                dispatch=brief["dispatch_id"],
+                runtime_stopped=True,
+                reason="runtime stopped",
+                **self._approval(),
+            )
+        )
+
+        self.assertEqual(self._discovery_links(), before)
+        self.assertFalse(self._skill_session(brief["dispatch_id"]).exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    def test_resume_stop_restores_the_skill_session_links_of_a_crashed_adapter(self) -> None:
+        self._track_discovery_links()
+        batch, old = self._failed_launch()
+        before = self._discovery_links()
+        self._crashed_skill_session(old["dispatch_id"])
+        coordinator.auto_decide(self._args(batch=batch["batch_id"]))
+
+        coordinator.resume_stopped_batch(
+            self._args(
+                batch=batch["batch_id"],
+                note="runtime session stopped",
+                runtime_stopped=True,
+                **self._approval(),
+            )
+        )
+
+        self.assertEqual(self._discovery_links(), before)
+        self.assertFalse(self._skill_session(old["dispatch_id"]).exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    def test_rewind_restores_the_skill_session_links_of_a_crashed_adapter(self) -> None:
+        self._track_discovery_links()
+        batch = self._create_batch()
+        brief = self._dispatch(batch["batch_id"], "architect")["brief"]
+        self._start(brief["dispatch_id"])
+        before = self._discovery_links()
+        self._crashed_skill_session(brief["dispatch_id"])
+        self._submit(
+            brief["dispatch_id"],
+            self._base_report(
+                brief,
+                "architect",
+                outcome="blocked",
+                blockers={"status": "present", "details": "operator review required"},
+            ),
+        )
+        self._decide(batch["batch_id"], "block")
+
+        coordinator.rewind_batch(
+            self._args(
+                batch=batch["batch_id"],
+                to="architect",
+                note="repeat preparation after operator decision",
+                **self._approval(),
+            )
+        )
+
+        self.assertEqual(self._discovery_links(), before)
+        self.assertFalse(self._skill_session(brief["dispatch_id"]).exists())
+
+    def _track_discovery_links(self) -> None:
+        """A target project's shape on master: tracked discovery links and one installed skill."""
+        skill = self.repo / ".harness/skills/alpha/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("---\nname: alpha\ndescription: Alpha.\n---\n", encoding="utf-8")
+        for relative in skill_session.DISCOVERY_LINKS:
+            link = self.repo / relative
+            link.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink("../.harness/skills", link, target_is_directory=True)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-m", "discovery links")
+        _git(self.repo, "push", "origin", "master")
+
+    def _crashed_skill_session(self, dispatch_id: str) -> None:
+        """The links an adapter switched before it crashed without restoring them."""
+        content = (self.repo / ".harness/skills/alpha/SKILL.md").read_bytes()
+        skill_session.apply(
+            self.repo,
+            self.worktree,
+            {
+                "dispatch_id": dispatch_id,
+                "skill_profile": {
+                    "name": "dev",
+                    "skills": [
+                        {"name": "alpha", "sha256": hashlib.sha256(content).hexdigest()}
+                    ],
+                },
+            },
+        )
+        self.assertTrue(self._skill_session(dispatch_id).exists())
+        self.assertEqual(_git(self.worktree, "status", "--porcelain"), "")
+
+    def _skill_session(self, dispatch_id: str) -> Path:
+        return self.repo / skill_session.SESSIONS_REL / dispatch_id
+
+    def _discovery_links(self) -> JsonObject:
+        return {
+            "targets": [
+                os.readlink(self.worktree / relative)
+                for relative in skill_session.DISCOVERY_LINKS
+            ],
+            "index": _git(
+                self.worktree, "ls-files", "-v", "--", *skill_session.DISCOVERY_LINKS
+            ),
+        }
 
     def _approval(self) -> JsonObject:
         return {"approved_by": "Malove", "approved_at": self.APPROVED_AT}
