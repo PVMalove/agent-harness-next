@@ -669,29 +669,42 @@ def start(args: argparse.Namespace) -> int:
     # A fresh install has no runner or cache directory yet; the probe must find them.
     worker_write_probe.prepare_directories(directories)
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
-    session = None if skip is not None else skill_session.apply(repo, worktree, brief)
-    if supervised(brief):
+    with skill_session.exit_on_sigterm():
+        session = None if skip is not None else skill_session.apply(repo, worktree, brief)
+        if supervised(brief):
+            try:
+                code = run_worker(job)
+            finally:
+                restored = skill_session.release(session, "claude worker")
+            return code if code or restored else 1
+        if session is not None:
+            # The detached worker restores the links itself when it exits.
+            job = {**job, "skill_session": str(session)}
+        code = 1
         try:
-            return run_worker(job)
+            code = start_detached(brief, log_path(brief), worktree, job)
         finally:
-            restore_skill_session(session)
-    if session is not None:
-        # The detached worker restores the links itself when it exits.
-        job = {**job, "skill_session": str(session)}
+            # A refused or failed start leaves no worker behind to restore them.
+            if code:
+                skill_session.release(session, "claude worker")
+        return code
+
+
+def run_detached() -> int:
+    """The detached child: the job on stdin, the probe verdict by receipt, the links back at exit."""
+    job: object = {}
     code = 1
     try:
-        code = start_detached(brief, log_path(brief), worktree, job)
+        job = json.load(sys.stdin)
+        if not isinstance(job, dict):
+            raise ValueError("the detached job is not a JSON object")
+        code = run_worker(cast(WorkerJob, job), Path(str(job["receipt"])))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        print(f"claude worker could not start: {exc}", file=sys.stderr)
     finally:
-        # A refused or failed start leaves no worker behind to restore them.
-        if code:
-            restore_skill_session(session)
-    return code
-
-
-def restore_skill_session(state: Path | str | None) -> None:
-    """Return the worktree's discovery links of the worker's skill session; idempotent."""
-    if state is not None:
-        skill_session.restore(Path(state))
+        session = job.get("skill_session") if isinstance(job, dict) else None
+        restored = skill_session.release(cast("str | None", session), "claude worker")
+    return code if code or restored else 1
 
 
 def start_detached(brief: Brief, log: Path, worktree: Path, job: WorkerJob) -> int:
@@ -785,15 +798,8 @@ def read_context_section(args: argparse.Namespace) -> int:
 
 def main(argv: list[str]) -> int:
     if argv == ["_run"]:
-        job: dict[str, object] = {}
-        try:
-            job = json.load(sys.stdin)
-            return run_worker(cast(WorkerJob, job), Path(str(job["receipt"])))
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"claude worker could not start: {exc}", file=sys.stderr)
-            return 1
-        finally:
-            restore_skill_session(cast("str | None", job.get("skill_session")))
+        with skill_session.exit_on_sigterm():
+            return run_detached()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     dispatch = sub.add_parser(

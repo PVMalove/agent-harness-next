@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -235,7 +236,7 @@ def test_restore_returns_the_links_and_index_flags_and_removes_the_session(
     before = link_state(worktree)
     skill_session.apply(main, worktree, brief)
 
-    assert skill_session.restore_dispatch(main, DISPATCH) is True
+    skill_session.restore_dispatch(main, DISPATCH)
 
     assert link_state(worktree) == before
     assert not (worktree / IGNORED).is_symlink()
@@ -264,9 +265,11 @@ def test_restore_without_a_session_changes_nothing(
     skill_session.restore_dispatch(main, DISPATCH)
     after = link_state(worktree)
 
-    assert skill_session.restore_dispatch(main, DISPATCH) is False
-    assert skill_session.restore_dispatch(main, "dispatch-never-sent") is False
+    skill_session.restore_dispatch(main, DISPATCH)
+    skill_session.restore_dispatch(main, "dispatch-never-sent")
+
     assert link_state(worktree) == after
+    assert not (main / skill_session.SESSIONS_REL / "dispatch-never-sent").exists()
 
 
 def test_restore_of_a_removed_worktree_removes_the_session(
@@ -275,7 +278,7 @@ def test_restore_of_a_removed_worktree_removes_the_session(
     skill_session.apply(main, worktree, brief)
     git(main, "worktree", "remove", "--force", str(worktree))
 
-    assert skill_session.restore_dispatch(main, DISPATCH) is True
+    skill_session.restore_dispatch(main, DISPATCH)
 
     assert not session_dir(main).exists()
 
@@ -291,6 +294,73 @@ def test_an_unreadable_state_names_the_manual_restore(
 
     assert "git update-index --no-skip-worktree" in refused.value.remedy
     assert "git restore --source=HEAD --worktree" in refused.value.remedy
+
+
+def test_a_link_replaced_during_the_session_names_cancel_or_recovery(
+    main: Path, worktree: Path, brief: dict[str, object]
+) -> None:
+    skill_session.apply(main, worktree, brief)
+    (worktree / IGNORED).unlink()
+    (worktree / IGNORED).mkdir()
+
+    with pytest.raises(skill_session.SkillSessionError) as refused:
+        skill_session.restore_dispatch(main, DISPATCH)
+
+    assert "dispatch cancel or recovery" in refused.value.remedy
+    assert "send the dispatch" not in refused.value.remedy
+    assert (session_dir(main) / "state.json").is_file()
+
+
+def test_a_failed_link_switch_restores_what_apply_changed(
+    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = link_state(worktree)
+    set_link = skill_session._set_link
+
+    def fail_on_the_second_discovery_link(path: Path, target: str | None) -> None:
+        if path == worktree / TRACKED and target == str(session_dir(main)):
+            raise OSError("disk full")
+        set_link(path, target)
+
+    monkeypatch.setattr(skill_session, "_set_link", fail_on_the_second_discovery_link)
+
+    with pytest.raises(OSError, match="disk full"):
+        skill_session.apply(main, worktree, brief)
+
+    assert link_state(worktree) == before
+    assert not session_dir(main).exists()
+
+
+def test_a_failure_before_the_state_is_saved_leaves_no_session_directory(
+    main: Path, worktree: Path, brief: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = link_state(worktree)
+
+    def fail(*args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(skill_session, "_write_state", fail)
+
+    with pytest.raises(OSError, match="disk full"):
+        skill_session.apply(main, worktree, brief)
+
+    assert link_state(worktree) == before
+    assert not session_dir(main).exists()
+
+
+def test_release_reports_a_failed_restore_instead_of_raising(
+    main: Path, worktree: Path, brief: dict[str, object], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = skill_session.apply(main, worktree, brief)
+    assert state is not None
+    state.write_text("{", encoding="utf-8")
+
+    assert skill_session.release(state, "claude worker") is False
+
+    error = capsys.readouterr().err
+    assert error.startswith("claude worker: skill session links not restored: ")
+    assert "git update-index --no-skip-worktree" in error
+    assert skill_session.release(None, "claude worker") is True
 
 
 def test_the_runtime_repeats_the_adapter_literals() -> None:
@@ -400,8 +470,23 @@ def run_adapter(
     environ: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the adapter from the worker checkout in its own group, as the runtime does."""
+    process = start_adapter(main, worktree, brief, runtime, *args, changes=changes, environ=environ)
+    stdout, stderr = process.communicate(timeout=60)
+    return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+
+
+def start_adapter(
+    main: Path,
+    worktree: Path,
+    brief: dict[str, object],
+    runtime: str,
+    *args: str,
+    changes: dict[str, object] | None = None,
+    environ: dict[str, str] | None = None,
+) -> subprocess.Popen[str]:
+    """Start the adapter as the leader of its own process group and return without waiting."""
     path = worker_brief(main, worktree, {**brief, **(changes or {})})
-    process = subprocess.Popen(
+    return subprocess.Popen(
         [
             sys.executable, str(ROOT / f"harness/adapters/{runtime}_worker.py"), "dispatch",
             "--repo", str(main), "--brief", str(path), *args,
@@ -414,8 +499,6 @@ def run_adapter(
         start_new_session=True,
         env={**os.environ, **(environ or {})},
     )
-    stdout, stderr = process.communicate(timeout=60)
-    return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
 
 
 def claude_runtime(main: Path, tail: str) -> Path:
@@ -439,12 +522,12 @@ def codex_runtime(main: Path, worktree: Path, tail: str = "") -> Path:
     )
 
 
-def runtime_binary(main: Path, worktree: Path, runtime: str, *, linger: bool = False) -> list[str]:
-    """The adapter flag of a fake runtime; `linger` keeps it past the post-readiness check."""
+def runtime_binary(main: Path, worktree: Path, runtime: str, *, linger: int = 0) -> list[str]:
+    """The adapter flag of a fake runtime that works `linger` seconds after it records the links."""
     if runtime == "claude":
-        tail = "time.sleep(4)\n" if linger else ""
+        tail = f"time.sleep({linger})\n" if linger else ""
         return ["--claude-bin", str(claude_runtime(main, tail + "print(json.dumps({'type': 'result'}), flush=True)\n"))]
-    tail = "        time.sleep(4)\n" if linger else ""
+    tail = f"        time.sleep({linger})\n" if linger else ""
     return ["--codex-bin", str(codex_runtime(main, worktree, tail))]
 
 
@@ -479,13 +562,43 @@ def test_a_supervised_worker_sees_the_profile_and_the_links_return_after_it_exit
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_a_supervised_worker_stopped_with_sigterm_gets_its_links_back(
+    main: Path, worktree: Path, brief: dict[str, object], runtime: str
+) -> None:
+    before = link_state(worktree)
+    process = start_adapter(
+        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime, linger=60),
+        changes=SUPERVISED,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not (main.parent / "seen.json").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)  # the fake runtime finishes writing its evidence
+        assert seen(main)["claude"] == str(session_dir(main))
+
+        # The runtime stops a worker by deadline with SIGTERM to its whole process group.
+        os.killpg(process.pid, signal.SIGTERM)
+        _, stderr = process.communicate(timeout=30)
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+    assert process.returncode == 128 + signal.SIGTERM, stderr
+    assert not session_dir(main).exists()
+    assert link_state(worktree) == before
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
 def test_a_detached_worker_restores_the_links_when_it_exits(
     main: Path, worktree: Path, brief: dict[str, object], runtime: str
 ) -> None:
     before = link_state(worktree)
 
     result = run_adapter(
-        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime, linger=True)
+        # The fake runtime outlives the post-readiness check, so the start detaches.
+        main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime, linger=4)
     )
 
     assert result.returncode == 0, result.stderr

@@ -5,8 +5,8 @@ the brief's `skill_profile` snapshot, builds `.harness/.sandboxes/skill-sessions
 link per profile skill and saves the original state of the worktree's discovery links in its
 `state.json`. A tracked link gets `skip-worktree` and points at the session directory; an absent
 link is created only where Git ignores the path. So `git status` of the worktree stays clean.
-After the worker exits the adapter restores the links; `dispatch cancel` and recovery do the same
-through `restore_dispatch`.
+After the worker exits the adapter restores the links, also when the runtime stops it with SIGTERM
+(`exit_on_sigterm`); `dispatch cancel` and recovery do the same through `restore_dispatch`.
 
 Only the standard library: the installed adapters import this module from their own directory and
 never import the `harness` package. The brief's snapshot is the only source of the profile.
@@ -14,14 +14,19 @@ never import the `harness` package. The brief's snapshot is the only source of t
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
-from collections.abc import Mapping
+import sys
+import threading
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from types import FrameType
 from typing import NamedTuple
 
 DISCOVERY_LINKS = (".agents/skills", ".claude/skills")
@@ -63,6 +68,13 @@ class LinkState(NamedTuple):
     target: str | None
     tracked: bool
     skip_worktree: bool
+
+
+class SavedState(NamedTuple):
+    """The `state.json` of a session: its worktree and the original state of every link."""
+
+    worktree: Path
+    links: dict[str, LinkState]
 
 
 def skip_reason(brief: Mapping[str, object], environ: Mapping[str, str]) -> str | None:
@@ -125,8 +137,9 @@ def verify_snapshot(main: Path, snapshot: object) -> list[str]:
 def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | None:
     """Point the worktree's discovery links at a new session directory; return its `state.json`.
 
-    Every check runs before the first write. A repeated call for the same dispatch keeps the saved
-    state. A brief without `skill_profile` changes nothing and returns None.
+    Every check runs before the first write, and a failed write restores what the call changed. A
+    repeated call for the same dispatch keeps the saved state. A brief without `skill_profile`
+    changes nothing and returns None.
     """
     if "skill_profile" not in brief:
         return None
@@ -137,9 +150,9 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
     session = main / SESSIONS_REL / dispatch_id
     state_path = session / STATE_NAME
     saved = _read_state(state_path)
-    if saved is not None and saved[0] != worktree:
+    if saved is not None and saved.worktree != worktree:
         raise SkillSessionError(
-            f"the skill session of {dispatch_id} belongs to worktree '{saved[0]}'",
+            f"the skill session of {dispatch_id} belongs to worktree '{saved.worktree}'",
             remedy=f"cancel or recover {dispatch_id}, which restores its links",
         )
     flags: dict[str, bool | None] = {}
@@ -153,28 +166,46 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
                 "the link would show in git status",
                 remedy=f"add /{relative} to the worktree .gitignore and send the dispatch again",
             )
-    session.mkdir(parents=True, exist_ok=True)
-    for name in names:
-        _set_link(session / name, str(main / SKILLS_REL / name))
-    if saved is None:
-        _write_state(
-            state_path,
-            dispatch_id,
-            worktree,
-            {
-                relative: LinkState(
-                    target=_link_target(worktree / relative),
-                    tracked=flag is not None,
-                    skip_worktree=bool(flag),
-                )
-                for relative, flag in flags.items()
-            },
-        )
-    for relative, flag in flags.items():
-        if flag is False:
-            _git_checked(worktree, "update-index", "--skip-worktree", "--", relative)
-        _set_link(worktree / relative, str(session))
+    try:
+        session.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            _set_link(session / name, str(main / SKILLS_REL / name))
+        if saved is None:
+            _write_state(
+                state_path,
+                dispatch_id,
+                worktree,
+                {
+                    relative: LinkState(
+                        target=_link_target(worktree / relative),
+                        tracked=flag is not None,
+                        skip_worktree=bool(flag),
+                    )
+                    for relative, flag in flags.items()
+                },
+            )
+        for relative, flag in flags.items():
+            if flag is False:
+                _git_checked(worktree, "update-index", "--skip-worktree", "--", relative)
+            _set_link(worktree / relative, str(session))
+    except BaseException as exc:
+        _roll_back(state_path, exc)
+        raise
     return state_path
+
+
+def _roll_back(state_path: Path, failure: BaseException) -> None:
+    """Undo a failed `apply`: the saved links, or a session directory that has no state yet."""
+    try:
+        if state_path.is_file():
+            restore(state_path)
+        else:
+            shutil.rmtree(state_path.parent, ignore_errors=True)
+    except (OSError, SkillSessionError) as exc:
+        raise SkillSessionError(
+            f"switching the discovery links failed ({failure}) and so did their restore ({exc})",
+            remedy=MANUAL_REMEDY.format(path=state_path.parent),
+        ) from failure
 
 
 def restore(state_path: Path) -> None:
@@ -185,7 +216,12 @@ def restore(state_path: Path) -> None:
     worktree, links = saved
     if worktree.is_dir():
         for relative in links:
-            _require_link_or_absent(worktree, relative)
+            _require_link_or_absent(
+                worktree,
+                relative,
+                remedy=f"move it aside, then run dispatch cancel or recovery again; the saved "
+                f"state is '{state_path}'",
+            )
         for relative, state in links.items():
             _set_link(worktree / relative, state.target)
             if state.tracked and not state.skip_worktree:
@@ -195,13 +231,49 @@ def restore(state_path: Path) -> None:
     shutil.rmtree(state_path.parent)
 
 
-def restore_dispatch(main: Path, dispatch_id: str) -> bool:
-    """Restore the links of one dispatch's session; False when it has no saved state."""
-    state_path = main.resolve() / SESSIONS_REL / _dispatch_id(dispatch_id) / STATE_NAME
-    if not state_path.is_file():
+def restore_dispatch(main: Path, dispatch_id: str) -> None:
+    """Restore the links of one dispatch's session; a dispatch without saved state is left alone."""
+    restore(main.resolve() / SESSIONS_REL / _dispatch_id(dispatch_id) / STATE_NAME)
+
+
+def release(state: Path | str | None, label: str) -> bool:
+    """Restore an adapter's session links; never raises, so the worker's outcome stays the adapter's.
+
+    A failed restore is printed with its remedy to stderr and returns False.
+    """
+    if state is None:
+        return True
+    try:
+        restore(Path(state))
+    except (OSError, SkillSessionError) as exc:
+        reason = exc if isinstance(exc, SkillSessionError) else SkillSessionError(
+            str(exc), remedy=MANUAL_REMEDY.format(path=Path(state).parent)
+        )
+        print(f"{label}: skill session links not restored: {reason}", file=sys.stderr, flush=True)
         return False
-    restore(state_path)
     return True
+
+
+@contextlib.contextmanager
+def exit_on_sigterm() -> Iterator[None]:
+    """While active, SIGTERM ends the adapter through its `finally` blocks, which restore the links.
+
+    The runtime stops a worker group with SIGTERM and only then with SIGKILL; Python's default
+    SIGTERM action skips `finally`. A repeated SIGTERM is ignored while the links are restored.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, _exit_on_signal)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _exit_on_signal(signum: int, frame: FrameType | None) -> None:
+    signal.signal(signum, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
 
 
 def _dispatch_id(value: object) -> str:
@@ -257,13 +329,14 @@ def _link_target(path: Path) -> str | None:
     return os.readlink(path) if path.is_symlink() else None
 
 
-def _require_link_or_absent(worktree: Path, relative: str) -> None:
+def _require_link_or_absent(
+    worktree: Path,
+    relative: str,
+    remedy: str = "replace it with a link or remove it, then send the dispatch again",
+) -> None:
     path = worktree / relative
     if path.exists() and not path.is_symlink():
-        raise SkillSessionError(
-            f"'{path}' exists and is not a link",
-            remedy="replace it with a link or remove it, then send the dispatch again",
-        )
+        raise SkillSessionError(f"'{path}' exists and is not a link", remedy=remedy)
 
 
 def _require_no_other_session(main: Path, link: Path, dispatch_id: str) -> None:
@@ -309,7 +382,7 @@ def _write_state(
     partial.replace(path)
 
 
-def _read_state(path: Path) -> tuple[Path, dict[str, LinkState]] | None:
+def _read_state(path: Path) -> SavedState | None:
     """The saved worktree and link states; None when no state was saved."""
     if not path.exists():
         return None
@@ -334,4 +407,4 @@ def _read_state(path: Path) -> tuple[Path, dict[str, LinkState]] | None:
         raise SkillSessionError(
             f"cannot read the saved link state '{path}'", remedy=MANUAL_REMEDY.format(path=path)
         ) from None
-    return Path(worktree), links
+    return SavedState(Path(worktree), links)

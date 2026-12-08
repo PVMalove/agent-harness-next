@@ -396,11 +396,13 @@ def thread_params(brief: Brief, worktree: Path) -> dict[str, object]:
 
 def run_worker(args: argparse.Namespace) -> int:
     """The detached child of an unsupervised launch: the job on stdin, readiness by receipt."""
-    job = json.load(sys.stdin)
-    try:
-        return serve_turn(cast(Job, job), emit=None, receipt=Path(job["receipt"]))
-    finally:
-        restore_skill_session(job.get("skill_session"))
+    with skill_session.exit_on_sigterm():
+        job = json.load(sys.stdin)
+        try:
+            code = serve_turn(cast(Job, job), emit=None, receipt=Path(job["receipt"]))
+        finally:
+            restored = skill_session.release(job.get("skill_session"), "codex worker")
+        return code if code or restored else 1
 
 
 def emit_event(event: dict[str, str]) -> None:
@@ -732,31 +734,27 @@ def start(args: argparse.Namespace) -> int:
         "write_probe": write_probe,
     }
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
-    session = None if skip is not None else skill_session.apply(repo, worktree, brief)
-    if brief.get("execution"):
-        # Supervised: the runtime launches only briefs with `execution`. The turn runs in
-        # this process, so the app-server stays in its group and its exit is this exit.
+    with skill_session.exit_on_sigterm():
+        session = None if skip is not None else skill_session.apply(repo, worktree, brief)
+        if brief.get("execution"):
+            # Supervised: the runtime launches only briefs with `execution`. The turn runs in
+            # this process, so the app-server stays in its group and its exit is this exit.
+            try:
+                code = serve_turn(job, emit=emit_event, receipt=None)
+            finally:
+                restored = skill_session.release(session, "codex worker")
+            return code if code or restored else 1
+        if session is not None:
+            # The detached worker restores the links itself when it exits.
+            job["skill_session"] = str(session)
+        code = 1
         try:
-            return serve_turn(job, emit=emit_event, receipt=None)
+            code = start_detached(brief, log_path(brief), worktree, job)
         finally:
-            restore_skill_session(session)
-    if session is not None:
-        # The detached worker restores the links itself when it exits.
-        job["skill_session"] = str(session)
-    code = 1
-    try:
-        code = start_detached(brief, log_path(brief), worktree, job)
-    finally:
-        # A refused or failed start leaves no worker behind to restore them.
-        if code:
-            restore_skill_session(session)
-    return code
-
-
-def restore_skill_session(state: Path | str | None) -> None:
-    """Return the worktree's discovery links of the worker's skill session; idempotent."""
-    if state is not None:
-        skill_session.restore(Path(state))
+            # A refused or failed start leaves no worker behind to restore them.
+            if code:
+                skill_session.release(session, "codex worker")
+        return code
 
 
 def start_detached(brief: Brief, log: Path, worktree: Path, job: Job) -> int:
