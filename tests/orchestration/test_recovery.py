@@ -1354,6 +1354,37 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self._discovery_links(), before)
         self.assertFalse(self._skill_session(brief["dispatch_id"]).exists())
 
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    def test_recovery_of_a_live_worker_refuses_and_leaves_its_skill_session(self) -> None:
+        self._track_discovery_links()
+        batch = self._create_batch()
+        brief = self._dispatch(batch["batch_id"], "architect")["brief"]
+        self._start(brief["dispatch_id"])
+        self._crashed_skill_session(brief["dispatch_id"])
+        switched = self._discovery_links()
+
+        with self.assertRaisesRegex(coordinator.CoordinatorError, "still be running"):
+            coordinator.rewind_batch(
+                self._args(
+                    batch=batch["batch_id"],
+                    to="architect",
+                    note="restart planning",
+                    **self._approval(),
+                )
+            )
+        with self.assertRaises(coordinator.CoordinatorError):
+            coordinator.cancel_dispatch(
+                self._args(
+                    dispatch=brief["dispatch_id"],
+                    reason="worker stopped",
+                    runtime_stopped=False,
+                    **self._approval(),
+                )
+            )
+
+        self.assertEqual(self._discovery_links(), switched)
+        self.assertTrue(self._skill_session(brief["dispatch_id"]).exists())
+
     def _track_discovery_links(self) -> None:
         """A target project's shape on master: tracked discovery links and one installed skill."""
         skill = self.repo / ".harness/skills/alpha/SKILL.md"
