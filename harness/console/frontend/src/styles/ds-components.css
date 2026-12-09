@@ -193,7 +193,7 @@
   font-size: var(--ds-fs-s);
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.13s, color 0.13s;
+  /* No colour transition: axe measures the contrast right after a click, mid-fade. */
 }
 .ds-panel .ds-pipe-tab { min-height: 24px; padding: 2px 10px; border-radius: 8px; font-size: var(--ds-fs-1); }
 /* The step number of a pipeline tab stays for screen readers only: the pill carries the order. */

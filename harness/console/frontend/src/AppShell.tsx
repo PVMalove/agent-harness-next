@@ -194,10 +194,9 @@ export function AppShell({ chip, banner, connectionPage = false, paletteExtra = 
             title={`${collapseLabel} ([)`}
             aria-expanded={!collapsed}
             aria-controls="navigation"
+            data-mark={collapsed ? "H›" : "H‹"}
             onClick={() => setCollapsed(!collapsed)}
-          >
-            <span aria-hidden="true">{collapsed ? "H›" : "H‹"}</span>
-          </button>
+          />
           <div className="ds-ws-meta ds-brand">
             <b>Harness next</b>
             <span>{project?.name ?? (version || "")}</span>

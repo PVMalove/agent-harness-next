@@ -292,7 +292,7 @@ describe("the v4 shell contract", () => {
     renderApp();
     act(() => fireEvent.keyDown(document, { key: "[" }));
     expect(document.getElementById("app")!.dataset.collapsed).toBe("1");
-    expect(screen.getByRole("button", { name: "Развернуть меню" }).textContent).toBe("H›");
+    expect(screen.getByRole("button", { name: "Развернуть меню" }).dataset.mark).toBe("H›");
     act(() => fireEvent.keyDown(document, { key: "[" }));
     expect(document.getElementById("app")!.dataset.collapsed).toBeUndefined();
     act(() => fireEvent.keyDown(document, { key: "k", ctrlKey: true }));
