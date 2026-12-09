@@ -79,9 +79,9 @@
 
 /* Harness */
 .ds-overview-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr); gap: 12px; flex: 0 1 auto; min-height: 160px; }
-.ds-tiles-panel { flex: 1 0 auto; }
+.ds-tiles-panel { flex: none; }
 .ds-tiles-panel .ds-panel-body { display: grid; }
-.ds-tiles-panel .ds-tiles { grid-auto-rows: minmax(56px, 1fr); }
+.ds-tiles-panel .ds-tiles { grid-auto-rows: auto; }
 .ds-loop { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 8px 12px; }
 .ds-loop-node { overflow-wrap: break-word; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ds-muted); }
 .ds-loop-node span { min-width: 0; }

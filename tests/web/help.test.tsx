@@ -44,9 +44,9 @@ describe("the Help route", () => {
     const { request } = renderPage();
     expect(request).toEqual({ id: request.id, type: "help.snapshot", language: "ru" });
     expect(tabs()).toEqual(["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"]);
-    expect([...document.querySelectorAll("#help-kpis .ds-stat-label")].map((item) => item.textContent)).toEqual([
-      "Разделов", "Сочетаний клавиш", "Правил безопасности", "Вопросов",
-    ]);
+    // v4 R13: no KPI strip; the tabs bar names the snapshot and the UI language on its right.
+    expect(document.querySelector("#help-kpis")).toBeNull();
+    expect(document.querySelector(".ds-tabs-meta")?.textContent).toBe("help.snapshot · RU");
     expect(document.querySelectorAll(".ds-pillars > div")).toHaveLength(3);
     expect(content()).toContain("Справка по консоли");
     // Every guide section is shown in one of the tabs.
@@ -70,7 +70,7 @@ describe("the Help route", () => {
   test("Start: README action, quick links, the Read next tiles that switch the tab, FAQ in its own tab", () => {
     renderPage();
     const actions = [...document.querySelectorAll(".ds-head-actions > *")].map((item) => item.textContent?.trim());
-    expect(actions).toEqual(["README", "Диагностика"]);
+    expect(actions).toEqual(["Справка ничего не запускает", "README"]);
     const cards = [...document.querySelectorAll("#help-tab-start a.ds-quick")];
     expect(cards.map((card) => card.querySelector(".ds-row-title")?.textContent)).toEqual([
       "Проверить здоровье", "Открыть обновление", "Изучить Repo Map", "Настроить Harness",

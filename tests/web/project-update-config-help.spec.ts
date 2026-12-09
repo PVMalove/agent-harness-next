@@ -182,7 +182,7 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, "help", width, "#help-intro");
     await expect(page.getByRole("tab")).toHaveCount(7);
-    await expect(page.locator("#help-kpis")).toBeVisible();
+    await expect(page.locator(".ds-tabs-meta")).toHaveText(/help\.snapshot/);
     // The section text is not squeezed into a narrow column (the reviewed 1440x900 defect).
     const width_ = await page.locator("#help-intro").evaluate((element) => element.getBoundingClientRect().width);
     expect(width_).toBeGreaterThan(width > 600 ? 600 : 300);

@@ -113,5 +113,9 @@
   "Поиск…": "Search…",
   "Результаты": "Results",
   "Светлая": "Light",
-  "Тёмная": "Dark"
+  "Тёмная": "Dark",
+  "Поиск по справке: раздел, клавиша, статус, команда…": "Search the guide: section, key, status, command…",
+  "Справка по консоли": "Console guide",
+  "оболочка над CLI harness": "a shell over the harness CLI",
+  "переход по проекту": "jump across the project"
 }

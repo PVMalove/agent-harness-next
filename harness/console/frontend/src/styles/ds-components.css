@@ -220,7 +220,7 @@
 .ds-panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 16px 4px; }
 .ds-panel-title { display: inline-flex; align-items: center; gap: 6px; font-family: var(--ds-display); font-size: var(--ds-fs-3); font-weight: 700; }
 .ds-panel-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.ds-panel-meta { color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-panel-meta { color: var(--ds-faint); font-size: var(--ds-fs-1); }
 .ds-panel-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; overflow-wrap: break-word; }
 .ds-pad { padding: 12px 16px; }
 .ds-note { padding: 8px 16px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
@@ -277,28 +277,31 @@
 .ds-status-wait { background: var(--ds-hover); color: var(--ds-muted); }
 .ds-status-off { background: none; color: var(--ds-faint); }
 
-/* Tiles */
-.ds-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px; }
+/* Tiles: raised blocks with a white icon box, a title with a quiet mono count and a chevron (the
+   v4 «Связанные разделы» / «Читать дальше» tiles). */
+.ds-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 4px 16px 14px; }
 .ds-tile {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding: 8px 12px;
+  padding: 9px 11px;
   border: 1px solid var(--ds-line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--ds-raised);
   color: var(--ds-fg);
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
 }
 .ds-app .ds-tile { color: var(--ds-fg); }
 .ds-app .ds-tile:hover { background: var(--ds-hover); border-color: var(--ds-line-strong); }
-.ds-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--ds-accent-bg); color: var(--ds-accent); }
+.ds-tile-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: var(--ds-surface); color: var(--ds-muted); }
+.ds-tile-icon .ds-ic { width: 15px; height: 15px; }
 .ds-tile-text { flex: 1; min-width: 0; }
-.ds-tile-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
-.ds-tile-count { color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 400; }
-.ds-tile-desc { display: block; color: var(--ds-muted); font-size: var(--ds-fs-1); line-height: 1.4; }
+.ds-tile-title { display: flex; align-items: baseline; gap: 6px; font-size: var(--ds-fs-s); font-weight: 600; }
+.ds-tile-count { color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 400; }
+.ds-tile-desc { display: block; overflow: hidden; color: var(--ds-muted); font-size: var(--ds-fs-1); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .ds-tile-go { color: var(--ds-faint); }
 
 /* Switch: 40 by 24 px, the track edge at 3:1 (--ds-control), a check mark on the knob when on */
@@ -382,10 +385,12 @@
   white-space: pre;
   overflow: auto;
 }
-.ds-md { padding: 12px 16px; line-height: 1.55; }
+.ds-md { padding: 4px 16px 12px; color: var(--ds-muted); font-size: var(--ds-fs-s); line-height: 1.48; }
 .ds-md h2,
 .ds-md h3,
-.ds-md h4 { margin: 16px 0 4px; font-size: var(--ds-fs-3); font-weight: 600; }
+.ds-md h4 { margin: 12px 0 4px; color: var(--ds-fg); font-family: var(--ds-display); font-size: var(--ds-fs-2); font-weight: 700; }
+.ds-md strong,
+.ds-md b { color: var(--ds-fg); }
 .ds-md h2:first-child,
 .ds-md h3:first-child { margin-top: 0; }
 .ds-md p { margin: 0 0 8px; }
@@ -448,3 +453,26 @@
 .ds-report-block { display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
 .ds-report-sub { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--ds-fs-2); font-weight: 600; }
 .ds-report-sub .ds-muted { font-size: var(--ds-fs-1); font-weight: 400; }
+
+/* v4 page patterns shared by the screens: the tabs bar with a quiet meta on its right, a faint note
+   beside the page actions, a search field as its own floating island, and quick-link rows. */
+.ds-tabs-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; flex: none; gap: 10px; }
+.ds-tabs-meta { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-head-note { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-search.ds-search-island { border-color: var(--ds-line); border-radius: 13px; background: var(--ds-surface); box-shadow: var(--ds-shadow); }
+.ds-search.ds-search-island:focus-within { border-color: var(--ds-line-strong); outline: none; }
+.ds-quick-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 4px 16px 14px; list-style: none; }
+.ds-app .ds-quick-list .ds-quick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border: 1px solid var(--ds-line);
+  border-radius: 11px;
+  background: var(--ds-raised);
+  color: var(--ds-fg);
+  transition: border-color 0.12s, background 0.12s;
+}
+.ds-app .ds-quick-list .ds-quick:hover { border-color: var(--ds-line-strong); background: var(--ds-hover); }
+.ds-quick-list .ds-row-title { font-size: var(--ds-fs-s); }
+.ds-quick-list .ds-row-sub { color: var(--ds-faint); }
