@@ -83,7 +83,10 @@ def evaluate(corpus: dict[str, str]) -> dict[str, object]:
 
 def live_corpus(root: Path) -> dict[str, str]:
     """The live sources the baseline measures, read from ``root``."""
-    paths = sorted(_load(root / BASELINE)["source_hashes"])  # type: ignore[arg-type]
+    hashes = _load(root / BASELINE)["source_hashes"]
+    if not isinstance(hashes, dict):
+        raise BaselineError(f"{root / BASELINE}: source_hashes is not a JSON object")
+    paths = sorted(hashes)
     return {path: (root / path).read_bytes().decode("utf-8") for path in paths}
 
 
