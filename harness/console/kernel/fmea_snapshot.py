@@ -13,7 +13,9 @@ a trigger counts the consecutive triggers of the same FMEA id from the same sour
 hook id or the CLI command) since their last recovery. The outcome is the one of that streak:
 `recovered` once a recovery follows it, `stopped` once an attempt exceeds `RECOVERY_ATTEMPTS`
 (ADR 0046), else `open`; a recovery after a stop leaves the stopped triggers stopped. `budget`
-is that `RECOVERY_ATTEMPTS`, given even while the journal is empty.
+is that `RECOVERY_ATTEMPTS`, given even while the journal is empty. A `stop` record (an error
+without FMEA, ADR 0046) is its own row: `fmea_id` and `title` are null, the attempt is 1 and the
+outcome `stopped`; it joins no streak.
 
 The domain of a failure mode is the first rule of `DOMAIN_PREFIXES` whose prefix starts its
 `title`, else `orchestration`: `hook-` is `hooks`, `fmea-` is `fmea`, `qa-` is `qa`; `git-`,
@@ -131,10 +133,13 @@ def read_journal(repo: Path) -> tuple[list[dict[str, object]], dict[str, object]
                 record = json.loads(line)
             except (ValueError, RecursionError):
                 continue
-            if (
-                isinstance(record, dict)
-                and record.get("kind") in ("trigger", "recovery")
-                and all(isinstance(record.get(key), str) for key in ("source", "fmea", "at"))
+            if not isinstance(record, dict):
+                continue
+            kind = record.get("kind")
+            # A stop (an error without FMEA) carries no `fmea`; a trigger and a recovery do.
+            keys = ("source", "at") if kind == "stop" else ("source", "fmea", "at")
+            if kind in ("trigger", "recovery", "stop") and all(
+                isinstance(record.get(key), str) for key in keys
             ):
                 records.append(record)
     journal: dict[str, object] = {
@@ -157,6 +162,24 @@ def fold_triggers(
     streaks: dict[tuple[object, ...], list[dict[str, object]]] = {}
     for record in records:
         origin = _text(record.get("hook_id")) or _text(record.get("command"))
+        if record["kind"] == "stop":
+            rows.append(
+                {
+                    "at": record["at"],
+                    "source": record["source"],
+                    "origin": origin,
+                    "fmea_id": None,
+                    "title": None,
+                    "reason_code": None,
+                    "code": _text(record.get("code")),
+                    "attempt": 1,
+                    "budget": budget,
+                    "outcome": "stopped",
+                    "batch": _text(record.get("batch")),
+                    "dispatch": _text(record.get("dispatch")),
+                }
+            )
+            continue
         streak = streaks.setdefault((record["source"], origin, record["fmea"]), [])
         if record["kind"] == "recovery":
             for prior in streak:

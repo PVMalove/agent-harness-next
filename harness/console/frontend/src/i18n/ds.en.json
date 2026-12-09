@@ -892,5 +892,9 @@
   "шаг от seeds": "step from seeds",
   "шага от seeds": "steps from seeds",
   "← freshness сверяет source_hash исходников, а не индекс": "← freshness checks the sources' source_hash, not the index",
-  "Seeds": "Seeds"
+  "Seeds": "Seeds",
+  "Ошибка без FMEA": "Error without FMEA",
+  "без FMEA: → RCA": "no FMEA: → RCA",
+  "Ошибка без FMEA: остановка и фаза RCA (ADR 0046)": "Error without FMEA: stop and the RCA phase (ADR 0046)",
+  "ADR 0046: остановка сразу и фаза RCA · остановок в ленте: {count}": "ADR 0046: immediate stop and the RCA phase · stops in the feed: {count}"
 }

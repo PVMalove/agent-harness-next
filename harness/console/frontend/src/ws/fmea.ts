@@ -4,7 +4,8 @@
    so the shape follows harness/console/kernel/fmea_snapshot.py (`fmea_payload`) by hand. The
    domain of an entry is the server's title rule; the parser never re-derives it. `triggers` are the
    newest triggers of the project's FMEA journal (harness/fmea/triggers.py); the server counts
-   their attempts and outcomes (ADR 0046), the parser never re-derives them. */
+   their attempts and outcomes (ADR 0046), the parser never re-derives them. A CLI error without
+   FMEA is a trigger with a null `fmea_id`, stopped at once. */
 import { count, exact, flag, list, nullable, string } from "./ledger";
 import type { Check } from "./ledger";
 
@@ -61,7 +62,8 @@ export interface FmeaTrigger {
   source: string;
   /** The hook id or the CLI command; null for a record that names neither. */
   origin: string | null;
-  fmea_id: string;
+  /** Null for a stop: a CLI error without FMEA, which stops at once (ADR 0046). */
+  fmea_id: string | null;
   /** The catalog title (slug) of the failure mode; null when the catalog lacks the id. */
   title: string | null;
   /** The hook reason code; null for a CLI error. */
@@ -148,7 +150,7 @@ const snapshot = exact({
       at: string,
       source: string,
       origin: nullable(string),
-      fmea_id: string,
+      fmea_id: nullable(string),
       title: nullable(string),
       reason_code: nullable(string),
       code: nullable(string),

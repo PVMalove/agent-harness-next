@@ -90,7 +90,7 @@ export function coverageFacts(snapshot: FmeaSnapshot, domains: readonly FmeaDoma
   const ids = new Set(entries.map((entry) => entry.id));
   const checked = snapshot.integrity.tests.checked;
   const tests = checked ? entries.filter((entry) => entry.test_found === true).length : null;
-  const triggers = snapshot.triggers.filter((trigger) => ids.has(trigger.fmea_id)).length;
+  const triggers = snapshot.triggers.filter((trigger) => trigger.fmea_id !== null && ids.has(trigger.fmea_id)).length;
   const tone: Tone = entries.length === 0 ? "idle" : tests === null ? "idle" : tests === entries.length ? "ok" : "warn";
   return { entries: entries.length, tests, triggers, tone };
 }

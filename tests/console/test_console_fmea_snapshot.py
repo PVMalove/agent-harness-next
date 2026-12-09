@@ -273,6 +273,13 @@ def cli_trigger(at: str, batch: str | None = "b-1") -> dict[str, object]:
     }
 
 
+def cli_stop(at: str, **fields: object) -> dict[str, object]:
+    return {
+        "kind": "stop", "source": "harness", "command": "doctor", "code": "HarnessError",
+        "batch": None, "dispatch": "d-7", "at": at, **fields,
+    }
+
+
 def write_journal(
     root: Path, records: Sequence[object], *, rotated: Sequence[object] = ()
 ) -> None:
@@ -363,3 +370,38 @@ def test_a_worktree_reads_the_journal_of_its_main_checkout(tmp_path: Path) -> No
     payload = collect_fmea(worktree)
 
     assert len(cast(list[object], payload["triggers"])) == 1
+
+
+def test_a_stop_without_fmea_is_a_stopped_row_apart_from_the_fmea_streaks(tmp_path: Path) -> None:
+    write_journal(
+        tmp_path,
+        [
+            hook_trigger("2026-12-09T10:00:00+00:00"),
+            cli_stop("2026-12-09T10:01:00+00:00"),
+            cli_stop("2026-12-09T10:02:00+00:00", source=None),
+            hook_trigger("2026-12-09T10:03:00+00:00"),
+        ],
+    )
+
+    payload = collect_fmea(tmp_path)
+
+    rows = cast(list[dict[str, object]], payload["triggers"])
+    assert [(row["source"], row["attempt"], row["outcome"]) for row in rows] == [
+        ("hook", 2, "open"),
+        ("harness", 1, "stopped"),
+        ("hook", 1, "open"),
+    ]
+    assert rows[1] == {
+        "at": "2026-12-09T10:01:00+00:00",
+        "source": "harness",
+        "origin": "doctor",
+        "fmea_id": None,
+        "title": None,
+        "reason_code": None,
+        "code": "HarnessError",
+        "attempt": 1,
+        "budget": 2,
+        "outcome": "stopped",
+        "batch": None,
+        "dispatch": "d-7",
+    }

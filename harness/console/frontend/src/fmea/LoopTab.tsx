@@ -1,7 +1,8 @@
 /* «Контур срабатываний и RCA» of the FMEA screen (v4 R9): the recovery contract of ADR 0041 and
    ADR 0046 as a scheme, the trigger feed of the project's FMEA journal (a row with a catalog
-   failure mode opens its card) and the coverage of the harness areas by the catalog. The journal
-   records only errors with an FMEA id; an empty or absent journal is said so, never filled. */
+   failure mode opens its card) and the coverage of the harness areas by the catalog. A CLI error
+   without FMEA is its own stopped row (ADR 0046); an empty or absent journal is said so, never
+   filled. */
 import { useI18n } from "../i18n";
 import type { FmeaSnapshot, FmeaTrigger } from "../ws/fmea";
 import { Pill } from "./bits";
@@ -88,22 +89,25 @@ const clock = (at: string) => {
 
 function Trigger({ trigger, known, onOpen }: { trigger: FmeaTrigger; known: boolean; onOpen: (id: string) => void }) {
   const { t } = useI18n();
-  const name = trigger.title ?? trigger.fmea_id.slice(0, 8);
+  const id = trigger.fmea_id;
+  const name = id === null ? t("Ошибка без FMEA") : (trigger.title ?? id.slice(0, 8));
   const attempt =
-    trigger.attempt > trigger.budget
-      ? t("{count}-е появление", { count: trigger.attempt })
-      : t("Попытка {attempt}/{budget}", { attempt: trigger.attempt, budget: trigger.budget });
+    id === null
+      ? t("без FMEA: → RCA")
+      : trigger.attempt > trigger.budget
+        ? t("{count}-е появление", { count: trigger.attempt })
+        : t("Попытка {attempt}/{budget}", { attempt: trigger.attempt, budget: trigger.budget });
   const where = trigger.dispatch ?? trigger.batch;
   const detail = [trigger.source, trigger.origin, trigger.reason_code ?? trigger.code, clock(trigger.at)].filter(Boolean).join(" · ");
   return (
     <button
       type="button"
       className="ds-fm-event"
-      data-trigger={trigger.title ?? trigger.fmea_id}
+      data-trigger={id === null ? "no-fmea" : (trigger.title ?? id)}
       data-outcome={trigger.outcome}
-      disabled={!known}
-      title={known ? t("Открыть карточку отказа") : t("Режима нет в каталоге")}
-      onClick={() => onOpen(trigger.fmea_id)}
+      disabled={id === null || !known}
+      title={id === null ? t("Ошибка без FMEA: остановка и фаза RCA (ADR 0046)") : known ? t("Открыть карточку отказа") : t("Режима нет в каталоге")}
+      onClick={() => id !== null && onOpen(id)}
     >
       <span className="ds-fm-event-main">
         <span>
@@ -127,6 +131,7 @@ export function LoopTab({ snapshot, onOpen }: { snapshot: FmeaSnapshot; onOpen: 
   const known = new Set(snapshot.entries.map((entry) => entry.id));
   const noRecovery = snapshot.hooks.filter((hook) => hook.fmea_id === null).length;
   const hookModes = snapshot.hooks.length - noRecovery;
+  const stops = triggers.filter((trigger) => trigger.fmea_id === null).length;
   return (
     <>
       <section className="ds-panel ds-fm-island ds-fm-loop-panel" id="fmea-loop" aria-labelledby="fmea-loop-title">
@@ -166,7 +171,7 @@ export function LoopTab({ snapshot, onOpen }: { snapshot: FmeaSnapshot; onOpen: 
           ) : (
             <div className="ds-fm-events" id="fmea-trigger-list" data-scroll="list" role="region" tabIndex={0} aria-label={t("Срабатывания FMEA")}>
               {triggers.map((trigger, index) => (
-                <Trigger key={`${trigger.at}-${index}`} trigger={trigger} known={known.has(trigger.fmea_id)} onOpen={onOpen} />
+                <Trigger key={`${trigger.at}-${index}`} trigger={trigger} known={trigger.fmea_id !== null && known.has(trigger.fmea_id)} onOpen={onOpen} />
               ))}
             </div>
           )}
@@ -202,7 +207,7 @@ export function LoopTab({ snapshot, onOpen }: { snapshot: FmeaSnapshot; onOpen: 
                 <b>{t("Ошибки без FMEA")}</b>
                 <Pill tone="warn">{t("вне каталога")}</Pill>
               </div>
-              <small>{t("ADR 0046: остановка сразу и фаза RCA; журнал записывает только ошибки с FMEA")}</small>
+              <small>{t("ADR 0046: остановка сразу и фаза RCA · остановок в ленте: {count}", { count: stops })}</small>
             </div>
           </div>
         </section>

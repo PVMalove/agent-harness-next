@@ -96,16 +96,23 @@ describe("the FMEA route (v4 R9)", () => {
   test("the trigger feed shows attempts and outcomes and opens the card of a catalog failure mode", () => {
     renderFmea();
     open(/Контур срабатываний/);
-    expect($("#fmea-journal").textContent).toBe("журнал · 9 строк");
+    expect($("#fmea-journal").textContent).toBe("журнал · 10 строк");
     const rows = $$("#fmea-trigger-list [data-trigger]");
-    expect(rows.map((row) => row.dataset.outcome)).toEqual(["stopped", "open", "recovered", "recovered"]);
+    expect(rows.map((row) => row.dataset.outcome)).toEqual(["stopped", "stopped", "open", "recovered", "recovered"]);
     expect(rows[0]!.textContent).toContain("3-е появление");
     expect(rows[0]!.textContent).toContain("b-1417-console");
     expect(rows[0]!.textContent).toContain("Остановка → RCA");
     // The coordinator failure mode is not in this catalog slice: its row cannot open a card.
     expect((rows[0] as HTMLButtonElement).disabled).toBe(true);
-    expect(rows[1]!.textContent).toContain("Попытка 1/2");
-    act(() => fireEvent.click(rows[1]!));
+    // An error without FMEA stops at once (ADR 0046): its own row, no card to open.
+    expect(rows[1]!.dataset.trigger).toBe("no-fmea");
+    expect(rows[1]!.textContent).toContain("Ошибка без FMEA");
+    expect(rows[1]!.textContent).toContain("без FMEA:");
+    expect(rows[1]!.textContent).toContain("d-1417-dev-1");
+    expect(rows[1]!.textContent).toContain("harness · doctor · HarnessError");
+    expect((rows[1] as HTMLButtonElement).disabled).toBe(true);
+    expect(rows[2]!.textContent).toContain("Попытка 1/2");
+    act(() => fireEvent.click(rows[2]!));
     expect(screen.getByRole("tab", { name: /Каталог отказов/ }).getAttribute("aria-selected")).toBe("true");
     expect($("#fmea-detail").dataset.fmea).toBe("hook-branch-name");
   });
@@ -120,6 +127,7 @@ describe("the FMEA route (v4 R9)", () => {
     expect(card("context")).toContain("2 записи");
     expect(card("orchestration")).toContain("срабатываний в ленте: 0");
     expect(card("outside")).toContain("вне каталога");
+    expect(card("outside")).toContain("остановок в ленте: 1");
   });
 
   test("an absent journal and an empty one are said so, never filled", () => {

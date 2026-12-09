@@ -1,7 +1,8 @@
 """The FMEA trigger journal of the top-level CLI handlers and the ADR 0046 attempt budget.
 
 A `HarnessError` that carries an FMEA id and ends a command appends one trigger to the local
-journal of the main checkout; the next success of the same command appends its recovery. The
+journal of the main checkout; the next success of the same command appends its recovery. A
+`HarnessError` without an FMEA id appends one stop (ADR 0046: it stops at once), never recovered. The
 journal records ids, codes and timestamps only, is bounded and never fails the command."""
 
 from __future__ import annotations
@@ -69,7 +70,26 @@ def test_an_fmea_error_appends_one_trigger_of_ids_and_codes_only(tmp_path: Path)
     assert _error().remedy not in text
 
 
-def test_an_error_without_fmea_or_a_project_without_sandboxes_writes_nothing(
+def test_an_error_without_fmea_appends_one_stop_of_ids_and_codes_only(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+
+    triggers.record_error(
+        root, HarnessError(SECRET, remedy="private remedy"), source="coordinator",
+        command="batch approve", batch="b-1", dispatch="d-1",
+    )
+
+    [record] = _records(root)
+    assert set(record) == {"kind", "source", "command", "code", "batch", "dispatch", "at"}
+    assert (record["kind"], record["source"], record["command"]) == (
+        "stop", "coordinator", "batch approve",
+    )
+    assert (record["code"], record["batch"], record["dispatch"]) == ("HarnessError", "b-1", "d-1")
+    text = (root / JOURNAL).read_text(encoding="utf-8")
+    assert SECRET not in text
+    assert "private remedy" not in text
+
+
+def test_a_stop_has_no_recovery_and_a_project_without_sandboxes_writes_nothing(
     tmp_path: Path,
 ) -> None:
     root = _project(tmp_path)
@@ -77,10 +97,13 @@ def test_an_error_without_fmea_or_a_project_without_sandboxes_writes_nothing(
     bare.mkdir()
 
     triggers.record_error(root, HarnessError("x", remedy="y"), source="harness", command="doctor")
+    triggers.record_success(root, source="harness", command="doctor")
+    triggers.record_error(bare, HarnessError("x", remedy="y"), source="harness", command="doctor")
     triggers.record_error(bare, _error(), source="harness", command="doctor")
     triggers.record_success(bare, source="harness", command="doctor")
 
-    assert _records(root) == []
+    assert [record["kind"] for record in _records(root)] == ["stop"]
+    assert not (root / triggers.PENDING_REL).exists()
     assert list(bare.iterdir()) == []
 
 

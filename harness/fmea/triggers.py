@@ -12,7 +12,9 @@
   "command", "fmea", "title", "code", "batch", "dispatch", "at"}`` для ``HarnessError`` с ``fmea``,
   которая завершила команду; ``{"kind": "recovery", "source", "command", "fmea", "at"}`` для
   следующего успеха той же команды. ``source`` — ``coordinator``, ``harness``, ``repo-map`` или
-  ``delivery-stats``; ``command`` — имена команды и подкоманды argparse.
+  ``delivery-stats``; ``command`` — имена команды и подкоманды argparse. ``HarnessError`` без
+  ``fmea`` по ADR 0046 останавливает работу сразу: ``{"kind": "stop", "source", "command",
+  "code", "batch", "dispatch", "at"}``, без маркера и без записи восстановления.
 
 Файл больше ``JOURNAL_BYTES`` перед записью переименовывается в ``fmea-triggers.jsonl.1`` (одно
 поколение). Запись идёт только при существующем ``.harness/.sandboxes`` и никогда не роняет
@@ -101,14 +103,28 @@ def record_error(
     batch: object = None,
     dispatch: object = None,
 ) -> None:
-    """Journal ``exc`` when it carries an FMEA id; never raises."""
-    if exc.fmea is None:
-        return
+    """Journal ``exc``: a trigger when it carries an FMEA id, else a stop; never raises."""
     try:
         root = _root(repo)
         if root is None:
             return
         code = getattr(exc, "code", None)
+        code = code if isinstance(code, str) and _CODE.fullmatch(code) else type(exc).__name__
+        if exc.fmea is None:
+            # ADR 0046: an error without FMEA stops at once, so no recovery ever follows it.
+            _append(
+                root,
+                {
+                    "kind": "stop",
+                    "source": source,
+                    "command": command,
+                    "code": code,
+                    "batch": _id(batch),
+                    "dispatch": _id(dispatch),
+                    "at": _now(),
+                },
+            )
+            return
         fmea = str(exc.fmea.value)
         _append(
             root,
@@ -118,7 +134,7 @@ def record_error(
                 "command": command,
                 "fmea": fmea,
                 "title": exc.fmea_title,
-                "code": code if isinstance(code, str) and _CODE.fullmatch(code) else type(exc).__name__,
+                "code": code,
                 "batch": _id(batch),
                 "dispatch": _id(dispatch),
                 "at": _now(),

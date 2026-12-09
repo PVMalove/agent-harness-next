@@ -83,7 +83,8 @@ test("fmea: a trigger opens its card and a domain bar filters the catalog", asyn
   await expect(page.locator("#fmea-detail")).toHaveAttribute("data-fmea", "git-timeout", { timeout: 20000 });
 
   await page.getByRole("tab", { name: /Контур срабатываний/ }).click();
-  await expect(page.locator("#fmea-trigger-list [data-trigger]")).toHaveCount(4);
+  await expect(page.locator("#fmea-trigger-list [data-trigger]")).toHaveCount(5);
+  await expect(page.locator('#fmea-trigger-list [data-trigger="no-fmea"]')).toBeDisabled();
   await expect(page.locator("#fmea-trigger-list [data-trigger]").first()).toBeDisabled();
   await page.locator('#fmea-trigger-list [data-trigger="hook-branch-name"]').first().click();
   await expect(page.getByRole("tab", { name: /Каталог отказов/ })).toHaveAttribute("aria-selected", "true");

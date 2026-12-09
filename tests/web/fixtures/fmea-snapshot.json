@@ -179,6 +179,20 @@
       "dispatch": null
     },
     {
+      "at": "2026-12-09T10:05:00+00:00",
+      "source": "harness",
+      "origin": "doctor",
+      "fmea_id": null,
+      "title": null,
+      "reason_code": null,
+      "code": "HarnessError",
+      "attempt": 1,
+      "budget": 2,
+      "outcome": "stopped",
+      "batch": null,
+      "dispatch": "d-1417-dev-1"
+    },
+    {
       "at": "2026-12-09T10:04:00+00:00",
       "source": "hook",
       "origin": "check-branch-name",
@@ -225,6 +239,6 @@
   "journal": {
     "path": ".harness/.sandboxes/logs/fmea-triggers.jsonl",
     "state": "present",
-    "lines": 9
+    "lines": 10
   }
 }

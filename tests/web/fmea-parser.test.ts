@@ -22,8 +22,9 @@ describe("fmea.snapshot", () => {
     expect(parsed).not.toBeNull();
     expect(parsed!.journal.state).toBe("present");
     expect(parsed!.budget).toBe(2);
-    const [stopped, open] = parsed!.triggers;
+    const [stopped, withoutFmea, open] = parsed!.triggers;
     expect(stopped).toMatchObject({ source: "coordinator", attempt: 3, budget: 2, outcome: "stopped", reason_code: null });
+    expect(withoutFmea).toMatchObject({ source: "harness", fmea_id: null, title: null, outcome: "stopped", code: "HarnessError" });
     expect(open).toMatchObject({ source: "hook", origin: "check-branch-name", outcome: "open", batch: null });
   });
 
