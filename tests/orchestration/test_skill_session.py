@@ -623,10 +623,12 @@ def test_a_supervised_worker_stopped_with_sigterm_gets_its_links_back(
         assert seen(main)["claude"] == str(session_dir(main))
 
         # The runtime stops a worker by deadline with SIGTERM to its whole process group.
-        os.killpg(process.pid, signal.SIGTERM)
+        # pytestmark skips Windows; the platform check only tells mypy os.killpg is POSIX-only.
+        if sys.platform != "win32":
+            os.killpg(process.pid, signal.SIGTERM)
         _, stderr = process.communicate(timeout=30)
     finally:
-        if process.poll() is None:
+        if process.poll() is None and sys.platform != "win32":
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
 
