@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -29,7 +30,13 @@ from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
 from harness.repo_map.backend import BundleParserBackend, ParserBackend
 from harness.repo_map.budget import select_within_budget, sized
-from harness.repo_map.cache import cache_key, read_cache, write_cache
+from harness.repo_map.cache import (
+    GENERAL_CACHE,
+    RESULTS_CACHE,
+    cache_key,
+    read_cache,
+    write_cache,
+)
 from harness.repo_map.git_source import RepoMapGitError, resolve_commit, tracked_paths
 from harness.repo_map.graph import Diagnostic, EdgeRecord, build_graph, rank_paths
 from harness.repo_map.policy import (
@@ -74,16 +81,18 @@ def _build_map(
     pinned: str,
     paths: list[str],
     max_tokens: int,
-    seeds: list[str],
+    seed_sets: Sequence[list[str]],
     policy: RepoMapPolicy,
     backend: ParserBackend | None,
     *,
     degradation_reason: str = MINIMAL_POLICY_REASON,
-) -> str:
-    """Построить карту для уже отобранных путей: разбор, граф, ранжирование и отбор файлов в бюджет.
+) -> list[str]:
+    """Построить карты для уже отобранных путей: один разбор и граф, затем ранжирование и отбор
+    файлов в бюджет для каждого набора seeds из `seed_sets`, в том же порядке.
 
     Без backend (уровень `minimal`) карта содержит только пути. Если backend деградировал, карта тоже
-    `minimal`, а причина попадает в `degradation_reason`.
+    `minimal`, а причина попадает в `degradation_reason`. Задача и общая карта (без seeds) одного
+    коммита поэтому стоят один разбор.
     """
     files: dict[str, dict[str, object]] = {path: {"path": path} for path in paths}
     edges: list[EdgeRecord] = []
@@ -102,7 +111,6 @@ def _build_map(
             edges = build_graph(
                 files, parsed.facts, diagnostics, policy, parsed.extension_grammars
             )
-    ordered = rank_paths(list(files), edges, sorted(set(seeds) & files.keys()))
     payload: dict[str, object] = {
         "schema_version": 1,
         "commit": pinned,
@@ -124,7 +132,17 @@ def _build_map(
             f"--max-tokens={max_tokens} is too small for Repo Map metadata",
             fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED,
         )
-    return select_within_budget(payload, ordered, files, edges, diagnostics, max_tokens)
+    return [
+        select_within_budget(
+            dict(payload),
+            rank_paths(list(files), edges, sorted(set(seeds) & files.keys())),
+            files,
+            edges,
+            diagnostics,
+            max_tokens,
+        )
+        for seeds in seed_sets
+    ]
 
 
 def _check_budget(max_tokens: int, policy: RepoMapPolicy) -> None:
@@ -182,18 +200,18 @@ def build_map(
         backend = BundleParserBackend(repo, effective_policy)
     elif effective_policy.tier == "minimal":
         backend = None
+    identity = backend.identity() if backend is not None else None
+    # Without an explicit `cache_dir`, the general map (no seeds) and task maps live in separate
+    # directories: the console serves only the general one, never another task's map.
+    general_root = (
+        cache_dir if cache_dir is not None else storage_path(repo, *GENERAL_CACHE)
+    )
     root = (
-        cache_dir
-        if cache_dir is not None
-        else storage_path(repo, "cache", "repo_map", "results")
+        general_root
+        if cache_dir is not None or not normalized_seeds
+        else storage_path(repo, *RESULTS_CACHE)
     )
-    key = cache_key(
-        pinned,
-        normalized_seeds,
-        max_tokens,
-        effective_policy,
-        backend.identity() if backend is not None else None,
-    )
+    key = cache_key(pinned, normalized_seeds, max_tokens, effective_policy, identity)
     cached = read_cache(root, key, pinned)
     if cached is not None and (
         backend is None or json.loads(cached).get("tier") == "full"
@@ -204,7 +222,7 @@ def build_map(
             pinned,
             paths,
             max_tokens,
-            normalized_seeds,
+            [normalized_seeds],
             effective_policy,
             None,
             degradation_reason=(
@@ -212,13 +230,21 @@ def build_map(
                 if backend is not None
                 else MINIMAL_POLICY_REASON
             ),
-        )
-    result = _build_map(
-        pinned, paths, max_tokens, normalized_seeds, effective_policy, backend
+        )[0]
+    seed_sets = [normalized_seeds]
+    general_key = cache_key(pinned, [], max_tokens, effective_policy, identity)
+    # A task build parses the whole commit anyway; ranking it once more without seeds caches the
+    # general map of the commit for the console at the cost of one more budget selection.
+    if root != general_root and read_cache(general_root, general_key, pinned) is None:
+        seed_sets.append([])
+    results = _build_map(
+        pinned, paths, max_tokens, seed_sets, effective_policy, backend
     )
-    if backend is None or json.loads(result)["tier"] == "full":
-        write_cache(root, key, result)
-    return result
+    if backend is None or json.loads(results[0])["tier"] == "full":
+        write_cache(root, key, results[0])
+        if len(results) > 1:
+            write_cache(general_root, general_key, results[1])
+    return results[0]
 
 
 def main() -> int:

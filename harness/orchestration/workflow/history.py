@@ -60,6 +60,7 @@ from harness.orchestration.core.constants import (
     ContextPackageFreshness,
     V2_CONTEXT_PACKAGE_FIELDS,
     V3_CONTEXT_PACKAGE_FIELDS,
+    V4_CONTEXT_PACKAGE_FIELDS,
     CONTEXT_PRESSURE_FIELDS,
     CONTEXT_TELEMETRY_SOURCES,
     DEFAULT_COMMUNICATION_POLICY,
@@ -254,6 +255,7 @@ def _validate_context_package(
     _reject_sensitive(package, "context package")
     if set(package) not in (
         CONTEXT_PACKAGE_FIELDS,
+        V4_CONTEXT_PACKAGE_FIELDS,
         V3_CONTEXT_PACKAGE_FIELDS,
         V2_CONTEXT_PACKAGE_FIELDS,
         LEGACY_CONTEXT_PACKAGE_FIELDS,
@@ -312,7 +314,7 @@ def _context_package_summary(package: JsonObject) -> JsonObject:
         "estimated_tokens": package.get("estimated_tokens"),
     }
 
-    if package.get("schema_version") in (3, 4):
+    if package.get("schema_version") in (3, 4, 5):
         summary.update(
             {key: package[key] for key in ("goal", "definition_of_done", "memory")}
         )
@@ -422,7 +424,7 @@ def _reusable_context_package(
         package = _load_context_package(root, entry.get("context_package_id"))
         _validate_context_package(root, batch, package)
         if memory_identity is not None and (
-            package.get("schema_version") not in (3, 4)
+            package.get("schema_version") not in (3, 4, 5)
             or package.get("memory", {}).get("identity") != memory_identity
         ):
             continue

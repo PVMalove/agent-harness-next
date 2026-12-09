@@ -5,7 +5,9 @@
 Считываются только поля схемы v1 (harness/repo_map/repo_map.schema.json, .harness/repo_map/README.md),
 а данные принимаются только после успешной проверки `harness.repo_map.contract.validation_error`.
 Кэш читается через `harness.repo_map.cache.read_cache_any_commit`, который перепроверяет ключ записи,
-SHA-256 и схему, а коммит записи сверяется здесь; открытие раздела никогда не запускает CLI. Карту строит job сервера консоли
+SHA-256 и схему, а коммит записи сверяется здесь; открытие раздела никогда не запускает CLI. Консоль
+читает только каталог общей карты (`GENERAL_CACHE`, карта без seeds): карты задач Context Package
+лежат в `results/` и общей картой не показываются. Карту строит job сервера консоли
 `repo-map-build`, а `read_build` разбирает её вывод; экран предварительно запрашивает подтверждение
 (`BUILD_WARNING`), так как уровень full может устанавливать оффлайн parser bundle.
 """
@@ -15,11 +17,11 @@ from __future__ import annotations
 import json
 import subprocess
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ...errors import INTERNAL_INVARIANT_REMEDY, HarnessError
-from ...repo_map.cache import read_cache_any_commit
+from ...repo_map.cache import GENERAL_CACHE, read_cache_any_commit
 from ...repo_map.contract import validation_error
 from ...storage import storage_path
 from .export import MarkdownDocument, MarkdownSection
@@ -83,6 +85,9 @@ class RepoMapView:
     files: tuple[MapFile, ...]
     edges: tuple[MapEdge, ...]
     diagnostics: tuple[MapDiagnostic, ...]
+    # The time (Unix seconds) the cache entry was written; None for a map not read from the cache.
+    # Not part of the map: two views of one payload are equal whatever their entry's time.
+    built_at: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -173,9 +178,9 @@ def head_commit(repo: Path, *, timeout: float = 30.0) -> str | None:
 
 
 def cache_directory(repo: Path) -> Path | None:
-    """Возвращает путь к директории кэша результатов Repo Map."""
+    """Возвращает путь к директории кэша общей карты Repo Map (карты без seeds)."""
     try:
-        return storage_path(repo, "cache", "repo_map", "results")
+        return storage_path(repo, *GENERAL_CACHE)
     except ValueError:
         return None
 
@@ -205,15 +210,16 @@ def _cached_views(repo: Path, commit: str | None) -> list[tuple[float, RepoMapVi
         ):
             continue
         try:
-            found.append((path.stat().st_mtime, _view(parsed, "кэш")))
+            mtime = path.stat().st_mtime
         except OSError:
             continue
+        found.append((mtime, replace(_view(parsed, "кэш"), built_at=mtime)))
     return found
 
 
 def _best(views: list[tuple[float, RepoMapView]]) -> RepoMapView | None:
-    """tier=full first, then the widest token budget (the cache is shared with the coordinator's
-    Context Package maps, whose budget and seeds differ), then the newest entry. The web and the
+    """tier=full first, then the widest token budget (a general map built through the MCP read
+    path or with an explicit `--max-tokens` has another budget), then the newest entry. The web and the
     terminal console share this choice through `repo_map.snapshot`; a wider map is safe for the
     TUI because the reply is paged below `MESSAGE_LIMIT` (tests/console/test_server_screens.py)."""
     ranked = sorted(views, key=lambda item: (item[1].tier == "full", _budget(item[1]), item[0]))

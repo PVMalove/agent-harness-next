@@ -43,7 +43,7 @@ from ...kernel.project_target import (
 )
 from ...kernel.pr_timings import load_reports_view
 from ...kernel.repo_map import head_commit, head_maps
-from ...kernel.repo_map_coverage import excluded_files
+from ...kernel.repo_map_coverage import selection_counts
 from ...kernel.repo_map_settings import language_files, memory_status, tier_setting
 from ...kernel.repo_map_snapshot import RepoMapFacts
 from ...kernel.reports import LedgerView, load_ledger_view
@@ -271,12 +271,16 @@ def maintenance_facts(repo: Path) -> dict[str, object]:
 
 
 def repo_map_facts(repo: Path) -> dict[str, object]:
-    """HEAD, the map cached for it, the tier, the parser bundle (null when it cannot be read),
+    """HEAD, the general map cached for it (built without seeds) with how it was cut, the tier,
+    the parser bundle (null when it cannot be read),
     the latest cached map of another commit when HEAD has none (stale for HEAD),
     the project languages, the memory status and the tracked files the map leaves out
     (`git ls-tree`, read-only); never runs the Repo Map CLI."""
     head = head_commit(repo)
     view, stale = head_maps(repo, head) if head is not None else (None, None)
+    excluded, general = (
+        selection_counts(repo, view) if view is not None else (None, None)
+    )
     try:
         parsers: ParserStatus | None = parser_status(repo)
     except Exception:  # an unreadable bundle is shown as unknown, never as installed
@@ -288,8 +292,9 @@ def repo_map_facts(repo: Path) -> dict[str, object]:
         memory=memory_status(repo),
         parsers=parsers,
         language_files=language_files(repo),
-        excluded=excluded_files(repo, view) if view is not None else None,
+        excluded=excluded,
         stale=stale,
+        general=general,
     ).to_payload()
 
 

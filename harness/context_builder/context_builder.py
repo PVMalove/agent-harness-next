@@ -23,7 +23,7 @@ from ..errors import HarnessError
 from ..fmea.ids import FmeaId
 from ..memory.search import select_pointers
 from ..repo_map.contract import validation_error as repo_map_validation_error
-from ..repo_map.policy import RepoMapPolicy, load_policy
+from ..repo_map.policy import RepoMapPolicy, load_policy, path_allowed
 from ..repo_map.policy import matches as _repo_map_matches
 from ..token_estimator import TOKEN_ESTIMATOR_VERSION
 from ..token_estimator import estimate_tokens as estimate_tokens
@@ -46,6 +46,12 @@ _REPO_MAP_SCRIPT: Path = (
 _REPO_MAP_CONTRACT_REMEDY = "inspect harness/repo_map/repo_map.schema.json and the Repo Map CLI output for a contract drift"
 # Bound for one Git plumbing read (`diff`, `show`) of the pinned commits.
 GIT_TIMEOUT_SECONDS = 60
+# At most this many left-out files are named in `map_selection.excluded`; the counts stay exact.
+MAP_SELECTION_LIMIT = 200
+# Why a policy-allowed file is not in the task map, in the order `map_selection.excluded` lists them:
+# the Repo Map left it out for its token budget, or no edge reaches it from the starting files
+# within `symbol_graph_depth`.
+EXCLUSION_REASONS = ("budget", "no-path")
 
 
 @dataclass(frozen=True)
@@ -92,13 +98,17 @@ class ContextPackage:
     file_hashes: dict[str, str]
     size_bytes: int
     estimated_tokens: int
-    schema_version: int = 4
+    # Schema version 5: a symbol graph node names its low-confidence (`ambiguous-name-ref`)
+    # references in `ambiguous_references`/`ambiguous_referenced_by`, and `map_selection` records
+    # the files the task map left out (`_map_selection`).
+    schema_version: int = 5
     goal: str = ""
     definition_of_done: list[str] = field(default_factory=list)
     memory: dict[str, object] = field(default_factory=dict)
     parser: str = "path-only"
     parser_provenance: dict[str, object] | None = None
     token_estimator_version: str = TOKEN_ESTIMATOR_VERSION
+    map_selection: dict[str, object] = field(default_factory=dict)
 
     def to_json(self) -> str:
         """Сериализовать контекстный пакет в форматированную строку JSON."""
@@ -310,8 +320,12 @@ def _parse_repo_map_files(
 
 def _import_and_reference_graphs(
     payload: dict[str, object], files: list[str]
-) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """Разделить рёбра Repo Map на граф импортов и аддитивный граф ссылок по именам."""
+) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]]]:
+    """Разделить рёбра Repo Map на граф импортов, аддитивный граф ссылок по именам и его часть
+    низкой уверенности: ссылки только вида `ambiguous-name-ref`, без `unique-name-ref` той же пары.
+
+    Импорт всегда `import`/`high`; ссылка вне третьего графа — `unique-name-ref`/`medium`.
+    """
     entries: object = payload.get("edges")
     if not isinstance(entries, list):
         raise ContextPackageError(
@@ -320,6 +334,8 @@ def _import_and_reference_graphs(
         )
     import_graph: dict[str, set[str]] = {path: set() for path in files}
     reference_graph: dict[str, set[str]] = {path: set() for path in files}
+    unique: set[tuple[str, str]] = set()
+    ambiguous: set[tuple[str, str]] = set()
     for edge in entries:
         if not isinstance(edge, dict):
             continue
@@ -332,7 +348,11 @@ def _import_and_reference_graphs(
             import_graph.setdefault(source, set()).add(target)
         elif kind in ("unique-name-ref", "ambiguous-name-ref"):
             reference_graph.setdefault(source, set()).add(target)
-    return import_graph, reference_graph
+            (unique if kind == "unique-name-ref" else ambiguous).add((source, target))
+    low_graph: dict[str, set[str]] = {}
+    for source, target in ambiguous - unique:
+        low_graph.setdefault(source, set()).add(target)
+    return import_graph, reference_graph, low_graph
 
 
 def _parser_provenance_from_repo_map(payload: dict[str, object]) -> dict[str, object]:
@@ -434,6 +454,72 @@ def _bounded_symbol_graph(
             "referenced_by": sorted(referenced_by.get(path, ())),
         }
         for path in sorted(visited)
+    }
+
+
+def _mark_low_confidence(
+    symbol_graph: dict[str, dict[str, list[str]]], low_graph: dict[str, set[str]]
+) -> None:
+    """Назвать у каждой вершины ссылки низкой уверенности в обе стороны; пустой список не пишется,
+    чтобы граф, который входит в бюджет пакета, не рос без нужды."""
+    low_by: dict[str, set[str]] = {}
+    for source, targets in low_graph.items():
+        for target in targets:
+            low_by.setdefault(target, set()).add(source)
+    for path, node in symbol_graph.items():
+        for key, graph in (
+            ("ambiguous_references", low_graph),
+            ("ambiguous_referenced_by", low_by),
+        ):
+            paths = sorted(graph.get(path, ()))
+            if paths:
+                node[key] = paths
+
+
+def _map_selection(
+    repository: Path,
+    commit: str,
+    repo_map_files: set[str],
+    graph_paths: set[str],
+    *,
+    symbol_graph_depth: int,
+    memory_max_tokens: int,
+) -> dict[str, object]:
+    """Что карта задачи оставила за бортом и почему, с точными счётчиками.
+
+    Разрешённый политикой файл вне Repo Map получает причину `budget`, файл Repo Map вне графа —
+    `no-path`; первые `MAP_SELECTION_LIMIT` из них перечислены в порядке `EXCLUSION_REASONS`, затем
+    по пути. Файлы, которые исключила сама политика, только считаются: их пути не записываются.
+    """
+    policy = load_policy(repository / ".harness" / "orchestration.json", explicit=False)
+    tracked = [
+        path
+        for path in _run_git(
+            repository, "ls-tree", "-r", "-z", "--name-only", commit
+        ).split("\0")
+        if path
+    ]
+    allowed = {path for path in tracked if path_allowed(path, policy)}
+    by_reason = {
+        "budget": sorted(allowed - repo_map_files),
+        "no-path": sorted(repo_map_files - graph_paths),
+    }
+    excluded = [
+        {"path": path, "reason": reason}
+        for reason in EXCLUSION_REASONS
+        for path in by_reason[reason]
+    ]
+    return {
+        "policy_allowed": len(allowed),
+        "policy_excluded": len(tracked) - len(allowed),
+        "repo_map_files": len(repo_map_files),
+        "included": len(graph_paths),
+        "budget_excluded": len(by_reason["budget"]),
+        "unreachable": len(by_reason["no-path"]),
+        "excluded": excluded[:MAP_SELECTION_LIMIT],
+        "excluded_truncated": len(excluded) > MAP_SELECTION_LIMIT,
+        "symbol_graph_depth": symbol_graph_depth,
+        "memory_max_tokens": memory_max_tokens,
     }
 
 
@@ -727,7 +813,7 @@ def build_context_package(
             + ", ".join(sorted(unavailable)),
             remedy="select existing tracked read inputs permitted by the repository map policy",
         )
-    import_graph, reference_graph = _import_and_reference_graphs(
+    import_graph, reference_graph, low_graph = _import_and_reference_graphs(
         repo_map_payload, files
     )
     parser_provenance: dict[str, object] = _parser_provenance_from_repo_map(
@@ -834,6 +920,15 @@ def build_context_package(
                 "referenced_by": sorted(referenced_by.get(path, ())),
             },
         )["context"] = context
+    _mark_low_confidence(symbol_graph, low_graph)
+    map_selection = _map_selection(
+        repository,
+        candidate_commit,
+        files_set,
+        set(symbol_graph),
+        symbol_graph_depth=symbol_graph_depth,
+        memory_max_tokens=memory_max_tokens,
+    )
 
     related_tests: list[str] = _related_tests(import_graph, files, set(starting_paths))
     if max_related_tests is not None and len(related_tests) > max_related_tests:
@@ -1020,11 +1115,12 @@ def build_context_package(
         file_hashes=file_hashes,
         size_bytes=size_bytes,
         estimated_tokens=estimated_tokens,
-        schema_version=4,
+        schema_version=5,
         goal=goal,
         definition_of_done=list(definition_of_done or []),
         memory=frozen_memory,
         parser=parser,
         parser_provenance=parser_provenance,
         token_estimator_version=TOKEN_ESTIMATOR_VERSION,
+        map_selection=map_selection,
     )

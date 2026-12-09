@@ -1,12 +1,16 @@
 """The `context_package.map` reply: the repo map a Context Package of a batch recorded — its seeds
-by source, its files grouped by step of the recorded symbol graph, the files beyond the graph
-depth, the memory pointers, the tier and the budgets — for the Repo Map tab of «Ход работы» and
-the task mode of Repo Map. Read from ledger records only; nothing is written."""
+by source, its files grouped by step of the recorded symbol graph with the kind and confidence of
+the edge that reached each one, the files beyond the graph depth, the files the map left out and
+why (schema version 5), the comparison with the general map of the same commit, the memory
+pointers, the tier and the budgets — for the Repo Map tab of «Ход работы» and the task mode of
+Repo Map. Read from ledger records and the general map cache only; nothing is written."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -15,7 +19,10 @@ from harness.console.backend.api.protocol.screens import respond
 from harness.console.backend.api.schemas import REPLIES, PagedReply
 from harness.console.backend.infrastructure.batch_git import read_context_map
 from harness.console.kernel.protocol import MESSAGE_LIMIT
+from harness.console.kernel.repo_map import MapFile, RepoMapView, parse_map
 from harness.token_estimator import estimate_tokens
+
+from ._console_repo_map_fixture import map_payload
 
 BATCH = "batch-1"
 EMPTY: dict[str, list[str]] = {
@@ -35,6 +42,22 @@ MEMORY = {
          "inclusion_reason": "literal relevance", "source_hash": "x"}
     ],
 }
+
+
+def no_general_map(repo: Path, commit: str) -> RepoMapView | None:
+    """The general map reader of a project whose cache holds no map."""
+    return None
+
+
+def general_map(paths: list[str]) -> RepoMapView:
+    """A cached general map of a full commit that lists `paths`."""
+    view = parse_map(map_payload("c" * 40), origin="кэш")
+    assert not isinstance(view, str)
+    return replace(view, files=tuple(MapFile(path, (), "ok") for path in paths), built_at=1.5e9)
+
+
+def read(repo: Path, batch: str, dispatch: str) -> dict[str, object] | None:
+    return read_context_map(repo, batch, dispatch, general_map=no_general_map)
 
 
 def _record(state: Path, path: str, value: dict[str, object]) -> None:
@@ -102,7 +125,7 @@ def test_the_map_of_a_dispatch_groups_its_files_by_graph_step(tmp_path: Path) ->
     repo = _project(tmp_path)
     before = sorted(path.stat().st_mtime_ns for path in repo.rglob("*.json"))
 
-    payload = read_context_map(repo, BATCH, "d-dev")
+    payload = read(repo, BATCH, "d-dev")
 
     assert payload is not None
     assert sorted(path.stat().st_mtime_ns for path in repo.rglob("*.json")) == before
@@ -124,14 +147,20 @@ def test_the_map_of_a_dispatch_groups_its_files_by_graph_step(tmp_path: Path) ->
              "via": None},
         ]},
         {"step": 1, "files": [
-            {"path": "b.py", "seed": None, "reason": None, "via": {"path": "a.py", "edge": "imports"}},
+            {"path": "b.py", "seed": None, "reason": None, "via": {
+                "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}},
         ]},
         {"step": 2, "files": [
-            {"path": "c.py", "seed": None, "reason": None, "via": {"path": "b.py", "edge": "imports"}},
+            {"path": "c.py", "seed": None, "reason": None, "via": {
+                "path": "b.py", "edge": "imports", "kind": "import", "confidence": "high"}},
         ]},
     ]
-    assert payload["outside"] == [{"path": "far.py", "via": {"path": "c.py", "edge": "references"}}]
+    # Schema version 3 records no reference kind: its confidence is unknown.
+    assert payload["outside"] == [{"path": "far.py", "via": {
+        "path": "c.py", "edge": "references", "kind": "name-ref", "confidence": "unknown"}}]
     assert payload["outside_truncated"] is False
+    assert payload["edge_confidence"] == {"high": 3, "medium": 0, "low": 0, "unknown": 1}
+    assert (payload["selection"], payload["excluded"], payload["general"]) == (None, [], None)
     assert payload["related_tests"] == ["t.py"]
     assert payload["memory"] == {
         "status": "ok",
@@ -145,6 +174,8 @@ def test_the_map_of_a_dispatch_groups_its_files_by_graph_step(tmp_path: Path) ->
         "memory_tokens": estimate_tokens(json.dumps(MEMORY, ensure_ascii=False, sort_keys=True)),
         "package_tokens": 1200,
         "package_bytes": 4800,
+        "symbol_graph_depth": None,
+        "memory_max_tokens": None,
     }
 
 
@@ -153,21 +184,23 @@ def test_an_empty_dispatch_selects_the_newest_package_and_unknown_ones_are_absen
 ) -> None:
     repo = _project(tmp_path)
 
-    newest = read_context_map(repo, BATCH, "")
+    newest = read(repo, BATCH, "")
 
     assert newest is not None
     assert (newest["context_package_id"], newest["dispatch_id"], newest["role"]) == (
         "cp-new", None, None,
     )
-    assert read_context_map(repo, BATCH, "d-qa") is None  # no package recorded
-    assert read_context_map(repo, BATCH, "d-other") is None  # not a dispatch of the batch
-    assert read_context_map(repo, "batch-2", "") is None
-    assert read_context_map(repo, "../x", "") is None
+    assert read(repo, BATCH, "d-qa") is None  # no package recorded
+    assert read(repo, BATCH, "d-other") is None  # not a dispatch of the batch
+    assert read(repo, "batch-2", "") is None
+    assert read(repo, "../x", "") is None
 
 
 def test_the_reply_is_one_uncached_page(tmp_path: Path) -> None:
     repo = _project(tmp_path)
-    service = composition.screen_service(repo)
+    service = composition.screen_service(
+        repo, context_map=partial(read_context_map, general_map=no_general_map)
+    )
 
     async def ask(request: dict[str, object]) -> dict[str, object]:
         raw = await respond(json.dumps({"id": 4, **request}), service)
@@ -185,3 +218,99 @@ def test_the_reply_is_one_uncached_page(tmp_path: Path) -> None:
     assert json.loads(cast(str, newest["text"]))["context_package_id"] == "cp-new"
     assert cast(dict[str, object], missing["error"])["code"] == "not_found"
     assert cast(dict[str, object], malformed["error"])["code"] == "bad_request"
+
+
+V5_GRAPH = {
+    "a.py": {**EMPTY, "imports": ["b.py"], "references": ["c.py", "d.py"],
+             "ambiguous_references": ["d.py"]},
+    "b.py": {**EMPTY, "imported_by": ["a.py"]},
+    "c.py": {**EMPTY, "referenced_by": ["a.py"], "references": ["far.py"]},
+    "d.py": {**EMPTY, "referenced_by": ["a.py"], "ambiguous_referenced_by": ["a.py"]},
+}
+SELECTION = {
+    "policy_allowed": 7,
+    "policy_excluded": 2,
+    "repo_map_files": 5,
+    "included": 4,
+    "budget_excluded": 2,
+    "unreachable": 1,
+    "excluded": [
+        {"path": "big.py", "reason": "budget"},
+        {"path": "huge.py", "reason": "budget"},
+        {"path": "lone.py", "reason": "no-path"},
+    ],
+    "excluded_truncated": False,
+    "symbol_graph_depth": 2,
+    "memory_max_tokens": 1000,
+}
+
+
+def v5_project(tmp_path: Path) -> Path:
+    """The project whose newest package (`cp-new`) is a schema version 5 record."""
+    repo = _project(tmp_path)
+    path = repo / ".harness/orchestration/state/context-packages/cp-new.json"
+    package = json.loads(path.read_text(encoding="utf-8"))
+    package.update(
+        schema_version=5,
+        candidate_commit="c" * 40,
+        starting_files=[{"path": "a.py", "reason": "changed in diff (modified)"}],
+        symbol_graph=V5_GRAPH,
+        map_selection=SELECTION,
+    )
+    path.write_text(json.dumps(package), encoding="utf-8")
+    return repo
+
+
+def test_a_v5_package_names_each_edge_confidence_and_the_files_left_out(tmp_path: Path) -> None:
+    repo = v5_project(tmp_path)
+
+    payload = read(repo, BATCH, "")
+
+    assert payload is not None
+    assert payload["steps"][1] == {"step": 1, "files": [  # type: ignore[index]
+        {"path": "b.py", "seed": None, "reason": None, "via": {
+            "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}},
+        {"path": "c.py", "seed": None, "reason": None, "via": {
+            "path": "a.py", "edge": "references", "kind": "unique-name-ref",
+            "confidence": "medium"}},
+        {"path": "d.py", "seed": None, "reason": None, "via": {
+            "path": "a.py", "edge": "references", "kind": "ambiguous-name-ref",
+            "confidence": "low"}},
+    ]}
+    assert payload["outside"] == [{"path": "far.py", "via": {
+        "path": "c.py", "edge": "references", "kind": "unique-name-ref", "confidence": "medium"}}]
+    assert payload["edge_confidence"] == {"high": 1, "medium": 2, "low": 1, "unknown": 0}
+    assert payload["selection"] == {
+        "policy_allowed": 7, "policy_excluded": 2, "repo_map_files": 5, "included": 4,
+        "budget_excluded": 2, "unreachable": 1, "excluded_truncated": False,
+    }
+    assert payload["excluded"] == SELECTION["excluded"]
+    budgets = cast(dict[str, object], payload["budgets"])
+    assert (budgets["symbol_graph_depth"], budgets["memory_max_tokens"]) == (2, 1000)
+
+
+def test_the_task_map_is_compared_with_the_general_map_of_its_commit(tmp_path: Path) -> None:
+    repo = v5_project(tmp_path)
+    asked: list[str] = []
+    general = general_map(["a.py", "b.py", "z.py"])
+
+    def lookup(project: Path, commit: str) -> RepoMapView | None:
+        asked.append(commit)
+        return general
+
+    payload = read_context_map(repo, BATCH, "", general_map=lookup)
+
+    assert payload is not None and asked == ["c" * 40]
+    assert payload["general"] == {
+        "commit": "c" * 40,
+        "tier": "full",
+        "built_at": "2017-07-14T02:40:00Z",
+        "files": 3,
+        "tokens": general.estimated_tokens,
+        "both": 2,
+        "task_only": 2,
+        "general_only": 1,
+        "task_only_paths": ["c.py", "d.py"],
+        "general_only_paths": ["z.py"],
+        "paths_truncated": False,
+    }

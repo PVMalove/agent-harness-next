@@ -9169,7 +9169,7 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
             self._decide(batch["batch_id"], "accept")["next_action"], "risk-assessment"
         )
 
-    def test_a_new_context_package_records_schema_4_and_the_current_estimator_version(
+    def test_a_new_context_package_records_schema_5_and_the_current_estimator_version(
         self,
     ) -> None:
         batch = self._create_batch()
@@ -9181,7 +9181,10 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
 
         self.assertEqual(
             (package["schema_version"], package["token_estimator_version"]),
-            (4, TOKEN_ESTIMATOR_VERSION),
+            (5, TOKEN_ESTIMATOR_VERSION),
+        )
+        self.assertEqual(
+            package["map_selection"]["included"], len(package["symbol_graph"])
         )
         self.assertEqual(
             history._context_package_estimator_version(package),
@@ -9202,6 +9205,7 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
             """Persist the package as a record written before the estimator version field."""
             if label == "context package":
                 package.pop("token_estimator_version", None)
+                package.pop("map_selection", None)
                 package["schema_version"] = 3
             record_schema(package, label)
 

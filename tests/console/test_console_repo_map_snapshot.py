@@ -30,6 +30,7 @@ def test_the_facts_survive_the_json_round_trip_with_and_without_optional_values(
         head=None,
         view=None,
         excluded=None,
+        general=None,
         parsers=None,
         memory=MemoryStatus(False, False, (), None, "нет Git"),
         language_files={},
@@ -65,6 +66,9 @@ def _set(payload: dict[str, object], path: tuple[str, ...], value: object) -> No
         (("parsers", "pair"), 3),
         (("language_files", "python"), "3"),
         (("language_files", "python"), False),
+        (("general", "policy_allowed"), "5"),
+        (("general", "built_at"), 7),
+        (("general", "extra"), 1),
     ],
     ids=lambda item: ".".join(item) if isinstance(item, tuple) else None,
 )
@@ -78,7 +82,7 @@ def test_a_payload_off_the_schema_is_refused(
 
 
 def test_a_payload_without_a_field_is_refused() -> None:
-    for field in ("head", "map", "tier", "memory", "parsers", "language_files"):
+    for field in ("head", "map", "tier", "memory", "parsers", "language_files", "general"):
         payload = _wire(repo_map_facts())
         del payload[field]
         with pytest.raises(ValueError):

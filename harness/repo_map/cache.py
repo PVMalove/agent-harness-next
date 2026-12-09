@@ -20,6 +20,11 @@ from harness.repo_map.policy import RepoMapPolicy
 from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
+# Storage paths (`harness.storage.storage_path`) of the default cache: maps built with seeds (task
+# maps of Context Packages) and the general map of a commit, built without seeds. Only the general
+# directory is the console's: a task map is never shown as the general map.
+RESULTS_CACHE = ("cache", "repo_map", "results")
+GENERAL_CACHE = ("cache", "repo_map", "general")
 # Every file of the Repo Map package that can change a serialized map: its code and output schema.
 _SOURCE_PATTERNS = ("*.py", "repo_map.schema.json")
 

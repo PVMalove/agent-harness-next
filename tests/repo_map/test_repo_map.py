@@ -348,7 +348,7 @@ def test_default_result_cache_is_shared_by_linked_worktrees(tmp_path: Path) -> N
     policy = repo_map.RepoMapPolicy(tier="minimal")
 
     first = repo_map.build_map(repo, commit, 4000, [], policy)
-    cache = repo / ".harness" / ".sandboxes" / "cache" / "repo_map" / "results"
+    cache = repo / ".harness" / ".sandboxes" / "cache" / "repo_map" / "general"
     assert len(list(cache.glob("*.json"))) == 1
     assert repo_map.build_map(linked, commit, 4000, [], policy) == first
     assert len(list(cache.glob("*.json"))) == 1
@@ -360,11 +360,77 @@ def test_repo_map_default_cache_path_under_sandboxes(tmp_path: Path) -> None:
     commit = _commit_files(repo, {"main.py": "def run() -> None: pass\n"})
     policy = repo_map.RepoMapPolicy(tier="minimal")
 
-    repo_map.build_map(repo, commit, 4000, [], policy)
+    repo_map.build_map(repo, commit, 4000, ["main.py"], policy)
     expected_cache = repo / ".harness" / ".sandboxes" / "cache" / "repo_map" / "results"
     assert expected_cache.is_dir()
     assert len(list(expected_cache.glob("*.json"))) == 1
     assert not (repo / ".harness" / ".cache").exists()
+
+
+def test_a_seedless_map_is_cached_apart_from_task_maps(tmp_path: Path) -> None:
+    """The general map (no seeds) lives in `cache/repo_map/general`, so the console never reads
+    a task map from the shared results directory as the general map."""
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, {"main.py": "def run() -> None: pass\n"})
+    policy = repo_map.RepoMapPolicy(tier="minimal")
+    cache_root = repo / ".harness" / ".sandboxes" / "cache" / "repo_map"
+
+    general = repo_map.build_map(repo, commit, 4000, [], policy)
+
+    assert len(list((cache_root / "general").glob("*.json"))) == 1
+    assert not (cache_root / "results").exists()
+    assert repo_map.build_map(repo, commit, 4000, ["missing.py"], policy) == general
+
+
+def test_a_task_build_also_caches_the_general_map_from_the_same_parse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(
+        repo,
+        {
+            "app.py": "from lib import helper\n",
+            "lib.py": "def helper() -> None: pass\n",
+            "other.py": "def other() -> None: pass\n",
+        },
+    )
+    calls = _fake_python_bundle(
+        monkeypatch,
+        {
+            "app.py": _facts(imports=[("lib", 0, ["helper"])]),
+            "lib.py": _facts(signatures=[("def helper()", ["helper"])]),
+        },
+    )
+    policy = repo_map.RepoMapPolicy(tier="full")
+    cache_root = repo / ".harness" / ".sandboxes" / "cache" / "repo_map"
+
+    task = repo_map.build_map(repo, commit, 4000, ["other.py"], policy)
+
+    assert len(calls) == 1
+    assert [item["path"] for item in json.loads(task)["files"]][0] == "other.py"
+    assert len(list((cache_root / "results").glob("*.json"))) == 1
+    assert len(list((cache_root / "general").glob("*.json"))) == 1
+    general = repo_map.build_map(repo, commit, 4000, [], policy)
+    assert len(calls) == 1  # served from the general cache the task build wrote
+    assert [item["path"] for item in json.loads(general)["files"]] == [
+        "lib.py",
+        "app.py",
+        "other.py",
+    ]
+
+
+def test_an_explicit_cache_directory_holds_both_maps_and_no_general_copy(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, {"main.py": "def run() -> None: pass\n"})
+    policy = repo_map.RepoMapPolicy(tier="minimal")
+    cache_dir = tmp_path / "cache"
+
+    repo_map.build_map(repo, commit, 4000, ["main.py"], policy, cache_dir=cache_dir)
+
+    assert len(list(cache_dir.glob("*.json"))) == 1
+    assert not (repo / ".harness" / ".sandboxes" / "cache" / "repo_map").exists()
 
 
 def test_repo_map_cache_discards_tampered_entry_and_never_touches_repo(

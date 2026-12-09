@@ -9,7 +9,7 @@ import { FakeSocket, ManualClock, snapshotReply, jobReply } from "./fake-socket"
 beforeEach(() => FakeSocket.reset());
 
 // Without a cached map the kernel derives no symbol kinds and no coverage.
-const NO_MAP = { ...FACTS, map: null, symbol_kinds: null, coverage: null };
+const NO_MAP = { ...FACTS, map: null, symbol_kinds: null, coverage: null, general: null };
 
 function open() {
   window.location.hash = "#/repo-map";

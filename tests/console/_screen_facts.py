@@ -21,6 +21,7 @@ from harness.console.kernel.open_project_snapshot import Candidate, OpenProjectF
 from harness.console.kernel.publish_view import GitFacts
 from harness.console.kernel.project_target import ProjectTarget
 from harness.console.kernel.repo_map import parse_map
+from harness.console.kernel.repo_map_coverage import MapSelection
 from harness.console.kernel.repo_map_settings import MemoryStatus, TierSetting
 from harness.console.kernel.repo_map_snapshot import RepoMapFacts
 from harness.console.kernel.reports import (
@@ -99,6 +100,7 @@ def repo_map_facts() -> RepoMapFacts:
         ),
         language_files={"python": 3},
         excluded=2,
+        general=MapSelection("2026-12-09T10:00:00Z", 5, 1, 1),
     )
 
 

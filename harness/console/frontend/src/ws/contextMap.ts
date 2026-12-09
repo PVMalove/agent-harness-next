@@ -2,20 +2,61 @@
    «Ход работы» → «Repo Map» and the «По задаче» mode of Repo Map. The shape follows
    harness/console/kernel/context_map.py by hand. The step of a file is its distance from the
    starting files over the recorded symbol graph; `outside` lists the neighbours beyond the graph
-   depth. The package does not record edge confidence, the files the Repo Map left out for its
-   budget or policy, ticket seeds or the memory budget, so the reply has none of them. */
+   depth. Every `via` names the kind and confidence of its edge; a reference of a package before
+   schema version 5 is `name-ref`/`unknown`. A version 5 package also records the files the map
+   left out (`excluded`, `selection`), the graph depth and the memory budget; for an older one they
+   are empty or null. `general` compares the task map with the general map (built without seeds)
+   of the same commit, or is null. Ticket seeds are not recorded. */
 import { count, exact, flag, isObject, list, nullable, string } from "./ledger";
 import type { Check } from "./ledger";
 
 /** changed, required, preflight, neighbour, other (starting files) and memory (pointers). */
 export type SeedSource = "changed" | "required" | "preflight" | "neighbour" | "other" | "memory";
 export type GraphEdge = "imports" | "imported_by" | "references" | "referenced_by";
+/** Repo Map edge kinds; `name-ref` is a reference whose kind the package did not record. */
+export type EdgeKind = "import" | "unique-name-ref" | "ambiguous-name-ref" | "name-ref";
+export type EdgeConfidence = "high" | "medium" | "low" | "unknown";
+/** `budget`: the Repo Map left the file out for its token budget; `no-path`: no edge reaches it
+    from the starting files within the graph depth. */
+export type ExclusionReason = "budget" | "no-path";
 
 export interface GraphVia {
   /** The file one step closer to the seeds. */
   path: string;
   /** The list of that file that names this one. */
   edge: GraphEdge;
+  kind: EdgeKind;
+  confidence: EdgeConfidence;
+}
+
+/** Exact counts of a version 5 package; a count it did not record is null. */
+export interface MapSelection {
+  /** Tracked files the Repo Map policy allows, and tracked files it excludes (never named). */
+  policy_allowed: number | null;
+  policy_excluded: number | null;
+  /** Files of the Repo Map, and of them the files of the recorded graph (the task map). */
+  repo_map_files: number | null;
+  included: number | null;
+  budget_excluded: number | null;
+  unreachable: number | null;
+  /** `excluded` names at most 200 files. */
+  excluded_truncated: boolean;
+}
+
+/** The task map against the general map of the same commit; paths at most 100 per side. */
+export interface GeneralComparison {
+  commit: string;
+  tier: string;
+  /** When the general map entry was cached (UTC, ISO 8601). */
+  built_at: string | null;
+  files: number;
+  tokens: number;
+  both: number;
+  task_only: number;
+  general_only: number;
+  task_only_paths: string[];
+  general_only_paths: string[];
+  paths_truncated: boolean;
 }
 
 export interface MapFile {
@@ -59,6 +100,11 @@ export interface ContextMap {
   /** At most 200; `outside_truncated` when more were found. */
   outside: { path: string; via: GraphVia }[];
   outside_truncated: boolean;
+  /** Distinct recorded edges by confidence. */
+  edge_confidence: Record<EdgeConfidence, number>;
+  selection: MapSelection | null;
+  excluded: { path: string; reason: ExclusionReason }[];
+  general: GeneralComparison | null;
   related_tests: string[];
   memory: { status: string | null; diagnostic: string | null; pointers: MemoryPointer[] };
   budgets: {
@@ -69,14 +115,26 @@ export interface ContextMap {
     memory_tokens: number;
     package_tokens: unknown;
     package_bytes: unknown;
+    /** Recorded by a version 5 package; null before. */
+    symbol_graph_depth: number | null;
+    memory_max_tokens: number | null;
   };
 }
 
 const EDGES: readonly unknown[] = ["imports", "imported_by", "references", "referenced_by"];
+const KINDS: readonly unknown[] = ["import", "unique-name-ref", "ambiguous-name-ref", "name-ref"];
+const CONFIDENCES: readonly unknown[] = ["high", "medium", "low", "unknown"];
+const REASONS: readonly unknown[] = ["budget", "no-path"];
 const SEEDS: readonly unknown[] = ["changed", "required", "preflight", "neighbour", "other"];
 const integer: Check = (value) => Number.isSafeInteger(value);
 const any: Check = () => true;
-const via = exact({ path: string, edge: (value) => EDGES.includes(value) });
+const via = exact({
+  path: string,
+  edge: (value) => EDGES.includes(value),
+  kind: (value) => KINDS.includes(value),
+  confidence: (value) => CONFIDENCES.includes(value),
+});
+const maybeCount = nullable(count);
 
 const snapshot = exact({
   batch_id: nullable(string),
@@ -107,6 +165,34 @@ const snapshot = exact({
   ),
   outside: list(exact({ path: string, via })),
   outside_truncated: flag,
+  edge_confidence: exact({ high: count, medium: count, low: count, unknown: count }),
+  selection: nullable(
+    exact({
+      policy_allowed: maybeCount,
+      policy_excluded: maybeCount,
+      repo_map_files: maybeCount,
+      included: maybeCount,
+      budget_excluded: maybeCount,
+      unreachable: maybeCount,
+      excluded_truncated: flag,
+    }),
+  ),
+  excluded: list(exact({ path: string, reason: (value) => REASONS.includes(value) })),
+  general: nullable(
+    exact({
+      commit: string,
+      tier: string,
+      built_at: nullable(string),
+      files: count,
+      tokens: count,
+      both: count,
+      task_only: count,
+      general_only: count,
+      task_only_paths: list(string),
+      general_only_paths: list(string),
+      paths_truncated: flag,
+    }),
+  ),
   related_tests: list(string),
   memory: exact({
     status: nullable(string),
@@ -119,6 +205,8 @@ const snapshot = exact({
     memory_tokens: count,
     package_tokens: any,
     package_bytes: any,
+    symbol_graph_depth: maybeCount,
+    memory_max_tokens: maybeCount,
   }),
 });
 

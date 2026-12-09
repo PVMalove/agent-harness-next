@@ -15,7 +15,16 @@ export interface RepoMap {
   parser_provenance: Record<string, unknown>;
   files: MapFile[]; edges: MapEdge[]; diagnostics: { code: string; path: string }[];
 }
+/** How the general map was cut from its commit (kernel/repo_map_coverage.py `MapSelection`). A
+    count is null when Git cannot list the commit or the policy changed since the map was built;
+    the files the policy excludes are only counted. */
+export interface GeneralMapFacts {
+  /** When the cache entry was written (UTC, ISO 8601). */
+  built_at: string | null;
+  policy_allowed: number | null; budget_excluded: number | null; policy_excluded: number | null;
+}
 export interface RepoMapFacts {
+  /** `map` is the general map of HEAD: built without seeds, never a task's Context Package map. */
   head: string | null; map: RepoMap | null;
   /** The latest cached map of another commit when HEAD has none: shown "stale for HEAD". */
   stale_map: RepoMap | null;
@@ -29,6 +38,8 @@ export interface RepoMapFacts {
   symbol_kinds: Record<string, SymbolKind[]> | null;
   /** The map's files by class and the tracked files it leaves out (null: Git could not tell). */
   coverage: { source: number; docs: number; tests: number; excluded: number | null } | null;
+  /** Null without a map. */
+  general: GeneralMapFacts | null;
 }
 export const SYMBOL_KINDS = ["function", "method", "class", "struct", "interface", "other"] as const;
 export type SymbolKind = (typeof SYMBOL_KINDS)[number];
@@ -77,6 +88,10 @@ export function parseRepoMapFacts(v: unknown): RepoMapFacts | null {
   if (c !== null && (!object(c) || !integer(c.source) || !integer(c.docs) || !integer(c.tests) ||
       !optionalInt(c.excluded))) return null;
   if ((v.map === null) !== (kinds === null) || (v.map === null) !== (c === null)) return null;
+  const g = v.general;
+  if (g !== null && (!object(g) || Object.keys(g).length !== 4 || !optionalString(g.built_at) ||
+      !optionalInt(g.policy_allowed) || !optionalInt(g.budget_excluded) || !optionalInt(g.policy_excluded))) return null;
+  if (v.map === null && g !== null) return null;
   const facts = v as unknown as RepoMapFacts;
   if (facts.map !== null && facts.map.commit !== facts.head) return null;
   return facts;

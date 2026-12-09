@@ -302,3 +302,22 @@ def test_head_maps_is_the_cached_map_or_else_the_latest_stale_map(
     current, stale = console_repo_map.head_maps(tmp_path, "c" * 40)
     assert current is None and stale is not None and stale.commit == "b" * 40
     assert console_repo_map.head_maps(tmp_path / "missing", "a" * 40) == (None, None)
+
+
+@pytest.mark.real_process
+def test_the_console_reads_only_the_general_cache_never_a_task_map(tmp_path: Path) -> None:
+    """A map built with seeds lands in `results/`; the console's map for HEAD comes only from
+    `general/`, where Repo Map writes maps built without seeds."""
+    from harness.repo_map.cache import write_cache
+    from harness.storage import storage_path
+
+    head = "a" * 40
+    task = map_payload(head)
+    write_cache(storage_path(tmp_path, "cache", "repo_map", "results"), "task", json.dumps(task))
+
+    assert console_repo_map.cached_map(tmp_path, head) is None
+    assert console_repo_map.head_maps(tmp_path, head) == (None, None)
+
+    write_cache(storage_path(tmp_path, "cache", "repo_map", "general"), "general", json.dumps(task))
+    current = console_repo_map.cached_map(tmp_path, head)
+    assert current is not None and current.built_at is not None

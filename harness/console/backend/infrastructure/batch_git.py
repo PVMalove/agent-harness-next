@@ -42,6 +42,7 @@ from ...kernel.batch_commits import (
     uncommitted_files,
 )
 from ...kernel.context_map import map_payload
+from ...kernel.repo_map import RepoMapView, cached_map
 from ..domain.worker_steps import valid_dispatch_id
 
 STORE_READ_SECONDS = 2
@@ -295,10 +296,14 @@ def read_batch_commits(
 
 
 def read_context_map(
-    repo: Path, batch_id: str, dispatch_id: str
+    repo: Path,
+    batch_id: str,
+    dispatch_id: str,
+    general_map: Callable[[Path, str], RepoMapView | None] = cached_map,
 ) -> dict[str, object] | None:
     """The `context_package.map` facts: the package of `dispatch_id`, or the newest package of
-    the batch for an empty id; None when the batch, the dispatch or its package is unknown."""
+    the batch for an empty id, compared with the general map `general_map` finds in the Repo Map
+    cache for its candidate commit; None when the batch, the dispatch or its package is unknown."""
     batch = _batch(repo, batch_id)
     if batch is None:
         return None
@@ -319,4 +324,10 @@ def read_context_map(
     package = read_records(repo, [path]).get(path)
     if package is None:
         return None
-    return map_payload(batch, package, dispatch)
+    candidate = _text(package, "candidate_commit")
+    general = (
+        general_map(repo, candidate)
+        if candidate is not None and _SHA.fullmatch(candidate)
+        else None
+    )
+    return map_payload(batch, package, dispatch, general)

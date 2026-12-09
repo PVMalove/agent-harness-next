@@ -1,6 +1,7 @@
 """The Repo Map screen's facts as one value: HEAD, the map cached for it, the tier the policy asks
 for, the parser bundle, the project languages and the memory status, with what the kernel derives
-from the map (`repo_map_coverage`): the kind of each signature and the coverage by file class. `RepoMapFacts.to_payload` and
+from the map (`repo_map_coverage`): the kind of each signature, the coverage by file class and how
+the general map was cut from the commit (`general`: built when, policy-allowed and budget-cut files). `RepoMapFacts.to_payload` and
 `RepoMapFacts.from_payload` are the wire codec of a `repo_map.snapshot` reply; reading the payload
 back is strict, so a reply off the schema is a `ValueError`, never a half-filled screen."""
 
@@ -15,7 +16,7 @@ from harness.repo_map.bundle_fetch import ParserStatus
 
 from .json_shape import json_bool, json_int, json_object, json_str
 from .repo_map import RepoMapView, parse_map
-from .repo_map_coverage import coverage, symbol_kinds
+from .repo_map_coverage import MapSelection, coverage, symbol_kinds
 from .repo_map_settings import MemoryStatus, TierSetting
 
 T = TypeVar("T")
@@ -31,9 +32,13 @@ _FIELDS = frozenset(
         "language_files",
         "symbol_kinds",
         "coverage",
+        "general",
     }
 )
 _COVERAGE_FIELDS = frozenset({"source", "docs", "tests", "excluded"})
+_GENERAL_FIELDS = frozenset(
+    {"built_at", "policy_allowed", "budget_excluded", "policy_excluded"}
+)
 _TIER_FIELDS = frozenset({"tier", "editable", "reason"})
 _MEMORY_FIELDS = frozenset(
     {
@@ -66,6 +71,8 @@ class RepoMapFacts:
     excluded: int | None = None
     # The latest cached map of another commit when HEAD has none: shown "stale for HEAD".
     stale: RepoMapView | None = None
+    # How `view`, the general map of HEAD (built without seeds), was cut; None without a map.
+    general: MapSelection | None = None
 
     def to_payload(self) -> dict[str, object]:
         """The JSON object of a `repo_map.snapshot` reply."""
@@ -103,6 +110,9 @@ class RepoMapFacts:
             "coverage": None
             if self.view is None
             else coverage(self.view, self.excluded).to_payload(),
+            "general": None
+            if self.view is None or self.general is None
+            else self.general.to_payload(),
         }
 
     @classmethod
@@ -124,6 +134,9 @@ class RepoMapFacts:
             stale = parsed_stale
         files = _object(found["language_files"], None)
         excluded = _derived(view, found["symbol_kinds"], found["coverage"])
+        general = _optional(found["general"], _general)
+        if view is None and general is not None:
+            raise ValueError("the general map facts need a map")
         return cls(
             head=_optional(found["head"], _str),
             view=view,
@@ -133,6 +146,7 @@ class RepoMapFacts:
             language_files={key: _int(count) for key, count in files.items()},
             excluded=excluded,
             stale=stale,
+            general=general,
         )
 
 
@@ -177,6 +191,16 @@ def _strs(value: object) -> tuple[str, ...]:
     if not isinstance(value, list):
         raise ValueError("expected a list of strings")
     return tuple(_str(item) for item in value)
+
+
+def _general(value: object) -> MapSelection:
+    found = _object(value, _GENERAL_FIELDS)
+    return MapSelection(
+        built_at=_optional(found["built_at"], _str),
+        policy_allowed=_optional(found["policy_allowed"], _int),
+        budget_excluded=_optional(found["budget_excluded"], _int),
+        policy_excluded=_optional(found["policy_excluded"], _int),
+    )
 
 
 def _tier(value: object) -> TierSetting:

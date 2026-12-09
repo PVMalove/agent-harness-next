@@ -139,5 +139,11 @@
     "tests": 0,
     "excluded": 2
   },
-  "stale_map": null
+  "stale_map": null,
+  "general": {
+    "built_at": "2026-12-09T10:00:00Z",
+    "policy_allowed": 5,
+    "budget_excluded": 1,
+    "policy_excluded": 1
+  }
 }
