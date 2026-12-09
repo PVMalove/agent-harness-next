@@ -1,4 +1,4 @@
-/* The design system v3 shares a page with the stylesheet of the screens that are not moved yet, so
+/* The design system (v3, restyled as v4) shares a page with the stylesheet of the screens that are not moved yet, so
    every class its sheets define starts with ds-: a name that exists in both would silently restyle
    the old screens. */
 import { readdirSync, readFileSync, existsSync } from "node:fs";
@@ -45,7 +45,7 @@ describe("ds-*.css", () => {
         // Scoped by a ds- class other than the root (.ds-md p, .ds-seg button), by an id of the shell
         // (#foot-status) or by the root itself.
         .filter((selector) => !/\.ds-(?!app\b)[\w-]+|#[\w-]+/.test(selector))
-        .filter((selector) => selector !== ":root" && !/\.ds-app\s*$/.test(selector) && !/^\.ds-app\s*[:\[]/.test(selector));
+        .filter((selector) => !/^:root\b/.test(selector) && !/\.ds-app\s*$/.test(selector) && !/^\.ds-app\s*[:\[]/.test(selector));
       expect(leaking).toEqual([]);
     });
 
@@ -63,7 +63,7 @@ function ruleBody(name: string, selector: string): string {
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.trim() === selector).map((m) => m[2]!).join(";");
 }
 
-describe("pipeline tabs (review of the v3 mockup, 2026-11-16)", () => {
+describe("the unified pill tabs (v4 §2, the Harness and Repo Map reference)", () => {
   test("stay in one row and scroll inside their own block instead of wrapping", () => {
     const pipe = ruleBody("ds-components.css", ".ds-pipe");
     expect(pipe).toMatch(/flex-wrap:\s*nowrap/);
@@ -71,14 +71,28 @@ describe("pipeline tabs (review of the v3 mockup, 2026-11-16)", () => {
     expect(pipe).toMatch(/overscroll-behavior-x:\s*contain/);
   });
 
-  test("the selected tab keeps its size and is marked by a shape, not by colour alone", () => {
-    expect(ruleBody("ds-components.css", ".ds-pipe-tab.ds-on")).not.toMatch(/font-weight|padding|margin|font-size|border/);
-    expect(ruleBody("ds-components.css", ".ds-pipe-tab.ds-on::after")).toMatch(/border-bottom:\s*2px solid var\(--ds-accent\)/);
+  test("the selected tab keeps its size and is a filled pill that forced colours keep as an outline", () => {
+    const on = ruleBody("ds-components.css", ".ds-pipe-tab.ds-on");
+    expect(on).not.toMatch(/font-weight|padding|margin|font-size|border/);
+    expect(on).toMatch(/background:\s*var\(--ds-accent\)/);
+    expect(on).toMatch(/outline:\s*1px solid transparent/);
   });
 });
 
-test("docs/README.md links the web console RFC and the file exists", () => {
+describe("no left accent stripes (v4 §2)", () => {
+  for (const name of SHEETS) {
+    test(`${name}: no inset box-shadow stripe and no coloured border-left`, () => {
+      const css = readFileSync(join(STYLES, name), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(css).not.toMatch(/box-shadow:[^;]*inset/);
+      expect([...css.matchAll(/border-left(?:-color)?:\s*([^;]+)/g)].map((m) => m[1]!).filter((v) => !/^(0|none)$|var\(--ds-line\)/.test(v.trim()))).toEqual([]);
+    });
+  }
+});
+
+test("docs/README.md links the web console RFCs and the files exist", () => {
   const readme = readFileSync(join(REPO, "docs/README.md"), "utf-8");
-  expect(readme).toContain("(./rfc/web-console-v3.md)");
-  expect(existsSync(join(REPO, "docs/rfc/web-console-v3.md"))).toBe(true);
+  for (const rfc of ["web-console-v3.md", "web-console-v4.md"]) {
+    expect(readme).toContain(`(./rfc/${rfc})`);
+    expect(existsSync(join(REPO, `docs/rfc/${rfc}`))).toBe(true);
+  }
 });

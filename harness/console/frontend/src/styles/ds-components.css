@@ -1,5 +1,7 @@
-/* Design system v3 components: buttons, fields, chips, panel with one header, page header and
-   summary, pipeline tabs, status icons, tiles, switch, rows and Markdown text. */
+/* Design system components, restyled for design v4 (B3 + 5%): buttons, fields, chips, the panel as
+   a borderless floating island, page header and summary, the unified pill tabs, status icons,
+   tiles, switch, rows and Markdown text. No rounded row or card carries a left accent stripe
+   (border-left or an inset shadow): a selection is a filled background (§2 of the v4 RFC). */
 
 /* Buttons */
 .ds-btn {
@@ -7,42 +9,46 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: 30px;
   padding: 4px 12px;
   border: 1px solid var(--ds-line-strong);
-  border-radius: 8px;
+  border-radius: var(--ds-radius-sm);
   background: var(--ds-surface);
   color: var(--ds-fg);
-  font-size: var(--ds-fs-2);
-  font-weight: 500;
+  font-size: var(--ds-fs-s);
+  font-weight: 600;
+  transition: background 0.13s, opacity 0.13s;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
 }
 .ds-app .ds-btn { color: var(--ds-fg); }
 .ds-app .ds-btn:hover { background: var(--ds-hover); }
-.ds-btn-primary { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-on-accent); font-weight: 600; }
+.ds-btn-primary { background: var(--ds-accent); border-color: transparent; color: var(--ds-on-accent); font-weight: 600; }
 .ds-app .ds-btn-primary { color: var(--ds-on-accent); }
-.ds-app .ds-btn-primary:hover { background: var(--ds-accent); filter: brightness(1.08); }
-.ds-btn-sm { min-height: 28px; padding: 2px 8px; }
+.ds-app .ds-btn-primary:hover { background: var(--ds-accent); opacity: 0.9; }
+.ds-btn-ghost { border-color: transparent; background: transparent; }
+.ds-app .ds-btn-ghost { color: var(--ds-muted); }
+.ds-app .ds-btn-ghost:hover { background: var(--ds-raised); color: var(--ds-fg); }
+.ds-btn-sm { min-height: 24px; padding: 2px 8px; border-radius: 8px; font-size: var(--ds-fs-1); }
 .ds-btn-icon { width: 32px; padding: 0; }
 .ds-btn:disabled { opacity: 0.5; cursor: default; }
 
 /* Fields */
 .ds-input,
 .ds-select {
-  min-height: 36px;
+  min-height: 32px;
   padding: 4px 12px;
-  border: 1px solid var(--ds-control);
-  border-radius: 8px;
-  background: var(--ds-bg);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-raised);
   box-shadow: none;
   color: var(--ds-fg);
   font-family: var(--ds-sans);
   font-size: var(--ds-fs-2);
 }
 .ds-input:focus,
-.ds-select:focus { border-color: var(--ds-accent); box-shadow: none; outline: 2px solid var(--ds-accent); outline-offset: 0; }
+.ds-select:focus { border-color: var(--ds-control); box-shadow: none; outline: 2px solid var(--ds-accent); outline-offset: 0; }
 .ds-input::placeholder { color: var(--ds-faint); }
 .ds-search {
   display: flex;
@@ -50,32 +56,33 @@
   gap: 8px;
   flex: 1;
   min-width: 0;
+  height: 34px;
   padding: 0 12px;
-  border: 1px solid var(--ds-control);
-  border-radius: 8px;
-  background: var(--ds-bg);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-raised);
   color: var(--ds-faint);
 }
 .ds-search:focus-within { border-color: var(--ds-accent); outline: 2px solid var(--ds-accent); outline-offset: 1px; }
-.ds-search .ds-input { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; outline: none; }
+.ds-search .ds-input { flex: 1; min-width: 0; min-height: 0; padding: 4px 0; border: 0; background: none; outline: none; }
 .ds-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px;
-  border: 1px solid var(--ds-line);
-  border-radius: 8px;
+  border-radius: 16px;
   background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
 }
 
 /* Chips, tags */
 .ds-chip {
   min-width: 20px;
   padding: 0 8px;
-  border-radius: 4px;
-  background: var(--ds-raised);
+  border-radius: 999px;
+  background: var(--ds-pill-bg);
   color: var(--ds-muted);
-  font-size: var(--ds-fs-2);
+  font-size: var(--ds-fs-1);
   font-weight: 600;
   line-height: 20px;
   /* A count like "6 из 6" never breaks across lines in a narrow panel head. */
@@ -85,25 +92,26 @@
 .ds-tag {
   padding: 0 8px;
   font-style: normal;
-  border-radius: 4px;
-  background: var(--ds-hover);
+  border-radius: 999px;
+  background: var(--ds-pill-bg);
   color: var(--ds-muted);
   font-size: var(--ds-fs-1);
   line-height: 20px;
   white-space: nowrap;
 }
-.ds-filter { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ds-filter { display: inline-flex; gap: 2px; flex-wrap: wrap; padding: 2px; border-radius: var(--ds-radius-sm); background: var(--ds-raised); }
 .ds-filter button {
-  min-height: 28px;
-  padding: 2px 12px;
-  border: 1px solid var(--ds-line);
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 0;
   border-radius: 8px;
   background: none;
   color: var(--ds-muted);
-  font-size: var(--ds-fs-2);
+  font-size: var(--ds-fs-s);
+  font-weight: 600;
   cursor: pointer;
 }
-.ds-filter button[aria-pressed="true"] { background: var(--ds-accent-bg); border-color: var(--ds-accent); color: var(--ds-fg); }
+.ds-filter button[aria-pressed="true"] { background: var(--ds-surface); color: var(--ds-fg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
 
 /* Page header and summary */
 .ds-page { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
@@ -147,80 +155,53 @@
 .ds-facts-end { display: inline-flex; align-items: center; gap: 4px; }
 .ds-facts-end > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
-/* Pipeline tabs: one row; when it does not fit it scrolls inside itself, and the edges fade while
-   there is more to scroll (modern-web-guidance ui-components/tabs, "Handling tabs that don't fit"). */
-@property --ds-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --ds-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+/* Unified pill tabs (v4 §2, the Harness and Repo Map reference): a floating white pill bar, the
+   pressed tab a black pill. One row; when it does not fit it scrolls inside itself. Inside an
+   island the bar sits on the raised tone without a shadow. */
 .ds-pipe {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 0;
+  align-self: flex-start;
+  gap: 2px;
+  max-width: 100%;
   min-width: 0;
+  padding: 3px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scroll-padding-inline: 24px;
-  scrollbar-width: thin;
+  border-radius: 12px;
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
 }
-@supports (animation-timeline: scroll()) {
-  .ds-pipe {
-    mask: linear-gradient(to right, transparent, #000 var(--ds-fade-start), #000 calc(100% - var(--ds-fade-end)), transparent);
-    animation: ds-pipe-fades linear both;
-    animation-timeline: scroll(self inline);
-  }
-}
-@keyframes ds-pipe-fades {
-  from { --ds-fade-start: 0px; --ds-fade-end: 24px; }
-  10% { --ds-fade-start: 24px; }
-  90% { --ds-fade-end: 24px; }
-  to { --ds-fade-start: 24px; --ds-fade-end: 0px; }
-}
-/* Sub-tabs inside a panel (the «Как обновить» aside, a file's tabs) wrap instead: in a narrow
-   column a scrolling row would always hide one of a few tabs under the panel edge. */
-.ds-panel .ds-pipe { flex-wrap: wrap; overflow-x: visible; mask: none; animation: none; }
+.ds-panel .ds-pipe { flex-wrap: wrap; overflow-x: visible; padding: 2px; border: 1px solid var(--ds-line); border-radius: 10px; background: var(--ds-raised); box-shadow: none; }
 .ds-pipe-tab {
   position: relative;
   flex: none;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding: 0 4px;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
   border: 0;
-  background: none;
+  border-radius: 9px;
+  background: transparent;
   color: var(--ds-muted);
-  font-size: var(--ds-fs-2);
-  cursor: pointer;
-}
-.ds-pipe-tab + .ds-pipe-tab::before {
-  content: "";
-  width: 12px;
-  height: 1px;
-  margin: 0 8px 0 4px;
-  background: var(--ds-line-strong);
-}
-.ds-pipe-n {
-  display: inline-grid;
-  place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border: 1px solid var(--ds-line-strong);
-  border-radius: 10px;
-  color: var(--ds-muted);
-  font-size: var(--ds-fs-1);
+  font-size: var(--ds-fs-s);
   font-weight: 600;
+  cursor: pointer;
+  transition: background 0.13s, color 0.13s;
 }
-/* The selection changes no size: colour, the filled marker and an underline drawn with a border,
-   which forced-colors mode keeps. */
-.ds-pipe-tab.ds-on { color: var(--ds-fg); }
-.ds-pipe-tab.ds-on::after { content: ""; position: absolute; right: 4px; bottom: 0; left: 4px; border-bottom: 2px solid var(--ds-accent); }
-.ds-pipe-tab + .ds-pipe-tab.ds-on::after { left: 28px; }
-.ds-pipe-tab.ds-on .ds-pipe-n { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-on-accent); }
-/* A count after the label (PipeTab.badge): quiet mono text on a raised step, not a second marker. */
-.ds-pipe-badge { padding: 0 4px; border-radius: 4px; background: var(--ds-raised); color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); line-height: 16px; }
-.ds-pipe-tab:hover { color: var(--ds-fg); }
+.ds-panel .ds-pipe-tab { min-height: 24px; padding: 2px 10px; border-radius: 8px; font-size: var(--ds-fs-1); }
+/* The step number of a pipeline tab stays for screen readers only: the pill carries the order. */
+.ds-pipe-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ds-pipe-tab:hover { background: var(--ds-hover); color: var(--ds-fg); }
+/* The selection changes no size: a filled pill, which forced-colors mode keeps as a border. */
+.ds-pipe-tab.ds-on { background: var(--ds-accent); color: var(--ds-on-accent); outline: 1px solid transparent; }
+.ds-pipe-tab.ds-on:hover { background: var(--ds-accent); color: var(--ds-on-accent); }
+/* A count after the label (PipeTab.badge): a quiet mono pill. */
+.ds-pipe-badge { padding: 1px 6px; border-radius: 999px; background: var(--ds-raised); color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); line-height: 1.3; }
+.ds-pipe-tab.ds-on .ds-pipe-badge { background: rgba(255, 255, 255, 0.18); color: inherit; }
 
 /* Panel */
 .ds-panel {
@@ -228,33 +209,33 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--ds-line);
-  border-radius: 8px;
+  border-radius: var(--ds-radius-lg);
   background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
 }
 .ds-panel-fill { flex: 1; }
-.ds-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ds-line); }
-.ds-panel-title { font-size: var(--ds-fs-2); font-weight: 600; }
+.ds-panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 16px 4px; }
+.ds-panel-title { display: inline-flex; align-items: center; gap: 6px; font-family: var(--ds-display); font-size: var(--ds-fs-3); font-weight: 700; }
 .ds-panel-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .ds-panel-meta { color: var(--ds-muted); font-size: var(--ds-fs-1); }
 .ds-panel-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; overflow-wrap: break-word; }
-.ds-pad { padding: 12px; }
-.ds-note { padding: 8px 12px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-pad { padding: 12px 16px; }
+.ds-note { padding: 8px 16px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
 .ds-empty { padding: 16px; color: var(--ds-muted); text-align: center; }
 .ds-alert {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--ds-line-strong);
-  border-radius: 8px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 14px;
   background: var(--ds-raised);
   color: var(--ds-muted);
 }
-.ds-alert-warn { border-color: var(--ds-warn); background: var(--ds-warn-bg); color: var(--ds-warn); }
+.ds-alert-warn { background: var(--ds-warn-bg); color: var(--ds-warn); }
 /* The hue marks the title; the explanation under it reads in the body colour. */
 .ds-alert-warn p { color: var(--ds-muted); }
-.ds-alert-err { border-color: var(--ds-err); background: var(--ds-err-bg); color: var(--ds-err); }
+.ds-alert-err { background: var(--ds-err-bg); color: var(--ds-err); }
 .ds-alert > div { flex: 1; min-width: 0; }
 .ds-alert p { margin: 0; }
 .ds-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-height: 0; }
@@ -277,7 +258,7 @@
 .ds-row-end { color: var(--ds-muted); font-size: var(--ds-fs-1); white-space: nowrap; }
 .ds-row-button { width: 100%; border: 0; border-bottom: 1px solid var(--ds-line); background: none; color: inherit; text-align: left; cursor: pointer; }
 .ds-row-button[aria-pressed="true"],
-.ds-row-button[aria-selected="true"] { background: var(--ds-accent-bg); box-shadow: inset 2px 0 0 var(--ds-accent); }
+.ds-row-button[aria-selected="true"] { background: var(--ds-accent-bg); }
 .ds-row-button:hover { background: var(--ds-hover); }
 .ds-kv { display: grid; grid-template-columns: minmax(96px, max-content) 1fr; gap: 4px 16px; margin: 0; padding: 8px 12px; }
 .ds-kv-row { display: contents; }

@@ -24,7 +24,7 @@
 }
 .ds-tree-row:hover { background: var(--ds-hover); }
 .ds-tree-file { font-family: var(--ds-mono); color: var(--ds-muted); }
-.ds-tree-file[aria-pressed="true"] { background: var(--ds-accent-bg); color: var(--ds-fg); box-shadow: inset 2px 0 0 var(--ds-accent); }
+.ds-tree-file[aria-pressed="true"] { background: var(--ds-accent-bg); color: var(--ds-fg); }
 .ds-tree-indent { display: inline-block; flex: none; }
 .ds-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-tree-status { flex: none; color: var(--ds-muted); font-size: var(--ds-fs-1); font-style: normal; }
@@ -166,7 +166,7 @@
 .ds-diff-file .ds-diff-path { font-family: var(--ds-mono); font-weight: 500; }
 .ds-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px; }
 .ds-choice { cursor: pointer; }
-.ds-choice[data-on="true"] { background: var(--ds-accent-bg); box-shadow: inset 2px 0 0 var(--ds-accent); }
+.ds-choice[data-on="true"] { background: var(--ds-accent-bg); }
 .ds-update-count b { min-width: 24px; text-align: right; }
 .ds-verdict-ok { color: var(--ds-ok); }
 .ds-verdict-warn { color: var(--ds-warn); }

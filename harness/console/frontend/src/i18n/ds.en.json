@@ -104,5 +104,14 @@
   "Блокер": "Blocker",
   "Список отчётов": "Report list",
   "Не создан": "Not created",
-  "Контейнеры неизвестны: этот сервер не сообщает о контейнерах dispatch": "Containers unknown: this server does not report dispatch containers"
+  "Контейнеры неизвестны: этот сервер не сообщает о контейнерах dispatch": "Containers unknown: this server does not report dispatch containers",
+  "Версия Harness": "Harness version",
+  "Командная палитра": "Command palette",
+  "Отчёты и публикация": "Reports & publish",
+  "Перейти к разделу…": "Go to a section…",
+  "Поиск и команды": "Search and commands",
+  "Поиск…": "Search…",
+  "Результаты": "Results",
+  "Светлая": "Light",
+  "Тёмная": "Dark"
 }

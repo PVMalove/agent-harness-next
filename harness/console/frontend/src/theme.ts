@@ -39,3 +39,14 @@ export function applyTheme(theme: Theme): void {
     /* Storage is optional: the theme still applies for this page. */
   }
 }
+
+/** The theme on screen: a pinned one, else the system scheme. */
+export function effectiveTheme(theme: Theme): "light" | "dark" {
+  if (theme !== "system") return theme;
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+/** The sidebar switch of design v4 flips between the light and the dark theme and pins it. */
+export function flipTheme(theme: Theme): Theme {
+  return effectiveTheme(theme) === "dark" ? "light" : "dark";
+}

@@ -2440,6 +2440,10 @@
       "en": "Diagnostics",
       "ru": "Диагностика"
     },
+    "FMEA": {
+      "en": "FMEA",
+      "ru": "FMEA"
+    },
     "Harness": {
       "en": "Harness",
       "ru": "Harness"

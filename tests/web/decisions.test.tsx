@@ -148,7 +148,7 @@ test("the work view includes native requests and translates the decision context
   const { socket } = open("agent-activity");
   answer(socket, fixture.snapshot.items);
   expect(screen.queryByText("Одобрение dispatch")).toBeNull();
-  act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
+  act(() => fireEvent.click(document.getElementById("language-toggle")!));
   expect(screen.getByRole("heading", { name: "Pending decisions" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Native runtime permission request" })).toBeTruthy();
 });

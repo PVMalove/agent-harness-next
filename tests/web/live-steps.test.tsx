@@ -493,7 +493,7 @@ describe("the agent activity route", () => {
   test("a reset roster empties the tabs and the English labels translate them", () => {
     const { socket, id } = renderActivity();
     answerSteps(socket, DIALOGUE);
-    act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
+    act(() => fireEvent.click(document.getElementById("language-toggle")!));
     expect(within(sessionTabs()).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Session",
       "Events",

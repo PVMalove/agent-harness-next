@@ -130,7 +130,7 @@ describe("Home", () => {
 
   test("switches to English in place", () => {
     renderHome();
-    act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
+    act(() => fireEvent.click(document.getElementById("language-toggle")!));
     expect(headings(2).map((text) => text!.replace(/\s+\d+$/, ""))).toEqual([
       "Requires attention",
       "Context",

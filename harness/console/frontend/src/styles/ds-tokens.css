@@ -1,46 +1,78 @@
-/* Design system v3 (RFC docs/rfc/web-console-v3.md): tokens and base rules. Every class and custom
-   property carries the ds- prefix, so the stylesheet of the not yet moved screens
-   (/execution-console.css, loaded first) keeps its meaning. Every colour is light-dark(light,
-   dark): the system scheme picks the theme, data-theme on <html> pins it (execution-console.css).
-   Sizes are rem, so the type follows the browser and OS text scale.
-   Palette «Сланец» in pastels (owner request 2026-11-16): the mid slate ground stays neutral, the
-   accent is a pastel blue, ready is a pastel mint, attention a pastel butter and a blocker a pastel
-   rose; the light theme keeps the hues at 4.5:1 on white. The status shape (StatusIcon) and its
-   word still carry the meaning. */
+/* Design system v4 «B3 Soft Bento Float + 5% Точки» (docs/rfc/web-console-v4.md §2): a warm stone
+   canvas, borderless white islands with a soft shadow, nested blocks on a raised tone and colour
+   only in pinpoint status dots and the orange pulse of an active step. Every class and custom
+   property carries the ds- prefix. Every colour is light-dark(light, dark): the system scheme picks
+   the theme, data-theme on <html> pins it (execution-console.css). Sizes are rem, so the type
+   follows the browser and OS text scale. Text tones keep 4.5:1 on every surface (WCAG 1.4.3): the
+   mockup's faint grey and its dot hues stay for dots, icons and rules only (--ds-dot-*,
+   --ds-faint-deco), and status text uses a darker step of the same hue. */
 :root {
-  --ds-bg: light-dark(#f4f5f8, #1f252e);
-  --ds-rail: light-dark(#eceef4, #252c36);
-  --ds-surface: light-dark(#ffffff, #2a313c);
-  --ds-raised: light-dark(#f7f8fb, #323a46);
-  --ds-hover: light-dark(#eef0f6, #3a4350);
-  --ds-line: light-dark(#e1e4ec, #434c59);
-  --ds-line-strong: light-dark(#c9cedb, #5f6a7a);
+  --ds-bg: light-dark(#ecebe6, #131413);
+  --ds-rail: light-dark(#ffffff, #1b1c1a);
+  --ds-surface: light-dark(#ffffff, #1c1d1b);
+  --ds-raised: light-dark(#f5f4ef, #242523);
+  --ds-hover: light-dark(#efeee8, #2c2e2b);
+  --ds-line: light-dark(rgba(22, 23, 23, 0.065), rgba(241, 240, 236, 0.075));
+  --ds-line-strong: light-dark(rgba(22, 23, 23, 0.14), rgba(241, 240, 236, 0.16));
   /* The edge of a field or a switch track: 3:1 on every surface (WCAG 1.4.11). */
-  --ds-control: light-dark(#858e9e, #7a8596);
-  --ds-fg: light-dark(#151922, #f1f4f8);
-  --ds-muted: light-dark(#4f5a70, #b4bcc9);
+  --ds-control: light-dark(#808480, #7d807a);
+  --ds-fg: light-dark(#161717, #f1f0ec);
+  --ds-muted: light-dark(#5d615e, #a3a59f);
   /* 4.5:1 on a selected (--ds-accent-bg) and a hovered row too. */
-  --ds-faint: light-dark(#5a657b, #a7b0be);
-  --ds-accent: light-dark(#2f5fa3, #a9c4f5);
-  --ds-accent-bg: light-dark(#dfe9f6, #33435e);
-  --ds-on-accent: light-dark(#ffffff, #0f1c33);
-  --ds-ok: light-dark(#2d6b2f, #a9dcc0);
-  --ds-ok-bg: light-dark(#dff1dc, #2e4239);
-  --ds-warn: light-dark(#7a5a10, #f2d6a2);
-  --ds-warn-bg: light-dark(#f7ecd0, #443c2c);
-  --ds-err: light-dark(#b3372f, #f7a8a8);
-  --ds-err-bg: light-dark(#fbe3e1, #4a2f34);
-  --ds-sans: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --ds-faint: light-dark(#5f6360, #9a9c96);
+  --ds-faint-deco: light-dark(#8c908c, #737670);
+  /* The accent is the ink itself: the active menu item, a pressed tab and a primary button are a
+     black pill on the light theme and a bone pill on the dark one. */
+  --ds-accent: light-dark(#171818, #f1f0ec);
+  --ds-accent-bg: light-dark(#e8e7e1, #2f302d);
+  --ds-on-accent: light-dark(#ffffff, #141514);
+  --ds-ok: light-dark(#2e7353, #68b891);
+  --ds-ok-bg: light-dark(#e3efe7, #22332a);
+  --ds-warn: light-dark(#8a5a0c, #d9ac59);
+  --ds-warn-bg: light-dark(#f6ecd8, #3a3222);
+  --ds-err: light-dark(#a93c28, #e88a73);
+  --ds-err-bg: light-dark(#f7e4df, #3d2622);
+  --ds-dot-ok: light-dark(#2e7353, #68b891);
+  --ds-dot-warn: light-dark(#ad7313, #d9ac59);
+  --ds-dot-err: light-dark(#bd442e, #df725a);
+  --ds-dot-idle: light-dark(#a1a5a0, #686b66);
+  --ds-dot-live: #e86c1f;
+  --ds-pill-bg: light-dark(#f3f2ed, #252624);
+  --ds-dot-grid: light-dark(rgba(22, 23, 23, 0.085), rgba(241, 240, 236, 0.08));
+  /* A shadow is no colour, so light-dark() cannot pick it: the dark values follow below. */
+  --ds-shadow: 0 2px 12px rgba(28, 30, 26, 0.04);
+  --ds-shadow-hover: 0 2px 10px rgba(22, 23, 23, 0.08);
+  --ds-shadow-pop: 0 22px 60px rgba(22, 23, 23, 0.24);
+  --ds-scroll-thumb: light-dark(rgba(22, 23, 23, 0.16), rgba(241, 240, 236, 0.18));
+  --ds-scroll-thumb-hover: light-dark(rgba(22, 23, 23, 0.34), rgba(241, 240, 236, 0.38));
+  --ds-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ds-display: "Plus Jakarta Sans", "Inter", -apple-system, "Segoe UI", sans-serif;
   --ds-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --ds-radius: 8px;
-  --ds-rail-w: 236px;
-  --ds-top-h: 56px;
-  --ds-foot-h: 32px;
+  --ds-radius: 12px;
+  --ds-radius-sm: 10px;
+  --ds-radius-lg: 20px;
+  --ds-rail-w: 234px;
+  --ds-rail-w-collapsed: 62px;
+  --ds-gap: 14px;
+  --ds-top-h: 32px;
   --ds-fs-1: 0.6875rem;
+  --ds-fs-s: 0.75rem;
   --ds-fs-2: 0.8125rem;
-  --ds-fs-3: 1rem;
-  --ds-fs-4: 1.25rem;
-  --ds-fs-5: 1.75rem;
+  --ds-fs-3: 0.875rem;
+  --ds-fs-4: 1.1875rem;
+  --ds-fs-5: 1.3125rem;
+}
+:root[data-theme="dark"] {
+  --ds-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+  --ds-shadow-hover: 0 4px 20px rgba(0, 0, 0, 0.4);
+  --ds-shadow-pop: 0 22px 60px rgba(0, 0, 0, 0.56);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ds-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+    --ds-shadow-hover: 0 4px 20px rgba(0, 0, 0, 0.4);
+    --ds-shadow-pop: 0 22px 60px rgba(0, 0, 0, 0.56);
+  }
 }
 
 .ds-app {
@@ -72,6 +104,27 @@
 .ds-ic-sm { width: 14px; height: 14px; flex: none; }
 .ds-muted { color: var(--ds-muted); }
 .ds-faint { color: var(--ds-faint); }
+
+/* Thin theme-adaptive scrollbars, vertical and horizontal: 5 px, a transparent track. */
+.ds-app,
+.ds-app *:where(:not(.ds-main--legacy *)) { scrollbar-width: thin; scrollbar-color: var(--ds-scroll-thumb) transparent; }
+.ds-app::-webkit-scrollbar,
+.ds-app :where(:not(.ds-main--legacy *))::-webkit-scrollbar { width: 5px; height: 5px; }
+.ds-app::-webkit-scrollbar-track,
+.ds-app :where(:not(.ds-main--legacy *))::-webkit-scrollbar-track,
+.ds-app :where(:not(.ds-main--legacy *))::-webkit-scrollbar-corner { background: transparent; }
+.ds-app::-webkit-scrollbar-thumb,
+.ds-app :where(:not(.ds-main--legacy *))::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--ds-scroll-thumb); }
+.ds-app :where(:not(.ds-main--legacy *))::-webkit-scrollbar-thumb:hover { background: var(--ds-scroll-thumb-hover); }
+
+/* 5% colour: a pinpoint status dot; the orange pulse marks the one live step. */
+.ds-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ds-dot-idle); }
+.ds-dot-ok { background: var(--ds-dot-ok); }
+.ds-dot-warn { background: var(--ds-dot-warn); }
+.ds-dot-err { background: var(--ds-dot-err); }
+.ds-dot-live { background: var(--ds-dot-live); }
+.ds-dot-live-pulse { animation: ds-soft-pulse 1.8s ease-in-out infinite; }
+@keyframes ds-soft-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 @media (prefers-reduced-motion: reduce) {
   .ds-app *:where(:not(.ds-main--legacy *)),

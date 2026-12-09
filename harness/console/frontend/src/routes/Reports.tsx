@@ -79,7 +79,7 @@ function exportSelection(stages: readonly unknown[], reports: readonly unknown[]
 }
 
 export function Reports() {
-  const { t, section, language, tab: tabLabel } = useI18n();
+  const { t, language, tab: tabLabel } = useI18n();
   const screen = useScreen({ type: "reports.snapshot" }, parseReports);
   const [tab, setTab] = useState<Tab>("list");
   const [filters, setFilters] = useState<StageFilters>(NO_FILTERS);
@@ -114,7 +114,7 @@ export function Reports() {
   return (
     <div className="ds-page ds-fit reports-page" data-section="Reports">
       <PageHeader
-        title={section("Reports")}
+        title={t("Отчёты и публикация")}
         subtitle={t("Результаты ролей, QA evidence и события. Отчёты хранятся отдельно от решений человека.")}
         actions={
           <>

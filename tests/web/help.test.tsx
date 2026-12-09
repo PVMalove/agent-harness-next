@@ -117,7 +117,7 @@ describe("the Help route", () => {
 
   test("follows the ru/en switch with a new request", () => {
     const { socket } = renderPage();
-    act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
+    act(() => fireEvent.click(document.getElementById("language-toggle")!));
     const request = answer(socket, EN);
     expect(request).toMatchObject({ type: "help.snapshot", language: "en" });
     expect(tabs().map((label) => label!.replace(/^\d+/, "").replace(/\d+$/, ""))).toEqual(["Start", "Sections", "Keys", "Statuses", "Safety", "Questions", "Documentation"]);

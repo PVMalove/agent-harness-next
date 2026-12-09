@@ -108,7 +108,7 @@ describe("the Reports route", () => {
       (fact) => !TUI_ONLY.has(fact) && !words(fact).split(" — ").every((part) => shown.includes(part)),
     );
     expect(missing).toEqual([]);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Отчёты");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Отчёты и публикация");
   });
 
   test("the stage list follows the TUI order and filters; the report body stays text", () => {
@@ -306,7 +306,7 @@ describe("the Reports route", () => {
 
   test("English labels come from the catalog", () => {
     renderReports("?lang=en");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Reports");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Reports & publish");
     expect([...document.querySelectorAll("#reports-tabs .ds-pipe-label")].map((tab) => tab.textContent)).toEqual(["Reports", "Evidence", "Quality", "Readiness"]);
     expect(content()).toContain("report received · failed");
     expect(content()).toContain("Evidence complete");
