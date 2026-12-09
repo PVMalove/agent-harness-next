@@ -163,19 +163,6 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .settings-editor .settings-textarea { max-width: 100%; }
 .settings-file-line { flex-wrap: wrap; min-width: 0; }
 
-/* A link moves only while events flow on it (.live); the mockup animates the blue edge only. */
-.ct-edge.flow.live { stroke: var(--primary); stroke-dasharray: 5 4; animation: ctflow 2.2s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .ct-edge.flow.live { animation: none; } }
-.contour-links { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.contour-links li { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; background: light-dark(var(--lt-card), #282f3a); }
-.contour-links li.live { border-color: var(--primary); }
-.contour-links span { color: var(--muted); font-size: var(--fs-1); }
-.contour-links b { font: var(--fs-1)/1.35 var(--mono); overflow-wrap: anywhere; }
-@media (max-width: 1100px) { .contour-links { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .contour-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.events-panel .panel-head { padding: 12px 16px; gap: 8px; }
-.events-panel .panel-head a { margin-left: auto; }
-
 /* The board dialog (the status and command confirmations) docked to the right edge. */
 .board-dialog { margin: 0 0 0 auto; width: min(640px, 100vw); height: 100dvh; max-height: 100dvh; border-radius: 9px 0 0 9px; border-right: 0; }
 .board-dialog[open] { animation: board-drawer-in 0.18s ease-out both; }

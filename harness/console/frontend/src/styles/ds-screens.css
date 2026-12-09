@@ -80,13 +80,6 @@
 .ds-project-bar [data-tone="warn"] { background: var(--ds-warn); }
 .ds-project-bar [data-tone="err"] { background: var(--ds-err); }
 .ds-project-bar [data-tone="wait"] { background: var(--ds-faint); }
-.ds-project-flow { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; list-style: none; }
-.ds-project-flow .ds-loop-node { align-items: flex-start; }
-.ds-project-flow .ds-loop-node > .ds-ic-sm { margin-top: 2px; }
-.ds-project-flow-value { display: block; color: var(--ds-fg); font-family: var(--ds-mono); overflow-wrap: anywhere; }
-.ds-project-flow [data-tone="ok"] > .ds-ic-sm { color: var(--ds-ok); }
-.ds-project-flow [data-tone="warn"] > .ds-ic-sm { color: var(--ds-warn); }
-.ds-project-flow [data-tone="active"] > .ds-ic-sm { color: var(--ds-accent); }
 .ds-project-caps .ds-row-sub { white-space: normal; }
 .ds-kv dd[data-tone="ok"] { color: var(--ds-ok); }
 .ds-kv dd[data-tone="warn"] { color: var(--ds-warn); }
