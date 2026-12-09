@@ -13,6 +13,7 @@ import pytest
 
 from harness.configuration import SECRET_MASK
 from harness.console.backend import composition
+from harness.console.backend.application.screens import Paged
 from harness.console.backend.infrastructure import screen_facts
 from harness.console.kernel.configuration_snapshot import (
     ConfigurationFacts,
@@ -161,7 +162,10 @@ def _saved_version(repo: Path) -> str:
 def test_versions_are_listed_without_creating_the_store_or_moving_a_legacy_one(
     tmp_path: Path,
 ) -> None:
-    from harness.console.kernel.configuration_snapshot import list_versions, read_version
+    from harness.console.kernel.configuration_snapshot import (
+        list_versions,
+        read_version,
+    )
 
     _project(tmp_path)
     legacy = tmp_path / ".harness/config-versions"
@@ -178,7 +182,10 @@ def test_versions_are_listed_without_creating_the_store_or_moving_a_legacy_one(
 
 
 def test_the_selected_version_is_its_own_masked_content(tmp_path: Path) -> None:
-    from harness.console.kernel.configuration_snapshot import list_versions, read_version
+    from harness.console.kernel.configuration_snapshot import (
+        list_versions,
+        read_version,
+    )
 
     identifier = _saved_version(tmp_path)
 
@@ -222,10 +229,18 @@ def test_the_snapshot_merges_the_selected_version_uncached(tmp_path: Path) -> No
     identifier = _saved_version(tmp_path)
     service = composition.screen_service(tmp_path)
 
+    def whole(first: Paged) -> dict[str, object]:
+        """The snapshot text of every page of a reply: the catalog makes it longer than one."""
+        text, offset, done = first.text, first.next, first.done
+        while not done:
+            more, offset, done = service.page(first.snapshot_id, offset)
+            text += more
+        return json.loads(text)  # type: ignore[no-any-return]
+
     async def scenario() -> tuple[dict[str, object], dict[str, object]]:
         plain = await service.configuration()
         chosen = await service.configuration(version=identifier)
-        return json.loads(plain.text), json.loads(chosen.text)
+        return whole(plain), whole(chosen)
 
     plain, chosen = asyncio.run(scenario())
 
@@ -271,8 +286,11 @@ def test_the_wizard_carries_the_console_recommendation(tmp_path: Path) -> None:
 @pytest.fixture(autouse=True)
 def no_remote_branch(monkeypatch: pytest.MonkeyPatch) -> None:
     from harness.console.kernel import project_facts
+    from harness.health import project_tracker
 
     monkeypatch.setattr(project_facts, "_default_branch", lambda _repo: None)
+    # The tracker recommendation reads `git remote -v`: no process in a console unit test.
+    monkeypatch.setattr(project_tracker, "_origin_url", lambda _repo: None)
 
 
 def test_the_hook_policy_is_read_from_its_generated_file(tmp_path: Path) -> None:

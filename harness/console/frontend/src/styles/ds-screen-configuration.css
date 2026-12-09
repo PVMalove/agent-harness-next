@@ -186,6 +186,8 @@
 select.ds-cf-ctl { min-width: 118px; cursor: pointer; }
 .ds-cf-ctl-num.ds-input { width: 84px; text-align: right; }
 .ds-cf-ctl-text.ds-input { width: 168px; }
+.ds-cf-param[data-json] .ds-cf-param-main { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+.ds-cf-ctl-json.ds-input { width: 100%; min-height: 48px; resize: vertical; white-space: pre; overflow: auto; line-height: 1.5; }
 .ds-cf-ctl[aria-invalid="true"] { border-color: var(--ds-dot-err); }
 .ds-cf-switch { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid var(--ds-line-strong); border-radius: 999px; background: var(--ds-surface); color: var(--ds-fg); font-size: var(--ds-fs-1); font-weight: 600; cursor: pointer; }
 .ds-cf-switch[aria-checked="true"] { border-color: color-mix(in srgb, var(--ds-dot-ok) 35%, transparent); background: var(--ds-ok-bg); color: var(--ds-ok); }

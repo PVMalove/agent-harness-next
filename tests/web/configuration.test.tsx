@@ -258,6 +258,20 @@ describe("the Configuration route", () => {
     expect(changeRows()).toEqual(["orchestration.json → execution_policy {\"qa_lease_seconds\":1200}"]);
   });
 
+  test("a list setting is a JSON field: broken text is refused, a valid list reaches the draft", () => {
+    const list = { group: "project", file: "project.json", path: ["qa_gate_commands"], label: "qa_gate_commands", type: "array", choices: [], default: null, minimum: null, description: "", recommendation: null };
+    renderPage({ ...CONFIGURATION, wizard: [...WIZARD, list] });
+    tab("Параметры");
+    act(() => fireEvent.click(within(screen.getByRole("tree")).getAllByRole("treeitem", { name: /корневые ключи/ })[1]!));
+    const field = screen.getByLabelText("qa_gate_commands") as HTMLTextAreaElement;
+    act(() => fireEvent.change(field, { target: { value: '["make test"' } }));
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    act(() => fireEvent.change(field, { target: { value: '["make lint", "make test"]' } }));
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    tab("Diff и версии");
+    expect(changeRows().join(" ")).toContain("qa_gate_commands");
+  });
+
   test("a JSON edit and a Parameters answer share one draft", () => {
     renderPage({ ...CONFIGURATION, wizard: WIZARD });
     tab("Параметры");

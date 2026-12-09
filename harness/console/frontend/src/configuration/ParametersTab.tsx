@@ -14,6 +14,7 @@ import type { ConfigurationDraft } from "./draft";
 import { draftValue, fileState, jsonLines, keyOf, leafOf, outline, servedValue, shown } from "./model";
 import type { TreeNode } from "./model";
 
+const SCALAR: ReadonlySet<string> = new Set(["enum", "boolean", "integer", "number", "string"]);
 const BROKEN = "Черновик файла не разобран: исправьте JSON на вкладке «Diff и версии».";
 
 function Chevron() {
@@ -68,6 +69,44 @@ function NumberField({ param, label, value, onChange }: { param: WizardParam; la
   );
 }
 
+/** A list, a map or any value that is no scalar: pretty-printed JSON the user edits; only text that
+    parses as JSON reaches the draft, and the field keeps its own text meanwhile. */
+function JsonField({ label, value, onChange }: { label: string; value: unknown; onChange: (value: unknown) => void }) {
+  const outer = value === undefined ? "" : JSON.stringify(value, null, 2);
+  const [text, setText] = useState(outer);
+  useEffect(() => {
+    setText((typed) => {
+      try {
+        return typed.trim() !== "" && jsonEqual(JSON.parse(typed), value) ? typed : outer;
+      } catch {
+        return typed;
+      }
+    });
+  }, [outer]);
+  const valid = (typed: string) => {
+    try {
+      JSON.parse(typed);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return (
+    <textarea
+      className="ds-input ds-cf-ctl ds-cf-ctl-json"
+      aria-label={label}
+      spellCheck={false}
+      rows={Math.min(Math.max(text.split("\n").length, 2), 10)}
+      aria-invalid={text.trim() !== "" && !valid(text) ? true : undefined}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        if (valid(event.target.value)) onChange(JSON.parse(event.target.value));
+      }}
+    />
+  );
+}
+
 function Control({ param, value, onChange }: { param: WizardParam; value: unknown; onChange: (value: unknown) => void }) {
   const { t } = useI18n();
   const label = t(param.label);
@@ -93,6 +132,7 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
     );
   }
   if (param.type === "integer" || param.type === "number") return <NumberField param={param} label={label} value={value} onChange={onChange} />;
+  if (param.type === "array" || param.type === "object" || param.type === "json") return <JsonField label={label} value={value} onChange={onChange} />;
   return (
     <input
       className="ds-input ds-cf-ctl ds-cf-ctl-text"
@@ -121,7 +161,7 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
   const recommendation = param.recommendation ?? null;
   const limits = param.choices.length > 0 ? `${t("варианты:")} ${param.choices.map(String).join(" | ")}` : param.minimum !== null ? `min ≥ ${param.minimum}` : null;
   return (
-    <div className="ds-cf-param" data-param={keyOf(param)} data-active={active || undefined} data-dirty={dirty || undefined} onClick={onSelect}>
+    <div className="ds-cf-param" data-param={keyOf(param)} data-json={!SCALAR.has(param.type) || undefined} data-active={active || undefined} data-dirty={dirty || undefined} onClick={onSelect}>
       <div className="ds-cf-param-main">
         <span className="ds-cf-param-meta">
           <span className="ds-cf-param-top">
