@@ -295,7 +295,7 @@
 .ds-orch-bullet-list { flex: none; max-height: 100px; }
 .ds-orch-bullet { display: flex; flex-direction: column; gap: 3px; }
 .ds-orch-bullet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ds-fs-1); }
-.ds-orch-bullet-head [data-tone="warn"] { color: var(--ds-dot-warn); }
+.ds-orch-bullet-head [data-tone="warn"] { color: var(--ds-warn); }
 .ds-orch-bullet-head [data-tone="ok"] { color: var(--ds-dot-ok); }
 .ds-orch-track { position: relative; height: 9px; border-radius: 999px; background: var(--ds-raised); }
 .ds-orch-track-stage,
@@ -413,6 +413,7 @@
   .ds-orch-topo { min-height: 0; overflow-x: auto; }
   .ds-orch-topo-svg { min-width: 760px; height: auto; }
   .ds-orch-scroll { max-height: 420px; }
+  .ds-orch-grow { flex: 0 0 auto; }
 }
 @media (max-width: 600px) {
   .ds-orch-kpis,

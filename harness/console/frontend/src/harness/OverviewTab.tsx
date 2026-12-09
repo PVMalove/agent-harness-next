@@ -183,7 +183,7 @@ function LoopPanel({ overview }: { overview: HarnessOverview | null }) {
       title={t("Контур Harness · архитектура исполнения")}
       meta={<span className="ds-hx-mono">Python policy → Rust runtime → {store?.authority ?? "—"}{cutover ? ` (${cutover})` : ""}</span>}
     >
-      <div className="ds-hx-loop" data-scroll="list">
+      <div className="ds-hx-loop" data-scroll="list" tabIndex={0} role="region" aria-label={t("Контур Harness · архитектура исполнения")}>
         <svg className="ds-hx-loop-svg" viewBox="0 0 1240 86" role="img" aria-label={`${t("Контур исполнения Harness")}: ${label}`}>
           <defs>
             <marker id="ds-hx-arrow" viewBox="0 0 8 7" refX="6.2" refY="3.5" markerWidth="6" markerHeight="6" orient="auto">

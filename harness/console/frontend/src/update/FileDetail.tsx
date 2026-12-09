@@ -69,7 +69,7 @@ function MigrationTab({ facts }: { facts: UpdateHarnessFacts }) {
     ["Audit records", store && store.audit_records !== null ? plural(store.audit_records, ["запись", "записи", "записей"], ["record", "records"]) : none],
   ];
   return (
-    <div className="ds-upd-tab" id="update-migration" data-scroll="list">
+    <div className="ds-upd-tab" id="update-migration" data-scroll="list" tabIndex={0} role="region" aria-label={t("Миграция")}>
       <ol className="ds-upd-steps">
         {migrationSteps(store, facts.store_target_schema, t).map((step) => (
           <li className="ds-upd-step" key={step.num} data-state={step.state}>
