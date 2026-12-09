@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from harness.console.kernel.features import CATEGORIES, collect_features
+from harness.console.kernel.features import CATEGORIES, VALUE_CHARS, collect_features
 from harness.console.kernel.project_target import capability_options
 from harness.health.hook_settings import HOOK_CATALOG
 
@@ -209,7 +209,7 @@ def test_settings_values_are_masked_and_clipped(tmp_path: Path) -> None:
     repo = _project(
         tmp_path,
         {
-            "qa_gate_commands": ["make lint", "x" * 300],
+            "qa_gate_commands": ["make lint", "x" * 5000],
             "tracker": {"type": "github", "token": "ghp_secret"},
         },
     )
@@ -218,7 +218,7 @@ def test_settings_values_are_masked_and_clipped(tmp_path: Path) -> None:
 
     qa_row = cast(list[dict[str, object]], features["qa-gate"]["settings"])[0]
     assert qa_row["present"] is True
-    assert len(cast(str, qa_row["value"])) == 120
+    assert len(cast(str, qa_row["value"])) == VALUE_CHARS
     tracker_row = cast(list[dict[str, object]], features["tracker"]["settings"])[0]
     assert "ghp_secret" not in cast(str, tracker_row["value"])
     assert features["tracker"]["requirements"] == [

@@ -43,7 +43,7 @@ CATEGORIES = (
     "platform",
 )
 STATES = ("working", "partial", "not_working", "disabled")
-VALUE_CHARS = 120
+VALUE_CHARS = 4000
 
 Level = Literal["ok", "warn", "err"]
 Document = Mapping[str, object]
