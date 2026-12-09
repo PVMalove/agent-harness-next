@@ -4,6 +4,9 @@ schema, with its type, choices, default and lower bound taken from the schema it
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
+
+import pytest
 
 from harness.configuration_schema import load_schema
 from harness.console.kernel.configuration_wizard import GROUPS, wizard_parameters
@@ -18,6 +21,13 @@ def _node(file: str, path: list[str]) -> dict[str, object]:
         assert isinstance(properties, dict)
         node = properties[key]
     return node
+
+
+def _catalog() -> dict[tuple[str, tuple[str, ...]], dict[str, object]]:
+    return {
+        (str(p["file"]), tuple(cast("list[str]", p["path"]))): p
+        for p in wizard_parameters(REPO)
+    }
 
 
 def test_the_groups_are_the_mockup_sections_and_each_has_a_parameter() -> None:
@@ -70,8 +80,8 @@ def test_known_parameters_sit_in_their_groups() -> None:
 
 
 def test_a_project_without_a_schema_has_no_parameters(
-    tmp_path: Path, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from harness.console.kernel import configuration_wizard
 
     def missing(repo: Path, name: str) -> dict[str, object]:
@@ -84,7 +94,7 @@ def test_a_project_without_a_schema_has_no_parameters(
 def test_the_catalog_holds_every_setting_of_both_schemas() -> None:
     """A list, a map and a reference are one JSON setting each; an object that lists its properties
     is opened; only the `$schema` pointer is no setting."""
-    found = {(p["file"], tuple(p["path"])) for p in wizard_parameters(REPO)}  # type: ignore[arg-type]
+    found = set(_catalog())
 
     def settings(
         file: str, node: dict[str, object], path: tuple[str, ...]
@@ -106,7 +116,7 @@ def test_the_catalog_holds_every_setting_of_both_schemas() -> None:
 
 
 def test_a_setting_the_console_does_not_name_is_labelled_by_its_key() -> None:
-    by_key = {(p["file"], tuple(p["path"])): p for p in wizard_parameters(REPO)}  # type: ignore[arg-type]
+    by_key = _catalog()
     assert (
         by_key[("orchestration.json", ("repo_map_policy", "max_files"))]["label"]
         == "repo_map_policy · max_files"
