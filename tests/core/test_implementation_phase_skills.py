@@ -171,6 +171,41 @@ def test_moved_procedures_keep_their_rules() -> None:
     assert "in-process" in _text(references / "claude-code-runtime.md")
 
 
+def test_claude_code_runtime_names_the_in_process_skill_set() -> None:
+    runtime = _text(ENGINEERING / "implement/references/claude-code-runtime.md")
+    assert "`interactive`" in runtime
+    assert "`worker.roles`" in runtime
+    assert "`skill_profile`" in runtime
+    assert "use the `external` path for it" in runtime
+    discovery = _text(ROOT / "site/docs/runtime-discovery.md")
+    assert "### Субагенты и in-process роли" in discovery
+    assert "В Claude Code роль оркестрации с `transport: in-process`" in discovery
+
+
+def test_the_external_worker_skill_session_is_documented_with_its_translations() -> None:
+    references = ENGINEERING / "implement/references"
+    for path in (
+        references / "issue-worktree.md",
+        references / "workers.md",
+        ROOT / "site/docs/skills/implement.md",
+        ROOT / "site/docs/skills/implement.en.md",
+    ):
+        text = _text(path)
+        assert ".harness/.sandboxes/skill-sessions/<dispatch>/" in text, path
+        assert "skip-worktree" in text, path
+        assert "dispatch cancel --runtime-stopped" in text, path
+    discovery = _text(ROOT / "site/docs/runtime-discovery.md")
+    assert "### Внешний worker" in discovery
+    assert "Пока adapter этого не делает" not in discovery
+    english = _text(ROOT / "site/docs/runtime-discovery.en.md")
+    assert "### External worker" in english
+    assert "Until the adapter does so" not in english
+    for text in (discovery, english):
+        assert "dispatch propose" in text
+        assert "rebase_target_commit" in text
+        assert "HARNESS_EXECUTOR=docker" in text
+
+
 def test_engineering_suite_ships_the_implement_references() -> None:
     files = package_files(["engineering-suite"])
     for name in IMPLEMENT_REFERENCES:

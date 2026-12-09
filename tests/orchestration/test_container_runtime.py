@@ -210,7 +210,7 @@ def test_container_review_starts_with_focus_and_can_read_the_pinned_package(
         adapter = repo / ".harness/adapters/claude_worker.py"
         adapter.parent.mkdir(parents=True)
         source_adapters = Path(__file__).resolve().parents[2] / "harness/adapters"
-        for name in (adapter.name, "worker_write_probe.py"):
+        for name in (adapter.name, "worker_write_probe.py", "skill_session.py"):
             shutil.copyfile(source_adapters / name, adapter.parent / name)
         engine = ScriptedEngine(tmp_path / "engine", "podman")
         engine.update(lambda state: state["images"].update({WORKER_TAG: WORKER_BARE}))

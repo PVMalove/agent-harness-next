@@ -2,6 +2,21 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
+## [2.1.5] - 2026-12-08
+
+### Added
+
+- **[Сборка профилей скиллов]:** `harness init`, `adopt` и `update` собирают профили из `.harness/skill-profiles.json` в каталоги `.harness/skill-profiles/<профиль>/` со ссылками на скиллы и своим `REGISTRY.md`, записывают `.harness/skill-profiles.lock.json` и направляют `.claude/skills` и `.agents/skills` на профиль `interactive`, поэтому runtime в main checkout видит только выбранный набор. `files.skill_profiles` в `harness health` сообщает расхождение каталогов профилей, `harness health --fix` пересобирает их той же функцией, а `harness uninstall` удаляет каталоги, resolved-файл и схему. Без файла профилей ссылки ведут на весь `.harness/skills/`, как раньше. (#1315)
+- **[Профиль скиллов в brief]:** `dispatch create` закрепляет в brief снимок профиля скиллов роли `skill_profile` и `skill_profile_sha256` из `.harness/skill-profiles.lock.json`, approval привязан к digest, а supervisor отказывает в запуске, если снимок не совпадает с digest. Изменение профилей после approval не меняет запущенный dispatch, restart сохраняет закреплённый digest, а brief без этих полей запускается, как раньше. Устаревший resolved-файл останавливает `dispatch create` до `harness health --fix`. (#1316)
+- **[Профиль скиллов в worktree]:** команда `harness worktree-skills <repo> <worktree>` направляет ссылки `.claude/skills` и `.agents/skills` зарегистрированного worktree пользователя на профиль `interactive` main checkout и ставит отслеживаемым ссылкам `skip-worktree`, поэтому `git status` worktree остаётся чистым, а повторный запуск ничего не меняет. `--clear` возвращает исходные цели ссылок и флаги индекса; без `interactive` команда только сообщает об этом и завершается с кодом 0. (#1320)
+- **[Бюджет стартового контекста]:** команда `harness context-budget <repo> [--json]` оценивает стартовый контекст Claude Code и Codex по источникам проекта для полного набора скиллов и каждого профиля из `.harness/skill-profiles.json`, с версией оценщика, долей окна и строкой «вне проекта», которая в итог не входит; MCP не измеряется. Проверка `files.context_budget` в `harness health` сравнивает итоги с `budget.total_tokens` и `budget.profiles` и при превышении даёт `warn` с тремя крупнейшими источниками, а `files.skill_profiles` предупреждает, что для Claude Code изоляция профиля не гарантирована. Команда ничего не пишет, без бюджета проверка остаётся `ok`. (#1318)
+- **[Профиль скиллов субагентов]:** страница обнаружения скиллов и справка `/implement` о runtime Claude Code описывают, что в Claude Code субагент и роль с `transport: in-process` видят набор скиллов родительской сессии, а не профиль роли из `.harness/skill-profiles.json`. Профиль роли рассчитан только на внешний worker с `transport: external`. (#1317)
+- **[Профиль внешнего worker-а]:** внешний worker Claude Code и Codex видит только скиллы профиля своей роли: adapter сверяет SHA-256 скиллов со снимком brief и на время работы переключает ссылки `.claude/skills` и `.agents/skills` issue worktree с флагом `skip-worktree`, а после выхода или остановки worker-а, `dispatch cancel` или recovery ссылки возвращаются. `dispatch publish` отказывает, если коммит batch меняет эти ссылки; worker с целью rebase и контейнерный исполнитель работают без профиля. (#1319)
+
+### Changed
+
+- **[Оценщик токенов по замерам]:** оценка токенов для Context Package, Repo Map, памяти и старта повтора разработчика считает ASCII- и не-ASCII-байты UTF-8 с разными коэффициентами из замеров Codex и Claude Code (ADR 0044), поэтому английский текст оценивается ниже, а русский — заметно выше прежнего. Новый Context Package записывает `schema_version` 4 и `token_estimator_version`, пакет прежней версии читается как `utf8-bytes-per-2-v1` и не переиспользуется для новых dispatch, а запущенные dispatch сохраняют закреплённый `context_budget`. (#1314)
+
 ## [2.1.4] - 2026-12-04
 
 ### Added
@@ -106,7 +121,6 @@
 - **[Clean-room без вопросов]:** `make test-clean-room` и `make test-author-probe`, запущенные из терминала, больше не задают вопросы `harness init` в сценариях: шаг без явного ввода получает пустой stdin. Ответ разработчика больше не попадает в одноразовый проект и не ломает сценарий, как `recovery_cycle` с `branch_pattern` `master`. (#1302)
 - **[Retry после rebaser]:** Retry отчёта rebaser, который перебазировал ветку и остановился на упавшей проверке, больше не оставляет батч без маршрута: developer-retry продолжает перебазированный HEAD вместо прежнего кандидата, а проверка без правок кода уходит в `verification`. После принятия база батча закрепляется на rebase target, поэтому `dispatch preflight` не отказывает по несовпадению snapshot, а reset ветки не нужен. (#1306)
 - **[Отчёт воркера из worktree]:** внешний воркер `/implement`, запущенный в issue-worktree, снова записывает отчёт роли штатным `Write` по выданному `report_staging_path`: хук `block-scratch-outside-docs-tasks.sh` пропускает `.json`-файл прямо в `.harness/.sandboxes/scratch/inbox/` основной копии того же репозитория. Остальные пути вне worktree, включая другие файлы основной копии и inbox другого репозитория, хук по-прежнему блокирует. (#1322)
-
 
 ## [2.0.3] - 2026-11-27
 

@@ -210,6 +210,25 @@ capability — `engineering-suite` или `backend-orchestration`, это дей
 состоянием `linked`, `missing`, `foreign` (не ссылка Harness) или `unresolved`. Слой Wired подтверждён, когда
 каждый путь обнаружения, которым пользуется проект, в состоянии `linked`.
 
+##### Профили скиллов
+
+Если проекту нужен в main checkout не весь набор скиллов, предложите владельцу файл
+`.harness/skill-profiles.json` с профилями и полем `interactive`. После подтверждения запишите файл и
+выполните `harness update <repo>`: команда соберёт `.harness/skill-profiles/<профиль>/` и
+`.harness/skill-profiles.lock.json` и направит `.claude/skills` и `.agents/skills` на профиль
+`interactive`. Ошибка в файле останавливает `update` с кодом 2 до записи. Без файла поведение не
+меняется: runtime видит весь `.harness/skills/`. Расхождение каталогов профилей показывает
+`files.skill_profiles` в `harness health`, а `harness health --fix` пересобирает их.
+
+##### Бюджет стартового контекста
+
+Если владелец хочет ограничить стартовый контекст, предложите в том же `.harness/skill-profiles.json`
+порог `budget.total_tokens` для всех наборов скиллов, пороги `budget.profiles.<профиль>` для отдельных
+профилей и размер окна модели `context_window_tokens`. Итоги по runtime и профилям показывает
+`harness context-budget <repo>`. Проверка `files.context_budget` в `harness health` даёт только `warn`:
+при превышении порога она называет итог, порог и три крупнейших источника, а без бюджета остаётся `ok`
+и показывает итоги.
+
 ##### Только для `backend-orchestration`
 
 - **Хранилище runtime.** Владелец запускает `harness-runtime init`, как показывает шаг 5 раздела Assemble.

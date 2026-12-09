@@ -58,6 +58,7 @@ mod objects;
 pub mod process;
 #[cfg(target_os = "linux")]
 mod qa_run;
+pub mod skill_profile;
 #[cfg(any(target_os = "linux", windows))]
 mod stop;
 #[cfg(windows)]

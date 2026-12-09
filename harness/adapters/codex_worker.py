@@ -30,9 +30,12 @@ from typing import NotRequired, TypedDict, cast
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
+    # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import skill_session  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
 else:
-    from harness.adapters import worker_write_probe
+    from harness.adapters import skill_session, worker_write_probe
 
 STARTUP_CHECK_SECONDS = 10
 # serve_turn makes this many app-server requests, each bounded by STARTUP_CHECK_SECONDS, before
@@ -79,6 +82,8 @@ class Job(TypedDict):
     brief: Brief
     worktree: str
     write_probe: list[str]
+    # The `state.json` of the role's skill session, restored when the worker exits.
+    skill_session: NotRequired[str]
 
 
 class WorkerExited(ValueError):
@@ -391,8 +396,13 @@ def thread_params(brief: Brief, worktree: Path) -> dict[str, object]:
 
 def run_worker(args: argparse.Namespace) -> int:
     """The detached child of an unsupervised launch: the job on stdin, readiness by receipt."""
-    job = json.load(sys.stdin)
-    return serve_turn(cast(Job, job), emit=None, receipt=Path(job["receipt"]))
+    with skill_session.exit_on_sigterm():
+        job = json.load(sys.stdin)
+        try:
+            code = serve_turn(cast(Job, job), emit=None, receipt=Path(job["receipt"]))
+        finally:
+            restored = skill_session.release(job.get("skill_session"), "codex worker")
+        return code if code or restored else 1
 
 
 def emit_event(event: dict[str, str]) -> None:
@@ -694,7 +704,12 @@ def start(args: argparse.Namespace) -> int:
         shared_artifacts=shared_artifacts,
         network_access=args.network_access == "enabled",
     )
+    skip = skill_session.skip_reason(brief, os.environ)
+    if skip is not None:
+        print(f"codex worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
     if args.dry_run:
+        if skip is None:
+            skill_session.verify_brief(repo, brief)
         print(
             json.dumps(
                 {
@@ -711,18 +726,39 @@ def start(args: argparse.Namespace) -> int:
     write_probe = worker_write_probe.write_targets(
         worktree, staging.parent, shared_artifacts, writer=brief["access"] == "write"
     )
-    if brief.get("execution"):
-        # Supervised: the runtime launches only briefs with `execution`. The turn runs in
-        # this process, so the app-server stays in its group and its exit is this exit.
-        job: Job = {
-            "command": command,
-            "prompt": prompt,
-            "brief": brief,
-            "worktree": str(worktree),
-            "write_probe": write_probe,
-        }
-        return serve_turn(job, emit=emit_event, receipt=None)
-    log = log_path(brief)
+    job: Job = {
+        "command": command,
+        "prompt": prompt,
+        "brief": brief,
+        "worktree": str(worktree),
+        "write_probe": write_probe,
+    }
+    # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
+    with skill_session.exit_on_sigterm():
+        session = None if skip is not None else skill_session.apply(repo, worktree, brief)
+        if brief.get("execution"):
+            # Supervised: the runtime launches only briefs with `execution`. The turn runs in
+            # this process, so the app-server stays in its group and its exit is this exit.
+            try:
+                code = serve_turn(job, emit=emit_event, receipt=None)
+            finally:
+                restored = skill_session.release(session, "codex worker")
+            return code if code or restored else 1
+        if session is not None:
+            # The detached worker restores the links itself when it exits.
+            job["skill_session"] = str(session)
+        code = 1
+        try:
+            code = start_detached(brief, log_path(brief), worktree, job)
+        finally:
+            # A refused or failed start leaves no worker behind to restore them.
+            if code:
+                skill_session.release(session, "codex worker")
+        return code
+
+
+def start_detached(brief: Brief, log: Path, worktree: Path, job: Job) -> int:
+    """Start the detached worker and return after its native readiness."""
     log.parent.mkdir(parents=True, exist_ok=True)
     receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
     receipt.unlink(missing_ok=True)
@@ -738,16 +774,7 @@ def start(args: argparse.Namespace) -> int:
     assert process.stdin is not None
     try:
         process.stdin.write(
-            json.dumps(
-                {
-                    "command": command,
-                    "prompt": prompt,
-                    "brief": brief,
-                    "worktree": str(worktree),
-                    "write_probe": write_probe,
-                    "receipt": str(receipt),
-                }
-            ).encode("utf-8")
+            json.dumps({**job, "receipt": str(receipt)}).encode("utf-8")
         )
         process.stdin.close()
     except BrokenPipeError:

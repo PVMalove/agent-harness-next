@@ -25,6 +25,7 @@ from ..memory.search import select_pointers
 from ..repo_map.contract import validation_error as repo_map_validation_error
 from ..repo_map.policy import RepoMapPolicy, load_policy
 from ..repo_map.policy import matches as _repo_map_matches
+from ..token_estimator import TOKEN_ESTIMATOR_VERSION
 from ..token_estimator import estimate_tokens as estimate_tokens
 
 
@@ -91,12 +92,13 @@ class ContextPackage:
     file_hashes: dict[str, str]
     size_bytes: int
     estimated_tokens: int
-    schema_version: int = 3
+    schema_version: int = 4
     goal: str = ""
     definition_of_done: list[str] = field(default_factory=list)
     memory: dict[str, object] = field(default_factory=dict)
     parser: str = "path-only"
     parser_provenance: dict[str, object] | None = None
+    token_estimator_version: str = TOKEN_ESTIMATOR_VERSION
 
     def to_json(self) -> str:
         """Сериализовать контекстный пакет в форматированную строку JSON."""
@@ -1018,10 +1020,11 @@ def build_context_package(
         file_hashes=file_hashes,
         size_bytes=size_bytes,
         estimated_tokens=estimated_tokens,
-        schema_version=3,
+        schema_version=4,
         goal=goal,
         definition_of_done=list(definition_of_done or []),
         memory=frozen_memory,
         parser=parser,
         parser_provenance=parser_provenance,
+        token_estimator_version=TOKEN_ESTIMATOR_VERSION,
     )

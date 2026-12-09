@@ -50,6 +50,10 @@ from harness.orchestration import (
 )
 from harness.orchestration.core import config, constants, git_utils, utils, workspace
 from harness.orchestration.core.utils import JsonObject
+from harness.token_estimator import (
+    LEGACY_TOKEN_ESTIMATOR_VERSION,
+    TOKEN_ESTIMATOR_VERSION,
+)
 from harness.orchestration.ledger import (
     BatchRecord,
     DispatchStatusRecord,
@@ -73,6 +77,7 @@ from harness.orchestration.workflow import (
     supersede,
 )
 from harness.orchestration.workflow import batch as batch_module
+from harness.orchestration.workflow import context_package as context_package_module
 from harness.orchestration.workflow import delivery
 
 from .legacy_state import file_ledger_source, runs_on_file_ledger, seed_file_ledger
@@ -5316,6 +5321,64 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
             published["access"]["plan_digest"], brief["runtime_access"]["plan_digest"]
         )
 
+    @unittest.skipIf(os.name == "nt", "POSIX symlinks without Developer Mode")
+    @file_ledger_source
+    def test_publish_refuses_a_batch_commit_that_changes_a_discovery_link(self) -> None:
+        link = self.repo / ".claude/skills"
+        link.parent.mkdir()
+        os.symlink("../.harness/skills", link, target_is_directory=True)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-m", "discovery link")
+        _git(self.repo, "push", "origin", "master")
+        developer_commit = self._developer_commit
+
+        def switch_and_restore(name: str) -> tuple[str, list[str]]:
+            # A later commit restores the link: the refusal reads every commit, not the net diff.
+            worker_link = self.worktree / ".claude/skills"
+            worker_link.unlink()
+            os.symlink("/elsewhere/skills", worker_link, target_is_directory=True)
+            developer_commit(name)
+            worker_link.unlink()
+            os.symlink("../.harness/skills", worker_link, target_is_directory=True)
+            _git(self.worktree, "add", "-A")
+            _git(self.worktree, "commit", "-m", "fix: restore the discovery link")
+            candidate = _git(self.worktree, "rev-parse", "HEAD")
+            base = self._batch_record(self.batch_id)["base_commit"]
+            return candidate, git_utils._changed_files_between(self.repo, base, candidate)
+
+        developer_report = self._developer_report
+
+        def report_both_commits(
+            brief: JsonObject, candidate: str, changed: list[str], **overrides: object
+        ) -> JsonObject:
+            base = self._batch_record(self.batch_id)["base_commit"]
+            commits = git_utils._commits_between(self.repo, base, candidate)
+            entry = brief["commit_plan"][0]["id"]
+            return developer_report(
+                brief,
+                candidate,
+                changed,
+                commit_map=[{"commit_sha": sha, "plan_entry_id": entry} for sha in commits],
+                dod_coverage=[{"dod_item": 1, "commits": commits}],
+                divergence_justification="the second commit restores the discovery link",
+                **overrides,
+            )
+
+        with (
+            mock.patch.object(self, "_developer_commit", switch_and_restore),
+            mock.patch.object(self, "_developer_report", report_both_commits),
+        ):
+            _, brief, candidate = self._publish_brief_under(None)
+
+        with self.assertRaises(coordinator.CoordinatorError) as refused:
+            coordinator.publish_dispatch(
+                self._args(dispatch=brief["dispatch_id"], remote="origin")
+            )
+
+        self.assertIn(".claude/skills", str(refused.exception))
+        self.assertIn("restore the discovery link", refused.exception.remedy)
+        self._assert_nothing_published(brief, "origin", candidate)
+
     @file_ledger_source
     def test_publish_stops_before_the_push_when_the_remote_host_is_not_approved(
         self,
@@ -9104,6 +9167,106 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         )
         self.assertEqual(
             self._decide(batch["batch_id"], "accept")["next_action"], "risk-assessment"
+        )
+
+    def test_a_new_context_package_records_schema_4_and_the_current_estimator_version(
+        self,
+    ) -> None:
+        batch = self._create_batch()
+        brief = self._dispatch(batch["batch_id"], "architect")["brief"]
+
+        package = coordinator.show_context_package(
+            self._args(dispatch=brief["dispatch_id"], section=None)
+        )
+
+        self.assertEqual(
+            (package["schema_version"], package["token_estimator_version"]),
+            (4, TOKEN_ESTIMATOR_VERSION),
+        )
+        self.assertEqual(
+            history._context_package_estimator_version(package),
+            TOKEN_ESTIMATOR_VERSION,
+        )
+        self.assertIn("goal", brief["context_package_summary"])
+
+    def test_a_schema_3_package_reads_as_the_legacy_estimator_and_keeps_its_pinned_budget(
+        self,
+    ) -> None:
+        self._patch_config(worker_attestation_required=True)
+        batch = self._create_batch(
+            definition_of_done=["first slice", "remaining slice"]
+        )
+        record_schema = config._reject_sensitive
+
+        def schema_3(package: JsonObject, label: str) -> None:
+            """Persist the package as a record written before the estimator version field."""
+            if label == "context package":
+                package.pop("token_estimator_version", None)
+                package["schema_version"] = 3
+            record_schema(package, label)
+
+        # The dispatch is created before the upgrade, when the legacy estimator was current.
+        with (
+            mock.patch.object(context_package_module, "_reject_sensitive", schema_3),
+            mock.patch.object(
+                history, "TOKEN_ESTIMATOR_VERSION", LEGACY_TOKEN_ESTIMATOR_VERSION
+            ),
+        ):
+            self._accepted_architect(batch["batch_id"])
+            brief = self._dispatch(batch["batch_id"], "developer")["brief"]
+        pinned = coordinator.show_context_package(
+            self._args(dispatch=brief["dispatch_id"], section=None)
+        )
+        self.assertEqual(pinned["schema_version"], 3)
+        self.assertNotIn("token_estimator_version", pinned)
+        self.assertEqual(
+            history._context_package_estimator_version(pinned),
+            LEGACY_TOKEN_ESTIMATOR_VERSION,
+        )
+        self.assertIn("goal", brief["context_package_summary"])
+        root = ledger_ops._state_root(self._args(), self.repo)
+        self.assertIsNone(
+            history._reusable_context_package(
+                self.repo,
+                root,
+                self._batch_record(batch["batch_id"]),
+                pinned["base_commit"],
+                pinned["candidate_commit"],
+            )
+        )
+
+        self._patch_config(
+            adaptive_continuation_policy={
+                "context_limit": brief["context_budget"] + 50_000,
+                "context_warn_ratio": 0.8,
+            }
+        )
+        self._start(brief["dispatch_id"])
+        brief_path = self._records() / "dispatches" / f"{brief['dispatch_id']}.json"
+        original_brief = brief_path.read_bytes()
+        first, changed = self._developer_commit("first")
+        checkpoint = self._checkpoint_writer(brief, first, changed)
+        self._resume_writer(brief, checkpoint)
+        attested = coordinator.self_report_dispatch(
+            self._args(
+                dispatch=brief["dispatch_id"],
+                model="sonnet",
+                worktree=str(self.worktree),
+            )
+        )
+
+        self.assertEqual(attested["state"], "working")
+        self.assertEqual(brief_path.read_bytes(), original_brief)
+        resumed = json.loads(brief_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (resumed["context_budget"], resumed["context_package_id"]),
+            (brief["context_budget"], brief["context_package_id"]),
+        )
+        self.assertEqual(
+            coordinator.show_context_package(
+                self._args(dispatch=brief["dispatch_id"], section="schema_version")
+            )["schema_version"],
+            3,
         )
 
     def test_startup_recovery_preserves_checkpoint_commits_before_first_completion(

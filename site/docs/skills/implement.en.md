@@ -236,6 +236,14 @@ main checkout, and `EnterWorktree` refuses it there. Two paths exist; state whic
   `git -C <worker_worktree>` for the top-level, branch, and HEAD, runs every command with `git -C` or
   `cd <worker_worktree> &&`, and uses absolute paths for every file. Its self-report then proves the
   checkout it works in, not its working directory; say so in the final report.
+  - Skill profile: a Claude Code subagent inherits its parent's skill list (verified on Claude
+    Code 2.1.332). An `in-process` subagent therefore sees the coordinator session's set: the main
+    checkout's `interactive` profile, or all of `.harness/skills` when `interactive` is not set,
+    plus the skills outside the project that the parent sees. The brief still pins `skill_profile`
+    and `skill_profile_sha256` for that role, but neither the snapshot nor the `worker.roles` and
+    `worker.default` profiles narrow the subagent's set. If a role must run with its own profile,
+    use the `external` path for it. The external worker gets the narrowed set only when its
+    adapter applies the brief snapshot (ADR 0044 §2).
 
 **The test author in the full route** (`references/test-author.md`). The developer role owns the
 route (preflight, executor, brief permission, log root, in-process launcher and refusals):
@@ -477,6 +485,14 @@ infrastructure budget. A ready but unsent report takes the playbook's "Deliverin
 after a tool refusal" section, not another developer run. Keep the original file and check results
 and the relay provenance.
 
+An external worker whose brief pins `skill_profile` sees only the profile's skills. Its adapter checks
+the SHA-256 of each `SKILL.md` in the main checkout against the snapshot and refuses the launch on a
+mismatch; propose the dispatch again. The adapter then points the worktree links at
+`.harness/.sandboxes/skill-sessions/<dispatch>/` with `skip-worktree` until the worker exits
+(`issue-worktree.md` → Skill profile links). A brief with `rebase_target_commit` and the container
+executor run without the profile. After a stopped runtime, `dispatch cancel --runtime-stopped`
+restores the links.
+
 #### Error stops
 
 Before calling a human about an error, follow [`references/error-stops.md`](#error-stops): at most
@@ -692,6 +708,8 @@ editor opens. `worktree commit` refuses while a rebase or merge is stopped. Each
 detached HEAD (a stopped rebase counts as its branch), the base branch, and an `integration/*`
 branch before it asks the runtime. An interactive rebase still needs a writable Git admin
 directory: open it with the session pair above.
+
+**Skill profile links.** When an external worker's brief pins `skill_profile`, its adapter switches the worktree's `.claude/skills` and `.agents/skills` for the worker's lifetime. The adapter builds `.harness/.sandboxes/skill-sessions/<dispatch>/` in the main checkout and saves the original links in its `state.json`. It sets `skip-worktree` on a tracked link and points the link at that directory; it creates an absent link only where Git ignores the path. `git status` of the worktree stays clean, and the adapter restores the links when the worker exits. Do not repair a switched link by hand. After a stopped runtime or a crashed adapter, run `dispatch cancel --runtime-stopped` or recovery (`batch resume-stop`, `batch rewind`): both restore the links from `state.json`. `dispatch publish` refuses a batch commit that changes either link.
 
 **Empty directory after `worktree remove`.** A session that opened write access to a worktree with the `EnterWorktree` `path` and `ExitWorktree` `keep` pair keeps its path in the sandbox configuration until the session ends. Before every command, the sandbox recreates an empty directory at that path as a mount point, so the directory comes back after `worktree remove`, even when git no longer lists the worktree. The sandbox also creates mask entries relative to the session's working directory: after a `cd` into `.harness/.sandboxes/worktrees/` or `.claude/worktrees/`, a `.claude/` directory with `.cc-writes` and empty `settings.json`-like files appears there. Neither is a worktree, and `git worktree prune` does not remove it. `harness health` names such directories apart and does not warn. `harness cleanup --mode hard` removes a directory that holds only directories and empty files; a directory that a live session still mounts stays, with the reason in `skipped`. Run the cleanup after that session ends. A repeated `worktree create` with the same path works over the empty directory.
 

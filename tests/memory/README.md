@@ -116,6 +116,11 @@ version 15.
 `fixtures/initial-corpus.json` (`CONTEXT.md`, ADR 0001 and ADR 0003). Their hashes in
 `baseline_fts5_initial.json` are re-pinned; the initial report, measured with its original labels,
 is unchanged and still fails the gate.
+On `integration/skill-profiles`, #1312 re-evaluated `CONTEXT.md` after `b3ba27f4` added the skill
+profile terms, as its own version 17; only the source hash changed and the report was identical to
+version 16. The merge of `master` into that branch (#1401) replaces it: `refresh` pins the merged
+`CONTEXT.md` as version 19, and its report is identical to version 18 of `master`.
+`baseline_fts5_initial.json` stays unchanged.
 Vector comparisons must use the same reviewed
 multi-label dataset and corpus as the active FTS5 baseline; never compare across label revisions.
 

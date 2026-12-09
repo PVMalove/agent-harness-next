@@ -80,6 +80,9 @@
       "errors.py",
       "fmea",
       "json_types.py",
+      "skill_profiles.py",
+      "context_budget.py",
+      "project/skill-profiles.schema.json",
       "health",
       "memory"
     ]

@@ -67,6 +67,11 @@ class Coordinator:
         out, err, code = self.replies.get(key, ("", f"ERROR: no reply for {key}", 2))
         return subprocess.CompletedProcess(words, code, out, err)
 
+    @staticmethod
+    def arguments(call: list[str]) -> str:
+        """The coordinator arguments after `--repo <path>`, without interpreter and paths."""
+        return " ".join(call[call.index("--repo") + 2 :])
+
     def commands(self) -> list[str]:
         return [
             " ".join(call[call.index("--repo") + 2 : call.index("--repo") + 4])
@@ -871,7 +876,8 @@ def test_exit_with_save_is_not_abandon_not_kill_and_shows_the_cores_own_flags() 
     assert row(view, "worker остановлен").value == "нет"
     assert row(view, "worktree очищен").value == "нет"
     assert not any(
-        "kill" in " ".join(call) or "abandon" in " ".join(call) for call in runner.calls
+        "kill" in runner.arguments(call) or "abandon" in runner.arguments(call)
+        for call in runner.calls
     )
 
 
@@ -930,7 +936,7 @@ def test_no_recovery_call_carries_a_forbidden_flag_and_none_abandons_or_kills() 
     for call in runner.calls:
         assert forbidden_in(call) is None, call
         assert not any(
-            word in " ".join(call)
+            word in runner.arguments(call)
             for word in ("abandon", "kill", "--docker", "auto-approve")
         )
     assert {

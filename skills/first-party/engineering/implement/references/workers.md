@@ -63,3 +63,11 @@ A proven early exit uses auto-report → auto-decide → human `resume-stop --re
 confirmation covers only an unchanged successor and never resets the infrastructure budget.
 A ready but unsent report uses the playbook's "Delivering a worker report after a tool refusal",
 not another developer run. Retain the original file/check results and relay provenance.
+
+An external worker whose brief pins `skill_profile` sees only the profile's skills. Its adapter checks
+the SHA-256 of each `SKILL.md` in the main checkout against the snapshot and refuses the launch on a
+mismatch; propose the dispatch again. The adapter then points the worktree links at
+`.harness/.sandboxes/skill-sessions/<dispatch>/` with `skip-worktree` until the worker exits
+(`issue-worktree.md` → Skill profile links). A brief with `rebase_target_commit` and the container
+executor run without the profile. After a stopped runtime, `dispatch cancel --runtime-stopped`
+restores the links.

@@ -80,6 +80,9 @@ from harness import runtime_cutover
 from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
+from harness import skill_profiles
+from harness import worktree_skills
+from harness import context_budget
 from harness.seed_links import propose_contract_links, print_contract_proposals
 from harness.health import registry as health_registry
 from harness.health import render as health_render
@@ -215,13 +218,18 @@ def ensure_git_repo(repo: Path) -> None:
 def ensure_links(
     repo: Path,
     *,
+    target: str = skill_profiles.SKILLS_LINK_TARGET,
     replace: bool = False,
     fix_hint: str = "remove or rename it, then retry",
 ) -> list[str]:
-    """Создать или обновить символические ссылки обнаружения скиллов для сред выполнения."""
+    """Создать или обновить символические ссылки обнаружения скиллов для сред выполнения.
+
+    `target` — весь набор скиллов или каталог профиля `interactive` (ADR 0044). Ссылку с целью,
+    поставленной harness, заменяет без `replace`; чужую ссылку — только с `replace`, каталог — никогда.
+    """
     changed: list[str] = []
-    for relative, target in DISCOVERY_LINKS.items():
-        native_target = native_link_target(target)
+    native_target = native_link_target(target)
+    for relative in DISCOVERY_LINKS:
         path = repo / relative
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -230,7 +238,10 @@ def ensure_links(
         if path.is_symlink() and os.readlink(path) == native_target and path.is_dir():
             continue
         if path.exists() or path.is_symlink():
-            if not replace:
+            managed = path.is_symlink() and skill_profiles.is_managed_discovery_target(
+                os.readlink(path)
+            )
+            if not managed and not replace:
                 fail(
                     f"discovery path already exists and is not managed: {path} ({fix_hint})"
                 )
@@ -238,6 +249,8 @@ def ensure_links(
                 fail(f"refusing to replace directory: {path}")
             try:
                 path.unlink()
+            except IsADirectoryError:
+                os.rmdir(path)
             except PermissionError:
                 continue
         try:
@@ -1342,6 +1355,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     selected = selected_capabilities(args.capability)
     explicit = explicit_invocation(repo, selected, load_lock(repo) or {}, args)
+    skill_profiles.preflight(
+        repo, package_files(selected, explicit), previous_managed=set()
+    )
     values = {
         "PROJECT_NAME": repo.name,
         "PROJECT_SUMMARY": "{{PROJECT_SUMMARY}}",
@@ -1375,9 +1391,14 @@ def cmd_init(args: argparse.Namespace) -> int:
         claude.write_text(CLAUDE_MD_SEED, encoding="utf-8", newline="\n")
 
     written = write_snapshot(repo, selected, force=False, explicit=explicit)
+    profiles = skill_profiles.build(
+        repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+    )
+    written.extend(profiles.changed)
     written.extend(
         ensure_links(
             repo,
+            target=skill_profiles.discovery_target(profiles.interactive),
             fix_hint="remove it manually, or use 'harness adopt' instead of 'init' if this "
             "project already has its own skills there",
         )
@@ -1681,6 +1702,26 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_context_budget(args: argparse.Namespace) -> int:
+    """Print the start-context estimate; an exceeded budget is reported, never an error code."""
+    repo = Path(args.repo).expanduser().resolve()
+    capabilities = (load_lock(repo) or {}).get("capabilities") or []
+    try:
+        home: Path | None = Path.home()
+    except RuntimeError:
+        home = None
+    measurement = context_budget.measure(
+        repo,
+        orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in capabilities,
+        home=home,
+    )
+    if args.json:
+        print(json.dumps(context_budget.to_json(measurement), ensure_ascii=False, indent=2))
+    else:
+        print(context_budget.render_text(measurement), end="")
+    return 0
+
+
 def cmd_adopt(args: argparse.Namespace) -> int:
     """Внедрить harness в существующий проект с сохранением собственных скиллов."""
     repo = Path(args.repo).expanduser().resolve()
@@ -1688,6 +1729,11 @@ def cmd_adopt(args: argparse.Namespace) -> int:
     read_seed_baseline(load_lock(repo))
     selected = selected_capabilities(args.capability)
     explicit = explicit_invocation(repo, selected, load_lock(repo) or {}, args)
+    skill_profiles.preflight(
+        repo,
+        package_files(selected, explicit),
+        previous_managed=public_skill_names(load_lock(repo) or {}),
+    )
     selected_names = [source.name for source in selected_skills(selected)]
     occupied = [repo / ".harness/skills" / name for name in selected_names]
     occupied = [path for path in occupied if path.exists() or path.is_symlink()]
@@ -1704,8 +1750,15 @@ def cmd_adopt(args: argparse.Namespace) -> int:
             shutil.rmtree(path)
 
     written = write_snapshot(repo, selected, force=False, explicit=explicit)
+    profiles = skill_profiles.build(
+        repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+    )
+    written.extend(profiles.changed)
     ensure_links(
-        repo, replace=args.replace_conflicts, fix_hint="re-run with --replace-conflicts"
+        repo,
+        target=skill_profiles.discovery_target(profiles.interactive),
+        replace=args.replace_conflicts,
+        fix_hint="re-run with --replace-conflicts",
     )
     written.extend(seed_capability_extras(repo, args, selected))
     print(f"adopted agent-harness {version()} in {repo}")
@@ -1767,6 +1820,9 @@ def cmd_update(args: argparse.Namespace) -> int:
     result = snapshot_diff(repo, selected)
     explicit = explicit_invocation(repo, selected, lock, args)
     current_files = package_files(selected, explicit)
+    skill_profiles.preflight(
+        repo, current_files, previous_managed=public_skill_names(lock)
+    )
     blocked = [
         relative
         for relative in result.get("local_changed", []) + result.get("conflict", [])
@@ -1817,8 +1873,13 @@ def cmd_update(args: argparse.Namespace) -> int:
             path.unlink()
 
     written = write_snapshot(repo, selected, force=force_managed, explicit=explicit)
+    profiles = skill_profiles.build(
+        repo, orchestration_enabled=BACKEND_ORCHESTRATION_CAPABILITY in selected
+    )
+    written.extend(profiles.changed)
     ensure_links(
         repo,
+        target=skill_profiles.discovery_target(profiles.interactive),
         replace=force_managed,
         fix_hint="re-run with --force or --force-managed-files",
     )
@@ -2124,6 +2185,25 @@ def cmd_worktree_venv(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_worktree_skills(args: argparse.Namespace) -> int:
+    """Apply the interactive skill profile to a user worktree, or restore its links with --clear."""
+    operation = (
+        worktree_skills.clear_worktree_skills
+        if args.clear
+        else worktree_skills.apply_worktree_skills
+    )
+    try:
+        result = operation(Path(args.repo), Path(args.worktree))
+    except skill_profiles.SkillProfileError as exc:
+        result = {"status": "refused", "reason": exc.message, "remedy": exc.remedy}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1
+    except OSError as exc:
+        fail(f"cannot switch the worktree skill links: {exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_self_update(args: argparse.Namespace) -> int:
     """Move this harness source checkout to the latest commit of an `origin` branch."""
     try:
@@ -2308,6 +2388,19 @@ def parser() -> argparse.ArgumentParser:
     worktree_venv.add_argument("worktree")
     worktree_venv.set_defaults(func=cmd_worktree_venv)
 
+    worktree_skills = commands.add_parser(
+        "worktree-skills",
+        help="point a user worktree's skill discovery links at the interactive skill profile",
+    )
+    worktree_skills.add_argument("repo")
+    worktree_skills.add_argument("worktree")
+    worktree_skills.add_argument(
+        "--clear",
+        action="store_true",
+        help="restore the worktree's original discovery links and index flags",
+    )
+    worktree_skills.set_defaults(func=cmd_worktree_skills)
+
     self_update = commands.add_parser(
         "self-update",
         help="fetch an origin branch and detach the harness checkout this CLI runs from at it",
@@ -2347,6 +2440,14 @@ def parser() -> argparse.ArgumentParser:
     inventory.add_argument("repo")
     inventory.add_argument("--json", action="store_true")
     inventory.set_defaults(func=cmd_inventory)
+
+    budget = commands.add_parser(
+        "context-budget",
+        help="estimate the start context per runtime and skill profile",
+    )
+    budget.add_argument("repo")
+    budget.add_argument("--json", action="store_true")
+    budget.set_defaults(func=cmd_context_budget)
 
     overlays = commands.add_parser("workflow-overlays", help="resolve named workflow slots")
     overlays.add_argument("repo")

@@ -145,11 +145,13 @@ def require_restart_contract(
     )
     changed = [k for k in keys if original.get(k) != renewed.get(k)]
     # A restart renews the brief with the current config: an original that pinned a hook policy
-    # (issue #794) must keep it; a brief approved before the pin has nothing to preserve.
-    if "hook_policy_sha256" in original and original.get(
-        "hook_policy_sha256"
-    ) != renewed.get("hook_policy_sha256"):
-        changed.append("hook_policy_sha256")
+    # (issue #794) or a skill profile (issue #1316) must keep it; a brief approved before the pin
+    # has nothing to preserve.
+    changed.extend(
+        field
+        for field in ("hook_policy_sha256", "skill_profile_sha256")
+        if field in original and original.get(field) != renewed.get(field)
+    )
     if changed:
         raise CoordinatorError(
             "environment restart changed the approved contract: " + ", ".join(changed),
@@ -194,6 +196,17 @@ def _no_live_worker(root: Path, batch: JsonObject, *, repo: Path | None = None) 
                 "a worker may still be running",
                 remedy=f"stop the runtime worker, then dispatch cancel --dispatch {entry['dispatch_id']} --runtime-stopped --approved-by <operator> --approved-at <now> --reason <why>, and repeat recovery; timeout alone is not proof of termination",
             )
+
+
+def _restore_skill_sessions(repo: Path, batch: JsonObject) -> None:
+    """Return the discovery links a crashed adapter left switched (ADR 0044 §2).
+
+    Only after `_no_live_worker`: a running worker still owns its session."""
+    from harness.orchestration.workflow.dispatch import restore_skill_session_links
+
+    restore_skill_session_links(
+        repo, [entry["dispatch_id"] for entry in batch.get("dispatches", [])]
+    )
 
 
 def _recovery_result(batch: JsonObject, event: JsonObject) -> JsonObject:
@@ -450,6 +463,7 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="inspect batch auto-report or use batch rewind to choose an earlier gate",
             )
         _no_live_worker(root, batch, repo=repo)
+        _restore_skill_sessions(repo, batch)
         if batch.get("needs_attention"):
             raise CoordinatorError(
                 "unresolved attention prevents recovery",
@@ -699,6 +713,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         _validate_batch_integrity(root, batch)
         _recoverable(batch)
         _no_live_worker(root, batch, repo=repo)
+        _restore_skill_sessions(repo, batch)
         entries = active_dispatches(batch)
         current_rank = max(
             [

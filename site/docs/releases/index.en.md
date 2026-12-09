@@ -11,6 +11,27 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.1.5 — 8 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 6 · Changed: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.5">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: skill profiles. A project describes them in `.harness/skill-profiles.json`, the main checkout and a user worktree see the `interactive` profile, and an external Claude Code or Codex worker sees only the skills of its role's profile pinned in the brief; `harness context-budget` and `harness health` estimate the startup context against a budget, and the token estimator is calibrated on Codex and Claude Code measurements.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[Building skill profiles]:** `harness init`, `adopt` and `update` build the profiles from `.harness/skill-profiles.json` into `.harness/skill-profiles/<profile>/` directories with links to the skills and their own `REGISTRY.md`, write `.harness/skill-profiles.lock.json` and point `.claude/skills` and `.agents/skills` at the `interactive` profile, so the runtime in the main checkout sees only the selected set. `files.skill_profiles` in `harness health` reports drift of the profile directories, `harness health --fix` rebuilds them with the same function, and `harness uninstall` removes the directories, the resolved file and the schema. Without a profiles file the links point at the whole `.harness/skills/`, as before. (#1315)
+    - **[Skill profile in the brief]:** `dispatch create` pins the role's skill profile snapshot `skill_profile` and `skill_profile_sha256` from `.harness/skill-profiles.lock.json` in the brief, the approval is bound to the digest, and the supervisor refuses to start when the snapshot does not match the digest. Changing the profiles after approval does not change a running dispatch, a restart keeps the pinned digest, and a brief without these fields starts as before. A stale resolved file stops `dispatch create` until `harness health --fix`. (#1316)
+    - **[Skill profile in a worktree]:** the `harness worktree-skills <repo> <worktree>` command points the `.claude/skills` and `.agents/skills` links of a registered user worktree at the `interactive` profile of the main checkout and sets `skip-worktree` on tracked links, so the worktree's `git status` stays clean and a repeated run changes nothing. `--clear` restores the original link targets and index flags; without `interactive` the command only reports it and exits with code 0. (#1320)
+    - **[Startup context budget]:** the `harness context-budget <repo> [--json]` command estimates the Claude Code and Codex startup context from project sources for the full skill set and for each profile from `.harness/skill-profiles.json`, with the estimator version, the share of the window and an "outside the project" line that is not part of the total; MCP is not measured. The `files.context_budget` check in `harness health` compares the totals with `budget.total_tokens` and `budget.profiles` and, when they are exceeded, gives `warn` with the three largest sources, and `files.skill_profiles` warns that profile isolation is not guaranteed for Claude Code. The command writes nothing; without a budget the check stays `ok`. (#1318)
+    - **[Subagent skill profile]:** the skill discovery page and the `/implement` reference on the Claude Code runtime describe that in Claude Code a subagent and a role with `transport: in-process` see the parent session's skill set, not the role's profile from `.harness/skill-profiles.json`. A role profile is meant only for an external worker with `transport: external`. (#1317)
+    - **[External worker profile]:** an external Claude Code and Codex worker sees only the skills of its role's profile: the adapter checks the skills' SHA-256 against the brief snapshot and, while the worker runs, switches the `.claude/skills` and `.agents/skills` links of the issue worktree with the `skip-worktree` flag, and after the worker exits or stops, after `dispatch cancel` or recovery the links return. `dispatch publish` refuses when a batch commit changes these links; a worker with the rebase goal and the container executor run without a profile. (#1319)
+
+    **Changed**
+
+    - **[Measured token estimator]:** the token estimate for the Context Package, Repo Map, memory and the developer retry start counts ASCII and non-ASCII UTF-8 bytes with different coefficients from Codex and Claude Code measurements (ADR 0044), so English text is estimated lower and Russian text noticeably higher than before. A new Context Package records `schema_version` 4 and `token_estimator_version`, a package of the previous version is read as `utf8-bytes-per-2-v1` and is not reused for new dispatches, and running dispatches keep their pinned `context_budget`. (#1314)
+
 ## v2.1.4 — 4 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 5 · Changed: 11 · Fixed: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.4">Open on GitHub</a></p>

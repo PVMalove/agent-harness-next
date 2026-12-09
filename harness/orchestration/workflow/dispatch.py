@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import sys
 import uuid
 from functools import partial
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
@@ -158,6 +161,11 @@ CANCEL_REMEDY = (
     "only cancel an approved, unsent dispatch, or a sent one with --runtime-stopped while its "
     "worker may still run; " + PRESERVED_REWIND_REMEDY
 )
+# The skill sessions of external workers and the installed adapter module that restores them
+# (ADR 0044 §2); the paths of harness/adapters/skill_session.py.
+SKILL_SESSIONS_REL = ".harness/.sandboxes/skill-sessions"
+SKILL_SESSION_STATE = "state.json"
+SKILL_SESSION_MODULE_REL = ".harness/adapters/skill_session.py"
 
 
 def _dispatch_verification_commands(
@@ -787,6 +795,51 @@ def _reject_active_duplicate(root: Path, batch: JsonObject, key: str) -> None:
             )
 
 
+def restore_skill_session_links(repo: Path, dispatch_ids: list[str]) -> None:
+    """Return the worktree discovery links an adapter left switched for these dispatches.
+
+    The adapter restores them when its worker exits; a stopped runtime or a crashed adapter leaves
+    the saved `state.json` of the session behind, and the coordinator restores from it with the
+    installed `.harness/adapters/skill_session.py` that wrote it. The adapters live outside the
+    hashed runtime package, so a pinned runtime cannot import them as `harness.adapters`."""
+    sessions = repo / SKILL_SESSIONS_REL
+    pending = [
+        dispatch_id
+        for dispatch_id in dispatch_ids
+        if (sessions / dispatch_id / SKILL_SESSION_STATE).is_file()
+    ]
+    if not pending:
+        return
+    module = _installed_skill_session(repo, pending[0])
+    for dispatch_id in pending:
+        try:
+            module.restore_dispatch(repo, dispatch_id)
+        except module.SkillSessionError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+
+
+def _installed_skill_session(repo: Path, dispatch_id: str) -> ModuleType:
+    """Load the installed adapter module `skill_session.py` by path, writing no bytecode."""
+    path = repo / SKILL_SESSION_MODULE_REL
+    spec = importlib.util.spec_from_file_location("harness_installed_skill_session", path)
+    if not path.is_file() or spec is None or spec.loader is None:
+        raise CoordinatorError(
+            f"{dispatch_id} left a skill session, but '{path}' is missing",
+            remedy="run harness update to reinstall the adapters, then repeat the command; or, in "
+            "the worktree, run git update-index --no-skip-worktree -- <path> and "
+            "git restore --source=HEAD --worktree -- <path> for each tracked discovery link and "
+            f"delete '{repo / SKILL_SESSIONS_REL / dispatch_id}'",
+        )
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
 def cancel_dispatch(args: argparse.Namespace) -> JsonObject:
     """Cancel one approved brief before it reaches any runtime.
 
@@ -859,6 +912,8 @@ def cancel_dispatch(args: argparse.Namespace) -> JsonObject:
                 "approved_by": "policy:infrastructure-retry",
                 "approved_at": utils._now(),
             }
+        # A worker stopped by its runtime may leave the skill session links switched (ADR 0044 §2).
+        restore_skill_session_links(repo, [dispatch["dispatch_id"]])
         moment = utils._now()
         entry["state"] = "cancelled"
         entry["cancellation"] = {**approval, "cancelled_at": moment, "reason": reason}
@@ -1632,6 +1687,16 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             transition,
             {"hook_policy_sha256": hook_policy_sha256, "allowed_tools": allowed_tools},
         )
+        # The role skill profile is pinned with the approval as well (issue #1316): a later edit
+        # of .harness/skill-profiles.json does not change an approved dispatch.
+        from harness import skill_profiles
+
+        try:
+            pinned_profile = skill_profiles.brief_snapshot(repo, role_name)
+        except skill_profiles.SkillProfileError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+        if pinned_profile is not None:
+            transition = operational_guards.bind_transition(transition, pinned_profile)
         pinned_config = pinned_configuration.snapshot(config, project_snapshot, role)
         orchestration_policy["configuration"] = pinned_config
         transition[pinned_configuration.TRANSITION_FIELD] = pinned_config[
@@ -1696,6 +1761,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 proposal["runtime_images"] = runtime_images
             if qa_execution is not None:
                 proposal["qa_execution"] = qa_execution
+            if pinned_profile is not None:
+                proposal["skill_profile"] = pinned_profile["skill_profile"]
             return proposal
         if approval_mode is None:
             # Only a proposal skips the approval mode, and a proposal returned above.
@@ -1807,6 +1874,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             brief["qa_execution"] = qa_execution
         if plan is not None:
             brief["verification_plan"] = plan
+        if pinned_profile is not None:
+            # Absent rather than null for a role without a profile.
+            brief.update(pinned_profile)
         if role_name == rebaser.REBASER_ROLE:
             target = brief.get("rebase_target_commit")
             if not isinstance(target, str):

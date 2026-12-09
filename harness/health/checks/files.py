@@ -12,6 +12,7 @@ import os
 import re
 from pathlib import Path
 
+from harness import skill_profiles
 from harness.configuration import read_config_file
 
 from harness.storage import sandboxes_health, validate_sandboxes
@@ -229,11 +230,13 @@ def check_agents_md(context: HealthContext) -> CheckResult:
 def broken_discovery_links(repo: Path) -> list[str]:
     """One human-readable problem per discovery link that is missing, foreign, or unresolvable.
 
-    A missing link under a read-only parent is not reported (the installer skips it too)."""
+    The expected target is the `interactive` profile of the resolved file, else the whole skill
+    set (ADR 0044). A missing link under a read-only parent is not reported (the installer skips it too)."""
     broken: list[str] = []
-    for relative, target in DISCOVERY_LINKS.items():
+    target = skill_profiles.expected_discovery_target(repo)
+    native_target = native_link_target(target)
+    for relative in DISCOVERY_LINKS:
         path = repo / relative
-        native_target = native_link_target(target)
         if not path.is_symlink() or os.readlink(path) != native_target:
             if (
                 not path.exists()

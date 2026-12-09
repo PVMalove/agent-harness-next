@@ -357,6 +357,19 @@ fn a_hook_policy_digest_its_pinned_snapshot_does_not_hash_to_is_refused_before_a
 }
 
 #[test]
+fn a_substituted_skill_profile_snapshot_is_refused_before_any_write() {
+    let repo = Repo::new("skill-profile-mismatch", 3600);
+    let snapshot = json!({"name": "lean", "skills": [{"name": "tdd", "sha256": "a".repeat(64)}]});
+    repo.rewrite_brief(|brief| {
+        common::pin_skill_profile(brief, &snapshot);
+        brief["skill_profile"]["skills"][0]["sha256"] = json!("b".repeat(64));
+    });
+    let supervisor = repo.supervisor(Vec::new());
+
+    repo.assert_hook_policy_refused(&supervisor, "skill_profile");
+}
+
+#[test]
 fn a_hook_policy_binding_changed_without_a_new_approval_is_refused_before_any_write() {
     let repo = Repo::new("hook-rebound", 3600);
     let supervisor = repo.supervisor(Vec::new());

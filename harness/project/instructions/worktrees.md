@@ -20,6 +20,21 @@ For a subagent spawned via the `Agent` tool to work on an independent ticket in 
 - **Cleanup**: once a ticket in a worktree is done and its PR is merged (or the ticket is abandoned), exit with `ExitWorktree`. Use `remove` for a finished/abandoned ticket, `keep` only if the developer wants to return to it later. Don't leave worktrees accumulating under `.claude/worktrees/`.
 - **Managed harness worktrees**: create coordinator and CLI-owned issue checkouts under the main checkout's `.harness/.sandboxes/worktrees/`. Preview stale clean worktrees with `harness cleanup <repo> --mode hard`; `--apply --confirm HARD` removes eligible directories and their local branches. Worktrees on `integration/*` branches and clean detached-HEAD worktrees (e.g. for code review) qualify too once their commits are on `origin`; detached worktrees have no branch to delete. Ledger-referenced, dirty, current, and unpushed worktrees stay in place. Remote branches stay in place.
 
+## User worktree skill profile
+
+When the project's skill profile configuration sets `interactive`, the main checkout's discovery links point at
+that profile. A user worktree gets the same profile only through
+`harness worktree-skills <repo> <worktree>`; nothing runs it at SessionStart.
+
+- The worktree must be registered in `git worktree list` of `<repo>`; otherwise the command refuses.
+- The command points `.claude/skills` and `.agents/skills` at `<repo>/.harness/skill-profiles/<interactive>`.
+  It sets `skip-worktree` on a tracked link and creates a missing link only when Git ignores the path, so
+  `git status` stays clean. A repeated run changes nothing.
+- Before a rebase or a checkout that changes these links, run `harness worktree-skills <repo> <worktree> --clear`.
+  It restores the original link targets and index flags recorded in the worktree's git directory.
+- Without `interactive`, the command reports it, exits with code 0, and leaves the links unchanged.
+- The profile narrows the startup context, not access: an agent can still read any `SKILL.md`.
+
 ## Coordinator issue worktree
 
 The coordinator (`/implement`) owns the procedure for the issue worktree: `worktree create`,

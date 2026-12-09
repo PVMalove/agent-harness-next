@@ -29,6 +29,7 @@ from .checks import memory as memory_checks
 from .checks import orchestration as orchestration_checks
 from .checks import repo_map as repo_map_checks
 from .checks import runtime_sandbox as runtime_sandbox_checks
+from .checks import skills as skills_checks
 from .checks import tracker as tracker_checks
 from .checks import windows as windows_checks
 from .context import HealthContext
@@ -49,6 +50,8 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("files.orchestration_config", files_checks.check_orchestration_config),
     ("files.skill_snapshot", files_checks.check_skill_snapshot),
     ("files.skill_registry", files_checks.check_skill_registry),
+    ("files.skill_profiles", skills_checks.check_skill_profiles),
+    ("files.context_budget", skills_checks.check_context_budget),
     ("files.overlay_locks", files_checks.check_overlay_locks),
     ("files.integrations", files_checks.check_integrations),
     ("files.verification_routing", files_checks.check_verification_routing),
@@ -110,6 +113,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
 
 FIXERS: dict[str, FixFn] = {
     "files.skill_registry": files_checks.fix_skill_registry,
+    "files.skill_profiles": skills_checks.fix_skill_profiles,
     **{
         check_id: directory_checks.make_fix(check_id)
         for check_id in directory_checks.DIRECTORY_PATHS
