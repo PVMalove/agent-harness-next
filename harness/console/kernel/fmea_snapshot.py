@@ -5,8 +5,14 @@ of the catalog artifacts and the hook reason codes with their failure modes.
 Collecting reads files and opens `.harness/fmea.db` read-only; it never writes, never runs a
 subprocess and never touches the network. The catalog, its generated `FmeaId` module, the
 SQLite index and the recovery tests live in the harness source tree, so their paths are relative
-to that tree, not to the served project. Nothing records when a failure mode fires, so the reply
-has no trigger history.
+to that tree, not to the served project.
+
+`triggers` are the newest `TRIGGER_LIMIT` triggers of the served project's FMEA journal
+(`harness.fmea.triggers`, in its main checkout), read after its rotated generation. The attempt of
+a trigger counts the consecutive triggers of the same FMEA id from the same source and origin (the
+hook id or the CLI command) since their last recovery. The outcome is the one of that streak:
+`recovered` once a recovery follows it, `stopped` once an attempt exceeds `RECOVERY_ATTEMPTS`
+(ADR 0046), else `open`; a recovery after a stop leaves the stopped triggers stopped.
 
 The domain of a failure mode is the first rule of `DOMAIN_PREFIXES` whose prefix starts its
 `title`, else `orchestration`: `hook-` is `hooks`, `fmea-` is `fmea`, `qa-` is `qa`; `git-`,
@@ -16,9 +22,10 @@ v4 mockup for all 68 entries of the catalog."""
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import closing
 from pathlib import Path
 
@@ -26,6 +33,7 @@ from harness.errors import HarnessError
 from harness.fmea.catalog import CATALOG_PATH, FIELDS, TABLE, FmeaEntry, load_catalog, member_name
 from harness.fmea.db import BUILD_COMMAND, DB_PATH
 from harness.fmea.hooks import HOOK_FAILURE_MODES, NO_RECOVERY
+from harness.fmea.triggers import JOURNAL_REL, RECOVERY_ATTEMPTS, ROTATED_SUFFIX, main_checkout
 
 DOMAINS = ("orchestration", "tooling", "hooks", "context", "qa", "fmea")
 DOMAIN_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -40,6 +48,7 @@ SUITE_COMMAND = f"{PYTHON} -m pytest -q -m fmea"
 IDS_REL = "harness/fmea/ids.py"
 TESTS_REL = "tests/fmea"
 _MEMBER = re.compile(r'^    ([A-Z][A-Z0-9_]*) = "([^"]*)"$', re.MULTILINE)
+TRIGGER_LIMIT = 50
 
 
 def domain_of(title: str) -> str:
@@ -100,6 +109,85 @@ def _test_found(root: Path, node: str) -> bool:
     return bool(function) and re.search(rf"^\s*def {re.escape(function)}\(", text, re.MULTILINE) is not None
 
 
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def read_journal(repo: Path) -> tuple[list[dict[str, object]], dict[str, object]]:
+    """The well-formed records of the FMEA journal of `repo`, oldest first, and its facts."""
+    path = main_checkout(repo.resolve()) / JOURNAL_REL
+    records: list[dict[str, object]] = []
+    lines, present = 0, False
+    for candidate in (path.with_name(path.name + ROTATED_SUFFIX), path):
+        try:
+            text = candidate.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        present = True
+        for line in text.splitlines():
+            lines += 1
+            try:
+                record = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if (
+                isinstance(record, dict)
+                and record.get("kind") in ("trigger", "recovery")
+                and all(isinstance(record.get(key), str) for key in ("source", "fmea", "at"))
+            ):
+                records.append(record)
+    journal: dict[str, object] = {
+        "path": JOURNAL_REL,
+        "state": "present" if present else "absent",
+        "lines": lines,
+    }
+    return records, journal
+
+
+def fold_triggers(
+    records: Iterable[dict[str, object]],
+    titles: dict[str, str],
+    *,
+    budget: int = RECOVERY_ATTEMPTS,
+    limit: int = TRIGGER_LIMIT,
+) -> list[dict[str, object]]:
+    """The newest `limit` triggers with their attempt and outcome (module docstring)."""
+    rows: list[dict[str, object]] = []
+    streaks: dict[tuple[object, ...], list[dict[str, object]]] = {}
+    for record in records:
+        origin = _text(record.get("hook_id")) or _text(record.get("command"))
+        streak = streaks.setdefault((record["source"], origin, record["fmea"]), [])
+        if record["kind"] == "recovery":
+            for prior in streak:
+                if prior["outcome"] == "open":
+                    prior["outcome"] = "recovered"
+            streak.clear()
+            continue
+        fmea = str(record["fmea"])
+        attempt = len(streak) + 1
+        row: dict[str, object] = {
+            "at": record["at"],
+            "source": record["source"],
+            "origin": origin,
+            "fmea_id": fmea,
+            "title": titles.get(fmea) or _text(record.get("title")),
+            "reason_code": _text(record.get("reason_code")),
+            "code": _text(record.get("code")),
+            "attempt": attempt,
+            "budget": budget,
+            "outcome": "open",
+            "batch": _text(record.get("batch")),
+            "dispatch": _text(record.get("dispatch")),
+        }
+        streak.append(row)
+        if attempt > budget:
+            for prior in streak:
+                if prior["outcome"] == "open":
+                    prior["outcome"] = "stopped"
+        rows.append(row)
+    return rows[::-1][:limit]
+
+
 def fmea_payload(
     entries: Sequence[FmeaEntry],
     *,
@@ -107,8 +195,10 @@ def fmea_payload(
     db: Path,
     source_root: Path,
     error: str | None = None,
+    repo: Path | None = None,
 ) -> dict[str, object]:
-    """The `fmea.snapshot` facts of `entries`; `error` is why the catalog could not be read."""
+    """The `fmea.snapshot` facts of `entries`; `error` is why the catalog could not be read and
+    `repo` the served project whose FMEA journal gives the triggers."""
     checked = (source_root / TESTS_REL).is_dir()
     found = {entry.id: _test_found(source_root, entry.test) for entry in entries} if checked else {}
     rows = [
@@ -129,6 +219,11 @@ def fmea_payload(
         for entry in entries
     ]
     titles = {entry.id: entry.title for entry in entries}
+    records, journal = (
+        read_journal(repo)
+        if repo is not None
+        else ([], {"path": JOURNAL_REL, "state": "absent", "lines": 0})
+    )
     hooks: list[dict[str, object]] = [
         {
             "reason_code": code,
@@ -164,13 +259,14 @@ def fmea_payload(
         },
         "hooks": hooks,
         "suite_command": SUITE_COMMAND,
+        "triggers": fold_triggers(records, titles),
+        "journal": journal,
     }
 
 
 def collect_fmea(repo: Path) -> dict[str, object]:
-    """The `fmea.snapshot` facts of the installed harness; `repo` is not read: the catalog is
-    the package's, the same for every served project."""
-    del repo
+    """The `fmea.snapshot` facts of the installed harness: the catalog is the package's, the same
+    for every served project; only the trigger journal is `repo`'s."""
     source_root = CATALOG_PATH.parents[2]
     try:
         entries: tuple[FmeaEntry, ...] = load_catalog(CATALOG_PATH)
@@ -182,5 +278,5 @@ def collect_fmea(repo: Path) -> dict[str, object]:
     except (OSError, UnicodeDecodeError):
         ids_text = None
     return fmea_payload(
-        entries, ids_text=ids_text, db=DB_PATH, source_root=source_root, error=error
+        entries, ids_text=ids_text, db=DB_PATH, source_root=source_root, error=error, repo=repo
     )

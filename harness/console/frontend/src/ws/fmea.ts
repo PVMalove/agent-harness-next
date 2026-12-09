@@ -2,8 +2,9 @@
    (harness/fmea/catalog.toml) with their domains and commands, the integrity of the catalog
    artifacts and the hook reason codes. ws-schema.json types the paged snapshot text as a string,
    so the shape follows harness/console/kernel/fmea_snapshot.py (`fmea_payload`) by hand. The
-   domain of an entry is the server's title rule; the parser never re-derives it. Nothing records
-   when a failure mode fires, so the reply carries no trigger history. */
+   domain of an entry is the server's title rule; the parser never re-derives it. `triggers` are the
+   newest triggers of the project's FMEA journal (harness/fmea/triggers.py); the server counts
+   their attempts and outcomes (ADR 0046), the parser never re-derives them. */
 import { count, exact, flag, list, nullable, string } from "./ledger";
 import type { Check } from "./ledger";
 
@@ -50,6 +51,39 @@ export interface FmeaHookReason {
   no_recovery: string | null;
 }
 
+export const FMEA_OUTCOMES = ["recovered", "stopped", "open"] as const;
+export type FmeaOutcome = (typeof FMEA_OUTCOMES)[number];
+
+/** One FMEA trigger of the journal, newest first. */
+export interface FmeaTrigger {
+  at: string;
+  /** `hook`, or the CLI that ended with the error: `coordinator`, `harness`, `repo-map`, `delivery-stats`. */
+  source: string;
+  /** The hook id or the CLI command; null for a record that names neither. */
+  origin: string | null;
+  fmea_id: string;
+  /** The catalog title (slug) of the failure mode; null when the catalog lacks the id. */
+  title: string | null;
+  /** The hook reason code; null for a CLI error. */
+  reason_code: string | null;
+  /** The error class or code of a CLI error; null for a hook. */
+  code: string | null;
+  /** Consecutive triggers of this failure mode from this source and origin since their last recovery. */
+  attempt: number;
+  /** The recovery attempts ADR 0046 allows; an attempt above it stops. */
+  budget: number;
+  outcome: FmeaOutcome;
+  batch: string | null;
+  dispatch: string | null;
+}
+
+export interface FmeaJournal {
+  path: string;
+  state: "present" | "absent";
+  /** Lines of the journal and its rotated generation. */
+  lines: number;
+}
+
 export interface FmeaSnapshot {
   catalog_path: string;
   /** Why the catalog could not be read; null when it was. */
@@ -60,6 +94,8 @@ export interface FmeaSnapshot {
   hooks: FmeaHookReason[];
   /** The command that runs every recovery test. */
   suite_command: string;
+  triggers: FmeaTrigger[];
+  journal: FmeaJournal;
 }
 
 const oneOf =
@@ -105,6 +141,23 @@ const snapshot = exact({
     exact({ reason_code: string, fmea_id: nullable(string), title: nullable(string), no_recovery: nullable(string) }),
   ),
   suite_command: string,
+  triggers: list(
+    exact({
+      at: string,
+      source: string,
+      origin: nullable(string),
+      fmea_id: string,
+      title: nullable(string),
+      reason_code: nullable(string),
+      code: nullable(string),
+      attempt: count,
+      budget: count,
+      outcome: oneOf(FMEA_OUTCOMES),
+      batch: nullable(string),
+      dispatch: nullable(string),
+    }),
+  ),
+  journal: exact({ path: string, state: oneOf(["present", "absent"]), lines: count }),
 });
 
 /** The facts of an fmea.snapshot reply, or null for any other shape. */

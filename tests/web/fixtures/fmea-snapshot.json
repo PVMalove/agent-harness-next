@@ -162,5 +162,68 @@
       "no_recovery": "advisory: the hook never blocks, so its hint stays informational"
     }
   ],
-  "suite_command": ".harness/.venv/bin/python -m pytest -q -m fmea"
+  "suite_command": ".harness/.venv/bin/python -m pytest -q -m fmea",
+  "triggers": [
+    {
+      "at": "2026-12-09T10:06:00+00:00",
+      "source": "coordinator",
+      "origin": "batch approve",
+      "fmea_id": "f9d8832d-8086-4c01-9060-4c9dbfd344e6",
+      "title": "coordinator-repo-is-linked-worktree",
+      "reason_code": null,
+      "code": "CoordinatorError",
+      "attempt": 3,
+      "budget": 2,
+      "outcome": "stopped",
+      "batch": "b-1417-console",
+      "dispatch": null
+    },
+    {
+      "at": "2026-12-09T10:04:00+00:00",
+      "source": "hook",
+      "origin": "check-branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "reason_code": "branch-name",
+      "code": null,
+      "attempt": 1,
+      "budget": 2,
+      "outcome": "open",
+      "batch": null,
+      "dispatch": null
+    },
+    {
+      "at": "2026-12-09T10:01:00+00:00",
+      "source": "hook",
+      "origin": "check-branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "reason_code": "branch-name",
+      "code": null,
+      "attempt": 2,
+      "budget": 2,
+      "outcome": "recovered",
+      "batch": null,
+      "dispatch": null
+    },
+    {
+      "at": "2026-12-09T10:00:00+00:00",
+      "source": "hook",
+      "origin": "check-branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "reason_code": "branch-name",
+      "code": null,
+      "attempt": 1,
+      "budget": 2,
+      "outcome": "recovered",
+      "batch": null,
+      "dispatch": null
+    }
+  ],
+  "journal": {
+    "path": ".harness/.sandboxes/logs/fmea-triggers.jsonl",
+    "state": "present",
+    "lines": 9
+  }
 }

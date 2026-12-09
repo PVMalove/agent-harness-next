@@ -8,6 +8,7 @@ import asyncio
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import cast
@@ -28,6 +29,7 @@ from harness.console.kernel.protocol import MESSAGE_LIMIT
 from harness.fmea.catalog import CATALOG_PATH, load_catalog, member_name
 from harness.fmea.db import build_db
 from harness.fmea.hooks import HOOK_FAILURE_MODES, NO_RECOVERY
+from harness.fmea.ids import FmeaId
 
 ENTRIES = load_catalog()
 SOURCE_ROOT = CATALOG_PATH.parents[2]
@@ -131,7 +133,12 @@ def test_the_reply_pages_every_failure_mode_of_the_catalog() -> None:
         "no_recovery": None,
     }
     assert hooks[-1]["fmea_id"] is None and isinstance(hooks[-1]["no_recovery"], str)
-    assert "triggers" not in snapshot
+    assert snapshot["triggers"] == []
+    assert snapshot["journal"] == {
+        "path": ".harness/.sandboxes/logs/fmea-triggers.jsonl",
+        "state": "absent",
+        "lines": 0,
+    }
 
 
 def test_the_integrity_reports_the_ids_module_the_database_and_the_tests(
@@ -234,3 +241,123 @@ def test_the_reply_is_cached_until_forced_and_refuses_unknown_fields(tmp_path: P
     for request in refused:
         reply = _ask(service, request)
         assert cast(dict[str, object], reply["error"])["code"] == "bad_request"
+
+
+JOURNAL = ".harness/.sandboxes/logs/fmea-triggers.jsonl"
+HOOK_GUID = str(HOOK_FAILURE_MODES["branch-name"])
+CLI_GUID = str(FmeaId.COORDINATOR_REPO_IS_LINKED_WORKTREE)
+
+
+def hook_trigger(at: str, guid: str = HOOK_GUID) -> dict[str, object]:
+    return {
+        "kind": "trigger", "source": "hook", "hook_id": "check-branch-name",
+        "reason_code": "branch-name", "fmea": guid, "decision": "block",
+        "runtime": "claude", "event": "PreToolUse", "tool": "Bash", "at": at,
+    }
+
+
+def hook_recovery(at: str) -> dict[str, object]:
+    return {
+        "kind": "recovery", "source": "hook", "hook_id": "check-branch-name",
+        "fmea": HOOK_GUID, "runtime": "claude", "at": at,
+    }
+
+
+def cli_trigger(at: str, batch: str | None = "b-1") -> dict[str, object]:
+    return {
+        "kind": "trigger", "source": "coordinator", "command": "batch approve",
+        "fmea": CLI_GUID, "title": "coordinator-repo-is-linked-worktree",
+        "code": "CoordinatorError", "batch": batch, "dispatch": None, "at": at,
+    }
+
+
+def write_journal(
+    root: Path, records: Sequence[object], *, rotated: Sequence[object] = ()
+) -> None:
+    path = root / JOURNAL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for target, items in ((path.with_name(f"{path.name}.1"), rotated), (path, records)):
+        if items:
+            target.write_text(
+                "".join(
+                    (item if isinstance(item, str) else json.dumps(item)) + "\n" for item in items
+                ),
+                encoding="utf-8",
+            )
+
+
+def test_triggers_count_attempts_until_a_recovery_and_stop_above_the_budget(
+    tmp_path: Path,
+) -> None:
+    write_journal(
+        tmp_path,
+        [
+            hook_trigger("2026-12-09T10:00:00+00:00"),
+            hook_trigger("2026-12-09T10:01:00+00:00"),
+            hook_recovery("2026-12-09T10:02:00+00:00"),
+            cli_trigger("2026-12-09T10:03:00+00:00"),
+            hook_trigger("2026-12-09T10:04:00+00:00"),
+            cli_trigger("2026-12-09T10:05:00+00:00"),
+            "not json",
+            cli_trigger("2026-12-09T10:06:00+00:00", batch=None),
+        ],
+    )
+
+    payload = collect_fmea(tmp_path)
+
+    assert payload["journal"] == {"path": JOURNAL, "state": "present", "lines": 8}
+    rows = cast(list[dict[str, object]], payload["triggers"])
+    assert [(str(row["at"])[11:16], row["source"], row["attempt"], row["outcome"]) for row in rows] == [
+        ("10:06", "coordinator", 3, "stopped"),
+        ("10:05", "coordinator", 2, "stopped"),
+        ("10:04", "hook", 1, "open"),
+        ("10:03", "coordinator", 1, "stopped"),
+        ("10:01", "hook", 2, "recovered"),
+        ("10:00", "hook", 1, "recovered"),
+    ]
+    assert rows[0] == {
+        "at": "2026-12-09T10:06:00+00:00",
+        "source": "coordinator",
+        "origin": "batch approve",
+        "fmea_id": CLI_GUID,
+        "title": "coordinator-repo-is-linked-worktree",
+        "reason_code": None,
+        "code": "CoordinatorError",
+        "attempt": 3,
+        "budget": 2,
+        "outcome": "stopped",
+        "batch": None,
+        "dispatch": None,
+    }
+    hook = rows[2]
+    assert (hook["origin"], hook["title"], hook["reason_code"], hook["code"]) == (
+        "check-branch-name", "hook-branch-name", "branch-name", None,
+    )
+
+
+def test_triggers_read_the_rotated_generation_first_and_keep_the_newest(tmp_path: Path) -> None:
+    older = [hook_trigger(f"2026-12-08T10:{minute:02d}:00+00:00") for minute in range(30)]
+    newer = [hook_trigger(f"2026-12-09T10:{minute:02d}:00+00:00") for minute in range(30)]
+    write_journal(tmp_path, newer, rotated=older)
+
+    payload = collect_fmea(tmp_path)
+
+    rows = cast(list[dict[str, object]], payload["triggers"])
+    assert len(rows) == 50
+    assert rows[0]["at"] == "2026-12-09T10:29:00+00:00"
+    assert rows[0]["attempt"] == 60
+    assert cast(dict[str, object], payload["journal"])["lines"] == 60
+
+
+def test_a_worktree_reads_the_journal_of_its_main_checkout(tmp_path: Path) -> None:
+    main = tmp_path / "main"
+    (main / ".git" / "worktrees" / "w").mkdir(parents=True)
+    (main / ".git" / "worktrees" / "w" / "commondir").write_text("../..\n", encoding="utf-8")
+    worktree = tmp_path / "w"
+    worktree.mkdir()
+    (worktree / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'w'}\n", encoding="utf-8")
+    write_journal(main, [hook_trigger("2026-12-09T10:00:00+00:00")])
+
+    payload = collect_fmea(worktree)
+
+    assert len(cast(list[object], payload["triggers"])) == 1

@@ -17,12 +17,31 @@ describe("fmea.snapshot", () => {
     expect(parsed!.integrity.ids.state).toBe("synced");
   });
 
+  test("parses the recent triggers newest first with their attempt and outcome", () => {
+    const parsed = parseFmea(clone(FMEA));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.journal.state).toBe("present");
+    const [stopped, open] = parsed!.triggers;
+    expect(stopped).toMatchObject({ source: "coordinator", attempt: 3, budget: 2, outcome: "stopped", reason_code: null });
+    expect(open).toMatchObject({ source: "hook", origin: "check-branch-name", outcome: "open", batch: null });
+  });
+
+  test("refuses an unknown trigger outcome or journal state", () => {
+    const outcome = clone(FMEA);
+    outcome.triggers[0]!.outcome = "retried";
+    const state = clone(FMEA);
+    state.journal.state = "broken";
+    const missing = clone(FMEA) as Record<string, unknown>;
+    delete missing.journal;
+    for (const value of [outcome, state, missing]) expect(parseFmea(value)).toBeNull();
+  });
+
   test("refuses an unknown domain, a missing field or an extra one", () => {
     const domain = clone(FMEA);
     domain.entries[0]!.domain = "ui";
     const missing = clone(FMEA) as Record<string, unknown>;
     delete missing.hooks;
-    const extra = { ...clone(FMEA), triggers: [] };
+    const extra = { ...clone(FMEA), history: [] };
     for (const value of [domain, missing, extra, null, []]) expect(parseFmea(value)).toBeNull();
   });
 });

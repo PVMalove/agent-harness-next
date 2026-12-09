@@ -52,6 +52,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
 
 # Keep these explicit re-exports for callers of the installed delivery_stats.py script.
 from harness.errors import HarnessError, print_and_exit  # noqa: I001
+from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import ProjectTracker, resolve_project_tracker
 from harness.reporting.baseline import (
@@ -1801,7 +1802,9 @@ def main() -> int:
             write_dashboard(report, destination)
             report["html"] = str(destination)
     except HarnessError as exc:
+        triggers.record_error(Path(args.repo), exc, source="delivery-stats", command="delivery-stats")
         return print_and_exit(exc)
+    triggers.record_success(Path(args.repo), source="delivery-stats", command="delivery-stats")
 
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))

@@ -345,6 +345,10 @@ def run_inner(
     return done.returncode, done.stdout, done.stderr
 
 
+# Журнал срабатываний FMEA (ADR 0041, ADR 0046): формат описан в ``harness/fmea/triggers.py``,
+# который этот stdlib-модуль не импортирует; тест сверяет путь и предел.
+FMEA_JOURNAL = ".harness/.sandboxes/logs/fmea-triggers.jsonl"
+FMEA_JOURNAL_BYTES = 256 * 1024
 OBSERVED_EVENTS = frozenset(
     ("PreToolUse", "PostToolUse", "Stop", "SubagentStop", "EnterWorktree", "SessionStart")
 )
@@ -384,11 +388,46 @@ def observed_runtime(event: object) -> str:
     return "unknown"
 
 
-def observe(response: Dict[str, object], body_executed: bool, payload: bytes) -> None:
-    """Store one local verdict per hook without recording tool input, paths or messages."""
-    temporary: Optional[Path] = None
+def _open_fmea(path: Path) -> List[str]:
+    """FMEA ids of the previous observation of a hook that no allow has recovered yet."""
     try:
-        directory = observation_root() / ".harness/.sandboxes/logs/hook-observations"
+        with path.open("rb") as stream:
+            previous = json.loads(stream.read(4096))
+    except (OSError, ValueError, RecursionError):
+        return []
+    opened = previous.get("fmea_open") if isinstance(previous, dict) else None
+    return [item for item in opened if isinstance(item, str)] if isinstance(opened, list) else []
+
+
+def journal_fmea(root: Path, records: List[Dict[str, object]]) -> None:
+    """Append FMEA trigger or recovery records; rotate once the journal reached its cap."""
+    if not records:
+        return
+    try:
+        path = root / FMEA_JOURNAL
+        try:
+            if path.stat().st_size >= FMEA_JOURNAL_BYTES:
+                path.replace(path.with_name(path.name + ".1"))
+        except FileNotFoundError:
+            pass
+        with path.open("a", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+    except (OSError, ValueError, RuntimeError):
+        pass  # The journal has no authority over the hook verdict.
+
+
+def observe(response: Dict[str, object], body_executed: bool, payload: bytes) -> None:
+    """Store one local verdict per hook without recording tool input, paths or messages.
+
+    A verdict with ``fmea`` appends a trigger to the FMEA journal; the next allow of the same hook
+    appends the recovery of every trigger the observation still holds open."""
+    temporary: Optional[Path] = None
+    journal: List[Dict[str, object]] = []
+    root: Optional[Path] = None
+    try:
+        root = observation_root()
+        directory = root / ".harness/.sandboxes/logs/hook-observations"
         if directory.resolve() != directory:
             return
         if not directory.parent.parent.is_dir():
@@ -414,6 +453,37 @@ def observe(response: Dict[str, object], body_executed: bool, payload: bytes) ->
                 if isinstance(value, str) and value in values:
                     record[field] = value
         path = directory / f"{response['hook_id']}.json"
+        opened = _open_fmea(path)
+        fmea = response.get("fmea")
+        common = {"source": "hook", "hook_id": response["hook_id"]}
+        if isinstance(fmea, str):
+            opened = list(dict.fromkeys([*opened, fmea]))
+            journal.append(
+                {
+                    "kind": "trigger",
+                    **common,
+                    "reason_code": response["reason_code"],
+                    "fmea": fmea,
+                    "decision": response["decision"],
+                    "runtime": record["runtime"],
+                    "event": record.get("event"),
+                    "tool": record.get("tool"),
+                    "at": record["observed_at"],
+                }
+            )
+        elif response["decision"] == "allow":
+            journal.extend(
+                {
+                    "kind": "recovery",
+                    **common,
+                    "fmea": item,
+                    "runtime": record["runtime"],
+                    "at": record["observed_at"],
+                }
+                for item in opened
+            )
+            opened = []
+        record["fmea_open"] = opened
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=directory, delete=False
         ) as handle:
@@ -428,6 +498,8 @@ def observe(response: Dict[str, object], body_executed: bool, payload: bytes) ->
                 temporary.unlink(missing_ok=True)
             except OSError:
                 pass
+    if root is not None:
+        journal_fmea(root, journal)
 
 
 def emit(

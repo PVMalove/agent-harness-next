@@ -25,6 +25,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
     sys.modules["harness"] = importlib.util.module_from_spec(_spec)
 
 from harness.errors import HarnessError, PolicyError, print_and_exit
+from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
 from harness.repo_map.backend import BundleParserBackend, ParserBackend
 from harness.repo_map.budget import select_within_budget, sized
@@ -254,6 +255,7 @@ def main() -> int:
             )
         )
     except HarnessError as exc:
+        triggers.record_error(args.repo, exc, source="repo-map", command="repo-map")
         return print_and_exit(exc)
     except ValueError as exc:
         return print_and_exit(
@@ -262,6 +264,7 @@ def main() -> int:
                 remedy="inspect the Repo Map input and project policy, then retry",
             )
         )
+    triggers.record_success(args.repo, source="repo-map", command="repo-map")
     return 0
 
 

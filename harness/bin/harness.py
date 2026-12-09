@@ -57,6 +57,7 @@ from harness.errors import HarnessError, print_and_exit
 from harness.branch_delete import BranchDeleteRefused, delete_merged_branch
 from harness.cleanup import apply_cleanup, plan_cleanup, plan_digest, remove_worktree
 from harness.fmea import db as fmea_db
+from harness.fmea import triggers
 from harness.worktree_venv import WorktreeVenvError, link_worktree_venv
 from harness.source_checkout import SourceCheckoutError, update_source_checkout
 from harness.uninstall import (
@@ -2646,13 +2647,20 @@ def main() -> int:
     root = parser()
     args = root.parse_args()
     _validate_test_options(args, root)
+    repo = Path(getattr(args, "repo", None) or ".")
+    operation = getattr(args, f"{args.command}_operation", None)
+    command = " ".join(part for part in (args.command, operation) if isinstance(part, str))
     try:
         exit_code: int = args.func(args)
-        return exit_code
     except PackageError as exc:
+        triggers.record_error(repo, exc, source="harness", command=command)
         fail(exc.message)
     except HarnessError as exc:
+        triggers.record_error(repo, exc, source="harness", command=command)
         return print_and_exit(exc)
+    if exit_code == 0:
+        triggers.record_success(repo, source="harness", command=command)
+    return exit_code
 
 
 if __name__ == "__main__":

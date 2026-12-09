@@ -14,6 +14,7 @@ from harness.console.kernel.skill_profiles_snapshot import collect_skill_profile
 
 from . import test_console_batch_commits as batch_commits
 from . import test_console_context_map as context_map
+from . import test_console_fmea_snapshot as fmea_snapshot
 from . import test_console_skill_profiles_snapshot as skill_profiles
 
 FIXTURES = Path(__file__).resolve().parents[1] / "web" / "fixtures"
@@ -34,8 +35,12 @@ def _fixture(name: str) -> object:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
-def test_the_fmea_fixture_has_the_shape_of_the_collector() -> None:
-    assert _shape(_fixture("fmea-snapshot.json")) == _shape(collect_fmea(Path(".")))
+def test_the_fmea_fixture_has_the_shape_of_the_collector(tmp_path: Path) -> None:
+    fmea_snapshot.write_journal(
+        tmp_path, [fmea_snapshot.hook_trigger("2026-12-09T10:00:00+00:00")]
+    )
+
+    assert _shape(_fixture("fmea-snapshot.json")) == _shape(collect_fmea(tmp_path))
 
 
 def test_the_skill_profiles_fixture_has_the_shape_of_the_collector(tmp_path: Path) -> None:
@@ -45,7 +50,13 @@ def test_the_skill_profiles_fixture_has_the_shape_of_the_collector(tmp_path: Pat
 
 
 def test_the_context_map_fixture_has_the_shape_of_the_reader(tmp_path: Path) -> None:
-    served = read_context_map(context_map._project(tmp_path), context_map.BATCH, "d-dev")
+    general = context_map.general_map(["a.py", "b.py", "z.py"])
+    served = read_context_map(
+        context_map.v5_project(tmp_path),
+        context_map.BATCH,
+        "",
+        general_map=lambda repo, commit: general,
+    )
 
     assert _shape(_fixture("context-map.json")) == _shape(served)
 
