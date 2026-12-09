@@ -513,6 +513,45 @@
       "title": "AgentStep",
       "type": "object"
     },
+    "BatchCommitsRequest": {
+      "additionalProperties": false,
+      "description": "The commits of one batch; read on every request, so no `force`.",
+      "properties": {
+        "batch": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Batch",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "batch.commits",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "batch"
+      ],
+      "title": "BatchCommitsRequest",
+      "type": "object"
+    },
     "CliStatusPayload": {
       "additionalProperties": false,
       "description": "What the CLI check learned; null for a stage it did not reach.",
@@ -815,12 +854,15 @@
           "advisor.ask": "#/$defs/AdvisorAskRequest",
           "advisor.cancel": "#/$defs/AdvisorCancelRequest",
           "advisor.check": "#/$defs/AdvisorCheckRequest",
+          "batch.commits": "#/$defs/BatchCommitsRequest",
           "configuration.snapshot": "#/$defs/ConfigurationSnapshotRequest",
           "container_route.snapshot": "#/$defs/ContainerRouteSnapshotRequest",
           "container_route.view": "#/$defs/ContainerRouteViewRequest",
+          "context_package.map": "#/$defs/ContextMapRequest",
           "decisions.snapshot": "#/$defs/DecisionsSnapshotRequest",
           "diagnostics.snapshot": "#/$defs/DiagnosticsSnapshotRequest",
           "features.snapshot": "#/$defs/FeaturesSnapshotRequest",
+          "fmea.snapshot": "#/$defs/FmeaSnapshotRequest",
           "harness.maintenance": "#/$defs/HarnessMaintenanceRequest",
           "harness.overview": "#/$defs/HarnessOverviewRequest",
           "harness.snapshot": "#/$defs/HarnessSnapshotRequest",
@@ -843,6 +885,7 @@
           "reports.report": "#/$defs/ReportRequest",
           "reports.snapshot": "#/$defs/ReportsSnapshotRequest",
           "reports.timeline": "#/$defs/TimelineRequest",
+          "skill_profiles.snapshot": "#/$defs/SkillProfilesSnapshotRequest",
           "snapshot.page": "#/$defs/SnapshotPageRequest",
           "steps.subscribe": "#/$defs/StepsSubscribeRequest",
           "task_board.snapshot": "#/$defs/TaskBoardSnapshotRequest",
@@ -951,6 +994,18 @@
         },
         {
           "$ref": "#/$defs/ConfigurationSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/FmeaSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/SkillProfilesSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/BatchCommitsRequest"
+        },
+        {
+          "$ref": "#/$defs/ContextMapRequest"
         },
         {
           "$ref": "#/$defs/AdvisorCheckRequest"
@@ -1213,6 +1268,51 @@
         "volumes_problem"
       ],
       "title": "ContainersPayload",
+      "type": "object"
+    },
+    "ContextMapRequest": {
+      "additionalProperties": false,
+      "description": "The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest\npackage of the batch when `dispatch_id` is empty or absent.",
+      "properties": {
+        "batch": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Batch",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "context_package.map",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "batch"
+      ],
+      "title": "ContextMapRequest",
       "type": "object"
     },
     "CoordinatorInput": {
@@ -1950,6 +2050,42 @@
         "type"
       ],
       "title": "FeaturesSnapshotRequest",
+      "type": "object"
+    },
+    "FmeaSnapshotRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "fmea.snapshot",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "FmeaSnapshotRequest",
       "type": "object"
     },
     "HarnessMaintenanceRequest": {
@@ -3818,7 +3954,7 @@
     },
     "PagedReply": {
       "additionalProperties": false,
-      "description": "The first page of a report body, a batch chronology or an update diff as JSON text.",
+      "description": "The first page of a report body, a batch chronology, an update diff, the commits of a\nbatch or the repo map of a Context Package as JSON text.",
       "properties": {
         "done": {
           "title": "Done",
@@ -3860,7 +3996,9 @@
           "enum": [
             "reports.report",
             "reports.timeline",
-            "update_harness.diff"
+            "update_harness.diff",
+            "batch.commits",
+            "context_package.map"
           ],
           "title": "Type",
           "type": "string"
@@ -4380,7 +4518,9 @@
             "open_project.snapshot",
             "help.snapshot",
             "update_harness.snapshot",
-            "configuration.snapshot"
+            "configuration.snapshot",
+            "fmea.snapshot",
+            "skill_profiles.snapshot"
           ],
           "title": "Type",
           "type": "string"
@@ -4404,6 +4544,42 @@
         "age_seconds"
       ],
       "title": "ScreenSnapshotReply",
+      "type": "object"
+    },
+    "SkillProfilesSnapshotRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "skill_profiles.snapshot",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "SkillProfilesSnapshotRequest",
       "type": "object"
     },
     "SnapshotPageReply": {

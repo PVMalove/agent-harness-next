@@ -1,0 +1,97 @@
+{
+  "batch_id": "batch-1",
+  "dispatch_id": "d-dev",
+  "role": "developer",
+  "context_package_id": "cp-old",
+  "base_commit": "b0",
+  "candidate_commit": "c0",
+  "created_at": "2026-12-01T00:00:00+00:00",
+  "schema_version": 3,
+  "tier": "full",
+  "parser": "bundle",
+  "degradation_reason": "parser bundle applied",
+  "seeds": {
+    "changed": 1,
+    "required": 1,
+    "memory": 1
+  },
+  "steps": [
+    {
+      "step": 0,
+      "files": [
+        {
+          "path": "a.py",
+          "seed": "changed",
+          "reason": "changed in diff (modified)",
+          "via": null
+        },
+        {
+          "path": "t.py",
+          "seed": "required",
+          "reason": "explicit read input at pinned snapshot",
+          "via": null
+        }
+      ]
+    },
+    {
+      "step": 1,
+      "files": [
+        {
+          "path": "b.py",
+          "seed": null,
+          "reason": null,
+          "via": {
+            "path": "a.py",
+            "edge": "imports"
+          }
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "files": [
+        {
+          "path": "c.py",
+          "seed": null,
+          "reason": null,
+          "via": {
+            "path": "b.py",
+            "edge": "imports"
+          }
+        }
+      ]
+    }
+  ],
+  "outside": [
+    {
+      "path": "far.py",
+      "via": {
+        "path": "c.py",
+        "edge": "references"
+      }
+    }
+  ],
+  "outside_truncated": false,
+  "related_tests": [
+    "t.py"
+  ],
+  "memory": {
+    "status": "ok",
+    "diagnostic": "",
+    "pointers": [
+      {
+        "path": "docs/adr/0008.md",
+        "source_type": "adr",
+        "title": "Repo Map",
+        "inclusion_reason": "literal relevance"
+      }
+    ]
+  },
+  "budgets": {
+    "repo_map_max_tokens": 4000,
+    "map_tokens": 119,
+    "memory_tokens": 59,
+    "package_tokens": 1200,
+    "package_bytes": 4800
+  }
+}

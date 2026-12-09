@@ -1,0 +1,28 @@
+/* The fmea.snapshot parser accepts the fixture the server collector produced
+   (tests/console/test_web_fixture_v4_data.py pins its shape to the collector) and refuses any
+   other shape. */
+import { describe, expect, test } from "vitest";
+import { parseFmea } from "../../harness/console/frontend/src/ws/fmea";
+import FMEA from "./fixtures/fmea-snapshot.json";
+
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+describe("fmea.snapshot", () => {
+  test("parses the served catalog with its integrity and hooks", () => {
+    const parsed = parseFmea(clone(FMEA));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.entries.map((entry) => entry.domain)).toContain("hooks");
+    expect(parsed!.domains.map((domain) => domain.id)).toEqual(["orchestration", "tooling", "hooks", "context", "qa", "fmea"]);
+    expect(parsed!.entries[0]!.pytest_command).toContain(parsed!.entries[0]!.test);
+    expect(parsed!.integrity.ids.state).toBe("synced");
+  });
+
+  test("refuses an unknown domain, a missing field or an extra one", () => {
+    const domain = clone(FMEA);
+    domain.entries[0]!.domain = "ui";
+    const missing = clone(FMEA) as Record<string, unknown>;
+    delete missing.hooks;
+    const extra = { ...clone(FMEA), triggers: [] };
+    for (const value of [domain, missing, extra, null, []]) expect(parseFmea(value)).toBeNull();
+  });
+});

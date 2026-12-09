@@ -101,6 +101,10 @@ def test_screen_request_models_have_the_field_sets_of_the_screen_protocol() -> N
         "update_harness.snapshot": schemas.UpdateHarnessSnapshotRequest,
         "update_harness.diff": schemas.UpdateHarnessDiffRequest,
         "configuration.snapshot": schemas.ConfigurationSnapshotRequest,
+        "fmea.snapshot": schemas.FmeaSnapshotRequest,
+        "skill_profiles.snapshot": schemas.SkillProfilesSnapshotRequest,
+        "batch.commits": schemas.BatchCommitsRequest,
+        "context_package.map": schemas.ContextMapRequest,
     }
     assert set(by_type) == screens.SCREEN_TYPES
     for kind, model in by_type.items():
@@ -132,6 +136,11 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
         {"id": 20, "type": "recovery.view", "batch": "b-1", "skip": ["a1"]},
         {"id": 21, "type": "container_route.view", "batch": "b", "role": "qa"},
         {"id": 22, "type": "features.snapshot", "force": True},
+        {"id": 23, "type": "fmea.snapshot", "force": True},
+        {"id": 24, "type": "skill_profiles.snapshot"},
+        {"id": 25, "type": "batch.commits", "batch": "batch-1"},
+        {"id": 26, "type": "context_package.map", "batch": "batch-1"},
+        {"id": 27, "type": "context_package.map", "batch": "b", "dispatch_id": "d-1"},
     ]
     for sample in samples:
         assert schemas.REQUESTS.validate_python(sample).type == sample["type"]
@@ -160,6 +169,13 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
         {"type": "recovery.view", "online": True},
         {"type": "container_route.view", "role": ""},
         {"type": "container_route.view", "force": True},
+        {"type": "fmea.snapshot", "online": True},
+        {"type": "skill_profiles.snapshot", "version": "x"},
+        {"type": "batch.commits"},
+        {"type": "batch.commits", "batch": ""},
+        {"type": "batch.commits", "batch": "b", "force": True},
+        {"type": "context_package.map", "dispatch_id": "d-1"},
+        {"type": "context_package.map", "batch": "b", "dispatch_id": "d" * 65},
     ):
         with pytest.raises(ValueError):
             schemas.REQUESTS.validate_python(broken)

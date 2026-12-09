@@ -278,6 +278,36 @@ class ConfigurationSnapshotRequest(_Strict):  # type: ignore[explicit-any]
     )
 
 
+class FmeaSnapshotRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["fmea.snapshot"]
+    force: bool = False
+
+
+class SkillProfilesSnapshotRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["skill_profiles.snapshot"]
+    force: bool = False
+
+
+class BatchCommitsRequest(_Strict):  # type: ignore[explicit-any]
+    """The commits of one batch; read on every request, so no `force`."""
+
+    id: RequestId = None
+    type: Literal["batch.commits"]
+    batch: ScreenId
+
+
+class ContextMapRequest(_Strict):  # type: ignore[explicit-any]
+    """The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest
+    package of the batch when `dispatch_id` is empty or absent."""
+
+    id: RequestId = None
+    type: Literal["context_package.map"]
+    batch: ScreenId
+    dispatch_id: OptionalScreenId = ""
+
+
 AdvisorProvider = Literal["codex", "claude"]
 AdvisorPathPart = Annotated[str, Field(pattern="^[A-Za-z0-9_.-]{1,64}$")]
 RequiredId = Annotated[str, Field(min_length=1, max_length=64)] | StrictInt
@@ -379,6 +409,10 @@ ConsoleRequest = Annotated[
     | UpdateHarnessSnapshotRequest
     | UpdateHarnessDiffRequest
     | ConfigurationSnapshotRequest
+    | FmeaSnapshotRequest
+    | SkillProfilesSnapshotRequest
+    | BatchCommitsRequest
+    | ContextMapRequest
     | AdvisorCheckRequest
     | AdvisorAskRequest
     | AdvisorCancelRequest
@@ -545,6 +579,8 @@ class ScreenSnapshotReply(_Envelope):  # type: ignore[explicit-any]
         "help.snapshot",
         "update_harness.snapshot",
         "configuration.snapshot",
+        "fmea.snapshot",
+        "skill_profiles.snapshot",
     ]
     ok: Literal[True]
     snapshot_id: int
@@ -742,9 +778,16 @@ class FeaturesSnapshotReply(_Envelope):  # type: ignore[explicit-any]
 
 
 class PagedReply(_Envelope):  # type: ignore[explicit-any]
-    """The first page of a report body, a batch chronology or an update diff as JSON text."""
+    """The first page of a report body, a batch chronology, an update diff, the commits of a
+    batch or the repo map of a Context Package as JSON text."""
 
-    type: Literal["reports.report", "reports.timeline", "update_harness.diff"]
+    type: Literal[
+        "reports.report",
+        "reports.timeline",
+        "update_harness.diff",
+        "batch.commits",
+        "context_package.map",
+    ]
     ok: Literal[True]
     snapshot_id: int
     text: str

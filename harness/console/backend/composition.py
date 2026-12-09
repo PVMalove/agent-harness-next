@@ -27,6 +27,8 @@ from ..kernel.catalog import (
     UPDATE_SEED_SELECTED,
 )
 from ..kernel.coordinator_catalog import COORDINATOR_COMMANDS
+from ..kernel.fmea_snapshot import collect_fmea
+from ..kernel.skill_profiles_snapshot import collect_skill_profiles
 from harness.orchestration.core.constants import LIVE_DISPATCH_STATES
 from .api.request_router import RequestRouter
 from .application.advisor import AdvisorService
@@ -36,11 +38,14 @@ from .application.jobs import JobService
 from .application.live_steps import POLL_SECONDS as STEPS_POLL_SECONDS
 from .application.live_steps import LiveSteps
 from .application.ports import (
+    BatchCommitsReader,
     Clock,
     ConfigurationCollector,
     ConfigurationVersionCollector,
     CommandSpec,
+    ContextMapReader,
     FeaturesCollector,
+    FmeaCollector,
     HarnessCollector,
     HealthCollector,
     HomeCollector,
@@ -53,6 +58,7 @@ from .application.ports import (
     RecoveryReader,
     RepoMapCollector,
     RouteReader,
+    SkillProfilesCollector,
     UpdateDiffReader,
     UpdateHarnessCollector,
 )
@@ -65,6 +71,7 @@ from .domain.approvals import DecisionsSnapshot
 from .domain.snapshots import HOME_TTL_SECONDS
 from .infrastructure import command_journal
 from .infrastructure.advisor import CliAdvisor
+from .infrastructure.batch_git import read_batch_commits, read_context_map
 from .infrastructure.clock import monotonic, utc_now_iso
 from .infrastructure.discovery import Discovery
 from .infrastructure.event_journal import opener
@@ -142,6 +149,10 @@ def screen_service(
     configuration_version: ConfigurationVersionCollector | None = None,
     features: FeaturesCollector | None = None,
     board: TaskBoardService | None = None,
+    fmea: FmeaCollector | None = None,
+    skill_profiles: SkillProfilesCollector | None = None,
+    batch_commits: BatchCommitsReader | None = None,
+    context_map: ContextMapReader | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
     facts = CoordinatorFacts()
@@ -172,6 +183,12 @@ def screen_service(
             else configuration_version
         ),
         features=features_facts if features is None else features,
+        fmea=collect_fmea if fmea is None else fmea,
+        skill_profiles=(
+            collect_skill_profiles if skill_profiles is None else skill_profiles
+        ),
+        batch_commits=read_batch_commits if batch_commits is None else batch_commits,
+        context_map=read_context_map if context_map is None else context_map,
         board=(
             TaskBoardService(
                 repo, clock=clock, reader=TrackerBoardReader(), ledger=ledger
