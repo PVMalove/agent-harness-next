@@ -34,7 +34,7 @@ from ...kernel.home_snapshot import (
     build_home_snapshot,
 )
 from ...kernel.reports import LedgerView, load_ledger_view
-from ...kernel.repo_map import cached_map, head_commit, latest_cached_map
+from ...kernel.repo_map import head_commit, head_maps
 from ...kernel.repo_map_settings import memory_status
 
 
@@ -212,10 +212,10 @@ def collect_context(repo: Path, *, runtime_unavailable: bool = False) -> HomeCon
             sessions = recent_sessions(load_ledger_view(repo))
         except Exception:  # an unreadable ledger shows no sessions, never stale ones
             sessions = ()
-    repo_map = cached_map(repo, head) if head else None
+    repo_map, stale_map = head_maps(repo, head) if head else (None, None)
     return HomeContext(
         repo_map=repo_map,
-        stale_map=latest_cached_map(repo, exclude=head) if head and repo_map is None else None,
+        stale_map=stale_map,
         memory=memory_status(repo),
         project=project_facts(repo),
         harness=harness_install(repo),

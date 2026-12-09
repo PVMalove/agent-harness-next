@@ -35,7 +35,12 @@ from harness.orchestration.runtime_client import (
 )
 from harness.repo_map.bundle_install import INSTALL_DIR_HASH_PREFIX
 from harness.repo_map.bundle_lock import LOCK_FILENAME, BundleFormatError, parse_lock
-from harness.storage import LEGACY_STORAGE_DIRS, sandboxes_root, storage_root
+from harness.storage import (
+    LEGACY_STORAGE_DIRS,
+    SANDBOXES_DIR,
+    sandboxes_root,
+    storage_root,
+)
 
 TERMINAL_BATCH_STATES = {"completed", "failed", "abandoned", "not-required"}
 LEGACY_TOP_LEVEL_DIRS = LEGACY_STORAGE_DIRS
@@ -164,12 +169,12 @@ def _worktree_fact(
 def worktree_facts(repo: Path, *, min_age_hours: float = 24) -> list[WorktreeFact]:
     """Read real registered trees; unknown Git state never becomes an empty success."""
     checkout = repo.expanduser().resolve()
-    if storage_root(checkout).is_symlink() or sandboxes_root(checkout).is_symlink():
+    root = storage_root(checkout)
+    if root.is_symlink() or (root / SANDBOXES_DIR).is_symlink():
         raise ValueError("storage root must not be a symlink")
     registered = _registered_worktrees(checkout)
     if registered is None:
         raise ValueError("Git unavailable")
-    root = storage_root(checkout)
     active = _active_paths(_worktree_batches(root))
     return [
         _worktree_fact(checkout, root, path, branch, active, min_age_hours)
@@ -307,10 +312,8 @@ def _inside(root: Path, candidate: Path) -> bool:
     if candidate.is_symlink():
         return False
     try:
-        return (
-            candidate.resolve().is_relative_to(root.resolve())
-            and candidate.resolve() != root.resolve()
-        )
+        resolved, resolved_root = candidate.resolve(), root.resolve()
+        return resolved.is_relative_to(resolved_root) and resolved != resolved_root
     except OSError:
         return False
 
@@ -799,10 +802,12 @@ def plan_cleanup(
             "cleanup mode must be soft or hard and minimum age cannot be negative"
         )
     checkout = repo.expanduser().resolve()
-    if storage_root(checkout).is_symlink() or sandboxes_root(checkout).is_symlink():
+    # One `storage_root` (two Git calls) serves both roots: `sandboxes_root` is its `.sandboxes`.
+    storage = storage_root(checkout)
+    if storage.is_symlink() or (storage / SANDBOXES_DIR).is_symlink():
         raise ValueError("storage root must not be a symlink")
-    root = storage_root(checkout).resolve()
-    sandboxes = sandboxes_root(checkout).resolve()
+    root = storage.resolve()
+    sandboxes = (storage / SANDBOXES_DIR).resolve()
     remove: list[CleanupItem] = []
     skipped: list[dict[str, str]] = []
     registered = _registered_worktrees(checkout)

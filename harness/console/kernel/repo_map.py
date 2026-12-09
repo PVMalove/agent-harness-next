@@ -4,8 +4,8 @@
 
 Считываются только поля схемы v1 (harness/repo_map/repo_map.schema.json, .harness/repo_map/README.md),
 а данные принимаются только после успешной проверки `harness.repo_map.contract.validation_error`.
-Кэш читается через `harness.repo_map.cache.read_cache`, который перепроверяет ключ записи, SHA-256,
-коммит и схему; открытие раздела никогда не запускает CLI. Карту строит job сервера консоли
+Кэш читается через `harness.repo_map.cache.read_cache_any_commit`, который перепроверяет ключ записи,
+SHA-256 и схему, а коммит записи сверяется здесь; открытие раздела никогда не запускает CLI. Карту строит job сервера консоли
 `repo-map-build`, а `read_build` разбирает её вывод; экран предварительно запрашивает подтверждение
 (`BUILD_WARNING`), так как уровень full может устанавливать оффлайн parser bundle.
 """
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...errors import INTERNAL_INVARIANT_REMEDY, HarnessError
-from ...repo_map.cache import read_cache, read_cache_any_commit
+from ...repo_map.cache import read_cache_any_commit
 from ...repo_map.contract import validation_error
 from ...storage import storage_path
 from .export import MarkdownDocument, MarkdownSection
@@ -114,6 +114,11 @@ def parse_map(payload: object, *, origin: str) -> RepoMapView | str:
             f"validation_error accepted a non-object Repo Map payload: {type(payload).__name__}",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+    return _view(payload, origin)
+
+
+def _view(payload: dict[str, object], origin: str) -> RepoMapView:
+    """The view of a payload that `validation_error` already accepted."""
     files = tuple(
         MapFile(
             path=text(item.get("path")),
@@ -181,24 +186,26 @@ def _budget(view: RepoMapView) -> int:
 
 
 def _cached_views(repo: Path, commit: str | None) -> list[tuple[float, RepoMapView]]:
-    """Every verified cache entry with its mtime: for `commit` only, or for any commit (None)."""
+    """Every verified cache entry with its mtime: for `commit` only, or for any commit (None).
+
+    `read_cache_any_commit` already checked the envelope and `validation_error` of the map, so
+    the map is not validated again; an entry of another commit is dropped before its view is
+    built, as `read_cache` would drop it."""
     directory = cache_directory(repo)
     if directory is None or not directory.is_dir():
         return []
     found: list[tuple[float, RepoMapView]] = []
     for path in directory.glob("*.json"):
-        payload = (
-            read_cache_any_commit(directory, path.stem)
-            if commit is None
-            else read_cache(directory, path.stem, commit)
-        )
+        payload = read_cache_any_commit(directory, path.stem)
         if payload is None:
             continue
-        view = parse_map(json.loads(payload), origin="кэш")
-        if isinstance(view, str):
+        parsed: object = json.loads(payload)
+        if not isinstance(parsed, dict) or (
+            commit is not None and parsed.get("commit") != commit
+        ):
             continue
         try:
-            found.append((path.stat().st_mtime, view))
+            found.append((path.stat().st_mtime, _view(parsed, "кэш")))
         except OSError:
             continue
     return found
@@ -222,11 +229,23 @@ def cached_map(repo: Path, commit: str) -> RepoMapView | None:
 def latest_cached_map(repo: Path, *, exclude: str) -> RepoMapView | None:
     """The best cached map of the newest commit other than `exclude` (HEAD): the console shows it
     marked "stale for HEAD" with a Rebuild action; None when the cache holds no other commit."""
-    others = [item for item in _cached_views(repo, None) if item[1].commit != exclude]
+    return _latest(_cached_views(repo, None), exclude)
+
+
+def _latest(views: list[tuple[float, RepoMapView]], exclude: str) -> RepoMapView | None:
+    others = [item for item in views if item[1].commit != exclude]
     if not others:
         return None
     newest = max(others, key=lambda item: item[0])[1].commit
     return _best([item for item in others if item[1].commit == newest])
+
+
+def head_maps(repo: Path, head: str) -> tuple[RepoMapView | None, RepoMapView | None]:
+    """`cached_map(repo, head)` and, only when it is None, `latest_cached_map(repo, exclude=head)`,
+    from one read of the cache."""
+    views = _cached_views(repo, None)
+    current = _best([item for item in views if item[1].commit == head])
+    return current, None if current is not None else _latest(views, head)
 
 
 def read_build(

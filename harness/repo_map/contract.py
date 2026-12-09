@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,15 +24,18 @@ def _schema() -> dict[str, object]:
     return value
 
 
+_TYPE_CHECKS: dict[str, Callable[[object], bool]] = {
+    "object": lambda value: isinstance(value, dict),
+    "array": lambda value: isinstance(value, list),
+    "string": lambda value: isinstance(value, str),
+    "integer": lambda value: type(value) is int,
+    "null": lambda value: value is None,
+}
+
+
 def _has_type(value: object, expected: str) -> bool:
     """Проверить примитивный тип JSON Schema, используемый контрактом."""
-    return {
-        "object": lambda: isinstance(value, dict),
-        "array": lambda: isinstance(value, list),
-        "string": lambda: isinstance(value, str),
-        "integer": lambda: type(value) is int,
-        "null": lambda: value is None,
-    }[expected]()
+    return _TYPE_CHECKS[expected](value)
 
 
 def _error(value: object, schema: dict[str, object], path: str) -> str | None:

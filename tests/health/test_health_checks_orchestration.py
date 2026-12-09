@@ -634,6 +634,38 @@ def test_disposable_data_reports_a_nonzero_size_as_information_with_a_cleanup_hi
     assert stale_file.exists()  # preview only; nothing was removed
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_disposable_data_sizes_nested_trees_without_descending_into_linked_directories(
+    tmp_path: Path,
+) -> None:
+    """The byte total of a removable directory counts every regular file at any depth (hidden
+    ones included) and the target of a symlink to a file, but never descends into a symlink to a
+    directory and ignores a dangling symlink."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    cache = repo / ".harness" / ".sandboxes" / "cache"
+    tree = cache / "tree"
+    (tree / "sub" / "deeper").mkdir(parents=True)
+    (cache / "blob.bin").write_bytes(b"b" * 10)
+    (tree / "a.txt").write_bytes(b"a" * 100)
+    (tree / "sub" / "deeper" / "b.txt").write_bytes(b"b" * 200)
+    (tree / ".hidden").write_bytes(b"h" * 7)
+    outside_file = tmp_path / "outside.txt"
+    outside_file.write_bytes(b"o" * 50)
+    outside_dir = tmp_path / "outside-dir"
+    outside_dir.mkdir()
+    (outside_dir / "big.bin").write_bytes(b"x" * 400)
+    (tree / "sub" / "link-to-file").symlink_to(outside_file)
+    (tree / "link-to-dir").symlink_to(outside_dir, target_is_directory=True)
+    (tree / "dangling").symlink_to(tmp_path / "missing")
+
+    result = checks.check_disposable_data(_context(repo, lock=_ORCHESTRATION_LOCK))
+
+    assert result.status == "ok"
+    assert "одноразовых данных на 367 B" in result.message
+
+
 # --- orchestration.adapters (#1124) -------------------------------------------------------------
 
 _ADAPTERS = (".harness/adapters/claude_worker.py", ".harness/adapters/codex_worker.py")

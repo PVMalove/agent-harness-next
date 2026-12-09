@@ -20,6 +20,7 @@ import json
 import runpy
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, cast
@@ -212,9 +213,13 @@ def _runtime_unavailable(report: Report) -> bool:
 
 def collect_dashboard(repo: Path, *, online: bool = False) -> DashboardData:
     """Собирает сводные данные для экрана Dashboard. По умолчанию работает в режиме офлайн без ожидания сети."""
-    report = run_health(repo, online=online)
+    # `harness diff --json` runs in its own process and reads only files, so it overlaps the
+    # health checks instead of waiting for them.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending_drift = pool.submit(drift_report, repo)
+        report = run_health(repo, online=online)
+        drift = pending_drift.result()
     summary = report.summary()
-    drift = drift_report(repo)
     return DashboardData(
         ok=summary["ok"],
         warn=summary["warn"],

@@ -21,6 +21,7 @@ Every check only reads state: ledger records, `git worktree list --porcelain`, a
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -618,6 +619,33 @@ def _human_size(size: int) -> str:
     return f"{value:.1f} GB"
 
 
+def _tree_bytes(root: Path) -> int:
+    """Bytes of every file under ``root``, counted the way ``rglob("*")`` + ``is_file()`` +
+    ``stat()`` would: a symlink to a file counts its target, a symlink to a directory is never
+    descended, and an unreadable entry or directory is skipped. ``os.scandir`` reads the entry
+    type from the directory listing, so a regular file costs one ``lstat`` and a directory none."""
+    total = 0
+    pending = [os.fspath(root)]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                listed = list(entries)
+        except OSError:
+            continue
+        for entry in listed:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
+                elif entry.is_symlink():
+                    if entry.is_file():
+                        total += entry.stat().st_size
+                elif entry.is_file(follow_symlinks=False):
+                    total += entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+    return total
+
+
 def check_disposable_data(context: HealthContext) -> CheckResult:
     check_id = "orchestration.disposable_data"
     if not context.orchestration_enabled():
@@ -647,12 +675,7 @@ def check_disposable_data(context: HealthContext) -> CheckResult:
             if item["kind"] == "file":
                 total += path.stat().st_size
             else:
-                for sub in path.rglob("*"):
-                    try:
-                        if sub.is_file():
-                            total += sub.stat().st_size
-                    except OSError:
-                        continue
+                total += _tree_bytes(path)
         except OSError:
             continue
     if total == 0:

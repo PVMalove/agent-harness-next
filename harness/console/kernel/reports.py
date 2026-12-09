@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ...gate_runner.gate_runner import parse_command_log
 from ...orchestration.core.constants import STATE_REL
@@ -38,6 +38,9 @@ from .export import MarkdownDocument, MarkdownSection
 from .home_snapshot import _bool, _fields, _int, _list, _optional, _str
 from .json_fields import strings, text
 from .status import Status
+
+if TYPE_CHECKING:
+    from ...orchestration.runtime_client import RuntimeClient
 
 REPORT_SECTIONS = ("Output", "Checks", "Risks", "Blockers", "Next action")
 # The Russian title a screen shows for each section; the English name stays the section's key in
@@ -237,15 +240,9 @@ class StoreUnreadable(Exception):
     """The runtime store did not answer a ``state.read`` of the view."""
 
 
-def _runtime_read(repo: Path, timeout_seconds: float) -> StoreRead:
+def _runtime_read(client: RuntimeClient, timeout_seconds: float) -> StoreRead:
     """``state.read`` through the project's runtime; the console never starts the runtime."""
-    from ...orchestration.runtime_client import (
-        RuntimeClient,
-        RuntimeClientError,
-        read_state,
-    )
-
-    client = RuntimeClient(repo)
+    from ...orchestration.runtime_client import RuntimeClientError, read_state
 
     def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
         try:
@@ -344,7 +341,14 @@ def load_ledger_view(
     state = repo / STATE_REL
     if store_is_authority(state):
         try:
-            records = _store_records(store_read or _runtime_read(repo, read_timeout))
+            if store_read is not None:
+                records = _store_records(store_read)
+            else:
+                from ...orchestration.runtime_client import RuntimeClient
+
+                # The reads of one view share one connection and one ``hello``.
+                with RuntimeClient(repo) as client:
+                    records = _store_records(_runtime_read(client, read_timeout))
         except StoreUnreadable as exc:
             return LedgerView(unavailable=str(exc))
         return _build_view(records, ())
