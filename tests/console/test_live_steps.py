@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
+from typing import cast
 
 from harness.console.backend.application.events import JournalPage
 from harness.console.backend.application.live_steps import (
@@ -166,6 +167,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "purpose": "",
             "execution": None,
             "runtime": "",
+            "commits": None,
         },
         {
             "dispatch_id": "dispatch-d",
@@ -184,6 +186,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "purpose": "",
             "execution": None,
             "runtime": "",
+            "commits": None,
         },
         {
             "dispatch_id": "dispatch-q",
@@ -202,6 +205,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "purpose": "",
             "execution": None,
             "runtime": "",
+            "commits": None,
         },
     ]
     assert roster_from_view(None) == ()
@@ -835,3 +839,68 @@ def test_an_unavailable_ledger_skips_the_tick_without_ending_the_feed() -> None:
     by_id = {entry.dispatch_id: entry for entry in first.dispatches}
     assert by_id["dispatch-d"].started_at == ""
     assert ("dispatch-d", 0) in workers.reads
+
+
+def _two_batches(states: dict[str, str]) -> dict[str, object]:
+    view = _view(states)
+    batches = cast(dict[str, object], view["batches"])
+    batches["batch-2"] = _batch(
+        "#886", "2026-11-06T09:30:00+00:00", ["dispatch-n", "developer", "reported"]
+    )
+    return view
+
+
+def test_the_roster_counts_commits_once_per_batch_until_a_state_changes() -> None:
+    asked: list[str] = []
+
+    async def commits(batch_id: str) -> dict[str, int] | None:
+        asked.append(batch_id)
+        return {"dispatch-a": 0, "dispatch-d": 2} if batch_id == "batch-1" else None
+
+    feed = _feed(Journal(_view({}), []), Workers({}), commits=commits)
+    first = asyncio.run(feed._counted(roster_from_view(_view({}))))
+    again = asyncio.run(feed._counted(roster_from_view(_view({}))))
+
+    assert {entry.dispatch_id: entry.commits for entry in first} == {
+        "dispatch-a": 0, "dispatch-d": 2, "dispatch-q": None,
+    }
+    assert again == first
+    assert asked == ["batch-1"]
+    assert first[1].to_wire()["commits"] == 2
+
+    asyncio.run(feed._counted(roster_from_view(_view({"dispatch-d": "reported"}))))
+    assert asked == ["batch-1", "batch-1"]
+
+
+def test_the_roster_counts_a_bounded_number_of_batches_per_tick_newest_first() -> None:
+    asked: list[str] = []
+
+    async def commits(batch_id: str) -> dict[str, int] | None:
+        asked.append(batch_id)
+        return {"dispatch-n": 1}
+
+    view = _two_batches({})
+    feed = _feed(Journal(view, []), Workers({}), commits=commits, commit_batches=1)
+    first = asyncio.run(feed._counted(roster_from_view(view)))
+    second = asyncio.run(feed._counted(roster_from_view(view)))
+
+    assert asked == ["batch-2", "batch-1"]
+    assert {entry.dispatch_id: entry.commits for entry in first}["dispatch-a"] is None
+    assert {entry.dispatch_id: entry.commits for entry in second}["dispatch-n"] == 1
+
+
+def test_an_unavailable_ledger_leaves_the_count_unknown_and_asks_again() -> None:
+    from harness.console.backend.application.ports import WorkerLedgerUnavailable
+
+    asked: list[str] = []
+
+    async def commits(batch_id: str) -> dict[str, int] | None:
+        asked.append(batch_id)
+        raise WorkerLedgerUnavailable("runtime_unavailable: no socket")
+
+    feed = _feed(Journal(_view({}), []), Workers({}), commits=commits)
+    first = asyncio.run(feed._counted(roster_from_view(_view({}))))
+    asyncio.run(feed._counted(roster_from_view(_view({}))))
+
+    assert {entry.commits for entry in first} == {None}
+    assert asked == ["batch-1", "batch-1"]

@@ -13,9 +13,12 @@ import json
 import os
 import re
 import subprocess
+import threading
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 from harness.orchestration.core.constants import STATE_REL
 from harness.orchestration.ledger.lifecycle import LifecycleLedger, store_is_authority
@@ -29,6 +32,7 @@ from ...kernel.batch_commits import (
     COMMIT_LIMIT,
     LOG_FORMAT,
     Logged,
+    ReportedCommits,
     TreePass,
     attribute_roles,
     commit_checks,
@@ -183,6 +187,32 @@ def _head(cwd: Path, ref: str, run: GitRun) -> str | None:
     return value if _SHA.fullmatch(value) else None
 
 
+def _log_head(
+    repo: Path,
+    recorded: str | None,
+    branch: str,
+    published_sha: object,
+    reported: Sequence[ReportedCommits],
+    run: GitRun,
+) -> tuple[Path, str | None, str | None]:
+    """Where the log of a batch is read, its head commit and the kind of the place: the
+    registered worktree, else the local branch, else the newest head a report recorded (a
+    merged batch whose worktree and branch are gone). A worktree whose directory is gone is
+    not looked up: Git could not read its HEAD."""
+    candidates: list[tuple[Path, str, str]] = []
+    if recorded and Path(recorded).is_dir() and Path(recorded).resolve() in _worktrees(repo, run):
+        candidates.append((Path(recorded), "HEAD", "worktree"))
+    if branch and not branch.startswith("-"):
+        candidates.append((repo, f"refs/heads/{branch}", "branch"))
+    last = published_sha or next((head for _, _, head, _ in reversed(reported) if head), None)
+    if isinstance(last, str) and _SHA.fullmatch(last):
+        candidates.append((repo, last, "reported_head"))
+    for place, ref, kind in candidates:
+        if (head := _head(place, ref, run)) is not None:
+            return place, head, kind
+    return repo, None, None
+
+
 def read_batch_commits(
     repo: Path, batch_id: str, run: GitRun = run_git
 ) -> dict[str, object] | None:
@@ -207,25 +237,9 @@ def read_batch_commits(
         else None
     )
     published = publication(entries, dispatches, reports, remote_tip)
-    # Where the log is read: the registered worktree, else the local branch, else the newest
-    # head a report recorded (a merged batch whose worktree and branch are gone).
-    candidates: list[tuple[Path, str, str]] = []
-    if recorded and Path(recorded).resolve() in _worktrees(repo, run):
-        candidates.append((Path(recorded), "HEAD", "worktree"))
-    if branch and not branch.startswith("-"):
-        candidates.append((repo, f"refs/heads/{branch}", "branch"))
-    last = published["published_sha"] or next(
-        (head for _, _, head, _ in reversed(reported) if head), None
+    cwd, head, source = _log_head(
+        repo, recorded, branch, published["published_sha"], reported, run
     )
-    if isinstance(last, str) and _SHA.fullmatch(last):
-        candidates.append((repo, last, "reported_head"))
-    cwd = repo
-    head: str | None = None
-    source: str | None = None
-    for place, ref, kind in candidates:
-        if (found_head := _head(place, ref, run)) is not None:
-            cwd, head, source = place, found_head, kind
-            break
     error: str | None = None
     commits: list[dict[str, object]] = []
     logged: Logged = {}
@@ -331,3 +345,71 @@ def read_context_map(
         else None
     )
     return map_payload(batch, package, dispatch, general)
+
+
+class RangeCache:
+    """The commits of `base..head` ranges, newest first, keyed by (place, base, head): a range
+    between two commits never changes, so an entry stays valid while it is kept. At most `size`
+    ranges are kept, the least recently used dropped first; safe to share between threads."""
+
+    def __init__(self, size: int) -> None:
+        self._size = size
+        self._ranges: OrderedDict[tuple[str, str, str], tuple[str, ...]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple[str, str, str]) -> tuple[str, ...] | None:
+        with self._lock:
+            found = self._ranges.get(key)
+            if found is not None:
+                self._ranges.move_to_end(key)
+            return found
+
+    def put(self, key: tuple[str, str, str], shas: tuple[str, ...]) -> None:
+        with self._lock:
+            self._ranges[key] = shas
+            self._ranges.move_to_end(key)
+            while len(self._ranges) > self._size:
+                self._ranges.popitem(last=False)
+
+
+def read_dispatch_commits(
+    repo: Path, batch_id: str, run: GitRun, cache: RangeCache
+) -> dict[str, int] | None:
+    """dispatch_id -> the commits it authored on the batch branch, as `batch.commits` counts
+    them, for the roster of «Ход работы»; None for an unknown batch. Only the head is resolved
+    and the commit list is read once per (place, base, head): no files, status or remote."""
+    batch = _batch(repo, batch_id)
+    if batch is None:
+        return None
+    entries = _entries(batch)
+    ids = [str(entry["dispatch_id"]) for entry in entries]
+    records = read_records(
+        repo, [f"{kind}/{name}.json" for name in ids for kind in ("dispatches", "reports")]
+    )
+    dispatches = _by_dispatch(records, "dispatches", ids)
+    reports = _by_dispatch(records, "reports", ids)
+    base = _text(batch, "integration_base_commit") or _text(batch, "base_commit")
+    reported = reported_commits(entries, dispatches, reports)
+    cwd, head, _ = _log_head(
+        repo,
+        _text(batch, "worktree"),
+        _text(batch, "branch") or "",
+        publication(entries, dispatches, reports, None)["published_sha"],
+        reported,
+        run,
+    )
+    shas: tuple[str, ...] = ()
+    if head is not None and base is not None and _SHA.fullmatch(base):
+        key = (str(cwd), base, head)
+        cached = cache.get(key)
+        if cached is None:
+            found = run(cwd, ["rev-list", f"--max-count={COMMIT_LIMIT + 1}", f"{base}..{head}", "--"])
+            if found is not None and found[0] == 0:
+                cached = tuple(found[1].split())
+                cache.put(key, cached)
+        shas = cached or ()
+    authored = attribute_roles(list(reversed(shas[:COMMIT_LIMIT])), reported)
+    return {
+        str(row["dispatch_id"]): cast(int, row["commits"])
+        for row in dispatch_rows(entries, dispatches, authored)
+    }

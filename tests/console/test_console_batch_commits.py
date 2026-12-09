@@ -19,7 +19,12 @@ import pytest
 from harness.console.backend import composition
 from harness.console.backend.api.protocol.screens import respond
 from harness.console.backend.api.schemas import REPLIES, PagedReply
-from harness.console.backend.infrastructure.batch_git import read_batch_commits, run_git
+from harness.console.backend.infrastructure.batch_git import (
+    RangeCache,
+    read_batch_commits,
+    read_dispatch_commits,
+    run_git,
+)
 from harness.console.kernel.batch_commits import attribute_roles, commit_checks
 from harness.console.kernel.protocol import MESSAGE_LIMIT
 
@@ -321,6 +326,93 @@ def test_the_checks_add_no_git_call_per_commit(tmp_path: Path) -> None:
         ("branch_pattern", "unknown"),
     ]
     assert sorted(calls) == ["diff", "log", "rev-parse", "rev-parse", "status", "worktree"]
+
+
+@pytest.mark.real_process
+def test_the_roster_count_of_a_dispatch_equals_its_batch_commits_row(tmp_path: Path) -> None:
+    repo, _, _ = _project(tmp_path)
+    payload = read_batch_commits(repo, BATCH)
+    assert payload is not None
+    rows = cast(list[dict[str, object]], payload["dispatches"])
+
+    counts = read_dispatch_commits(repo, BATCH, run_git, RangeCache(8))
+
+    assert counts == {str(row["dispatch_id"]): row["commits"] for row in rows}
+    assert counts == {"d-arch": 0, "d-dev": 1, "d-dev2": 1, "d-review": 0}
+    assert read_dispatch_commits(repo, "batch-unknown", run_git, RangeCache(8)) is None
+
+
+@pytest.mark.real_process
+def test_the_roster_count_lists_a_range_once_per_head_and_reads_no_files_or_remote(
+    tmp_path: Path,
+) -> None:
+    repo, _, _ = _project(tmp_path)
+    calls: list[str] = []
+
+    def counted(cwd: Path, argv: Sequence[str]) -> tuple[int, str] | None:
+        calls.append(argv[0])
+        return run_git(cwd, argv)
+
+    cache = RangeCache(8)
+    first = read_dispatch_commits(repo, BATCH, counted, cache)
+    assert sorted(calls) == ["rev-list", "rev-parse", "worktree"]
+    calls.clear()
+
+    assert read_dispatch_commits(repo, BATCH, counted, cache) == first
+    assert sorted(calls) == ["rev-parse", "worktree"]
+
+
+@pytest.mark.real_process
+def test_the_feed_counts_the_commits_of_a_batch_off_the_event_loop(tmp_path: Path) -> None:
+    repo, _, _ = _project(tmp_path)
+    count = composition.roster_commits(repo)
+
+    assert asyncio.run(count(BATCH)) == {"d-arch": 0, "d-dev": 1, "d-dev2": 1, "d-review": 0}
+
+
+def test_an_unanswered_store_read_is_an_unavailable_ledger_for_the_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.console.backend.application.ports import WorkerLedgerUnavailable
+    from harness.console.backend.infrastructure import batch_git
+
+    def unanswered(repo: Path, paths: Sequence[str]) -> object:
+        raise batch_git.LedgerUnavailable("runtime_unavailable: no socket")
+
+    monkeypatch.setattr(batch_git, "read_records", unanswered)
+
+    with pytest.raises(WorkerLedgerUnavailable):
+        asyncio.run(composition.roster_commits(tmp_path)(BATCH))
+
+
+@pytest.mark.real_process
+def test_a_removed_worktree_directory_is_not_looked_up_in_the_worktree_list(
+    tmp_path: Path,
+) -> None:
+    repo, worktree, _ = _project(tmp_path)
+    _git(repo, "worktree", "remove", "--force", str(worktree))
+    calls: list[str] = []
+
+    def counted(cwd: Path, argv: Sequence[str]) -> tuple[int, str] | None:
+        calls.append(argv[0])
+        return run_git(cwd, argv)
+
+    counts = read_dispatch_commits(repo, BATCH, counted, RangeCache(8))
+
+    assert counts == {"d-arch": 0, "d-dev": 1, "d-dev2": 1, "d-review": 0}
+    assert sorted(calls) == ["rev-list", "rev-parse"]
+
+
+def test_the_range_cache_keeps_the_most_recently_used_ranges_up_to_its_size() -> None:
+    cache = RangeCache(2)
+    cache.put(("cwd", "b", "h1"), ("h1",))
+    cache.put(("cwd", "b", "h2"), ("h2",))
+    assert cache.get(("cwd", "b", "h1")) == ("h1",)
+    cache.put(("cwd", "b", "h3"), ("h3",))
+
+    assert cache.get(("cwd", "b", "h2")) is None
+    assert cache.get(("cwd", "b", "h1")) == ("h1",)
+    assert cache.get(("cwd", "b", "h3")) == ("h3",)
 
 
 @pytest.mark.real_process

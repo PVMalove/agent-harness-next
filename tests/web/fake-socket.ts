@@ -199,12 +199,12 @@ export const ROSTER = [
   {
     dispatch_id: "dispatch-dev", batch_id: "batch-885", ticket: "#885", role: "developer", state: "working",
     batch_state: "active", batch_deletable: false, batch_created_at: "2026-11-05T09:55:00+00:00", branch: "feature/issue-885", started_at: "2026-11-05T10:00:00+00:00",
-    last_event_at: "2026-11-05T10:20:00+00:00", silent: false, observation: null, purpose: "work", execution: null, runtime: "claude",
+    last_event_at: "2026-11-05T10:20:00+00:00", silent: false, observation: null, purpose: "work", execution: null, runtime: "claude", commits: 2,
   },
   {
     dispatch_id: "dispatch-rev", batch_id: "batch-885", ticket: "#885", role: "review", state: "working",
     batch_state: "active", batch_deletable: false, batch_created_at: "2026-11-05T09:55:00+00:00", branch: "feature/issue-885", started_at: "2026-11-05T10:05:00+00:00",
-    last_event_at: "2026-11-05T10:06:00+00:00", silent: true, observation: null, purpose: "work", execution: null, runtime: "codex",
+    last_event_at: "2026-11-05T10:06:00+00:00", silent: true, observation: null, purpose: "work", execution: null, runtime: "codex", commits: 0,
   },
 ];
 

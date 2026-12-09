@@ -937,7 +937,9 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     created ("" until the journal view carries it); the roster lists tasks by descending ticket
     number and the batches of one task from newest to oldest. `batch_deletable` is true when the
     coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
-    listed. `runtime` is the `resolved_runtime` of the dispatch record ("" until read)."""
+    listed. `runtime` is the `resolved_runtime` of the dispatch record ("" until read).
+    `commits` is the number of commits the dispatch authored on the batch branch, as
+    `batch.commits` counts them; null until counted or when the batch cannot be read."""
 
     dispatch_id: str
     batch_id: str
@@ -955,6 +957,7 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     purpose: str
     execution: ExecutionSummary | None
     runtime: str
+    commits: Annotated[int, Field(ge=0)] | None
 
 
 class StepsRosterReply(_Envelope):  # type: ignore[explicit-any]

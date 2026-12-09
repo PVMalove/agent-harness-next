@@ -4357,7 +4357,7 @@
     },
     "RosterDispatch": {
       "additionalProperties": false,
-      "description": "A dispatch of the journal view; its timing is \"\" until read, `last_event_at` of a\ndispatch that is not live is when it ended, and `silent` is true for a live dispatch only.\nThe observation is set for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted. `runtime` is the `resolved_runtime` of the dispatch record (\"\" until read).",
+      "description": "A dispatch of the journal view; its timing is \"\" until read, `last_event_at` of a\ndispatch that is not live is when it ended, and `silent` is true for a live dispatch only.\nThe observation is set for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted. `runtime` is the `resolved_runtime` of the dispatch record (\"\" until read).\n`commits` is the number of commits the dispatch authored on the batch branch, as\n`batch.commits` counts them; null until counted or when the batch cannot be read.",
       "properties": {
         "batch_created_at": {
           "title": "Batch Created At",
@@ -4378,6 +4378,18 @@
         "branch": {
           "title": "Branch",
           "type": "string"
+        },
+        "commits": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commits"
         },
         "dispatch_id": {
           "title": "Dispatch Id",
@@ -4452,7 +4464,8 @@
         "observation",
         "purpose",
         "execution",
-        "runtime"
+        "runtime",
+        "commits"
       ],
       "title": "RosterDispatch",
       "type": "object"

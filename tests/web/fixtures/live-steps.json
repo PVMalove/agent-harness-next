@@ -20,7 +20,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "claude"
+        "runtime": "claude",
+        "commits": 0
       },
       {
         "dispatch_id": "dispatch-dev",
@@ -38,7 +39,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "claude"
+        "runtime": "claude",
+        "commits": 2
       },
       {
         "dispatch_id": "dispatch-rev",
@@ -56,7 +58,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "codex"
+        "runtime": "codex",
+        "commits": 0
       },
       {
         "dispatch_id": "dispatch-qa",
@@ -74,7 +77,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "claude"
+        "runtime": "claude",
+        "commits": null
       },
       {
         "dispatch_id": "dispatch-qa-886",
@@ -92,7 +96,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "claude"
+        "runtime": "claude",
+        "commits": 0
       },
       {
         "dispatch_id": "dispatch-dev-887",
@@ -110,7 +115,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "claude"
+        "runtime": "claude",
+        "commits": 1
       },
       {
         "dispatch_id": "dispatch-rev-888",
@@ -128,7 +134,8 @@
         "observation": null,
         "purpose": "work",
         "execution": null,
-        "runtime": "codex"
+        "runtime": "codex",
+        "commits": 0
       }
     ]
   },

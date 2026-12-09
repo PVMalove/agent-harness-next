@@ -334,6 +334,20 @@ describe("the agent activity route", () => {
     expect(document.querySelector("#work-session h2")!.textContent).toBe("#901 · QA");
   });
 
+  test("every row counts the commits its dispatch made from the roster, before any branch is read", () => {
+    const { socket, id } = renderActivity();
+    const other = { ...ROSTER[0], dispatch_id: "dispatch-dev-9", batch_id: "batch-901", ticket: "#901", commits: null };
+    act(() => socket.reply(rosterReply(id, true, [other, ...ROSTER])));
+    expect(row("dispatch-dev").querySelector("[data-commits]")!.textContent).toBe("⎇ 2");
+    // Nothing for a dispatch without commits or not counted yet.
+    expect(row("dispatch-rev").querySelector("[data-commits]")).toBeNull();
+    expect(row("dispatch-dev-9").querySelector("[data-commits]")).toBeNull();
+    // A count that is not a whole number of commits drops the roster.
+    act(() => socket.reply(rosterReply(id, true, [{ ...ROSTER[0], commits: -1 }])));
+    act(() => socket.reply(rosterReply(id, true, [{ ...ROSTER[0], commits: "2" }])));
+    expect(sessionRows()).toEqual(["dispatch-dev-9", "dispatch-dev", "dispatch-rev"]);
+  });
+
   test("the shown session's row is marked even before a row is picked", () => {
     renderActivity();
     expect(row("dispatch-dev").getAttribute("aria-current")).toBe("true");

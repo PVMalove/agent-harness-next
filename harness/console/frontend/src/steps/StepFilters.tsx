@@ -2,8 +2,8 @@
    ◎ awaiting), the task and role pickers, then the sessions grouped by batch. A batch is one header
    line (task · batch · created) whose trash icon appears on hover of that header only, enabled by
    the server's `batch_deletable` (#1355); a session is one row of status icon, role, dispatch,
-   runtime and log kind, the commits it made (`⎇ N`, once the batch's commits were read) and its run
-   time. Only observed facts: a quiet dispatch is not reported as stopped. */
+   runtime and log kind, the commits it made (`⎇ N`: the roster's count, or the batch's commits once
+   they were read) and its run time. Only observed facts: a quiet dispatch is not reported as stopped. */
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../icons";
@@ -227,7 +227,7 @@ export function StepFilters({
                     const state = sessionStatus(entry);
                     const label = deleting ? stateText("deleting") : state === "other" ? stateText(entry.state) : t(STATUS_LABEL[state]);
                     const source = runtimeSource(entry.runtime);
-                    const made = commits[entry.dispatch_id];
+                    const made = commits[entry.dispatch_id] ?? entry.commits;
                     return (
                       <button
                         key={entry.dispatch_id}

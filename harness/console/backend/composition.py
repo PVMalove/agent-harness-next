@@ -10,8 +10,9 @@ adapters into the use cases."""
 
 from __future__ import annotations
 
+import asyncio
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,6 +62,7 @@ from .application.ports import (
     SkillProfilesCollector,
     UpdateDiffReader,
     UpdateHarnessCollector,
+    WorkerLedgerUnavailable,
 )
 from .application.screens import ScreenService
 from .application.task_board import TaskBoardService
@@ -71,7 +73,14 @@ from .domain.approvals import DecisionsSnapshot
 from .domain.snapshots import HOME_TTL_SECONDS
 from .infrastructure import command_journal
 from .infrastructure.advisor import CliAdvisor
-from .infrastructure.batch_git import read_batch_commits, read_context_map
+from .infrastructure.batch_git import (
+    LedgerUnavailable,
+    RangeCache,
+    read_batch_commits,
+    read_context_map,
+    read_dispatch_commits,
+    run_git,
+)
 from .infrastructure.clock import monotonic, utc_now_iso
 from .infrastructure.discovery import Discovery
 from .infrastructure.event_journal import opener
@@ -321,6 +330,27 @@ def worker_steps_query(
     )
 
 
+# The `base..head` commit lists the roster counts keep in memory: one per batch head, so a
+# ledger of a few hundred batches is listed once per server.
+COMMIT_RANGES = 512
+
+
+def roster_commits(
+    repo: Path,
+) -> Callable[[str], Coroutine[object, object, Mapping[str, int] | None]]:
+    """The commits each dispatch of a batch authored, read off the event loop with one shared
+    cache of commit ranges; a store read without an answer is an unavailable ledger."""
+    cache = RangeCache(COMMIT_RANGES)
+
+    async def count(batch_id: str) -> Mapping[str, int] | None:
+        try:
+            return await asyncio.to_thread(read_dispatch_commits, repo, batch_id, run_git, cache)
+        except LedgerUnavailable as exc:
+            raise WorkerLedgerUnavailable(str(exc)) from None
+
+    return count
+
+
 def live_steps(
     events: OrchestrationEvents,
     workers: WorkerStepsQuery,
@@ -339,6 +369,7 @@ def live_steps(
         observation=workers.observation,
         execution=workers.execution,
         settled=workers.settled,
+        commits=roster_commits(workers.repo),
     )
 
 

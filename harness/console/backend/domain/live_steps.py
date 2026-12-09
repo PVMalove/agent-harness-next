@@ -142,6 +142,9 @@ class RosterDispatch:
     # The runtime the dispatch record resolved (`resolved_runtime`: claude, codex, ...); ""
     # until the record is read or when it names none.
     runtime: str = ""
+    # The commits the dispatch authored on the batch branch, as `batch.commits` counts them;
+    # None until counted or when its batch cannot be read.
+    commits: int | None = None
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -163,6 +166,7 @@ class RosterDispatch:
             "purpose": self.purpose,
             "execution": None if self.execution is None else self.execution.to_wire(),
             "runtime": self.runtime,
+            "commits": self.commits,
         }
 
 

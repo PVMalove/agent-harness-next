@@ -410,6 +410,7 @@ export type BatchDeletable = boolean;
 export type BatchId1 = string;
 export type BatchState = string;
 export type Branch = string;
+export type Commits = number | null;
 export type DispatchId3 = string;
 export type ContainerId = string;
 export type Deadline = string;
@@ -1423,6 +1424,8 @@ export interface StepsRosterReply {
  * number and the batches of one task from newest to oldest. `batch_deletable` is true when the
  * coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
  * listed. `runtime` is the `resolved_runtime` of the dispatch record ("" until read).
+ * `commits` is the number of commits the dispatch authored on the batch branch, as
+ * `batch.commits` counts them; null until counted or when the batch cannot be read.
  *
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "RosterDispatch".
@@ -1433,6 +1436,7 @@ export interface RosterDispatch {
   batch_id: BatchId1;
   batch_state: BatchState;
   branch: Branch;
+  commits: Commits;
   dispatch_id: DispatchId3;
   execution: ExecutionSummary | null;
   last_event_at: LastEventAt;
