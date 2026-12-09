@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useI18n } from "../i18n";
 import type { RepoMap, RepoMapFacts } from "../ws/repoMap";
-import { confidenceTone, countBy, fileName, graphNodes, hubs, KIND_SHORT } from "./model";
+import { confidenceTone, countBy, derivedFor, fileName, graphNodes, hubs, KIND_SHORT } from "./model";
 import type { GraphNode } from "./model";
 
 const ZONES: readonly [number, number, string][] = [[10, 192, "01 · Точки входа"], [284, 202, "02 · Ядро / хабы"], [568, 182, "03 · Ошибки / docs"]];
@@ -110,7 +110,7 @@ export function GraphTab({ facts, map, selected, onSelect, onOpen }: {
   const grammars = Array.isArray(p.grammars) ? (p.grammars as { name?: unknown; abi?: unknown }[]) : [];
   const budget = typeof p.max_tokens === "number" ? p.max_tokens : null;
   const python = (str(p.python_tag) ?? "").replace(/^cp(\d)(\d+)$/, "Python $1.$2");
-  const coverage = facts.coverage;
+  const coverage = derivedFor(facts, map) ? facts.coverage : null;
   return (
     <div className="ds-rm-split-graph">
       <section className="ds-panel ds-rm-island" id="repo-graph-panel" aria-label={t("Граф зависимостей модулей")}>

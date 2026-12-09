@@ -39,10 +39,13 @@ export interface RepoMapFacts {
   parsers: { registry: string; pair: string | null; source: string | null;
     grammars: string[]; problem: string | null } | null;
   language_files: Record<string, number>;
-  /** The kernel's kind of each signature, by file path (kernel/repo_map_coverage.py); null without a map. */
+  /** The kernel's kind of each signature, by file path (kernel/repo_map_coverage.py), of the shown
+      map: HEAD's, else the stale one; null without either. */
   symbol_kinds: Record<string, SymbolKind[]> | null;
-  /** The map's files by class and the tracked files it leaves out (null: Git could not tell). */
+  /** The shown map's files by class and the tracked files it leaves out (null: Git could not tell). */
   coverage: { source: number; docs: number; tests: number; excluded: number | null } | null;
+  /** The commit of the map `symbol_kinds` and `coverage` describe; null without a map. */
+  derived_commit: string | null;
   /** Null without a map. */
   general: GeneralMapFacts | null;
 }
@@ -95,7 +98,10 @@ export function parseRepoMapFacts(v: unknown): RepoMapFacts | null {
   const c = v.coverage;
   if (c !== null && (!object(c) || !integer(c.source) || !integer(c.docs) || !integer(c.tests) ||
       !optionalInt(c.excluded))) return null;
-  if ((v.map === null) !== (kinds === null) || (v.map === null) !== (c === null)) return null;
+  // The kinds and the coverage describe the shown map, HEAD's else the stale one, by its commit.
+  const derived = (v.map ?? v.stale_map) as { commit: string } | null;
+  if ((derived === null) !== (kinds === null) || (derived === null) !== (c === null) ||
+      v.derived_commit !== (derived === null ? null : derived.commit)) return null;
   const g = v.general;
   if (g !== null && (!object(g) || Object.keys(g).length !== 4 || !optionalString(g.built_at) ||
       !optionalInt(g.policy_allowed) || !optionalInt(g.budget_excluded) || !optionalInt(g.policy_excluded))) return null;

@@ -161,7 +161,7 @@ export function Banner({ mode, onMode, batches, batch, onBatch, facts, map, task
           </div>
           {mode === "task" && batches && batches.length > 0 && (
             <select className="ds-rm-task-sel" id="repo-task" aria-label={t("Задача для Repo Map")} value={batch ?? ""} onChange={(e) => onBatch(e.target.value)}>
-              {batches.map((b) => <option key={b.batch_id} value={b.batch_id}>{[b.ticket, b.batch_id, word(b.state)].filter(Boolean).join(" · ")}</option>)}
+              {batches.map((b) => <option key={b.batch_id} value={b.batch_id}>{[b.ticket, b.title, b.batch_id, word(b.state)].filter(Boolean).join(" · ")}</option>)}
             </select>
           )}
         </div>

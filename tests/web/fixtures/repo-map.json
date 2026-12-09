@@ -172,6 +172,7 @@
     "tests": 0,
     "excluded": 2
   },
+  "derived_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "stale_map": null,
   "general": {
     "built_at": "2026-12-09T10:00:00Z",

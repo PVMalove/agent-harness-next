@@ -12,7 +12,7 @@ import shutil
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from ....health.report_json import to_json
@@ -54,17 +54,34 @@ from ....orchestration.ledger.lifecycle import STORE_LEDGER_VERSION
 from ....orchestration.runtime_client import RuntimeClient, RuntimeClientError
 from .candidate_facts import candidate_files
 from .clock import monotonic
-from .home_facts import RUNTIME_DOWN, RUNTIME_TIMEOUT_SECONDS, runtime_reason, store_facts
+from .home_facts import (
+    RUNTIME_DOWN,
+    RUNTIME_TIMEOUT_SECONDS,
+    TITLES,
+    TicketTitles,
+    runtime_reason,
+    store_facts,
+)
 
 
-def collect_ledger(repo: Path) -> LedgerView:
+def _titled(repo: Path, view: LedgerView, titles: TicketTitles) -> LedgerView:
+    """`view` with the tracker titles of its batch tickets read so far. A missing title is read
+    in the background, as on Home: a later snapshot shows it."""
+    refs = [batch.ticket for batch in view.batches]
+    titles.request(repo, refs)
+    known = titles.known(repo, refs)
+    view.batches[:] = [replace(batch, title=known.get(batch.ticket, "")) for batch in view.batches]
+    return view
+
+
+def collect_ledger(repo: Path, titles: TicketTitles = TITLES) -> LedgerView:
     """The ledger as the Reports screen reads it, without PR timings."""
-    return load_ledger_view(repo)
+    return _titled(repo, load_ledger_view(repo), titles)
 
 
-def collect_ledger_online(repo: Path) -> LedgerView:
+def collect_ledger_online(repo: Path, titles: TicketTitles = TITLES) -> LedgerView:
     """The ledger with the PR timings of the project's tracker."""
-    return load_reports_view(repo)
+    return _titled(repo, load_reports_view(repo), titles)
 
 
 def read_lock(repo: Path) -> dict[str, object]:
@@ -276,13 +293,17 @@ def repo_map_facts(repo: Path) -> dict[str, object]:
     """HEAD, the general map cached for it (built without seeds) with how it was cut, the tier,
     the parser bundle (null when it cannot be read),
     the latest cached map of another commit when HEAD has none (stale for HEAD),
-    the project languages, the memory status and the tracked files the map leaves out
-    (`git ls-tree`, read-only); never runs the Repo Map CLI."""
+    the project languages, the memory status and the tracked files the shown map (HEAD's, else
+    the stale one) leaves out (`git ls-tree`, read-only); never runs the Repo Map CLI."""
     head = head_commit(repo)
     view, stale = head_maps(repo, head) if head is not None else (None, None)
-    excluded, general = (
-        selection_counts(repo, view) if view is not None else (None, None)
+    # Without a map for HEAD the stale map is counted by the same (current) policy; how a
+    # general map was cut stays HEAD's alone.
+    shown = view if view is not None else stale
+    excluded, selection = (
+        selection_counts(repo, shown) if shown is not None else (None, None)
     )
+    general = selection if view is not None else None
     try:
         parsers: ParserStatus | None = parser_status(repo)
     except Exception:  # an unreadable bundle is shown as unknown, never as installed

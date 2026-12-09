@@ -109,6 +109,8 @@ class BatchSummary:
     pr_created_at: str = ""
     pr_url: str = ""
     pr_state: str = "unknown"
+    # The ticket title the tracker gives; "" while it is unknown (the ledger records none).
+    title: str = ""
 
 
 @dataclass(frozen=True)

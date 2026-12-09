@@ -974,5 +974,6 @@
   "не хватило бюджета токенов": "token budget ran out",
   "Снимок оркестрации ещё не получен": "The orchestration snapshot has not arrived yet",
   "Снимок оркестрации не получен: {code}": "Orchestration snapshot not received: {code}",
-  "нет batch с PR": "no batch with a PR"
+  "нет batch с PR": "no batch with a PR",
+  "карта {commit}": "map {commit}"
 }

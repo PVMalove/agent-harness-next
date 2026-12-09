@@ -12,7 +12,7 @@ const answered = new Set<unknown>();
 beforeEach(() => { FakeSocket.reset(); answered.clear(); });
 
 // Without a cached map the kernel derives no symbol kinds and no coverage.
-const NO_MAP = { ...FACTS, map: null, symbol_kinds: null, coverage: null, general: null };
+const NO_MAP = { ...FACTS, map: null, symbol_kinds: null, coverage: null, derived_commit: null, general: null };
 const BUILD = {
   command_id: "repo-map-build", title: "Построить Repo Map для показанного HEAD", section: "repo-map",
   reversibility: "reversible", reversibility_label: "✔ обратимо", needs_confirmation: false,
@@ -22,7 +22,7 @@ const BUILD = {
 const LEDGER = {
   ...REPORTS,
   batches: [
-    { ...REPORTS.batches[0], batch_id: "batch-1", ticket: "#1412", created_at: "2026-12-02T09:00:00+00:00" },
+    { ...REPORTS.batches[0], batch_id: "batch-1", ticket: "#1412", title: "Repo Map по задаче", created_at: "2026-12-02T09:00:00+00:00" },
     { ...REPORTS.batches[1], batch_id: "batch-2", ticket: "#1409", created_at: "2026-12-01T09:00:00+00:00" },
   ],
 };
@@ -131,6 +131,9 @@ test("«По задаче» reads the Context Package map of the batch: seeds, g
   facts(socket);
   expect(socket.sent.some((body) => body.type === "context_package.map")).toBe(false);
   toTask(socket);
+  // The ticket title is the tracker's; a batch whose title is unknown shows none.
+  expect([...document.querySelectorAll("#repo-task option")].map((option) => option.textContent)).toEqual([
+    "#1412 · Repo Map по задаче · batch-1 · В работе", "#1409 · batch-2 · В работе"]);
   expect(socket.request("context_package.map")).toMatchObject({ batch: "batch-1" });
   expect(socket.request("context_package.map")).not.toHaveProperty("force");
   taskMap(socket);
@@ -227,13 +230,27 @@ test("a truncated or failed build is an explicit error and never becomes a map",
 test("without a map for HEAD the latest cached map shows, marked stale, with Rebuild", () => {
   const { socket } = open();
   const stale = { ...FACTS.map, commit: "0123456789abcdef0123456789abcdef01234567" };
-  facts(socket, { ...NO_MAP, stale_map: stale });
+  // The kernel derives the kinds and the coverage from the stale map and names its commit.
+  facts(socket, { ...NO_MAP, stale_map: stale, symbol_kinds: FACTS.symbol_kinds, coverage: FACTS.coverage, derived_commit: stale.commit });
   const banner = document.querySelector("#repo-stale") as HTMLElement;
   expect(banner.textContent).toContain("устарела для HEAD");
   expect(banner.textContent).toContain("0123456789ab");
   act(() => fireEvent.click(within(banner).getByRole("button", { name: "Перестроить" })));
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(rows().map(([name]) => name)).toContain("core.py");
+  const cover = document.querySelector("#repo-coverage")!;
+  expect(cover.textContent).toContain(`${"карта"} 0123456789ab`);
+  expect([...cover.querySelectorAll(".ds-rm-cov-cell b")].map((cell) => cell.textContent)).toEqual(
+    [FACTS.coverage.source, FACTS.coverage.docs, FACTS.coverage.tests, FACTS.coverage.excluded].map(String));
+  expect([...document.querySelectorAll("#repo-file .ds-rm-ce-kind")].map((kind) => kind.textContent)).toEqual(["function", "class"]);
+});
+
+test("kinds and coverage named for a commit other than the shown map are refused", () => {
+  const { socket } = open();
+  const stale = { ...FACTS.map, commit: "0123456789abcdef0123456789abcdef01234567" };
+  facts(socket, { ...NO_MAP, stale_map: stale, symbol_kinds: FACTS.symbol_kinds, coverage: FACTS.coverage, derived_commit: FACTS.head });
+  expect(document.querySelector(".ds-alert[data-code]")).not.toBeNull();
+  expect(document.querySelector("#repo-stale")).toBeNull();
 });
 
 test("a paged snapshot is assembled before display and an expired page is an explicit error", () => {

@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { FileGlyph } from "../repomap/FileGlyph";
-import { dirOf, fileName, highlight, hubs, isDocument, KIND_SHORT, languageOf, parserTone, relations, taskPlace } from "../repomap/model";
+import { derivedFor, dirOf, fileName, highlight, hubs, isDocument, KIND_SHORT, languageOf, parserTone, relations, taskPlace } from "../repomap/model";
 import type { TaskGroup } from "../repomap/model";
 import { PARSER_WORDS } from "../ws/repoMap";
 import type { MapEdge, RepoMap, RepoMapFacts, SymbolKind } from "../ws/repoMap";
@@ -118,7 +118,9 @@ function Symbols({ map, kinds, query, selected, onSelect }: {
 /** The coverage of the map by file class and the parser languages under the left list. */
 function Coverage({ facts, map }: { facts: RepoMapFacts; map: RepoMap | null }) {
   const { t } = useI18n();
-  const c = facts.coverage;
+  const c = derivedFor(facts, map) ? facts.coverage : null;
+  // Counted on the stale map: its commit is named, never passed off as HEAD's.
+  const other = c && map && map.commit !== facts.head ? t("карта {commit}", { commit: map.commit.slice(0, 12) }) : "";
   const grammars: unknown = map?.parser_provenance.grammars;
   const grammar: unknown = Array.isArray(grammars) ? grammars[0] : null;
   const abi = grammar && typeof grammar === "object" && "abi" in grammar ? String((grammar as { abi: unknown }).abi) : null;
@@ -128,7 +130,7 @@ function Coverage({ facts, map }: { facts: RepoMapFacts; map: RepoMap | null }) 
     <div className="ds-rm-cov" id="repo-coverage">
       <div className="ds-rm-cov-head">
         <span className="ds-rm-label">{t("Покрытие и парсер")}</span>
-        <span className="ds-rm-faint ds-rm-mono">{[languages, abi ? `ABI ${abi}` : ""].filter(Boolean).join(" · ") || "—"}</span>
+        <span className="ds-rm-faint ds-rm-mono">{[other, languages, abi ? `ABI ${abi}` : ""].filter(Boolean).join(" · ") || "—"}</span>
       </div>
       <div className="ds-rm-cov-grid">
         {cells.map(([label, value]) => (
@@ -167,7 +169,7 @@ function FileDetail({ map, facts, path, groups, taskMode, onSelect, onGraph }: {
   const file = map?.files.find((f) => f.path === path) ?? null;
   const tone = parserTone(file?.parser_status);
   const place = taskMode && groups ? taskPlace(groups, path) : null;
-  const kinds = facts.map && file ? facts.symbol_kinds?.[file.path] ?? null : null;
+  const kinds = derivedFor(facts, map) && file ? facts.symbol_kinds?.[file.path] ?? null : null;
   const signatures = file?.signatures ?? [];
   const provenance = map?.parser_provenance ?? {};
   const engine = [typeof provenance.core_version === "string" ? `tree-sitter ${provenance.core_version}` : null,
@@ -237,7 +239,7 @@ export function FilesTab({ map, facts, taskMode, groups, leftMode, onLeftMode, s
     ) : <p className="ds-rm-note">{t("Файлов нет")}</p>;
   } else if (!map) list = <p className="ds-rm-note">{t("Кэша карты для HEAD нет")}</p>;
   else if (leftMode === "tree") list = <Tree map={map} query={needle} selected={selected} onSelect={onSelect} />;
-  else list = <Symbols map={map} kinds={facts.map ? facts.symbol_kinds : null} query={needle} selected={selected} onSelect={onSelect} />;
+  else list = <Symbols map={map} kinds={derivedFor(facts, map) ? facts.symbol_kinds : null} query={needle} selected={selected} onSelect={onSelect} />;
   const modes: [LeftMode, string][] = [["map", taskMode ? "Карта" : "Хабы"], ["tree", "Дерево"], ["symbols", "Символы"]];
   return (
     <div className="ds-rm-split-files">

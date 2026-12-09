@@ -38,6 +38,8 @@ export interface BatchSummary {
   pr_created_at: string;
   pr_url: string;
   pr_state: string;
+  /** The tracker title of the ticket, "" while unknown; absent in a payload of an older server. */
+  title?: string;
 }
 
 export interface ReportHead {
@@ -241,7 +243,7 @@ const figures =
   (value) =>
     exact(Object.fromEntries(keys.map((key) => [key, nullable(count)])))(value);
 
-const batch = exact({
+const BATCH = {
   batch_id: string,
   ticket: string,
   state: string,
@@ -250,7 +252,10 @@ const batch = exact({
   pr_created_at: string,
   pr_url: string,
   pr_state: string,
-});
+};
+// `title` is additive: a batch carries it from the current server and lacks it from an older one.
+const batch: Check = (value) =>
+  isObject(value) && (Object.hasOwn(value, "title") ? exact({ ...BATCH, title: string }) : exact(BATCH))(value);
 const reportHead = exact({
   dispatch_id: string,
   batch_id: string,

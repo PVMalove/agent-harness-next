@@ -256,6 +256,10 @@ describe("Reports, Orchestration, Recovery and Container route reads", () => {
 
   test("the parsers accept the server shapes and refuse an extra or missing field", () => {
     expect(parseReports(LEDGER)).toEqual(LEDGER);
+    // The ticket title is additive: a batch with it is read, one with a non-string title is not.
+    const titled = { ...LEDGER, batches: [{ ...BATCH, title: "Карта задачи" }] };
+    expect(parseReports(titled)).toEqual(titled);
+    expect(parseReports({ ...LEDGER, batches: [{ ...BATCH, title: null }] })).toBeNull();
     expect(parseReports({ ...LEDGER, reports_kpi: { ...LEDGER.reports_kpi, extra: 1 } })).toBeNull();
     expect(parseReports({ ...LEDGER, version: 1 })).toBeNull();
     expect(parseReports({ ...LEDGER, evidence: [{ ...LEDGER.evidence[0], qa_run: "fresh" }] })).toBeNull();

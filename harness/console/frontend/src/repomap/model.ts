@@ -2,7 +2,7 @@
    (repo_map.snapshot) and the task map of a Context Package (context_package.map). Pure
    functions over the parsed replies; the components only lay them out and translate. */
 import type { ContextMap, EdgeConfidence, EdgeKind, GraphVia, SeedSource } from "../ws/contextMap";
-import type { MapEdge, MapFile, RepoMap } from "../ws/repoMap";
+import type { MapEdge, MapFile, RepoMap, RepoMapFacts } from "../ws/repoMap";
 
 export type Tone = "ok" | "warn" | "err" | "idle";
 
@@ -160,6 +160,11 @@ export function outsideCount(task: ContextMap): number {
 }
 
 /** A share in percent for a bar, never below 2% for a non-zero value. */
+/** The kernel's symbol kinds and coverage describe `map` only when they name its commit: HEAD's
+    map, else the stale one; a map built here for HEAD has none until the next snapshot. */
+export const derivedFor = (facts: RepoMapFacts, map: RepoMap | null): boolean =>
+  map !== null && facts.derived_commit === map.commit;
+
 export const share = (value: number, total: number): number =>
   total > 0 ? Math.max(value > 0 ? 2 : 0, Math.min(100, (value / total) * 100)) : 0;
 

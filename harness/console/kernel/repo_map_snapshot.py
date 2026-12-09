@@ -32,6 +32,7 @@ _FIELDS = frozenset(
         "language_files",
         "symbol_kinds",
         "coverage",
+        "derived_commit",
         "general",
     }
 )
@@ -63,7 +64,8 @@ class RepoMapFacts:
     """What the Repo Map screen shows; `head` is None outside a Git repository with commits,
     `view` without a cached map for HEAD and `parsers` when the bundle cannot be read.
     `excluded` counts the files tracked at the map's commit that the map leaves out; None when
-    there is no map or Git cannot tell."""
+    there is no map or Git cannot tell. The symbol kinds and the coverage describe the shown map:
+    `view`, else the `stale` map, whose commit `derived_commit` names in the payload."""
 
     head: str | None
     view: RepoMapView | None
@@ -77,9 +79,14 @@ class RepoMapFacts:
     # How `view`, the general map of HEAD (built without seeds), was cut; None without a map.
     general: MapSelection | None = None
 
+    @property
+    def derived(self) -> RepoMapView | None:
+        """The map the symbol kinds and the coverage describe: HEAD's, else the stale one."""
+        return self.view if self.view is not None else self.stale
+
     def to_payload(self) -> dict[str, object]:
         """The JSON object of a `repo_map.snapshot` reply."""
-        memory, parsers = self.memory, self.parsers
+        memory, parsers, derived = self.memory, self.parsers, self.derived
         return {
             "head": self.head,
             "map": None if self.view is None else self.view.payload,
@@ -120,10 +127,11 @@ class RepoMapFacts:
                 "problem": parsers.problem,
             },
             "language_files": dict(self.language_files),
-            "symbol_kinds": None if self.view is None else symbol_kinds(self.view),
+            "symbol_kinds": None if derived is None else symbol_kinds(derived),
             "coverage": None
-            if self.view is None
-            else coverage(self.view, self.excluded).to_payload(),
+            if derived is None
+            else coverage(derived, self.excluded).to_payload(),
+            "derived_commit": None if derived is None else derived.commit,
             "general": None
             if self.view is None or self.general is None
             else self.general.to_payload(),
@@ -147,7 +155,12 @@ class RepoMapFacts:
                 raise ValueError(parsed_stale)
             stale = parsed_stale
         files = _object(found["language_files"], None)
-        excluded = _derived(view, found["symbol_kinds"], found["coverage"])
+        excluded = _derived(
+            view if view is not None else stale,
+            found["symbol_kinds"],
+            found["coverage"],
+            found["derived_commit"],
+        )
         general = _optional(found["general"], _general)
         if view is None and general is not None:
             raise ValueError("the general map facts need a map")
@@ -164,13 +177,18 @@ class RepoMapFacts:
         )
 
 
-def _derived(view: RepoMapView | None, kinds: object, found: object) -> int | None:
+def _derived(
+    view: RepoMapView | None, kinds: object, found: object, commit: object
+) -> int | None:
     """The `excluded` count of the payload; the kinds and the class counts must be the ones the
-    kernel derives from the map, and both are null without a map."""
+    kernel derives from the shown map (HEAD's, else the stale one), `commit` must name that map's
+    commit, and all three are null without a map."""
     if view is None:
-        if kinds is not None or found is not None:
+        if kinds is not None or found is not None or commit is not None:
             raise ValueError("symbol kinds and coverage need a map")
         return None
+    if commit != view.commit:
+        raise ValueError("symbol kinds and coverage name another commit")
     fields = _object(found, _COVERAGE_FIELDS)
     excluded = _optional(fields["excluded"], _int)
     if kinds != symbol_kinds(view) or found != coverage(view, excluded).to_payload():
