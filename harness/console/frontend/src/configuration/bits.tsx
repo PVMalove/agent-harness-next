@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
+import { jsonLines } from "./model";
 import type { JsonLine, Tone } from "./model";
 
 export function Pill({ tone, children, dot = true, id }: { tone: Tone; children: ReactNode; dot?: boolean; id?: string }) {
@@ -80,3 +81,12 @@ export function JsonCode({ lines, label, focus, id }: { lines: readonly JsonLine
     </div>
   );
 }
+
+/** A list or a map as coloured, indented JSON lines; any other value as one line of code. */
+export function JsonValue({ value, label }: { value: unknown; label: string }) {
+  if (value !== null && typeof value === "object") return <JsonCode lines={jsonLines(value)} label={label} />;
+  return <code>{typeof value === "string" ? value : JSON.stringify(value)}</code>;
+}
+
+/** Whether `value` is a list or a map, which `JsonValue` prints over several lines. */
+export const isStructured = (value: unknown): boolean => value !== null && typeof value === "object";

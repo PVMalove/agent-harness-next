@@ -1095,7 +1095,6 @@
   "обязательно (confirmAll)": "required (confirmAll)",
   "откат версий в TUI": "version rollback in the TUI",
   "отклоняет симлинки": "rejects symlinks",
-  "подсказка у каждого поля": "a hint at every field",
   "показан документ по умолчанию": "the default document is shown",
   "порог": "threshold",
   "порог не задан": "no threshold set",

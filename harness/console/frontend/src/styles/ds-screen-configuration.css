@@ -180,6 +180,9 @@
 .ds-cf-info[aria-expanded="true"] { background: var(--ds-accent); color: var(--ds-on-accent); }
 .ds-cf-param-info { display: flex; flex-direction: column; gap: 4px; padding: 6px 9px; border: 1px solid var(--ds-line); border-radius: 8px; background: var(--ds-raised); color: var(--ds-muted); font-size: var(--ds-fs-1); line-height: 1.42; cursor: default; }
 .ds-cf-param-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; color: var(--ds-faint); font-family: var(--ds-mono); }
+.ds-cf-param-json { display: flex; flex-direction: column; gap: 4px; color: var(--ds-faint); }
+.ds-cf-param-json .ds-cf-code { max-height: 220px; flex: none; }
+.ds-cf-change .ds-cf-code { max-height: 200px; flex: none; margin-top: 4px; }
 .ds-cf-param-rec { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .ds-cf-param-rec code { font-family: var(--ds-mono); color: var(--ds-fg); }
 .ds-cf-ctl.ds-input { min-height: 26px; padding: 2px 8px; border-radius: 8px; background: var(--ds-surface); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }

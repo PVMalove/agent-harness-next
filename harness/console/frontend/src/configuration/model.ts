@@ -129,3 +129,27 @@ export function fileState(facts: ConfigurationFacts, name: ConfigName): readonly
   if (file.error) return ["ошибка", "err"];
   return file.exists ? ["valid", "ok"] : ["нет файла", "warn"];
 }
+
+/** The parameters of a node in the order of the served file: the keys the file holds come as it
+    lists them, the keys it lacks follow in catalog order. */
+export function inFileOrder(facts: ConfigurationFacts, params: readonly WizardParam[]): WizardParam[] {
+  const position = new Map<string, Map<string, number>>();
+  const index = (file: ConfigName) => {
+    let found = position.get(file);
+    if (!found) {
+      found = new Map<string, number>();
+      const walk = (value: unknown, path: string[]) => {
+        if (value === null || typeof value !== "object" || Array.isArray(value)) return;
+        for (const [key, child] of Object.entries(value as JsonObject)) {
+          found!.set([...path, key].join("."), found!.size);
+          walk(child, [...path, key]);
+        }
+      };
+      walk(facts.files[file].document, []);
+      position.set(file, found);
+    }
+    return found;
+  };
+  const rank = (param: WizardParam) => index(param.file).get(param.path.join(".")) ?? Number.MAX_SAFE_INTEGER;
+  return params.map((param, order) => ({ param, order })).sort((a, b) => rank(a.param) - rank(b.param) || a.order - b.order).map((item) => item.param);
+}

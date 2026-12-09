@@ -6,12 +6,12 @@
    confirmed `configuration-apply`. */
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
-import type { ConfigName, ConfigurationFacts, WizardParam } from "../ws/projectScreens";
+import type { ConfigName, ConfigurationFacts, JsonObject, WizardParam } from "../ws/projectScreens";
 import { AiChat } from "./AiChat";
-import { JsonCode, NoData, Pill } from "./bits";
+import { JsonCode, JsonValue, NoData, Pill, isStructured } from "./bits";
 import { jsonEqual } from "./changes";
 import type { ConfigurationDraft } from "./draft";
-import { draftValue, fileState, jsonLines, keyOf, leafOf, outline, servedValue, shown } from "./model";
+import { draftValue, fileState, inFileOrder, jsonLines, keyOf, leafOf, outline, servedValue, shown } from "./model";
 import type { TreeNode } from "./model";
 
 const SCALAR: ReadonlySet<string> = new Set(["enum", "boolean", "integer", "number", "string"]);
@@ -64,6 +64,64 @@ function NumberField({ param, label, value, onChange }: { param: WizardParam; la
         setText(event.target.value);
         const number = parse(event.target.value);
         if (number !== null) onChange(number);
+      }}
+    />
+  );
+}
+
+/** One scalar of a list or a map as the user typed it: a number for `integer` and `number` items,
+    the text itself for `string`; null when the text is not such a value. */
+function scalarOf(text: string, type: string): string | number | null {
+  if (type === "string") return text;
+  if (text === "" || !Number.isFinite(Number(text))) return null;
+  const number = Number(text);
+  return type === "integer" && !Number.isInteger(number) ? null : number;
+}
+
+/** A list of scalars as lines, one item per line, or a map of scalars as `key: value` lines. Only
+    text that is whole and valid reaches the draft; the field keeps its own text meanwhile. */
+function LinesField({ param, label, value, onChange }: { param: WizardParam; label: string; value: unknown; onChange: (value: unknown) => void }) {
+  const type = param.item_type ?? "string";
+  const map = param.type === "object";
+  const lines = (current: unknown): string => {
+    if (map) return current !== null && typeof current === "object" && !Array.isArray(current) ? Object.entries(current as JsonObject).map(([key, item]) => `${key}: ${String(item)}`).join("\n") : "";
+    return Array.isArray(current) ? current.map(String).join("\n") : "";
+  };
+  const parse = (text: string): unknown | undefined => {
+    const rows = text.split("\n").map((row) => row.trim()).filter((row) => row !== "");
+    if (!map) {
+      const items = rows.map((row) => scalarOf(row, type));
+      return items.some((item) => item === null) ? undefined : items;
+    }
+    const entries: [string, string | number][] = [];
+    for (const row of rows) {
+      const cut = row.indexOf(":");
+      const item = cut < 1 ? null : scalarOf(row.slice(cut + 1).trim(), type);
+      if (item === null) return undefined;
+      entries.push([row.slice(0, cut).trim(), item]);
+    }
+    return Object.fromEntries(entries);
+  };
+  const outer = value === undefined ? "" : lines(value);
+  const [text, setText] = useState(outer);
+  useEffect(() => {
+    setText((typed) => {
+      const parsed = parse(typed);
+      return parsed !== undefined && jsonEqual(parsed, value) ? typed : outer;
+    });
+  }, [outer]);
+  return (
+    <textarea
+      className="ds-input ds-cf-ctl ds-cf-ctl-json"
+      aria-label={label}
+      spellCheck={false}
+      rows={Math.min(Math.max(text.split("\n").length, 2), 8)}
+      aria-invalid={text.trim() !== "" && parse(text) === undefined ? true : undefined}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        const parsed = parse(event.target.value);
+        if (parsed !== undefined) onChange(parsed);
       }}
     />
   );
@@ -132,6 +190,7 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
     );
   }
   if (param.type === "integer" || param.type === "number") return <NumberField param={param} label={label} value={value} onChange={onChange} />;
+  if ((param.type === "array" || param.type === "object") && param.item_type) return <LinesField param={param} label={label} value={value} onChange={onChange} />;
   if (param.type === "array" || param.type === "object" || param.type === "json") return <JsonField label={label} value={value} onChange={onChange} />;
   return (
     <input
@@ -181,7 +240,7 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
             </button>
             {dirty && <Pill tone="warn" dot={false}>{t("изменено")}</Pill>}
           </span>
-          <small>{`${leafOf(param)} · ${t("умолч")}: ${param.default === null ? "—" : shown(param.default)}`}</small>
+          <small>{`${t(param.label).endsWith(leafOf(param)) ? "" : `${leafOf(param)} · `}${t("умолч")}: ${param.default === null ? "—" : isStructured(param.default) ? (Array.isArray(param.default) ? `[${param.default.length}]` : "{…}") : shown(param.default)}`}</small>
         </span>
         <span onClick={(event) => event.stopPropagation()}>
           <Control param={param} value={value} onChange={onSet} />
@@ -194,11 +253,17 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
             <span>{`$.${param.path.join(".")}`}</span>
             <span>{`${t("тип")}: ${param.type}`}</span>
             {limits && <span>{limits}</span>}
-            <span>{`${t("сейчас в файле")}: ${shown(servedValue(facts, param))}`}</span>
+            {isStructured(servedValue(facts, param)) ? null : <span>{`${t("сейчас в файле")}: ${shown(servedValue(facts, param))}`}</span>}
           </span>
+          {isStructured(servedValue(facts, param)) && (
+            <span className="ds-cf-param-json">
+              <span>{t("сейчас в файле")}:</span>
+              <JsonValue value={servedValue(facts, param)} label={`${t("сейчас в файле")}: ${param.path.join(".")}`} />
+            </span>
+          )}
           <span className="ds-cf-param-rec" id={`configuration-recommendation-${keyOf(param)}`}>
             <span>
-              {t("Рекомендация консоли:")} {recommendation ? <code>{shown(recommendation.value)}</code> : t("нет рекомендации")}
+              {t("Рекомендация консоли:")} {recommendation ? (isStructured(recommendation.value) ? null : <code>{shown(recommendation.value)}</code>) : t("нет рекомендации")}
               {recommendation?.reason ? ` — ${recommendation.reason}` : ""}
             </span>
             <span className="ds-cf-actions">
@@ -334,12 +399,10 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
               <button type="button" className="ds-btn ds-btn-sm" onClick={() => draft.revert(param.file, param.path)}>
                 {t("Сбросить")}
               </button>
-            ) : (
-              <span className="ds-cf-meta ds-cf-sans">{t("подсказка у каждого поля")}</span>
-            )}
+            ) : null}
           </div>
           <div className="ds-cf-params" data-scroll="list">
-            {node.params.map((item) => (
+            {inFileOrder(facts, node.params).map((item) => (
               <ParamRow
                 key={keyOf(item)}
                 facts={facts}

@@ -117,6 +117,8 @@ export interface WizardParam {
   path: string[];
   label: string;
   type: string;
+  /** The scalar type of the items of a list or of the values of a map; absent or null otherwise. */
+  item_type?: string | null;
   choices: (string | number | boolean)[];
   default: unknown;
   minimum: number | null;
@@ -297,11 +299,11 @@ const wizardFields: Record<string, Check> = {
   minimum: (value) => value === null || typeof value === "number",
   description: string,
 };
-const wizardParam = exact(wizardFields);
-const recommended = exact({
-  ...wizardFields,
-  recommendation: nullable(exact({ value: () => true, reason: string })),
-});
+const withItems: Record<string, Check> = { ...wizardFields, item_type: nullable(string) };
+const withRecommendation = { recommendation: nullable(exact({ value: () => true, reason: string })) };
+/** A parameter as an older server sends it (without item_type or recommendation) or as the current one does. */
+const wizardParam = (value: unknown) =>
+  [wizardFields, withItems, { ...wizardFields, ...withRecommendation }, { ...withItems, ...withRecommendation }].some((schema) => exact(schema)(value));
 const configVersion = exact({
   id: string,
   created_at: string,
@@ -335,7 +337,7 @@ export function parseConfiguration(value: unknown): ConfigurationFacts | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const { wizard, versions, version, hook_policy, adapter_cli, ...facts } = value as Record<string, unknown>;
   if (!configuration(facts)) return null;
-  if (wizard !== undefined && wizard !== null && !list((item) => wizardParam(item) || recommended(item))(wizard)) return null;
+  if (wizard !== undefined && wizard !== null && !list(wizardParam)(wizard)) return null;
   if (versions !== undefined && !list(configVersion)(versions)) return null;
   if (version !== undefined && !selectedVersion(version)) return null;
   if (hook_policy !== undefined && !hookPolicy(hook_policy)) return null;

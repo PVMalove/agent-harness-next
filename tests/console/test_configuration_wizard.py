@@ -119,6 +119,14 @@ def test_a_setting_the_console_does_not_name_is_labelled_by_its_key() -> None:
     by_key = _catalog()
     assert (
         by_key[("orchestration.json", ("repo_map_policy", "max_files"))]["label"]
-        == "repo_map_policy · max_files"
+        == "max_files"
     )
     assert by_key[("project.json", ("qa_gate_commands",))]["type"] == "array"
+
+
+def test_a_list_and_a_map_of_scalars_name_the_type_of_their_items() -> None:
+    by_key = _catalog()
+    assert by_key[("project.json", ("qa_gate_commands",))]["item_type"] == "string"
+    assert by_key[("project.json", ("story_points", "hours"))]["item_type"] == "number"
+    assert by_key[("project.json", ("story_points", "scale"))]["item_type"] == "integer"
+    assert by_key[("orchestration.json", ("provider_profiles",))]["item_type"] is None

@@ -137,6 +137,17 @@ def _leaves(
     return found
 
 
+def _item_type(node: JsonObject) -> str | None:
+    """The scalar type of a list's items or of a map's values; None for any other setting."""
+    holder = (
+        node.get("items")
+        if node.get("type") == "array"
+        else node.get("additionalProperties")
+    )
+    kind = holder.get("type") if isinstance(holder, dict) else None
+    return kind if isinstance(kind, str) and kind in _SCALARS else None
+
+
 def _kind(node: JsonObject) -> object:
     if isinstance(node.get("enum"), list):
         return "enum"
@@ -200,7 +211,11 @@ def wizard_parameters(
         node = nodes.get((file, path))
         if node is None:
             continue
-        group, label = known.get((file, path)) or (_FILE_GROUP[file], " · ".join(path))
+        # The outline names the object, so a setting is labelled by the rest of its path.
+        group, label = known.get((file, path)) or (
+            _FILE_GROUP[file],
+            ".".join(path[1:] or path),
+        )
         choices = node.get("enum")
         found.append(
             {
@@ -209,6 +224,7 @@ def wizard_parameters(
                 "path": list(path),
                 "label": label,
                 "type": _kind(node),
+                "item_type": _item_type(node),
                 "choices": list(choices) if isinstance(choices, list) else [],
                 "default": node.get("default"),
                 "minimum": node.get("minimum"),

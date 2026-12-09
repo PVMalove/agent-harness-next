@@ -35,6 +35,7 @@ function renderPage(value: unknown = CONFIGURATION, profiles: unknown = SKILL_PR
   return { socket, request };
 }
 
+const fieldsPanel = () => document.querySelector("#configuration-fields") as HTMLElement;
 const content = () => document.querySelector("main#content")?.textContent ?? "";
 const starts = (socket: FakeSocket) => socket.sent.filter((body) => body.type === "job.start");
 const tab = (name: string) => act(() => fireEvent.click(screen.getByRole("tab", { name: new RegExp(name) })));
@@ -49,7 +50,14 @@ const edit = (name: string, document: unknown) => {
   const text = typeof document === "string" ? document : JSON.stringify(document, null, 2);
   act(() => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value: text } }));
 };
-const changeRows = () => [...document.querySelectorAll("#configuration-changes li")].map((item) => item.querySelector("span")?.textContent);
+/** A draft row as text: a list or a map is printed as indented lines, read back here as compact JSON. */
+const changeRows = () =>
+  [...document.querySelectorAll("#configuration-changes li")].map((item) => {
+    const lines = [...item.querySelectorAll(".ds-cf-j-code")].map((line) => line.textContent ?? "");
+    const head = item.querySelector("span")!.cloneNode(true) as HTMLElement;
+    head.querySelector(".ds-cf-code")?.remove();
+    return lines.length > 0 ? `${head.textContent}${JSON.stringify(JSON.parse(lines.join("")))}` : head.textContent;
+  });
 const param = (key: string) => document.querySelector(`[data-param="${key}"]`) as HTMLElement;
 const PROJECT = CONFIGURATION.files["project.json"].document;
 const WIZARD = [
@@ -270,6 +278,35 @@ describe("the Configuration route", () => {
     expect(field.getAttribute("aria-invalid")).toBeNull();
     tab("Diff и версии");
     expect(changeRows().join(" ")).toContain("qa_gate_commands");
+  });
+
+  test("a list of scalars is edited one item per line; a bad line is refused, a good text reaches the draft", () => {
+    const list = { group: "project", file: "project.json", path: ["qa_gate_commands"], label: "qa_gate_commands", type: "array", item_type: "string", choices: [], default: null, minimum: null, description: "", recommendation: null };
+    const numbers = { group: "project", file: "project.json", path: ["story_points", "scale"], label: "scale", type: "array", item_type: "integer", choices: [], default: null, minimum: null, description: "", recommendation: null };
+    renderPage({ ...CONFIGURATION, wizard: [...WIZARD, list, numbers] });
+    tab("Параметры");
+    act(() => fireEvent.click(within(screen.getByRole("tree")).getAllByRole("treeitem", { name: /корневые ключи/ })[1]!));
+    const field = screen.getByLabelText("qa_gate_commands") as HTMLTextAreaElement;
+    act(() => fireEvent.change(field, { target: { value: "make lint\nmake test" } }));
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    tab("Diff и версии");
+    expect(changeRows().join(" ")).toContain('qa_gate_commands');
+    tab("Параметры");
+    act(() => fireEvent.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: /story_points/ })));
+    const scale = screen.getByLabelText("scale") as HTMLTextAreaElement;
+    act(() => fireEvent.change(scale, { target: { value: "1\n2\nx" } }));
+    expect(scale.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("the fields of an object follow the order of the file, then the catalog order", () => {
+    const base = { group: "project", file: "project.json", label: "", type: "integer", choices: [], default: null, minimum: null, description: "", recommendation: null };
+    const wizard = ["scale", "fast_threshold", "gray_zone", "full_threshold"].map((key) => ({ ...base, path: ["story_points", key], label: key }));
+    const document = { ...PROJECT, story_points: { fast_threshold: 3, full_threshold: 5, gray_zone: 4 } };
+    renderPage({ ...CONFIGURATION, files: { ...CONFIGURATION.files, "project.json": { ...CONFIGURATION.files["project.json"], document } }, wizard });
+    tab("Параметры");
+    act(() => fireEvent.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: /story_points/ })));
+    const order = [...fieldsPanel().querySelectorAll("[data-param]")].map((item) => item.getAttribute("data-param"));
+    expect(order).toEqual(["fast_threshold", "full_threshold", "gray_zone", "scale"].map((key) => `project.json:story_points.${key}`));
   });
 
   test("a JSON edit and a Parameters answer share one draft", () => {

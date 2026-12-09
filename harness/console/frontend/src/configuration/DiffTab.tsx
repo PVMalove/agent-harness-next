@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { CONFIG_NAMES, parseConfiguration } from "../ws/projectScreens";
 import type { ConfigName, ConfigurationFacts } from "../ws/projectScreens";
-import { JsonCode, Pill } from "./bits";
+import { JsonCode, JsonValue, Pill, isStructured } from "./bits";
 import { draftRequest } from "./changes";
 import type { ConfigurationDraft } from "./draft";
 import { shortDigest } from "./format";
@@ -139,7 +139,8 @@ export function DiffTab({ facts, draft, block, onRun }: {
             {changes.map((change) => (
               <li className="ds-cf-change" key={`${change.file}:${change.path.join(".")}`}>
                 <span>
-                  <code>{`${change.file} → ${change.path.join(".")}`}</code> {"remove" in change ? t("удалить") : <code>{JSON.stringify(change.value)}</code>}
+                  <code>{`${change.file} → ${change.path.join(".")}`}</code> {"remove" in change ? t("удалить") : isStructured(change.value) ? null : <code>{JSON.stringify(change.value)}</code>}
+                  {!("remove" in change) && isStructured(change.value) ? <JsonValue value={change.value} label={change.path.join(".")} /> : null}
                 </span>
                 <button type="button" className="ds-btn ds-btn-sm" aria-label={t("Убрать правку {path}", { path: change.path.join(".") })} onClick={() => draft.revert(change.file, change.path)}>
                   ×
