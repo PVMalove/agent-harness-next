@@ -51,22 +51,6 @@
   .decision-action > .btn { width: 100%; white-space: normal; }
 }
 
-/* Harness · Обзор: the maintenance panel under the installation and pipeline usage panels. */
-.harness-page > .command-refusal { margin-bottom: 12px; }
-.harness-maintenance .panel-head { padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
-.harness-maintenance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.harness-maintenance-actions .btn { padding: 4px 8px; font-size: var(--fs-1); }
-.harness-maintenance-body { padding: 12px 16px 12px; font-size: var(--fs-1); }
-.harness-maintenance-body h3 { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; color: var(--muted); font-size: var(--fs-1); }
-.harness-maintenance-body h3:first-child { margin-top: 0; }
-.harness-maintenance-body p { margin: 0 0 8px; }
-.harness-maintenance-lines { margin: 0; padding: 0; list-style: none; font: var(--fs-1)/1.7 var(--mono); }
-.harness-maintenance-error { color: var(--err); }
-.harness-plan { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font: var(--fs-1)/1.7 var(--mono); overflow-wrap: anywhere; }
-.harness-plan code { word-break: break-all; }
-.worktree-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--rule); font: var(--fs-1) var(--mono); }
-.worktree-row > span { min-width: 0; overflow-wrap: anywhere; }
-.worktree-row .btn { flex: none; padding: 4px 8px; font-size: var(--fs-1); }
 /* Reports: the mockup's report rows and one status/search row; the TUI's text filters fold under
    «Ещё фильтры», the report sections and the QA log keep the untrusted text wrapped. */
 .reports-page > .command-refusal { margin-bottom: 12px; }
@@ -344,8 +328,6 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .orch-heartbeat { white-space: nowrap; }
 .board-open { display: inline-flex; align-items: center; gap: 4px; }
 .board-open .hi { width: 14px; height: 14px; }
-/* Harness · Commands: the maintenance panel follows the command panel inside the legacy island. */
-#harness-tab-commands .harness-maintenance { margin-top: 16px; }
 /* Settings: the adapter plan text and the per-file change list sit inside mockup panels; the
    type scale is the mockup's (the page used to inherit a larger body font). */
 .settings-page { font-size: var(--fs-1); }

@@ -8,6 +8,7 @@ import type { LocalJob } from "../../harness/console/frontend/src/ws/jobs";
 import { PHASE_LABELS } from "../../harness/console/frontend/src/commands/JobOutput";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import catalog from "../../harness/console/frontend/src/i18n/catalog.json";
+import { classWord } from "../../harness/console/frontend/src/harness/model";
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import { CANCEL_REASON, COMMANDS, FakeSocket, HARNESS_OVERVIEW, MAINTENANCE, ManualClock, answerHarness, jobReply, jobSnapshot } from "./fake-socket";
 import served from "./fixtures/job-catalog.json";
@@ -40,7 +41,7 @@ function renderHarness(
   );
   const list = socket.request("job.list");
   act(() => answerHarness(socket, HARNESS_OVERVIEW, maintenance));
-  act(() => fireEvent.click(screen.getByRole("tab", { name: /Команды/ })));
+  act(() => fireEvent.click(screen.getByRole("tab", { name: /Обслуживание/ })));
   return { client, clock, socket, list };
 }
 
@@ -55,9 +56,10 @@ describe("the Harness commands panel", () => {
     act(() => socket.reply({ v: 1, id: list.id, type: "job.list", ok: true, jobs: [] }));
     expect(socket.request("job.catalog")).toMatchObject({ section: "harness" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Harness");
-    expect(within(row("diff")).getByText("✔ обратимо")).toBeTruthy();
-    expect(within(row("uninstall-apply")).getByText("⊘ удаление")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Команды/ }).getAttribute("aria-selected")).toBe("true");
+    // The catalog of the Harness page shows the server's class label; its dot carries the symbol.
+    expect(within(row("diff")).getByText("обратимо")).toBeTruthy();
+    expect(within(row("uninstall-apply")).getByText("удаление")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Обслуживание/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   test("a reversible command starts at once and its output grows with the subscription", () => {
@@ -138,7 +140,7 @@ describe("the Harness commands panel", () => {
       [{ ...COMMANDS[1], reversibility_label: "⚠ метка сервера", confirmation_reason: "Причина от сервера." }],
       "Предупреждение сервера об отмене.",
     );
-    expect(within(row("uninstall-apply")).getByText("⚠ метка сервера")).toBeTruthy();
+    expect(within(row("uninstall-apply")).getByText("метка сервера")).toBeTruthy();
     act(() => fireEvent.click(screen.getByRole("button", { name: "Запустить uninstall-apply" })));
     expect(within(screen.getByRole("dialog")).getByText("Причина от сервера.")).toBeTruthy();
     act(() => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Отмена" })));
@@ -152,7 +154,7 @@ describe("the Harness commands panel", () => {
   test("in English the server's label and reasons are translated", () => {
     const { socket, list } = renderHarness();
     act(() => fireEvent.click(document.getElementById("language-toggle")!));
-    expect(within(row("uninstall-apply")).getByText(catalog.en["⊘ удаление"])).toBeTruthy();
+    expect(within(row("uninstall-apply")).getByText(classWord(catalog.en["⊘ удаление"]))).toBeTruthy();
     act(() => fireEvent.click(screen.getByRole("button", { name: "Run uninstall-apply" })));
     expect(
       within(screen.getByRole("dialog")).getByText("The command deletes local data — it cannot be restored."),

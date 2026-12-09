@@ -124,9 +124,9 @@ describe("the shell", () => {
     const current = within(navigation()).getByRole("link", { name: "Harness" });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Harness");
-    // The command panel lives in the "Команды" tab, mounted even while another tab is shown.
-    expect(screen.getAllByRole("heading", { level: 2, name: "Команды", hidden: true }).length).toBeGreaterThan(0);
-    expect(document.querySelector(".command-panel")?.closest("main")).toBeTruthy();
+    // The command catalog lives in the «Обслуживание и команды» tab, mounted even while another tab is shown.
+    expect(screen.getAllByRole("heading", { level: 2, name: "Каталог команд Harness", hidden: true }).length).toBeGreaterThan(0);
+    expect(document.querySelector("#harness-commands")?.closest("main")).toBeTruthy();
     expect(screen.queryByText("Этот раздел ещё недоступен в веб-консоли")).toBeNull();
   });
 

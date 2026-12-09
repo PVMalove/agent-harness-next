@@ -50,7 +50,7 @@ const SIZES: readonly [number, number][] = [[1920, 1080], [1920, 1010], [1920, 9
 /** Route and the number of tabs the design promises. */
 const SCREENS: readonly [route: string, tabs: number][] = [
   ["help", 7],
-  ["harness", 5],
+  ["harness", 3],
   ["repo-map", 3],
   ["diagnostics", 2],
   ["update-harness", 3],
@@ -210,25 +210,22 @@ for (const [route, expectedTabs] of SCREENS) {
   }
 }
 
-test("harness at 390x800: the grids collapse to one column and a label shares its row with the value", async ({ page }) => {
+test("harness at 390x800: the islands stack in one column, the loop scrolls inside its stage", async ({ page }) => {
   await mockSocket(page);
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(`${base()}/#/harness`);
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
   const tracks = (selector: string) =>
     page.locator(selector).first().evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
-  await expect(page.locator(".ds-loop").first()).toBeVisible({ timeout: 20000 });
-  expect(await tracks(".ds-overview-top"), ".ds-overview-top tracks").toBe(1);
-  expect(await tracks(".ds-loop"), ".ds-loop tracks").toBe(1);
-  await page.getByRole("tab", { name: /Runtime/ }).click();
-  const pairs = await page.locator("#harness-runtime .ds-kv dt").evaluateAll((labels) =>
-    labels.map((label) => ({ label: label.textContent, label_top: Math.round(label.getBoundingClientRect().top), value_top: Math.round(label.nextElementSibling!.getBoundingClientRect().top) })),
-  );
-  expect(pairs.length).toBeGreaterThan(0);
-  for (const pair of pairs) expect(Math.abs(pair.value_top - pair.label_top), `${pair.label}: value on the label's row`).toBeLessThanOrEqual(2);
+  await expect(page.locator(".ds-hx-loop").first()).toBeVisible({ timeout: 20000 });
+  expect(await tracks(".ds-hx-split-ov"), ".ds-hx-split-ov tracks").toBe(1);
+  expect(await tracks(".ds-hx-kpis"), ".ds-hx-kpis tracks").toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no page overflow sideways").toBe(true);
+  expect(await page.locator(".ds-hx-loop").evaluate((stage) => getComputedStyle(stage).overflowX)).toBe("auto");
+  await page.getByRole("tab", { name: /Инфраструктура/ }).click();
+  expect(await tracks("#harness-runtime .ds-hx-kv"), "a two-column grid of pairs").toBe(2);
   await page.setViewportSize({ width: 1440, height: 900 });
-  const wide = await page.locator("#harness-runtime .ds-kv").evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length);
-  expect(wide, "a two-column list of pairs").toBe(2);
+  expect(await tracks(".ds-hx-split"), "the runtime and adapter islands side by side").toBe(2);
 });
 
 /** Whether the body of the panel `selector` scrolls inside it while the page and main do not. */

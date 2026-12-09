@@ -1,59 +1,47 @@
-/* Harness on the design system v3: the summary (installed version, runtime store, audit chain,
-   skills), five pipeline tabs and the tiles of the related screens. The facts are those of
-   harness.overview (state, package version, drift, store, runtime probe, adapters, containers) and
-   harness.maintenance (cleanup plans, worktrees). Tabs "Обзор" and "Команды" stay mounted, the
-   inactive one hidden, so a page button can hand a run to the command panel, whose dialog shows the
-   server's confirmation. The command panel and the maintenance panel are shared with other screens
-   and keep their old look inside a `ds-legacy-island` until their own slice moves them. */
+/* Harness, design v4 R10 (docs/rfc/web-console-v4.md §3): four summary cards and three pill tabs.
+   «Обзор и контур»: installation, attention signals, ledger usage and the execution loop.
+   «Инфраструктура»: the runtime store and audit count, adapters, the container engine.
+   «Обслуживание и команды»: the soft/hard cleanup plans, worktrees and the command catalog.
+   The facts are those of harness.overview and harness.maintenance; the catalog is the job section
+   `harness`. Every run goes through the CommandPanel, whose dialog shows the server's
+   confirmation; a cleanup is bound to the digest of the plan the page shows. */
 import { useCallback, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
-import { PageHeader, Panel, PipeTabs, RelatedTiles, Summary } from "../ds";
-import type { Tile } from "../ds";
-import {
-  AdaptersPanel,
-  AttentionPanel,
-  AuditPanel,
-  ContainersPanel,
-  InstallPanel,
-  LoopPanel,
-  RuntimePanel,
-} from "../harness/HarnessOverview";
-import { NoData } from "../steps/ActivityViews";
-import { Maintenance } from "../harness/Maintenance";
-import { TabPanel } from "../views/Tabs";
+import { PageHeader, PipeTabs } from "../ds";
+import { InfraTab } from "../harness/InfraTab";
+import { Kpis } from "../harness/Kpis";
+import { APPLY, MaintenanceTab } from "../harness/MaintenanceTab";
+import type { Mode } from "../harness/MaintenanceTab";
+import { OverviewTab } from "../harness/OverviewTab";
+import { formatSize } from "../harness/format";
+import { signals } from "../harness/model";
+import type { Category, Go } from "../harness/model";
+import { useCatalog } from "../harness/useCatalog";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { NAV_ITEMS, href } from "../navigation";
 import { useScreen } from "../screens/useScreen";
 import { snapshotClock } from "../update/format";
-import { useConsole } from "../useConsole";
+import { TabPanel } from "../views/Tabs";
+import type { CommandDescriptor } from "../ws/jobs";
 import { parseHarnessOverview, parseMaintenance } from "../ws/screens";
 
 /** The plan each plan-bound cleanup command deletes: the wire contract of `plan_digest`. */
 export const PLAN_OF_COMMAND = { "cleanup-apply": "soft", "cleanup-hard-apply": "hard" } as const;
 
-type Tab = "overview" | "runtime" | "adapters" | "containers" | "commands";
-
-/** The screens a Harness user goes to next, each with what it is for. */
-const RELATED: readonly (readonly [route: string, text: string])[] = [
-  ["diagnostics", "Отчёт harness health, онлайн-проверки, исправление --fix и экспорт в Markdown."],
-  ["update-harness", "Установленная и доступная версии, дрейф, diff, режим обновления и подтверждённый запуск."],
-  ["open-project", "Путь, проверка Git-проекта и план init/adopt/update перед подтверждением."],
-  ["orchestration", "Статистика конвейера, история batch по состояниям и команды coordinator."],
-  ["repo-map", "Карта для HEAD: сводка, файлы со статусом парсера, символы, связи и хабы."],
-  ["configuration", "Шаги project.json и orchestration.json, черновик, проверка и diff, версии и откат."],
-];
+type Tab = "overview" | "infra" | "maint";
 
 export function Harness() {
-  const { t, section, tab: tabLabel, language } = useI18n();
-  const { snapshot } = useConsole();
+  const { t, section, state: word, plural, language } = useI18n();
   const [tab, setTab] = useState<Tab>("overview");
   const [request, setRequest] = useState<RunRequest | null>(null);
+  const [mode, setMode] = useState<Mode>("soft");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Category | "all">("all");
   const overview = useScreen({ type: "harness.overview" }, parseHarnessOverview);
   const maintenance = useScreen({ type: "harness.maintenance" }, parseMaintenance);
+  const commands = useCatalog("harness");
   const data = overview.data;
-  const state = data?.state;
   const view = maintenance.data?.maintenance ?? null;
 
   const digests: Record<string, string> = {};
@@ -66,48 +54,58 @@ export function Harness() {
     maintenance.refresh(true);
   }, [overview, maintenance]);
   const ask = (command_id: string, values: Record<string, string> = {}) => {
-    setTab("commands");
+    setTab("maint");
     setRequest({ command_id, values, nonce: Date.now() });
   };
-
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "overview", label: tabLabel("Обзор") },
-    { id: "runtime", label: "Runtime" },
-    { id: "adapters", label: t("Адаптеры") },
-    { id: "containers", label: t("Контейнеры") },
-    { id: "commands", label: tabLabel("Команды") },
-  ];
-  const store = data?.store ?? null;
-  const unavailable = t("Недоступно в текущем снимке");
-  const title = (route: string) => {
-    const item = NAV_ITEMS.find((candidate) => candidate.route === route)!;
-    return item.label ? t(item.label) : section(item.section);
+  const go = (target: Go) => {
+    if (target.kind === "tab") setTab(target.tab);
+    else if (target.kind === "command") {
+      setFilter("all");
+      setQuery(target.id);
+      setTab("maint");
+    }
   };
-  const problems = snapshot ? snapshot.health.fail + snapshot.health.warn : null;
-  const tiles: Tile[] = RELATED.map(([route, text]) => ({
-    key: route,
-    icon: NAV_ITEMS.find((item) => item.route === route)!.icon,
-    title: title(route),
-    count: route === "diagnostics" && problems ? problems : undefined,
-    text: t(text),
-    href: href(route),
-  }));
+  /** Why a catalog row cannot run: the command is unavailable, its plan is not read yet, or it
+      takes an input the page asks elsewhere (a worktree is removed from its own row). */
+  const blocked = (command: CommandDescriptor): string | null => {
+    if (!command.available) return t("Команда недоступна для выбранного проекта");
+    if (command.plan_required && !digests[command.command_id]) return t("План очистки ещё не прочитан");
+    if (command.inputs.length > 0) return command.command_id === "worktree-remove" ? t("Удаление запускается из строки worktree") : t("Команда требует ввода: {inputs}", { inputs: command.inputs.join(", ") });
+    return null;
+  };
+
+  const count = data ? signals(data, t, word).length : null;
+  const runtime = data?.runtime ?? null;
+  const engine = data?.containers?.engine ?? null;
+  const infraTone = runtime ? (runtime.state === "online" ? "ok" : "warn") : "idle";
+  const tabs = [
+    {
+      id: "overview",
+      label: t("Обзор и контур"),
+      badge: count === null ? undefined : <><i className={`ds-dot ds-dot-${count ? "warn" : "ok"}`} />{plural(count, ["сигнал", "сигнала", "сигналов"], ["signal", "signals"])}</>,
+    },
+    {
+      id: "infra",
+      label: t("Инфраструктура"),
+      badge: data ? <><i className={`ds-dot ds-dot-${infraTone}`} />{["Runtime", engine].filter(Boolean).join(" · ")}</> : undefined,
+    },
+    { id: "maint", label: t("Обслуживание и команды"), badge: view ? formatSize(view.soft.total.bytes) : undefined },
+  ];
   return (
-    <div className="ds-page ds-fit" data-section="Harness">
+    <div className="ds-page ds-fit ds-hx-page" data-section="Harness">
       <PageHeader
         title={section("Harness")}
-        subtitle={t("Установка, runtime, адаптеры и обслуживание. Команды выполняются как job сервера после подтверждения.")}
+        subtitle={t("Установка, runtime store, адаптеры, контейнеры и обслуживание · команды выполняются как job после подтверждения.")}
         actions={
           <>
+            {data && (
+              <span className="ds-head-note ds-hx-mono" id="harness-updated" title={`${overview.cached ? t("Кэш") : t("Новый снимок")} · ${overview.ageSeconds ?? 0} s`}>
+                {t("Снимок")} {snapshotClock(overview.ageSeconds, language)}
+              </span>
+            )}
             <button id="harness-refresh" className="ds-btn" type="button" onClick={refreshAll}>
               <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить")}
             </button>
-            <a className="ds-btn" href={href("diagnostics")}>
-              <Icon name="pulse" className="ds-ic-sm" /> {section("Diagnostics")}
-            </a>
-            <a className="ds-btn ds-btn-primary" href={href("update-harness")}>
-              {t("Обновление")}
-            </a>
           </>
         }
       />
@@ -119,69 +117,39 @@ export function Harness() {
         </p>
       )}
 
-      <Summary
-        id="harness-kpis"
-        label={t("Сводка Harness")}
-        stats={[
-          { label: t("Установлено"), value: state ? (state.installed ? state.installed_version : "—") : "—", caption: data ? t("доступно {version}", { version: data.package_version }) : unavailable },
-          { label: "Runtime store", value: store?.schema != null ? `schema ${store.schema}` : t("нет данных"),
-            caption: store ? `${store.generation ?? "generation —"} · audit ${store.audit_records ?? "—"}` : unavailable },
-          { label: t("Цепочка аудита"), value: store?.audit_records ?? t("нет данных"),
-            caption: <>cutover {store?.cutover_at ? store.cutover_at : store?.authority === "file-ledger" ? t("не выполнен") : <NoData />}</> },
-          { label: t("Скиллы"), value: state ? state.skills : "—",
-            caption: state ? `drift ${data?.drift_files ?? "—"} · ${t("{count} управляемых файлов", { count: state.managed_files })}` : unavailable },
-        ]}
-        facts={
-          <>
-            <span id="harness-version">
-              {state ? (state.installed ? state.installed_version : t("не установлен")) : unavailable}
-              {data && data.package_version !== state?.installed_version ? ` → ${data.package_version}` : ""}
-            </span>
-            {store && <span>{store.authority}</span>}
-            {store?.schema != null && <span>schema {store.schema}</span>}
-            {state && <span>{t("{count} скиллов", { count: state.skills })}</span>}
-          </>
-        }
-        snapshot={data ? (
-          <span id="harness-updated" title={`${overview.cached ? t("Кэш") : t("Новый снимок")} · ${overview.ageSeconds ?? 0} s`}>
-            <Icon name="clock" className="ds-ic-sm" /> {t("Снимок")} {snapshotClock(overview.ageSeconds, language)}
-          </span>
-        ) : undefined}
-      />
+      <Kpis overview={data} maintenance={view} unavailable={t("Недоступно в текущем снимке")} />
 
-      <PipeTabs id="harness" label={section("Harness")} tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+      <div className="ds-tabs-bar">
+        <PipeTabs id="harness" label={section("Harness")} tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+      </div>
 
-      <TabPanel id="harness" tab="overview" value={tab} keepMounted className="ds-tabpanel ds-overview">
-        <div className="ds-overview-top">
-          <InstallPanel overview={data} />
-          <AttentionPanel overview={data} />
-        </div>
-        <LoopPanel overview={data} />
-        <RelatedTiles id="harness-related" title={t("Связанные разделы")} tiles={tiles} />
+      <TabPanel id="harness" tab="overview" value={tab} className="ds-tabpanel ds-hx-tab">
+        <OverviewTab overview={data} onGo={go} />
       </TabPanel>
-      <TabPanel id="harness" tab="runtime" value={tab} className="ds-tabpanel">
-        <RuntimePanel overview={data} />
-        <AuditPanel overview={data} />
+      <TabPanel id="harness" tab="infra" value={tab} className="ds-tabpanel ds-hx-tab">
+        <InfraTab overview={data} maintenance={view} onPlan={() => setTab("maint")} />
       </TabPanel>
-      <TabPanel id="harness" tab="adapters" value={tab} className="ds-tabpanel">
-        <AdaptersPanel overview={data} />
-      </TabPanel>
-      <TabPanel id="harness" tab="containers" value={tab} className="ds-tabpanel">
-        <ContainersPanel overview={data} maintenance={view} />
-      </TabPanel>
-      <TabPanel id="harness" tab="commands" value={tab} keepMounted className="ds-tabpanel">
-        <Panel title={t("Команды")} fill scroll="text" id="harness-commands">
-          <div className="ds-legacy-island">
-            <CommandPanel section="harness" planDigests={digests} request={request} onJobDone={refreshAll} />
-            <Maintenance
-              facts={maintenance.data}
-              error={maintenance.error && !maintenance.data ? maintenance.error.message || maintenance.error.code : null}
-              onClean={() => ask("cleanup-apply")}
-              onRemove={(path) => ask("worktree-remove", { worktree: path })}
-              onRefresh={() => maintenance.refresh(true)}
-            />
-          </div>
-        </Panel>
+      <TabPanel id="harness" tab="maint" value={tab} keepMounted className="ds-tabpanel ds-hx-tab">
+        <MaintenanceTab
+          facts={maintenance.data}
+          error={maintenance.error && !maintenance.data ? maintenance.error.message || maintenance.error.code : null}
+          mode={mode}
+          onMode={setMode}
+          onClean={(plan) => ask(APPLY[plan])}
+          onRemove={(path) => ask("worktree-remove", { worktree: path })}
+          commands={commands}
+          query={query}
+          filter={filter}
+          onQuery={setQuery}
+          onFilter={setFilter}
+          blocked={blocked}
+          onRun={(command) => ask(command.command_id)}
+          jobs={
+            <div className="ds-legacy-island ds-hx-jobs">
+              <CommandPanel section="harness" listed={false} planDigests={digests} request={request} onJobDone={refreshAll} />
+            </div>
+          }
+        />
       </TabPanel>
     </div>
   );

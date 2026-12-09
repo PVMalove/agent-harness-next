@@ -71,6 +71,7 @@ const PAGED: Readonly<Record<string, unknown>> = {
   "open_project.snapshot": fixture("open-project.json"),
   "reports.snapshot": fixture("reports.json"),
   "orchestration.snapshot": fixture("orch-snapshot.json"),
+  "harness.maintenance": fixture("harness-maintenance.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED: Readonly<Record<string, unknown>> = {
@@ -100,6 +101,7 @@ async function mockScreens(page: Page) {
         send({ snapshot_id: 1, text, next: text.length, done: true, cached: false, age_seconds: 0 });
       }
       else if (type === "features.snapshot") send(fixture("features-snapshot.json"));
+      else if (type === "harness.overview") send({ cached: false, age_seconds: 0, ...fixture("harness-overview.json") });
       else if (type in PAGED) {
         const text = JSON.stringify(PAGED[type]);
         send({ snapshot_id: 1, text, next: text.length, done: true, cached: false, age_seconds: 0 });
@@ -118,6 +120,7 @@ const SIZES: readonly [number, number][] = [[1920, 1080], [1920, 1010], [1920, 9
 const NESTED: Readonly<Record<string, readonly string[]>> = {
   diagnostics: [],
   "update-harness": [],
+  harness: [],
   "open-project": [],
   configuration: ["Файл"],
   // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
@@ -132,6 +135,7 @@ for (const [route, ready] of [
   ["publish", "#publish-candidates [data-batch]"],
   ["diagnostics", "#features-list [data-feature]"],
   ["update-harness", "#update-diff .ds-upd-file"],
+  ["harness", "#harness-install .ds-hx-item"],
   ["open-project", "#open-project-list [data-path]"],
   ["configuration", "#configuration-files [data-file]"],
 ] as const) {

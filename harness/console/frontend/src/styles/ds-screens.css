@@ -77,25 +77,12 @@
 .ds-empty-state .ds-note { max-width: 64ch; padding: 4px 16px 8px; font-size: var(--ds-fs-2); text-align: center; }
 .ds-repo .ds-facts-end > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
-/* Harness */
-.ds-overview-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr); gap: 12px; flex: 0 1 auto; min-height: 160px; }
+/* Shared by several screens: related tiles, a status line, the container engine facts */
 .ds-tiles-panel { flex: none; }
 .ds-tiles-panel .ds-panel-body { display: grid; }
 .ds-tiles-panel .ds-tiles { grid-auto-rows: auto; }
-.ds-loop { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 8px 12px; }
-.ds-loop-node { overflow-wrap: break-word; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ds-muted); }
-.ds-loop-node span { min-width: 0; }
-.ds-loop-node b { display: block; color: var(--ds-fg); font-size: var(--ds-fs-2); font-weight: 600; }
-.ds-loop-node small { display: block; font-size: var(--ds-fs-1); }
 .ds-status-line { display: inline-flex; align-items: center; gap: 8px; }
-.ds-container-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--ds-line); }
-.ds-container-stats > div { display: flex; flex-direction: column; padding: 8px 12px; }
-.ds-container-stats > div + div { border-left: 1px solid var(--ds-line); }
-.ds-container-stats span { color: var(--ds-muted); font-size: var(--ds-fs-1); }
-.ds-container-stats b { font-size: var(--ds-fs-3); font-weight: 600; }
-.ds-container-stats small { color: var(--ds-faint); font-size: var(--ds-fs-1); }
 .ds-engine { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; border-bottom: 1px solid var(--ds-line); color: var(--ds-muted); }
-.ds-adapter .ds-row-sub { white-space: normal; }
 
 /* Help */
 .ds-pillars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 16px 8px; }
@@ -261,33 +248,9 @@
   #configuration-kpi .ds-stat-value { text-align: left; }
 }
 
-/* Short windows (900-960 px high, RFC section 5): the Harness overview condenses instead of clipping.
-   The page subtitle goes, the installation rows put their caption on the title line and the tile
-   captions take one line, so every panel shows all its rows. */
+/* Short windows (900-960 px high, RFC section 5): the Settings subtitle goes. */
 @media (max-height: 960px) and (min-width: 901px) {
-  .ds-page[data-section="Harness"] .ds-sub,
   .ds-page[data-section="Configuration"] .ds-sub { display: none; }
-  .ds-overview .ds-install .ds-row { min-height: 28px; padding-block: 2px; }
-  .ds-overview .ds-install .ds-row-main { display: flex; align-items: baseline; gap: 8px; }
-  .ds-overview .ds-install .ds-row-title { flex: none; }
-  .ds-overview .ds-install .ds-row-sub { flex: 1; min-width: 0; }
-  .ds-overview .ds-tile-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ds-overview .ds-tiles-panel .ds-tiles { grid-auto-rows: auto; }
-}
-
-/* Harness overview in a window too small for every panel (1024x768, 1366x768): the overview keeps
-   its content height and the page scrolls, instead of squeezing the system loop to a clipped strip.
-   The installation and attention heads wrap their actions rather than cut them. */
-.ds-overview-top .ds-panel-head { flex-wrap: wrap; }
-@media (min-width: 901px) and (max-width: 1180px), (min-width: 901px) and (max-height: 800px) {
-  .ds-page[data-section="Harness"].ds-fit { height: auto; }
-  .ds-page[data-section="Harness"] .ds-tabpanel { flex: none; }
-}
-/* Four summary tiles of 183 px broke the labels mid-word at 1024: two by two there. */
-@media (min-width: 901px) and (max-width: 1180px) {
-  #harness-kpis .ds-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #harness-kpis .ds-stat:nth-child(odd) { border-left: 0; }
-  #harness-kpis .ds-stat:nth-child(n+3) { border-top: 1px solid var(--ds-line); }
 }
 
 /* Narrow windows: last in the sheet, so it wins over the base rules above at equal specificity. */
@@ -296,12 +259,8 @@
      panels spill over each other (UI audit 2026-11-17: Help, Repo Map, Reports, Publish). */
   .ds-tabpanel,
   .ds-split { flex: none; }
-  .ds-overview-top,
-  .ds-loop,
-  .ds-container-stats { grid-template-columns: minmax(0, 1fr); }
   .ds-files,
   .ds-split,
-  .ds-update,
   .ds-project-select,
   .ds-project-install,
   .ds-file-cols { grid-template-columns: minmax(0, 1fr); }
