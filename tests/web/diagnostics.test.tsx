@@ -296,6 +296,18 @@ describe("the Diagnostics Features tab", () => {
     expect(document.querySelector('#features-list [data-feature="containers"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  test("a JSON setting is pretty-printed line by line, a plain one stays one line", () => {
+    const snapshot = JSON.parse(JSON.stringify(FEATURES)) as { features: { id: string; settings: Record<string, unknown>[] }[] };
+    const memory = snapshot.features.find((item) => item.id === "memory")!;
+    memory.settings.push({ file: "orchestration.json", path: ["context_package_policy"], value: '{"max_tokens":460000,"nested":{"depth":2}}', present: true });
+    renderFeatures(snapshot);
+    pick("memory");
+    const box = document.querySelector("#feature-detail-config") as HTMLElement;
+    const lines = [...box.querySelectorAll(".ds-cf-j-code")].map((item) => item.textContent);
+    expect(lines).toEqual(["{", '  "max_tokens": 460000,', '  "nested": {', '    "depth": 2', "  }", "}"]);
+    expect(within(box).getByText("memory.enabled")).toBeTruthy();
+  });
+
   test("a feature that does not work says why in its row and in the detail; a working one shows its state", () => {
     renderFeatures();
     const row = document.querySelector('#features-list [data-feature="containers"] .ds-diag-row-end') as HTMLElement;

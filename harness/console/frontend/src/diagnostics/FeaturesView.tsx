@@ -9,9 +9,23 @@ import type { ReactNode } from "react";
 import { Switch } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
+import { JsonCode } from "../configuration/bits";
+import { jsonLines } from "../configuration/model";
 import { FEATURE_CATEGORIES, FEATURE_STATES, countsAfterToggle, stateCounts } from "../ws/features";
 import type { Feature, FeatureCategory, FeatureState, FeaturesSnapshot } from "../ws/features";
 import { STATE_WORD } from "./togglePlan";
+
+/** A setting value the server sent as compact JSON text: the parsed object or list, else undefined
+    (a plain value such as `true` or `60` stays a one-line text). */
+function parsedJson(value: string): object | undefined {
+  if (!/^\s*[[{]/.test(value)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "object" && parsed !== null ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The dot of a feature state (v4 «5% Точки»): a switched off feature is the idle grey dot. */
 export const STATE_DOT: Readonly<Record<FeatureState, string>> = {
@@ -319,7 +333,17 @@ export function FeaturesView({
                       {current.settings.map((item) => (
                         <div className="ds-diag-kv-row" key={`${item.file}:${item.path.join(".")}`}>
                           <dt title={item.file}>{item.path.join(".")}</dt>
-                          <dd>{item.value === null ? <span className="ds-diag-faint">{t("не задано")}</span> : item.present ? item.value : t(item.value)}</dd>
+                          <dd>
+                            {item.value === null ? (
+                              <span className="ds-diag-faint">{t("не задано")}</span>
+                            ) : item.present && parsedJson(item.value) !== undefined ? (
+                              <JsonCode lines={jsonLines(parsedJson(item.value))} label={item.path.join(".")} />
+                            ) : item.present ? (
+                              item.value
+                            ) : (
+                              t(item.value)
+                            )}
+                          </dd>
                         </div>
                       ))}
                     </dl>

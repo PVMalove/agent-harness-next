@@ -132,8 +132,11 @@
 .ds-diag-req b { display: block; font-size: var(--ds-fs-2); font-weight: 600; }
 .ds-diag-req code { display: block; margin-top: 1px; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
 .ds-diag-subgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.ds-diag-kv { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: var(--ds-fs-s); }
-.ds-diag-kv-row { display: contents; }
+.ds-diag-kv { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: var(--ds-fs-s); }
+.ds-diag-kv-row { display: grid; grid-template-columns: minmax(90px, 30%) minmax(0, 1fr); gap: 6px 12px; }
+/* A JSON value is pretty-printed under its key, across the whole box. */
+.ds-diag-kv-row:has(.ds-cf-code) { grid-template-columns: minmax(0, 1fr); }
+.ds-diag-kv-row .ds-cf-code { max-height: 260px; overflow: auto; border-radius: 8px; }
 .ds-diag-kv dt { color: var(--ds-faint); }
 .ds-diag-kv dd { margin: 0; color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
 .ds-diag-prose dd { font-family: var(--ds-sans); font-size: var(--ds-fs-2); }
