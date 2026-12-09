@@ -144,6 +144,36 @@ export interface ConfigurationFacts {
   versions?: ConfigVersion[];
   /** The content of the version a `version` request selected. */
   version?: SelectedVersion;
+  /** The generated `.harness/hook-policy.json` (kernel/configuration_snapshot.py
+      `read_hook_policy`); absent from a server without it. */
+  hook_policy?: HookPolicyFacts;
+  /** Per adapter of the preview: the CLI it starts and whether it is found; absent from a server
+      without it. */
+  adapter_cli?: AdapterCli[];
+}
+
+export interface HookPolicyFacts {
+  path: string;
+  exists: boolean;
+  schema: number | null;
+  profile: string | null;
+  escalations: number;
+  critical_guards: number;
+  /** The hook scripts whose digests the file pins. */
+  hooks: number;
+  /** `hook_policy_sha256` of the file; empty without one. */
+  sha256: string;
+  /** Why the file could not be read; empty otherwise. */
+  error: string;
+}
+
+export interface AdapterCli {
+  path: string;
+  /** The CLI the adapter starts; "" for an adapter run by the harness's own Python, null when
+      unknown. */
+  cli: string | null;
+  /** Whether the CLI is in PATH (or ~/.local/bin); null when there is nothing to look for. */
+  found: boolean | null;
 }
 
 export interface HelpSection {
@@ -273,15 +303,30 @@ const selectedVersion = exact({
     isObject(value) && Object.entries(value).every(([name, file]) => (CONFIG_NAMES as readonly string[]).includes(name) && configFile(file)),
 });
 
+const hookPolicy = exact({
+  path: string,
+  exists: flag,
+  schema: nullable(count),
+  profile: nullable(string),
+  escalations: count,
+  critical_guards: count,
+  hooks: count,
+  sha256: string,
+  error: string,
+});
+const adapterCli = exact({ path: string, cli: nullable(string), found: nullable(flag) });
+
 /** The facts of a configuration.snapshot reply, or null for any other shape. */
 export function parseConfiguration(value: unknown): ConfigurationFacts | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-  const { wizard, versions, version, ...facts } = value as Record<string, unknown>;
+  const { wizard, versions, version, hook_policy, adapter_cli, ...facts } = value as Record<string, unknown>;
   if (!configuration(facts)) return null;
   if (wizard !== undefined && wizard !== null && !list((item) => wizardParam(item) || recommended(item))(wizard)) return null;
   if (versions !== undefined && !list(configVersion)(versions)) return null;
   if (version !== undefined && !selectedVersion(version)) return null;
-  const extra = Object.fromEntries(Object.entries({ wizard, versions, version }).filter(([, item]) => item !== undefined));
+  if (hook_policy !== undefined && !hookPolicy(hook_policy)) return null;
+  if (adapter_cli !== undefined && !list(adapterCli)(adapter_cli)) return null;
+  const extra = Object.fromEntries(Object.entries({ wizard, versions, version, hook_policy, adapter_cli }).filter(([, item]) => item !== undefined));
   return { ...facts, ...extra } as unknown as ConfigurationFacts;
 }
 

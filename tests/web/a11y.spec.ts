@@ -78,6 +78,7 @@ const PAGED: Readonly<Record<string, unknown>> = {
   "task_board.specs": fixture("task-board-specs.json"),
   "task_board.snapshot": fixture("task-board.json"),
   "fmea.snapshot": fixture("fmea-snapshot.json"),
+  "skill_profiles.snapshot": fixture("skill-profiles.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED: Readonly<Record<string, unknown>> = {
@@ -155,7 +156,7 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
   "update-harness": [],
   harness: [],
   "open-project": [],
-  configuration: ["Файл"],
+  configuration: [],
   // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388); the container route stages.
   orchestration: ["Dispatch", "Контейнерный маршрут"],
   reports: [],

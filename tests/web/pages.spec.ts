@@ -29,6 +29,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "open_project.snapshot": read("open-project.json"),
   "update_harness.snapshot": read("update-harness.json"),
   "configuration.snapshot": read("configuration.json"),
+  "skill_profiles.snapshot": read("skill-profiles.json"),
   "task_board.specs": read("task-board-specs.json"),
   "task_board.snapshot": read("task-board.json"),
 };

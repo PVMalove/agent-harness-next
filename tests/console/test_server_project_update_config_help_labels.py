@@ -34,6 +34,7 @@ from .test_web_fixture_project_update_config_help import (
     FIXTURES,
     REPO,
     configuration,
+    configuration_extras,
     open_project,
     update,
 )
@@ -50,6 +51,13 @@ ROUTE_SOURCES = (
     "routes/Configuration.tsx",
     "configuration/changes.ts",
     "configuration/format.ts",
+    "configuration/OverviewTab.tsx",
+    "configuration/AdaptersTab.tsx",
+    "configuration/ParametersTab.tsx",
+    "configuration/AiChat.tsx",
+    "configuration/SkillProfilesTab.tsx",
+    "configuration/DiffTab.tsx",
+    "configuration/bits.tsx",
     "routes/Help.tsx",
     "help/Markdown.tsx",
 )
@@ -123,7 +131,11 @@ class _Facts(Facts):
     def configuration(self, repo: Path, /) -> dict[str, object]:
         self._count("configuration")
         # The real facts add the wizard catalog of the schemas (screen_facts.configuration).
-        return {**configuration().to_payload(), "wizard": wizard_parameters(Path(REPO))}
+        return {
+            **configuration().to_payload(),
+            "wizard": wizard_parameters(Path(REPO)),
+            **configuration_extras(),
+        }
 
     def update_diff(self, repo: Path, relative: str, /) -> str:
         self.diffs.append(relative)

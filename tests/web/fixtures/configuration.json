@@ -1,20 +1,37 @@
 {
+  "adapter_cli": [
+    {
+      "cli": "claude",
+      "found": true,
+      "path": ".harness/adapters/claude_worker.py"
+    },
+    {
+      "cli": "codex",
+      "found": false,
+      "path": ".harness/adapters/codex_worker.py"
+    },
+    {
+      "cli": "",
+      "found": null,
+      "path": ".harness/adapters/worker_write_probe.py"
+    }
+  ],
   "adapters": {
     "error": "",
     "preview": {
       "adapters": [
         {
-          "path": ".harness/adapters/claude.json",
+          "path": ".harness/adapters/claude_worker.py",
           "problem": null,
           "status": "current"
         },
         {
-          "path": ".harness/adapters/codex.json",
+          "path": ".harness/adapters/codex_worker.py",
           "problem": "локальная правка",
           "status": "outdated"
         },
         {
-          "path": ".harness/adapters/opencode.json",
+          "path": ".harness/adapters/worker_write_probe.py",
           "problem": null,
           "status": "missing"
         }
@@ -25,7 +42,7 @@
       ],
       "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "reason": "",
-      "text": "Будут обновлены: .harness/adapters/codex.json\nБудут добавлены: .harness/adapters/opencode.json"
+      "text": "Будут обновлены: .harness/adapters/codex_worker.py\nБудут добавлены: .harness/adapters/worker_write_probe.py"
     }
   },
   "files": {
@@ -56,6 +73,17 @@
       "error": "",
       "exists": true
     }
+  },
+  "hook_policy": {
+    "critical_guards": 3,
+    "error": "",
+    "escalations": 0,
+    "exists": true,
+    "hooks": 2,
+    "path": ".harness/hook-policy.json",
+    "profile": "standard",
+    "schema": 1,
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
   "orchestration_installed": true,
   "schema_installed": true,

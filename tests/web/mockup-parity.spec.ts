@@ -24,6 +24,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "harness.maintenance": read("harness-maintenance.json"),
   "repo_map.snapshot": read("repo-map.json"),
   "configuration.snapshot": read("configuration.json"),
+  "skill_profiles.snapshot": read("skill-profiles.json"),
   "update_harness.snapshot": read("update-harness.json"),
   "update_harness.diff": read("update-harness-diff.json"),
   "open_project.snapshot": read("open-project.json"),
@@ -116,8 +117,8 @@ const PAGES: PageSpec[] = [
   {
     route: "configuration",
     title: "Настройки",
-    blocks: ["#configuration-kpi", ".ds-pipe", "#configuration-files", "#configuration-policy", "#configuration-adapters"],
-    tabs: ["1Обзор", "2Параметры", "3JSON", "4Изменения", "5История"],
+    blocks: [".ds-pipe", "#configuration-file-state", "#configuration-files", "#configuration-policy", "#configuration-commands"],
+    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры17", "4Профили скиллов2", "5Diff и версии0"],
   },
   {
     route: "help",

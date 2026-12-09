@@ -86,96 +86,6 @@
 .ds-kv dd[data-tone="err"] { color: var(--ds-err); }
 .ds-tag[data-on="true"] { background: var(--ds-ok-bg); color: var(--ds-ok); }
 
-/* Settings: five tabs; the overview and history in two columns whose last panel takes the free
-   height, the wizard of the Parameters tab and the JSON editor. */
-.ds-settings-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; flex: 1 1 280px; min-height: 0; }
-.ds-settings-col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-/* A panel that is not the column's last one shows all its rows; the fill panel below takes the rest. */
-.ds-settings-col > .ds-panel:not(.ds-panel-fill) { flex: none; }
-.ds-settings-json { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
-.ds-settings-files { flex: none; }
-.ds-settings-editor .ds-panel-body { display: flex; flex-direction: column; gap: 8px; }
-.ds-settings-text { flex: 1 1 240px; width: 100%; min-height: 240px; resize: none; font-family: var(--ds-mono); font-size: var(--ds-fs-2); line-height: 1.5; }
-.ds-settings-desc { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
-.ds-settings-changes code { font-family: var(--ds-mono); overflow-wrap: anywhere; }
-.ds-settings-vfile { margin: 0; padding: 8px 12px 0; color: var(--ds-muted); font-size: var(--ds-fs-2); font-weight: 600; }
-.ds-settings [data-tone="ok"] { color: var(--ds-ok); }
-.ds-settings [data-tone="warn"] { color: var(--ds-warn); }
-.ds-settings [data-tone="err"] { color: var(--ds-err); }
-.ds-settings .ds-tag[data-tone="ok"] { background: var(--ds-ok-bg); }
-.ds-settings .ds-tag[data-tone="warn"] { background: var(--ds-warn-bg); }
-.ds-settings .ds-tag[data-tone="err"] { background: var(--ds-err-bg); }
-.ds-wz { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 12px; padding: 8px 12px; }
-.ds-wz-side { display: flex; flex-direction: column; gap: 8px; }
-.ds-wz-side-head { display: flex; justify-content: space-between; color: var(--ds-muted); font-size: var(--ds-fs-2); }
-.ds-wz-groups { display: flex; flex-direction: column; gap: 4px; }
-.ds-wz-group { display: flex; justify-content: space-between; min-height: 28px; padding: 2px 8px; border: 1px solid var(--ds-line); border-radius: 8px; background: none; color: var(--ds-fg); font-size: var(--ds-fs-2); text-align: left; cursor: pointer; }
-.ds-wz-group[aria-pressed="true"] { background: var(--ds-accent-bg); border-color: var(--ds-accent); }
-.ds-wz-group:disabled { opacity: 0.5; cursor: default; }
-.ds-wz-progress { display: flex; flex-direction: column; gap: 4px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
-.ds-wz-bar { height: 6px; overflow: hidden; border-radius: 4px; background: var(--ds-hover); }
-.ds-wz-bar i { display: block; height: 100%; background: var(--ds-accent); }
-.ds-wz-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.ds-wz-step { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--ds-muted); font-size: var(--ds-fs-2); }
-.ds-wz-step .ds-select { flex: 1 1 240px; min-width: 0; }
-.ds-wz-param { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border: 1px solid var(--ds-line); border-radius: 8px; background: var(--ds-surface); }
-.ds-wz-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-weight: 600; }
-.ds-wz-head code,
-.ds-wz-line code { font-family: var(--ds-mono); overflow-wrap: anywhere; }
-.ds-wz-desc { margin: 0; color: var(--ds-muted); }
-.ds-wz-line { color: var(--ds-fg); font-size: var(--ds-fs-2); }
-.ds-wz-rec { padding: 8px; border-radius: 8px; background: var(--ds-accent-bg); }
-.ds-wz-muted { color: var(--ds-muted); }
-.ds-wz-toggle { display: inline-flex; align-items: center; gap: 8px; }
-.ds-wz-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ds-wz-empty { padding: 12px; }
-.ds-advisor-choices { display: flex; flex-wrap: wrap; gap: 8px 16px; }
-.ds-advisor-status { padding: 0; }
-/* The last row of the advisor status is a sentence ("Итог"), not a value: running text, not mono. */
-.ds-advisor-status dd:last-child { font-family: var(--ds-sans); }
-.ds-advisor-compare { margin: 0; padding-left: 16px; color: var(--ds-muted); }
-/* Settings polish: the muted tail of a head and the path code are regular weight, a long field stays
-   a readable length, an advice block spaces its parts, the group list stays in view while the long
-   description scrolls. */
-.ds-wz-head .ds-wz-muted,
-.ds-wz-head code { font-weight: 400; }
-.ds-wz-head code { color: var(--ds-muted); }
-.ds-wz-desc { max-width: 104ch; }
-.ds-wz-param > .ds-input,
-.ds-wz-param > .ds-select { max-width: 640px; }
-.ds-wz-toggle input { accent-color: var(--ds-accent); }
-.ds-wz-empty.ds-panel { border: 0; background: none; }
-.ds-advisor > .ds-note { padding: 0; }
-.ds-advisor #configuration-advice > * + * { margin-top: 8px; }
-.ds-settings-desc { border-top: 1px solid var(--ds-line); }
-.ds-settings-changes .ds-row { flex-wrap: wrap; gap: 4px 12px; }
-.ds-settings-changes .ds-row > code:first-child { color: var(--ds-muted); }
-.ds-settings-changes .ds-row > code:last-child { color: var(--ds-fg); }
-/* A version row wraps its id under the date when the column is narrow, instead of cutting the date. */
-#configuration-versions .ds-row-button { flex-wrap: wrap; gap: 4px 12px; }
-#configuration-versions .ds-row-main { flex: 1 1 200px; }
-#configuration-versions .ds-row-end { margin-left: auto; overflow-wrap: anywhere; white-space: normal; }
-#configuration-versions .ds-panel-body > .ds-btn { max-width: calc(100% - 24px); margin: 0 12px 8px; white-space: normal; text-align: center; }
-@media (min-width: 901px) {
-  .ds-wz-side { position: sticky; top: 8px; align-self: start; }
-}
-/* Four summary tiles are too narrow side by side below ~1400 px: two by two, like the Harness overview. */
-@media (min-width: 901px) and (max-width: 1400px) {
-  #configuration-kpi .ds-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #configuration-kpi .ds-stat:nth-child(odd) { border-left: 0; }
-  #configuration-kpi .ds-stat:nth-child(n + 3) { border-top: 1px solid var(--ds-line); }
-}
-/* Two tiles a row on a phone are about 170 px: label, value and caption stack inside a tile. */
-@media (max-width: 900px) {
-  #configuration-kpi .ds-stat { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "value" "caption"; }
-  #configuration-kpi .ds-stat-value { text-align: left; }
-}
-
-/* Short windows (900-960 px high, RFC section 5): the Settings subtitle goes. */
-@media (max-height: 960px) and (min-width: 901px) {
-  .ds-page[data-section="Configuration"] .ds-sub { display: none; }
-}
-
 /* Narrow windows: last in the sheet, so it wins over the base rules above at equal specificity. */
 @media (max-width: 900px) {
   /* The page scrolls on a phone: a tab panel or a split keeps its content height, or its stacked
@@ -185,11 +95,6 @@
   .ds-split,
   .ds-project-select,
   .ds-project-install { grid-template-columns: minmax(0, 1fr); }
-  .ds-settings-cols,
-  .ds-wz { grid-template-columns: minmax(0, 1fr); }
-  .ds-settings-cols { flex: none; }
-  .ds-wz-groups { flex-direction: row; flex-wrap: wrap; }
-  .ds-wz-group { flex: 1 1 120px; }
   /* The page scrolls on a phone: the grids take their content height, never a share of the window. */
   .ds-project-select,
   .ds-project-install,

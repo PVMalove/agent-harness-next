@@ -1044,6 +1044,7 @@ EN_COMMANDS: dict[str, str] = {
     "Сохранить текущую конфигурацию как версию": "Save the current configuration as a version",
     "Применить конфигурацию": "Apply the configuration",
     "Обновить адаптеры runtime": "Update the runtime adapters",
+    "Применить профили скиллов": "Apply the skill profiles",
     "Восстановить незавершённую запись конфигурации": "Recover an interrupted configuration write",
     "Восстановить версию конфигурации": "Restore a configuration version",
     "Дрейф управляемых файлов": "Managed-file drift",

@@ -47,6 +47,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "fmea.snapshot": read("fmea-snapshot.json"),
   "batch.commits": read("batch-commits.json"),
   "context_package.map": read("context-map.json"),
+  "skill_profiles.snapshot": read("skill-profiles.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline", "batch.commits", "context_package.map"]);
@@ -82,7 +83,6 @@ const SCREENS: readonly [route: string, tabs: number][] = [
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  configuration: { Файл: 2 },
   // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388); the six container route stages.
   orchestration: { Dispatch: 3, "Контейнерный маршрут": 6 },
   "agent-activity": { "Вкладки сессии": 7 },

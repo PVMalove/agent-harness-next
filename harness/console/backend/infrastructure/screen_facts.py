@@ -22,8 +22,10 @@ from ....storage import storage_root
 from ...kernel import data as console_data
 from ...kernel.batch_history import History, load_history
 from ...kernel.configuration_snapshot import (
+    adapter_cli,
     collect_configuration,
     list_versions,
+    read_hook_policy,
     read_version,
 )
 from ...kernel.configuration_wizard import wizard_parameters
@@ -423,11 +425,21 @@ def configuration_facts(repo: Path) -> dict[str, object]:
     adapter preview with the Settings wizard parameter catalog and the saved versions; never
     writes, recovers or creates the version store."""
     facts = collect_configuration(repo)
+    preview = facts.adapters.preview
     return {
         **facts.to_payload(),
         "wizard": wizard_parameters(repo, facts),
         "versions": list_versions(repo),
+        "hook_policy": read_hook_policy(repo),
+        "adapter_cli": adapter_cli(
+            [item["path"] for item in preview.adapters] if preview else [], _which_cli
+        ),
     }
+
+
+def _which_cli(name: str) -> str | None:
+    """A runtime CLI in `PATH`, then in `~/.local/bin`, where the Claude Code adapter looks too."""
+    return shutil.which(name) or shutil.which(name, path=str(Path.home() / ".local" / "bin"))
 
 
 def configuration_version_facts(repo: Path, identifier: str) -> dict[str, object]:

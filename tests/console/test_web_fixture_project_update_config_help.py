@@ -18,6 +18,8 @@ from harness.console.kernel.configuration_snapshot import (
     AdapterFacts,
     ConfigFile,
     ConfigurationFacts,
+    adapter_cli,
+    read_hook_policy,
 )
 from harness.console.kernel.configuration import RuntimeAdapterPreview
 from harness.console.kernel.configuration_wizard import wizard_parameters
@@ -130,6 +132,33 @@ def update() -> UpdateHarnessFacts:
     )
 
 
+ADAPTERS = (
+    ".harness/adapters/claude_worker.py",
+    ".harness/adapters/codex_worker.py",
+    ".harness/adapters/worker_write_probe.py",
+)
+# The generated hook policy of the served project (ADR 0024, section 3).
+HOOK_POLICY_FILE = {
+    "schema": 1,
+    "policy": {"profile": "standard", "escalations": []},
+    "hook_policy_sha256": "e" * 64,
+    "critical_guards": ["block-pr-merge", "check-branch-name", "protect-hook-policy"],
+    "hook_versions": {".claude/hooks/block-pr-merge.sh": "0" * 64, ".claude/hooks/check-branch-name.sh": "1" * 64},
+}
+
+
+def configuration_extras() -> JsonObject:
+    """The Web-only keys screen_facts adds to the configuration facts: the hook policy read by
+    the kernel from a project holding HOOK_POLICY_FILE, and the adapter CLIs where only `claude`
+    is in PATH."""
+    with tempfile.TemporaryDirectory() as root:
+        (Path(root) / ".harness").mkdir()
+        (Path(root) / ".harness/hook-policy.json").write_text(json.dumps(HOOK_POLICY_FILE), encoding="utf-8")
+        hook_policy = read_hook_policy(Path(root))
+    found = adapter_cli(ADAPTERS, lambda name: "/usr/bin/claude" if name == "claude" else None)
+    return {"hook_policy": hook_policy, "adapter_cli": found}
+
+
 def configuration() -> ConfigurationFacts:
     """A project.json with a masked secret, a missing orchestration.json and an adapter plan."""
     return ConfigurationFacts(
@@ -155,17 +184,13 @@ def configuration() -> ConfigurationFacts:
         adapters=AdapterFacts(
             RuntimeAdapterPreview(
                 [
-                    {"path": ".harness/adapters/claude.json", "status": "current", "problem": None},
-                    {
-                        "path": ".harness/adapters/codex.json",
-                        "status": "outdated",
-                        "problem": "локальная правка",
-                    },
-                    {"path": ".harness/adapters/opencode.json", "status": "missing", "problem": None},
+                    {"path": ADAPTERS[0], "status": "current", "problem": None},
+                    {"path": ADAPTERS[1], "status": "outdated", "problem": "локальная правка"},
+                    {"path": ADAPTERS[2], "status": "missing", "problem": None},
                 ],
                 ["engineering-suite"],
                 "f" * 64,
-                "Будут обновлены: .harness/adapters/codex.json\nБудут добавлены: .harness/adapters/opencode.json",
+                f"Будут обновлены: {ADAPTERS[1]}\nБудут добавлены: {ADAPTERS[2]}",
                 False,
                 "",
             ),
@@ -303,7 +328,11 @@ def fixtures() -> JsonObject:
         "update-harness-diff.json": diff,
         "update-harness-facts.json": {"page": update_facts(updated), "diff": diff_facts(diff)},
         # The server adds the wizard catalog of the shipped schemas (screen_facts).
-        "configuration.json": {**configured, "wizard": wizard_parameters(Path(REPO))},
+        "configuration.json": {
+            **configured,
+            "wizard": wizard_parameters(Path(REPO)),
+            **configuration_extras(),
+        },
         "configuration-facts.json": configuration_facts(configured),
         "help-ru.json": ru,
         "help-en.json": en,
@@ -340,6 +369,9 @@ def test_the_fixtures_decode_with_the_tui_codecs() -> None:
     assert UpdateHarnessFacts.from_payload(_committed("update-harness.json")) == update()
     configured = _committed("configuration.json")
     wizard = configured.pop("wizard")
+    assert {key: configured.pop(key) for key in ("hook_policy", "adapter_cli")} == (
+        configuration_extras()
+    )
     assert ConfigurationFacts.from_payload(configured) == configuration()
     assert wizard == wizard_parameters(Path(REPO)) and wizard
     for language in ("ru", "en"):
@@ -375,7 +407,11 @@ def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
     assert "⚠ Обычное обновление остановится: 1 конфликт" in updated["page"]
     configured = json.loads((FIXTURES / "configuration-facts.json").read_text(encoding="utf-8"))
     assert configured == configuration_facts(
-        {k: v for k, v in _committed("configuration.json").items() if k != "wizard"}
+        {
+            k: v
+            for k, v in _committed("configuration.json").items()
+            if k not in {"wizard", "hook_policy", "adapter_cli"}
+        }
     )
     assert "⚠ требует обновления" in configured
     helped = _committed("help-facts.json")

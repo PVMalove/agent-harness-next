@@ -11,7 +11,9 @@ the version store, never moves a legacy one and never recovers a transaction.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import cast
@@ -249,6 +251,77 @@ def collect_configuration(repo: Path) -> ConfigurationFacts:
         files=_read_files(repo),
         adapters=_adapter_facts(repo),
     )
+
+
+HOOK_POLICY_REL = ".harness/hook-policy.json"
+
+
+def _count(value: object) -> int:
+    return len(value) if isinstance(value, (list, dict)) else 0
+
+
+def read_hook_policy(repo: Path) -> dict[str, object]:
+    """The facts of the generated `.harness/hook-policy.json` (ADR 0024, section 3): its schema,
+    the profile and the number of escalations of its policy, the number of critical guards and
+    hook scripts it pins and its `hook_policy_sha256`. Reads the file only; whether it drifted
+    from the project's policy is `harness health`'s question."""
+    facts: dict[str, object] = {
+        "path": HOOK_POLICY_REL,
+        "exists": False,
+        "schema": None,
+        "profile": None,
+        "escalations": 0,
+        "critical_guards": 0,
+        "hooks": 0,
+        "sha256": "",
+        "error": "",
+    }
+    path = repo / HOOK_POLICY_REL
+    if not path.exists() and not path.is_symlink():
+        return facts
+    facts["exists"] = True
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return {**facts, "error": f"{type(exc).__name__}: {exc}"}
+    if not isinstance(document, dict):
+        return {**facts, "error": "не JSON-объект"}
+    policy = document.get("policy")
+    policy = policy if isinstance(policy, dict) else {}
+    schema, profile, digest = (
+        document.get("schema"),
+        policy.get("profile"),
+        document.get("hook_policy_sha256"),
+    )
+    return {
+        **facts,
+        "schema": schema if isinstance(schema, int) and not isinstance(schema, bool) else None,
+        "profile": profile if isinstance(profile, str) else None,
+        "escalations": _count(policy.get("escalations")),
+        "critical_guards": _count(document.get("critical_guards")),
+        "hooks": _count(document.get("hook_versions")),
+        "sha256": digest if isinstance(digest, str) else "",
+    }
+
+
+# The CLI each shipped runtime adapter starts, by the adapter's file stem; "" marks an adapter the
+# harness runs with its own Python (no CLI of its own). An adapter not listed here has no known CLI.
+ADAPTER_CLI = {"claude_worker": "claude", "codex_worker": "codex", "worker_write_probe": ""}
+
+
+def adapter_cli(
+    paths: Sequence[str], which: Callable[[str], str | None]
+) -> list[dict[str, object]]:
+    """Per adapter path: the CLI it starts (`""`: none of its own, None: unknown) and whether
+    `which` finds that CLI (None when there is nothing to look for)."""
+    found: list[dict[str, object]] = []
+    for path in paths:
+        stem = Path(path).stem
+        cli = ADAPTER_CLI.get(stem)
+        found.append(
+            {"path": path, "cli": cli, "found": bool(which(cli)) if cli else None}
+        )
+    return found
 
 
 def list_versions(repo: Path) -> list[dict[str, object]]:

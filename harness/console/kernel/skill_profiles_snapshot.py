@@ -27,7 +27,8 @@ from harness.package_snapshot import load_lock
 DRIFT_LIMIT = 50
 
 
-def _orchestration_installed(repo: Path) -> bool:
+def orchestration_installed(repo: Path) -> bool:
+    """Whether the harness lock lists backend-orchestration: only then do role profiles apply."""
     try:
         lock = load_lock(repo) or {}
     except HarnessError:
@@ -116,7 +117,7 @@ def _context(measured: JsonObject) -> tuple[dict[str, object], dict[str, JsonObj
 
 def collect_skill_profiles(repo: Path) -> dict[str, object]:
     """The `skill_profiles.snapshot` facts of `repo`."""
-    orchestration = _orchestration_installed(repo)
+    orchestration = orchestration_installed(repo)
     path = repo / skill_profiles.CONFIG_REL
     exists = path.exists() or path.is_symlink()
     document, problems = skill_profiles.load_config(repo)

@@ -27,14 +27,15 @@
    - Deviations: a fourth filter pill appears for restored, removed or locally edited files; the
      last update run of this console shows as one line next to the command once there is one.
    #configuration (README «Настройки · шаг 11»)
-   - [ ] KPI: project.json, orchestration.json validity, saved versions, runtime store, pending write.
-   - [ ] Tabs Обзор / Параметры / JSON / Изменения / История.
-   - [ ] Параметры: the wizard with the console recommendation and the AI hints, into the draft only.
-   - [ ] JSON editor per file with syntax check; Изменения: the change list and a confirmed apply /
-     save as version.
-   - [ ] Runtime adapters with a confirmed update.
-   - [ ] История: the version list, the JSON of the selected version and «Сохранить текущую
-     конфигурацию как версию».
+   - [ ] Pill tabs Обзор / Адаптеры / Параметры / Профили скиллов / Diff и версии; file pills.
+   - [ ] Обзор: files with the hook policy and the runtime store, key policies, section commands.
+   - [ ] Адаптеры: the managed files with their CLI, the update plan and a confirmed update.
+   - [ ] Параметры: the JSON tree, the fields with the console recommendation, the AI chat and the
+     live JSON, into the draft only.
+   - [ ] Профили скиллов: roles to profiles, the skill set with its dependencies and estimate, and a
+     confirmed write of skill-profiles.json.
+   - [ ] Diff и версии: the JSON with «Править JSON», the change list with a confirmed apply / save
+     as version, the version list and the JSON of the selected version.
    - Deviations: restore stays in the TUI.
    #help (README «Справка · шаг 12»)
    - [ ] Tabs from the guide sections; intro; hotkeys and safety from the guide text.
@@ -55,6 +56,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "update_harness.snapshot": read("update-harness.json"),
   "update_harness.diff": read("update-harness-diff.json"),
   "configuration.snapshot": read("configuration.json"),
+  "skill_profiles.snapshot": read("skill-profiles.json"),
 };
 const HELP: Readonly<Record<string, Body>> = { ru: read("help-ru.json"), en: read("help-en.json") };
 const CATALOGS: Readonly<Record<string, Body>> = {
@@ -167,12 +169,14 @@ for (const width of [1440, 390]) {
 
   test(`configuration at ${width} px`, async ({ page }, info) => {
     const sent = await mockSocket(page);
-    await open(page, "configuration", width, "#configuration-kpi");
-    await expect(page.locator("#configuration-adapters")).toContainText("⚠ требует обновления");
+    await open(page, "configuration", width, "#configuration-files");
+    await page.getByRole("tab", { name: /Адаптеры/ }).click();
+    await expect(page.locator("#configuration-adapters")).toContainText("требует обновления");
     expect(await noOverflow(page)).toBe(true);
     await shot(page, info, `configuration-${width}`);
-    await page.getByRole("tab", { name: /JSON$/ }).click();
-    await page.getByRole("tab", { name: "project.json" }).click();
+    await page.getByRole("tab", { name: /Diff и версии/ }).click();
+    await page.locator("#configuration-json").getByRole("button", { name: "project.json" }).click();
+    await page.getByRole("button", { name: "Править JSON" }).click();
     await expect(page.getByRole("textbox", { name: "project.json" })).toHaveValue(/••••••/);
     expect(await noOverflow(page)).toBe(true);
     await shot(page, info, `configuration-editor-${width}`);

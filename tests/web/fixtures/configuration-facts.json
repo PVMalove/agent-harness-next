@@ -1,15 +1,15 @@
 [
   "/work/project/.harness/config_versions",
-  "claude",
+  "claude_worker",
   "✔ актуален",
-  ".harness/adapters/claude.json",
-  "codex",
+  ".harness/adapters/claude_worker.py",
+  "codex_worker",
   "⚠ требует обновления",
-  ".harness/adapters/codex.json",
+  ".harness/adapters/codex_worker.py",
   "⚠ локальная правка",
-  "opencode",
+  "worker_write_probe",
   "○ не установлен",
-  ".harness/adapters/opencode.json",
-  "Будут обновлены: .harness/adapters/codex.json",
-  "Будут добавлены: .harness/adapters/opencode.json"
+  ".harness/adapters/worker_write_probe.py",
+  "Будут обновлены: .harness/adapters/codex_worker.py",
+  "Будут добавлены: .harness/adapters/worker_write_probe.py"
 ]
