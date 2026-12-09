@@ -84,6 +84,20 @@ const UNCACHED: Readonly<Record<string, unknown>> = {
   "update_harness.diff": fixture("update-harness-diff.json"),
   "reports.report": fixture("reports-report.json"),
   "reports.timeline": fixture("reports-timeline.json"),
+  "batch.commits": fixture("batch-commits.json"),
+  "context_package.map": fixture("context-map.json"),
+};
+/** «Ход работы»: the step feed, the shown session's steps and its launch facts. */
+const FEED = fixture("live-steps.json") as { roster: Record<string, unknown>; steps: Record<string, unknown> };
+const WORKER_STEPS = [
+  { kind: "output", text: "Смотрю тесты сервера" },
+  { kind: "tool", text: "Read" },
+  { kind: "tool-result", text: "line 1\nline 2" },
+  { kind: "result", text: "Тесты сервера прошли" },
+];
+const WORKER_CONTEXT = {
+  role: "developer", runtime: "claude", model: "claude-opus-5-5", effort: "high", access_mode: "container", runtime_session_id: "sess-1",
+  snapshot_commit: "0123456789ab", worktree: "issue-885-x", failure_kind: "", failure_error: "", readiness: [{ name: "Checkout", state: "ok" }],
 };
 
 const VERSION_ID = "20261116T101500Z-0123456789ab";
@@ -99,7 +113,13 @@ const configuration = (version: unknown) =>
 async function mockScreens(page: Page) {
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((message) => {
-      const { id, type, version } = JSON.parse(String(message)) as { id: string; type: string; version?: string };
+      const { id, type, version, offset, dispatch_id } = JSON.parse(String(message)) as {
+        id: string;
+        type: string;
+        version?: string;
+        offset?: number;
+        dispatch_id?: string;
+      };
       const send = (body: Record<string, unknown>) => ws.send(JSON.stringify({ v: 1, id, type, ok: true, ...body }));
       if (type === "home.snapshot") send({ cached: false, age_seconds: 0, snapshot: HOME });
       else if (type === "configuration.snapshot") {
@@ -114,7 +134,14 @@ async function mockScreens(page: Page) {
       } else if (type in UNCACHED) {
         const text = JSON.stringify(UNCACHED[type]);
         send({ snapshot_id: 1, text, next: text.length, done: true });
-      } else if (type === "decisions.snapshot") send({ snapshot: { version: 1, items: [], total: 0, unavailable: false } });
+      } else if (type === "steps.subscribe") {
+        send(FEED.roster);
+        send(FEED.steps);
+      } else if (type === "worker.steps") {
+        const steps = Number(offset) === 0 ? WORKER_STEPS : [];
+        send({ page: { dispatch_id, source: "structured", structure: "available", state: "connected", reason: null, message: "", offset: Number(offset) + 4, reset: false, more: false, last_step_age_seconds: 1, steps } });
+      } else if (type === "worker.context") send({ context: { ...WORKER_CONTEXT, dispatch_id } });
+      else if (type === "decisions.snapshot") send({ snapshot: { version: 1, items: [], total: 0, unavailable: false } });
       else if (type === "job.catalog") send({ commands: [], cancel_reason: "" });
       else if (type === "job.list") send({ jobs: [] });
     });
@@ -134,6 +161,7 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
   reports: [],
   publish: [],
   fmea: [],
+  "agent-activity": ["Вкладки сессии"],
 };
 
 for (const [route, ready] of [
@@ -146,6 +174,7 @@ for (const [route, ready] of [
   ["open-project", "#open-project-list [data-path]"],
   ["configuration", "#configuration-files [data-file]"],
   ["fmea", "#fmea-list [data-fmea]"],
+  ["agent-activity", '#work-chat .ds-aa-step[data-kind="output"]'],
 ] as const) {
   for (const [width, height] of SIZES) {
     test(`${route} at ${width}x${height} has no WCAG 2.1 AA violation in any of its tabs and inner tabs`, async ({ page }) => {

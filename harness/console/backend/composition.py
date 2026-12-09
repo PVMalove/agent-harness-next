@@ -255,6 +255,11 @@ def job_service(repo: Path, *, executor: JobExecutor | None = None) -> JobServic
         "recovery": tuple(
             entry for entry in COORDINATOR_COMMANDS if entry.key in RECOVERY_COMMANDS
         ),
+        # «Ход работы» marks a closed batch for deletion from its batch header, behind the
+        # server's confirmation.
+        "agent-activity": tuple(
+            entry for entry in COORDINATOR_COMMANDS if entry.key == "batch-mark-delete"
+        ),
         # The Update Harness page runs these behind a confirmation.
         "update": (
             *(entry for entry in HARNESS_COMMANDS if entry.key in UPDATE_COMMANDS),

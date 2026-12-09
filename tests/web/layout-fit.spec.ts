@@ -8,7 +8,7 @@ const token = () => process.env.CONSOLE_TOKEN!;
 
 const PAGES: [route: string, list: string, tab?: RegExp][] = [
   ["diagnostics", "#diag-checks .ds-panel-body", /Проверки/],
-  ["agent-activity", ".work-sessions .work-list"],
+  ["agent-activity", "#work-list"],
   ["fmea", "#fmea-list"],
 ];
 
@@ -237,7 +237,7 @@ for (const size of SIZES) {
   test(`Workflow on an empty project at ${label}: no page scroll`, async ({ page }) => {
     await page.goto(`${base()}/?token=${process.env.CONSOLE_TOKEN!}`);
     await openAt(page, "agent-activity", size);
-    await expect(page.locator(".work-page")).toBeVisible();
+    await expect(page.locator(".ds-aa-page")).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-empty", size));
   });
 
@@ -245,8 +245,8 @@ for (const size of SIZES) {
     const workerSteps = Array.from({ length: 600 }, (_, index) => ({ kind: "output", text: `Шаг ${index}` }));
     await mock(page, { workerSteps });
     await openAt(page, "agent-activity", size);
-    await page.locator("#work-session").getByRole("tab", { name: "События" }).click();
-    await expect(page.locator("#work-steps .work-event").first()).toBeVisible();
+    await page.locator("#work-session").getByRole("tab", { name: /События/ }).click();
+    await expect(page.locator("#work-steps .ds-aa-vtl-item").first()).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-long", size));
     const events = await page.locator("#work-steps").evaluate((node) => ({
       overflowY: getComputedStyle(node).overflowY,
@@ -259,7 +259,7 @@ for (const size of SIZES) {
     const idle = { ...FEED.roster, dispatches: FEED.roster.dispatches.map((entry) => ({ ...entry, state: "reported" })) };
     await mock(page, { roster: idle, workerSteps: [{ kind: "result", text: "Готово" }] });
     await openAt(page, "agent-activity", size);
-    await expect(page.locator(".work-sessions .work-row").first()).toBeVisible();
+    await expect(page.locator("#work-list .ds-aa-row").first()).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-idle", size));
   });
 }

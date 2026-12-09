@@ -30,6 +30,8 @@ const PAGED: Readonly<Record<string, Body>> = {
   "task_board.specs": read("task-board-specs.json"),
   "task_board.snapshot": read("task-board.json"),
   "fmea.snapshot": read("fmea-snapshot.json"),
+  "batch.commits": read("batch-commits.json"),
+  "context_package.map": read("context-map.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -126,8 +128,8 @@ const PAGES: PageSpec[] = [
   {
     route: "agent-activity",
     title: "Ход работы",
-    blocks: ["#work-facts", ".work-sources", ".work-sessions", "#work-route", "#work-session"],
-    tabs: ["Обзор", "Таймлайн", "Статистика"],
+    blocks: [".ds-page-head", "#work-tabs", "#work-refresh", "#work-sessions", "#work-status-chips", "#work-list", "#work-session", "#work-route", "#work-session-tabs"],
+    tabs: ["1Обзор", "2Таймлайн", "3Статистика"],
   },
   {
     route: "orchestration",

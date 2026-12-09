@@ -37,6 +37,11 @@ function open(route = "orchestration") {
     const asked = socket.request("orchestration.snapshot");
     act(() => socket.reply(screenPage(asked.id, "orchestration.snapshot", JSON.stringify(ORCHESTRATION))));
     act(() => fireEvent.click(within(document.querySelector("#orch-tabs") as HTMLElement).getByRole("tab", { name: /Решения и recovery/ })));
+  } else if (route === "agent-activity") {
+    // «Ход работы» reads its decisions after the ledger, so the connection never holds a fifth request.
+    expect(socket.sent.some((body) => body.type === "decisions.snapshot")).toBe(false);
+    const asked = socket.request("orchestration.snapshot");
+    act(() => socket.reply(screenPage(asked.id, "orchestration.snapshot", JSON.stringify(ORCHESTRATION))));
   }
   return { socket, clock };
 }

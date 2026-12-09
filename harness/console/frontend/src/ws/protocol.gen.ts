@@ -109,7 +109,16 @@ export type Reversibility =
   | "downloads-files";
 export type ReversibilityLabel = string;
 export type Section =
-  "harness" | "diagnostics" | "repo-map" | "setup" | "configuration" | "memory" | "decisions" | "recovery" | "update";
+  | "harness"
+  | "diagnostics"
+  | "repo-map"
+  | "setup"
+  | "configuration"
+  | "memory"
+  | "decisions"
+  | "recovery"
+  | "update"
+  | "agent-activity";
 export type Title = string;
 export type TypedConfirmation = string | null;
 export type Force = boolean;
@@ -427,6 +436,7 @@ export type ReportedModel = string;
 export type StreamReason = "in_process";
 export type Purpose = string;
 export type Role2 = string;
+export type Runtime1 = string;
 export type Silent = boolean;
 export type StartedAt = string;
 export type State6 = string;
@@ -549,7 +559,16 @@ export type Id36 = string | number | null;
 export type Type34 = "job.list";
 export type Id37 = string | number | null;
 export type Section1 =
-  "harness" | "diagnostics" | "repo-map" | "setup" | "configuration" | "memory" | "decisions" | "recovery" | "update";
+  | "harness"
+  | "diagnostics"
+  | "repo-map"
+  | "setup"
+  | "configuration"
+  | "memory"
+  | "decisions"
+  | "recovery"
+  | "update"
+  | "agent-activity";
 export type Type35 = "job.catalog";
 export type Id38 = string | number | null;
 export type Type36 = "decisions.snapshot";
@@ -582,7 +601,7 @@ export type Type43 = "recovery.snapshot";
 export type Batch2 = string;
 export type Id46 = string | number | null;
 export type Role4 = string;
-export type Runtime1 = string;
+export type Runtime2 = string;
 export type Type44 = "container_route.snapshot";
 export type Batch3 = string;
 export type Force5 = boolean;
@@ -595,7 +614,7 @@ export type Type45 = "recovery.view";
 export type Batch4 = string;
 export type Id48 = string | number | null;
 export type Role5 = string;
-export type Runtime2 = string;
+export type Runtime3 = string;
 export type Type46 = "container_route.view";
 export type Force6 = boolean;
 export type Id49 = string | number | null;
@@ -1403,7 +1422,7 @@ export interface StepsRosterReply {
  * created ("" until the journal view carries it); the roster lists tasks by descending ticket
  * number and the batches of one task from newest to oldest. `batch_deletable` is true when the
  * coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
- * listed.
+ * listed. `runtime` is the `resolved_runtime` of the dispatch record ("" until read).
  *
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "RosterDispatch".
@@ -1420,6 +1439,7 @@ export interface RosterDispatch {
   observation: InProcessObservation | null;
   purpose: Purpose;
   role: Role2;
+  runtime: Runtime1;
   silent: Silent;
   started_at: StartedAt;
   state: State6;
@@ -1682,7 +1702,7 @@ export interface ContainerRouteSnapshotRequest {
   batch?: Batch2;
   id?: Id46;
   role?: Role4;
-  runtime?: Runtime1;
+  runtime?: Runtime2;
   type: Type44;
 }
 /**
@@ -1704,7 +1724,7 @@ export interface ContainerRouteViewRequest {
   batch?: Batch4;
   id?: Id48;
   role?: Role5;
-  runtime?: Runtime2;
+  runtime?: Runtime3;
   type: Type46;
 }
 /**

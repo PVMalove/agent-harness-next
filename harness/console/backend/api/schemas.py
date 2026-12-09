@@ -99,6 +99,7 @@ CommandSection = Literal[
     "decisions",
     "recovery",
     "update",
+    "agent-activity",
 ]
 ReversibilityClass = Literal[
     "reversible",
@@ -936,7 +937,7 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     created ("" until the journal view carries it); the roster lists tasks by descending ticket
     number and the batches of one task from newest to oldest. `batch_deletable` is true when the
     coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
-    listed."""
+    listed. `runtime` is the `resolved_runtime` of the dispatch record ("" until read)."""
 
     dispatch_id: str
     batch_id: str
@@ -953,6 +954,7 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     observation: InProcessObservation | None
     purpose: str
     execution: ExecutionSummary | None
+    runtime: str
 
 
 class StepsRosterReply(_Envelope):  # type: ignore[explicit-any]

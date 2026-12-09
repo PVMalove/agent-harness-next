@@ -18,8 +18,6 @@
 @media (max-width: 600px) {
   .command-inputs { flex-direction: column; }
 }
-/* Agent activity: the mockup's .work-* rows hold the live step list; a Codex step's pill sits
-   under its details. */
 /* Pending decisions reuse the mockup's work panels, pills, fields and confirmation dialog. */
 .decision-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .decision-panel > p { margin: 0; font-size: var(--fs-1); color: var(--muted); }
@@ -134,43 +132,6 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
   .route-steps-fill .route-step, .route-steps-fill .route-step.current .route-dot { animation: none; }
 }
 
-/* Page fit (#1066): on a desktop window the long list of the Agent activity sessions
-   scrolls inside its block, so the page itself fits the window. Diagnostics scrolls in its v3
-   panels (ds-screens.css). */
-@media (min-width: 981px) {
-  .work-sessions .work-list { max-height: max(240px, calc(100dvh - 460px)); overflow-y: auto; }
-}
-/* Agent activity (#1066): wider step sources and the session route replays a step change. */
-.work-filters #work-ticket { max-width: 160px; }
-.work-analytics .work-stat-row { grid-template-columns: minmax(120px, auto) minmax(48px, 1fr) 32px; }
-.work-status .hi { width: 12px; height: 12px; vertical-align: -2px; }
-/* Agent activity (#1051): an in-process worker's ledger facts in place of its absent event stream. */
-.work-observation-reason, .work-observation-title, .work-observation-facts, .work-observation-checkpoints { margin: 0; padding: 0 16px 12px; }
-.work-observation-title { font-size: var(--fs-1); }
-.work-observation-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
-.work-observation-facts dd { margin: 0; }
-.work-observation-checkpoints { list-style: none; display: grid; gap: 4px; font: var(--fs-1) var(--mono); }
-/* Agent activity: the grid aligned to its start, compact one-line event and step rows inside an
-   in-block scroll, the sessions toggle and a timeline whose axis stays on top while it scrolls. */
-.work-grid { align-items: start; }
-.work-status .hi { margin-right: 4px; }
-#work-events { max-height: 60dvh; overflow-y: auto; }
-#work-events .work-event { align-items: center; padding: 4px 16px; }
-#work-events .work-event-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-#work-events .work-event-main b, #work-events .work-event-main small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#work-events .work-event-main b { flex: 0 1 auto; }
-#work-events .work-event-main small { flex: 1 1 0; margin: 0; }
-#work-events .work-event-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work-more { display: block; width: 100%; padding: 8px 16px; border: 0; border-top: 1px solid var(--rule); background: transparent; color: var(--primary); font: var(--fs-1) var(--mono); text-align: left; cursor: pointer; }
-.work-more:hover { background: var(--row); }
-.work-analytics .work-gantt { max-height: calc(100vh - 280px); min-height: 160px; overflow-y: auto; }
-.work-gantt-axis { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--surface); }
-.work-gantt-ticks span:last-child { transform: translateX(-100%); }
-.work-analytics > .orch-legend { margin: 0; padding: 8px 16px 12px; }
-.work-filters select + select { margin-left: 0; }
-.work-gantt-track { height: 20px; }
-.work-gantt-row { padding: 4px 0; }
-.work-gantt-name small, .work-gantt-last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Settings: the adapter plan text and the per-file change list sit inside mockup panels; the
    type scale is the mockup's (the page used to inherit a larger body font). */
 .settings-page { font-size: var(--fs-1); }
@@ -215,7 +176,7 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .events-panel .panel-head { padding: 12px 16px; gap: 8px; }
 .events-panel .panel-head a { margin-left: auto; }
 
-/* The board dialog (the status, command and mark-delete confirmations) docked to the right edge. */
+/* The board dialog (the status and command confirmations) docked to the right edge. */
 .board-dialog { margin: 0 0 0 auto; width: min(640px, 100vw); height: 100dvh; max-height: 100dvh; border-radius: 9px 0 0 9px; border-right: 0; }
 .board-dialog[open] { animation: board-drawer-in 0.18s ease-out both; }
 @keyframes board-drawer-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -231,104 +192,6 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .board-modal-head > div { min-width: 0; }
 .board-modal-head h2, .board-modal-head p, .board-modal-head .eyebrow { overflow-wrap: anywhere; }
 
-/* Agent activity (#1092): the step cluster toggle, its members and the duration at the right of an
-   event; on a desktop window the page fits the window and only the events and the run detail scroll. */
-#work-events .work-event { grid-template-columns: 62px 92px minmax(0, 1fr); }
-.work-stats { display: block; }
-/* UI audit: the age column of a session row sizes to its text, so "5 ч 21 мин" never pushes the
-   status past the row edge; the two selects of the session filter share one row; the route dot of
-   the running step keeps its motion without a glow. */
-/* #1388: fixed columns, so the date and the run time of every row start at one left edge. */
-@media (min-width: 601px) { .work-row { grid-template-columns: 16px 22px 176px 88px minmax(0, 1fr); } }
-.work-row-main b { flex: 0 0 80px; }
-.work-row .work-time { text-align: left; }
-.work-head { padding: 4px 4px 4px 12px; }
-/* #1388: like the TUI, a batch is one header line and a session one row of status icon, role,
-   dispatch, moment and run time; the route, events and steps stack right of the sessions. */
-.work-row { padding: 8px 12px; }
-.work-row .work-status { justify-content: center; }
-.work-row .work-status .hi { margin-right: 0; }
-.work-row-main { display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
-.work-row-main b, .work-row-main small { display: inline; margin: 0; overflow: hidden; text-overflow: ellipsis; }
-.work-row-main small { font-family: var(--mono); }
-.work-moment, .work-time { color: var(--muted); font: var(--fs-1) var(--mono); white-space: nowrap; }
-.work-time.silent { color: var(--warn); }
-.work-head-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
-.work-head-line b { font-family: var(--text); }
-.work-deleting .hi { width: 12px; height: 12px; vertical-align: -2px; }
-.work-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-/* A session row sits under its batch line, so the list reads as a tree like the TUI. */
-[data-batch-group] > .work-item { padding-left: 16px; }
-/* #1355: a session row is the select button and its trash icon side by side (a button never nests
-   another); task and batch headers keep their trash icon at the right edge. */
-.work-item { display: flex; align-items: center; gap: 4px; }
-.work-item > .work-row { flex: 1 1 auto; min-width: 0; }
-.work-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.work-trash { flex: none; }
-/* #1388: a row's trash shows on hover, keyboard focus or selection, so the list reads as data. */
-@media (hover: hover) {
-  .work-item .work-trash, .work-head .work-trash, .work-item .work-trash:disabled, .work-head .work-trash:disabled { opacity: 0; }
-  .work-item:hover .work-trash, .work-head:hover .work-trash, .work-trash:focus-visible,
-  .work-item:has(.work-row.on) .work-trash { opacity: 1; }
-  .work-item:hover .work-trash:disabled, .work-head:hover .work-trash:disabled { opacity: .4; }
-}
-.work-trash:disabled { opacity: .4; cursor: not-allowed; }
-.work-deleting { color: var(--err, var(--muted)); }
-.mark-delete-list { margin: 8px 0; padding-left: 16px; font: var(--fs-1) var(--mono); overflow-wrap: anywhere; }
-/* #1388: the status chips, the task and role pickers and the task's trash share one row; the
-   pickers are only as wide as a ticket number or a role name. */
-.work-filters { gap: 4px 8px; padding: 8px 12px; }
-.work-filters .chips { flex: 0 1 auto; gap: 4px; margin: 0; }
-.work-filters .chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; white-space: nowrap; }
-.work-filters .chip .hi { width: 12px; height: 12px; }
-.work-filters select, .work-filters #work-ticket { flex: 0 1 112px; min-width: 88px; max-width: 136px; margin-left: 0; }
-@media (min-width: 981px) { .work-filters { flex-wrap: nowrap; } .work-filters .chips { flex-wrap: nowrap; } }
-.work-flow-edge.active::after { box-shadow: none; }
-.work-flow-node.current, .work-flow-node.current.ok, .work-flow-node.current.err, .work-flow-node.current.warn { box-shadow: none; }
-.work-task-meta .branch-inline { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-/* A phone: the event grid is time | role over main (the mockup's two columns plus the duration), and
-   a session row keeps its full id on the first line, with the status and age on the second. A
-   desktop window of 981-1279 px has the same narrow session panel, so its rows stack the same way. */
-@media (max-width: 600px) {
-  #work-events .work-event { grid-template-columns: 52px minmax(0, 1fr); }
-  .work-row { grid-template-columns: 16px 22px minmax(0, 1fr) max-content; }
-  .work-row .work-moment { grid-column: 3; grid-row: 2; }
-  .work-row .work-time { grid-column: 4; grid-row: 2; }
-}
-@media (min-width: 981px) and (max-width: 1199px) {
-  .work-stats .work-summary, .work-stats .work-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (min-width: 981px) {
-  /* #1388: the page fits the window; the session list and the open session tab scroll inside
-     their blocks. The route and the tabs of a session are one panel on the right. */
-  main#content:has(> .work-fit) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 12px; }
-  .work-fit { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-  .work-fit > .page-title { flex: none; margin-bottom: 8px; }
-  .work-fit > .page-title h1 { margin-bottom: 0; }
-  .work-fit > .work-tabbar { flex: none; margin-bottom: 8px; }
-  .work-fit > .work-panel { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); margin: 0; }
-  .work-fit > .work-panel[hidden] { display: none; }
-  .work-fit > .work-panel > * { min-width: 0; min-height: 0; margin: 0; }
-  .work-fit .work-grid { display: grid; grid-template-columns: minmax(460px, 520px) minmax(0, 1fr); gap: 16px; align-items: stretch; min-height: 0; margin: 0; }
-  .work-fit .work-grid > .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-  .work-fit .work-sessions .work-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
-  .work-fit .work-side { gap: 12px; min-height: 0; }
-  .work-fit .work-side > * { flex: none; margin: 0; }
-  /* A pending decision takes at most two fifths of the column and scrolls inside it (#1388). */
-  .work-fit .work-side > .decision-panel { max-height: 40%; overflow-y: auto; }
-  .work-fit .work-side > .work-session-box { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .work-fit .work-session-box > .work-session-tabs { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .work-fit .work-session-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
-  .work-fit .work-session-panel[hidden] { display: none; }
-  .work-fit .work-session-panel > *, .work-fit .work-step-events > * { flex: none; }
-  .work-fit .work-step-events { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .work-fit :is(.work-chat, .work-session-panel > .work-events, .work-step-events > .work-events) { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
-  .work-fit #work-events { max-height: none; }
-  .work-fit .work-side > .decision-panel { max-height: 160px; overflow-y: auto; }
-  /* Timeline and Statistics are as tall as their rows, at most the panel; their long parts scroll inside. */
-  .work-fit > .work-panel > .work-analytics { display: flex; flex-direction: column; align-self: start; max-height: 100%; overflow-y: auto; }
-}
-
 .recovery-page .grid { margin-bottom: 12px; }
 .recovery-history .report-row { grid-template-columns: minmax(0, 1fr); }
 .recovery-history .report-row-main { white-space: normal; overflow-wrap: anywhere; }
@@ -338,30 +201,12 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 /* Series that must be told apart keep their own pastel hue. */
 .orch-legend i.blue { background: var(--lavender); }
 
-
 /* Live activity (#1296): a supervised execution's facts, stage results of a container QA run. */
 .orch-pill.ok { color: var(--ok); border-color: currentColor; }
 .orch-pill.err { color: var(--err); border-color: currentColor; }
-.work-execution-facts code { font: var(--fs-1) var(--mono); }
-.work-execution-stderr {
-  margin: 0 16px 12px; padding: 8px; max-height: 160px; overflow: auto;
-  font: var(--fs-1)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
-  border: 1px solid var(--rule); border-radius: 4px;
-}
-.work-event[data-kind="output"] .work-event-main b { font: var(--fs-1) var(--mono); font-weight: 400; white-space: pre-wrap; }
-/* The session's observation inside the route panel: no second panel frame (#1296). */
-.work-route-panel .work-observation, .work-route-panel .work-execution { border: none; border-top: 1px solid var(--rule); border-radius: 0; box-shadow: none; margin: 12px 0 0; background: transparent; }
-/* #1388: the step sources are two compact chips in the page header, beside its buttons. */
-/* #1388: the step sources are two quiet lines beside the buttons, not boxes: name and structure. */
-.work-sources { display: grid; gap: 0; margin: 0 8px 0 0; }
-.work-sources .work-source { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-1); line-height: 1.6; white-space: nowrap; }
-.work-sources .work-source > .hi { width: 12px; height: 12px; color: var(--muted); }
-.work-sources .work-source b { display: inline; color: var(--fg); font-size: inherit; font-weight: 500; }
-.work-source-state { font-style: normal; }
-.work-source.structured .work-source-state { color: var(--ok); }
-.work-title .actions { gap: 12px; }
+
 /* UX review of #1296 (wide): a row's focus ring stays inside its scrolling list. */
-:is(.ds-panel-body, .panel) :is(.ds-row, .report-row, .work-row, .task-row):focus-visible { outline-offset: -2px; }
+:is(.ds-panel-body, .panel) :is(.ds-row, .report-row, .task-row):focus-visible { outline-offset: -2px; }
 /* Container route (#1388): the page title carries the context and the environment facts as one
    quiet line each; the selection is one compact row of labelled fields (UX review of #1296); the
    six stages are one stepper whose tabs switch the pane. A step is tinted by the kernel state and
@@ -440,140 +285,12 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
   #content.ds-main--legacy .panel > .panel-head,
   #content.ds-main--legacy :is(
     .home-attn .it, .health-panel > .body, .contour-panel > .body, .context-section, .task-head, .task-row, .active-route,
-    .work-source-grid, .work-filters, .work-row, .work-more, .work-note, .work-route-body, .work-event, .work-empty, .work-gantt,
-    .work-analytics > .orch-legend, .orch-analytics-grid, .work-observation-reason, .work-observation-title,
-    .work-observation-facts, .work-observation-checkpoints, .route-select
+    .orch-analytics-grid, .route-select
   ) { padding-inline: 12px; }
   /* A two-line list row keeps a .ds-row's 4 px above and below, not 12–16 px: the lists of Home,
-     the reports, the dispatches, the checks and the sessions show more rows. */
-  .home-attn .it, .report-row, .work-row, .task-row { padding-block: 4px; }
+     the reports, the dispatches and the checks show more rows. */
+  .home-attn .it, .report-row, .task-row { padding-block: 4px; }
   /* Chart groups of an analytics tab sit 12 px apart, as the charts inside a group. */
   .orch-analytics-grid { padding-bottom: 0; }
 }
 
-/* The tabs of a session (#1388), as the TUI's work view has them: «Сессия» a chat with the AI,
-   «События» one chip-marked row per step, «Доступы» the launch facts and environment checks. */
-/* The route and the tabs share one panel: the route keeps its own height, the tabs follow it. */
-.work-session-box > .work-route-panel { flex: none; }
-/* The session list scrolls its own rows, hidden labels included. */
-.work-list { position: relative; }
-/* «Таймлайн»: the task filter stands beside the title, as on «Конвейер». */
-.work-timeline-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.work-timeline-title select { max-width: 160px; }
-/* The tab bar and the tools of the open tab (the «События» filter) share one row: the tools stand
-   on the right edge, as the dispatch filters do on «Оркестрация». */
-.work-session-tabs .work-session-head { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; margin: 8px 12px; }
-.work-session-tabs .work-session-tabbar { flex: 0 1 auto; min-width: 0; max-width: 100%; margin: 0; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; }
-.work-session-head > .work-tab-tools { flex: none; margin: 0 0 0 auto; }
-.work-session-tabs .work-session-tabbar::-webkit-scrollbar { display: none; }
-.work-session-panel { padding: 0 16px 12px; }
-.work-tab-note { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-1); }
-.work-tab-note.err { color: var(--err); }
-/* A console: plain lines, a run of messages under one role mark, 8px between turns. */
-.work-chat { display: flex; flex-direction: column; max-height: 70dvh; overflow-y: auto; }
-.work-chat > * + * { margin-top: 8px; }
-.work-chat > .chat-msg.more { margin-top: 0; }
-/* The role mark is a 20px square chip centred on the first line (20px at line height 1.6). */
-.chat-msg { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; }
-.chat-avatar { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: var(--row); color: var(--primary); }
-.chat-msg.more .chat-avatar { background: none; }
-.chat-avatar .hi { width: 14px; height: 14px; }
-.chat-bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-tool, .chat-note, .chat-card { margin-left: 28px; }
-/* A tool call is one line: its icon and name, then its first result line folded beside them. */
-.chat-tool { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--muted); }
-.chat-tool-head { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
-.chat-tool-result { flex: 1 1 0; min-width: 0; }
-.chat-tool-result[open] { flex-basis: 100%; }
-.chat-tool-head b { color: var(--fg); font-weight: 500; }
-.chat-tool-result summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.chat-tool-result pre { max-height: 240px; margin: 4px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-card-head, .chat-note { align-items: center; }
-.chat-card-head { display: inline-flex; gap: 4px; }
-.chat-card { display: grid; gap: 4px; }
-.chat-card.ok .chat-card-head { color: var(--ok); }
-.chat-card .chat-bubble { padding-left: 8px; border-left: 2px solid var(--rule); }
-.chat-card.ok .chat-bubble { border-color: var(--ok); }
-.chat-card.err .chat-card-head { color: var(--err); }
-.chat-card.err .chat-bubble { border-color: var(--err); }
-.chat-stage { color: var(--muted); }
-.chat-note { display: flex; gap: 4px; color: var(--muted); overflow-wrap: anywhere; }
-.chat-note.warn { color: var(--warn); }
-.work-tab-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.work-tab-tools select { max-width: 180px; }
-.work-kind { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: var(--row); color: var(--fg); vertical-align: middle; }
-.work-kind.ok { color: var(--ok); }
-.work-kind.err { color: var(--err); }
-.work-kind.warn { color: var(--warn); }
-.work-kind.info { color: var(--primary); }
-.work-kind.muted { color: var(--muted); }
-.work-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--rule); color: var(--muted); font-size: var(--fs-1); list-style: none; }
-.work-access-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 12px 0 0; }
-.work-access-facts > div { display: contents; }
-.work-access-facts dt { color: var(--muted); }
-.work-access-facts dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
-.work-access-facts dd.accent { color: var(--primary); }
-.work-access-facts dd.err { color: var(--err); }
-.work-access-facts dd.muted { color: var(--muted); }
-.work-access h3 { margin: 16px 0 8px; font-size: var(--fs-2); }
-.work-readiness { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-
-/* #1388: the route is a pipeline. On a newly selected session the finished links fill one after
-   another and each step they reach lights up, so the route plays its progress once and then stays
-   still. Only a live step moves for as long as it runs: a stream flows along its incoming link and a
-   strip runs under it. Motion is transform only, inside clipped boxes, so the route never grows a
-   scrollbar; under reduced motion everything stays in its final state. */
-.work-flow-node, .work-flow-edge { position: relative; overflow: hidden; }
-.work-flow-edge { flex-basis: 32px; }
-.work-flow-edge.done, .work-flow-edge.active { background: var(--rule); }
-.work-flow-edge.done::before { content: ""; position: absolute; inset: 0; background: var(--ok); transform-origin: left center; animation: work-edge-fill 0.24s linear both; animation-delay: calc(var(--step, 0) * 240ms + 120ms); }
-.work-flow-node.done .work-flow-icon, .work-flow-node.current .work-flow-icon { animation: work-node-reach 0.2s linear both; animation-delay: calc(var(--step, 0) * 240ms); }
-.work-flow-edge.active::after { top: 0; right: 0; left: -12px; width: auto; height: 100%; border-radius: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 12px); box-shadow: none; animation: work-edge-stream 0.6s linear infinite; }
-.work-flow-edge.active.ok::after { background: repeating-linear-gradient(90deg, var(--ok) 0 6px, transparent 6px 12px); }
-.work-flow-edge.active.err::after { background: repeating-linear-gradient(90deg, var(--err) 0 6px, transparent 6px 12px); }
-.work-flow-edge.active.warn::after { background: repeating-linear-gradient(90deg, var(--warn) 0 6px, transparent 6px 12px); }
-.work-flow-node.current::after { content: ""; position: absolute; bottom: 0; left: 0; width: 40%; height: 2px; background: var(--primary); animation: work-node-run 1.4s ease-in-out infinite; }
-.work-flow-node.current.ok::after { background: var(--ok); }
-.work-flow-node.current.err::after { background: var(--err); }
-.work-flow-node.current.warn::after { background: var(--warn); }
-@keyframes work-edge-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes work-node-reach { from { color: var(--muted); } }
-@keyframes work-edge-stream { from { transform: translateX(0); } to { transform: translateX(12px); } }
-@keyframes work-node-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-@media (prefers-reduced-motion: reduce) {
-  .work-flow-edge.done::before, .work-flow-node .work-flow-icon, .work-flow-edge.active::after, .work-flow-node.current::after { animation: none; }
-}
-
-/* #1388: «Сессия», «События» and «Хронология batch» read as a console: one sunken monospace box
-   with compact lines, inside the session's panel. */
-:is(#work-chat, #work-steps, .work-session-panel > #work-events) { padding: 8px 12px; border: 1px solid var(--ds-line); border-radius: var(--ds-radius); background: var(--ds-bg); font: var(--fs-1)/1.6 var(--ds-mono); }
-/* #1388: «События» and «Хронология batch» are one timeline, as «Отчёты» shows a batch: a dot on a
-   rail, a muted head (number or moment, kind, tool or role) over the text, up to three lines. */
-:is(#work-steps, #work-events) > .work-timeline { margin: 0; padding-left: 16px; list-style: none; }
-:is(#work-steps, #work-events) > .work-timeline > .work-event { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-items: start; padding: 0 0 12px 16px; border-bottom: 0; border-left: 1px solid var(--ds-line-strong); }
-:is(#work-steps, #work-events) > .work-timeline > .work-event:last-child { padding-bottom: 0; border-left-color: transparent; }
-:is(#work-steps, #work-events) > .work-timeline > .work-event::before { top: 6px; width: 8px; height: 8px; background: var(--ds-accent); }
-:is(#work-steps, #work-events) > .work-timeline > .work-event.ok::before { background: var(--ok); }
-:is(#work-steps, #work-events) > .work-timeline > .work-event.err::before { background: var(--err); }
-:is(#work-steps, #work-events) > .work-timeline > .work-event.warn::before { background: var(--warn); }
-:is(#work-steps, #work-events) > .work-timeline > .work-event.muted::before { background: var(--muted); }
-.work-event-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); font: var(--fs-1) var(--ds-mono); }
-.work-event-head b { color: var(--fg); font-weight: 500; }
-.work-event-head .hi { width: 12px; height: 12px; }
-.work-event-head .work-kind { width: 16px; height: 16px; }
-/* «События»: the kind's mark is the rail marker itself, so the head starts with the number. */
-#work-steps > .work-timeline > .work-event { padding-left: 20px; }
-#work-steps > .work-timeline > .work-event::before { display: none; }
-#work-steps .work-event-head .work-kind { position: absolute; top: -2px; left: -10px; width: 20px; height: 20px; box-shadow: 0 0 0 2px var(--ds-bg); }
-.work-event-text { color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
-
-/* #1388: on a laptop window (981-1500 px) the sessions column gives the route room for six whole
-   steps: shorter links, tighter steps, one line per name and state. */
-@media (min-width: 981px) and (max-width: 1500px) {
-  .work-fit .work-grid { grid-template-columns: 460px minmax(0, 1fr); }
-  .work-flow-edge { flex-basis: 12px; }
-  .work-flow-node { padding: 8px; }
-  .work-flow-node b, .work-flow-node small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
-
-.work-event-head .work-event-role { font: inherit; }

@@ -1,8 +1,11 @@
-/* The sessions panel: every dispatch of the roster is a dispatch filter, the selects a ticket and
-   a role filter. Only observed facts: a quiet dispatch is not reported as stopped. With
-   `onMarkDelete` the picked task, each batch line and each dispatch row carry one trash icon, enabled by the server's
-   `batch_deletable` only (#1355). Like the TUI, a batch is one header line (task · batch · created)
-   and a session one row of status icon, role, dispatch, moment and run time (#1388). */
+/* The «Сессии» island of «Ход работы» (v4 R6): compact status chips (all, ▷ running, ⊗ blocked,
+   ◎ awaiting), the task and role pickers, then the sessions grouped by batch. A batch is one header
+   line (task · batch · created) whose trash icon appears on hover of that header only, enabled by
+   the server's `batch_deletable` (#1355); a session is one row of status icon, role, dispatch,
+   runtime and log kind, the commits it made (`⎇ N`, once the batch's commits were read) and its run
+   time. Only observed facts: a quiet dispatch is not reported as stopped. */
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { rosterRoles } from "../ws/steps";
@@ -11,26 +14,23 @@ import {
   STATUS_ICON,
   STATUS_LABEL,
   STATUS_TONE,
+  batchTarget,
   formatMinutes,
   isLive,
   ranMinutes,
   roleIcon,
   roleName,
+  runtimeName,
+  runtimeSource,
   sessionMoment,
   sessionStatus,
   shortBatch,
   shortMoment,
   statusCounts,
-  batchTarget,
-  dispatchTarget,
   taskGroups,
-  taskTarget,
 } from "./ActivityViews";
 import type { DeleteTarget, SessionStatus } from "./ActivityViews";
 import { shortDispatch } from "../dispatchId";
-
-const tone = (state: string): string =>
-  state === "dispatched" || state === "working" ? "ok" : state === "failed" || state === "blocked" ? "err" : "";
 
 /** Sessions by their newest activity first; equal times keep the roster order. Only the session
     the route shows by default uses this order: the list keeps the roster's task order. */
@@ -40,6 +40,13 @@ export function newestFirst(dispatches: readonly RosterDispatch[]): RosterDispat
     .sort((a, b) => (a.at === b.at ? a.index - b.index : a.at < b.at ? 1 : -1))
     .map(({ entry }) => entry);
 }
+
+const CHIPS: ["all" | Exclude<SessionStatus, "other">, string][] = [
+  ["all", "Все"],
+  ["running", "Выполняется"],
+  ["blocked", "Заблокировано"],
+  ["awaiting", "Ждёт решения"],
+];
 
 export function StepFilters({
   dispatches,
@@ -56,6 +63,9 @@ export function StepFilters({
   onClearBatch,
   onMarkDelete,
   roster = dispatches,
+  commits = {},
+  confirm,
+  current = null,
 }: {
   dispatches: readonly RosterDispatch[];
   steps: readonly HeldStep[];
@@ -71,166 +81,198 @@ export function StepFilters({
   /** The batch the dispatches are already narrowed to, shown as a chip that resets it. */
   batch?: string | null;
   onClearBatch?: () => void;
-  /** Asks to mark a task, batch or dispatch for deletion; without it no trash icon is shown. */
+  /** Asks to mark a batch for deletion; without it no trash icon is shown. */
   onMarkDelete?: (target: DeleteTarget) => void;
-  /** The whole roster the task and batch trash targets list, unfiltered and unlimited. */
+  /** The whole roster the batch trash target lists, unfiltered and unlimited. */
   roster?: readonly RosterDispatch[];
+  /** dispatch id -> its commits in the batch branch, for the batches whose commits were read. */
+  commits?: Readonly<Record<string, number>>;
+  /** The inline deletion confirmation, shown above the list. */
+  confirm?: ReactNode;
+  /** The dispatch the session island shows, chosen or by default; its row is marked and kept in view. */
+  current?: string | null;
 }) {
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
   const shown = dispatches.filter(
     (entry) => (filter.role === null || entry.role === filter.role) && (status === "all" || sessionStatus(entry) === status),
   );
-  const chips: ["all" | SessionStatus, string][] = [
-    ["all", t("Все")],
-    ["running", t("Выполняется")],
-    ["blocked", t("Заблокировано")],
-    ["awaiting", t("Ждёт")],
-  ];
-  const trash = (target: DeleteTarget, label: string) =>
-    onMarkDelete ? (
-      <button
-        type="button"
-        className="icon-btn work-trash"
-        data-trash={target.selector}
-        data-target={target.value}
-        disabled={!target.enabled}
-        aria-label={label}
-        title={target.enabled ? label : t("Удалить можно только закрытый batch")}
-        onClick={() => onMarkDelete(target)}
-      >
-        <Icon name="trash" />
-      </button>
-    ) : null;
-  // One trash per line: the task's sits beside its picker, so a batch line carries only its own.
-  const taskOf = ticket ? taskGroups(roster.filter((entry) => entry.ticket === ticket))[0] : undefined;
+  const list = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!current) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-dispatch="${CSS.escape(current)}"]`);
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [current]);
   const stepCounts = new Map<string, number>();
   for (const { step } of steps) {
     if (step.dispatch_id) stepCounts.set(step.dispatch_id, (stepCounts.get(step.dispatch_id) ?? 0) + 1);
   }
   return (
-    <section className="panel work-sessions">
-      <div className="panel-head">
-        <h2>{t("Сессии")}</h2>
-        <span className="small muted">{t("{shown} из {total}", { shown: shown.length, total: dispatches.length })}</span>
+    <section className="ds-panel ds-aa-island ds-aa-roster" id="work-sessions">
+      <div className="ds-aa-island-head">
+        <h2 className="ds-aa-h">{t("Сессии")}</h2>
+        <span className="ds-aa-meta ds-aa-mono" id="work-shown">
+          {t("{shown} из {total}", { shown: shown.length, total: dispatches.length })}
+        </span>
       </div>
-      <div className="work-filters">
-        <div className="chips" id="work-status-chips">
-          {onStatus
-            ? chips.map(([key, label]) => (
-                <button
-                  key={key}
-                  className={`chip ${status === key ? "on" : ""}`}
-                  type="button"
-                  aria-pressed={status === key}
-                  aria-label={`${label} ${counts[key]}`}
-                  title={label}
-                  data-status={key}
-                  onClick={() => onStatus(key)}
-                >
-                  {/* A status chip is its row icon and count, so the chips and pickers share one row. */}
-                  {key === "all" ? label : <Icon name={STATUS_ICON[key]} />} {counts[key]}
-                </button>
-              ))
-            : null}
-        </div>
+      <div className="ds-aa-filters">
+        {onStatus ? (
+          <div className="ds-aa-chips" id="work-status-chips" role="group" aria-label={t("Фильтр по статусу")}>
+            {CHIPS.map(([key, label]) => (
+              <button
+                key={key}
+                className={`ds-aa-chip${status === key ? " ds-on" : ""}`}
+                type="button"
+                aria-pressed={status === key}
+                title={t(label)}
+                data-status={key}
+                onClick={() => onStatus(key)}
+              >
+                {key === "all" ? (
+                  t(label)
+                ) : (
+                  <>
+                    <Icon name={STATUS_ICON[key]} className={`ds-aa-chip-ic ds-aa-tone-${STATUS_TONE[key]}`} />
+                    <span className="ds-sr">{t(label)}</span>
+                  </>
+                )}{" "}
+                <em>{counts[key]}</em>
+              </button>
+            ))}
+          </div>
+        ) : null}
         {batch && onClearBatch ? (
-          <span className="chip on" id="work-batch-chip" data-batch={batch}>
-            batch {batch}{" "}
+          <span className="ds-aa-batch-chip" id="work-batch-chip" data-batch={batch}>
+            batch {batch}
             <button type="button" aria-label={t("Сбросить фильтр batch")} onClick={onClearBatch}>
               ×
             </button>
           </span>
         ) : null}
-        {onTicket ? (
+        <div className="ds-aa-selects">
+          {onTicket ? (
+            <select
+              id="work-ticket"
+              className="ds-aa-select"
+              aria-label={t("Выбрать задачу")}
+              value={ticket ?? ""}
+              onChange={(event) => onTicket(event.target.value || null)}
+            >
+              <option value="">{t("Все задачи")}</option>
+              {tickets.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <select
-            id="work-ticket"
-            aria-label={t("Выбрать задачу")}
-            value={ticket ?? ""}
-            onChange={(event) => onTicket(event.target.value || null)}
+            className="ds-aa-select"
+            aria-label={t("Фильтр по роли")}
+            value={filter.role ?? ""}
+            onChange={(event) => onChange({ ...filter, role: event.target.value || null })}
           >
-            <option value="">{t("Все задачи")}</option>
-            {tickets.map((item) => (
-              <option key={item} value={item}>
-                {item}
+            <option value="">{t("Все роли")}</option>
+            {rosterRoles(dispatches).map((role) => (
+              <option key={role} value={role}>
+                {roleName(role)}
               </option>
             ))}
           </select>
-        ) : null}
-        {ticket && taskOf ? trash(taskTarget(taskOf, roster), t("Пометить задачу на удаление")) : null}
-        <select
-          aria-label={t("Фильтр по роли")}
-          value={filter.role ?? ""}
-          onChange={(event) => onChange({ ...filter, role: event.target.value || null })}
-        >
-          <option value="">{t("Все роли")}</option>
-          {rosterRoles(dispatches).map((role) => (
-            <option key={role} value={role}>
-              {roleName(role)}
-            </option>
-          ))}
-        </select>
+        </div>
       </div>
-      <div className="work-list">
-        {shown.length === 0 ? <div className="work-empty">{t("Сессий пока нет")}</div> : null}
+      {confirm}
+      <div ref={list} className="ds-aa-list" id="work-list" data-scroll="list" tabIndex={0} role="region" aria-label={t("Сессии")}>
+        {shown.length === 0 ? <div className="ds-aa-empty">{dispatches.length ? t("Подходящих сессий нет.") : t("Сессий пока нет")}</div> : null}
         {taskGroups(shown).map((group, index) => (
-          <div key={`${group.ticket}-${index}`} data-task-group={group.ticket}>
-            {group.batches.map((batch) => {
-              const deleting = batch.batch_state === "deleting";
-              const created = shortMoment(batch.batch_created_at);
+          <div key={`${group.ticket}-${index}`} className="ds-aa-task" data-task-group={group.ticket}>
+            {group.batches.map((item) => {
+              const deleting = item.batch_state === "deleting";
+              const created = shortMoment(item.batch_created_at);
+              const target = batchTarget(item, roster);
               return (
-                <div key={batch.batch_id} data-batch-group={batch.batch_id}>
-                  <div className="small work-head" data-batch-title title={batch.branch || batch.batch_id}>
-                    <span className="work-head-line">
+                <div key={item.batch_id} className="ds-aa-batch" data-batch-group={item.batch_id}>
+                  <div className="ds-aa-batch-head" data-batch-title title={item.branch || item.batch_id}>
+                    <span className="ds-aa-batch-l">
                       <b data-task-title>{group.ticket || t("Без задачи")}</b>
-                      {` · ${shortBatch(batch.batch_id)}`}
-                      {created ? ` · ${created}` : ""}
+                      <span>
+                        {shortBatch(item.batch_id)}
+                        {created ? ` · ${created}` : ""}
+                      </span>
                       {deleting ? (
-                        <span className="work-deleting" data-batch-deleting title={stateText("deleting")}>
-                          {" · "}
+                        <span className="ds-aa-deleting" data-batch-deleting title={stateText("deleting")}>
                           <Icon name="trash" />
-                          <span className="sr-only">{stateText("deleting")}</span>
+                          <span className="ds-sr">{stateText("deleting")}</span>
                         </span>
                       ) : null}
                     </span>
-                    {trash(batchTarget(batch, roster), t("Пометить batch на удаление"))}
+                    {onMarkDelete ? (
+                      <button
+                        type="button"
+                        className="ds-aa-trash"
+                        data-trash="batch"
+                        data-target={item.batch_id}
+                        disabled={!target.enabled}
+                        aria-label={t("Пометить batch {batch} на удаление", { batch: item.batch_id })}
+                        title={target.enabled ? t("Пометить batch {batch} на удаление", { batch: item.batch_id }) : t("Удалить можно только закрытый batch")}
+                        onClick={() => onMarkDelete(target)}
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    ) : null}
                   </div>
-                  {batch.dispatches.map((entry) => {
+                  {item.dispatches.map((entry) => {
                     const on = filter.dispatch === entry.dispatch_id;
-                    const status = sessionStatus(entry);
-                    const label = deleting ? stateText("deleting") : status === "other" ? stateText(entry.state) : t(STATUS_LABEL[status]);
+                    const shownHere = on || current === entry.dispatch_id;
+                    const state = sessionStatus(entry);
+                    const label = deleting ? stateText("deleting") : state === "other" ? stateText(entry.state) : t(STATUS_LABEL[state]);
+                    const source = runtimeSource(entry.runtime);
+                    const made = commits[entry.dispatch_id];
                     return (
-                      <div key={entry.dispatch_id} className="work-item">
-                        <button
-                          type="button"
-                          className={`work-row ${on ? "on" : ""}`}
-                          aria-pressed={on}
-                          data-dispatch={entry.dispatch_id}
-                          title={`${label} · ${entry.branch || entry.batch_id}`}
-                          onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
-                        >
-                          <span className={`work-status ${deleting ? "err" : STATUS_TONE[status] || tone(entry.state)}`} data-state={entry.state}>
-                            <Icon name={deleting ? "trash" : STATUS_ICON[status]} />
-                            <span className="sr-only">{label}</span>
+                      <button
+                        key={entry.dispatch_id}
+                        type="button"
+                        className={`ds-aa-row${shownHere ? " ds-on" : ""}`}
+                        aria-pressed={on}
+                        aria-current={shownHere ? "true" : undefined}
+                        data-dispatch={entry.dispatch_id}
+                        title={`${label} · ${entry.branch || entry.batch_id}`}
+                        onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
+                      >
+                        <span className={`ds-aa-st ds-aa-tone-${deleting ? "err" : STATUS_TONE[state] || "idle"}`} data-state={entry.state}>
+                          <Icon name={deleting ? "trash" : STATUS_ICON[state]} />
+                          <span className="ds-sr">{label}</span>
+                        </span>
+                        <span className="ds-aa-badge">
+                          <Icon name={roleIcon(entry.role)} />
+                        </span>
+                        <span className="ds-aa-row-main">
+                          <span className="ds-aa-row-top">
+                            <b>{roleName(entry.role)}</b>
+                            <span className="ds-aa-id">{shortDispatch(entry.dispatch_id)}</span>
                           </span>
-                          <span className="work-role">
-                            <Icon name={roleIcon(entry.role)} />
+                          <span className="ds-aa-row-sub">
+                            {entry.runtime ? <span data-runtime={entry.runtime}>{runtimeName(entry.runtime)}</span> : null}
+                            {source ? <span>{t(source === "structured" ? "структура" : "лог")}</span> : null}
+                            {made ? (
+                              <span data-commits={made} title={t("Коммитов роли в ветке")}>
+                                ⎇ {made}
+                              </span>
+                            ) : null}
                           </span>
-                          <span className="work-row-main">
-                            <b>{roleName(entry.role)}</b> <small>{shortDispatch(entry.dispatch_id)}</small>
-                          </span>
-                          <span className="work-moment">{sessionMoment(entry)}</span>
+                        </span>
+                        <span className="ds-aa-row-end">
                           <span
-                            className={`work-time${entry.silent ? " silent" : ""}`}
+                            className={`ds-aa-dur${entry.silent ? " ds-aa-silent" : ""}`}
                             title={t("{count} шагов", { count: stepCounts.get(entry.dispatch_id) ?? 0 })}
                           >
                             {isLive(entry) ? "" : `${t("шёл")} `}
                             {formatMinutes(ranMinutes(entry, now), language)}
                             {entry.silent ? ` · ${t("тишина")}` : ""}
                           </span>
-                        </button>
-                        {trash(dispatchTarget(entry), t("Пометить dispatch на удаление"))}
-                      </div>
+                          <span className="ds-aa-at">{sessionMoment(entry)}</span>
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
@@ -239,7 +281,19 @@ export function StepFilters({
           </div>
         ))}
       </div>
-      <div className="work-note">{t("Только наблюдаемые события; отсутствие события не доказывает остановку.")}</div>
+      <div className="ds-aa-roster-foot">
+        <div className="ds-aa-sources" role="group" aria-label={t("Источники шагов")}>
+          <span data-source="structured" title={t("Шаги, роли и инструменты приходят структурированными.")}>
+            <i className="ds-dot ds-dot-ok" />
+            Claude Code: {t("структура")}
+          </span>
+          <span data-source="plain" title={t("Только хвост обычного лога: его строки не выдаются за шаги, рассуждения модели не показываются.")}>
+            <i className="ds-dot" />
+            Codex: {t("обычный лог")}
+          </span>
+        </div>
+        <span>{t("Только наблюдаемые события; тишина не доказывает остановку.")}</span>
+      </div>
     </section>
   );
 }

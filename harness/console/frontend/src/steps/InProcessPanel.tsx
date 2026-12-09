@@ -21,43 +21,46 @@ export function InProcessPanel({ session }: { session: RosterDispatch | null }) 
   const report = observation.self_report;
   const { checkpoints, checkpoint_count: count } = observation;
   return (
-    <section className="panel work-observation" id="work-observation">
-      <div className="panel-head">
-        <h2>{t("Нет потока событий")}</h2>
-        <span className="small muted">{t("данные ledger")}</span>
+    <section className="ds-aa-exec" id="work-observation">
+      <div className="ds-aa-banner">
+        <i className="ds-dot" />
+        <span>{reason ? t(reason) : observation.stream_reason}</span>
       </div>
-      <p className="work-observation-reason">{reason ? t(reason) : observation.stream_reason}</p>
-      <dl className="work-observation-facts">
-        <dt>{t("Heartbeat")}</dt>
-        <dd>{moment(observation.heartbeat_at)}</dd>
-        <dt>{t("Self-report модели")}</dt>
-        <dd>
-          {report ? (
-            <>
-              <b>{report.reported_model}</b>{" "}
-              <span>{t(report.match ? "совпадает с назначенной" : "не совпадает с назначенной")}</span>
-            </>
-          ) : (
-            t("ещё не отправлен")
-          )}
-        </dd>
+      <dl className="ds-aa-facts">
+        <div className="ds-aa-fact">
+          <dt>{t("Heartbeat")}</dt>
+          <dd>{moment(observation.heartbeat_at)}</dd>
+        </div>
+        <div className="ds-aa-fact">
+          <dt>{t("Self-report модели")}</dt>
+          <dd>
+            {report ? (
+              <>
+                <b>{report.reported_model}</b> <span>{t(report.match ? "совпадает с назначенной" : "не совпадает с назначенной")}</span>
+              </>
+            ) : (
+              t("ещё не отправлен")
+            )}
+          </dd>
+        </div>
       </dl>
-      <h3 className="work-observation-title">{t("Чекпоинты")}</h3>
+      <h3 className="ds-aa-sub">{t("Чекпоинты")}</h3>
       {checkpoints.length ? (
-        <ul className="work-observation-checkpoints">
+        <ul className="ds-aa-cps">
           {checkpoints.map((item) => (
             <li key={item.checkpoint_id} data-checkpoint={item.checkpoint_id}>
-              <b>{item.checkpoint_id}</b> <code>{item.commit_sha.slice(0, 7)}</code> <span>{moment(item.created_at)}</span>
+              <span>
+                <b>{item.checkpoint_id}</b> · <code>{item.commit_sha.slice(0, 7)}</code>
+              </span>
+              <span className="ds-aa-mono">{moment(item.created_at)}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="work-observation-reason muted">{t("Чекпоинтов пока нет.")}</p>
+        <p className="ds-aa-note">{t("Чекпоинтов пока нет.")}</p>
       )}
       {count > checkpoints.length ? (
-        <p className="work-observation-reason muted">
-          {t("Показаны последние {shown} из {count}.", { shown: checkpoints.length, count })}
-        </p>
+        <p className="ds-aa-note">{t("Показаны последние {shown} из {count}.", { shown: checkpoints.length, count })}</p>
       ) : null}
     </section>
   );

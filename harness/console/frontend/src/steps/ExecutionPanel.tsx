@@ -1,18 +1,19 @@
 /* What the runtime observes of a supervised execution, a worker process or a container (#1296):
    its state, engine and image, the deadline, the exit, the cleanup of its objects and the last
    lines of its stderr. A field the runtime did not report says so; nothing here is a decision. */
+import type React from "react";
 import { useI18n } from "../i18n";
 import { dateTimeText } from "../reports/format";
 import type { RosterDispatch } from "../ws/steps";
 
 /** The tone of each execution state of the runtime. */
 const STATE_TONE: Readonly<Record<string, string>> = {
-  launching: "ok",
-  running: "ok",
-  stopping: "warn",
+  launching: "ds-dot-ok",
+  running: "ds-dot-ok",
+  stopping: "ds-dot-warn",
   exited: "",
-  lost: "err",
-  unknown: "warn",
+  lost: "ds-dot-err",
+  unknown: "ds-dot-warn",
 };
 
 const moment = (value: string) => dateTimeText(value) ?? value;
@@ -38,40 +39,36 @@ export function ExecutionPanel({ session }: { session: RosterDispatch | null }) 
       : execution.teardown
         ? execution.teardown
         : t("ещё не выполнялась");
+  const facts: [string, React.ReactNode][] = [
+    [t("Движок"), execution.engine || none],
+    [t("Образ"), execution.image || none],
+    ...(execution.container_id ? [[t("Контейнер"), execution.container_id.slice(0, 12)] as [string, React.ReactNode]] : []),
+    [t("Дедлайн"), execution.deadline ? moment(execution.deadline) : none],
+    [t("Наблюдалось"), execution.observed_at ? moment(execution.observed_at) : none],
+    [t("Завершение"), exit],
+    [t("Очистка"), teardown],
+  ];
   return (
-    <section className="panel work-execution" id="work-execution" aria-label={t("Выполнение в runtime")}>
-      <div className="panel-head">
-        <h2>{t(execution.kind === "container" ? "Контейнер" : "Процесс worker")}</h2>
-        <span className={`work-status ${STATE_TONE[execution.state] ?? "warn"}`}>
+    <section className="ds-aa-exec" id="work-execution" aria-label={t("Выполнение в runtime")}>
+      <div className="ds-aa-exec-head">
+        <h3 className="ds-aa-sub">{t(execution.kind === "container" ? "Контейнер" : "Процесс worker")}</h3>
+        <span className="ds-aa-pill" data-state={execution.state}>
+          <i className={`ds-dot ${STATE_TONE[execution.state] ?? "ds-dot-warn"}`} />
           {execution.state ? stateText(execution.state) : none}
         </span>
       </div>
-      <dl className="work-observation-facts work-execution-facts">
-        <dt>{t("Движок")}</dt>
-        <dd>{execution.engine || none}</dd>
-        <dt>{t("Образ")}</dt>
-        <dd>{execution.image ? <code>{execution.image}</code> : none}</dd>
-        {execution.container_id ? (
-          <>
-            <dt>{t("Контейнер")}</dt>
-            <dd>
-              <code>{execution.container_id.slice(0, 12)}</code>
-            </dd>
-          </>
-        ) : null}
-        <dt>{t("Дедлайн")}</dt>
-        <dd>{execution.deadline ? moment(execution.deadline) : none}</dd>
-        <dt>{t("Наблюдалось")}</dt>
-        <dd>{execution.observed_at ? moment(execution.observed_at) : none}</dd>
-        <dt>{t("Завершение")}</dt>
-        <dd>{exit}</dd>
-        <dt>{t("Очистка")}</dt>
-        <dd>{teardown}</dd>
+      <dl className="ds-aa-facts">
+        {facts.map(([label, value]) => (
+          <div className="ds-aa-fact" key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
       </dl>
       {execution.stderr_tail.length ? (
         <>
-          <h3 className="work-observation-title">{t("Последние строки stderr")}</h3>
-          <pre className="work-execution-stderr">{execution.stderr_tail.join("\n")}</pre>
+          <h3 className="ds-aa-sub">{t("Последние строки stderr")}</h3>
+          <pre className="ds-aa-stderr">{execution.stderr_tail.join("\n")}</pre>
         </>
       ) : null}
     </section>

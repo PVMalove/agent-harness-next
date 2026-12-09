@@ -153,7 +153,8 @@ describe("the shell", () => {
     const current = within(navigation()).getByRole("link", { name: "Ход работы" });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ход работы");
-    expect(screen.getByRole("tablist", { name: "Вкладки сессии" })).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "Ход работы" })).toBeTruthy();
+    expect(document.querySelector("#work-sessions")?.closest("main")).toBeTruthy();
     expect(document.querySelector("#work-session")?.closest("main")).toBeTruthy();
     expect(screen.queryByText("Этот раздел ещё недоступен в веб-консоли")).toBeNull();
   });

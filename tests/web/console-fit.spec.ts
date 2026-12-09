@@ -45,9 +45,24 @@ const PAGED: Readonly<Record<string, Body>> = {
   "container_route.view": read("container-route.json"),
   "recovery.view": read("recovery.json"),
   "fmea.snapshot": read("fmea-snapshot.json"),
+  "batch.commits": read("batch-commits.json"),
+  "context_package.map": read("context-map.json"),
 };
 /** Paged replies the server sends without cache facts. */
-const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline"]);
+const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline", "batch.commits", "context_package.map"]);
+/** «Ход работы»: the step feed, the shown session's steps and its launch facts. */
+const FEED = read("live-steps.json") as { roster: Body; steps: Body };
+const WORKER_PAGE = { source: "structured", structure: "available", state: "connected", reason: null, message: "", reset: false, more: false, last_step_age_seconds: 1 };
+const WORKER_STEPS = [
+  { kind: "output", text: "Смотрю тесты сервера" },
+  { kind: "tool", text: "Read" },
+  { kind: "tool-result", text: "line 1\nline 2" },
+  { kind: "result", text: "Тесты сервера прошли" },
+];
+const WORKER_CONTEXT = {
+  role: "developer", runtime: "claude", model: "claude-opus-5-5", effort: "high", access_mode: "container", runtime_session_id: "sess-1",
+  snapshot_commit: "0123456789ab", worktree: "issue-885-x", failure_kind: "", failure_error: "", readiness: [{ name: "Checkout", state: "ok" }],
+};
 
 const SIZES: readonly [number, number][] = [[1920, 1080], [1920, 1010], [1920, 950], [1680, 950], [1440, 900]];
 /** Route and the number of tabs the design promises. */
@@ -63,12 +78,14 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["reports", 3],
   ["publish", 3],
   ["fmea", 3],
+  ["agent-activity", 3],
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   configuration: { Файл: 2 },
   // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388); the six container route stages.
   orchestration: { Dispatch: 3, "Контейнерный маршрут": 6 },
+  "agent-activity": { "Вкладки сессии": 7 },
 };
 const MAX_STRIP = 24;
 
@@ -92,6 +109,13 @@ async function mockSocket(page: Page) {
       else if (type === "configuration.snapshot")
         paged(ws, id, type, request.version ? { ...CONFIGURATION, version: { id: VERSION_ID, error: "", files: CONFIGURATION.files } } : CONFIGURATION);
       else if (typeof type === "string" && type in PAGED) paged(ws, id, type, PAGED[type], UNCACHED.has(type) ? { cached: undefined, age_seconds: undefined } : {});
+      else if (type === "steps.subscribe") {
+        send(ws, { id, type, ...FEED.roster });
+        send(ws, { id, type, ...FEED.steps });
+      } else if (type === "worker.steps") {
+        const steps = Number(request.offset) === 0 ? WORKER_STEPS : [];
+        send(ws, { id, type, page: { ...WORKER_PAGE, dispatch_id: request.dispatch_id, offset: Number(request.offset) + 4, steps } });
+      } else if (type === "worker.context") send(ws, { id, type, context: { ...WORKER_CONTEXT, dispatch_id: request.dispatch_id } });
       else if (type === "decisions.snapshot") send(ws, { id, type, snapshot: { version: 1, items: [], total: 0, unavailable: false } });
       else if (type === "job.catalog") send(ws, { id, type, ...CATALOG });
       else if (type === "job.list") send(ws, { id, type, jobs: [] });

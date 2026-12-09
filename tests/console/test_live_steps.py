@@ -165,6 +165,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "observation": None,
             "purpose": "",
             "execution": None,
+            "runtime": "",
         },
         {
             "dispatch_id": "dispatch-d",
@@ -182,6 +183,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "observation": None,
             "purpose": "",
             "execution": None,
+            "runtime": "",
         },
         {
             "dispatch_id": "dispatch-q",
@@ -199,6 +201,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "observation": None,
             "purpose": "",
             "execution": None,
+            "runtime": "",
         },
     ]
     assert roster_from_view(None) == ()
@@ -611,8 +614,22 @@ def test_a_live_dispatch_without_a_heartbeat_for_ten_minutes_is_silent() -> None
     assert timed(entry, None, "2026-11-05T10:16:00+00:00") == entry
     # No heartbeat yet: the dispatch's age decides.
     fresh = dispatch_timing({"created_at": "2026-11-05T10:00:00+00:00"}, None)
+    assert fresh.runtime == ""
     assert fresh.last_event_at == ""
     assert timed(entry, fresh, "2026-11-05T10:30:00+00:00").silent
+
+
+def test_the_roster_names_the_runtime_the_dispatch_record_resolved() -> None:
+    entry = roster_from_view(_view({"dispatch-d": "working"}))[1]
+    timing = dispatch_timing(
+        {"created_at": "2026-11-05T10:00:00+00:00", "resolved_runtime": "codex"}, None
+    )
+    assert timing.runtime == "codex"
+    shown = timed(entry, timing, "2026-11-05T10:01:00+00:00")
+    assert shown.runtime == "codex"
+    assert shown.to_wire()["runtime"] == "codex"
+    # A record without a resolved runtime keeps the roster's empty one.
+    assert timed(entry, dispatch_timing({}, None), "2026-11-05T10:01:00+00:00").runtime == ""
 
 
 def test_the_feed_times_a_live_dispatch_every_tick_and_a_finished_one_once() -> None:

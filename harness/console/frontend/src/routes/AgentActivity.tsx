@@ -1,31 +1,31 @@
-/* Agent activity: the mockup's #agent-activity. The header carries the session facts and the step
-   sources; the Overview tab holds the sessions with ticket, status and role filters on the left
-   and, on the right, one panel of the session route and its tabs (#1388). Timeline and Statistics
-   come from the ledger snapshot and the live feed. Native-permission decisions have no mockup slot
-   and follow the mockup blocks (H4). `?batch=<id>`, the link of an Orchestration batch card,
-   narrows the sessions to that batch's dispatches until its chip is reset. On a desktop window
-   the page fits the window: the lists and the open tab scroll inside their blocks. */
-import { useEffect, useState } from "react";
+/* «Ход работы», design v4 R6 (docs/rfc/web-console-v4.md §3): the header with the pill tabs
+   «Обзор / Таймлайн / Статистика» and the refresh button; «Обзор» is two islands — the sessions
+   grouped by batch on the left (compact status chips, task and role pickers, a trash icon on the
+   batch header) and the selected session on the right (its route with the orange pulse and its
+   tabs). Timeline and Statistics come from the ledger snapshot, the roster and the live feed.
+   Native-permission decisions follow the session island. `?batch=<id>`, the link of an
+   Orchestration batch card, narrows the sessions to that batch's dispatches until its chip is
+   reset. On a desktop window the page fits the window: the lists and the open tab scroll inside
+   their islands. Marking a batch for deletion runs `batch-mark-delete` through the command panel
+   with the server's confirmation. */
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import { CommandPanel } from "../commands/CommandPanel";
+import type { RunRequest } from "../commands/CommandPanel";
 import { DecisionPanel } from "../decisions/DecisionPanel";
+import { PageHeader, PipeTabs } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { href } from "../navigation";
 import { useScreen } from "../screens/useScreen";
-import {
-  ActivityStats,
-  ActivityTimeline,
-  SessionRoute,
-  statusCounts,
-} from "../steps/ActivityViews";
-import type { SessionStatus } from "../steps/ActivityViews";
-import { SessionTabs } from "../steps/SessionTabs";
+import { ActivityStats, ActivityTimeline } from "../steps/ActivityViews";
+import type { DeleteTarget, SessionStatus } from "../steps/ActivityViews";
+import { BatchDeleteConfirm, MARK_DELETE_COMMAND, markDeleteNotice, markDeleteRequest } from "../steps/BatchDelete";
+import { SessionPanel } from "../steps/SessionTabs";
 import { StepFilters, newestFirst } from "../steps/StepFilters";
-import { MarkDeleteConfirm } from "../steps/MarkDeleteConfirm";
-import { StepSources } from "../steps/StepSources";
 import { useLiveSteps } from "../steps/useLiveSteps";
-import { useMarkDelete } from "../steps/useMarkDelete";
-import { TabList, TabPanels } from "../views/Tabs";
+import { TabPanel } from "../views/Tabs";
+import type { BatchCommits } from "../ws/batchCommits";
+import type { LocalJob } from "../ws/jobs";
 import { parseOrchestration } from "../ws/ledger";
 import type { StepFilter } from "../ws/steps";
 
@@ -39,10 +39,15 @@ export function AgentActivity() {
   const [status, setStatus] = useState<"all" | SessionStatus>("all");
   const [tab, setTab] = useState<Tab>("overview");
   const [ticket, setTicket] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const [params, setParams] = useSearchParams();
+  // The commits each dispatch made, for the batches whose commits were read this visit.
+  const [commits, setCommits] = useState<Record<string, number>>({});
+  const [pending, setPending] = useState<DeleteTarget | null>(null);
+  const [request, setRequest] = useState<RunRequest | null>(null);
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const batch = params.get("batch") || null;
   const now = Date.now();
-  const counts = statusCounts(live.dispatches);
   const inBatch = batch ? live.dispatches.filter((entry) => entry.batch_id === batch) : live.dispatches;
   const tickets = [...new Set(inBatch.map((entry) => entry.ticket).filter(Boolean))].sort((a, b) =>
     b.localeCompare(a, undefined, { numeric: true }),
@@ -51,12 +56,18 @@ export function AgentActivity() {
   const ids = new Set(scoped.map((entry) => entry.dispatch_id));
   const steps = ticket || batch ? live.steps.filter(({ step }) => ids.has(step.dispatch_id ?? "")) : live.steps;
   const session = scoped.find((entry) => entry.dispatch_id === filter.dispatch) ?? newestFirst(scoped)[0] ?? null;
-  const marking = useMarkDelete(() => ledger.refresh(true));
   // A dispatch marked for deletion leaves the roster: its selection is dropped with it.
   const selectedGone = filter.dispatch !== null && !live.dispatches.some((entry) => entry.dispatch_id === filter.dispatch);
   useEffect(() => {
     if (selectedGone) setFilter((current) => ({ ...current, dispatch: null }));
   }, [selectedGone]);
+  const onCommits = useCallback((data: BatchCommits) => {
+    setCommits((current) => {
+      const next = { ...current };
+      for (const entry of data.dispatches) next[entry.dispatch_id] = entry.commits;
+      return next;
+    });
+  }, []);
   const chooseTicket = (next: string | null) => {
     setTicket(next);
     setFilter({ ...filter, dispatch: null });
@@ -65,35 +76,45 @@ export function AgentActivity() {
     setParams({});
     setFilter({ ...filter, dispatch: null });
   };
-  const prState = session ? (ledger.data?.ledger.batches.find((batch) => batch.batch_id === session.batch_id)?.pr_state ?? null) : null;
-  const tabs: [Tab, string][] = [
-    ["overview", tabLabel("Обзор")],
-    ["timeline", t("Таймлайн")],
-    ["stats", t("Статистика")],
+  const refresh = () => {
+    ledger.refresh(true);
+    setReload((value) => value + 1);
+  };
+  const askDelete = (target: DeleteTarget) => {
+    if (!target.enabled) return;
+    setNotice(null);
+    setPending(target);
+  };
+  const confirmDelete = (approvedBy: string, reason: string) => {
+    if (!pending) return;
+    setRequest(markDeleteRequest(pending, approvedBy, reason, t));
+    setPending(null);
+  };
+  const onJobDone = (job: LocalJob) => {
+    if (job.command_id !== MARK_DELETE_COMMAND) return;
+    setNotice(markDeleteNotice(job, request?.values.batch ?? "", t));
+    ledger.refresh(true);
+  };
+  const prState = session ? (ledger.data?.ledger.batches.find((item) => item.batch_id === session.batch_id)?.pr_state ?? null) : null;
+  const tabs = [
+    { id: "overview", label: tabLabel("Обзор") },
+    { id: "timeline", label: t("Таймлайн") },
+    { id: "stats", label: t("Статистика") },
   ];
   return (
-    <div className="work-page work-fit" data-section="Ход работы">
-      <div className="page-title work-title">
-        <div>
-          <h1>{section("Ход работы")}</h1>
-          <p>{t("Наблюдаемые шаги, роли и события. Внутренние рассуждения не отображаются.")}</p>
-          <div className="home-facts" id="work-facts">
-            <span>{t("{count} сессий", { count: counts.all })}</span>
-            <span>{t("{count} выполняется", { count: counts.running })}</span>
-            <span>{t("{count} заблокировано", { count: counts.blocked })}</span>
-            <span>{t("{count} ждёт решения", { count: counts.awaiting })}</span>
-          </div>
-        </div>
-        <div className="actions">
-          <StepSources />
-          <button className="btn" type="button" onClick={() => ledger.refresh(true)}>
-            <Icon name="refresh" /> {t("Обновить")}
-          </button>
-          <a className="btn" href={href("orchestration")}>
-            <Icon name="orchestration" /> {section("Orchestration")}
-          </a>
-        </div>
-      </div>
+    <div className="ds-page ds-fit ds-aa-page" data-section="Ход работы">
+      <PageHeader
+        title={section("Ход работы")}
+        subtitle={t("Наблюдаемые шаги, роли и события. Внутренние рассуждения не отображаются.")}
+        actions={
+          <>
+            <PipeTabs id="work" label={section("Ход работы")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
+            <button className="ds-btn" id="work-refresh" type="button" onClick={refresh}>
+              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
+            </button>
+          </>
+        }
+      />
       {live.error ? (
         <div className="ds-alert ds-alert-err" role="alert" data-code={live.error}>
           <div>
@@ -102,60 +123,81 @@ export function AgentActivity() {
           </div>
         </div>
       ) : null}
-      <TabList id="work" label={section("Ход работы")} className="orch-tabbar work-tabbar" tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
-      <TabPanels id="work" tabs={tabs} value={tab} className="work-panel">
-      {tab === "overview" ? (
-        <>
-          <div className="work-grid">
-            <StepFilters
-              dispatches={scoped}
-              steps={steps}
-              filter={filter}
-              onChange={setFilter}
-              status={status}
-              onStatus={setStatus}
-              now={now}
-              tickets={tickets}
-              ticket={ticket}
-              onTicket={chooseTicket}
-              batch={batch}
-              onClearBatch={clearBatch}
-              onMarkDelete={marking.request}
-              roster={live.dispatches}
-            />
-            <div className="work-side">
-              {/* The route and the tabs are one session: one panel (#1388). */}
-              <section className="panel work-session-box">
-                <SessionRoute session={session} dispatches={live.dispatches} prState={prState} now={now} />
-                <SessionTabs session={session} />
+      <TabPanel id="work" tab="overview" value={tab} className="ds-tabpanel">
+        <div className="ds-aa-grid">
+          <StepFilters
+            dispatches={scoped}
+            steps={steps}
+            filter={filter}
+            onChange={setFilter}
+            status={status}
+            onStatus={setStatus}
+            now={now}
+            tickets={tickets}
+            ticket={ticket}
+            onTicket={chooseTicket}
+            batch={batch}
+            onClearBatch={clearBatch}
+            onMarkDelete={askDelete}
+            roster={live.dispatches}
+            commits={commits}
+            current={session?.dispatch_id ?? null}
+            confirm={
+              <>
+                {pending ? <BatchDeleteConfirm target={pending} onConfirm={confirmDelete} onClose={() => setPending(null)} /> : null}
+                {/* While the job runs, the command panel below shows it; a cancelled confirmation leaves nothing behind. */}
+                {notice ? (
+                  <p
+                    className={`ds-aa-notice${notice.kind === "err" ? " ds-aa-tone-err" : ""}`}
+                    role={notice.kind === "err" ? "alert" : "status"}
+                    id="mark-delete-notice"
+                    data-kind={notice.kind}
+                  >
+                    {notice.text}
+                  </p>
+                ) : null}
+                {/* Mounted with the first marking only: its catalog and job reads take request slots. */}
+                {request ? (
+                  <div className="ds-legacy-island ds-aa-jobs">
+                    <CommandPanel section="agent-activity" confirmAll listed={false} request={request} onJobDone={onJobDone} />
+                  </div>
+                ) : null}
+              </>
+            }
+          />
+          <div className="ds-aa-side">
+            {session ? (
+              <SessionPanel
+                session={session}
+                dispatches={live.dispatches}
+                prState={prState}
+                now={now}
+                reload={reload}
+                onCommits={onCommits}
+              />
+            ) : (
+              <section className="ds-panel ds-aa-island ds-aa-session" id="work-session">
+                <div className="ds-aa-empty">
+                  {live.dispatches.length ? t("Выберите сессию слева.") : t("Сессий пока нет: маршрут появится, когда batch отправит первый worker.")}
+                </div>
               </section>
-              {marking.running ? (
-                <p className="small muted" role="status" id="mark-delete-notice" data-kind="running">
-                  {t("Пометка на удаление…")}
-                </p>
-              ) : marking.notice ? (
-                <p
-                  className={marking.notice.kind === "err" ? "command-refusal err" : "small muted"}
-                  role={marking.notice.kind === "err" ? "alert" : "status"}
-                  id="mark-delete-notice"
-                  data-kind={marking.notice.kind}
-                >
-                  {marking.notice.text}
-                </p>
-              ) : null}
-              {marking.pending ? (
-                <MarkDeleteConfirm target={marking.pending} onConfirm={marking.confirm} onClose={marking.cancel} />
-              ) : null}
-              <DecisionPanel kinds={["native-permission"]} hideWhenEmpty quietErrors />
-            </div>
+            )}
+            {/* After the ledger read: four requests at once fill the connection, a fifth gets `busy`. */}
+            {ledger.data || ledger.error ? <DecisionPanel kinds={["native-permission"]} hideWhenEmpty quietErrors /> : null}
           </div>
-        </>
-      ) : tab === "timeline" ? (
-        <ActivityTimeline ledger={ledger.data?.ledger ?? null} now={now} />
-      ) : (
-        <ActivityStats analytics={ledger.data?.analytics ?? null} steps={live.steps} now={now} />
-      )}
-      </TabPanels>
+        </div>
+      </TabPanel>
+      {tab !== "overview" && ledger.error && !ledger.data ? (
+        <p className="ds-alert ds-alert-err" role="alert" data-code={ledger.error.code}>
+          {t("Снимок оркестрации не получен: {code}", { code: ledger.error.code })}
+        </p>
+      ) : null}
+      <TabPanel id="work" tab="timeline" value={tab} className="ds-tabpanel">
+        {tab === "timeline" ? <ActivityTimeline ledger={ledger.data?.ledger ?? null} now={now} /> : null}
+      </TabPanel>
+      <TabPanel id="work" tab="stats" value={tab} className="ds-tabpanel">
+        {tab === "stats" ? <ActivityStats analytics={ledger.data?.analytics ?? null} steps={live.steps} dispatches={live.dispatches} now={now} /> : null}
+      </TabPanel>
     </div>
   );
 }

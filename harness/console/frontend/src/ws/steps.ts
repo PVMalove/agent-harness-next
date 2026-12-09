@@ -126,6 +126,7 @@ function parseDispatch(value: unknown): RosterDispatch | null {
     "branch",
     "started_at",
     "last_event_at",
+    "runtime",
   ];
   if (Object.keys(value).length !== fields.length + 5 || typeof value.silent !== "boolean") return null;
   if (typeof value.batch_deletable !== "boolean") return null;
