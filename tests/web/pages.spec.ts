@@ -144,7 +144,7 @@ for (const route of ROUTES) {
     await mockSocket(page);
     await open(page, route, 1440);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("light dark");
-    expect(await page.locator(".ds-app").evaluate((app) => getComputedStyle(app).backgroundColor)).toBe("rgb(244, 245, 248)");
+    expect(await page.locator(".ds-app").evaluate((app) => getComputedStyle(app).backgroundColor)).toBe("rgb(236, 235, 230)");
     const tabs = page.locator("main [role=tablist]").first().getByRole("tab");
     const count = await tabs.count();
     for (let index = 0; index < Math.max(count, 1); index++) {
@@ -199,11 +199,11 @@ test("the theme switch pins light, then dark, then hands the theme back to the s
   const toggle = page.locator("#theme-toggle");
   const background = () => app.evaluate((element) => getComputedStyle(element).backgroundColor);
   // The suite runs with a dark system scheme.
-  expect(await background()).toBe("rgb(31, 37, 46)");
+  expect(await background()).toBe("rgb(19, 20, 19)");
   await expect(toggle).toHaveAttribute("aria-label", "Тема: как в системе · сменить тему");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  expect(await background()).toBe("rgb(244, 245, 248)");
+  expect(await background()).toBe("rgb(236, 235, 230)");
   await page.reload();
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -211,10 +211,10 @@ test("the theme switch pins light, then dark, then hands the theme back to the s
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.emulateMedia({ colorScheme: "light" });
-  expect(await background()).toBe("rgb(31, 37, 46)");
+  expect(await background()).toBe("rgb(19, 20, 19)");
   await toggle.click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
-  expect(await background()).toBe("rgb(244, 245, 248)");
+  expect(await background()).toBe("rgb(236, 235, 230)");
 });
 
 test("under prefers-reduced-motion no element of the live pages animates", async ({ page }) => {
