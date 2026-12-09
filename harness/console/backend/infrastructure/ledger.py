@@ -49,6 +49,36 @@ _REVERSIBILITY = {
 }
 _NATIVE_COMMANDS = [entry.key for entry in NATIVE_PERMISSION_COMMANDS]
 _COLLECTIONS = ("batches", "reports", "dispatches", "dispatch-status")
+# The collections read whole from the runtime store. `reports` and `dispatches` hold every
+# report and brief of the project and outgrow one runtime frame: they are read by path.
+_BULK_COLLECTIONS = ("batches", "dispatch-status")
+
+
+def _record_paths(records: Mapping[str, object]) -> list[str]:
+    """The store paths of the reports and dispatches the decisions read: the report of every
+    active reported dispatch without a decision (`batch_items`) and the dispatch of every live
+    status with an adapter receipt (`_native_items`)."""
+    live = {state.value for state in LIVE_DISPATCH_STATES}
+    found: set[str] = set()
+    for path, record in records.items():
+        if not isinstance(record, dict):
+            continue
+        if path.startswith("batches/") and isinstance(record.get("dispatches", []), list):
+            for entry in _active(record):
+                if entry.get("state") == "reported" and "decision" not in entry:
+                    found.add(f"reports/{text(entry.get('dispatch_id'))}.json")
+        elif (
+            path.startswith("dispatch-status/")
+            and record.get("state") in live
+            and isinstance(record.get("adapter_receipt"), dict)
+        ):
+            found.add(f"dispatches/{text(record.get('dispatch_id'))}.json")
+    # An id that is empty or not one path segment is no record the store can name.
+    return sorted(
+        path
+        for path in found
+        if "/" not in path.partition("/")[2] and path.partition("/")[2] != ".json"
+    )
 
 
 def _records(root: Path, directory: str) -> list[JsonObject]:
@@ -101,15 +131,28 @@ def collect_decisions(repo: Path) -> DecisionsSnapshot:
     """The project's pending decisions, at most ``MAX_DECISIONS``; ``total`` counts them all."""
     state = repo / STATE_REL
     if store_is_authority(state):
-        # One authoritative read of all four collections: never open runtime.db in Python or
-        # fall back to the archived file generation, even when the runtime cannot answer.
+        # Authoritative reads only: never open runtime.db in Python or fall back to the archived
+        # file generation, even when the runtime cannot answer. Two reads: the batches and the
+        # statuses whole, then by path only the reports and dispatches the decisions use.
+        client = RuntimeClient(repo)
         try:
             raw = read_state(
-                RuntimeClient(repo),
-                {"collections": list(_COLLECTIONS), "paths": []},
+                client,
+                {"collections": list(_BULK_COLLECTIONS), "paths": []},
                 operation_id=f"console.decisions-{uuid.uuid4().hex}",
                 timeout_seconds=2,
             ).records
+            paths = _record_paths(raw)
+            if paths:
+                raw = {
+                    **raw,
+                    **read_state(
+                        client,
+                        {"collections": [], "paths": paths},
+                        operation_id=f"console.decisions-{uuid.uuid4().hex}",
+                        timeout_seconds=2,
+                    ).records,
+                }
         except RuntimeClientError as exc:
             return DecisionsSnapshot(unavailable=True, error_code=exc.code)
         collections = {
