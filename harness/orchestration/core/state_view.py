@@ -32,7 +32,7 @@ depend on it; the runtime client is passed in as ``fetch`` and ``commit``.
 from __future__ import annotations
 
 import fnmatch
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -75,6 +75,47 @@ BULK_COLLECTIONS = frozenset(
     }
 )
 BULK_AFTER = 3
+# Every batch has its immutable plan under the same id (`plans/<id>.json`): `batch create` writes
+# both in one store unit, `ledger validate` rejects a batch without its plan, and a plan is about a
+# tenth of its batch. The whole `batches` of a long-lived project outgrows one runtime frame, so a reader
+# that needs every batch reads the plans whole and the batches by path, this many per read.
+BATCH_INDEX = "plans"
+BATCH_PATH_CHUNK = 50
+
+# One ``state.read`` of a reader outside a view: the records by path of the collections and the
+# paths it names.
+type StoreRead = Callable[[Sequence[str], Sequence[str]], Mapping[str, object]]
+
+
+def batch_paths(records: Mapping[str, object]) -> list[str]:
+    """The ``batches/<id>.json`` path of every plan among ``records``, in path order."""
+    prefix = f"{BATCH_INDEX}/"
+    return sorted(
+        f"batches/{path[len(prefix) :]}"
+        for path in records
+        if path.startswith(prefix) and "/" not in path[len(prefix) :]
+    )
+
+
+def read_with_batches(read: StoreRead, collections: Sequence[str] = ()) -> dict[str, object]:
+    """The records of ``collections`` and every batch, never the whole ``batches`` in one answer.
+
+    One read asks for ``collections`` with the plans, then the batches named by the plans are read
+    by path, ``BATCH_PATH_CHUNK`` per read. The plans stay in the answer only when ``collections``
+    names them. The reads are separate requests: a batch that changes between them is read as it
+    is at its own read."""
+    asked = list(collections)
+    records = dict(read(asked if BATCH_INDEX in asked else [*asked, BATCH_INDEX], []))
+    paths = batch_paths(records)
+    if BATCH_INDEX not in asked:
+        records = {
+            path: record
+            for path, record in records.items()
+            if not path.startswith(f"{BATCH_INDEX}/")
+        }
+    for start in range(0, len(paths), BATCH_PATH_CHUNK):
+        records.update(read([], paths[start : start + BATCH_PATH_CHUNK]))
+    return records
 
 
 class AnswerTooLarge(Exception):
@@ -240,7 +281,16 @@ class StateView:
 
     def _collection(self, name: str) -> None:
         if name not in self._collections:
-            self._load([name], [])
+            try:
+                self._load([name], [])
+            except AnswerTooLarge:
+                if name != "batches":
+                    raise
+                # The batches of a long history outgrow one frame: read through their plans.
+                self._collection(BATCH_INDEX)
+                paths = batch_paths(self._records)
+                for start in range(0, len(paths), BATCH_PATH_CHUNK):
+                    self._load([], paths[start : start + BATCH_PATH_CHUNK])
             self._collections.add(name)
 
     def collection(

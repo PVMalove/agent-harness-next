@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from harness.orchestration.core.constants import STATE_REL
+from harness.orchestration.core.state_view import read_with_batches
 from harness.orchestration.ledger.lifecycle import (
     POINTER_NAME,
     JsonObject,
@@ -20,7 +21,9 @@ from ..application.ports import SourceUnavailable
 from ..domain.events import BatchFacts, Observation
 
 STORE_READ_TIMEOUT_SECONDS = 2
-_STORE_COLLECTIONS = ("batches", "dispatch-status", "qa-lane")
+# Read whole beside every batch; the batches themselves are read by path through their plans, since
+# the whole collection of a long-lived project outgrows one runtime frame.
+_STORE_COLLECTIONS = ("dispatch-status", "qa-lane")
 
 # ``state.read`` of the runtime store: the records by path and the store revision.
 type StoreFetch = Callable[
@@ -150,7 +153,17 @@ class ProjectReader:
             and revision == self._store_revision
         ):
             return self._store_view
-        records, read_revision = self._store_fetch(_STORE_COLLECTIONS, [])
+        revisions: list[int | None] = []
+
+        def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+            found, at = self._store_fetch(collections, paths)
+            revisions.append(at)
+            return found
+
+        records = read_with_batches(read, _STORE_COLLECTIONS)
+        # The revision of the first read: a batch that changed after it moves the store on, and
+        # the next probe reads again.
+        read_revision = revisions[0]
 
         def section(prefix: str) -> dict[str, JsonObject]:
             return {

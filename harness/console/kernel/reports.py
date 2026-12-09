@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, cast
 from ...gate_runner.gate_runner import parse_command_log
 from ...orchestration.core.constants import STATE_REL
 from ...orchestration.core.report_evidence import evidence_is_none
+from ...orchestration.core.state_view import read_with_batches
 from ...orchestration.ledger.lifecycle import (
     JsonObject,
     JsonValue,
@@ -220,8 +221,9 @@ _DIRECTORIES = (
     "qa-lane/attempts",
 )
 # The runtime store answers each of these collections in one frame; all of them together, or the
-# dispatches and reports collections of a long-lived project, would not fit one.
-_STORE_COLLECTIONS = ("batches", "dispatch-status", "risk-assessments", "qa-lane")
+# batches, dispatches and reports collections of a long-lived project, would not fit one. The
+# batches are read by path through their plans (``read_with_batches``).
+_STORE_COLLECTIONS = ("dispatch-status", "risk-assessments", "qa-lane")
 # The audit of a long-lived project can outgrow one frame, and the view uses it only for the first
 # write timestamps, so it is read last and its failure leaves the view without those timestamps.
 _AUDIT_COLLECTION = "audit"
@@ -265,7 +267,8 @@ def _runtime_read(client: RuntimeClient, timeout_seconds: float) -> StoreRead:
 def _store_records(read: StoreRead) -> dict[str, list[JsonObject]]:
     """The records of the view from the runtime store, by directory and in path order.
 
-    A dispatch and its report are read by the id that a batch entry or a dispatch status names."""
+    Every batch is read by path through its plan; a dispatch and its report are read by the id
+    that a batch entry or a dispatch status names."""
     found: dict[str, list[JsonObject]] = {directory: [] for directory in _DIRECTORIES}
 
     def add(records: Mapping[str, object]) -> None:
@@ -274,6 +277,7 @@ def _store_records(read: StoreRead) -> dict[str, list[JsonObject]]:
             if directory in found and isinstance(record, dict):
                 found[directory].append(cast(JsonObject, record))
 
+    add(read_with_batches(read))
     for collection in _STORE_COLLECTIONS:
         add(read([collection], []))
     ids = {

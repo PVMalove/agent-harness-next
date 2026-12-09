@@ -28,6 +28,10 @@ class FakeStore:
 
     def __init__(self, records: Mapping[str, JsonObject]) -> None:
         self.records = dict(records)
+        # The store keeps the immutable plan of every batch under the batch's own id.
+        for path in records:
+            if path.startswith("batches/"):
+                self.records.setdefault(f"plans/{path.partition('/')[2]}", {})
         self.calls: list[tuple[list[str], list[str]]] = []
 
     def __call__(

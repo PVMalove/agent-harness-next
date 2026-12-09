@@ -24,6 +24,7 @@ STORE: dict[str, object] = {
             {"dispatch_id": "d-ok", "role": "qa", "state": "reported", "decision": "accept"},
         ],
     },
+    "plans/b-1.json": {"batch_id": "b-1"},
     "reports/d-rep.json": {"dispatch_id": "d-rep", "outcome": "completed"},
     "reports/d-old.json": {"dispatch_id": "d-old"},
     "dispatch-status/d-live.json": {
@@ -45,7 +46,7 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, list[str]]]:
     def read_state(_client: object, payload: dict[str, list[str]], **_: object) -> StateRead:
         seen.append(payload)
         collections = payload.get("collections", [])
-        if {"dispatches", "reports"} & set(collections):
+        if {"batches", "dispatches", "reports"} & set(collections):
             raise RuntimeClientError(
                 "malformed_request", "the answer would not fit one frame", remedy="-", domain="tooling"
             )
@@ -83,5 +84,6 @@ def test_only_the_dispatches_of_live_statuses_with_a_receipt_are_read(
 
     assert [request.get("paths", []) for request in requests] == [
         [],
+        ["batches/b-1.json"],
         ["dispatches/d-live.json", "reports/d-rep.json"],
     ]

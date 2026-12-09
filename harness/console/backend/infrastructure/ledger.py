@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.orchestration.core.constants import LIVE_DISPATCH_STATES, STATE_REL
+from harness.orchestration.core.state_view import read_with_batches
 from harness.orchestration.ledger.lifecycle import (
     JsonObject,
     LifecycleLedger,
@@ -49,9 +50,10 @@ _REVERSIBILITY = {
 }
 _NATIVE_COMMANDS = [entry.key for entry in NATIVE_PERMISSION_COMMANDS]
 _COLLECTIONS = ("batches", "reports", "dispatches", "dispatch-status")
-# The collections read whole from the runtime store. `reports` and `dispatches` hold every
-# report and brief of the project and outgrow one runtime frame: they are read by path.
-_BULK_COLLECTIONS = ("batches", "dispatch-status")
+# The collection read whole from the runtime store. `reports` and `dispatches` hold every report
+# and brief of the project and outgrow one runtime frame: they are read by path. So do the
+# `batches` of a long-lived project: they are read by path through their plans.
+_BULK_COLLECTIONS = ("dispatch-status",)
 
 
 def _record_paths(records: Mapping[str, object]) -> list[str]:
@@ -132,27 +134,24 @@ def collect_decisions(repo: Path) -> DecisionsSnapshot:
     state = repo / STATE_REL
     if store_is_authority(state):
         # Authoritative reads only: never open runtime.db in Python or fall back to the archived
-        # file generation, even when the runtime cannot answer. Two reads: the batches and the
-        # statuses whole, then by path only the reports and dispatches the decisions use.
+        # file generation, even when the runtime cannot answer. The statuses whole and the
+        # batches by path through their plans, then by path only the reports and dispatches the
+        # decisions use.
         client = RuntimeClient(repo)
-        try:
-            raw = read_state(
+
+        def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+            return read_state(
                 client,
-                {"collections": list(_BULK_COLLECTIONS), "paths": []},
+                {"collections": list(collections), "paths": list(paths)},
                 operation_id=f"console.decisions-{uuid.uuid4().hex}",
                 timeout_seconds=2,
             ).records
+
+        try:
+            raw = read_with_batches(read, _BULK_COLLECTIONS)
             paths = _record_paths(raw)
             if paths:
-                raw = {
-                    **raw,
-                    **read_state(
-                        client,
-                        {"collections": [], "paths": paths},
-                        operation_id=f"console.decisions-{uuid.uuid4().hex}",
-                        timeout_seconds=2,
-                    ).records,
-                }
+                raw = {**raw, **read([], paths)}
         except RuntimeClientError as exc:
             return DecisionsSnapshot(unavailable=True, error_code=exc.code)
         collections = {

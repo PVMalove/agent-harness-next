@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from ctypes import wintypes
 from pathlib import Path
@@ -27,6 +27,7 @@ from harness.orchestration.core.constants import (
     REVIEW_CONTEXT_PREFIX,
     DispatchState,
 )
+from harness.orchestration.core.state_view import read_with_batches
 from harness.orchestration.ledger.lifecycle import store_is_authority
 from harness.orchestration.runtime_client import (
     RuntimeClient,
@@ -433,13 +434,20 @@ def _read_batches(root: Path) -> dict[str, JsonObject] | _Unread:
     if not state.exists():
         return {}
     if store_is_authority(state):
-        try:
-            stored = read_state(
-                RuntimeClient(root.parent),
-                {"collections": ["batches"], "paths": []},
+
+        def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+            return read_state(
+                client,
+                {"collections": list(collections), "paths": list(paths)},
                 operation_id=f"cleanup.read-{uuid.uuid4().hex}",
                 timeout_seconds=5,
             ).records
+
+        try:
+            client = RuntimeClient(root.parent)
+            # The whole `batches` of a long history outgrows one runtime frame: by path, through
+            # the plan every batch has under its own id.
+            stored = read_with_batches(read)
             if any(not isinstance(batch, dict) for batch in stored.values()):
                 return _Unread(LEDGER_UNAVAILABLE)
             return {

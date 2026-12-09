@@ -1490,7 +1490,13 @@ def _materialize_store(repo: Path, target: Path) -> str | None:
     """Write the `batches` and the `dispatches` they name into `target` as files, read through
     `state.read` of the runtime (#814). Answers why it could not, or `None`."""
     try:
-        batches = _store_call(repo, {"collections": ["batches"]})
+        # The whole `batches` of a long history outgrows one runtime frame: every batch is read
+        # by path, through the immutable plan it has under its own id.
+        plans = _store_call(repo, {"collections": ["plans"]})
+        paths = sorted(f"batches/{path.partition('/')[2]}" for path in plans)
+        batches: JsonObject = {}
+        for start in range(0, len(paths), STORE_READ_CHUNK):
+            batches.update(_store_call(repo, {"paths": paths[start : start + STORE_READ_CHUNK]}))
         names: list[str] = []
         for record in batches.values():
             if isinstance(record, dict):
