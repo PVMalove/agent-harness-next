@@ -1,5 +1,5 @@
 /* A screen read of the session island that starts only once `enabled` turns true. The server keeps
-   at most four unfinished requests per connection and answers a fifth `busy`, which the shell then
+   at most eight unfinished requests per connection and answers a ninth `busy`, which the shell then
    shows for the whole page; so the session island reads its commits, its Repo Map and its batch
    chronology one after another instead of in one burst, also when the page asks to read again. Otherwise it behaves as useScreen: asked
    again after a reconnect, the last good value kept while a refresh runs. */

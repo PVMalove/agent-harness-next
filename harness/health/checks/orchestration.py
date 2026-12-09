@@ -21,7 +21,6 @@ Every check only reads state: ledger records, `git worktree list --porcelain`, a
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 import subprocess
 import sys
@@ -33,6 +32,7 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 
 from ..context import HealthContext
 from ..model import CheckResult, Fix, JsonObject
+from ..tree_usage import measure as measure_tree
 
 _MIGRATION_MESSAGE = "ledger оркестрации требует миграции схемы"
 
@@ -622,28 +622,10 @@ def _human_size(size: int) -> str:
 def _tree_bytes(root: Path) -> int:
     """Bytes of every file under ``root``, counted the way ``rglob("*")`` + ``is_file()`` +
     ``stat()`` would: a symlink to a file counts its target, a symlink to a directory is never
-    descended, and an unreadable entry or directory is skipped. ``os.scandir`` reads the entry
-    type from the directory listing, so a regular file costs one ``lstat`` and a directory none."""
-    total = 0
-    pending = [os.fspath(root)]
-    while pending:
-        try:
-            with os.scandir(pending.pop()) as entries:
-                listed = list(entries)
-        except OSError:
-            continue
-        for entry in listed:
-            try:
-                if entry.is_dir(follow_symlinks=False):
-                    pending.append(entry.path)
-                elif entry.is_symlink():
-                    if entry.is_file():
-                        total += entry.stat().st_size
-                elif entry.is_file(follow_symlinks=False):
-                    total += entry.stat(follow_symlinks=False).st_size
-            except OSError:
-                continue
-    return total
+    descended, and an unreadable entry or directory is skipped. The walk is shared with the
+    console maintenance snapshot that sizes the same directory at the same time."""
+    usage = measure_tree(root)
+    return usage.regular_bytes + usage.linked_file_bytes
 
 
 def check_disposable_data(context: HealthContext) -> CheckResult:

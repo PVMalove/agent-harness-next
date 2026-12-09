@@ -60,7 +60,7 @@ interface ProfilesRead {
 }
 
 /** Reads skill_profiles.snapshot and hands it to the route. The route mounts it only after
-    configuration.snapshot has answered: the server keeps at most four unfinished requests per
+    configuration.snapshot has answered: the server keeps at most eight unfinished requests per
     connection, and while the configuration snapshot pages in, the shell, the section catalog and
     the job list hold the others (a fifth request is refused as `busy`). */
 function SkillProfilesSource({ onRead, refresher }: { onRead: (read: ProfilesRead) => void; refresher: { current: (() => void) | null } }) {

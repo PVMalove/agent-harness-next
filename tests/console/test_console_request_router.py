@@ -81,7 +81,51 @@ async def _settle() -> None:
         await asyncio.sleep(0)
 
 
-def test_the_fifth_unfinished_request_gets_busy_and_finished_ones_free_slots(
+def test_the_reads_a_reconnect_sends_together_on_the_harness_page_get_no_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On `open` the shell asks for Home, the job list and the section catalog, and the Harness
+    route for the project header, its overview and its maintenance snapshot: a cold Home or
+    maintenance snapshot takes seconds, so all six are in flight together and none is `busy`."""
+
+    async def scenario() -> None:
+        gate = Gate()
+        router, sent = _router(monkeypatch, gate)
+
+        async def respond_screens(raw: str, screens: ScreenService) -> str:
+            await gate.wait()
+            return json.dumps({"id": json.loads(raw)["id"], "ok": True})
+
+        monkeypatch.setattr(request_router, "respond_screens", respond_screens)
+
+        async def send(reply: str) -> bool:
+            sent.append(json.loads(reply))
+            return True
+
+        connection = router.open(send)
+        frames: list[dict[str, object]] = [
+            {"type": "home.snapshot"},
+            {"type": "job.list"},
+            {"type": "job.catalog", "section": "harness"},
+            {"type": "open_project.snapshot"},
+            {"type": "harness.overview"},
+            {"type": "harness.maintenance"},
+        ]
+        for id, frame in enumerate(frames, start=1):
+            await connection.submit(json.dumps({"id": id, **frame}))
+        await _settle()
+        assert sent == [] and connection.unfinished == len(frames)
+        gate.open.set()
+        await _settle()
+        assert sorted((reply["id"], reply["ok"]) for reply in sent) == [
+            (id, True) for id in range(1, len(frames) + 1)
+        ]
+        await connection.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_a_request_beyond_the_slots_gets_busy_and_finished_ones_free_slots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def scenario() -> None:
@@ -97,17 +141,19 @@ def test_the_fifth_unfinished_request_gets_busy_and_finished_ones_free_slots(
             await connection.submit(_home(id))
         await _settle()
         assert len(sent) == 1
-        assert sent[0]["id"] == 5 and sent[0]["error"] == {
+        assert sent[0]["id"] == MAX_UNFINISHED_REQUESTS + 1 and sent[0]["error"] == {
             "code": "busy",
             "message": sent[0]["error"]["message"],  # type: ignore[index]
         }
         gate.open.set()
         await _settle()
-        assert {reply["id"] for reply in sent[1:]} == {1, 2, 3, 4}
+        assert {reply["id"] for reply in sent[1:]} == set(
+            range(1, MAX_UNFINISHED_REQUESTS + 1)
+        )
         assert connection.unfinished == 0
-        await connection.submit(_home(6))
+        await connection.submit(_home(MAX_UNFINISHED_REQUESTS + 2))
         await _settle()
-        assert sent[-1] == {"id": 6, "ok": True}
+        assert sent[-1] == {"id": MAX_UNFINISHED_REQUESTS + 2, "ok": True}
         await connection.aclose()
 
     asyncio.run(scenario())

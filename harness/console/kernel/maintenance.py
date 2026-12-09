@@ -5,7 +5,7 @@ payload (`to_payload` / `from_payload`)."""
 
 from __future__ import annotations
 
-import os
+import copy
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,6 +18,7 @@ from harness.cleanup import (
     plan_digest,
     worktree_facts,
 )
+from harness.health.tree_usage import measure as measure_tree
 
 from .home_snapshot import _fields, _int, _list, _optional, _str
 
@@ -30,7 +31,8 @@ class Size:
 
 def _walk_size(path: Path) -> Size:
     """Count regular files under `path` with one `os.scandir` pass: symlinks are never followed and
-    an unreadable directory raises, as `os.walk(..., onerror=raise)` did."""
+    an unreadable directory raises, as `os.walk(..., onerror=raise)` did. The walk of a directory
+    is shared with the health check that sizes it at the same time."""
     result = Size()
     if path.is_symlink():
         return result
@@ -40,16 +42,11 @@ def _walk_size(path: Path) -> Size:
             result.bytes += info.st_size
             result.files += 1
         return result
-    pending = [os.fspath(path)]
-    while pending:
-        with os.scandir(pending.pop()) as entries:
-            for entry in entries:
-                if entry.is_dir(follow_symlinks=False):
-                    pending.append(entry.path)
-                elif entry.is_file(follow_symlinks=False):
-                    result.bytes += entry.stat(follow_symlinks=False).st_size
-                    result.files += 1
-    return result
+    usage = measure_tree(path)
+    if usage.error is not None:
+        # A copy: a walk shared by several threads must not share one traceback.
+        raise copy.copy(usage.error)
+    return Size(usage.regular_bytes, usage.regular_files)
 
 
 def path_size(path: Path, cache: dict[Path, Size] | None = None) -> Size:

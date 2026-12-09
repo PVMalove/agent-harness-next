@@ -468,7 +468,7 @@ export function SessionPanel({
   const [tab, setTab] = useState<Tab>("session");
   const [filter, setFilter] = useState("all");
   const steps = useWorkerSteps(session);
-  // One read after another: the server answers a fifth unfinished request `busy` (useLazyScreen).
+  // One read after another: the server answers a request beyond its slots `busy` (useLazyScreen).
   const stepsRead = steps.page !== null || steps.error !== null;
   const { context, error: contextError } = useWorkerContext(session.dispatch_id, stepsRead);
   const contextRead = context !== null || contextError !== null;

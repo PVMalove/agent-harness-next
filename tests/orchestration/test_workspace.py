@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +68,73 @@ class HarnessRuntimeSnapshotTests(unittest.TestCase):
             self.assertFalse(_runtime_matches(repo, pinned))
             # A batch planned while the pin covered orchestration/ alone keeps its meaning.
             self.assertTrue(_runtime_matches(repo, legacy))
+
+    @unittest.skipIf(sys.platform == "win32", "symlinks need privileges on Windows")
+    def test_tree_files_list_what_rglob_lists_without_entering_volatile_state(
+        self,
+    ) -> None:
+        """The pin hashes the same files as the `rglob("*")` listing it was defined by, while a
+        volatile directory (the runtime state of tens of thousands of files) is never listed."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            base = Path(temporary)
+            root = base / "orchestration"
+            for directory in (
+                "core/__pycache__",
+                "deep/node_modules/pkg",
+                "deep/x/state/generations",
+                "state-snapshots/s1",
+                "plain/sub",
+            ):
+                (root / directory).mkdir(parents=True)
+            for file in (
+                "runner.py",
+                ".hidden",
+                ".pyc",
+                "core/a.py",
+                "core/b.pyc",
+                "core/__pycache__/a.cpython-312.pyc",
+                "deep/node_modules/pkg/index.js",
+                "deep/x/state/generations/g.json",
+                "deep/x/keep.py",
+                "state-snapshots/s1/batch.json",
+                "plain/sub/state",
+                "plain/sub/data.json",
+            ):
+                (root / file).write_text(file, encoding="utf-8")
+            outside = base / "outside"
+            outside.mkdir()
+            (outside / "linked.py").write_text("L = 1\n", encoding="utf-8")
+            (root / "plain" / "file-link.py").symlink_to(outside / "linked.py")
+            (root / "plain" / "dir-link").symlink_to(outside, target_is_directory=True)
+            (root / "plain" / "dangling").symlink_to(base / "missing")
+            expected = sorted(
+                item
+                for item in root.rglob("*")
+                if item.is_file()
+                and not workspace.RUNTIME_VOLATILE_PARTS.intersection(
+                    item.relative_to(root).parts
+                )
+                and item.suffix != ".pyc"
+            )
+            listed: list[str] = []
+            scandir = os.scandir
+
+            def recording(path: str) -> object:
+                listed.append(os.fspath(path))
+                return scandir(path)
+
+            with mock.patch("os.scandir", recording):
+                found = workspace._tree_files(root)
+
+            self.assertEqual(found, expected)
+            self.assertIn(root / "plain" / "file-link.py", found)
+            self.assertIn(root / ".pyc", found)
+            self.assertTrue(listed)
+            for path in listed:
+                parts = Path(path).relative_to(root).parts
+                self.assertFalse(
+                    workspace.RUNTIME_VOLATILE_PARTS.intersection(parts), path
+                )
 
 
 class GitIgnoredRuntimeFilesTests(unittest.TestCase):
