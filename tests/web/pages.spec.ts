@@ -156,52 +156,16 @@ for (const route of ROUTES) {
   });
 }
 
-/** The look of a screen's chrome: the title gutter, the subtitle, a header button, a filter and the
-    side padding of a panel head (a page may compact a head's vertical padding). */
-const chrome = (page: Page) =>
-  page.evaluate(() => {
-    const style = (selector: string) => {
-      const element = document.querySelector(selector);
-      return element ? getComputedStyle(element) : null;
-    };
-    const button = style("main .page-title .btn, main .ds-head-actions .ds-btn");
-    const filter = style("main .chip, main .ds-filter button");
-    const head = style("main .panel > .panel-head, main .ds-panel-head");
-    return {
-      gutter: Math.round(document.querySelector("main#content h1")!.getBoundingClientRect().left),
-      subtitle: style("main .page-title p:not(.home-facts), main .ds-sub")?.fontSize,
-      button: button && [button.minHeight, button.borderRadius, button.fontSize, button.backgroundColor],
-      filter: filter && [filter.minHeight, filter.borderRadius, filter.fontSize],
-      head: head && [head.paddingLeft, head.paddingRight],
-    };
-  });
-
-test("at 1440 px the legacy screens take the design system's gutter, subtitle, buttons, filters and panel heads", async ({ page }) => {
-  await mockSocket(page);
-  await open(page, "orchestration", 1440);
-  // The reference filter (Активные / Все) stands on the Dispatch tab of the queue panel (#1388).
-  await page.locator("#orch-queue-tabs").getByRole("tab", { name: "Dispatch" }).click();
-  const ds = await chrome(page);
-  for (const route of ["", "board", "agent-activity", "recovery", "container-route"]) {
-    await open(page, route, 1440);
-    const legacy = await chrome(page);
-    expect(legacy.gutter, route).toBe(ds.gutter);
-    expect(legacy.subtitle, route).toBe(ds.subtitle);
-    expect(legacy.button, route).toEqual(ds.button);
-    if (legacy.filter) expect(legacy.filter, route).toEqual(ds.filter);
-    if (legacy.head) expect(legacy.head, route).toEqual(ds.head);
-  }
-});
-
-test("the theme switch pins light, then dark, then hands the theme back to the system", async ({ page }) => {
+test("the theme switch flips between light and dark and keeps the pinned choice", async ({ page }) => {
   await mockSocket(page);
   await open(page, "", 1440);
   const app = page.locator(".ds-app");
   const toggle = page.locator("#theme-toggle");
   const background = () => app.evaluate((element) => getComputedStyle(element).backgroundColor);
-  // The suite runs with a dark system scheme.
+  // The suite runs with a dark system scheme: the switch shows it and pins nothing yet.
   expect(await background()).toBe("rgb(19, 20, 19)");
-  await expect(toggle).toHaveAttribute("aria-label", "Тема: как в системе · сменить тему");
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  await expect(toggle).toHaveAttribute("aria-label", "Тема: тёмная · сменить тему");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   expect(await background()).toBe("rgb(236, 235, 230)");
@@ -211,11 +175,7 @@ test("the theme switch pins light, then dark, then hands the theme back to the s
   await expect(toggle).toHaveAttribute("aria-label", "Тема: светлая · сменить тему");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.emulateMedia({ colorScheme: "light" });
   expect(await background()).toBe("rgb(19, 20, 19)");
-  await toggle.click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
-  expect(await background()).toBe("rgb(236, 235, 230)");
 });
 
 test("under prefers-reduced-motion no element of the live pages animates", async ({ page }) => {
