@@ -164,42 +164,60 @@ for (const width of [1440, 390]) {
 
   test(`orchestration at ${width} px`, async ({ page }) => {
     await mockSocket(page);
-    await open(page, "orchestration", width, "#orch-mockup-kpis");
-    // The pipe tabs, and «Все тикеты» / Batch / Dispatch of the pipeline panel (#1388).
+    await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
+    // The pill tabs, and «Все тикеты» / Batch / Dispatch of the queue (#1388).
     await expect(page.locator("main [role=tablist]")).toHaveCount(2);
-    // The Pipeline tab: a card per batch of the history (four), every ticket first, then five-column dispatch rows.
-    await expect(page.locator(".orch-batches > article.orch-batch")).toHaveCount(4);
-    await expect(page.locator(".orch-ticket-table .orch-ticket-row")).toHaveCount(3);
+    // The Pipeline tab: a card per batch of the history (four), every ticket first, then the dispatches.
+    await expect(page.locator("#orch-batch-cards article.ds-orch-card")).toHaveCount(4);
+    await expect(page.locator("#orch-tickets tr[data-batch]")).toHaveCount(3);
     await page.locator("#orch-queue-tabs").getByRole("tab", { name: "Dispatch" }).click();
-    await expect(page.locator(".orch-dispatch-row").first()).toBeVisible();
-    const children = await page.locator(".orch-dispatch-row").evaluateAll((rows) => rows.map((row) => row.children.length));
-    expect(children.every((count) => count === 5)).toBe(true);
+    await expect(page.locator("#orch-dispatch-list tr[data-dispatch]")).toHaveCount(6);
     await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
     await expect(page.getByRole("heading", { name: "Ожидающие решения" })).toBeVisible();
-    await page.locator("#orch-tabs").getByRole("tab", { name: /Контейнер/ }).click();
+    await expect(page.locator('#recovery-actions [data-action="resume"]')).toBeVisible();
+    await page.locator("#orch-tabs").getByRole("tab", { name: /Контейнеры/ }).click();
     await expect(page.locator("#orch-containers [data-container]")).toHaveCount(2);
+    await expect(page.locator("#orch-route-tabs [role=tab]")).toHaveCount(6);
     await page.locator("#orch-tabs").getByRole("tab", { name: "Runtime" }).click();
     await expect(page.locator("#ledger-lock")).toContainText("Lock ledger занят: report submit");
-    await page.locator('#batch-history [data-batch="b-887"]').click();
-    await expect(page.locator("#open-recovery")).toHaveAttribute("href", "#/recovery?batch=b-887");
+    await page.locator("#open-recovery").click();
+    await expect(page.locator("#recovery-view")).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
+  });
+
+  test(`orchestration at ${width} px: a cancelled recovery confirmation starts nothing`, async ({ page }) => {
+    const starts = await mockSocket(page);
+    await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
+    await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
+    await page.locator('#recovery-actions [data-action="reload"] button').click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("recovery-reload");
+    await dialog.getByRole("button", { name: "Отмена", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(starts).toEqual([]);
   });
 
   test(`orchestration at ${width} px: only the live step moves, and never under reduced motion`, async ({ page }) => {
     await mockSocket(page);
-    await open(page, "orchestration", width, "#orch-mockup-kpis");
+    await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
     await page.locator("#orch-tabs").getByRole("tab", { name: /Поток/ }).click();
     const animations = () =>
-      page.locator("#orch-scheme").evaluate((map) => ({
-        edges: [...map.querySelectorAll(".orch-map-edge.active")].map((edge) => getComputedStyle(edge).animationName),
-        nodes: [...map.querySelectorAll(".orch-map-node.active .orch-map-bg, .orch-map-node.live .orch-map-bg")].map((bg) => getComputedStyle(bg).animationName),
+      page.locator("main").evaluate((main) => ({
+        edges: [...main.querySelectorAll("#orch-scheme .ds-orch-flow-live, #orch-scheme .ds-orch-flow-ret")].map((edge) => [edge.getAttribute("class"), getComputedStyle(edge).animationName]),
+        pulses: [...main.querySelectorAll(".ds-orch-pulse-live path")].map((path) => getComputedStyle(path).animationName),
       }));
     const moving = await animations();
-    expect(moving.edges).toEqual(["orchMapFlow", "orchMapFlow"]);
-    expect(moving.nodes).toEqual(["orchMapPulse", "orchMapPulse"]);
+    // #888's architect works and #887 waits on the QA gate: their incoming edges move; the
+    // Developer is not at work, so no return route moves.
+    const live = moving.edges.filter(([name]) => name === "ds-orch-flow-live");
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.every(([, animation]) => animation === "ds-orch-flow")).toBe(true);
+    expect(moving.edges.filter(([name]) => name !== "ds-orch-flow-live").every(([name, animation]) => name === "ds-orch-flow-ret" && animation === "none")).toBe(true);
+    expect(moving.pulses.length).toBeGreaterThan(0);
+    expect(moving.pulses.every((name) => name === "ds-orch-trace")).toBe(true);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const still = await animations();
-    expect([...still.edges, ...still.nodes].every((name) => name === "none")).toBe(true);
+    expect([...still.edges.map(([, animation]) => animation), ...still.pulses].every((name) => name === "none")).toBe(true);
   });
 
   test(`recovery at ${width} px: hidden route, a cancelled confirmation starts nothing`, async ({ page }) => {

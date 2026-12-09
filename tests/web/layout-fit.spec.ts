@@ -108,7 +108,7 @@ async function fit(page: Page) {
   return page.evaluate(() => {
     const main = document.querySelector("main#content") as HTMLElement;
     const box = main.getBoundingClientRect();
-    const blocks = [...main.querySelectorAll<HTMLElement>(".panel, .board-col")].filter((node) => {
+    const blocks = [...main.querySelectorAll<HTMLElement>(".panel, [data-board-col]")].filter((node) => {
       const rect = node.getBoundingClientRect();
       return rect.height > 0;
     });

@@ -129,7 +129,7 @@ for (const width of [1440, 390]) {
     await expect(column(page, "review")).toHaveAttribute("data-reason", /Review \/ QA/);
     expect(await noOverflow(page)).toBe(true);
     await card(page, "#512").dispatchEvent("dragend");
-    await expect(page.locator(".drop-ok, .drop-no")).toHaveCount(0);
+    await expect(page.locator(".ds-bd-drop-ok, .ds-bd-drop-no")).toHaveCount(0);
 
     const notice = page.locator("#board-move-notice");
     await drop(page, "#511", "ready");
@@ -186,9 +186,9 @@ for (const width of [1440, 390]) {
     await expect(overlay).toContainText("Идёт обновление…");
     await expect(page.locator("[data-board-col]")).toHaveCount(5);
     await expect(page.locator('[data-board-state="loading"]')).toHaveCount(0);
-    const mascot = overlay.locator(".board-mascot");
+    const mascot = overlay.locator(".ds-bd-mascot");
     await expect.poll(() => mascot.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
-    expect(await mascot.evaluate((el) => getComputedStyle(el).animationName)).toBe("board-mascot-jump");
+    expect(await mascot.evaluate((el) => getComputedStyle(el).animationName)).toBe("ds-bd-mascot-jump");
     expect(await overlay.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
     expect(await overlay.evaluate((el) => el.contains(document.activeElement))).toBe(false);
     expect(await noOverflow(page)).toBe(true);

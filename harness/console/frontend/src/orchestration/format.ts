@@ -1,11 +1,10 @@
-/* Presentation of the Orchestration page, ported from harness/console/tui/stats.py (`kpi_tiles`,
-   `analytics_rows`, `pipeline_stats_fields`, `state_filter_items`, `batch_label`),
-   harness/console/kernel/pipeline_stats.py (`pipeline_stats`) and harness/console/tui/ledger_lock.py
-   (`lock_text`). Every KPI and analytics figure is the server's; these functions only word and
-   count the served ledger lists, as the TUI does. tests/web/fixtures/orch-snapshot-facts.json
-   pins every text to the one the TUI shows for the same snapshot. */
+/* Presentation of the Orchestration page, ported from harness/console/tui/stats.py
+   (`state_filter_items`) and harness/console/tui/ledger_lock.py (`lock_text`). Every KPI and
+   analytics figure is the server's; these functions only word and count the served ledger lists,
+   as the TUI does. tests/web/fixtures/orch-snapshot-facts.json pins every text to the one the TUI
+   shows for the same snapshot. */
 import type { Language } from "../i18n";
-import { dateTimeText, durationText } from "../reports/format";
+import { durationText } from "../reports/format";
 import type { BatchSummary, Figure, Ledger, StageHead } from "../ws/ledger";
 
 /** The batch lifecycle in order: planned → awaiting-approval ↔ active → a terminal state. */
@@ -33,86 +32,16 @@ export const ALL_STATES = "all";
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** `short_time`: a recorded, timezone-aware time as `DD.MM.YYYY HH:MM UTC`; anything else unchanged. */
-export const shortTime = (value: string): string => dateTimeText(value) ?? value;
-
-/* -- analytics -------------------------------------------------------------------------------- */
-
-export const AGING_BUCKETS = ["lt_1d", "d1_3", "d3_7", "gt_7d"] as const;
-export const AGING: Readonly<Record<Language, Readonly<Record<string, string>>>> = {
-  ru: { lt_1d: "< 1 дн", d1_3: "1–3 дн", d3_7: "3–7 дн", gt_7d: "> 7 дн" },
-  en: { lt_1d: "< 1 d", d1_3: "1–3 d", d3_7: "3–7 d", gt_7d: "> 7 d" },
-};
 export const seconds = (value: Figure | undefined, language: Language) =>
   durationText(typeof value === "number" ? value : null, language);
 
 /* -- state and statistics --------------------------------------------------------------------- */
-
-export interface PipelineStats {
-  batches: number;
-  tickets: number;
-  byState: Map<string, number>;
-  dispatchesByRole: Map<string, number>;
-  reportsByOutcome: Map<string, number>;
-  qaRuns: number;
-  qaAttemptsFailed: number;
-  firstAt: string;
-  lastAt: string;
-}
 
 const counter = (values: readonly string[]): Map<string, number> => {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
   return counts;
 };
-
-/** `pipeline_stats`: how much the pipeline has been used, counted from the served lists. */
-export function pipelineStats(ledger: Ledger): PipelineStats {
-  const dates = ledger.batches.map((batch) => batch.created_at).filter(Boolean).sort(byText);
-  return {
-    batches: ledger.batches.length,
-    tickets: new Set(ledger.batches.map((batch) => batch.ticket)).size,
-    byState: counter(ledger.batches.map((batch) => batch.state)),
-    dispatchesByRole: counter(Object.values(ledger.dispatches).map((record) => record.role ?? "?")),
-    reportsByOutcome: counter(ledger.reports.map((report) => report.outcome)),
-    qaRuns: ledger.qa_runs.length,
-    qaAttemptsFailed: ledger.qa_attempts.length,
-    firstAt: dates[0] ?? "",
-    lastAt: dates.at(-1) ?? "",
-  };
-}
-
-/** `OUTCOME_WORDS`: a report outcome in the statistics, in Russian. */
-const OUTCOME_WORDS: Readonly<Record<string, string>> = { completed: "завершено", blocked: "заблокировано", failed: "провалено" };
-
-const counts = (values: Map<string, number>, words: Readonly<Record<string, string>> = {}) =>
-  [...values.entries()]
-    .sort(([a], [b]) => byText(a, b))
-    .map(([name, count]) => `${words[name] ?? name} ${count}`)
-    .join(", ") || "нет";
-
-/** Known lifecycle states in lifecycle order, then any unknown state the ledger holds. */
-const stateOrder = (byState: Map<string, number>): string[] => [
-  ...BATCH_STATES.filter((state) => byState.get(state)),
-  ...[...byState.keys()].filter((state) => !(BATCH_STATES as readonly string[]).includes(state)).sort(byText),
-];
-
-/** `pipeline_stats_fields`: (label, value) of each statistics line; none without a batch. */
-export function pipelineStatsFields(stats: PipelineStats): [string, string][] {
-  if (!stats.batches) return [];
-  const states = stateOrder(stats.byState)
-    .map((state) => `${STATE_LABELS[state] ?? state} ${stats.byState.get(state)}`)
-    .join(", ");
-  const period = `${shortTime(stats.firstAt) || "?"} — ${shortTime(stats.lastAt) || "?"}`;
-  return [
-    ["Запусков (batch)", `${stats.batches}, тикетов: ${stats.tickets}`],
-    ["По состояниям", states],
-    ["Dispatch по ролям", counts(stats.dispatchesByRole)],
-    ["Отчёты по итогам", counts(stats.reportsByOutcome, OUTCOME_WORDS)],
-    ["QA-прогонов", `${stats.qaRuns}, неудачных попыток qa-lane: ${stats.qaAttemptsFailed}`],
-    ["Период", period],
-  ];
-}
 
 /** `state_filter_items`: every lifecycle state with its count, "all" first. */
 /** What the history panel reads of a batch: the ledger's summary and `batch list`'s row both fit. */
@@ -132,12 +61,6 @@ export function stateFilterItems(ledger: { batches: readonly BatchRow[] }): [str
 
 export const batchesInState = <T extends BatchRow>(ledger: { batches: readonly T[] }, state: string): T[] =>
   state === ALL_STATES ? [...ledger.batches] : ledger.batches.filter((batch) => batch.state === state);
-
-/** `batch_label`: the ticket, state and start, then the batch id. */
-export const batchLabel = (batch: BatchRow): [string, string] => [
-  `${batch.ticket} · ${STATE_LABELS[batch.state] ?? batch.state} · ${shortTime(batch.created_at) || "дата неизвестна"}`,
-  batch.batch_id,
-];
 
 /* -- ledger lock ------------------------------------------------------------------------------ */
 

@@ -81,7 +81,3 @@ export const PROGRESS_WORDS: Readonly<Record<string, string>> = {
   cancelled: "отменено",
   waiting: "ожидает",
 };
-
-/** The mini-step class of a status: the card's existing `done` and `current` looks. */
-export const progressClass = (status: string): "done" | "current" | "" =>
-  status === "done" ? "done" : status === "running" || status === "awaiting-decision" ? "current" : "";

@@ -1,63 +1,72 @@
-/* Orchestration on the design system v3: the page header, the summary (batches, dispatch, active,
-   attention; the pipeline KPI figures as facts) and six pipeline tabs over orchestration.snapshot.
-   «Конвейер» holds the stage strip, the dispatch queue (its «Все» scope lists every ticket) and the
-   newest batch cards; «Поток» the pipeline map with the flow analytics; «Качество» the quality
-   figures and the QA lane; «Runtime» the runtime figures, the ledger lock, the Recovery / Container
-   route links and the batch history; «Контейнер» the dispatch containers of the ledger; «Решения»
-   the gate figures with the pending human decisions, which keep their old look inside a
-   `ds-legacy-island` until their own slice moves them. KPI and analytics figures are the server's;
-   the TUI's command menu is not reproduced: decisions cover the human gate. */
+/* Orchestration, design v4 R7 (docs/rfc/web-console-v4.md §3): the page head with the snapshot age
+   and «Обновить», the compact KPI strip and five pill tabs over orchestration.snapshot.
+   «Конвейер»: the role strip, the queue (all tickets, batches, dispatches) and the batch cards;
+   «Поток и качество»: the live pipeline scheme that takes the free height and three compact
+   telemetry islands; «Runtime»: runtime figures, the ledger lock and the batch history;
+   «Контейнеры и маршрут»: the ledger's dispatch containers and the container route of the
+   selected batch (container_route.view); «Решения и recovery»: the human decisions and the recovery
+   of a batch (recovery.view). The batch chosen on one tab is the batch the others open. Every
+   figure is the server's; the TUI's command menu is not reproduced. */
 import { useState } from "react";
-import { DecisionPanel } from "../decisions/DecisionPanel";
-import { LedgerAbsent, PageHeader, Panel, PipeTabs, ScreenState, Summary } from "../ds";
+import { LedgerAbsent, PageHeader, PipeTabs, ScreenState } from "../ds";
+import { useDecisions } from "../decisions/useDecisions";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { href } from "../navigation";
-import { BatchHistory } from "../orchestration/BatchHistory";
-import { FlowTab, GatesTab, PipelineMap, QualityTab, RuntimeTab, TAB_NOTES } from "../orchestration/Charts";
-import { ContainerTab } from "../orchestration/ContainerTab";
-import { ALL_STATES } from "../orchestration/format";
-import { FlowExtras, QualityExtras, RuntimeExtras } from "../orchestration/TabExtras";
-import { BatchCards, DispatchQueue, OrchFacts, StageStrip, orchCounts } from "../orchestration/OrchViews";
-import { QaLane } from "../reports/ReportViews";
+import { ContainersTab } from "../orchestration/ContainersTab";
+import { FlowTab } from "../orchestration/FlowTab";
+import { GatesTab } from "../orchestration/GatesTab";
+import { firstBatch, numberOf, orchCounts } from "../orchestration/model";
+import { BatchIsland, QueueIsland, RoleStrip } from "../orchestration/PipelineTab";
+import { RuntimeTab } from "../orchestration/RuntimeTab";
+import { Dot, KpiStrip, Pulse } from "../orchestration/ui";
 import { useScreen } from "../screens/useScreen";
-import { snapshotClock } from "../update/format";
 import { TabPanel } from "../views/Tabs";
 import { parseOrchestration } from "../ws/ledger";
 
-type Tab = "map" | "flow" | "quality" | "runtime" | "container" | "gates";
+type Tab = "map" | "flow" | "runtime" | "containers" | "gates";
 
 export function Orchestration() {
-  const { t, section, language } = useI18n();
+  const { t, section, duration } = useI18n();
   const screen = useScreen({ type: "orchestration.snapshot" }, parseOrchestration);
+  const decisions = useDecisions();
   const [tab, setTab] = useState<Tab>("map");
-  const [state, setState] = useState(ALL_STATES);
-  const [batch, setBatch] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const data = screen.data;
+  const batch = chosen ?? firstBatch(data);
   const counts = data ? orchCounts(data) : null;
-  const pending = data && typeof data.analytics.gates.awaiting === "number" ? data.analytics.gates.awaiting : undefined;
+  const kpi = data?.kpi;
+  const snapshot = decisions.snapshot;
+  // The pending human decisions: the decision list the server reads; the snapshot's gate figure
+  // stands in until that list arrives or when it could not be read.
+  const pending = snapshot && !snapshot.unavailable && !snapshot.error_code ? snapshot.total : data ? (numberOf(data.analytics.gates.awaiting) ?? undefined) : undefined;
+  const open = (next: Tab, batchId?: string) => {
+    if (batchId) setChosen(batchId);
+    setTab(next);
+  };
+  const activeBatches = data ? data.ledger.batches.filter((item) => item.state === "active").length : 0;
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "map", label: t("Конвейер") },
-    { id: "flow", label: t("Поток") },
-    { id: "quality", label: t("Качество") },
+    { id: "flow", label: t("Поток и качество") },
     { id: "runtime", label: "Runtime" },
-    { id: "container", label: t("Контейнер") },
-    { id: "gates", label: t("Решения"), count: pending },
+    { id: "containers", label: t("Контейнеры и маршрут"), count: data?.containers ? data.containers.containers.length : undefined },
+    { id: "gates", label: t("Решения и recovery"), count: pending },
   ];
 
   return (
-    <div className="ds-page ds-fit orch-page" data-section="Orchestration">
+    <div className="ds-page ds-fit ds-orch" data-section="Orchestration">
       <PageHeader
         title={section("Orchestration")}
-        subtitle={t("Состояние конвейера, история batch и решения человека.")}
+        subtitle={t("Состояние конвейера, живой поток и качество, runtime, контейнерный маршрут, решения и recovery.")}
         actions={
           <>
-            <button id="orch-refresh" className="ds-btn ds-btn-icon" type="button" aria-label={t("Обновить")} title={t("Обновить")} onClick={() => screen.refresh(true)}>
-              <Icon name="refresh" className="ds-ic-sm" />
+            {data && (
+              <span className="ds-head-note ds-orch-mono" id="orch-cache" title={screen.cached ? t("Кэш") : t("Новый снимок")}>
+                {t("Снимок {age} назад", { age: duration(screen.ageSeconds ?? 0) })}
+              </span>
+            )}
+            <button id="orch-refresh" className="ds-btn" type="button" onClick={() => screen.refresh(true)}>
+              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
             </button>
-            <a className="ds-btn" href={href("reports")}>
-              <Icon name="reports" className="ds-ic-sm" /> {section("Reports")}
-            </a>
           </>
         }
       />
@@ -65,81 +74,63 @@ export function Orchestration() {
       <ScreenState screen={screen} noun="Снимок оркестрации не получен" />
       <LedgerAbsent reason={data?.ledger.unavailable} />
 
-      <Summary
+      <KpiStrip
         id="orch-summary"
         label={t("Сводка оркестрации")}
-        stats={[
-          { label: t("Batch"), value: counts?.batches ?? "—", caption: t("в конвейере") },
-          { label: "Dispatch", value: counts?.dispatches ?? "—", caption: t("назначено") },
-          { label: t("Активные"), value: counts?.active ?? "—", caption: t("работают или ждут") },
-          { label: t("Требует внимания"), value: counts?.attention ?? "—", caption: t("dispatch требует решения") },
+        cards={[
+          {
+            label: t("Batch в конвейере"),
+            mark: kpi ? <span className="ds-orch-mono ds-orch-faint">{t("переработки {count}/{total}", { count: kpi.rework_batches ?? "—", total: kpi.batches ?? "—" })}</span> : undefined,
+            value: counts?.batches ?? "—",
+            sub: data ? t("{active} активн. · {closed} закрыт", { active: activeBatches, closed: data.ledger.batches.length - activeBatches }) : undefined,
+          },
+          {
+            label: t("Dispatch назначено"),
+            mark: kpi ? <span className="ds-orch-mono ds-orch-faint">{t("устарело {stale} + {unknown}", { stale: kpi.stale ?? "—", unknown: kpi.unknown ?? "—" })}</span> : undefined,
+            value: counts?.dispatches ?? "—",
+            sub: kpi ? t("QA 1-й раз {count} / {total}", { count: kpi.qa_first_pass ?? "—", total: kpi.qa_tickets ?? "—" }) : undefined,
+          },
+          {
+            label: t("Активные"),
+            mark: counts?.active ? <Pulse /> : <Dot tone="idle" />,
+            value: counts?.active ?? "—",
+            sub: kpi ? t("старейший {age}", { age: duration(kpi.oldest_wip_seconds ?? null) }) : undefined,
+          },
+          {
+            label: t("Решения и recovery"),
+            mark: <Dot tone={pending ? "warn" : "ok"} />,
+            value: pending ?? "—",
+            sub: counts ? t("{count} dispatch требуют внимания", { count: counts.attention }) : undefined,
+          },
         ]}
-        facts={data ? <OrchFacts data={data} /> : null}
-        snapshot={
-          data ? (
-            <span id="orch-cache" title={`${screen.cached ? t("Кэш") : t("Новый снимок")} · ${screen.ageSeconds ?? 0} s`}>
-              <Icon name="clock" className="ds-ic-sm" /> {t("Снимок")} {snapshotClock(screen.ageSeconds, language)}
-            </span>
-          ) : undefined
-        }
       />
 
-      <PipeTabs id="orch" label={section("Orchestration")} tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+      <div className="ds-tabs-bar">
+        <PipeTabs id="orch" label={section("Orchestration")} tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+      </div>
 
-      <TabPanel id="orch" tab="map" value={tab} className="ds-tabpanel">
+      <TabPanel id="orch" tab="map" value={tab} className="ds-tabpanel ds-orch-body">
         {data && (
           <>
-            <StageStrip data={data} />
-            <div className="ds-split">
-              <DispatchQueue data={data} />
-              <Panel title="Batch" fill scroll="list" id="orch-batch-panel">
-                <BatchCards data={data} />
-              </Panel>
+            <RoleStrip data={data} />
+            <div className="ds-orch-main">
+              <QueueIsland data={data} selected={batch} onSelect={setChosen} />
+              <BatchIsland data={data} selected={batch} onSelect={setChosen} onOpen={open} />
             </div>
           </>
         )}
       </TabPanel>
-      <TabPanel id="orch" tab="flow" value={tab} className="ds-tabpanel">
-        {data && (
-          <>
-            <PipelineMap data={data} />
-            <Panel title={t("Поток")} meta={t(TAB_NOTES.flow!)} fill scroll="list" id="orch-flow" label={t("Поток")}>
-              <FlowTab data={data} />
-              <FlowExtras data={data} />
-            </Panel>
-          </>
-        )}
+      <TabPanel id="orch" tab="flow" value={tab} className="ds-tabpanel ds-orch-body">
+        {data && <FlowTab data={data} />}
       </TabPanel>
-      <TabPanel id="orch" tab="quality" value={tab} className="ds-tabpanel">
-        {data && (
-          <Panel title={t("Качество")} meta={t(TAB_NOTES.quality!)} fill scroll="list" id="orch-quality" label={t("Качество")}>
-            <QualityTab data={data} />
-            <QualityExtras data={data} />
-            <QaLane ledger={data.ledger} ticket={data.ledger.batches[0]?.ticket ?? ""} />
-          </Panel>
-        )}
+      <TabPanel id="orch" tab="runtime" value={tab} className="ds-tabpanel ds-orch-body">
+        {data && <RuntimeTab data={data} onOpen={(next) => open(next)} />}
       </TabPanel>
-      <TabPanel id="orch" tab="runtime" value={tab} className="ds-tabpanel">
-        {data && (
-          <Panel title="Runtime" meta={t(TAB_NOTES.runtime!)} fill scroll="list" id="orch-runtime" label="Runtime">
-            <RuntimeTab data={data} />
-            <RuntimeExtras data={data} batch={batch} />
-            <BatchHistory ledger={data.history} state={state} onState={setState} selected={batch} onSelect={setBatch} />
-          </Panel>
-        )}
+      <TabPanel id="orch" tab="containers" value={tab} className="ds-tabpanel ds-orch-body">
+        {data && <ContainersTab containers={data.containers} batch={batch} onBatch={setChosen} />}
       </TabPanel>
-      <TabPanel id="orch" tab="container" value={tab} className="ds-tabpanel">
-        {data && <ContainerTab containers={data.containers} />}
-      </TabPanel>
-      <TabPanel id="orch" tab="gates" value={tab} className="ds-tabpanel">
-        {data && (
-          <Panel title={t("Решения")} meta={t(TAB_NOTES.gates!)} fill scroll="list" id="orch-gates" label={t("Решения")}>
-            <GatesTab data={data} />
-            <div className="ds-legacy-island">
-              <DecisionPanel />
-            </div>
-          </Panel>
-        )}
+      <TabPanel id="orch" tab="gates" value={tab} className="ds-tabpanel ds-orch-body">
+        {data && <GatesTab data={data} batch={batch} onBatch={setChosen} />}
       </TabPanel>
     </div>
   );

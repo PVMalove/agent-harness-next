@@ -35,7 +35,7 @@ function open(route = "orchestration") {
     // The pending decisions are the «Решения» tab of the mockup: open it over the snapshot.
     const asked = socket.request("orchestration.snapshot");
     act(() => socket.reply(screenPage(asked.id, "orchestration.snapshot", JSON.stringify(ORCHESTRATION))));
-    act(() => fireEvent.click(within(document.querySelector("#orch-tabs") as HTMLElement).getByRole("tab", { name: /Решения$/ })));
+    act(() => fireEvent.click(within(document.querySelector("#orch-tabs") as HTMLElement).getByRole("tab", { name: /Решения и recovery/ })));
   }
   return { socket, clock };
 }

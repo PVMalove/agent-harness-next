@@ -1,15 +1,19 @@
-/* Task Board: the #913 snapshot laid out as the mockup's #board. One board per spec; the columns,
-   the card order, the prompt and the allowed moves are the server's. A card moves by drag and drop
-   or by the status select of its modal, after a confirmation, through the server's mutating job.
-   The frame of the five columns is drawn at once; the mascot jumps over it while a snapshot loads. */
-import { useMemo, useState } from "react";
+/* Task Board, design v4 R5 (docs/rfc/web-console-v4.md §3): the #913 snapshot laid out as the
+   mockup's board. One board per spec; the columns, the card order, the prompt and the allowed moves
+   are the server's. Under the title with its facts, one bar island holds the spec select, the spec
+   number, the search, the priorities and «Без блокеров»; the head switches «Доска / Список». A card
+   moves by drag and drop or by the status select of its drawer, after a confirmation, through the
+   server's mutating job. The page never scrolls: only the columns (or the list) scroll inside. The
+   frame of the five columns is drawn at once; the mascot jumps over it while a snapshot loads. */
+import { useState } from "react";
 import { useSearchParams } from "react-router";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import {
   BoardBanner,
   BoardColumns,
+  BoardFacts,
   BoardFrame,
-  BoardKpis,
+  BoardList,
   BoardStatePanel,
   BoardToolbar,
   BoardUpdating,
@@ -23,55 +27,54 @@ import { useStatusChange } from "../board/useStatusChange";
 import { useBoard, useBoardSpecs } from "../board/useTaskBoard";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { href } from "../navigation";
 import type { Screen } from "../screens/useScreen";
 import type { BoardSpecs, TaskBoard as Board } from "../ws/taskBoard";
 
-const clock = (at: Date) => at.toTimeString().slice(0, 8);
+type View = "board" | "list";
 
-function Title({ board, onRefresh }: { board: Board | null; onRefresh: () => void }) {
+function Head({
+  board,
+  view,
+  onView,
+  onRefresh,
+}: {
+  board: Board | null;
+  view?: View;
+  onView?: (view: View) => void;
+  onRefresh: () => void;
+}) {
   const { t, section } = useI18n();
-  const at = useMemo(
-    () => (board && board.age_seconds !== null ? new Date(Date.now() - board.age_seconds * 1000) : null),
-    [board],
-  );
   return (
-    <div className="page-title board-title">
-      <div>
-        <h1>{section("Доска задач")}</h1>
-        <p>{t("Одна доска на спеку. Колонки, блокеры и переносы соответствуют трекеру.")}</p>
-        {board && (
-          <div className="home-facts" id="board-facts">
-            <span>{board.spec.title || t("нет данных")}</span>
-            <span>{board.spec.branch ?? t("нет данных")}</span>
-            <span>{t("{count} задач", { count: board.kpis.total })}</span>
-            <span id="board-snapshot">{at ? clock(at) : t("нет данных")}</span>
-          </div>
-        )}
+    <div className="ds-page-head">
+      <div className="ds-page-title">
+        <h1 className="ds-h1">{section("Доска задач")}</h1>
+        {board && <BoardFacts board={board} />}
       </div>
-      <div className="actions">
-        <button className="btn" type="button" id="board-refresh" onClick={onRefresh}>
-          <Icon name="refresh" /> {t("Обновить")}
+      <div className="ds-head-actions">
+        {view && onView && (
+          <span className="ds-filter ds-bd-view" role="group" aria-label={t("Вид доски")}>
+            {(
+              [
+                ["board", t("Доска")],
+                ["list", t("Список")],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" id={`board-view-${id}`} aria-pressed={view === id} onClick={() => onView(id)}>
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
+        <button className="ds-btn ds-btn-sm" type="button" id="board-refresh" onClick={onRefresh}>
+          <Icon name="refresh" className="ds-bd-ic" /> {t("Обновить")}
         </button>
-        <a className="btn" href={href("orchestration")}>
-          <Icon name="orchestration" /> {section("Orchestration")}
-        </a>
       </div>
     </div>
   );
 }
 
-function SpecBar({
-  specs,
-  spec,
-  board,
-  onChoose,
-}: {
-  specs: BoardSpecs;
-  spec: string;
-  board: Board | null;
-  onChoose: (spec: string) => void;
-}) {
+/** The bar island under the title: the spec select and the spec number, then the filters. */
+function Bar({ specs, spec, onChoose, children }: { specs: BoardSpecs; spec: string; onChoose: (spec: string) => void; children?: ReactNode }) {
   const { t } = useI18n();
   const [number, setNumber] = useState("");
   // The number asked with Enter: typing "1066" never opens #1, #10 and #106 on the way.
@@ -86,9 +89,28 @@ function SpecBar({
     if (found && found.id !== spec) onChoose(found.id);
   };
   return (
-    <div className="board-specbar">
-      <form className="board-search board-spec-search" role="search" onSubmit={find}>
-        <Icon name="search" />
+    <div className="ds-bd-bar" id="board-bar">
+      <select
+        id="board-spec"
+        className="ds-select ds-bd-spec"
+        aria-label={t("Выбрать спеку")}
+        value={spec}
+        onChange={(event) => onChoose(event.target.value)}
+      >
+        {specs.specs.map((item) => (
+          <option
+            key={item.id}
+            value={item.id}
+            title={item.tickets_total === null ? t("нет данных") : t("{count} задач", { count: item.tickets_total })}
+          >
+            {item.n === null ? item.id : `#${item.n}`} · {item.title}
+          </option>
+        ))}
+      </select>
+      <form className="ds-bd-search ds-bd-number" role="search" onSubmit={find}>
+        <span className="ds-bd-hash" aria-hidden="true">
+          #
+        </span>
         <input
           id="board-spec-number"
           type="search"
@@ -103,26 +125,11 @@ function SpecBar({
         />
       </form>
       {missing && (
-        <span className="board-spec-missing" role="status">
+        <span className="ds-bd-missing" id="board-spec-missing" role="status">
           {t("Спека #{n} не найдена", { n: (asked ?? "").trim().replace(/^#/, "") })}
         </span>
       )}
-      <label>
-        {t("Спека")}
-        <select id="board-spec" aria-label={t("Выбрать спеку")} value={spec} onChange={(event) => onChoose(event.target.value)}>
-          {specs.specs.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.n === null ? item.id : `#${item.n}`} · {item.title} —{" "}
-              {item.tickets_total === null ? t("нет данных") : t("{count} задач", { count: item.tickets_total })}
-            </option>
-          ))}
-        </select>
-      </label>
-      {board && (
-        <span className="board-spec-meta">
-          {t("{total} задач · {open} открыто", { total: board.kpis.total, open: board.kpis.open })}
-        </span>
-      )}
+      {children}
     </div>
   );
 }
@@ -131,7 +138,7 @@ function ScreenRefusal({ screen }: { screen: Screen<unknown> }) {
   const { t } = useI18n();
   if (!screen.error || screen.data) return null;
   return (
-    <p className="command-refusal err" role="alert" data-code={screen.error.code}>
+    <p className="ds-alert ds-alert-err" role="alert" id="board-refusal" data-code={screen.error.code}>
       {t("Доска не построена")}: {screen.error.message || screen.error.code}
     </p>
   );
@@ -161,11 +168,17 @@ function SpecBoard({
     refresh();
   };
   const change = useStatusChange(spec, reload);
+  const [view, setView] = useState<View>("board");
   const unavailable = board?.stale && board.tickets.length === 0;
+  const filterable = board !== null && board.tickets.length > 0;
   return (
     <>
-      <Title board={board} onRefresh={refreshAll} />
-      {specs && <SpecBar specs={specs} spec={spec} board={board} onChoose={onChoose} />}
+      <Head board={board} view={view} onView={setView} onRefresh={refreshAll} />
+      {specs && (
+        <Bar specs={specs} spec={spec} onChoose={onChoose}>
+          {filterable && <BoardToolbar board={board} filters={filters} onChange={setFilters} />}
+        </Bar>
+      )}
       <ScreenRefusal screen={screen} />
       <StatusNoticeLine notice={change.notice} running={change.running} />
       {refreshing || !board ? (
@@ -182,14 +195,16 @@ function SpecBoard({
             <BoardStatePanel kind="empty" onRefresh={refreshAll} />
           ) : (
             <>
-              <BoardKpis board={board} />
-              <BoardToolbar filters={filters} onChange={setFilters} />
-              <BoardColumns
-                board={board}
-                filters={filters}
-                onOpen={(card) => setSelected(card.id)}
-                onMove={change.request}
-              />
+              {view === "board" ? (
+                <BoardColumns
+                  board={board}
+                  filters={filters}
+                  onOpen={(card) => setSelected(card.id)}
+                  onMove={change.request}
+                />
+              ) : (
+                <BoardList board={board} filters={filters} onOpen={(card) => setSelected(card.id)} />
+              )}
               {(change.running || updating) && <BoardUpdating />}
             </>
           )}
@@ -226,12 +241,12 @@ export function TaskBoard() {
   const specs = screen.data;
   const refreshSpecs = () => screen.refresh(true);
   return (
-    <div className="board-page" data-section="Доска задач">
+    <div className="ds-page ds-fit ds-bd-page" data-section="Доска задач">
       {spec ? (
         <SpecBoard key={spec} specs={specs} spec={spec} onChoose={choose} onRefreshSpecs={refreshSpecs} />
       ) : (
         <>
-          <Title board={null} onRefresh={refreshSpecs} />
+          <Head board={null} onRefresh={refreshSpecs} />
           <ScreenRefusal screen={screen} />
           {specs?.stale && <BoardBanner stale={specs.stale} age={null} />}
           {!specs ? (

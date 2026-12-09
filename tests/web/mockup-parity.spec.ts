@@ -27,6 +27,8 @@ const PAGED: Readonly<Record<string, Body>> = {
   "update_harness.snapshot": read("update-harness.json"),
   "update_harness.diff": read("update-harness-diff.json"),
   "open_project.snapshot": read("open-project.json"),
+  "task_board.specs": read("task-board-specs.json"),
+  "task_board.snapshot": read("task-board.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -86,6 +88,11 @@ const PAGES: PageSpec[] = [
   },
   { route: "diagnostics", title: "Диагностика", blocks: [".ds-page-head", ".ds-pipe"] },
   {
+    route: "board",
+    title: "Доска задач",
+    blocks: [".ds-page-head", "#board-kpis", "#board-view-board", "#board-refresh", "#board-bar", "#board-spec", "#board-spec-number", "#board-search", "#board-priority", "#board-free", "#board-count", "#board-columns"],
+  },
+  {
     route: "update-harness",
     title: "Обновление",
     blocks: [".ds-page-head", "#update-modes-card", "#update-versions", "#update-plan-command", "#update-run", ".ds-upd-modes", "#update-diff", ".ds-upd-filters", "#update-diff-view", "#update-diff-view .ds-pipe", ".ds-upd-diff"],
@@ -125,8 +132,8 @@ const PAGES: PageSpec[] = [
     route: "orchestration",
     title: "Оркестрация",
     // «Все тикеты» is a tab of the Dispatch panel since #1388: the tabs stand for it.
-    blocks: ["#orch-summary", "#orch-mockup-kpis", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-queue-tabs", "#orch-batch-cards"],
-    tabs: ["1Конвейер", "2Поток", "3Качество", "4Runtime", "5Контейнер", "6Решения0"],
+    blocks: ["#orch-summary", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-queue-tabs", "#orch-batch-cards"],
+    tabs: ["1Конвейер", "2Поток и качество", "3Runtime", "4Контейнеры и маршрут2", "5Решения и recovery0"],
   },
   {
     route: "reports",
@@ -221,7 +228,7 @@ for (const width of [1440, 390]) {
 
     await open(page, "orchestration", width);
     await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
-    await expect(page.locator("#orch-gate-trend circle")).toHaveCount(2);
+    await expect(page.locator("#orch-gates")).toContainText("10 мин / 10 мин");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "reports", width);

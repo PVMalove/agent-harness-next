@@ -42,7 +42,7 @@ function renderBoard(options: { specs?: unknown; board?: unknown; language?: str
 const boards = (socket: FakeSocket) => socket.sent.filter((body) => body.type === "task_board.snapshot");
 const content = () => document.querySelector("main#content")?.textContent ?? "";
 const cards = () => [...document.querySelectorAll("[data-board-ticket]")].map((card) => card.getAttribute("data-board-ticket"));
-const counters = () => [...document.querySelectorAll(".board-col-count")].map((count) => count.textContent);
+const counters = () => [...document.querySelectorAll(".ds-bd-count")].map((count) => count.textContent);
 
 function events(socket: FakeSocket, list: unknown[]) {
   const subscription = socket.request("orchestration.subscribe").id;
@@ -68,10 +68,13 @@ describe("the Task Board route", () => {
     expect(dialog.textContent).toContain("Источник данных доски");
   });
 
-  test("a card's tracker link carries the external icon", () => {
+  test("the card opens the drawer, whose foot carries the tracker link with the external icon", () => {
     renderBoard();
-    const link = document.querySelector('[data-board-ticket="#512"] .board-card-foot a')!;
-    expect(link.textContent).toBe("Открыть");
+    expect(document.querySelector('[data-board-ticket="#512"] a')).toBeNull();
+    expect(document.querySelector('[data-board-ticket="#512"] .ds-bd-card-foot')?.textContent).toBe("3 крит.Открыть →");
+    act(() => fireEvent.click(document.querySelector('[data-board-ticket="#512"]') as HTMLElement));
+    const link = document.querySelector("#board-ticket .ds-bd-drawer-foot a")!;
+    expect(link.textContent).toBe("Открыть в трекере ");
     expect(link.querySelector("svg")).not.toBeNull();
   });
 
@@ -84,14 +87,16 @@ describe("the Task Board route", () => {
     expect(columns).toEqual(["backlog", "ready", "progress", "review", "done"]);
     expect(counters()).toEqual(["2", "2", "1", "1", "1"]);
     expect(cards()).toEqual(["#511", "#516", "#512", "#517", "#513", "#514", "#515"]);
-    const facts = document.querySelector("#board-facts")?.textContent ?? "";
-    for (const fact of ["Синтетическая спека доски", "integration/board-fixture", "7 задач"]) expect(facts).toContain(fact);
+    // v4: the facts sit beside the title; the spec select says the spec once, without repeating counts.
+    const facts = [...document.querySelectorAll("#board-kpis > span")].map((fact) => fact.textContent);
+    expect(facts).toEqual(["Открыто 6", "Блокеров 1", "В batch 2", "Снимок 0 с назад"]);
+    expect(document.querySelector("#board-kpis > span")?.getAttribute("title")).toBe("из 7 задач");
     const options = [...document.querySelectorAll("#board-spec option")].map((option) => option.textContent);
-    expect(options).toEqual(["#501 · Синтетическая спека доски — 7 задач", "#502 · Вторая синтетическая спека — нет данных"]);
-    expect(document.querySelector(".board-spec-meta")?.textContent).toBe("7 задач · 6 открыто");
-    expect(document.querySelector("#board-kpis")?.textContent).toContain("из 7 задач");
-    expect(content()).toContain("dispatch: developer");
-    expect(content()).toContain("блокеров: 1");
+    expect(options).toEqual(["#501 · Синтетическая спека доски", "#502 · Вторая синтетическая спека"]);
+    expect([...document.querySelectorAll("#board-spec option")].map((option) => option.getAttribute("title"))).toEqual(["7 задач", "нет данных"]);
+    expect(document.querySelector("#board-count")?.textContent).toBe("7 из 7");
+    expect(content()).toContain("developer");
+    expect(content()).toContain("блокер #512");
   });
 
   test("a narrow screen jumps between the scrolling columns from an index with their counters", () => {
@@ -142,7 +147,7 @@ describe("the Task Board route", () => {
     expect(socket.sent.some((body) => body.type === "task_board.specs")).toBe(true);
     expect(boards(socket).map((body) => body.spec)).toEqual(["#502"]);
     expect(document.querySelectorAll("[data-board-frame] [data-board-col]")).toHaveLength(5);
-    expect(document.querySelector("#board-updating .board-mascot")).not.toBeNull();
+    expect(document.querySelector("#board-updating .ds-bd-mascot")).not.toBeNull();
     answer(socket, "task_board.snapshot", BOARD);
     expect(cards()).toHaveLength(7);
     expect(document.querySelector("#board-updating")).toBeNull();
@@ -156,16 +161,16 @@ describe("the Task Board route", () => {
     for (const typed of ["5", "50", "502"]) act(() => fireEvent.change(field(), { target: { value: typed } }));
     expect(boards(socket)).toHaveLength(asked);
     expect((document.querySelector("#board-spec") as HTMLSelectElement).value).toBe("#501");
-    expect(document.querySelector(".board-spec-missing")).toBeNull();
+    expect(document.querySelector("#board-spec-missing")).toBeNull();
     act(() => fireEvent.submit(field().closest("form")!));
     expect((document.querySelector("#board-spec") as HTMLSelectElement).value).toBe("#502");
     expect(boards(socket)).toHaveLength(asked + 1);
     expect(boards(socket).at(-1)).toMatchObject({ spec: "#502" });
     expect(window.localStorage.getItem(SPEC_KEY)).toBe("#502");
     act(() => fireEvent.change(field(), { target: { value: "77" } }));
-    expect(document.querySelector(".board-spec-missing")).toBeNull();
+    expect(document.querySelector("#board-spec-missing")).toBeNull();
     act(() => fireEvent.submit(field().closest("form")!));
-    expect(document.querySelector(".board-spec-missing")?.textContent).toBe("Спека #77 не найдена");
+    expect(document.querySelector("#board-spec-missing")?.textContent).toBe("Спека #77 не найдена");
   });
 
   test("search, priority and only-without-blockers narrow the cards and the column counters", () => {
@@ -183,18 +188,21 @@ describe("the Task Board route", () => {
     act(() => fireEvent.click(document.querySelector("#board-reset") as HTMLElement));
     expect(cards()).toHaveLength(7);
     expect(counters()).toEqual(["2", "2", "1", "1", "1"]);
-    act(() => fireEvent.change(document.querySelector("#board-priority") as HTMLElement, { target: { value: "priority::p1" } }));
+    expect(document.querySelector("#board-reset")).toBeNull();
+    act(() => fireEvent.click(screen.getByRole("button", { name: "P1" })));
+    expect(screen.getByRole("button", { name: "P1" }).getAttribute("aria-pressed")).toBe("true");
     expect(cards()).toEqual(["#511", "#517"]);
     expect(counters()).toEqual(["1", "1", "0", "0", "0"]);
-    act(() => fireEvent.click(document.querySelector("#board-free") as HTMLElement));
+    act(() => fireEvent.click(screen.getByRole("switch", { name: "Без блокеров" })));
+    expect(screen.getByRole("switch", { name: "Без блокеров" }).getAttribute("aria-checked")).toBe("true");
     expect(cards()).toEqual(["#517"]);
     expect(counters()).toEqual(["0", "1", "0", "0", "0"]);
-    expect(document.querySelectorAll(".board-empty")).toHaveLength(4);
+    expect(document.querySelectorAll(".ds-bd-empty")).toHaveLength(4);
   });
 
   test("the search field shows a magnifier hidden from screen readers", () => {
     renderBoard();
-    const search = document.querySelector(".board-toolbar .board-search") as HTMLElement;
+    const search = document.querySelector("#board-bar label.ds-bd-search") as HTMLElement;
     const icon = search.querySelector("svg.hi") as SVGElement;
 
     expect(icon).not.toBeNull();
@@ -210,7 +218,7 @@ describe("the Task Board route", () => {
     expect(socket.request("task_board.snapshot")).toMatchObject({ spec: "#501", force: true });
     expect(document.querySelector('[data-board-state="loading"]')).toBeNull();
     expect(document.querySelectorAll("[data-board-frame] [data-board-col]")).toHaveLength(5);
-    expect(document.querySelector("#board-updating .board-mascot")).not.toBeNull();
+    expect(document.querySelector("#board-updating .ds-bd-mascot")).not.toBeNull();
     answer(socket, "task_board.specs", SPECS);
     answer(socket, "task_board.snapshot", BOARD);
     expect(document.querySelector("#board-updating")).toBeNull();
@@ -249,7 +257,7 @@ describe("the Task Board route", () => {
   test("an unavailable tracker shows the last snapshot, its age and the reason", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const socket = renderBoard({ board: STALE });
-    const banner = document.querySelector(".board-banner.down")?.textContent ?? "";
+    const banner = document.querySelector("#board-banner")?.textContent ?? "";
     expect(banner).toContain("Трекер недоступен.");
     expect(banner).toContain("Нет доступа к трекеру: tracker login required");
     expect(banner).toContain("Показан снимок 1 мин назад.");
@@ -280,7 +288,7 @@ describe("the Task Board route", () => {
     document.body.innerHTML = "";
     const next = renderBoard({ board: null });
     expect(document.querySelectorAll("[data-board-frame] [data-board-col]")).toHaveLength(5);
-    expect(document.querySelector("#board-updating .board-mascot")).not.toBeNull();
+    expect(document.querySelector("#board-updating .ds-bd-mascot")).not.toBeNull();
     answer(next, "task_board.snapshot", {
       ...BOARD,
       tickets: [],
@@ -297,19 +305,45 @@ describe("the Task Board route", () => {
     expect(card.querySelector("p")?.textContent).toBe("<img src=x onerror=alert(1)> **жирный** текст");
     expect(document.querySelector("main#content script, main#content img, main#content strong")).toBeNull();
     expect(card.querySelector("a")).toBeNull();
-    expect(card.querySelector(".board-card-foot")?.textContent).toContain("нет данных");
-    const safe = document.querySelector('[data-board-ticket="#511"] a') as HTMLAnchorElement;
+    act(() => fireEvent.click(document.querySelector('[data-board-ticket="#511"]') as HTMLElement));
+    const safe = document.querySelector("#board-issue") as HTMLAnchorElement;
     expect(safe.getAttribute("href")).toBe("https://tracker.example.test/acme/app/issues/511");
     expect(safe.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
+  test("«Список» shows the filtered cards as one table whose row opens the drawer; «Доска» brings the columns back", () => {
+    renderBoard();
+    expect(screen.getByRole("button", { name: "Доска" }).getAttribute("aria-pressed")).toBe("true");
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Список" })));
+    expect(document.querySelector("[data-board-col]")).toBeNull();
+    const rows = () => [...document.querySelectorAll("#board-list [data-board-row]")].map((row) => row.getAttribute("data-board-row"));
+    expect(rows()).toEqual(["#511", "#516", "#512", "#517", "#513", "#514", "#515"]);
+    const row = document.querySelector('#board-list [data-board-row="#513"]')!;
+    expect([...row.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual([
+      "#513",
+      expect.stringContaining("") as unknown as string,
+      "В работе",
+      " P2 · 2 SP",
+      "fast developer",
+      "—",
+    ]);
+    act(() => fireEvent.change(document.querySelector("#board-search") as HTMLElement, { target: { value: "фильтры" } }));
+    expect(rows()).toEqual(["#513"]);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "#513" })));
+    expect(document.querySelector("#board-ticket h2")?.textContent).toBe(BOARD.tickets.find((ticket) => ticket.id === "#513")!.title);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Закрыть" })));
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Доска" })));
+    expect(document.querySelectorAll("[data-board-col]")).toHaveLength(5);
+  });
+
   test("labels follow the language", () => {
     renderBoard({ language: "?lang=en" });
-    const names = [...document.querySelectorAll(".board-col header b")].map((name) => name.textContent);
+    const names = [...document.querySelectorAll(".ds-bd-col-name")].map((name) => name.textContent);
     expect(names).toEqual(["Backlog", "Ready", "In progress", "Review / QA", "Done"]);
     expect(document.querySelector("#board-count")?.textContent).toBe("7 of 7");
-    expect(content()).toContain("criteria: 2");
-    expect(content()).toContain("no data");
+    expect(content()).toContain("2 crit.");
+    expect(document.querySelector("#board-kpis")?.textContent).toContain("Blockers 1");
+    expect(screen.getByRole("button", { name: "List" })).toBeTruthy();
   });
 });
 
@@ -321,8 +355,8 @@ describe("the board card (#1092)", () => {
   });
 
   const card = (id: string) => document.querySelector(`[data-board-ticket="${id}"]`)!;
-  const meta = (id: string) => card(id).querySelector(".board-card-meta")!.textContent;
-  const chips = (id: string) => [...card(id).querySelectorAll(".board-chip")].map((chip) => chip.textContent);
+  const meta = (id: string) => card(id).querySelector(".ds-bd-card-top")!.textContent;
+  const chips = (id: string) => [...card(id).querySelectorAll(".ds-bd-tag")].map((chip) => chip.textContent);
 
   test("shows the priority and story points; a ticket without them shows no badge", () => {
     renderBoard();
@@ -331,18 +365,26 @@ describe("the board card (#1092)", () => {
     expect(meta("#516")).toBe("#516");
   });
 
-  test("names the implementation type from the command: full, fast, with a human", () => {
+  test("names the implementation type from the command: full, fast, guide; the command is its tooltip", () => {
     renderBoard();
-    expect(chips("#512")).toContain("полная");
-    expect(chips("#513")).toContain("быстрая");
-    expect(chips("#514")).toContain("с человеком");
-    expect(card("#513").querySelector(".board-chip.kind")!.className).toContain("fast");
+    expect(chips("#512")).toContain("full");
+    expect(chips("#513")).toContain("fast");
+    expect(chips("#514")).toContain("guide");
+    expect(card("#513").querySelector("[data-kind]")!.getAttribute("title")).toBe("/fast-implement · быстрая");
   });
 
-  test("lists the open blockers by id; a closed or unknown one is not a badge", () => {
+  test("shows the working dispatch role with a green dot", () => {
     renderBoard();
-    expect(chips("#511")).toEqual(["/implement", "полная", "блокеров: 1", "#512"]);
-    expect(chips("#516")).toEqual(["/implement", "полная", "без блокеров"]);
+    const tag = card("#513").querySelector(".ds-bd-dispatch")!;
+    expect(tag.textContent).toBe("developer");
+    expect(tag.querySelector(".ds-bd-dot-ok")).not.toBeNull();
+    expect(tag.getAttribute("title")).toBe("batch b-513 · working");
+  });
+
+  test("lists the open blockers by id; a closed or unknown one is not a badge, a free card shows none", () => {
+    renderBoard();
+    expect(chips("#511")).toEqual(["full", "блокер #512"]);
+    expect(chips("#516")).toEqual(["full"]);
   });
 
   test("names more open blockers than the badges hold", () => {
@@ -359,6 +401,6 @@ describe("the board card (#1092)", () => {
       ),
     };
     renderBoard({ board: many });
-    expect(chips("#511")).toEqual(["/implement", "полная", "блокеров: 5", "#601", "#602", "#603", "+2"]);
+    expect(chips("#511")).toEqual(["full", "блокер #601, #602, #603, +2"]);
   });
 });

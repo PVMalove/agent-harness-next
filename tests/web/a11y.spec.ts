@@ -3,7 +3,8 @@
    arrow keys. Orchestration, Reports, Publication, Diagnostics, Update, Project and Settings are
    checked at the five window sizes of console-fit.spec.ts in every tab and every inner tab (the
    feature detail, the JSON file); the candidate drawer of Reports and Publication
-   is checked opened, in each of its tabs.
+   is checked opened, in each of its tabs. The Task Board is checked in its columns, its list and
+   its ticket drawer at the same sizes.
    The page sweep over every section lives in pages.spec.ts. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -72,6 +73,10 @@ const PAGED: Readonly<Record<string, unknown>> = {
   "reports.snapshot": fixture("reports.json"),
   "orchestration.snapshot": fixture("orch-snapshot.json"),
   "harness.maintenance": fixture("harness-maintenance.json"),
+  "container_route.view": fixture("container-route.json"),
+  "recovery.view": fixture("recovery.json"),
+  "task_board.specs": fixture("task-board-specs.json"),
+  "task_board.snapshot": fixture("task-board.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED: Readonly<Record<string, unknown>> = {
@@ -123,14 +128,14 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
   harness: [],
   "open-project": [],
   configuration: ["Файл"],
-  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
-  orchestration: ["Dispatch"],
+  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388); the container route stages.
+  orchestration: ["Dispatch", "Контейнерный маршрут"],
   reports: [],
   publish: [],
 };
 
 for (const [route, ready] of [
-  ["orchestration", "#orch-tickets .orch-ticket-row"],
+  ["orchestration", "#orch-tickets tr[data-batch]"],
   ["reports", "#report-list [data-stage]"],
   ["publish", "#publish-candidates [data-batch]"],
   ["diagnostics", "#features-list [data-feature]"],
@@ -167,8 +172,31 @@ for (const [route, ready] of [
   }
 }
 
+for (const [width, height] of SIZES) {
+  test(`board at ${width}x${height} has no WCAG 2.1 AA violation on the columns, the list and the ticket drawer`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockScreens(page);
+    await page.goto(`${base()}/#/board`);
+    await expect(page.locator("[data-board-ticket]").first()).toBeVisible({ timeout: 20000 });
+    expect(await axeViolations(page), "board columns").toEqual([]);
+    await page.getByRole("button", { name: "Список" }).click();
+    await expect(page.locator("#board-list [data-board-row]").first()).toBeVisible();
+    expect(await axeViolations(page), "board list").toEqual([]);
+    await page.getByRole("button", { name: "Доска" }).click();
+    await page.locator('[data-board-ticket="#511"]').click();
+    const drawer = page.locator("#board-ticket");
+    await expect(drawer).toBeVisible();
+    const tabs = drawer.getByRole("tab");
+    await expect(tabs).toHaveCount(2);
+    for (let index = 0; index < 2; index++) {
+      await tabs.nth(index).click();
+      expect(await axeViolations(page), `board drawer tab ${index + 1}`).toEqual([]);
+    }
+  });
+}
+
 for (const [route, opener] of [
-  ["reports", "#reports-tabs [role=tab]:has-text('Готовность')"],
+  ["reports", "#reports-tabs [role=tab]:has-text('Публикация')"],
   ["publish", "#publish-open-candidate"],
 ] as const) {
   for (const [width, height] of SIZES) {

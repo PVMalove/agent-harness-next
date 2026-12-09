@@ -42,6 +42,8 @@ const PAGED: Readonly<Record<string, Body>> = {
   "orchestration.snapshot": read("orch-snapshot.json"),
   "reports.report": read("reports-report.json"),
   "reports.timeline": read("reports-timeline.json"),
+  "container_route.view": read("container-route.json"),
+  "recovery.view": read("recovery.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline"]);
@@ -56,15 +58,15 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["update-harness", 3],
   ["open-project", 2],
   ["configuration", 5],
-  ["orchestration", 6],
+  ["orchestration", 5],
   ["reports", 4],
   ["publish", 4],
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   configuration: { Файл: 2 },
-  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
-  orchestration: { Dispatch: 3 },
+  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388); the six container route stages.
+  orchestration: { Dispatch: 3, "Контейнерный маршрут": 6 },
 };
 const MAX_STRIP = 24;
 

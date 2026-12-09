@@ -63,8 +63,8 @@ for (const width of [1440, 390]) {
     await open(page, width);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Доска задач");
     await expect(page.locator("[data-board-col]")).toHaveCount(5);
-    await expect(page.locator(".board-col-count")).toHaveText(["2", "2", "1", "1", "1"]);
-    await expect(page.locator(".board-col header b")).toHaveText([
+    await expect(page.locator(".ds-bd-count")).toHaveText(["2", "2", "1", "1", "1"]);
+    await expect(page.locator(".ds-bd-col-name")).toHaveText([
       "Бэклог",
       "Готово к работе",
       "В работе",
@@ -73,32 +73,49 @@ for (const width of [1440, 390]) {
     ]);
     await expect(page.locator("[data-board-ticket]")).toHaveCount(7);
     await expect(page.locator("#board-spec")).toHaveValue("#501");
-    // #1388: the counts are one line of four facts over the filters, not four tiles.
+    // v4: the counts are quiet facts beside the title, not tiles; the filters share one bar island.
     await expect(page.locator("#board-kpis > span")).toHaveCount(4);
-    await expect(page.locator(".board-toolbar .board-search svg.hi")).toBeVisible();
+    await expect(page.locator("#board-bar label.ds-bd-search svg.hi")).toBeVisible();
+    await expect(page.locator("#board-count")).toHaveText("7 из 7");
     await page.locator("#board-search").fill("фильтры");
     await expect(page.locator("[data-board-ticket]")).toHaveCount(1);
     await page.locator("#board-search").fill("");
     const card = page.locator('[data-board-ticket="#511"]');
     await expect(card.locator("h3")).toHaveText("Экран списка задач");
-    await expect(card.locator(".board-chip")).toHaveText(["/implement", "полная", "блокеров: 1", "#512"]);
+    await expect(card.locator(".ds-bd-tag")).toHaveText(["full", "блокер #512"]);
     expect(await noOverflow(page)).toBe(true);
+
+    // «Список» lays the same cards out as one table; «Доска» brings the columns back.
+    await page.getByRole("button", { name: "Список" }).click();
+    await expect(page.locator("#board-list [data-board-row]")).toHaveCount(7);
+    await expect(page.locator("[data-board-col]")).toHaveCount(0);
+    expect(await noOverflow(page)).toBe(true);
+    await page.getByRole("button", { name: "Доска" }).click();
+    await expect(page.locator("[data-board-col]")).toHaveCount(5);
 
     await card.locator("h3").click();
     const dialog = page.locator("#board-ticket");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("tab")).toHaveText(["Контекст", "Acceptance (2)", "Промпт"]);
-    await expect(dialog.locator("#board-status-label")).toHaveText("Бэклог");
+    await expect(dialog.getByRole("tab")).toHaveText(["Контекст и Acceptance (2)", "Промпт"]);
     await expect(dialog.locator("select#board-status")).toHaveValue("backlog");
-    await expect(dialog.locator(".board-blocker")).toHaveCount(1);
-    await dialog.getByRole("tab", { name: "Acceptance (2)" }).click();
-    await expect(dialog.locator(".board-acceptance li")).toHaveCount(2);
+    await expect(dialog.locator(".ds-bd-blocker")).toHaveCount(1);
+    await expect(dialog.locator(".ds-bd-criteria li")).toHaveCount(2);
     await dialog.getByRole("tab", { name: "Промпт" }).click();
-    await expect(dialog.locator("pre.board-prompt")).toContainText("/implement #511");
+    await expect(dialog.locator("pre#board-prompt")).toContainText("/implement #511");
     const agent = dialog.getByRole("button", { name: "Промпт агента" });
     await expect(agent).toBeVisible();
-    expect(await agent.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(169, 196, 245)"); // the pastel accent #a9c4f5 (2026-11-16)
-    await dialog.getByRole("tab", { name: "Контекст" }).click();
+    // The primary button of the theme: the accent fill of design v4.
+    expect(
+      await agent.evaluate((el) => {
+        const probe = document.createElement("span");
+        probe.style.background = "var(--ds-accent)";
+        el.parentElement!.append(probe);
+        const accent = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return getComputedStyle(el).backgroundColor === accent;
+      }),
+    ).toBe(true);
+    await dialog.getByRole("tab", { name: /Контекст/ }).click();
     expect(await noOverflow(page)).toBe(true);
     await dialog.getByRole("button", { name: "Закрыть" }).click();
     await expect(dialog).toHaveCount(0);
@@ -126,15 +143,15 @@ test("Task Board state: empty board", async ({ page }) => {
 
 test("Task Board state: tracker unavailable", async ({ page }) => {
   await open(page, 1440, { board: STALE });
-  await expect(page.locator(".board-banner.down")).toContainText("Нет доступа к трекеру: tracker login required");
-  await expect(page.locator(".board-banner.down")).toContainText("Показан снимок 1 мин назад.");
+  await expect(page.locator("#board-banner")).toContainText("Нет доступа к трекеру: tracker login required");
+  await expect(page.locator("#board-banner")).toContainText("Показан снимок 1 мин назад.");
   await expect(page.locator("[data-board-ticket]")).toHaveCount(7);
 });
 
 test("Task Board state: first load draws the frame with the jumping mascot", async ({ page }) => {
   const asked = await open(page, 390, { board: null });
   await expect(page.locator("[data-board-frame] [data-board-col]")).toHaveCount(5);
-  await expect(page.locator("#board-updating .board-mascot")).toBeVisible();
+  await expect(page.locator("#board-updating .ds-bd-mascot")).toBeVisible();
   await expect(page.locator('[data-board-state="loading"]')).toHaveCount(0);
   expect(asked[0]).toMatchObject({ spec: "#501", force: false });
   expect(await noOverflow(page)).toBe(true);
@@ -148,7 +165,7 @@ test("Task Board spec row finds a spec by its number", async ({ page }) => {
   await expect.poll(() => asked.at(-1)).toMatchObject({ spec: "#502" });
   await page.locator("#board-spec-number").fill("#9");
   await page.locator("#board-spec-number").press("Enter");
-  await expect(page.locator(".board-spec-missing")).toHaveText("Спека #9 не найдена");
+  await expect(page.locator("#board-spec-missing")).toHaveText("Спека #9 не найдена");
 });
 
 test("the page keeps the strict policy of the server", async ({ page }) => {
