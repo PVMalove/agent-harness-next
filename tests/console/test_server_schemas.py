@@ -80,6 +80,7 @@ def test_screen_request_models_have_the_field_sets_of_the_screen_protocol() -> N
     by_type: dict[str, type[BaseModel]] = {
         "reports.snapshot": schemas.ReportsSnapshotRequest,
         "reports.report": schemas.ReportRequest,
+        "reports.brief": schemas.BriefRequest,
         "reports.timeline": schemas.TimelineRequest,
         "orchestration.snapshot": schemas.OrchestrationSnapshotRequest,
         "orchestration.lock": schemas.OrchestrationLockRequest,
@@ -116,6 +117,7 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
     samples: list[dict[str, object]] = [
         {"id": 1, "type": "reports.snapshot", "online": True},
         {"id": 2, "type": "reports.report", "dispatch_id": "d-1"},
+        {"id": 2, "type": "reports.brief", "dispatch_id": "d-1"},
         {"id": 3, "type": "reports.timeline", "batch_id": "b-1"},
         {"id": 4, "type": "orchestration.snapshot", "force": True},
         {"id": 5, "type": "orchestration.lock"},
@@ -146,6 +148,8 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
         assert schemas.REQUESTS.validate_python(sample).type == sample["type"]
     for broken in (
         {"type": "reports.report", "dispatch_id": ""},
+        {"type": "reports.brief", "dispatch_id": ""},
+        {"type": "reports.brief", "dispatch_id": "d-1", "force": True},
         {"type": "reports.timeline", "batch_id": "b" * 65},
         {"type": "recovery.snapshot", "skip": ["x"] * 33},
         {"type": "orchestration.lock", "force": True},
@@ -186,6 +190,10 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
         },
         {
             "v": 1, "id": 2, "type": "reports.report", "ok": True, "snapshot_id": 2,
+            "text": "{}", "next": 2, "done": True,
+        },
+        {
+            "v": 1, "id": 2, "type": "reports.brief", "ok": True, "snapshot_id": 2,
             "text": "{}", "next": 2, "done": True,
         },
         {"v": 1, "id": 3, "type": "snapshot.page", "ok": True, "text": "}", "next": 2,

@@ -1111,5 +1111,15 @@
   "умолч. ({value})": "default ({value})",
   "упоминание /{dep} — предупреждение files.skill_profiles": "mention /{dep}: files.skill_profiles warning",
   "чистая транзакция": "clean transaction",
-  "← Текущий черновик": "← Current draft"
+  "← Текущий черновик": "← Current draft",
+  "Цель: {purpose} · доступ {access}": "Purpose: {purpose} · access {access}",
+  "Задача (definition of done):": "Task (definition of done):",
+  "Область записи: {paths}": "Write scope: {paths}",
+  "Разрешённые пути: {paths}": "Allowed paths: {paths}",
+  "Область ревью: {paths}": "Review scope: {paths}",
+  "Ограничения:": "Constraints:",
+  "Проверки:": "Checks:",
+  "Гейты: {gates}": "Gates: {gates}",
+  "Бриф не получен": "Brief not received",
+  "Загрузка брифа…": "Loading the brief…"
 }

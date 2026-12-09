@@ -70,6 +70,19 @@ def test_a_report_body_far_above_the_message_limit_is_paged_below_it() -> None:
     assert body == {"output": BODY} and replies > 2
 
 
+def test_a_dispatch_brief_is_answered_from_the_cached_ledger() -> None:
+    facts = Facts()
+    screens = service(facts)
+    brief, _ = _read(screens, type="reports.brief", dispatch_id="d-1")
+    assert isinstance(brief, dict)
+    assert brief["dispatch_id"] == "d-1" and brief["role"] == "developer"
+    assert _ask(screens, type="reports.brief", dispatch_id="d-9")["error"] == {
+        "code": "not_found",
+        "message": "The ledger has no such report or batch.",
+    }
+    assert facts.calls["ledger"] == 1
+
+
 def test_the_reports_snapshot_carries_the_ledger_without_bodies_and_is_cached() -> None:
     facts, clock = Facts(), Clock()
     screens = service(facts, clock)
@@ -205,6 +218,9 @@ def test_the_container_route_snapshot_reads_the_preflight_only_for_a_batch() -> 
         {"type": "reports.report"},
         {"type": "reports.report", "dispatch_id": ""},
         {"type": "reports.report", "dispatch_id": "d" * 65},
+        {"type": "reports.brief"},
+        {"type": "reports.brief", "dispatch_id": ""},
+        {"type": "reports.brief", "dispatch_id": "d-1", "force": True},
         {"type": "reports.timeline", "batch_id": 7},
         {"type": "orchestration.lock", "force": True},
         {"type": "recovery.snapshot", "skip": "x"},

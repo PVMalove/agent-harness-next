@@ -15,6 +15,8 @@ HOME_PROBLEMS_REQUEST = "home.problems"
 # first page of a JSON text the client completes with `snapshot.page`.
 REPORTS_REQUEST = "reports.snapshot"
 REPORT_REQUEST = "reports.report"
+# The brief of one dispatch: its role, purpose, objective, scope and constraints, allowlisted.
+BRIEF_REQUEST = "reports.brief"
 TIMELINE_REQUEST = "reports.timeline"
 ORCHESTRATION_REQUEST = "orchestration.snapshot"
 LOCK_REQUEST = "orchestration.lock"

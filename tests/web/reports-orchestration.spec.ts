@@ -18,8 +18,9 @@
          human decision; «Карточка кандидата» opens the drawer with Evidence, Качество, Готовность.
    - [ ] «Evidence и хронология»: the matrix, completeness bars, QA runs, results by role and the
          batch chronology.
-   - Deviations: the dispatch brief («Стартовый промпт») is not in reports.* and the card says so;
-     a batch without a review report shows no candidate instead of preflight rows.
+   - Deviations: «Стартовый промпт» shows the allowlisted dispatch brief (reports.brief, read when
+     the card is first opened), not the full worker prompt; a batch without a review report shows
+     no candidate instead of preflight rows.
    #orchestration (v4 design, .harness mockup orchestration.html; docs/rfc/web-console-v4.md §3)
    - [ ] Page header: the snapshot age and «Обновить» on the right; the KPI strip (batches,
          dispatch, active, decisions and recovery).
@@ -58,12 +59,13 @@ const HOME = read("home-snapshot.json");
 const PAGED: Readonly<Record<string, Body>> = {
   "reports.snapshot": read("reports.json"),
   "reports.report": read("reports-report.json"),
+  "reports.brief": read("reports-brief.json"),
   "reports.timeline": read("reports-timeline.json"),
   "orchestration.snapshot": read("orch-snapshot.json"),
   "recovery.view": read("recovery.json"),
   "container_route.view": read("container-route.json"),
 };
-const UNCACHED = new Set(["reports.report", "reports.timeline"]);
+const UNCACHED = new Set(["reports.report", "reports.brief", "reports.timeline"]);
 const RECOVERY_CATALOG = read("recovery-catalog.json");
 
 const send = (ws: WebSocketRoute, body: Body) => ws.send(JSON.stringify({ v: 1, ok: true, ...body }));
@@ -121,6 +123,10 @@ for (const width of [1440, 390]) {
     await expect(page.locator("#report-detail #report-checks .ds-rp-check")).toHaveCount(3);
     await expect(page.locator("#qa-lane #qa-log-tail")).toContainText("FAILED tests/console/test_reports.py::test_kpi");
     await expect(page.locator("#batch-list")).toHaveCount(0);
+    // The launch card reads the dispatch brief when opened.
+    await page.locator("#report-prompt .ds-rp-card-toggle").click();
+    await expect(page.locator("#report-prompt-body")).toContainText("Не коммитить в master и integration/*.");
+    await expect(page.locator("#report-prompt-body")).toContainText("Гейты: review, qa");
     // Every block of the page stays inside its frame.
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll(".ds-rp-page .ds-panel, .ds-rp-page .ds-rp-kpi, .ds-rp-stage")]

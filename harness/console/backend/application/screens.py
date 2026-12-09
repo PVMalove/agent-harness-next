@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Generic, TypeVar
 
 from ...kernel.batch_history import History
+from ...kernel.dispatch_brief import dispatch_brief
 from ...kernel.dispatch_containers import container_payload
 from ...kernel.help_text import help_sections
 from ...kernel.pipeline_kpi import (
@@ -262,6 +263,14 @@ class ScreenService:
             if entry.dispatch_id == dispatch_id:
                 return await self._paged(entry.report)
         raise NotFound(dispatch_id)
+
+    async def brief(self, dispatch_id: str) -> Paged:
+        """The allowlisted brief of one dispatch record; `NotFound` when the ledger has none."""
+        ledger, _, _ = await self._cached_ledger(False)
+        brief = dispatch_brief(ledger.view, dispatch_id)
+        if brief is None:
+            raise NotFound(dispatch_id)
+        return await self._paged(brief)
 
     async def timeline(self, batch_id: str) -> Paged:
         """The chronology of one batch; `NotFound` when the ledger has no such batch."""

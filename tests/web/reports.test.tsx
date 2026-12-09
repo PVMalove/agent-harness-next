@@ -13,8 +13,9 @@ import {
 } from "../../harness/console/frontend/src/reports/format";
 import type { Translate } from "../../harness/console/frontend/src/reports/format";
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
-import { parseReports, parseTimeline } from "../../harness/console/frontend/src/ws/ledger";
+import { parseBrief, parseReports, parseTimeline } from "../../harness/console/frontend/src/ws/ledger";
 import { FakeSocket, ManualClock, screenPage } from "./fake-socket";
+import BRIEF from "./fixtures/reports-brief.json";
 import FACTS from "./fixtures/reports-facts.json";
 import REPORT from "./fixtures/reports-report.json";
 import REPORTS from "./fixtures/reports.json";
@@ -28,7 +29,7 @@ function answer(socket: FakeSocket, type: string, value: unknown, cached = true)
   for (const body of pending) {
     answered.add(body.id);
     const page = screenPage(body.id, type, JSON.stringify(value), { cached, age: 3 });
-    if (type === "reports.report" || type === "reports.timeline") {
+    if (type === "reports.report" || type === "reports.brief" || type === "reports.timeline") {
       delete page.cached;
       delete page.age_seconds;
     }
@@ -203,6 +204,44 @@ describe("the Reports route", () => {
     expect(detail.querySelectorAll("#qa-lane .ds-rp-step")).toHaveLength(2);
     expect(detail.querySelector("#qa-log-tail pre")!.textContent).toContain("FAILED tests/console/test_reports.py::test_kpi");
     expect(document.querySelector("#batch-list")).toBeNull();
+  });
+
+  test("the launch card asks for the dispatch brief only once it is opened and shows it as text", () => {
+    const socket = renderReports();
+    const briefs = () => socket.sent.filter((body) => body.type === "reports.brief");
+    const toggle = () => act(() => fireEvent.click(document.querySelector("#report-prompt .ds-rp-card-toggle") as HTMLElement));
+    expect(briefs()).toEqual([]);
+    expect(document.querySelector("#report-prompt .ds-rp-preview")!.textContent).toBe("Роль: QA · batch b-887 · тикет #887");
+    toggle();
+    expect(briefs()).toHaveLength(1);
+    expect(socket.request("reports.brief")).toEqual({ id: expect.anything(), type: "reports.brief", dispatch_id: "d-qa" });
+    expect(document.querySelector("#report-prompt-body")!.textContent).toContain("Загрузка брифа…");
+    answer(socket, "reports.brief", { ...BRIEF, objective: ["<img src=x onerror=alert(1)>", ...BRIEF.objective] });
+    const body = document.querySelector("#report-prompt-body")!.textContent!;
+    for (const line of [
+      "Роль: QA · batch b-887 · тикет #887",
+      "Ветка: feature/issue-887",
+      "Цель: work · доступ read-only",
+      ...BRIEF.objective,
+      "Разрешённые пути: harness/console/, tests/console/",
+      ...BRIEF.prohibited_changes,
+      ...BRIEF.verification_commands,
+      "Гейты: review, qa",
+    ]) {
+      expect(body).toContain(line);
+    }
+    expect(body).not.toContain("Область записи");
+    expect(document.querySelector("#report-prompt img")).toBeNull();
+    toggle();
+    toggle();
+    expect(briefs()).toHaveLength(1);
+  });
+
+  test("parseBrief accepts the allowlisted brief only", () => {
+    expect(parseBrief(BRIEF)?.role).toBe("qa");
+    expect(parseBrief({ ...BRIEF, worktree: "/work/project" })).toBeNull();
+    expect(parseBrief({ ...BRIEF, objective: [1] })).toBeNull();
+    expect(parseBrief([])).toBeNull();
   });
 
   test("the search reads ticket, role, outcome and dispatch; the status select reads the report state", () => {

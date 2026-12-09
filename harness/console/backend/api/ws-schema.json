@@ -552,6 +552,45 @@
       "title": "BatchCommitsRequest",
       "type": "object"
     },
+    "BriefRequest": {
+      "additionalProperties": false,
+      "description": "The allowlisted brief of one dispatch, read from the cached ledger; no `force`.",
+      "properties": {
+        "dispatch_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "reports.brief",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "dispatch_id"
+      ],
+      "title": "BriefRequest",
+      "type": "object"
+    },
     "CliStatusPayload": {
       "additionalProperties": false,
       "description": "What the CLI check learned; null for a stage it did not reach.",
@@ -883,6 +922,7 @@
           "recovery.snapshot": "#/$defs/RecoverySnapshotRequest",
           "recovery.view": "#/$defs/RecoveryViewRequest",
           "repo_map.snapshot": "#/$defs/RepoMapSnapshotRequest",
+          "reports.brief": "#/$defs/BriefRequest",
           "reports.report": "#/$defs/ReportRequest",
           "reports.snapshot": "#/$defs/ReportsSnapshotRequest",
           "reports.timeline": "#/$defs/TimelineRequest",
@@ -935,6 +975,9 @@
         },
         {
           "$ref": "#/$defs/ReportRequest"
+        },
+        {
+          "$ref": "#/$defs/BriefRequest"
         },
         {
           "$ref": "#/$defs/TimelineRequest"
@@ -3990,7 +4033,7 @@
     },
     "PagedReply": {
       "additionalProperties": false,
-      "description": "The first page of a report body, a batch chronology, an update diff, the commits of a\nbatch or the repo map of a Context Package as JSON text.",
+      "description": "The first page of a report body, a dispatch brief, a batch chronology, an update diff,\nthe commits of a batch or the repo map of a Context Package as JSON text.",
       "properties": {
         "done": {
           "title": "Done",
@@ -4031,6 +4074,7 @@
         "type": {
           "enum": [
             "reports.report",
+            "reports.brief",
             "reports.timeline",
             "update_harness.diff",
             "batch.commits",

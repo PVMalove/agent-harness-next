@@ -12,10 +12,11 @@ import { useI18n } from "../i18n";
 import { href } from "../navigation";
 import { useCopy } from "../project/bits";
 import { useScreen } from "../screens/useScreen";
-import { parseReport } from "../ws/ledger";
-import type { ReportBody, ReportHead, ReportsSnapshot, StageHead } from "../ws/ledger";
+import type { ScreenError } from "../screens/useScreen";
+import { parseBrief, parseReport } from "../ws/ledger";
+import type { DispatchBrief, ReportBody, ReportHead, ReportsSnapshot, StageHead } from "../ws/ledger";
 import { REPORT_SECTION_TITLES, dateTimeText, dispatchLabel, reportSectionLines, reportSections, statusWords } from "./format";
-import type { ReportLine, StatusKind } from "./format";
+import type { ReportLine, StatusKind, Translate } from "./format";
 import { Dot, Pill, reportState } from "./ReportViews";
 import { ROW_TONE, clockTime, qaLane, roleLabel, rowState, rowWords, shortBatch } from "./view";
 import type { DotTone } from "./view";
@@ -87,19 +88,40 @@ function FoldCard({
   );
 }
 
-/** The launch facts the snapshot holds for a dispatch: the brief itself is not in reports.*. */
-function launchLines(ledger: ReportsSnapshot, stage: StageHead, t: (text: string, values?: Record<string, string | number>) => string): string[] {
+/** The launch facts the snapshot holds for a dispatch: the card's preview before its brief is read. */
+function launchLines(ledger: ReportsSnapshot, stage: StageHead, t: Translate): string[] {
   const batch = ledger.batches.find((item) => item.batch_id === stage.batch_id);
   return [
     t("Роль: {role} · batch {batch} · тикет {ticket}", { role: roleLabel(stage.role), batch: shortBatch(stage.batch_id), ticket: stage.ticket || "—" }),
     t("Ветка: {branch} · старт {start}", { branch: batch?.branch || "—", start: dateTimeText(stage.started_at) ?? "—" }),
-    t("Бриф dispatch в снимок отчётов не входит."),
   ];
 }
 
-function LaunchCard({ ledger, stage, open, onToggle }: { ledger: ReportsSnapshot; stage: StageHead; open: boolean; onToggle: () => void }) {
+/** The dispatch brief (reports.brief) as the card's text: the snapshot lines, then the purpose,
+    the objective, the scope and the constraints; an empty scope or list is left out. */
+function briefLines(brief: DispatchBrief, lines: readonly string[], t: Translate): string[] {
+  const items = (title: string, values: readonly string[]) => (values.length ? [title, ...values.map((value) => `  • ${value}`)] : []);
+  return [
+    ...lines,
+    t("Цель: {purpose} · доступ {access}", { purpose: brief.purpose || "—", access: brief.access || "—" }),
+    ...items(t("Задача (definition of done):"), brief.objective),
+    ...(brief.write_paths.length ? [t("Область записи: {paths}", { paths: brief.write_paths.join(", ") })] : []),
+    ...(brief.allowed_paths.length ? [t("Разрешённые пути: {paths}", { paths: brief.allowed_paths.join(", ") })] : []),
+    ...(brief.review_scope.length ? [t("Область ревью: {paths}", { paths: brief.review_scope.join(", ") })] : []),
+    ...items(t("Ограничения:"), brief.prohibited_changes),
+    ...items(t("Проверки:"), brief.verification_commands),
+    ...(brief.required_gates.length ? [t("Гейты: {gates}", { gates: brief.required_gates.join(", ") })] : []),
+  ];
+}
+
+type LaunchProps = { ledger: ReportsSnapshot; stage: StageHead; open: boolean; onToggle: () => void };
+
+/** The card itself: the snapshot lines as its preview, and the brief, its state or the reason it
+    was not read as its body. */
+function LaunchFold({ ledger, stage, open, onToggle, brief, error }: LaunchProps & { brief: DispatchBrief | null; error: ScreenError | null }) {
   const { t } = useI18n();
   const lines = launchLines(ledger, stage, t);
+  const full = brief ? briefLines(brief, lines, t) : lines;
   return (
     <FoldCard
       id="report-prompt"
@@ -109,11 +131,35 @@ function LaunchCard({ ledger, stage, open, onToggle }: { ledger: ReportsSnapshot
       preview={lines[0]!}
       open={open}
       onToggle={onToggle}
-      copy={lines.slice(0, 2).join("\n")}
+      copy={full.join("\n")}
     >
-      <pre className="ds-rp-pre ds-rp-mono">{lines.join("\n")}</pre>
+      <pre className="ds-rp-pre ds-rp-mono">{full.join("\n")}</pre>
+      {error ? (
+        <p className="ds-rp-faint" role="alert" data-code={error.code}>
+          {t("Бриф не получен")}: {error.message || error.code}
+        </p>
+      ) : (
+        !brief && <p className="ds-rp-faint">{t("Загрузка брифа…")}</p>
+      )}
     </FoldCard>
   );
+}
+
+/** The card once opened: reads the brief of its dispatch, kept while the card folds again. */
+function BriefLaunchCard(props: LaunchProps) {
+  const screen = useScreen({ type: "reports.brief", params: { dispatch_id: props.stage.dispatch_id } }, parseBrief);
+  return <LaunchFold {...props} brief={screen.data} error={screen.error} />;
+}
+
+/** «Стартовый промпт»: the brief is read only when the card is first opened, so a stage the
+    operator only passes over costs no request. */
+function LaunchCard(props: LaunchProps) {
+  const [asked, setAsked] = useState(props.open);
+  const onToggle = () => {
+    setAsked(true);
+    props.onToggle();
+  };
+  return asked ? <BriefLaunchCard {...props} onToggle={onToggle} /> : <LaunchFold {...props} onToggle={onToggle} brief={null} error={null} />;
 }
 
 /** One check, review axis, risk or blocker line: the dot, the line and the status words. */

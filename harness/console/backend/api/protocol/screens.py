@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 
 from ....kernel.protocol import (
     BATCH_COMMITS_REQUEST,
+    BRIEF_REQUEST,
     CONFIGURATION_REQUEST,
     CONFIGURATION_VERSION_ID,
     CONTEXT_MAP_REQUEST,
@@ -57,6 +58,8 @@ _ERRORS = {
 _FIELDS: dict[str, frozenset[str]] = {
     REPORTS_REQUEST: frozenset({"force", "online"}),
     REPORT_REQUEST: frozenset({"dispatch_id"}),
+    # Read from the cached ledger like a report body: no `force`.
+    BRIEF_REQUEST: frozenset({"dispatch_id"}),
     TIMELINE_REQUEST: frozenset({"batch_id"}),
     ORCHESTRATION_REQUEST: frozenset({"force"}),
     LOCK_REQUEST: frozenset(),
@@ -166,6 +169,9 @@ def _call(
     if kind == REPORT_REQUEST:
         dispatch_id = _id(body, "dispatch_id")
         return lambda: screens.report(dispatch_id)
+    if kind == BRIEF_REQUEST:
+        dispatch_id = _id(body, "dispatch_id")
+        return lambda: screens.brief(dispatch_id)
     if kind == TIMELINE_REQUEST:
         batch_id = _id(body, "batch_id")
         return lambda: screens.timeline(batch_id)

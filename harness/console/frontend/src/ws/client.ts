@@ -84,10 +84,10 @@ export type JobEvent =
   | { type: "job-error"; request: JobRequestType; code: string; message: string; jobId: string | null };
 
 /** The screen snapshots the web console reads: the paged health report and maintenance facts,
-    the typed Harness overview, the Reports and Orchestration ledgers with a report body and a
-    batch chronology, the Recovery and Container route views, the Open Project, Update
-    Harness (with a file diff), Configuration and Help facts, FMEA, the skill profiles, the
-    commits of a batch and the repo map of a Context Package. */
+    the typed Harness overview, the Reports and Orchestration ledgers with a report body, a
+    dispatch brief and a batch chronology, the Recovery and Container route views, the Open
+    Project, Update Harness (with a file diff), Configuration and Help facts, FMEA, the skill
+    profiles, the commits of a batch and the repo map of a Context Package. */
 export type ScreenType =
   | "diagnostics.snapshot"
   | "harness.maintenance"
@@ -95,6 +95,7 @@ export type ScreenType =
   | "features.snapshot"
   | "reports.snapshot"
   | "reports.report"
+  | "reports.brief"
   | "reports.timeline"
   | "orchestration.snapshot"
   | "recovery.view"
@@ -113,10 +114,11 @@ export type ScreenType =
 
 /** The typed replies: one frame with the cache facts, no snapshot pages. */
 const TYPED_TYPES: ReadonlySet<string> = new Set(["harness.overview", "features.snapshot"]);
-/** The paged replies without cache facts: a report body, a batch chronology, a file diff, the
-    commits of a batch and the repo map of a Context Package. */
+/** The paged replies without cache facts: a report body, a dispatch brief, a batch chronology, a
+    file diff, the commits of a batch and the repo map of a Context Package. */
 const UNCACHED_TYPES: ReadonlySet<string> = new Set([
   "reports.report",
+  "reports.brief",
   "reports.timeline",
   "update_harness.diff",
   "batch.commits",

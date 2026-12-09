@@ -34,6 +34,7 @@ from harness.console.kernel.reports import (
     timeline_payload,
 )
 from harness.console.kernel.batch_history import History, HistoryBatch, ProgressSegment
+from harness.console.kernel.dispatch_brief import dispatch_brief
 from harness.console.kernel.dispatch_containers import container_payload
 from harness.console.kernel.container_route import Authored
 from harness.console.kernel.coordinator_api import ApiResult, Outcome
@@ -175,6 +176,27 @@ def ledger() -> LedgerView:
         "d-qa": {
             "role": "qa",
             "created_at": "2026-11-08T11:15:00+00:00",
+            # The brief of `reports.brief`; the worktree and the staging path stay private.
+            "batch_id": "b-887",
+            "ticket": "#887",
+            "access": "read-only",
+            "purpose": "work",
+            "branch": "feature/issue-887",
+            "worktree": "/work/project/.harness/worktrees/b-887",
+            "report_staging_path": "/work/project/.harness/inbox/d-qa.json",
+            "definition_of_done": [
+                "Чистый прогон проверок по контракту QA-gate на кандидате SHA c0ffee1.",
+                "Отчёт QA перечисляет каждую проверку с результатом и evidence.",
+            ],
+            "write_paths": [],
+            "allowed_paths": ["harness/console/", "tests/console/"],
+            "review_scope": [],
+            "prohibited_changes": [
+                "Не изменять файлы рабочего дерева: роль QA только читает.",
+                "Не коммитить в master и integration/*.",
+            ],
+            "verification_commands": ["make lint", "pytest -q tests/console", "npm run test:e2e"],
+            "required_gates": ["review", "qa"],
             "qa_execution": {
                 "command_timeout_seconds": 900,
                 "poll_interval_seconds": 15,
@@ -621,6 +643,7 @@ def fixtures() -> JsonObject:
         "reports.json": reports,
         "reports-report.json": QA_BODY,
         "reports-timeline.json": chronology,
+        "reports-brief.json": dispatch_brief(view, "d-qa"),
         "reports-facts.json": report_facts(reports, QA_BODY, chronology),
         "orch-snapshot.json": orchestration,
         "orch-snapshot-facts.json": orchestration_facts(orchestration),
@@ -674,6 +697,13 @@ def test_the_ledger_fixtures_decode_with_the_tui_decoders() -> None:
     assert lock_text(orchestration["lock"]["lock"]).startswith("Lock ledger занят")
     history = History.from_payload(orchestration["history"])
     assert len(history.batches) == 4 and history.batches[0].progress[1].attempts == 2
+
+
+def test_the_brief_fixture_is_the_allowlisted_dispatch_record() -> None:
+    brief = _committed("reports-brief.json")
+    assert isinstance(brief, dict) and brief["role"] == "qa"
+    assert brief["objective"] and brief["prohibited_changes"]
+    assert "/work/project" not in json.dumps(brief)
 
 
 def test_the_view_fixtures_are_the_kernel_projections_of_their_inputs() -> None:

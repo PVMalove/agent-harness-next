@@ -1,0 +1,33 @@
+{
+  "access": "read-only",
+  "allowed_paths": [
+    "harness/console/",
+    "tests/console/"
+  ],
+  "batch_id": "b-887",
+  "branch": "feature/issue-887",
+  "created_at": "2026-11-08T11:15:00+00:00",
+  "dispatch_id": "d-qa",
+  "objective": [
+    "Чистый прогон проверок по контракту QA-gate на кандидате SHA c0ffee1.",
+    "Отчёт QA перечисляет каждую проверку с результатом и evidence."
+  ],
+  "prohibited_changes": [
+    "Не изменять файлы рабочего дерева: роль QA только читает.",
+    "Не коммитить в master и integration/*."
+  ],
+  "purpose": "work",
+  "required_gates": [
+    "review",
+    "qa"
+  ],
+  "review_scope": [],
+  "role": "qa",
+  "ticket": "#887",
+  "verification_commands": [
+    "make lint",
+    "pytest -q tests/console",
+    "npm run test:e2e"
+  ],
+  "write_paths": []
+}

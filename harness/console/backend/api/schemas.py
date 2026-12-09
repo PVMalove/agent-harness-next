@@ -145,6 +145,14 @@ class ReportRequest(_Strict):  # type: ignore[explicit-any]
     dispatch_id: ScreenId
 
 
+class BriefRequest(_Strict):  # type: ignore[explicit-any]
+    """The allowlisted brief of one dispatch, read from the cached ledger; no `force`."""
+
+    id: RequestId = None
+    type: Literal["reports.brief"]
+    dispatch_id: ScreenId
+
+
 class TimelineRequest(_Strict):  # type: ignore[explicit-any]
     id: RequestId = None
     type: Literal["reports.timeline"]
@@ -390,6 +398,7 @@ ConsoleRequest = Annotated[
     | OrchestrationSubscribeRequest
     | ReportsSnapshotRequest
     | ReportRequest
+    | BriefRequest
     | TimelineRequest
     | OrchestrationSnapshotRequest
     | OrchestrationLockRequest
@@ -786,11 +795,12 @@ class FeaturesSnapshotReply(_Envelope):  # type: ignore[explicit-any]
 
 
 class PagedReply(_Envelope):  # type: ignore[explicit-any]
-    """The first page of a report body, a batch chronology, an update diff, the commits of a
-    batch or the repo map of a Context Package as JSON text."""
+    """The first page of a report body, a dispatch brief, a batch chronology, an update diff,
+    the commits of a batch or the repo map of a Context Package as JSON text."""
 
     type: Literal[
         "reports.report",
+        "reports.brief",
         "reports.timeline",
         "update_harness.diff",
         "batch.commits",
