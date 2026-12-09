@@ -73,21 +73,24 @@ describe("the Publication page in the mockup's order", () => {
     act(() => socket.reply(screenPage(body.id, "reports.snapshot", JSON.stringify(REPORTS), { cached: false, age: 0 })));
   }
 
-  test("the v3 page: header actions on the right, summary by verdict with the snapshot time, pipe tabs, candidate list and detail", () => {
+  test("#/publish opens the publication tab of «Отчёты и публикация»: candidates, then the Release candidate", () => {
     renderPublish();
-    expect(document.querySelector(".ds-page.ds-fit.publish-page")).not.toBeNull();
-    expect(document.querySelector("#publish-kpis")!.previousElementSibling?.classList.contains("ds-page-head")).toBe(true);
-    const actions = [...document.querySelectorAll(".ds-page-head .ds-head-actions > *")];
-    expect(actions.map((item) => item.getAttribute("aria-label") ?? item.textContent?.trim())).toEqual(["Проверить", "Отчёты", "Оркестрация"]);
-    expect([...document.querySelectorAll("#publish-kpis .ds-stat-label")].map((item) => item.textContent)).toEqual(["Готово", "Заблокировано", "Неизвестно"]);
-    expect(document.querySelector("#publish-updated")!.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
-    expect([...document.querySelectorAll("#publish-tabs .ds-pipe-label")].map((item) => item.textContent)).toEqual(["Обзор", "Preflight", "PR / MR", "Evidence"]);
-    expect(document.querySelector("main .orch-pill")).toBeNull();
-    // The list selects the newest reviewed batch and words its verdict with a StatusIcon.
-    const rows = [...document.querySelectorAll("#publish-candidates [data-batch]")];
-    expect(rows.map((row) => [row.getAttribute("data-batch"), row.getAttribute("aria-pressed")])).toEqual([["b-887", "true"]]);
-    expect(rows[0]!.querySelector(".ds-status")).not.toBeNull();
-    expect(rows[0]!.querySelector(".ds-row-end")!.textContent).toMatch(/^\d \/ 5 пройдено$/);
+    expect(document.querySelector(".ds-page.ds-fit[data-section=Reports]")).not.toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Отчёты и публикация");
+    const selected = screen.getByRole("tab", { selected: true });
+    expect(selected.textContent).toContain("Публикация и Release Gate");
+    expect(document.querySelector("#reports-updated")!.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    // The list selects the newest reviewed batch; the other ledger batches follow without a candidate.
+    const rows = [...document.querySelectorAll("#publish-candidates .ds-rp-cand")];
+    expect(rows.map((row) => [row.getAttribute("data-batch"), row.getAttribute("aria-pressed")])).toEqual([
+      ["b-887", "true"],
+      ["b-888", "false"],
+      ["b-886", "false"],
+    ]);
+    expect(rows[0]!.textContent).toMatch(/preflight \d\/5/);
+    expect(rows[1]!.textContent).toContain("Нет кандидата");
+    expect(rows[2]!.textContent).toContain("Архив · PR #1011");
+    expect(document.querySelector("#publish-evidence")!.textContent).toContain("4 / 4 базовых");
   });
 
   // Review of PR #1186: before the first snapshot the page claimed "no batch" and a blocked PR.
@@ -96,39 +99,50 @@ describe("the Publication page in the mockup's order", () => {
     const client = createConsoleClient({ url: "ws://127.0.0.1:1/ws", WebSocket: FakeSocket, timers: new ManualClock(), probeHealth: async () => false });
     render(createElement(LanguageProvider, null, createElement(App, { client })));
     act(() => FakeSocket.last.open());
-    expect(document.querySelector("#publish-candidates")!.textContent).toContain("Загрузка…");
-    expect(document.querySelector("#publish-candidates")!.textContent).not.toContain("Batch для публикации нет");
+    expect(document.querySelector("main#content")!.textContent).not.toContain("Batch для публикации нет");
+    expect(document.querySelector("#publish-candidates")).toBeNull();
     expect(document.querySelector("#publish-decision")).toBeNull();
   });
 
-  test("Open candidate shows the shared drawer with Evidence, Quality and Readiness", () => {
+  test("the candidate card opens the shared drawer with Evidence, Quality and Readiness", () => {
     renderPublish();
-    act(() => fireEvent.click(screen.getByRole("button", { name: "Открыть кандидата" })));
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Карточка кандидата" })));
     const drawer = screen.getByRole("dialog", { name: /Кандидат · #887/ });
     expect([...drawer.querySelectorAll("[role=tab]")].map((tab) => tab.textContent)).toEqual(["Evidence", "Качество", "Готовность"]);
   });
 
-  test("Release candidate: ticket and branch, then branch icon, target and QA in that order", () => {
+  test("Release candidate: the gate facts, five preflight rows, the reasons and the human decision", () => {
     renderPublish();
-    expect(document.querySelector(".publish-candidate h3")!.textContent).toBe("#887 · feature/issue-887");
-    const meta = [...document.querySelectorAll(".publish-candidate .publish-meta > span")];
-    expect(meta[0]!.querySelector("svg")).not.toBeNull();
-    expect(meta.map((item) => item.textContent)).toEqual(["feature/issue-887", "target нет данных", "QA Сбой"]);
-    expect(document.querySelector(".publish-gate-facts")!.textContent).toContain("нет отказов");
+    expect(document.querySelector("#publish-candidate h2")!.textContent).toContain("Release candidate · #887");
+    expect(document.querySelector("#publish-verdict")!.getAttribute("data-verdict")).toBe("blocked");
+    expect(document.querySelector("#publish-gate")!.textContent).toContain("QAСбой");
+    expect(document.querySelectorAll("#publish-preflight [data-check]")).toHaveLength(5);
+    expect(document.querySelectorAll("#publish-why li")).toHaveLength(3);
+    const decision = document.querySelector("#publish-decision")!;
+    expect(decision.getAttribute("data-state")).toBe("blocked");
+    expect(decision.textContent).toContain("PR не готов к созданию");
+    expect([...decision.querySelectorAll("button")].map((item) => item.id)).toEqual(["publish-copy-checklist", "publish-to-reports", "publish-to-timeline"]);
+    expect(decision.querySelector(".decision-panel, #decisions")).toBeNull();
   });
 
-  test("Overview shows all five preflight rows and the human decision with its reasons", () => {
+  test("a batch without a review report has no candidate and no invented preflight", () => {
     renderPublish();
-    expect(document.querySelectorAll("#publish-preflight-overview .publish-check")).toHaveLength(5);
-    const decision = document.querySelector("#publish-decision")!;
-    expect(decision.querySelector(".publish-decision-text b")!.textContent).toBe("PR не готов к созданию");
-    expect(decision.querySelector(".publish-decision-text p")!.textContent).toBe("QA evidence · Release Gate · Target");
-    const buttons = [...decision.querySelectorAll(".publish-decision-actions > *")].map((item) => item.textContent?.trim());
-    expect(buttons).toEqual(["Подготовить PR", "Почему", "Отчёты"]);
-    expect((decision.querySelector(".publish-decision-actions button") as HTMLButtonElement).disabled).toBe(true);
-    expect(decision.querySelector("#publish-why")).toBeNull();
-    act(() => fireEvent.click(screen.getByRole("button", { name: "Почему" })));
-    expect(decision.querySelectorAll("#publish-why li")).toHaveLength(3);
-    expect(decision.querySelector(".decision-panel, #decisions")).toBeNull();
+    act(() => fireEvent.click(document.querySelector('#publish-candidates [data-batch="b-888"]') as HTMLElement));
+    expect(document.querySelector("#publish-verdict")!.textContent).toBe("Нет кандидата");
+    expect(document.querySelector("#publish-open-candidate")).toBeNull();
+    expect(document.querySelectorAll("#publish-preflight [data-check]")).toHaveLength(0);
+    expect(document.querySelector("#publish-why")!.textContent).toContain("на этапе Architect");
+  });
+
+  test("the cross-links open the batch's reports and its chronology", () => {
+    renderPublish();
+    act(() => fireEvent.click(document.querySelector("#publish-to-reports") as HTMLElement));
+    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Отчёты ролей");
+    expect((document.querySelector("#report-batch") as HTMLSelectElement).value).toBe("b-887");
+    expect([...document.querySelectorAll("#report-list [data-stage]")].map((row) => row.getAttribute("data-stage"))).toEqual(["d-qa", "d-wip", "d-rev", "d-dev"]);
+    act(() => fireEvent.click(document.querySelector("#report-to-publish") as HTMLElement));
+    act(() => fireEvent.click(document.querySelector("#publish-to-timeline") as HTMLElement));
+    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Evidence и хронология");
+    expect((document.querySelector("#timeline-batch") as HTMLSelectElement).value).toBe("b-887");
   });
 });

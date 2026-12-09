@@ -51,79 +51,6 @@
   .decision-action > .btn { width: 100%; white-space: normal; }
 }
 
-/* Reports: the mockup's report rows and one status/search row; the TUI's text filters fold under
-   «Ещё фильтры», the report sections and the QA log keep the untrusted text wrapped. */
-.reports-page > .command-refusal { margin-bottom: 12px; }
-.reports-page .report-row.on { background: var(--ds-raised); }
-.report-more-filters { margin-top: 8px; font-size: var(--fs-1); }
-.report-more-filters > summary { color: var(--muted); cursor: pointer; }
-.report-more-filters .report-filters { display: grid; gap: 8px; padding: 8px 0 0; }
-.report-more-filters .report-filter-row { flex-wrap: wrap; align-items: start; margin-top: 0; }
-.report-more-filters .report-filter-row > * { flex: 1 1 120px; min-width: 0; }
-.report-section { margin-top: 12px; min-width: 0; }
-/* The matrix header rule of the mockup (min-width 560px) also matches the detail labels: a label
-   is a plain line, as in the mockup detail. */
-.report-detail-body .report-evidence-head { display: block; min-width: 0; padding: 0; border-top: 0; }
-.report-evidence { cursor: default; }
-.report-evidence-state.passed { color: var(--ok); }
-.report-evidence-state.attention { color: var(--warn); }
-.report-evidence-state.blocked { color: var(--err); }
-.report-conclusion > div { min-width: 0; }
-.report-conclusion .report-line { margin: 4px 0 0; }
-.report-line-title { color: var(--muted); }
-.qa-lane-panel .report-qa-log { border-top: 1px solid var(--rule); }
-.qa-lane-panel .report-qa-log > summary { padding: 8px 16px; color: var(--muted); font-size: var(--fs-1); cursor: pointer; }
-#reports-quality-kpi { margin: 0 0 12px; padding: 12px 12px 0; }
-#reports-readiness .orch-pill { white-space: nowrap; min-width: max-content; }
-/* Publication: the batch selector sits in the Release candidate head, a preflight pill column
-   fits its widest word, and the human decision words its reasons. */
-.publish-meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.publish-meta .hi { width: 14px; height: 14px; flex: none; }
-.publish-check { grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); }
-.publish-check .orch-pill { white-space: nowrap; }
-.publish-decision-text { min-width: 0; flex: 1 1 320px; }
-.publish-decision-text.ready b { color: var(--ok); }
-.publish-why { margin: 8px 0 0; padding-left: 16px; color: var(--muted); font-size: var(--fs-1); }
-.publish-decisions:empty { display: none; }
-.report-line { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; font-size: var(--fs-1); overflow-wrap: anywhere; white-space: pre-wrap; }
-.report-line-text { min-width: 0; }
-.report-log { margin: 0; padding: 12px 16px; max-height: 320px; overflow: auto; font: var(--fs-1)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.report-route { margin: 8px 16px; font-size: var(--fs-1); overflow-wrap: anywhere; }
-.report-timeline .timeline { margin: 0; padding: 8px 16px 12px 32px; font-size: var(--fs-1); }
-.report-timeline .timeline li { margin: 4px 0; overflow-wrap: anywhere; }
-.report-timeline .timeline small { display: block; color: var(--muted); font: var(--fs-1) var(--mono); }
-.report-timeline .report-meta { padding: 0 16px; }
-@media (max-width: 760px) {
-  .report-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-/* Orchestration: the analytics, statistics and lock panels side by side, the batch history with
-   its chronology and the decisions section under them. Long values wrap, never overflow. */
-.orch-page > .command-refusal { margin-bottom: 12px; }
-.orch-overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px; }
-.orch-history-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 20px; margin-bottom: 20px; }
-.orch-analytics-rows { margin: 0; padding: 8px 16px 12px; font-size: var(--fs-1); }
-.orch-analytics-rows > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; padding: 4px 0; border-top: 1px solid light-dark(var(--lt-line-soft), #363f4b); }
-.orch-analytics-rows > div:first-child { border-top: 0; }
-.orch-analytics-rows dt { color: var(--muted); }
-.orch-analytics-rows dd { margin: 0; font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.orch-analytics-head { flex-wrap: wrap; gap: 8px; }
-.orch-lock-body { padding: 8px 16px 12px; font-size: var(--fs-1); }
-.orch-lock-body p { margin: 0 0 4px; overflow-wrap: anywhere; }
-/* The first line names the lock's state with its icon and colour: free, held, not read. */
-.orch-lock-body .orch-lock-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.orch-lock-head.ok b { color: var(--ds-ok); }
-.orch-lock-head.warn b { color: var(--ds-warn); }
-.orch-lock-head.err b { color: var(--ds-err); }
-.orch-history .panel-head select { max-width: 50%; }
-.orch-section-title { margin: 8px 0 12px; font-size: var(--fs-2); }
-.orch-title .actions { flex-wrap: wrap; }
-@media (max-width: 1100px) {
-  .orch-overview-grid { grid-template-columns: 1fr; }
-}
-@media (max-width: 760px) {
-  .orch-history-grid { grid-template-columns: 1fr; }
-  .orch-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 /* Recovery and Container route: the view body as the TUI draws it (blockers, grouped facts,
    unavailable actions, notes), the action buttons with their reasons and the inputs. */
 .recovery-page > .command-refusal, .route-page > .command-refusal { margin-bottom: 12px; }
@@ -207,17 +134,12 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
   .route-steps-fill .route-step, .route-steps-fill .route-step.current .route-dot { animation: none; }
 }
 
-/* Page fit (#1066): on a desktop window the long lists of Reports and the Agent activity sessions
-   scroll inside their block, so the page itself fits the window. Diagnostics scrolls in its v3
+/* Page fit (#1066): on a desktop window the long list of the Agent activity sessions
+   scrolls inside its block, so the page itself fits the window. Diagnostics scrolls in its v3
    panels (ds-screens.css). */
 @media (min-width: 981px) {
   .work-sessions .work-list { max-height: max(240px, calc(100dvh - 460px)); overflow-y: auto; }
-  #report-list { max-height: max(240px, calc(100dvh - 480px)); overflow-y: auto; }
-  .report-timeline { max-height: max(240px, calc(100dvh - 300px)); overflow-y: auto; }
 }
-/* Task Board spec row (#1066): the search by spec number beside the spec select. */
-.board-specbar .board-spec-search { flex: 0 1 200px; }
-.board-spec-missing { color: var(--warn); font: var(--fs-1) var(--mono); }
 /* Agent activity (#1066): wider step sources and the session route replays a step change. */
 .work-filters #work-ticket { max-width: 160px; }
 .work-analytics .work-stat-row { grid-template-columns: minmax(120px, auto) minmax(48px, 1fr) 32px; }
@@ -438,15 +360,8 @@ main input:focus-visible, main select:focus-visible, main textarea:focus-visible
 .work-source-state { font-style: normal; }
 .work-source.structured .work-source-state { color: var(--ok); }
 .work-title .actions { gap: 12px; }
-/* UX review of #1296 (wide): a row's focus ring stays inside its scrolling list; the preflight
-   reads name first, status on the right, in one aligned column; Publish gives the candidates
-   less width than the detail. */
-:is(.ds-panel-body, .panel) :is(.ds-row, .report-row, .orch-dispatch-row, .work-row, .task-row):focus-visible { outline-offset: -2px; }
-.publish-preflight .publish-check { grid-template-columns: minmax(0, 1fr) max-content; }
-.publish-preflight .publish-check > :last-child { justify-self: end; }
-@media (min-width: 1200px) {
-  .publish-page .ds-split { grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); }
-}
+/* UX review of #1296 (wide): a row's focus ring stays inside its scrolling list. */
+:is(.ds-panel-body, .panel) :is(.ds-row, .report-row, .work-row, .task-row):focus-visible { outline-offset: -2px; }
 /* Container route (#1388): the page title carries the context and the environment facts as one
    quiet line each; the selection is one compact row of labelled fields (UX review of #1296); the
    six stages are one stepper whose tabs switch the pane. A step is tinted by the kernel state and

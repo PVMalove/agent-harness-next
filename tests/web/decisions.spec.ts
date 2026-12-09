@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import fixture from "./fixtures/decisions.json";
 import home from "./fixtures/home-snapshot.json";
 import orchestration from "./fixtures/orch-snapshot.json";
+import reports from "./fixtures/reports.json";
 
 type Body = Record<string, unknown>;
 
@@ -16,6 +17,11 @@ async function open(page: Page, route: string, width: number) {
       const request = JSON.parse(String(message)) as Body;
       if (request.type === "home.snapshot") reply(request, { snapshot: home, cached: false, age_seconds: 0 });
       else if (request.type === "decisions.snapshot") reply(request, { snapshot: fixture.snapshot });
+      else if (request.type === "reports.snapshot") {
+        // `#/publish` is the publication tab of «Отчёты и публикация»: its decisions follow this snapshot.
+        const text = JSON.stringify(reports);
+        reply(request, { snapshot_id: 1, text, next: text.length, done: true, cached: false, age_seconds: 0 });
+      }
       else if (request.type === "orchestration.snapshot") {
         const text = JSON.stringify(orchestration);
         reply(request, { snapshot_id: 1, text, next: text.length, done: true, cached: false, age_seconds: 0 });
@@ -56,7 +62,7 @@ for (const width of [1440, 390]) {
 
 test("publication requests the human choice and translates its confirmation", async ({ page }) => {
   const starts = await open(page, "publish", 1440);
-  await page.getByRole("button", { name: "EN · Английский язык" }).click();
+  await page.locator("#language-toggle").click();
   await expect(page.getByRole("heading", { name: "Pending decisions" })).toBeVisible();
   await page.getByLabel("batch-decide decision", { exact: true }).selectOption("fail");
   await page.getByLabel("batch-decide approved_by").fill("operator");

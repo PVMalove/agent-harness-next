@@ -1,7 +1,7 @@
 /* Window fit of the screens moved to the design system v3: Help (7 tabs), Harness (5) and Repo Map
    (3) of #1091, Diagnostics (Функции, Проверки), Update (the file tabs Изменения, Seed, Миграция store),
    Project (Проекты, Установка и состав), Settings (5 tabs, the JSON file tabs), Orchestration (6 tabs),
-   Reports (4) and Publication (4) at five window sizes. Every other tab list on the screen is
+   Reports and Publication (3, one screen) at five window sizes. Every other tab list on the screen is
    walked in each of these tabs too: the feature detail (Готовность / Конфигурация / Связи) of
    Diagnostics. In every tab the page does not
    scroll, main does not scroll and the empty strip under the last block is at most 24 px (RFC
@@ -59,8 +59,8 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["open-project", 2],
   ["configuration", 5],
   ["orchestration", 5],
-  ["reports", 4],
-  ["publish", 4],
+  ["reports", 3],
+  ["publish", 3],
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {

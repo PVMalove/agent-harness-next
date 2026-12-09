@@ -4,30 +4,34 @@
    confirmation that, cancelled, starts nothing. No screenshot baselines (ADR 0029).
 
    Manual mockup-conformance checklist (docs/design/web-console-mockups):
-   #reports (v3 shell)
-   - [ ] Page header: h1 «Отчёты», subtitle, the refresh icon and «Экспорт JSON» on the right.
-   - [ ] `reports-summary`: 4 stats and the `report-kpis` facts (Evidence полно, Stale evidence,
-         Задержка отчёта, QA с первого раза) with the snapshot time; risk and blocker tiles sit on
-         the «Качество» tab.
-   - [ ] Pipe tabs Отчёты / Evidence / Качество / Готовность, data from reports.* only.
-   - [ ] «Отчёты»: the list panel with type chips, one row (status select, search) and the TUI
-         filters folded under «Ещё фильтры»; compact rows (icon, role · ticket, status, HH:MM);
-         «Детали отчёта» in the mockup order with the QA lane and its folded log.
-   - [ ] «Готовность»: Release Gate rows with StatusIcon; a candidate opens the shared drawer with
-         Evidence, Качество and Готовность tabs.
-   - Deviations: the batch history and chronology stay on Orchestration; «Открыть отчёт» has no
-     reader in the web console (docs/design/web-console-mockups/parity-1066.md).
-   #orchestration (v3 shell, docs/rfc/web-console-v3/mockup)
-   - [ ] Page header with the refresh icon and «Отчёты» on the right; the summary (batches,
-         dispatch, active, attention) with the pipeline KPI facts and the snapshot time.
-   - [ ] Six pipe tabs: Конвейер (stage strip, dispatch queue with the Активные / Все scope and
-         every ticket, batch cards), Поток (the compact pipeline map 1200×270 and the flow figures),
-         Качество (figures, QA lane), Runtime (figures, «Lock ledger», Recovery / Container route,
-         «История batch»), Контейнер (dispatch containers by ledger state or the empty state),
-         Решения (gate figures and the pending human decisions).
-   - [ ] A chosen batch opens its chronology and is carried to Recovery and Container route.
-   - Deviations: the container state is the ledger's, not runtime liveness; the TUI command menu
-     is not reproduced (decisions cover the human gate).
+   #reports and #publish (v4 design, .harness mockup reports.html; docs/rfc/web-console-v4.md §3 R8)
+   - [ ] Page header: h1 «Отчёты и публикация», subtitle, the snapshot time, «Обновить» and
+         «Экспорт JSON» on the right; four KPI cards (role reports, first-pass QA, Evidence
+         completeness, Release Gate).
+   - [ ] Three pill tabs: Отчёты ролей / Публикация и Release Gate / Evidence и хронология, data
+         from reports.* only; `#/publish` opens the publication tab.
+   - [ ] «Отчёты ролей»: role chips, the status select, search and «Ещё» (batch, order); compact
+         rows (icon, role · ticket, status pill, HH:MM); batch chips that filter the list; the
+         report with its meta, folding cards, checks, conclusion and the QA lane with its log tail.
+   - [ ] «Публикация»: candidates (publish[]) and the other ledger batches, the candidate's
+         evidence and PR receipt; the Release candidate with gate facts, preflight, reasons and the
+         human decision; «Карточка кандидата» opens the drawer with Evidence, Качество, Готовность.
+   - [ ] «Evidence и хронология»: the matrix, completeness bars, QA runs, results by role and the
+         batch chronology.
+   - Deviations: the dispatch brief («Стартовый промпт») is not in reports.* and the card says so;
+     a batch without a review report shows no candidate instead of preflight rows.
+   #orchestration (v4 design, .harness mockup orchestration.html; docs/rfc/web-console-v4.md §3)
+   - [ ] Page header: the snapshot age and «Обновить» on the right; the KPI strip (batches,
+         dispatch, active, decisions and recovery).
+   - [ ] Five pill tabs: Конвейер (role strip, the Все тикеты / Batch / Dispatch queue with the
+         scope and role filters, batch cards), Поток и качество (the 1280×278 live scheme with the
+         node inspector, cycle, aging and quality islands), Runtime (figures, stage states, «Lock
+         ledger», «История batch»), Контейнеры и маршрут (dispatch containers by ledger state, the
+         six-stage container route of the batch), Решения и recovery (the pending human decisions,
+         the coordinator commands and the recovery of a batch).
+   - [ ] A batch chosen on one tab is the batch the containers and recovery tabs open.
+   - Deviations: the container state is the ledger's, not runtime liveness; the decisions keep the
+     shared DecisionPanel; the advisory «skip» stays on the hidden #/recovery route.
    #recovery (hidden)
    - [ ] No menu item; «Оркестрация» highlighted; reached from Orchestration with the batch.
    - [ ] History, the recovery gate (mark and reason) and «Открыть recovery».
@@ -114,22 +118,21 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, "reports", width, "#reports-kpi");
     await expect(page.locator("#report-list [data-stage]")).toHaveCount(6);
-    await expect(page.locator("#report-detail .report-evidences .report-evidence")).toHaveCount(3);
-    await expect(page.locator("#qa-lane #report-qa-log")).toContainText("хвост лога (последние 2 из 42 строк):");
+    await expect(page.locator("#report-detail #report-checks .ds-rp-check")).toHaveCount(3);
+    await expect(page.locator("#qa-lane #qa-log-tail")).toContainText("FAILED tests/console/test_reports.py::test_kpi");
     await expect(page.locator("#batch-list")).toHaveCount(0);
-    // Every block of the page stays inside its frame, and a report row is one line.
+    // Every block of the page stays inside its frame.
     const wide = await page.evaluate(() =>
-      [...document.querySelectorAll(".reports-page .ds-panel, .reports-page .panel, .reports-page .report-kpis, .reports-page .ds-summary, .report-row, .report-section")]
+      [...document.querySelectorAll(".ds-rp-page .ds-panel, .ds-rp-page .ds-rp-kpi, .ds-rp-stage")]
         .filter((box) => box.scrollWidth > box.clientWidth + 1)
         .map((box) => box.className),
     );
     expect(wide).toEqual([]);
-    // On a phone the mockup moves the time under the row (its 720 px rule); on a desktop a row is one line.
-    const rowHeight = await page.locator("#report-list .report-row").first().evaluate((row) => row.getBoundingClientRect().height);
+    // A report row is one line on a desktop.
+    const rowHeight = await page.locator("#report-list .ds-rp-stage").first().evaluate((row) => row.getBoundingClientRect().height);
     expect(rowHeight).toBeLessThanOrEqual(width > 600 ? 64 : 96);
-    await page.getByRole("tab", { name: "Готовность" }).click();
-    await expect(page.locator("#reports-readiness .orch-pill")).toHaveCount(0);
-    await page.locator('#reports-readiness [data-batch="b-887"] .report-ready-open').click();
+    await page.getByRole("tab", { name: /Публикация и Release Gate/ }).click();
+    await page.locator("#publish-open-candidate").click();
     const drawer = page.getByRole("dialog", { name: /Кандидат · #887/ });
     await expect(drawer.getByRole("tab")).toHaveText(["Evidence", "Качество", "Готовность"]);
     await page.keyboard.press("Escape");
@@ -139,24 +142,24 @@ for (const width of [1440, 390]) {
 
   test(`publication at ${width} px: five preflight rows whose status never covers the title`, async ({ page }) => {
     await mockSocket(page);
-    await open(page, "publish", width, "#publish-kpis");
-    await expect(page.locator("#publish-preflight-overview .publish-check")).toHaveCount(5);
+    await open(page, "publish", width, "#publish-candidates .ds-rp-cand");
+    await expect(page.getByRole("tab", { selected: true })).toContainText("Публикация и Release Gate");
+    await expect(page.locator("#publish-preflight [data-check]")).toHaveCount(5);
     const overlaps = await page.evaluate(() =>
-      [...document.querySelectorAll("#publish-preflight-overview .publish-check")].filter((row) => {
-        const status = row.querySelector(".ds-status-line")!.getBoundingClientRect();
+      [...document.querySelectorAll("#publish-preflight [data-check]")].filter((row) => {
+        const status = row.querySelector(".ds-rp-pill")!.getBoundingClientRect();
         const title = row.querySelector("b")!.getBoundingClientRect();
         return status.left < title.right && status.right > title.left;
       }).length,
     );
     expect(overlaps).toBe(0);
     await expect(page.locator('#publish-candidates [data-batch="b-887"]')).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Почему" }).click();
     await expect(page.locator("#publish-why li")).toHaveCount(3);
-    await page.getByRole("button", { name: "Открыть кандидата" }).click();
+    await page.getByRole("button", { name: "Карточка кандидата" }).click();
     await expect(page.getByRole("dialog", { name: /Кандидат · #887/ })).toBeVisible();
     await page.keyboard.press("Escape");
     const wide = await page.evaluate(() =>
-      [...document.querySelectorAll(".publish-page .ds-panel, .publish-page .ds-summary")].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.className),
+      [...document.querySelectorAll(".ds-rp-page .ds-panel, .ds-rp-cand, .ds-rp-pf")].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.className),
     );
     expect(wide).toEqual([]);
     expect(await noOverflow(page)).toBe(true);

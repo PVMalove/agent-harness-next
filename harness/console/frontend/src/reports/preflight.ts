@@ -1,4 +1,5 @@
-/* The preflight rows of one publish entry, shared by Publish and the candidate drawer. */
+/* The preflight rows of one publish entry, shared by the publication tab and the candidate drawer,
+   and the batch the publication tab selects first. */
 import type { PublishEntry } from "../ws/ledger";
 import { VERDICT_TONE } from "./ReportViews";
 
@@ -52,3 +53,10 @@ export const blockingReasons = (entry: PublishEntry): string[] => [
     .filter((row) => !passes(row))
     .map((row) => row.label),
 ];
+
+/** The batch the publication tab selects first: the latest one with a review report, else the
+    latest. Entries come newest first (kernel/reports.py sorts batches by created_at, descending). */
+export function defaultBatch(entries: readonly PublishEntry[]): string | null {
+  const reviewed = entries.filter((entry) => entry.review !== null);
+  return (reviewed[0] ?? entries[0])?.batch_id ?? null;
+}

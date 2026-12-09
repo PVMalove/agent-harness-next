@@ -138,14 +138,15 @@ const PAGES: PageSpec[] = [
   {
     route: "reports",
     title: "Отчёты и публикация",
-    blocks: ["#reports-summary", "#reports-kpi", "#reports-tabs", "#report-types", "#report-detail", "#qa-lane"],
-    tabs: ["1Отчёты", "2Evidence", "3Качество", "4Готовность"],
+    blocks: ["#reports-kpi", "#reports-tabs", "#report-types", "#report-list", "#report-batches", "#report-detail", "#report-meta", "#report-checks", "#qa-lane"],
+    tabs: ["1Отчёты ролей6", "2Публикация и Release Gate1 блок", "3Evidence и хронология4/4"],
   },
   {
+    // `#/publish` is the publication tab of the same screen (v4 R8).
     route: "publish",
-    title: "Публикация",
-    blocks: ["#publish-kpis", "#publish-tabs", "#publish-candidates", "#publish-candidate", "#publish-gate", "#publish-preflight-overview", "#publish-decision"],
-    tabs: ["1Обзор", "2Preflight", "3PR / MR", "4Evidence"],
+    title: "Отчёты и публикация",
+    blocks: ["#reports-kpi", "#reports-tabs", "#publish-candidates", "#publish-evidence", "#publish-pr", "#publish-candidate", "#publish-gate", "#publish-preflight", "#publish-reasons", "#publish-decision"],
+    tabs: ["1Отчёты ролей6", "2Публикация и Release Gate1 блок", "3Evidence и хронология4/4"],
   },
   { route: "recovery?batch=b-887", title: "Восстановление", blocks: ["#recovery-note", "#recovery-summary", "#recovery-history"] },
   { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-context", "#route-env", "#route-select", "#route-tabs", "#route-tab-state", "#view-actions"] },
@@ -232,10 +233,11 @@ for (const width of [1440, 390]) {
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "reports", width);
-    await page.getByRole("tab", { name: "Evidence" }).click();
+    await page.getByRole("tab", { name: /Evidence и хронология/ }).click();
     await expect(page.locator("#reports-evidence .ds-evidence-row")).toHaveCount(3);
-    await page.getByRole("tab", { name: "Готовность" }).click();
-    await expect(page.locator("#reports-readiness [data-verdict]")).toHaveText("Заблокировано");
+    await expect(page.locator("#report-timeline .ds-rp-vtl-item").first()).toBeVisible();
+    await page.getByRole("tab", { name: /Публикация и Release Gate/ }).click();
+    await expect(page.locator("#publish-verdict")).toHaveAttribute("data-verdict", "blocked");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "publish", width);

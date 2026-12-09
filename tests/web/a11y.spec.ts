@@ -137,7 +137,7 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
 for (const [route, ready] of [
   ["orchestration", "#orch-tickets tr[data-batch]"],
   ["reports", "#report-list [data-stage]"],
-  ["publish", "#publish-candidates [data-batch]"],
+  ["publish", "#publish-candidates .ds-rp-cand"],
   ["diagnostics", "#features-list [data-feature]"],
   ["update-harness", "#update-diff .ds-upd-file"],
   ["harness", "#harness-install .ds-hx-item"],
@@ -205,7 +205,7 @@ for (const [route, opener] of [
       await mockScreens(page);
       await page.goto(`${base()}/#/${route}`);
       await page.locator(opener).click({ timeout: 20000 });
-      if (route === "reports") await page.locator('#reports-readiness [data-batch="b-887"] .report-ready-open').click();
+      if (route === "reports") await page.locator("#publish-open-candidate").click();
       const drawer = page.getByRole("dialog", { name: /Кандидат · #887/ });
       await expect(drawer).toBeVisible();
       const tabs = drawer.getByRole("tab");
