@@ -144,16 +144,13 @@ for (const size of SIZES) {
   const [width] = size;
   const label = size.join("x");
 
-  test(`Home on an empty project at ${label}: ${width >= 1800 ? "fits without page scroll" : "a scrolling column"}`, async ({ page }) => {
+  test(`Home on an empty project at ${label}: fits without page scroll`, async ({ page }) => {
     await page.goto(`${base()}/?token=${process.env.CONSOLE_TOKEN!}`);
     await openAt(page, "", size);
     await expect(page.locator("#home-contour")).toBeVisible();
     const facts = await record(page, "home-empty", size);
-    if (width >= 1800) NOT_SCROLLING(facts);
-    else {
-      expect(facts.main.overflowY).toBe("auto");
-      expect(facts.main.scroll).toBeGreaterThan(facts.main.client);
-    }
+    // v4: the Home grid fills the window at every size (RFC web-console-v4, R1).
+    NOT_SCROLLING(facts);
   });
 
   test(`Home with a long problem list at ${label} scrolls inside its blocks`, async ({ page }) => {
@@ -176,21 +173,17 @@ for (const size of SIZES) {
     await openAt(page, "", size);
     await expect(page.locator("#attention-list .ds-home-row").first()).toBeVisible();
     const facts = await record(page, "home-long", size);
-    if (width >= 1800) {
-      NOT_SCROLLING(facts);
-      const lists = await page.evaluate(() =>
-        ["#attention-list", "#home-tasks .ds-home-tasks"].map((selector) => {
-          const node = document.querySelector<HTMLElement>(selector)!;
-          return { overflowY: getComputedStyle(node).overflowY, scrolls: node.scrollHeight > node.clientHeight };
-        }),
-      );
-      expect(lists).toEqual([
-        { overflowY: "auto", scrolls: true },
-        { overflowY: "auto", scrolls: true },
-      ]);
-    } else {
-      expect(facts.main.scroll).toBeGreaterThan(facts.main.client);
-    }
+    NOT_SCROLLING(facts);
+    const lists = await page.evaluate(() =>
+      ["#attention-list", "#home-tasks .ds-home-tasks"].map((selector) => {
+        const node = document.querySelector<HTMLElement>(selector)!;
+        return { overflowY: getComputedStyle(node).overflowY, scrolls: node.scrollHeight > node.clientHeight };
+      }),
+    );
+    expect(lists).toEqual([
+      { overflowY: "auto", scrolls: true },
+      { overflowY: "auto", scrolls: true },
+    ]);
   });
 
   test(`Task board with 220 cards at ${label}: only the columns scroll`, async ({ page }) => {

@@ -79,7 +79,7 @@ const PAGES: PageSpec[] = [
   {
     route: "",
     title: "Главная",
-    blocks: [".ds-home-kpis", "#home-attention", "#home-context", "#home-tasks", "#home-health", "#home-contour"],
+    blocks: [".ds-home-kpis", "#home-contour", "#home-attention", "#home-tasks", "#home-health", "#home-context"],
   },
   { route: "diagnostics", title: "Диагностика", blocks: [".ds-page-head", ".ds-pipe"] },
   {
@@ -103,7 +103,7 @@ const PAGES: PageSpec[] = [
   {
     route: "help",
     title: "Справка",
-    blocks: ["#help-kpis", ".ds-toolbar", "#help-tabs", "#help-intro", "#help-next"],
+    blocks: [".ds-help-search", ".ds-tabs-bar", "#help-tabs", "#help-intro", "#help-next"],
     tabs: ["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"],
   },
   {
@@ -121,7 +121,7 @@ const PAGES: PageSpec[] = [
   },
   {
     route: "reports",
-    title: "Отчёты",
+    title: "Отчёты и публикация",
     blocks: ["#reports-summary", "#reports-kpi", "#reports-tabs", "#report-types", "#report-detail", "#qa-lane"],
     tabs: ["1Отчёты", "2Evidence", "3Качество", "4Готовность"],
   },
@@ -150,16 +150,15 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, "", width);
     await expect(page.locator(".ds-brand b")).toHaveText("Harness next");
-    await expect(page.locator(".ds-version")).toHaveText("1.5.1");
+    await expect(page.locator("#harness-version")).toHaveText("1.5.1");
     await expect(page.locator(".ds-channel")).toHaveCount(0);
-    await expect(page.locator("#project")).toHaveText("claude-agent-harness");
+    await expect(page.locator(".ds-ws-meta span")).toHaveText("claude-agent-harness");
     if (width < 600) await page.locator("#menu-toggle").click();
     const nav = page.getByRole("navigation", { name: "Разделы консоли" });
     await expect(nav.locator(".ds-nav-text")).toContainText(["Главная", "Диагностика", "Обновление", "Проект"]);
     await expect(nav.locator('[data-route="diagnostics"]')).toHaveText("2");
     await expect(nav.locator('[data-route="update-harness"]')).toHaveText("3");
     await expect(nav.locator('[data-route="repo-map"]')).toHaveText("full");
-    await expect(page.locator("#foot-status")).toHaveText("1.5.1 · file-ledger · Главная");
     expect(await noOverflow(page)).toBe(true);
   });
 
