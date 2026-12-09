@@ -242,7 +242,7 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
               role="button"
               tabIndex={0}
               aria-pressed={selected === node.id}
-              aria-label={`${title(node)} · ${node.lane}`}
+              aria-description={node.lane}
               onClick={() => pick(node.id)}
               onKeyDown={(event) => onKey(event, node.id)}
             >

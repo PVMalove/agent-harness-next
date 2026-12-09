@@ -161,7 +161,7 @@ describe("Home R1 (design v4)", () => {
       "#/diagnostics",
       "#/update-harness",
     ]);
-    expect(areas[0]!.getAttribute("aria-label")).toMatch(/пройдено 5, внимание 0, ошибки 1, пропущено 2$/);
+    expect(areas[0]!.getAttribute("aria-description")).toMatch(/пройдено 5, внимание 0, ошибки 1, пропущено 2$/);
     expect(screen.getByRole("img", { name: "пройдено: 42; внимание: 1; ошибки: 2; пропущено: 11" })).toBeTruthy();
   });
 
@@ -316,6 +316,7 @@ const ACTIVITY = {
 const edges = () => Array.from(document.querySelectorAll("#home-contour .ds-home-edge"));
 const liveEdges = () => edges().map((edge) => edge.classList.contains("ds-home-edge-live"));
 const counter = (link: string) => document.querySelector(`#home-contour li[data-link="${link}"]`)!;
+const node = (id: string) => document.querySelector<HTMLElement>(`#home-contour [data-node="${id}"]`)!;
 
 describe("Home topology and live flows", () => {
   beforeEach(() => {
@@ -357,7 +358,7 @@ describe("Home topology and live flows", () => {
     const metric = (node: string) => document.querySelector(`g[data-node="${node}"] .ds-home-node-metric`)!.textContent;
     expect(metric("runtime")).toBe("3ч 12м");
     expect(metric("supervisor")).toBe("1 ворк.");
-    act(() => fireEvent.click(screen.getByRole("button", { name: "Supervisor · 02 · Runtime" })));
+    act(() => fireEvent.click(node("supervisor")));
     expect(document.getElementById("home-inspector")!.textContent).toContain("Сейчас запущено или работает dispatch: 1.");
   });
 
@@ -415,14 +416,14 @@ describe("Home topology and live flows", () => {
     const inspector = document.getElementById("home-inspector")!;
     expect(inspector.textContent).toContain("Rust runtime");
     expect(document.querySelector('g[data-link="decision"]')!.classList.contains("ds-home-edge-dim")).toBe(true);
-    const sqlite = screen.getByRole("button", { name: "SQLite WAL store · 02 · Runtime" });
+    const sqlite = node("sqlite");
     act(() => fireEvent.click(sqlite));
     expect(sqlite.getAttribute("aria-pressed")).toBe("true");
     expect(inspector.textContent).toContain("generation generation-1a2b3c4d, cutover не выполнен");
     expect(inspector.querySelector(".ds-home-pill")!.textContent).toBe("0.2/м");
     expect(document.querySelector('g[data-link="write"]')!.classList.contains("ds-home-edge-dim")).toBe(false);
     expect(document.querySelector('g[data-link="typed"]')!.classList.contains("ds-home-edge-dim")).toBe(true);
-    const audit = screen.getByRole("button", { name: "Цепочка аудита · 03 · Evidence" });
+    const audit = node("audit");
     act(() => fireEvent.keyDown(audit, { key: "Enter" }));
     expect(inspector.textContent).toContain("1240 записей");
   });

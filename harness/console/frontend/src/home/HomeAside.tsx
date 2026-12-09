@@ -132,7 +132,7 @@ export function HealthCard({
                 className="ds-home-area"
                 key={area.area}
                 href={href(areaRoute(area.area))}
-                aria-label={`${name}: ${t("пройдено")} ${area.ok}, ${t("внимание")} ${area.warn}, ${t("ошибки")} ${area.fail}, ${t("пропущено")} ${area.skipped}`}
+                aria-description={`${t("пройдено")} ${area.ok}, ${t("внимание")} ${area.warn}, ${t("ошибки")} ${area.fail}, ${t("пропущено")} ${area.skipped}`}
               >
                 <span title={name}>{name}</span>
                 <b>
