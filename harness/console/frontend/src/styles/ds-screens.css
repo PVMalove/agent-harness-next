@@ -118,40 +118,11 @@
 #help-search-results .ds-rel-title { padding: 12px 16px 0; }
 #help-search-results .ds-md { padding-top: 4px; }
 
-/* Diagnostics: the Features tab (list, detail, switch plan) and the Checks tab (list, detail) */
-.ds-feature-filters { flex-wrap: wrap; }
-.ds-feature-filters .ds-filter button { display: inline-flex; align-items: center; gap: 4px; }
-.ds-feature-filters .ds-status { width: 20px; height: 20px; }
-.ds-feature-category { display: inline-flex; }
-.ds-feature-note { margin-left: auto; color: var(--ds-muted); font-size: var(--ds-fs-1); }
-.ds-features { display: grid; grid-template-columns: minmax(360px, 3fr) minmax(0, 4fr) minmax(220px, 2fr); gap: 12px; flex: 1 1 280px; min-height: 0; }
 .ds-group-title { margin: 0; padding: 8px 12px 4px; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; }
-.ds-feature-detail { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
-.ds-feature-detail > .ds-note,
-.ds-feature-detail > .ds-alert,
-.ds-feature-detail > .ds-pipe { margin: 0 12px; }
-.ds-feature-head { display: flex; align-items: center; gap: 8px; padding: 0 12px; }
-.ds-feature-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--ds-muted); }
-.ds-feature-links { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px; }
-.ds-feature-plan { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
-.ds-feature-ba { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 8px 12px; padding: 0 12px; color: var(--ds-muted); }
-.ds-feature-counts { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
-.ds-feature-counts > span { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-fg); }
-.ds-feature-counts .ds-status { width: 20px; height: 20px; }
 .ds-faint { color: var(--ds-faint); }
-#features-list .ds-row-button { min-height: 44px; }
 /* Hidden status words (.ds-sr) are absolutely positioned: a scrolling body keeps them inside. */
-.ds-features .ds-panel-body,
-.ds-diag-checks .ds-panel-body,
 .ds-update .ds-panel-body,
 .ds-project-step .ds-panel-body { position: relative; }
-.ds-diag-checks { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; flex: 1 1 280px; min-height: 0; }
-.ds-diag-checks .ds-legacy-island { overflow: visible; min-height: 100%; }
-/* Between a phone and a wide window three columns squeeze the detail: the list keeps its column, the detail and the switch plan share the other. */
-@media (min-width: 901px) and (max-width: 1280px) {
-  .ds-features { grid-template-columns: minmax(240px, 1fr) minmax(0, 1.4fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
-  .ds-features > #features-list { grid-row: 1 / span 2; }
-}
 
 /* Update: the files by drift kind, the selected file and the aside «Как обновить» */
 .ds-update { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr) minmax(280px, 2fr); gap: 12px; flex: 1 1 280px; min-height: 0; }
@@ -383,8 +354,6 @@
   .ds-container-stats { grid-template-columns: minmax(0, 1fr); }
   .ds-files,
   .ds-split,
-  .ds-features,
-  .ds-diag-checks,
   .ds-update,
   .ds-project-select,
   .ds-project-install,
@@ -397,8 +366,6 @@
   .ds-wz-groups { flex-direction: row; flex-wrap: wrap; }
   .ds-wz-group { flex: 1 1 120px; }
   /* The page scrolls on a phone: the grids take their content height, never a share of the window. */
-  .ds-features,
-  .ds-diag-checks,
   .ds-update,
   .ds-project-select,
   .ds-project-install,

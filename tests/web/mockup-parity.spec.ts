@@ -194,10 +194,10 @@ for (const width of [1440, 390]) {
     await open(page, "diagnostics", width);
     await page.getByRole("tab", { name: /Проверки/ }).click();
     await page.locator('#diag-list [data-check="hooks.policy"]').click();
-    await expect(page.locator(".diag-detail-panel .diag-rationale")).toHaveText(/^Без записанной политики хуков/);
+    await expect(page.locator('#diag-detail [data-rationale="catalog"]')).toHaveText(/^Без записанной политики хуков/);
     // An id the kernel catalog does not describe keeps the no-data state.
     await page.locator('#diag-list [data-check="files.managed"]').click();
-    await expect(page.locator(".diag-detail-panel .diag-facts .no-data")).toHaveText("нет данных · обоснование для проверки не записано");
+    await expect(page.locator('#diag-detail [data-rationale="none"]')).toHaveText("нет данных · обоснование для проверки не записано");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "harness", width);

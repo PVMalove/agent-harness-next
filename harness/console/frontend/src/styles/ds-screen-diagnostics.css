@@ -1,1 +1,246 @@
-/* Design v4 screen sheet: #/diagnostics (docs/rfc/web-console-v4.md §3). Classes start with ds-. */
+/* Design v4 screen sheet: #/diagnostics (docs/rfc/web-console-v4.md §3 R2). Classes start with ds-.
+   Both tabs are a master-detail split of two floating islands: the list island (a compact 34 px
+   search row, filter pills, a list that scrolls inside the island) and the detail island. The
+   Checks tab adds the summary strip above the split. A selected row is a filled background. */
+.ds-page[data-section="Diagnostics"] .ds-sub code { font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+.ds-diag-mode { display: inline-flex; align-items: center; gap: 10px; }
+.ds-diag-mode code { color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+
+/* The split and its islands */
+.ds-diag-split {
+  display: grid;
+  grid-template-columns: minmax(300px, 370px) minmax(0, 1fr);
+  gap: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.ds-diag-master { gap: 12px; min-height: 0; padding: 13px; overflow: hidden; }
+.ds-diag-detail { min-height: 0; overflow: hidden; }
+
+/* List island: the search row, the filter pills and the scrolling list */
+.ds-diag-tools { display: flex; flex: none; gap: 6px; }
+.ds-diag-search {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 140px;
+  height: 34px;
+  max-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--ds-raised);
+  color: var(--ds-faint);
+}
+.ds-diag-master > .ds-diag-search { flex: none; width: 100%; }
+.ds-diag-search:focus-within { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+.ds-diag-search input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ds-fg);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-2);
+}
+.ds-diag-search input::placeholder { color: var(--ds-faint); }
+.ds-diag-select {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ds-raised);
+  color: var(--ds-fg);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-s);
+  font-weight: 500;
+  cursor: pointer;
+}
+.ds-diag-filters { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: 4px; }
+.ds-app .ds-diag-fpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ds-muted);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ds-app .ds-diag-fpill:hover { background: var(--ds-raised); color: var(--ds-fg); }
+.ds-app .ds-diag-fpill[aria-pressed="true"] { border-color: var(--ds-line-strong); background: var(--ds-surface); color: var(--ds-fg); }
+.ds-diag-scroll { position: relative; display: flex; flex-direction: column; gap: 2px; padding-right: 2px; overflow-y: auto; }
+.ds-diag-group { display: flex; flex-direction: column; gap: 2px; }
+.ds-diag-group-label { margin: 0; padding: 8px 8px 3px; color: var(--ds-faint); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-diag-group:first-child .ds-diag-group-label { padding-top: 2px; }
+.ds-app .ds-diag-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--ds-fg);
+  font-family: var(--ds-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ds-app .ds-diag-row:hover { background: var(--ds-raised); }
+.ds-app .ds-diag-row[aria-pressed="true"] { background: var(--ds-hover); }
+.ds-diag-row-main { flex: 1; min-width: 0; }
+.ds-diag-row-main b,
+.ds-diag-row-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-diag-row-main b { font-size: var(--ds-fs-2); font-weight: 600; }
+.ds-diag-row-main small { color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-diag-row-end { color: var(--ds-faint); font-size: var(--ds-fs-1); white-space: nowrap; }
+.ds-diag-none { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 16px; color: var(--ds-faint); text-align: center; }
+
+/* Detail island */
+.ds-diag-card { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 15px 17px; }
+.ds-diag-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.ds-diag-head-main { flex: 1 1 260px; min-width: 0; }
+.ds-diag-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ds-diag-title h2 { margin: 0; font-family: var(--ds-display); font-size: var(--ds-fs-3); font-weight: 700; }
+.ds-diag-desc { margin: 3px 0 0; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-diag-switch { display: inline-flex; align-items: center; flex: none; gap: 8px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-diag-note { margin: 0; color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-diag-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ds-raised);
+}
+.ds-diag-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ds-fs-s); font-weight: 700; }
+.ds-diag-req { display: flex; align-items: flex-start; gap: 9px; padding: 6px 8px; border-radius: 9px; background: var(--ds-surface); }
+.ds-diag-req .ds-dot { margin-top: 5px; }
+.ds-diag-req b { display: block; font-size: var(--ds-fs-2); font-weight: 600; }
+.ds-diag-req code { display: block; margin-top: 1px; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-diag-subgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ds-diag-kv { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: var(--ds-fs-s); }
+.ds-diag-kv-row { display: contents; }
+.ds-diag-kv dt { color: var(--ds-faint); }
+.ds-diag-kv dd { margin: 0; color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-diag-prose dd { font-family: var(--ds-sans); font-size: var(--ds-fs-2); }
+.ds-diag-kv dd.ds-diag-faint { color: var(--ds-faint); }
+.ds-diag-sources { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 6px; border-top: 1px solid var(--ds-line); }
+.ds-diag-sources .ds-chip { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.ds-diag-sources code { font-family: var(--ds-mono); }
+.ds-diag-caption { margin-bottom: 4px; color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-diag-links { display: flex; flex-wrap: wrap; gap: 5px; }
+.ds-app .ds-diag-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: 999px;
+  background: var(--ds-surface);
+  color: var(--ds-fg);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-1);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ds-app .ds-diag-link:hover { background: var(--ds-hover); }
+.ds-diag-faint { color: var(--ds-faint); font-size: var(--ds-fs-s); }
+.ds-diag-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: 14px;
+  background: var(--ds-raised);
+}
+.ds-diag-plan-grid { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: var(--ds-fs-s); }
+.ds-diag-plan-ba { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+.ds-diag-counts { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ds-diag-text { margin: 0; font-size: var(--ds-fs-2); overflow-wrap: anywhere; }
+.ds-diag-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ds-surface);
+  font-family: var(--ds-mono);
+  font-size: var(--ds-fs-s);
+}
+.ds-diag-cmd code { min-width: 0; overflow-wrap: anywhere; }
+.ds-diag-callout { color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-diag-fixes { margin: 0; padding-left: 18px; font-size: var(--ds-fs-1); line-height: 1.6; }
+.ds-diag-jobs { flex: none; overflow: visible; border-radius: 12px; }
+.ds-diag-jobs:empty { display: none; }
+.ds-diag-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-line);
+  color: var(--ds-faint);
+  font-size: var(--ds-fs-1);
+}
+.ds-diag-foot code { font-family: var(--ds-mono); }
+
+/* Checks: the summary strip over the split */
+.ds-diag-strip {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 16px;
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
+}
+.ds-diag-strip-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.ds-diag-strip-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-diag-strip-counts b { color: var(--ds-fg); font-variant-numeric: tabular-nums; }
+.ds-diag-strip-facts { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-diag-bar { display: flex; gap: 2px; height: 5px; overflow: hidden; border-radius: 999px; background: var(--ds-raised); }
+.ds-diag-bar-ok,
+.ds-diag-bar-warn,
+.ds-diag-bar-err,
+.ds-diag-bar-skip { border-radius: 999px; }
+.ds-diag-bar-ok { background: var(--ds-dot-ok); }
+.ds-diag-bar-warn { background: var(--ds-dot-warn); }
+.ds-diag-bar-err { background: var(--ds-dot-err); }
+.ds-diag-bar-skip { background: var(--ds-line-strong); }
+
+/* Narrow windows: the detail goes under the list; on a phone the page scrolls and the list keeps a
+   bounded inner scroll. */
+@media (max-width: 1200px) {
+  .ds-diag-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+  .ds-diag-subgrid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .ds-diag-split { flex: none; grid-template-rows: none; }
+  .ds-diag-scroll { max-height: 360px; overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-app .ds-diag-fpill,
+  .ds-app .ds-diag-row,
+  .ds-app .ds-diag-link { transition: none; }
+}

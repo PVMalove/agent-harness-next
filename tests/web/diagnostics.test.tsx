@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../../harness/console/frontend/src/App";
 import { exportName, exportPayload } from "../../harness/console/frontend/src/diagnostics/exportReport";
 import { LanguageProvider, checkRationale } from "../../harness/console/frontend/src/i18n";
@@ -49,7 +51,8 @@ function renderDiagnostics(report: unknown = HEALTH_REPORT, language = "") {
   act(() => socket.reply(screenPage(request.id, "diagnostics.snapshot", JSON.stringify(report), { cached: true, age: 2 })));
   replyFeatures(socket);
   act(() => fireEvent.click(document.querySelector("#diagnostics-tab-checks-button")!));
-  const catalog = socket.request("job.catalog");
+  // The diagnostics command panel lives in the check detail; the configuration one asks too.
+  const catalog = [...socket.sent].reverse().find((body) => body.type === "job.catalog" && body.section === "diagnostics")!;
   act(() =>
     socket.reply({ v: 1, id: catalog.id, type: "job.catalog", ok: true, commands: [FIX], cancel_reason: CANCEL_REASON }),
   );
@@ -65,12 +68,11 @@ describe("the Diagnostics route", () => {
   test("shows the report's own counts and lists the checks by severity", () => {
     const { socket } = renderDiagnostics();
     expect(socket.request("diagnostics.snapshot")).toMatchObject({ online: false, force: false });
-    expect(socket.request("job.catalog")).toMatchObject({ section: "diagnostics" });
     expect(document.querySelector("#diag-ok")?.textContent).toBe("2");
     expect(document.querySelector("#diag-warn")?.textContent).toBe("1");
     expect(document.querySelector("#diag-fail")?.textContent).toBe("1");
     expect(document.querySelector("#diag-skipped")?.textContent).toBe("1");
-    expect(document.querySelector("#diag-total")?.textContent).toBe("5 проверок");
+    expect(document.querySelector("#diagnostics-tab-checks-button")?.textContent).toBe("2Проверки5");
     expect(document.querySelector("#diag-checked")?.textContent).toContain("проверено 4 из 5");
     expect(rows()).toEqual(["hooks.policy", "environment.uv", "tracker.online", "files.lock", "directories.sandboxes"]);
     expect(within(detail()).getAllByText("Нет .harness/hook-policy.json").length).toBe(1);
@@ -79,7 +81,7 @@ describe("the Diagnostics route", () => {
     );
     expect(within(detail()).getByText("Запустите обновление")).toBeTruthy();
     expect(within(detail()).getByText("harness update .")).toBeTruthy();
-    expect(within(detail()).getByText("Hooks проекта")).toBeTruthy();
+    expect(within(detail()).getByText(/^Hooks проекта · /)).toBeTruthy();
   });
 
   test("a check the kernel catalog does not describe keeps the explicit no-data rationale", () => {
@@ -89,7 +91,7 @@ describe("the Diagnostics route", () => {
     act(() => fireEvent.click(document.querySelector('[data-check="tracker.online"]')!));
     const why = within(detail()).getByText("Почему важно").nextElementSibling as HTMLElement;
     expect(why.textContent).toBe("нет данных · обоснование для проверки не записано");
-    expect(why.className).toContain("no-data");
+    expect(why.getAttribute("data-rationale")).toBe("none");
   });
 
   test("the title facts end with the snapshot time, not the cache age", () => {
@@ -192,7 +194,7 @@ describe("the Diagnostics route", () => {
     expect(within(list).getByText("Менеджер пакетов uv")).toBeTruthy();
     expect(within(list).getAllByText("Ошибка").length).toBeGreaterThan(0);
     expect(within(list).getAllByText("Норма").length).toBeGreaterThan(0);
-    expect(within(detail()).getByRole("heading", { level: 3, name: "Политика хуков" })).toBeTruthy();
+    expect(within(detail()).getByRole("heading", { level: 2, name: "Политика хуков" })).toBeTruthy();
     act(() => fireEvent.change(screen.getByRole("searchbox"), { target: { value: "менеджер пакетов" } }));
     expect(rows()).toEqual(["environment.uv"]);
   });
@@ -208,8 +210,8 @@ describe("the Diagnostics route", () => {
   test("in English the page labels and the check groups are translated", () => {
     renderDiagnostics(HEALTH_REPORT, "?lang=en");
     expect(screen.getByRole("region", { name: "Health summary" })).toBeTruthy();
-    expect(within(detail()).getByText("Project hooks")).toBeTruthy();
-    expect(within(detail()).getByText("What to do")).toBeTruthy();
+    expect(within(detail()).getByText(/^Project hooks · /)).toBeTruthy();
+    expect(within(detail()).getByText("How to fix")).toBeTruthy();
   });
 });
 
@@ -250,7 +252,8 @@ describe("the Diagnostics Features tab", () => {
     const memory = document.querySelector('#features-list [data-feature="memory"]') as HTMLElement;
     expect(memory.getAttribute("data-state")).toBe("disabled");
     expect(within(memory).getAllByText("Выключена").length).toBeGreaterThan(0);
-    expect(memory.querySelector(".ds-status-off")).toBeTruthy();
+    // A switched off feature is the idle grey dot, never a status colour.
+    expect(memory.querySelector("i.ds-dot")?.className).toBe("ds-dot");
     // This tab mounts the configuration command panel only, never the diagnostics one.
     const sections = socket.sent.filter((body) => body.type === "job.catalog").map((body) => body.section);
     expect(sections).toEqual(["configuration"]);
@@ -268,23 +271,29 @@ describe("the Diagnostics Features tab", () => {
     expect(featureRows()).toEqual(["memory"]);
   });
 
-  test("the detail shows readiness, configuration and links; a feature without a key cannot be switched", () => {
+  test("the detail shows readiness, configuration and links at once; a feature without a key is config only", () => {
     renderFeatures();
     pick("git-guard");
     const detail = document.querySelector("#feature-detail") as HTMLElement;
     expect(within(detail).getAllByText("Файл хука отсутствует").length).toBe(1);
-    expect(within(detail).getByText(".claude/hooks/block-pr-merge.sh")).toBeTruthy();
-    const toggle = screen.getByRole("switch");
-    expect(toggle.getAttribute("aria-disabled")).toBe("true");
-    expect(toggle.getAttribute("aria-describedby")).toBe("feature-switch-reason");
-    expect(document.querySelector("#feature-switch-reason")?.textContent).toBe("Нет булевого ключа конфигурации для переключения");
+    expect(within(detail).getAllByText(".claude/hooks/block-pr-merge.sh").length).toBeGreaterThan(0);
+    // No tabs inside the detail (v4 R2): readiness, configuration and links are all shown.
+    expect(detail.querySelector("[role=tablist]")).toBeNull();
+    expect(detail.querySelector("#feature-detail-ready")).toBeTruthy();
+    expect(detail.querySelector("#feature-detail-config")).toBeTruthy();
+    expect(detail.querySelector("#feature-detail-links")).toBeTruthy();
+    // Without a boolean key there is no switch and no switch plan: the chip says why.
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(document.querySelector("#feature-plan")).toBeNull();
+    const reason = document.querySelector("#feature-switch-reason") as HTMLElement;
+    expect(reason.textContent).toBe("Только конфиг: Нет булевого ключа конфигурации для переключения");
     pick("memory");
-    act(() => fireEvent.click(document.querySelector("#feature-detail-tab-config-button")!));
     expect(within(document.querySelector("#feature-detail-config") as HTMLElement).getByText("memory.enabled")).toBeTruthy();
+    expect(document.querySelector("#feature-plan")).toBeTruthy();
     pick("orchestration");
-    act(() => fireEvent.click(document.querySelector("#feature-detail-tab-links-button")!));
     const links = document.querySelector("#feature-detail-links") as HTMLElement;
-    expect(within(links).getByRole("button", { name: /Контейнерный executor/ })).toBeTruthy();
+    act(() => fireEvent.click(within(links).getByRole("button", { name: /Контейнерный executor/ })));
+    expect(document.querySelector('#features-list [data-feature="containers"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 
   test("a pending configuration write disables every switch with its reason", () => {
@@ -299,7 +308,7 @@ describe("the Diagnostics Features tab", () => {
     pick("memory");
     const count = (id: string, state: string) => Number(document.querySelector(`#${id} [data-state="${state}"] b`)?.textContent);
     const plan = document.querySelector("#feature-plan") as HTMLElement;
-    expect(within(plan).getByText("Выключена → Частично")).toBeTruthy();
+    expect(within(plan).getByText(/Выключена → Частично/)).toBeTruthy();
     expect(count("feature-plan-before", "disabled")).toBe(4);
     expect(count("feature-plan-after", "disabled")).toBe(3);
     expect(count("feature-plan-after", "partial")).toBe(count("feature-plan-before", "partial") + 1);
@@ -316,7 +325,7 @@ describe("the Diagnostics Features tab", () => {
     renderFeatures(snapshot);
     pick("retry");
     const count = (id: string, state: string) => Number(document.querySelector(`#${id} [data-state="${state}"] b`)?.textContent);
-    expect(within(document.querySelector("#feature-plan") as HTMLElement).getByText("Выключена → Не работает")).toBeTruthy();
+    expect(within(document.querySelector("#feature-plan") as HTMLElement).getByText(/Выключена → Не работает/)).toBeTruthy();
     expect(count("feature-plan-after", "not_working")).toBe(count("feature-plan-before", "not_working") + 1);
   });
 });
@@ -425,5 +434,106 @@ describe("switching a feature", () => {
     const alert = document.querySelector("#feature-write-error") as HTMLElement;
     expect(alert.getAttribute("data-stale")).toBe("true");
     expect(alert.textContent).toBe(`Конфликт версии конфигурации: ${stale}`);
+  });
+});
+
+/** The body of the rule whose selector is exactly `selector` in the Diagnostics sheet. */
+function diagnosticsRule(selector: string): string {
+  const css = readFileSync(resolve(__dirname, "../../harness/console/frontend/src/styles/ds-screen-diagnostics.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.trim() === selector).map((m) => m[2]!).join(";");
+}
+
+describe("the v4 Checks tab (RFC R2)", () => {
+  beforeEach(() => FakeSocket.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  test("the search is one compact 34 px row above the list, never stretched by it", () => {
+    renderDiagnostics();
+    const island = document.querySelector("#diag-checks") as HTMLElement;
+    const search = island.querySelector(":scope > .ds-diag-search") as HTMLElement;
+    expect(search).toBeTruthy();
+    expect(search.querySelector("input[type=search]")).toBeTruthy();
+    // The search and the filters sit outside the scrolling list.
+    expect(search.closest("#diag-list")).toBeNull();
+    expect(island.querySelector(":scope > .ds-diag-filters [data-diag-filter]")).toBeTruthy();
+    const rule = diagnosticsRule(".ds-diag-search");
+    const px = (prop: string) => Number(new RegExp(`(?:^|;)\\s*${prop}:\\s*(\\d+)px`).exec(rule)?.[1]);
+    expect(px("height")).toBe(34);
+    expect(px("max-height")).toBeLessThanOrEqual(36);
+    expect(diagnosticsRule(".ds-diag-master > .ds-diag-search")).toMatch(/flex:\s*none/);
+  });
+
+  test("the check list scrolls inside its island; the split takes the free height of the page", () => {
+    renderDiagnostics();
+    const list = document.querySelector("#diag-list") as HTMLElement;
+    expect(list.parentElement?.id).toBe("diag-checks");
+    expect(list.classList.contains("ds-panel-body")).toBe(true);
+    expect(list.getAttribute("data-scroll")).toBe("list");
+    expect(list.getAttribute("role")).toBe("region");
+    expect(list.getAttribute("tabindex")).toBe("0");
+    expect(list.querySelectorAll("[data-check]")).toHaveLength(5);
+    expect(diagnosticsRule(".ds-diag-scroll")).toMatch(/overflow-y:\s*auto/);
+    expect(diagnosticsRule(".ds-diag-split")).toMatch(/min-height:\s*0/);
+    expect(diagnosticsRule(".ds-diag-master")).toMatch(/overflow:\s*hidden/);
+  });
+
+  test("«Как исправить» shows the remedy and copies its command", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderDiagnostics();
+    const howto = document.querySelector("#diag-howto") as HTMLElement;
+    expect(within(howto).getByText("Как исправить")).toBeTruthy();
+    expect(within(howto).getByText("Запустите обновление")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(howto).getByRole("button", { name: "Копировать" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("harness update .");
+    expect(within(howto).getByRole("button", { name: "Скопировано ✓" })).toBeTruthy();
+    expect(within(howto).getByRole("status").textContent).toBe("Команда скопирована");
+    // A check without a command offers nothing to copy and says so.
+    act(() => fireEvent.click(document.querySelector('[data-check="environment.uv"]')!));
+    expect(document.querySelector("#diag-copy")).toBeNull();
+    expect(within(document.querySelector("#diag-howto") as HTMLElement).getByText("Команда отсутствует — проверьте настройки вручную")).toBeTruthy();
+  });
+
+  test("the summary strip names the report counts, the checked share, the groups and the mode", () => {
+    renderDiagnostics();
+    const strip = document.querySelector("#diag-summary") as HTMLElement;
+    expect(strip.querySelector(".ds-diag-bar")?.getAttribute("aria-hidden")).toBe("true");
+    expect(strip.querySelector<HTMLElement>(".ds-diag-bar-ok")?.style.width).toBe("40%");
+    expect(document.querySelector("#diag-checked")?.textContent).toMatch(/^проверено 4 из 5 · \d+ групп[аы]? · офлайн · /);
+    expect(document.querySelector("#diag-cli")?.textContent).toBe("harness health .");
+  });
+});
+
+describe("the v4 Features tab (RFC R2)", () => {
+  beforeEach(() => FakeSocket.reset());
+
+  test("the tabs bar notes how many features switch from the console", () => {
+    renderFeatures();
+    const switchable = FEATURES.features.filter((item) => item.toggle !== null).length;
+    expect(document.querySelector("#features-note")?.textContent).toBe(
+      `Выключенная функция не считается ошибкой · ${switchable} из 26 переключаются из консоли`,
+    );
+  });
+
+  test("the feature list scrolls inside its island under the search and the state pills", () => {
+    renderFeatures();
+    const island = document.querySelector("#features-list") as HTMLElement;
+    const body = island.querySelector(":scope > .ds-panel-body") as HTMLElement;
+    expect(body.getAttribute("data-scroll")).toBe("list");
+    expect(body.querySelectorAll("[data-feature]")).toHaveLength(26);
+    expect(island.querySelector(":scope > .ds-diag-tools .ds-diag-search input[type=search]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Не работают 2" }).getAttribute("data-feature-filter")).toBe("not_working");
+  });
+
+  test("«Применить через подтверждение» opens the confirmed configuration write", () => {
+    const { socket } = renderToggle();
+    pick("memory");
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Применить через подтверждение" })));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("configuration-apply")).toBeTruthy();
+    act(() => fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" })));
+    expect(starts(socket)).toEqual([]);
   });
 });

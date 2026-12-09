@@ -2,22 +2,22 @@
    snapshot pages, the list filters and selects, the export downloads under the real CSP, a fix
    job's report replaces the view, and the page fits 1440 and 390 px without horizontal overflow.
 
-   Manual mockup-conformance checklist (docs/design/web-console-mockups, route #diagnostics):
-   - [x] Title: h1, subtitle, facts (total checks, groups, mode, cache), actions «Проверить»,
-         «Экспорт», «Обновление».
-   - [x] «Сводка здоровья»: four counters and the health strip from the report summary, the
-         Офлайн/Онлайн switch, the checked count and the CLI line.
-   - [x] «Проверки»: chips Все/Проблемы/Пропущено/Пройдено with the summary counts, search, rows
-         sorted fail → warn → skip → ok with status icon, check title, group · message and status word.
-   - [x] Master-detail of equal height; the detail shows pill, group, id, message, «Как исправить:»,
-         the manual command with «Копировать команду», the source line and the skip callout.
-   - [x] «Экспорт» saves JSON of the visible checks with the filter (Blob, no CSP change).
-   - Deviations: every check of the report instead of the mockup's «7 ключевых»; «Что проверено» is
-     the check message and «Почему важно» the kernel catalog of check rationales; «Исправить» runs the section's
-     server fix command (all internal fixers, as `harness health --fix`), not a per-check plan;
-     no jump links from a check (TUI-only routes); no download/search icons (not in the icon set). */
+   Design v4 R2 conformance (docs/rfc/web-console-v4.md, mockup diagnostics.html, «Проверки»):
+   - [x] Title with the subtitle on its baseline, actions «Экспорт JSON» and «Проверить».
+   - [x] Unified pill tabs «Функции» / «Проверки» with counts; the CLI line and Офлайн/Онлайн on the right.
+   - [x] Summary strip: four counts with dots, «проверено N из M · groups · mode · time», the 5 px bar.
+   - [x] List island: a compact search row (34 px, at most 36), the filter pills Все/Проблемы/
+         Пропущено/Пройдено with the summary counts, rows sorted fail → warn → skip → ok with a
+         status dot, the check title, group · message and the status word; the list scrolls inside.
+   - [x] Detail island: dot and title, group · status, «Исправить», «Что проверено» / «Почему
+         важно», the block «Как исправить» with the copyable command, the skip callout, the source
+         line at the bottom.
+   - Deviations: every check of the report; «Почему важно» is the kernel catalog of check
+     rationales; «Исправить» runs the section's server fix command (all internal fixers, as
+     `harness health --fix`), not a per-check plan. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, WebSocketRoute } from "@playwright/test";
 
@@ -27,6 +27,7 @@ const base = () => process.env.CONSOLE_BASE_URL!;
 const read = (name: string) => JSON.parse(readFileSync(resolve(__dirname, "fixtures", name), "utf-8")) as Body;
 const HOME = read("home-snapshot.json");
 const REPORT = read("diagnostics-report.json");
+const FEATURES = read("features-snapshot.json");
 
 const FIX_COMMAND = {
   command_id: "diagnostics-fix",
@@ -73,6 +74,8 @@ async function mockSocket(page: Page, onStart: (ws: WebSocketRoute, request: Bod
         const offset = Number(request.offset);
         const next = Math.min(text.length, offset + Math.floor(text.length / 3));
         send(ws, { id, type: "snapshot.page", text: text.slice(offset, next), next, done: next >= text.length });
+      } else if (request.type === "features.snapshot") {
+        send(ws, { id, type: "features.snapshot", ...FEATURES });
       } else if (request.type === "job.catalog") {
         send(ws, { id, type: "job.catalog", commands: [FIX_COMMAND, ONLINE_FIX], cancel_reason: "Отмена останавливает команду; уже внесённые изменения не откатываются." });
       } else if (request.type === "job.list") {
@@ -91,7 +94,7 @@ async function open(page: Page, width: number) {
   await page.goto(`${base()}/#/diagnostics`);
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
   await page.getByRole("tab", { name: /Проверки/ }).click();
-  await expect(page.locator("#diag-total")).toHaveText("12 проверок");
+  await expect(page.locator("#diag-checked")).toContainText("из 12");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
@@ -106,7 +109,7 @@ test("the paged report is read to its end and filters and selects", async ({ pag
   await page.getByRole("button", { name: "Пропущено 2" }).click();
   await expect(rows(page)).toHaveCount(2);
   await rows(page).nth(1).click();
-  await expect(page.locator("#diag-detail .diag-callout")).toBeVisible();
+  await expect(page.locator("#diag-detail #diag-skip-note")).toBeVisible();
   await page.getByRole("button", { name: "Все 12" }).click();
   await page.getByRole("searchbox").fill("repo map");
   await expect(rows(page)).toHaveCount(1);
@@ -171,11 +174,13 @@ for (const width of [1440, 390]) {
   test(`diagnostics at ${width} px`, async ({ page }) => {
     await mockSocket(page);
     await open(page, width);
-    await expect(page.locator(".command-panel [data-command]")).toHaveCount(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // The search row stays compact (R2: 34 px, at most 36) whatever the list below it holds.
+    const search = await page.locator("#diag-checks .ds-diag-search").boundingBox();
+    expect(search!.height).toBeLessThanOrEqual(36);
     if (width > 600) {
-      // The check list panel runs down to the window's bottom edge and scrolls inside; so does
-      // the detail panel.
+      // The window never scrolls (ovY = 0); the check list and the detail scroll inside their islands.
+      expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - document.scrollingElement!.clientHeight)).toBe(0);
       for (const panel of ["#diag-checks", "#diag-detail-panel"]) {
         const box = await page.locator(`${panel} .ds-panel-body`).evaluate((body) => ({
           ...body.getBoundingClientRect().toJSON(),
@@ -185,9 +190,25 @@ for (const width of [1440, 390]) {
         expect(box.bottom).toBeLessThanOrEqual(900);
         expect(box.overflow).toBe("auto");
       }
-      const body = page.locator("#diag-detail .diag-detail-body");
+      const body = page.locator("#diag-detail");
       await expect(body).toHaveAttribute("role", "region");
       await expect(body).toHaveAttribute("tabindex", "0");
     }
   });
 }
+
+test("both tabs have no WCAG 2.1 AA violation inside the page content", async ({ page }) => {
+  await mockSocket(page);
+  await open(page, 1440);
+  const violations = async () =>
+    (await new AxeBuilder({ page }).include("main#content").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations.map(
+      (violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
+    );
+  expect(await violations()).toEqual([]);
+  await page.getByRole("tab", { name: /Функции/ }).click();
+  await expect(page.locator("#features-list [data-feature]")).toHaveCount(26);
+  expect(await violations()).toEqual([]);
+  await page.locator('#features-list [data-feature="memory"]').click();
+  await expect(page.locator("#feature-plan")).toBeVisible();
+  expect(await violations()).toEqual([]);
+});

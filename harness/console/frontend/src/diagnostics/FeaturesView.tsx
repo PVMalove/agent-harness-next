@@ -1,24 +1,27 @@
-/* The Features tab of Diagnostics (features.snapshot): the feature list grouped by category with
-   filters by state and category and a search, the selected feature with the tabs Готовность /
-   Конфигурация / Связи, and the switch plan aside with the state counts before and after.
-   A switch is enabled only for a feature with a boolean configuration key and while no
-   configuration write is pending; the page decides what a switch does. */
+/* The Features tab of Diagnostics (features.snapshot), design v4 R2: a master-detail split. The
+   list island holds the search, the category select, the state filter pills and the features
+   grouped by category; the detail island shows the selected feature at once: readiness,
+   configuration with its sources, links, and the switch plan only for a feature with a boolean
+   configuration key. A switch is enabled only for such a feature and while no configuration write
+   is pending; the page decides what a switch does. */
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Panel, PipeTabs, StatusIcon, Switch } from "../ds";
-import type { Tone } from "../ds";
+import { Switch } from "../ds";
+import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { TabPanel } from "../views/Tabs";
 import { FEATURE_CATEGORIES, FEATURE_STATES, countsAfterToggle, stateCounts } from "../ws/features";
 import type { Feature, FeatureCategory, FeatureState, FeaturesSnapshot } from "../ws/features";
 import { STATE_WORD } from "./togglePlan";
 
-export const STATE_TONE: Readonly<Record<FeatureState, Tone>> = {
-  working: "ok",
-  partial: "warn",
-  not_working: "err",
-  disabled: "off",
+/** The dot of a feature state (v4 «5% Точки»): a switched off feature is the idle grey dot. */
+export const STATE_DOT: Readonly<Record<FeatureState, string>> = {
+  working: "ds-dot ds-dot-ok",
+  partial: "ds-dot ds-dot-warn",
+  not_working: "ds-dot ds-dot-err",
+  disabled: "ds-dot",
 };
+const LEVEL_DOT: Readonly<Record<"ok" | "warn" | "err", string>> = { ok: "ds-dot ds-dot-ok", warn: "ds-dot ds-dot-warn", err: "ds-dot ds-dot-err" };
+const LEVEL_WORD: Readonly<Record<"ok" | "warn" | "err", string>> = { ok: "Выполнено", warn: "Внимание", err: "Ошибка" };
 const STATE_LABEL = STATE_WORD;
 const FILTER_LABEL: Readonly<Record<FeatureState, string>> = {
   working: "Работают",
@@ -48,8 +51,6 @@ const SOURCE_KIND: Readonly<Record<string, string>> = {
 export const NO_KEY_REASON = "Нет булевого ключа конфигурации для переключения";
 export const PENDING_REASON = "Есть незавершённая запись конфигурации";
 
-type DetailTab = "ready" | "config" | "links";
-
 /** Why the switch of `feature` is disabled, or null when it can be used. */
 export function switchBlocked(snapshot: FeaturesSnapshot, feature: Feature): string | null {
   if (feature.toggle === null) return NO_KEY_REASON;
@@ -57,13 +58,15 @@ export function switchBlocked(snapshot: FeaturesSnapshot, feature: Feature): str
   return null;
 }
 
-function Counts({ counts, id }: { counts: Record<FeatureState, number>; id?: string }) {
+/** The state counts as the mockup's mono line «19 · 1 · 2 · 4», each figure named by its state. */
+function Counts({ counts, id }: { counts: Record<FeatureState, number>; id: string }) {
   const { t } = useI18n();
   return (
-    <span className="ds-feature-counts" id={id}>
-      {FEATURE_STATES.map((state) => (
+    <span className="ds-diag-counts" id={id}>
+      {FEATURE_STATES.map((state, index) => (
         <span key={state} data-state={state} title={t(FILTER_LABEL[state])}>
-          <StatusIcon tone={STATE_TONE[state]} label={t(FILTER_LABEL[state])} />
+          {index > 0 && <span aria-hidden="true"> · </span>}
+          <span className="ds-sr">{t(FILTER_LABEL[state])} </span>
           <b>{counts[state]}</b>
         </span>
       ))}
@@ -75,19 +78,21 @@ export function FeaturesView({
   snapshot,
   onToggle,
   alert,
+  commands,
 }: {
   snapshot: FeaturesSnapshot;
   /** Switching a feature to `enabled`; absent, the switch shows the plan only. */
   onToggle?: (feature: Feature, enabled: boolean) => void;
   /** A message for the selected feature's switch (a refused or stale write). */
   alert?: ReactNode;
+  /** The configuration command panel (confirmation and job output) under the detail. */
+  commands?: ReactNode;
 }) {
   const { t } = useI18n();
   const [filter, setFilter] = useState<FeatureState | "all">("all");
   const [category, setCategory] = useState<FeatureCategory | "all">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<DetailTab>("ready");
   const { features } = snapshot;
   const counts = stateCounts(features);
   const byId = useMemo(() => new Map(features.map((item) => [item.id, item])), [features]);
@@ -106,12 +111,12 @@ export function FeaturesView({
 
   const link = (id: string) => {
     const item = byId.get(id);
-    if (!item) return <span className="ds-tag" key={id}>{id}</span>;
+    if (!item) return <span className="ds-diag-link" key={id}>{id}</span>;
     return (
       <button
         key={id}
         type="button"
-        className="ds-btn ds-btn-sm"
+        className="ds-diag-link"
         onClick={() => {
           setFilter("all");
           setCategory("all");
@@ -119,30 +124,46 @@ export function FeaturesView({
           setSelected(id);
         }}
       >
-        <StatusIcon tone={STATE_TONE[item.state]} label={t(STATE_LABEL[item.state])} /> {t(item.name)}
+        <i className={STATE_DOT[item.state]} aria-hidden="true" />
+        {t(item.name)}
+        <span className="ds-sr"> · {t(STATE_LABEL[item.state])}</span>
       </button>
     );
   };
 
   const blocked = current ? switchBlocked(snapshot, current) : null;
   const on = current ? current.state !== "disabled" : false;
+  const pill = (state: FeatureState | "all", label: ReactNode, name: string) => (
+    <button
+      key={state}
+      type="button"
+      className="ds-diag-fpill"
+      aria-pressed={filter === state}
+      aria-label={name}
+      title={name}
+      data-feature-filter={state}
+      onClick={() => setFilter(state)}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <>
-      <div className="ds-toolbar ds-feature-filters" id="features-filters">
-        <div className="ds-filter" role="group" aria-label={t("Фильтр по состоянию")}>
-          <button type="button" aria-pressed={filter === "all"} data-feature-filter="all" onClick={() => setFilter("all")}>
-            {t("Все")} <b>{features.length}</b>
-          </button>
-          {FEATURE_STATES.map((state) => (
-            <button key={state} type="button" aria-pressed={filter === state} data-feature-filter={state} onClick={() => setFilter(state)}>
-              <StatusIcon tone={STATE_TONE[state]} /> {t(FILTER_LABEL[state])} <b>{counts[state]}</b>
-            </button>
-          ))}
-        </div>
-        <label className="ds-feature-category">
-          <span className="ds-sr">{t("Категория")}</span>
+    <div className="ds-diag-split">
+      <section className="ds-panel ds-diag-master" id="features-list" aria-label={t("Список функций")}>
+        <div className="ds-diag-tools">
+          <label className="ds-diag-search">
+            <Icon name="search" className="ds-ic-sm" />
+            <input
+              type="search"
+              value={query}
+              placeholder={t("Найти функцию…")}
+              aria-label={t("Найти функцию")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
           <select
-            className="ds-select"
+            className="ds-diag-select"
             aria-label={t("Категория")}
             value={category}
             onChange={(event) => setCategory(event.target.value as FeatureCategory | "all")}
@@ -154,207 +175,207 @@ export function FeaturesView({
               </option>
             ))}
           </select>
-        </label>
-        <span className="ds-feature-note">{t("Выключенная функция не считается ошибкой")}</span>
-      </div>
-
-      <div className="ds-features">
-        <Panel title={t("Функции")} count={`${visible.length}/${features.length}`} fill scroll="list" id="features-list" label={t("Список функций")}>
-          <div className="ds-toolbar ds-toolbar-flat">
-            <label className="ds-search">
-              <span className="ds-sr">{t("Найти функцию")}</span>
-              <input
-                className="ds-input"
-                type="search"
-                value={query}
-                placeholder={t("Найти функцию")}
-                aria-label={t("Найти функцию")}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-          </div>
+        </div>
+        <div className="ds-diag-filters" role="group" aria-label={t("Фильтр по состоянию")}>
+          {pill("all", `${t("Все")} ${features.length}`, `${t("Все")} ${features.length}`)}
+          {FEATURE_STATES.map((state) =>
+            pill(
+              state,
+              <>
+                <i className={STATE_DOT[state]} aria-hidden="true" />
+                {counts[state]}
+              </>,
+              `${t(FILTER_LABEL[state])} ${counts[state]}`,
+            ),
+          )}
+        </div>
+        <div className="ds-panel-body ds-diag-scroll" data-scroll="list" role="region" tabIndex={0} aria-label={t("Функции")}>
           {groups.length === 0 ? (
-            <p className="ds-empty">{t("Нет функций для этого фильтра")}</p>
+            <p className="ds-diag-none">{t("Нет функций для этого фильтра")}</p>
           ) : (
             groups.map(([key, items]) => (
-              <div key={key} className="ds-feature-group" data-category={key}>
-                <h3 className="ds-group-title">
-                  {t(CATEGORY_LABEL[key])} · {items.length}
-                </h3>
+              <div key={key} className="ds-diag-group" data-category={key}>
+                <h3 className="ds-diag-group-label">{t(CATEGORY_LABEL[key])}</h3>
                 {items.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    className="ds-row ds-row-button"
+                    className="ds-diag-row"
                     data-feature={item.id}
                     data-state={item.state}
                     aria-pressed={current?.id === item.id}
                     onClick={() => setSelected(item.id)}
                   >
-                    <StatusIcon tone={STATE_TONE[item.state]} label={t(STATE_LABEL[item.state])} />
-                    <span className="ds-row-main">
-                      <span className="ds-row-title">{t(item.name)}</span>
-                      <span className="ds-row-sub">{t(item.description)}</span>
+                    <i className={STATE_DOT[item.state]} aria-hidden="true" />
+                    <span className="ds-diag-row-main">
+                      <b>{t(item.name)}</b>
+                      <small>{t(item.description)}</small>
                     </span>
-                    <span className="ds-row-end">{t(STATE_LABEL[item.state])}</span>
+                    <span className="ds-diag-row-end">
+                      {item.toggle !== null && (
+                        <span title={t("Переключается из консоли")} aria-hidden="true">
+                          ⇄{" "}
+                        </span>
+                      )}
+                      {t(STATE_LABEL[item.state])}
+                    </span>
                   </button>
                 ))}
               </div>
             ))
           )}
-        </Panel>
+        </div>
+      </section>
 
-        <Panel
-          title={current ? t(current.name) : t("Функция")}
-          id="feature-detail"
-          fill
-          scroll="text"
-          label={t("Функция")}
-          meta={current ? `${t(CATEGORY_LABEL[current.category])} · ${t(STATE_LABEL[current.state])}` : undefined}
-          actions={
-            current ? (
-              <span className="ds-feature-switch">
-                <Switch
-                  id="feature-switch"
-                  checked={on}
-                  disabled={blocked !== null || onToggle === undefined}
-                  describedBy={blocked !== null ? "feature-switch-reason" : undefined}
-                  label={t("Функция «{name}»", { name: t(current.name) })}
-                  onChange={(next) => onToggle?.(current, next)}
-                />
-                <span>{on ? t("вкл") : t("выкл")}</span>
-              </span>
-            ) : undefined
-          }
-        >
+      <section className="ds-panel ds-diag-detail" id="feature-detail" aria-label={t("Функция")}>
+        <div className="ds-panel-body ds-diag-card" data-scroll="text" role="region" tabIndex={0} aria-label={t("Функция")}>
           {current === null ? (
-            <p className="ds-empty">{t("Выберите функцию")}</p>
+            <p className="ds-diag-none">{t("Выберите функцию")}</p>
           ) : (
-            <div className="ds-feature-detail" data-feature={current.id}>
-              <div className="ds-feature-head">
-                <StatusIcon tone={STATE_TONE[current.state]} label={t(STATE_LABEL[current.state])} />
-                <p className="ds-sub">{t(current.description)}</p>
+            <>
+              <div className="ds-diag-head" data-feature={current.id}>
+                <div className="ds-diag-head-main">
+                  <div className="ds-diag-title">
+                    <i className={STATE_DOT[current.state]} aria-hidden="true" />
+                    <h2>{t(current.name)}</h2>
+                    <span className="ds-chip">
+                      {t(CATEGORY_LABEL[current.category])} · {t(STATE_LABEL[current.state])}
+                    </span>
+                  </div>
+                  <p className="ds-diag-desc">{t(current.description)}</p>
+                </div>
+                {current.toggle === null ? (
+                  <span className="ds-chip" id="feature-switch-reason" title={t(NO_KEY_REASON)}>
+                    {t("Только конфиг")}
+                    <span className="ds-sr">: {t(NO_KEY_REASON)}</span>
+                  </span>
+                ) : (
+                  <span className="ds-diag-switch">
+                    <span aria-hidden="true">{on ? t("Вкл") : t("Выкл")}</span>
+                    <Switch
+                      id="feature-switch"
+                      checked={on}
+                      disabled={blocked !== null || onToggle === undefined}
+                      describedBy={blocked !== null ? "feature-switch-reason" : undefined}
+                      label={t("Функция «{name}»", { name: t(current.name) })}
+                      onChange={(next) => onToggle?.(current, next)}
+                    />
+                  </span>
+                )}
               </div>
-              {blocked !== null && (
-                <p className="ds-note" id="feature-switch-reason">
+              {blocked !== null && current.toggle !== null && (
+                <p className="ds-diag-note" id="feature-switch-reason">
                   {t(blocked)}
                 </p>
               )}
               {alert}
-              <PipeTabs
-                id="feature-detail"
-                label={t("Функция")}
-                value={tab}
-                onChange={(id) => setTab(id as DetailTab)}
-                tabs={[
-                  { id: "ready", label: t("Готовность"), count: current.requirements.length },
-                  { id: "config", label: t("Конфигурация"), count: current.settings.length },
-                  { id: "links", label: t("Связи"), count: current.depends_on.length + current.required_by.length },
-                ]}
-              />
-              <TabPanel id="feature-detail" tab="ready" value={tab}>
-                <div id="feature-detail-ready">
-                  {current.state === "disabled" && (
-                    <p className="ds-alert">
-                      <b>{t("Функция выключена.")}</b> {t(current.off_effect)} {t("Требования показаны для справки.")}
-                    </p>
-                  )}
-                  {current.requirements.length === 0 ? (
-                    <p className="ds-empty">{t("Требований нет")}</p>
-                  ) : (
-                    <ul className="ds-rows">
-                      {current.requirements.map((item, index) => (
-                        <li className="ds-row" key={index} data-level={item.state}>
-                          <StatusIcon tone={item.state} label={t(item.state === "ok" ? "Выполнено" : item.state === "warn" ? "Внимание" : "Ошибка")} />
-                          <span className="ds-row-main">
-                            <span className="ds-row-title">{t(item.title)}</span>
-                            {item.detail && <code className="ds-row-sub">{item.detail}</code>}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+
+              <div className="ds-diag-box" id="feature-detail-ready">
+                <div className="ds-diag-box-head">
+                  <span>{t("Готовность")}</span>
+                  <span className="ds-chip">{current.requirements.length}</span>
                 </div>
-              </TabPanel>
-              <TabPanel id="feature-detail" tab="config" value={tab}>
-                <div id="feature-detail-config">
+                {current.state === "disabled" && (
+                  <p className="ds-diag-note">
+                    <b>{t("Функция выключена.")}</b> {t(current.off_effect)} {t("Требования показаны для справки.")}
+                  </p>
+                )}
+                {current.requirements.length === 0 ? (
+                  <span className="ds-diag-faint">{t("Требований нет")}</span>
+                ) : (
+                  current.requirements.map((item, index) => (
+                    <div className="ds-diag-req" key={index} data-level={item.state}>
+                      <i className={LEVEL_DOT[item.state]} aria-hidden="true" />
+                      <div>
+                        <b>
+                          <span className="ds-sr">{t(LEVEL_WORD[item.state])}: </span>
+                          {t(item.title)}
+                        </b>
+                        {item.detail && <code>{item.detail}</code>}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="ds-diag-subgrid">
+                <div className="ds-diag-box" id="feature-detail-config">
+                  <div className="ds-diag-box-head">
+                    <span>{t("Конфигурация и источники")}</span>
+                    <span className="ds-chip">{current.settings.length}</span>
+                  </div>
                   {current.settings.length === 0 ? (
-                    <p className="ds-empty">{t("Функция не читает ключей конфигурации")}</p>
+                    <span className="ds-diag-faint">{t("Функция не читает ключей конфигурации")}</span>
                   ) : (
-                    <dl className="ds-kv">
+                    <dl className="ds-diag-kv">
                       {current.settings.map((item) => (
-                        <div className="ds-kv-row" key={`${item.file}:${item.path.join(".")}`}>
-                          <dt>
-                            <code>{item.path.join(".")}</code> <small>{item.file}</small>
-                          </dt>
-                          <dd>{item.value === null ? <span className="ds-faint">{t("не задано")}</span> : item.present ? item.value : t(item.value)}</dd>
+                        <div className="ds-diag-kv-row" key={`${item.file}:${item.path.join(".")}`}>
+                          <dt title={item.file}>{item.path.join(".")}</dt>
+                          <dd>{item.value === null ? <span className="ds-diag-faint">{t("не задано")}</span> : item.present ? item.value : t(item.value)}</dd>
                         </div>
                       ))}
                     </dl>
                   )}
-                  <h3 className="ds-group-title">{t("Источники")}</h3>
-                  <ul className="ds-rows">
+                  <div className="ds-diag-sources">
                     {current.sources.map((item) => (
-                      <li className="ds-row" key={`${item.kind}:${item.path}`}>
-                        <span className="ds-tag">{t(SOURCE_KIND[item.kind] ?? item.kind)}</span>
-                        <code className="ds-row-main">{item.path}</code>
-                      </li>
+                      <span className="ds-chip" key={`${item.kind}:${item.path}`}>
+                        {t(SOURCE_KIND[item.kind] ?? item.kind)}: <code>{item.path}</code>
+                      </span>
                     ))}
-                  </ul>
-                </div>
-              </TabPanel>
-              <TabPanel id="feature-detail" tab="links" value={tab}>
-                <div id="feature-detail-links" className="ds-grid-2">
-                  <div>
-                    <h3 className="ds-group-title">{t("Зависит от")}</h3>
-                    <div className="ds-feature-links">{current.depends_on.length ? current.depends_on.map(link) : <span className="ds-faint">{t("ничего")}</span>}</div>
-                  </div>
-                  <div>
-                    <h3 className="ds-group-title">{t("Нужна для")}</h3>
-                    <div className="ds-feature-links">{current.required_by.length ? current.required_by.map(link) : <span className="ds-faint">{t("ничего")}</span>}</div>
                   </div>
                 </div>
-              </TabPanel>
-            </div>
-          )}
-        </Panel>
 
-        <Panel title={t("План переключения")} id="feature-plan" fill scroll="text" label={t("План переключения")}>
-          {current === null ? (
-            <p className="ds-empty">{t("Выберите функцию")}</p>
-          ) : current.toggle === null ? (
-            <p className="ds-empty">{t("Плана нет: функция не переключается из консоли.")}</p>
-          ) : (
-            <div className="ds-feature-plan">
-              <dl className="ds-kv">
-                <div className="ds-kv-row">
-                  <dt>{t("Ключ")}</dt>
-                  <dd>
-                    {current.toggle.file} › {current.toggle.path.join(".")}
-                  </dd>
+                <div className="ds-diag-box" id="feature-detail-links">
+                  <div className="ds-diag-box-head">
+                    <span>{t("Связи")}</span>
+                    <span className="ds-chip">{current.depends_on.length + current.required_by.length}</span>
+                  </div>
+                  <div>
+                    <div className="ds-diag-caption">{t("Зависит от")}</div>
+                    <div className="ds-diag-links">{current.depends_on.length ? current.depends_on.map(link) : <span className="ds-diag-faint">{t("ничего")}</span>}</div>
+                  </div>
+                  <div>
+                    <div className="ds-diag-caption">{t("Нужна для")}</div>
+                    <div className="ds-diag-links">{current.required_by.length ? current.required_by.map(link) : <span className="ds-diag-faint">{t("ничего")}</span>}</div>
+                  </div>
                 </div>
-                <div className="ds-kv-row">
-                  <dt>{t("Действие")}</dt>
-                  <dd>{on ? t("Выключить") : t("Включить")}</dd>
-                </div>
-                <div className="ds-kv-row">
-                  <dt>{t("Состояние")}</dt>
-                  <dd>
-                    {t(STATE_LABEL[current.state])} → {t(STATE_LABEL[current.toggle.state_after])}
-                  </dd>
-                </div>
-              </dl>
-              <div className="ds-feature-ba">
-                <span>{t("Сейчас")}</span>
-                <Counts counts={counts} id="feature-plan-before" />
-                <span>{t("После")}</span>
-                <Counts counts={countsAfterToggle(features, current)} id="feature-plan-after" />
               </div>
-              <p className="ds-note">{t("Запись идёт через подтверждённое применение конфигурации; отмена ничего не меняет.")}</p>
-            </div>
+
+              {current.toggle !== null && (
+                <div className="ds-diag-plan" id="feature-plan">
+                  <div className="ds-diag-box-head">
+                    <span>{t("План переключения")}</span>
+                    <span className="ds-chip">
+                      {current.toggle.file} › {current.toggle.path.join(".")}
+                    </span>
+                  </div>
+                  <div className="ds-diag-plan-grid">
+                    <span>
+                      {t("Действие")}: <b>{on ? t("Выключить") : t("Включить")}</b>{" "}
+                      <span>
+                        ({t(STATE_LABEL[current.state])} → {t(STATE_LABEL[current.toggle.state_after])})
+                      </span>
+                    </span>
+                    <span className="ds-diag-plan-ba">
+                      {t("Сейчас")} <Counts counts={counts} id="feature-plan-before" /> → {t("После")}{" "}
+                      <Counts counts={countsAfterToggle(features, current)} id="feature-plan-after" />
+                    </span>
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-sm ds-btn-primary"
+                      disabled={blocked !== null || onToggle === undefined}
+                      onClick={() => onToggle?.(current, !on)}
+                    >
+                      {t("Применить через подтверждение")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
-        </Panel>
-      </div>
-    </>
+          {commands}
+        </div>
+      </section>
+    </div>
   );
 }

@@ -116,7 +116,7 @@ async function mockScreens(page: Page) {
 const SIZES: readonly [number, number][] = [[1920, 1080], [1920, 1010], [1920, 950], [1680, 950], [1440, 900]];
 /** Route -> the tab lists inside its tabs (aria-label) the sweep must reach. */
 const NESTED: Readonly<Record<string, readonly string[]>> = {
-  diagnostics: ["Функция"],
+  diagnostics: [],
   "update-harness": ["Как обновить"],
   "open-project": [],
   configuration: ["Файл"],
