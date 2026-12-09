@@ -170,9 +170,11 @@ def test_without_a_runtime_a_read_is_runtime_unavailable_and_falls_back_to_nothi
 class _CountingStore:
     """A store of ``count`` dispatches that counts the requests a view makes."""
 
-    def __init__(self, count: int, *, too_large: bool = False) -> None:
+    def __init__(
+        self, count: int, *, too_large: bool = False, directory: str = "dispatches"
+    ) -> None:
         self.records = {
-            f"dispatches/dispatch-{number}.json": {
+            f"{directory}/dispatch-{number}.json": {
                 "dispatch_id": f"dispatch-{number}",
                 "batch_id": "batch-a",
             }
@@ -216,20 +218,20 @@ def _view(store: _CountingStore, tmp_path: Path) -> state_view.StateView:
 
 
 def test_a_view_asks_for_a_whole_collection_after_a_few_point_reads(tmp_path: Path) -> None:
-    store = _CountingStore(50)
+    store = _CountingStore(50, directory="dispatch-status")
     view = _view(store, tmp_path)
 
-    found = [view.read(f"dispatches/dispatch-{number}.json") for number in range(50)]
+    found = [view.read(f"dispatch-status/dispatch-{number}.json") for number in range(50)]
 
     assert all(record is not None for record in found)
     assert store.requests == [
-        ([], ["dispatches/dispatch-0.json"]),
-        ([], ["dispatches/dispatch-1.json"]),
-        ([], ["dispatches/dispatch-2.json"]),
-        (["dispatches"], []),
+        ([], ["dispatch-status/dispatch-0.json"]),
+        ([], ["dispatch-status/dispatch-1.json"]),
+        ([], ["dispatch-status/dispatch-2.json"]),
+        (["dispatch-status"], []),
     ]
     assert view.revision == 7
-    assert view.read("dispatches/dispatch-none.json") is None
+    assert view.read("dispatch-status/dispatch-none.json") is None
 
 
 def test_a_filtered_collection_is_one_request_for_the_same_filter(tmp_path: Path) -> None:
@@ -257,13 +259,13 @@ def test_a_filtered_collection_is_one_request_for_the_same_filter(tmp_path: Path
 def test_a_view_that_is_refused_a_whole_collection_goes_on_with_point_reads(
     tmp_path: Path,
 ) -> None:
-    store = _CountingStore(8, too_large=True)
+    store = _CountingStore(8, too_large=True, directory="dispatch-status")
     view = _view(store, tmp_path)
 
-    found = [view.read(f"dispatches/dispatch-{number}.json") for number in range(8)]
+    found = [view.read(f"dispatch-status/dispatch-{number}.json") for number in range(8)]
 
     assert all(record is not None for record in found)
-    assert [request for request in store.requests if request[0]] == [(["dispatches"], [])]
+    assert [request for request in store.requests if request[0]] == [(["dispatch-status"], [])]
     assert len([request for request in store.requests if request[1]]) == 8
 
 

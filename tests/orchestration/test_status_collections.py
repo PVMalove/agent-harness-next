@@ -78,16 +78,20 @@ def _collections(
     return delivery._status_collections(view, batch_id, None)
 
 
-def test_whole_collections_are_read_once_when_they_fit_one_frame(tmp_path: Path) -> None:
+def test_the_statuses_and_batches_are_read_whole_and_the_dispatches_by_path(
+    tmp_path: Path,
+) -> None:
+    """The dispatches hold every brief and outgrow one frame on a long history: the runtime would
+    build that answer only to refuse it, so they are read by the path of each status."""
     store = _Store(refuse="none")
 
     statuses, dispatches, batches = _collections(store, tmp_path)
 
     assert len(statuses) == len(dispatches) == len(batches) == 2
-    assert store.filters == [
-        ("dispatch-status", None),
-        ("dispatches", None),
-        ("batches", None),
+    assert sorted(store.filters) == [("batches", None), ("dispatch-status", None)]
+    assert sorted(dispatches) == [
+        "dispatches/dispatch-batch-a.json",
+        "dispatches/dispatch-batch-b.json",
     ]
 
 

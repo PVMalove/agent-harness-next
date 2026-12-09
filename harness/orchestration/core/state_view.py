@@ -62,15 +62,16 @@ RECORD_DIRECTORIES = frozenset(
 
 # The collections of records a command may read one by one. After ``BULK_AFTER`` point reads in
 # one of them the view asks for the whole collection once: a call costs milliseconds, and a status
-# of hundreds of dispatches would otherwise make hundreds of calls.
+# of hundreds of dispatches would otherwise make hundreds of calls. ``dispatches`` and
+# ``context-packages`` are not among them: they hold a brief or a package of every dispatch, outgrow
+# one frame on a long history, and the runtime builds that whole answer before it refuses it (0.3 s
+# and 0.4 s on 874 dispatches). Their records are read by path, many at once through ``records``.
 BULK_COLLECTIONS = frozenset(
     {
         "batches",
         "plans",
-        "dispatches",
         "dispatch-status",
         "risk-assessments",
-        "context-packages",
         "checkpoints",
     }
 )
@@ -80,7 +81,10 @@ BULK_AFTER = 3
 # tenth of its batch. The whole `batches` of a long-lived project outgrows one runtime frame, so a reader
 # that needs every batch reads the plans whole and the batches by path, this many per read.
 BATCH_INDEX = "plans"
-BATCH_PATH_CHUNK = 50
+# The paths one ``state.read`` names when a reader reads many records by path: far below the frame
+# limit even for records of 160 KiB, the largest batch of a long history.
+PATH_CHUNK = 50
+BATCH_PATH_CHUNK = PATH_CHUNK
 
 # One ``state.read`` of a reader outside a view: the records by path of the collections and the
 # paths it names.
@@ -344,6 +348,27 @@ class StateView:
                 self._load([], [relative])
                 self._asked.add(relative)
         return self._records.get(relative)
+
+    def records(self, paths: Sequence[str]) -> dict[str, JsonObject]:
+        """The records at ``paths`` that the store holds, by path. The paths the view has not
+        asked for yet are read ``PATH_CHUNK`` per ``state.read``; each is asked for once."""
+        unknown = [
+            path
+            for path in dict.fromkeys(paths)
+            if path not in self._staged
+            and path.split("/", 1)[0] not in self._collections
+            and path not in self._asked
+        ]
+        for start in range(0, len(unknown), PATH_CHUNK):
+            chunk = unknown[start : start + PATH_CHUNK]
+            self._load([], chunk)
+            self._asked.update(chunk)
+        found: dict[str, JsonObject] = {}
+        for path in paths:
+            record = self._staged[path] if path in self._staged else self._records.get(path)
+            if record is not None:
+                found[path] = record
+        return found
 
     def _paths(self) -> set[str]:
         """The paths of the records the command can see: the fetched ones with its own staging."""

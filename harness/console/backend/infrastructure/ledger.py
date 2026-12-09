@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.orchestration.core.constants import LIVE_DISPATCH_STATES, STATE_REL
-from harness.orchestration.core.state_view import read_with_batches
+from harness.orchestration.core.state_view import PATH_CHUNK, read_with_batches
 from harness.orchestration.ledger.lifecycle import (
     JsonObject,
     LifecycleLedger,
@@ -150,8 +150,8 @@ def collect_decisions(repo: Path) -> DecisionsSnapshot:
         try:
             raw = read_with_batches(read, _BULK_COLLECTIONS)
             paths = _record_paths(raw)
-            if paths:
-                raw = {**raw, **read([], paths)}
+            for start in range(0, len(paths), PATH_CHUNK):
+                raw = {**raw, **read([], paths[start : start + PATH_CHUNK])}
         except RuntimeClientError as exc:
             return DecisionsSnapshot(unavailable=True, error_code=exc.code)
         collections = {

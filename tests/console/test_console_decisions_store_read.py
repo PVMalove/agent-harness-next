@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from harness.console.backend.infrastructure import ledger
+from harness.orchestration.core.state_view import PATH_CHUNK
 from harness.orchestration.runtime_client import RuntimeClientError, StateRead
 
 STORE: dict[str, object] = {
@@ -87,3 +88,34 @@ def test_only_the_dispatches_of_live_statuses_with_a_receipt_are_read(
         ["batches/b-1.json"],
         ["dispatches/d-live.json", "reports/d-rep.json"],
     ]
+
+
+def test_the_reports_are_read_in_bounded_chunks(
+    requests: list[dict[str, list[str]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A batch with many reported dispatches never asks for all their reports in one read."""
+    ids = [f"d-{index:03}" for index in range(PATH_CHUNK + 1)]
+    monkeypatch.setitem(
+        STORE,
+        "batches/b-1.json",
+        {
+            "batch_id": "b-1",
+            "state": "running",
+            "dispatches": [
+                {"dispatch_id": identifier, "role": "developer", "state": "reported"}
+                for identifier in ids
+            ],
+        },
+    )
+
+    snapshot = ledger.collect_decisions(tmp_path)
+
+    assert snapshot.total == len(ids)
+    report_reads = [
+        [path for path in request.get("paths", []) if path.startswith("reports/")]
+        for request in requests
+    ]
+    assert sorted(path for paths in report_reads for path in paths) == [
+        f"reports/{identifier}.json" for identifier in ids
+    ]
+    assert max(len(request.get("paths", [])) for request in requests) == PATH_CHUNK
