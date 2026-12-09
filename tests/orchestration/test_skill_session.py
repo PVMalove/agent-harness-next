@@ -610,6 +610,8 @@ def test_a_supervised_worker_sees_the_profile_and_the_links_return_after_it_exit
 def test_a_supervised_worker_stopped_with_sigterm_gets_its_links_back(
     main: Path, worktree: Path, brief: dict[str, object], runtime: str
 ) -> None:
+    if sys.platform == "win32":  # os.killpg and signal.SIGKILL are POSIX-only
+        pytest.skip("process groups are POSIX-only")
     before = link_state(worktree)
     process = start_adapter(
         main, worktree, brief, runtime, *runtime_binary(main, worktree, runtime, linger=60),
