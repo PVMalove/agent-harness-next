@@ -44,7 +44,10 @@ def _harness_files(repo: Path) -> dict[str, str]:
     return {
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(root.rglob("*"))
-        if path.is_file() and not path.is_symlink()
+        if path.is_file()
+        and not path.is_symlink()
+        # The runtime state (logs, scratch) is no harness file: a refusal journals itself there.
+        and ".sandboxes" not in path.relative_to(root).parts
     }
 
 
