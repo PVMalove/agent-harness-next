@@ -11,6 +11,38 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.2.0 — 9 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 9 · Changed: 3 · Fixed: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: web console v4. All 13 sections moved to the new design with a floating sidebar, a `⌘K` palette and light and dark themes. The screens got new server data: the dispatch brief in reports, the FMEA trigger feed, commit checks, the general Repo Map and capability contents. Console snapshots build faster, and the runtime store reads collections in pages and no longer meets the frame limit.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[Web console v4 design]:** All 13 sections of the web console moved to the new design: a floating collapsible sidebar, a `⌘K` palette to jump between sections, light and dark themes and shared pill tabs. Every screen shows real console-server data instead of placeholders. (#1417)
+    - **[Dispatch brief in reports]:** The dispatch card on the Reports and publishing screen shows its brief: role, purpose, definition of done, write and review scopes, constraints, verification commands and gates. The server returns only the listed fields and masks secrets in the text. (#1417)
+    - **[FMEA trigger feed]:** Hooks and CLI commands write FMEA triggers to `.harness/.sandboxes/logs/fmea-triggers.jsonl`, and the FMEA screen shows the recovery-attempt feed. An error without `FMEA:` appears in the feed as a stop that leads to RCA. (#1417)
+    - **[Commit checks]:** Agent activity shows the passed checks of every commit: tests before the commit, no assistant attribution and a branch that matches `branch_pattern`. (#1417)
+    - **[Role commit counter]:** A session row in Agent activity shows the number of the role's commits on the branch at once, without opening the Commits tab. (#1417)
+    - **[General Repo Map]:** Repo Map builds a general map without seeds and shows edge confidence and the files excluded by the budget. The Context Package has schema v5 with the `map_selection` and `ambiguous_references` fields. (#1417)
+    - **[Capability contents in Project]:** The Project screen shows the number of files, skills and hooks of every capability, counted from the install plan. (#1417)
+    - **[Skill profile writes]:** The Skill profiles tab in Settings applies changes with the `configuration-skill-profiles` command: it checks the file digest, validates the document and writes `.harness/skill-profiles.json` atomically. (#1417)
+    - **[Paged store reads]:** The runtime store `state.read` request has an optional `page` field (protocol 1.10, ADR 0049): the `audit` collection is read in pages and no longer meets the 15 MiB frame limit. A client reads the whole collection as before when the runtime is older than 1.10. Restart `harness-runtime` to remove the limit risk. (#1417)
+
+    **Changed**
+
+    - **[Faster console snapshots]:** The `recovery.view`, `harness.maintenance` and Home snapshots build faster: `recovery status` is about six times faster and parallel tree walks share one result. The limit of unfinished requests per connection grew from 4 to 8, so pages with several snapshots no longer get `busy`. (#1417)
+    - **[Batches read through plans]:** Runtime store readers take batches by plans and paths instead of reading the whole collection. Coordinator commands and console screens keep working when `batches`, `dispatches` and `context-packages` outgrow the frame limit. (#1417)
+    - **[Task titles in Repo Map]:** The task picker in Repo Map shows the ticket title, and the coverage and symbol kinds of a stale map are counted from that map with its commit marked. (#1417)
+
+    **Fixed**
+
+    - **[Decisions snapshot]:** Home and the decisions section read reports and dispatches from the runtime store by path, so the decisions snapshot no longer fails with `malformed_request` on a large store. (#1417)
+    - **[Names on Home]:** Topology nodes and health links on Home take their accessible name from the visible text and pass the axe check. (#1417)
+    - **[Label and update tests]:** The test of English labels of reports and orchestration reads the sources of the new design, and the test of a refused `harness update` does not count runtime state as a harness file. (#1417)
+
 ## v2.1.5 — 8 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 6 · Changed: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.5">Open on GitHub</a></p>
