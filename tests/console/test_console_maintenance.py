@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from harness.console.kernel.runner import HarnessRuns, capturing_runner
 
 
@@ -91,3 +93,45 @@ def test_a_streaming_runner_gets_the_live_output_callback(tmp_path: Path) -> Non
     assert run is not None
     runs.execute(run, Streaming(), tmp_path)
     assert seen == ["part"] and (run.phase, run.stdout) == ("completed", "part")
+
+
+def test_path_size_counts_regular_files_without_following_symlinks(tmp_path: Path) -> None:
+    from harness.console.kernel.maintenance import path_size
+
+    root = tmp_path / "tree"
+    (root / "a" / "b").mkdir(parents=True)
+    (root / "top.txt").write_bytes(b"x" * 10)
+    (root / "a" / "mid.bin").write_bytes(b"y" * 100)
+    (root / "a" / "b" / ".hidden").write_bytes(b"z" * 7)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "big").write_bytes(b"q" * 1000)
+    (root / "link-dir").symlink_to(outside, target_is_directory=True)
+    (root / "link-file").symlink_to(outside / "big")
+    (root / "dangling").symlink_to(tmp_path / "missing")
+
+    size = path_size(root)
+    assert (size.bytes, size.files) == (117, 3)
+    assert (path_size(root / "top.txt").bytes, path_size(root / "top.txt").files) == (10, 1)
+    assert (path_size(root / "link-dir").bytes, path_size(root / "link-dir").files) == (0, 0)
+
+
+def test_one_maintenance_load_sizes_each_path_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness.console.kernel import maintenance
+
+    calls: list[Path] = []
+    real = maintenance._walk_size
+
+    def counting(path: Path) -> maintenance.Size:
+        calls.append(path)
+        return real(path)
+
+    monkeypatch.setattr(maintenance, "_walk_size", counting)
+    cache: dict[Path, maintenance.Size] = {}
+    target = tmp_path / "d"
+    target.mkdir()
+    (target / "f").write_bytes(b"1234")
+    first = maintenance.path_size(target, cache)
+    second = maintenance.path_size(target, cache)
+    assert (first.bytes, second.bytes) == (4, 4)
+    assert calls == [target]

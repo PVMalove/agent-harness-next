@@ -28,29 +28,40 @@ class Size:
     files: int = 0
 
 
-def path_size(path: Path) -> Size:
-    """Count regular files without following symlinks or hiding inaccessible paths."""
+def _walk_size(path: Path) -> Size:
+    """Count regular files under `path` with one `os.scandir` pass: symlinks are never followed and
+    an unreadable directory raises, as `os.walk(..., onerror=raise)` did."""
     result = Size()
-
-    def count(candidate: Path) -> None:
-        info = candidate.lstat()
+    if path.is_symlink():
+        return result
+    if not path.is_dir():
+        info = path.lstat()
         if stat.S_ISREG(info.st_mode):
             result.bytes += info.st_size
             result.files += 1
-
-    if path.is_symlink():
         return result
-    if path.is_dir():
-
-        def fail(error: OSError) -> None:
-            raise error
-
-        for parent, _, files in os.walk(path, followlinks=False, onerror=fail):
-            for name in files:
-                count(Path(parent) / name)
-    else:
-        count(path)
+    pending = [os.fspath(path)]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    result.bytes += entry.stat(follow_symlinks=False).st_size
+                    result.files += 1
     return result
+
+
+def path_size(path: Path, cache: dict[Path, Size] | None = None) -> Size:
+    """Count regular files without following symlinks or hiding inaccessible paths. With `cache`,
+    one maintenance load sizes a path once although the soft plan, the hard plan and the worktree
+    sizes name it again."""
+    if cache is None:
+        return _walk_size(path)
+    if path not in cache:
+        cache[path] = _walk_size(path)
+    found = cache[path]
+    return Size(found.bytes, found.files)
 
 
 @dataclass
@@ -150,7 +161,7 @@ def _plan_from(value: object) -> CleanupPlan:
     )
 
 
-def summarize(plan: CleanupPlan) -> CleanupSummary:
+def summarize(plan: CleanupPlan, cache: dict[Path, Size] | None = None) -> CleanupSummary:
     summary = CleanupSummary(plan)
     root = Path(plan["root"])
     for item in plan["remove"]:
@@ -165,7 +176,7 @@ def summarize(plan: CleanupPlan) -> CleanupSummary:
             if parts[0] == "runs" and len(parts) > 1 and parts[1] in ("tests", "qa")
             else parts[0]
         )
-        size = path_size(path)
+        size = path_size(path, cache)
         row = summary.categories.setdefault(category, Size())
         row.bytes += size.bytes
         row.files += size.files
@@ -231,8 +242,9 @@ def _tree_size_from(value: object) -> tuple[Path, Size]:
 
 
 def load_maintenance(repo: Path) -> MaintenanceView:
-    soft = summarize(plan_cleanup(repo, "soft"))
-    hard = summarize(plan_cleanup(repo, "hard"))
+    sizes: dict[Path, Size] = {}
+    soft = summarize(plan_cleanup(repo, "soft"), sizes)
+    hard = summarize(plan_cleanup(repo, "hard"), sizes)
     try:
         trees = worktree_facts(repo)
     except ValueError as exc:
@@ -243,7 +255,7 @@ def load_maintenance(repo: Path) -> MaintenanceView:
             Path(hard.plan["root"])
         ):
             try:
-                view.tree_sizes[tree.path] = path_size(tree.path)
+                view.tree_sizes[tree.path] = path_size(tree.path, sizes)
             except OSError:
                 pass  # Unknown size stays unavailable, never becomes zero.
     return view
