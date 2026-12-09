@@ -196,7 +196,7 @@ export function AppShell({ chip, banner, connectionPage = false, paletteExtra = 
             aria-controls="navigation"
             onClick={() => setCollapsed(!collapsed)}
           >
-            {collapsed ? "H›" : "H‹"}
+            <span aria-hidden="true">{collapsed ? "H›" : "H‹"}</span>
           </button>
           <div className="ds-ws-meta ds-brand">
             <b>Harness next</b>
@@ -208,13 +208,12 @@ export function AppShell({ chip, banner, connectionPage = false, paletteExtra = 
           className="ds-side-search"
           type="button"
           title={`${t("Поиск и команды")} (⌘K)`}
-          aria-label={t("Поиск и команды")}
           aria-haspopup="dialog"
           onClick={() => setPalette(true)}
         >
           <SearchIcon />
           <span>{t("Поиск…")}</span>
-          <kbd>⌘K</kbd>
+          <kbd aria-hidden="true">⌘K</kbd>
         </button>
         <div className="ds-side-nav">
           {NAV_GROUPS.map((group) => {

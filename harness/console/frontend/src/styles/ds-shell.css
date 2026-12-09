@@ -16,7 +16,8 @@
 }
 .ds-app a:where(:not(.ds-main--legacy *)) { color: inherit; text-decoration: none; }
 .ds-app a:hover:where(:not(.ds-main--legacy *)) { text-decoration: none; }
-.ds-app button:where(:not(.ds-main--legacy *)) { font: inherit; color: inherit; }
+/* Zero-specificity button reset: `.ds-btn` / `.ds-btn-sm` (ds-components.css, loaded later) keep their font size. */
+.ds-app :where(button):where(:not(.ds-main--legacy *)) { font: inherit; color: inherit; }
 .ds-app h1:where(:not(.ds-main--legacy *)),
 .ds-app h2:where(:not(.ds-main--legacy *)),
 .ds-app h3:where(:not(.ds-main--legacy *)) { margin: 0; font-weight: 700; }

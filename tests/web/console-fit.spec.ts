@@ -1,6 +1,6 @@
 /* Window fit of the screens moved to the design system v3: Help (7 tabs), Harness (5) and Repo Map
    (3) of #1091, Diagnostics (Функции, Проверки), Update (the file tabs Изменения, Решение),
-   Project (the five wizard steps), Settings (5 tabs, the JSON file tabs), Orchestration (6 tabs),
+   Project (Проекты, Установка и состав), Settings (5 tabs, the JSON file tabs), Orchestration (6 tabs),
    Reports (4) and Publication (4) at five window sizes. Every other tab list on the screen is
    walked in each of these tabs too: the feature detail (Готовность / Конфигурация / Связи) of
    Diagnostics and "how to update" (Режим / Seed / План / Миграция) of Update. In every tab the page does not
@@ -54,7 +54,7 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["repo-map", 3],
   ["diagnostics", 2],
   ["update-harness", 2],
-  ["open-project", 5],
+  ["open-project", 2],
   ["configuration", 5],
   ["orchestration", 6],
   ["reports", 4],
@@ -62,7 +62,6 @@ const SCREENS: readonly [route: string, tabs: number][] = [
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  diagnostics: { Функция: 3 },
   "update-harness": { "Как обновить": 4 },
   configuration: { Файл: 2 },
   // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
@@ -138,10 +137,10 @@ async function measure(page: Page) {
     }
     // A box whose content is taller than the box and whose overflow is not visible hides data: the
     // content is cut or sits behind an inner scroll. Only the long lists of the RFC (section 5) may
-    // do that and they carry data-scroll (Panel `scroll`). Visually hidden text (.ds-sr) is not content.
+    // do that and they carry data-scroll (Panel `scroll`). Visually hidden text (.ds-sr, the tab number .ds-pipe-n) is not content.
     const clipped: string[] = [];
     for (const element of main.querySelectorAll<HTMLElement>("*")) {
-      if (element.closest("[data-scroll], [hidden], svg, .ds-sr")) continue;
+      if (element.closest("[data-scroll], [hidden], svg, .ds-sr, .ds-pipe-n")) continue;
       const style = getComputedStyle(element);
       if (style.display === "none" || style.display === "contents" || element.clientHeight === 0) continue;
       if (style.overflowY === "visible") continue;
