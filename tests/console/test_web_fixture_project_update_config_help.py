@@ -26,7 +26,11 @@ from harness.console.kernel.configuration_wizard import wizard_parameters
 from harness.console.kernel.harness_facts import HarnessState
 from harness.console.kernel.help_text import HelpSections, help_sections
 from harness.console.kernel.open_project_snapshot import Candidate, OpenProjectFacts
-from harness.console.kernel.project_target import ProjectTarget, installation_entry
+from harness.console.kernel.project_target import (
+    CapabilityContents,
+    ProjectTarget,
+    installation_entry,
+)
 from harness.console.kernel.home_snapshot import StoreFacts
 from harness.console.kernel.update_harness_snapshot import (
     UpdateHarnessFacts,
@@ -80,6 +84,10 @@ def open_project() -> OpenProjectFacts:
             ),
             Candidate("/work/new service", installed=False, current=False),
         ),
+        contents={
+            "engineering-suite": CapabilityContents(205, 34, 16),
+            "backend-orchestration": CapabilityContents(349, 34, 16),
+        },
     )
 
 

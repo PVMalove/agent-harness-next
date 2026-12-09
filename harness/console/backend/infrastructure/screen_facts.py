@@ -39,6 +39,7 @@ from ...kernel.maintenance import load_maintenance
 from ...kernel.open_project_snapshot import Candidate, OpenProjectFacts
 from ...kernel.project_target import (
     ProjectTarget,
+    capability_contents,
     capability_options,
     inspect_target,
     installation_blockers,
@@ -374,8 +375,8 @@ def _candidates(
 
 def open_project_facts(repo: Path) -> dict[str, object]:
     """The installation state of the served project (the plan target and the blockers of every
-    capability, or why it cannot be installed into) and the candidate projects; reads files and
-    runs `git rev-parse`, never installs."""
+    capability, or why it cannot be installed into), the files, skills and hooks each capability
+    installs and the candidate projects; reads files and runs `git rev-parse`, never installs."""
     target: ProjectTarget | None = None
     blockers: dict[str, tuple[str, ...]] = {}
     error = ""
@@ -392,7 +393,7 @@ def open_project_facts(repo: Path) -> dict[str, object]:
     ) as exc:  # unreadable files: the plan stays unchecked, never unblocked
         blockers, error = {}, str(exc) or type(exc).__name__
     return OpenProjectFacts(
-        str(repo), target, error, blockers, _candidates(repo)
+        str(repo), target, error, blockers, _candidates(repo), capability_contents()
     ).to_payload()
 
 

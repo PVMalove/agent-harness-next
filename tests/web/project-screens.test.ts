@@ -27,6 +27,7 @@ const OPEN = {
       remote: "",
     },
   ],
+  contents: { "engineering-suite": { files: 205, skills: 34, hooks: 16 } },
 };
 const STATE = {
   installed: true,
@@ -70,6 +71,12 @@ describe("the Open Project, Update Harness, Configuration and Help parsers", () 
     expect(parseOpenProject({ ...OPEN, candidates: [{ ...OPEN.candidates[0], worktree: "no" }] })).toBeNull();
     expect(parseOpenProject({ ...OPEN, candidates: [{ ...OPEN.candidates[0], branch: 1 }] })).toBeNull();
     expect(parseOpenProject({ ...OPEN, blockers: { x: [1] } })).toBeNull();
+    const { contents: _contents, ...withoutContents } = OPEN;
+    expect(parseOpenProject(withoutContents)).toBeNull();
+    expect(parseOpenProject({ ...OPEN, contents: {} })).toMatchObject({ contents: {} });
+    expect(parseOpenProject({ ...OPEN, contents: { x: { files: 1, skills: 1 } } })).toBeNull();
+    expect(parseOpenProject({ ...OPEN, contents: { x: { files: -1, skills: 1, hooks: 0 } } })).toBeNull();
+    expect(parseOpenProject({ ...OPEN, contents: { x: { files: "1", skills: 1, hooks: 0 } } })).toBeNull();
   });
 
   test("Update Harness keeps the drift report as the server sent it; a diff is a path and its text", () => {

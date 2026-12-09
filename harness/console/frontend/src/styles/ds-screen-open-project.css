@@ -164,6 +164,7 @@
 .ds-op-cap-body b { font-size: var(--ds-fs-2); font-weight: 600; }
 .ds-op-cap-body code { color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 500; }
 .ds-op-cap-body small { display: block; margin-top: 2px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-op-cap-counts { display: block; margin-top: 3px; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-variant-numeric: tabular-nums; }
 
 /* «Установка и состав»: the plan */
 .ds-op-kv { display: grid; grid-template-columns: 106px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: var(--ds-fs-s); }

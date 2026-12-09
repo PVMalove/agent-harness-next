@@ -122,6 +122,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator(".ds-page-head .ds-head-actions > *")).toHaveCount(1);
     await page.getByRole("tab", { name: /Установка и состав/ }).click();
     await expect(page.locator("#open-project-install-command")).toHaveText("harness update /work/project --capability engineering-suite");
+    // Each capability counts what its resolved install plan brings (open_project.snapshot `contents`).
+    await expect(page.locator("#open-project-capability .ds-op-cap-counts")).toHaveText(["349 файлов · 34 скилла · 16 хуков", "205 файлов · 34 скилла · 16 хуков"]);
     await page.locator("#open-project-plan").scrollIntoViewIfNeeded();
     await expect(page.locator("#open-project-plan")).toBeInViewport();
     await page.getByRole("tab", { name: /Проекты/ }).click();

@@ -43,6 +43,18 @@
       "worktree": false
     }
   ],
+  "contents": {
+    "backend-orchestration": {
+      "files": 349,
+      "hooks": 16,
+      "skills": 34
+    },
+    "engineering-suite": {
+      "files": 205,
+      "hooks": 16,
+      "skills": 34
+    }
+  },
   "error": "",
   "repo": "/work/project",
   "target": {

@@ -40,12 +40,24 @@ export interface Candidate {
   remote: string;
 }
 
+/** What installing one capability brings, as its resolved install plan lists it
+    (kernel/project_target.py `CapabilityContents`). */
+export interface CapabilityContents {
+  /** The managed files harness.lock tracks. */
+  files: number;
+  skills: number;
+  /** The hook scripts the runtime settings wire; 0 for a capability that seeds no hooks. */
+  hooks: number;
+}
+
 export interface OpenProjectFacts {
   repo: string;
   target: ProjectTarget | null;
   error: string;
   blockers: Record<string, string[]>;
   candidates: Candidate[];
+  /** Per capability; one the package cannot resolve is absent. */
+  contents: Record<string, CapabilityContents>;
 }
 
 export interface UpdateHarnessFacts {
@@ -195,6 +207,7 @@ const target = exact({
   conflicts: strings,
   found: strings,
 });
+const capabilityContents = exact({ files: count, skills: count, hooks: count });
 const openProject = exact({
   repo: string,
   target: nullable(target),
@@ -214,6 +227,7 @@ const openProject = exact({
       remote: string,
     }),
   ),
+  contents: (value) => isObject(value) && Object.values(value).every(capabilityContents),
 });
 const storeFacts = exact({
   authority: string,

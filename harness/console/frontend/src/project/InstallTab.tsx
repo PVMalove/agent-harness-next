@@ -1,4 +1,5 @@
 /* The «Установка и состав» tab of the v4 Project screen: the capability choice («Состав Harness»)
+   with the files, skills and hooks each capability installs (open_project.snapshot `contents`)
    and the install plan with its command, the quick checks of the Home health and the install
    button. The plan and the blockers are the server's (open_project.snapshot); the checks are the
    Home counters. The install itself runs through the page's CommandPanel, always confirmed. */
@@ -7,7 +8,7 @@ import { useI18n } from "../i18n";
 import { href } from "../navigation";
 import { healthTotal } from "../ws/types";
 import type { HomeSnapshot } from "../ws/types";
-import type { OpenProjectFacts } from "../ws/projectScreens";
+import type { CapabilityContents, OpenProjectFacts } from "../ws/projectScreens";
 import { CopyBox, Dot } from "./bits";
 import type { DotTone } from "./bits";
 import { ACTION_WORDS, CAPABILITY_TEXT, installCommand, targetSummary } from "./format";
@@ -23,14 +24,22 @@ const HEALTH_PARTS: readonly (readonly ["ok" | "warn" | "fail" | "skipped", DotT
 ];
 
 function CapabilityPanel({ facts, chosen, onChoose }: { facts: OpenProjectFacts; chosen: string; onChoose: (name: string) => void }) {
-  const { t } = useI18n();
+  const { t, plural } = useI18n();
   const blocked = facts.blockers[chosen] ?? [];
+  const contents = facts.contents;
+  const countsText = (item: CapabilityContents) =>
+    [
+      plural(item.files, ["файл", "файла", "файлов"], ["file", "files"]),
+      plural(item.skills, ["скилл", "скилла", "скиллов"], ["skill", "skills"]),
+      plural(item.hooks, ["хук", "хука", "хуков"], ["hook", "hooks"]),
+    ].join(" · ");
   return (
     <Panel title={t("Состав Harness")} id="open-project-capability" className="ds-op-caps" actions={<span className="ds-op-pill">{t("выбор capability")}</span>} fill scroll="list" label={t("Состав Harness")}>
       <div className="ds-op-cap-list" role="radiogroup" aria-label={t("Состав Harness")}>
         {Object.entries(facts.blockers).map(([name, paths]) => {
           const [title, description] = CAPABILITY_TEXT[name] ?? [name, ""];
           const installed = facts.target?.capabilities.includes(name) ?? false;
+          const counts = contents[name];
           return (
             <label key={name} className="ds-op-cap" data-on={name === chosen}>
               <input type="radio" name="open-project-capability" aria-label={`${t(title)} (${name})`} checked={name === chosen} onChange={() => onChoose(name)} />
@@ -53,6 +62,7 @@ function CapabilityPanel({ facts, chosen, onChoose }: { facts: OpenProjectFacts;
                   ) : null}
                 </span>
                 <small>{description ? t(description) : name}</small>
+                {counts && <span className="ds-op-cap-counts">{countsText(counts)}</span>}
               </span>
             </label>
           );

@@ -10,19 +10,20 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
 
 from .json_shape import json_list, json_object
-from .project_target import ProjectTarget
+from .project_target import CapabilityContents, ProjectTarget
 
 # `harness console --web <path>`: the Web console of another project, started by its own server.
 OPEN_ARGV = ("harness", "console", "--web")
 Action = Literal["init", "adopt", "update"]
 ACTIONS: tuple[Action, ...] = ("init", "adopt", "update")
 
-_FIELDS = frozenset({"repo", "target", "error", "blockers", "candidates"})
+_FIELDS = frozenset({"repo", "target", "error", "blockers", "candidates", "contents"})
+_CONTENTS_FIELDS = frozenset({"files", "skills", "hooks"})
 _TARGET_FIELDS = frozenset({"repo", "action", "capabilities", "conflicts", "found"})
 _CANDIDATE_FIELDS = frozenset(
     {
@@ -74,13 +75,15 @@ class Candidate:
 class OpenProjectFacts:
     """What «Открыть проект» shows for the served project `repo`: `target` is None, with the
     reason in `error`, when the project cannot be installed into (not a Git project, a broken
-    lock); `blockers` lists, per capability, the paths that stop its installation."""
+    lock); `blockers` lists, per capability, the paths that stop its installation, and
+    `contents` what each capability installs (absent when the package cannot resolve it)."""
 
     repo: str
     target: ProjectTarget | None
     error: str
     blockers: dict[str, tuple[str, ...]]
     candidates: tuple[Candidate, ...]
+    contents: dict[str, CapabilityContents] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, object]:
         """The JSON object of an `open_project.snapshot` reply."""
@@ -113,6 +116,10 @@ class OpenProjectFacts:
                 }
                 for item in self.candidates
             ],
+            "contents": {
+                name: {"files": item.files, "skills": item.skills, "hooks": item.hooks}
+                for name, item in self.contents.items()
+            },
         }
 
     @classmethod
@@ -130,6 +137,7 @@ class OpenProjectFacts:
             error,
             {name: _strings(paths) for name, paths in blockers.items()},
             tuple(_candidate(item) for item in _list(found["candidates"])),
+            {name: _contents(item) for name, item in _object(found["contents"]).items()},
         )
 
 
@@ -160,6 +168,15 @@ def _target(value: object) -> ProjectTarget:
         _strings(found["conflicts"]),
         _strings(found["found"]),
     )
+
+
+def _contents(value: object) -> CapabilityContents:
+    found = _object(value, _CONTENTS_FIELDS)
+    counts = [found["files"], found["skills"], found["hooks"]]
+    if not all(type(item) is int and item >= 0 for item in counts):
+        raise ValueError("open project capability contents")
+    files, skills, hooks = cast(list[int], counts)
+    return CapabilityContents(files, skills, hooks)
 
 
 def _candidate(value: object) -> Candidate:

@@ -359,3 +359,105 @@ def test_the_candidate_facts_stop_being_read_past_their_time(tmp_path: Path) -> 
     assert [item.branch for item in found] == ["main", "dev"]
     assert [item.branch for item in late] == ["main", None]
     assert late[1].path == str(other)
+
+
+def test_each_capability_counts_what_its_resolved_install_plan_brings() -> None:
+    from harness.console.kernel.project_target import (
+        CapabilityContents,
+        capability_contents,
+    )
+    from harness.package_snapshot import (
+        capabilities,
+        package_files,
+        resolve_capability_skills,
+    )
+
+    catalog = capabilities()
+
+    sut = capability_contents()
+
+    assert list(sut) == list(catalog)
+    for name in catalog:
+        assert sut[name].files == len(package_files([name]))
+        assert sut[name].skills == len(resolve_capability_skills(name, catalog))
+    # `extends` inherits the parent's skills and `resources` add managed files on top of them.
+    assert sut["engineering-suite"].skills >= sut["mattpocock-suite"].skills
+    assert sut["backend-orchestration"].files > sut["engineering-suite"].files
+    # Only the seed capabilities wire the runtime hooks; the others install none.
+    assert sut["project-foundation"].hooks == sut["mattpocock-suite"].hooks == 0
+    assert sut["engineering-suite"].hooks == sut["backend-orchestration"].hooks > 0
+    assert isinstance(sut["engineering-suite"], CapabilityContents)
+
+
+def test_the_capability_contents_are_resolved_once_per_package_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import harness.package_snapshot as package_snapshot
+    from harness.console.kernel import project_target
+
+    resolved: list[list[str]] = []
+    real = package_snapshot.package_files
+
+    def counting(names: list[str], explicit: set[str] | None = None) -> dict[str, bytes]:
+        resolved.append(names)
+        return real(names, explicit)
+
+    key = ["2.1.5", 1]
+    monkeypatch.setattr(package_snapshot, "package_files", counting)
+    monkeypatch.setattr(project_target, "_contents_key", lambda: tuple(key))
+    project_target._CONTENTS.clear()
+
+    first = project_target.capability_contents()
+    calls = len(resolved)
+    assert calls == len(first) > 0
+    assert project_target.capability_contents() == first and len(resolved) == calls
+    key[1] = 2  # CAPABILITIES.json or a hook template changed: resolve again
+    assert project_target.capability_contents() == first and len(resolved) == 2 * calls
+
+
+def test_the_open_project_contents_round_trip_and_off_schema_is_refused() -> None:
+    from harness.console.kernel.project_target import CapabilityContents
+
+    sut = OpenProjectFacts(
+        repo="/work/project",
+        target=None,
+        error="Это не Git-проект",
+        blockers={},
+        candidates=(),
+        contents={"engineering-suite": CapabilityContents(205, 34, 16)},
+    )
+
+    payload = sut.to_payload()
+
+    assert payload["contents"] == {
+        "engineering-suite": {"files": 205, "skills": 34, "hooks": 16}
+    }
+    assert OpenProjectFacts.from_payload(payload) == sut
+    for broken in (
+        {key: value for key, value in payload.items() if key != "contents"},
+        {**payload, "contents": {"x": {"files": 1, "skills": 1}}},
+        {**payload, "contents": {"x": {"files": -1, "skills": 1, "hooks": 0}}},
+        {**payload, "contents": {"x": {"files": "1", "skills": 1, "hooks": 0}}},
+        {**payload, "contents": {"x": {"files": True, "skills": 1, "hooks": 0}}},
+    ):
+        with pytest.raises(ValueError):
+            OpenProjectFacts.from_payload(broken)
+
+
+@pytest.mark.usefixtures("git_toplevel")
+def test_the_served_project_facts_carry_the_contents_of_every_capability(
+    tmp_path: Path,
+) -> None:
+    from harness.console.backend.infrastructure.screen_facts import open_project_facts
+    from harness.console.kernel.project_target import capability_contents
+
+    project = _git_project(tmp_path / "project")
+    folder = (tmp_path / "folder").resolve()
+    folder.mkdir()
+
+    sut = OpenProjectFacts.from_payload(open_project_facts(project))
+    # A served folder that cannot be installed into still shows what each capability brings.
+    unservable = OpenProjectFacts.from_payload(open_project_facts(folder))
+
+    assert sut.contents == capability_contents() == unservable.contents
+    assert set(sut.contents) == set(sut.blockers)

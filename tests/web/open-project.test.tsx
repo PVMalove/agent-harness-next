@@ -241,6 +241,17 @@ describe("the Project route (v4 R4)", () => {
     expect(Object.keys(catalog).filter((id) => !(id in CAPABILITY_TEXT))).toEqual([]);
   });
 
+  test("each capability card counts the files, skills and hooks its resolved install plan brings", () => {
+    const counts = () => [...document.querySelectorAll("#open-project-capability .ds-op-cap")].map((card) => card.querySelector(".ds-op-cap-counts")?.textContent ?? null);
+    renderPage();
+    expect(counts()).toEqual(["349 файлов · 34 скилла · 16 хуков", "205 файлов · 34 скилла · 16 хуков"]);
+    FakeSocket.reset();
+    document.body.innerHTML = "";
+    // A capability the package could not resolve has no counts: no zero is made up for it.
+    renderPage({ ...OPEN, contents: { "engineering-suite": { files: 1, skills: 1, hooks: 0 } } });
+    expect(counts()).toEqual([null, "1 файл · 1 скилл · 0 хуков"]);
+  });
+
   test("the plan's quick checks show the Home counts, the mode filter and the links", () => {
     const { socket } = renderPage();
     act(() => fireEvent.click(tab("install")));
