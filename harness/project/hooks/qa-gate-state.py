@@ -6,8 +6,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -28,6 +31,11 @@ else:
 EVIDENCE_TIMEOUT_SECONDS = 60
 # Bound of each local git call: a git that does not answer ends the hook with exit 2, not a hang.
 GIT_TIMEOUT_SECONDS = 60
+# The local journal of qa-gate passes in the main checkout: the console matches a commit to the
+# tree its tests passed for. Append-only, ids and a timestamp only, one generation rotated to
+# `.1` at the cap, written only beside an existing `.harness/.sandboxes`.
+PASS_JOURNAL = Path(".harness/.sandboxes/logs/qa-gate-passes.jsonl")
+PASS_JOURNAL_BYTES = 64 * 1024
 
 
 def git(checkout: Path, *args: str, input_bytes: bytes | None = None) -> bytes:
@@ -181,6 +189,58 @@ def state(checkout: Path) -> str:
     return f"{head}:{digest}"
 
 
+def work_tree(checkout: Path) -> str:
+    """Дерево работы checkout, как его проиндексировал бы `git add -A`.
+
+    Дерево строится во временной копии индекса: индекс и refs checkout не меняются, в базу
+    объектов попадают только blob и tree этой работы.
+    """
+    index = checkout / git(checkout, "rev-parse", "--git-path", "index").decode().strip()
+    with tempfile.TemporaryDirectory() as scratch:
+        temporary = Path(scratch) / "index"
+        env = {**os.environ, "GIT_INDEX_FILE": str(temporary)}
+        steps = [["add", "-A"], ["write-tree"]]
+        if index.is_file():
+            shutil.copyfile(index, temporary)
+        else:
+            steps.insert(0, ["read-tree", "HEAD"])
+        found = b""
+        for step in steps:
+            found = subprocess.run(
+                ["git", "-C", str(checkout), *step],
+                env=env,
+                capture_output=True,
+                check=True,
+                timeout=GIT_TIMEOUT_SECONDS,
+            ).stdout
+    return found.decode().strip()
+
+
+def journal_pass(project: Path, checkout: Path, mode: str, head: str) -> None:
+    """Дописать проход qa-gate в журнал главного checkout; сбой записи не роняет хук."""
+    try:
+        root = main_worktree(project)
+        if not (root / PASS_JOURNAL.parent.parent).is_dir():
+            return
+        record = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "mode": mode,
+            "head": head,
+            "tree": work_tree(checkout),
+        }
+        path = root / PASS_JOURNAL
+        path.parent.mkdir(exist_ok=True)
+        try:
+            if path.stat().st_size >= PASS_JOURNAL_BYTES:
+                path.replace(path.with_name(path.name + ".1"))
+        except FileNotFoundError:
+            pass
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass  # The journal has no authority over the qa-gate verdict.
+
+
 def main_worktree(project: Path) -> Path:
     """Основной worktree репозитория: Git перечисляет его первым."""
     return worktrees(project)[0][0]
@@ -288,6 +348,8 @@ def main() -> int:
             )
             return 2
     else:
+        # Before the marker: the tree is the work the QA commands ran on.
+        journal_pass(project, checkout, mode, current.partition(":")[0])
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(current + "\n", encoding="utf-8")
     return 0

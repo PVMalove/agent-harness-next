@@ -15,6 +15,24 @@ describe("batch.commits", () => {
     expect(parsed!.commits.map((commit) => commit.role_source)).toEqual([null, "report_head", "commit_map"]);
     expect(parsed!.uncommitted?.map((file) => file.status)).toEqual(["M", "?"]);
     expect(parsed!.publication.state).toBe("local");
+    expect(parsed!.commits.map((commit) => commit.checks[0]!.state)).toEqual(["unknown", "failed", "passed"]);
+    expect(parsed!.commits[2]!.checks.map((check) => check.id)).toEqual([
+      "tests_before_commit",
+      "no_attribution",
+      "branch_pattern",
+    ]);
+  });
+
+  test("refuses a commit whose checks are missing, reordered or in an unknown state", () => {
+    const missing = clone(BATCH_COMMITS);
+    missing.commits[0]!.checks = missing.commits[0]!.checks.slice(1);
+    expect(parseBatchCommits(missing)).toBeNull();
+    const reordered = clone(BATCH_COMMITS);
+    reordered.commits[0]!.checks.reverse();
+    expect(parseBatchCommits(reordered)).toBeNull();
+    const state = clone(BATCH_COMMITS);
+    state.commits[0]!.checks[1]!.state = "skipped";
+    expect(parseBatchCommits(state)).toBeNull();
   });
 
   test("accepts a log read without a worktree and refuses an unknown source", () => {

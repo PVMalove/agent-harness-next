@@ -25,7 +25,24 @@
       "role": null,
       "dispatch_id": null,
       "role_source": null,
-      "head": true
+      "head": true,
+      "checks": [
+        {
+          "id": "tests_before_commit",
+          "state": "unknown",
+          "evidence": null
+        },
+        {
+          "id": "no_attribution",
+          "state": "passed",
+          "evidence": null
+        },
+        {
+          "id": "branch_pattern",
+          "state": "passed",
+          "evidence": "^feature/issue-[0-9]+-.+"
+        }
+      ]
     },
     {
       "sha": "6bf1392c9397f84de62eb9e222d69f076e0a816c",
@@ -49,7 +66,24 @@
       "role": "developer",
       "dispatch_id": "d-dev2",
       "role_source": "report_head",
-      "head": false
+      "head": false,
+      "checks": [
+        {
+          "id": "tests_before_commit",
+          "state": "failed",
+          "evidence": "report d-dev2"
+        },
+        {
+          "id": "no_attribution",
+          "state": "passed",
+          "evidence": null
+        },
+        {
+          "id": "branch_pattern",
+          "state": "passed",
+          "evidence": "^feature/issue-[0-9]+-.+"
+        }
+      ]
     },
     {
       "sha": "a2fd980140c384701112b8e337b26930ff4738ee",
@@ -67,7 +101,24 @@
       "role": "developer",
       "dispatch_id": "d-dev",
       "role_source": "commit_map",
-      "head": false
+      "head": false,
+      "checks": [
+        {
+          "id": "tests_before_commit",
+          "state": "passed",
+          "evidence": "report d-dev"
+        },
+        {
+          "id": "no_attribution",
+          "state": "passed",
+          "evidence": null
+        },
+        {
+          "id": "branch_pattern",
+          "state": "passed",
+          "evidence": "^feature/issue-[0-9]+-.+"
+        }
+      ]
     }
   ],
   "commits_truncated": false,

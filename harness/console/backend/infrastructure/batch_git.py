@@ -3,10 +3,13 @@
 Records are read without the ledger lock, as the worker steps do: in the runtime-store epoch
 (ADR 0020) from the store, otherwise from the selected file generation. Git runs without the
 network and without optional locks, each call bounded by `GIT_TIMEOUT_SECONDS`, only in the
-project or in a worktree Git lists for it. Nothing is written."""
+project or in a worktree Git lists for it. The commit checks read as files, never through Git,
+`.harness/project.json` and the qa-gate pass journal of the project (the main checkout, as for the
+ledger) and the qa-gate marker of the batch worktree. Nothing is written."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -25,11 +28,17 @@ from harness.orchestration.runtime_client import (
 from ...kernel.batch_commits import (
     COMMIT_LIMIT,
     LOG_FORMAT,
+    Logged,
+    TreePass,
     attribute_roles,
+    commit_checks,
     dispatch_rows,
+    marker_head,
     parse_log,
     publication,
+    qa_gate_passes,
     reported_commits,
+    reported_tests,
     uncommitted_files,
 )
 from ...kernel.context_map import map_payload
@@ -39,6 +48,11 @@ STORE_READ_SECONDS = 2
 GIT_TIMEOUT_SECONDS = 5.0
 REMOTE = "origin"
 _SHA = re.compile(r"[0-9a-f]{7,64}")
+# Written by the hook `qa-gate-state.py` (record, mark): one generation rotated to `.1`.
+QA_PASS_JOURNAL = ".harness/.sandboxes/logs/qa-gate-passes.jsonl"
+QA_GATE_MARKER = ".claude/.qa-gate/passed"
+# The most bytes read of one journal generation, of the marker and of the project config.
+READ_LIMIT = 256 * 1024
 
 type Records = dict[str, Mapping[str, object]]
 type GitRun = Callable[[Path, Sequence[str]], tuple[int, str] | None]
@@ -133,6 +147,35 @@ def _worktrees(repo: Path, run: GitRun) -> set[Path]:
     }
 
 
+def _read(path: Path) -> str:
+    """At most `READ_LIMIT` bytes of a local file; empty when it cannot be read."""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return handle.read(READ_LIMIT)
+    except OSError:
+        return ""
+
+
+def _branch_pattern(repo: Path) -> str | None:
+    try:
+        config = json.loads(_read(repo / ".harness" / "project.json"))
+    except ValueError:
+        return None
+    pattern = config.get("branch_pattern") if isinstance(config, dict) else None
+    return pattern if isinstance(pattern, str) and pattern else None
+
+
+def _tests_passes(repo: Path, worktree: Path | None, logged: Logged) -> list[TreePass]:
+    """The recorded qa-gate passes, newest first: the journal, then the worktree marker."""
+    journal = repo / QA_PASS_JOURNAL
+    rotated = journal.with_name(journal.name + ".1")
+    passes = qa_gate_passes(_read(rotated) + "\n" + _read(journal))
+    head = marker_head(_read(worktree / QA_GATE_MARKER)) if worktree is not None else None
+    if head is not None and head in logged:
+        passes.append((logged[head][0], "qa-gate marker"))
+    return passes
+
+
 def _head(cwd: Path, ref: str, run: GitRun) -> str | None:
     found = run(cwd, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
     value = found[1].strip() if found is not None and found[0] == 0 else ""
@@ -184,6 +227,7 @@ def read_batch_commits(
             break
     error: str | None = None
     commits: list[dict[str, object]] = []
+    logged: Logged = {}
     if head is not None and base is not None and _SHA.fullmatch(base):
         found = run(
             cwd,
@@ -201,16 +245,28 @@ def read_batch_commits(
         if found is None or found[0] != 0:
             error = "git log failed"
         else:
-            commits = parse_log(found[1])
+            commits, logged = parse_log(found[1])
     elif head is not None:
         error = "the batch records no integration base"
     truncated = len(commits) > COMMIT_LIMIT
     commits = commits[:COMMIT_LIMIT]
     authored = attribute_roles([str(commit["sha"]) for commit in reversed(commits)], reported)
+    checks = commit_checks(
+        commits,
+        logged,
+        branch or None,
+        _branch_pattern(repo),
+        reported_tests(entries, dispatches, reports),
+        _tests_passes(repo, cwd if source == "worktree" else None, logged),
+    )
     for commit in commits:
         role, dispatch_id, role_source = authored.get(str(commit["sha"]), (None, None, None))
         commit.update(
-            role=role, dispatch_id=dispatch_id, role_source=role_source, head=commit["sha"] == head
+            role=role,
+            dispatch_id=dispatch_id,
+            role_source=role_source,
+            head=commit["sha"] == head,
+            checks=checks[str(commit["sha"])],
         )
     uncommitted: list[dict[str, object]] | None = None
     if source == "worktree":

@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -16,11 +19,13 @@ import pytest
 from harness.console.backend import composition
 from harness.console.backend.api.protocol.screens import respond
 from harness.console.backend.api.schemas import REPLIES, PagedReply
-from harness.console.backend.infrastructure.batch_git import read_batch_commits
-from harness.console.kernel.batch_commits import attribute_roles
+from harness.console.backend.infrastructure.batch_git import read_batch_commits, run_git
+from harness.console.kernel.batch_commits import attribute_roles, commit_checks
 from harness.console.kernel.protocol import MESSAGE_LIMIT
 
 BATCH = "batch-1"
+HOOK = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks" / "qa-gate-state.py"
+PATTERN = "^feature/issue-[0-9]+-.+"
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -112,6 +117,61 @@ def _project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     return repo, worktree, {"base": base, "first": first, "second": second, "third": third}
 
 
+def _checks(state: str, evidence: str | None, *, tests: str = "unknown",
+            tests_evidence: str | None = None, branch: str = "passed",
+            branch_evidence: str | None = PATTERN) -> list[dict[str, object]]:
+    return [
+        {"id": "tests_before_commit", "state": tests, "evidence": tests_evidence},
+        {"id": "no_attribution", "state": state, "evidence": evidence},
+        {"id": "branch_pattern", "state": branch, "evidence": branch_evidence},
+    ]
+
+
+def test_each_commit_carries_its_tests_attribution_and_branch_checks() -> None:
+    commits = [{"sha": sha} for sha in ("c4" * 20, "c3" * 20, "c2" * 20, "c1" * 20)]
+    logged = {
+        "c4" * 20: ("t4", "feat: four\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"),
+        "c3" * 20: ("t1", "fix: three, the same tree as one\n"),
+        "c2" * 20: ("t2", "feat: two\n\nCo-Authored-By: Ann <ann@example.com>\n"),
+        "c1" * 20: ("t1", "test: one\n"),
+    }
+    reported = [("c1c1c1c", "d-a", True), ("c2" * 20, "d-b", False), ("ffff", "d-c", True)]
+    passes = [("t2", "qa-gate record 2026-12-09T10:00:00+00:00")]
+
+    found = commit_checks(commits, logged, "feature/issue-1-x", PATTERN, reported, passes)
+
+    assert found == {
+        "c4" * 20: _checks("failed", "Co-Authored-By: Claude"),
+        "c3" * 20: _checks("passed", None, tests="passed", tests_evidence="report d-a"),
+        # A recorded pass of the tree outweighs a report that failed for it.
+        "c2" * 20: _checks("passed", None, tests="passed",
+                           tests_evidence="qa-gate record 2026-12-09T10:00:00+00:00"),
+        "c1" * 20: _checks("passed", None, tests="passed", tests_evidence="report d-a"),
+    }
+    failed = commit_checks(commits[2:3], logged, "feature/issue-1-x", PATTERN, reported, [])
+    assert failed["c2" * 20][0] == {
+        "id": "tests_before_commit", "state": "failed", "evidence": "report d-b",
+    }
+
+
+@pytest.mark.parametrize(
+    ("branch", "pattern", "state", "evidence"),
+    [
+        ("feature/issue-1-x", PATTERN, "passed", PATTERN),
+        ("fix-1", PATTERN, "failed", PATTERN),
+        (None, PATTERN, "unknown", None),
+        ("feature/issue-1-x", None, "unknown", None),
+        ("feature/issue-1-x", "([", "unknown", None),
+    ],
+)
+def test_the_branch_check_matches_the_whole_name_against_the_project_pattern(
+    branch: str | None, pattern: str | None, state: str, evidence: str | None
+) -> None:
+    found = commit_checks([{"sha": "a" * 40}], {"a" * 40: ("t", "m\n")}, branch, pattern, [], [])
+
+    assert found["a" * 40][2] == {"id": "branch_pattern", "state": state, "evidence": evidence}
+
+
 def test_role_attribution_prefers_the_commit_map_then_the_reported_head() -> None:
     commits = ["c1", "c2", "c3", "c4"]  # oldest first
     reports = [
@@ -175,6 +235,92 @@ def test_the_commits_of_the_worktree_carry_roles_files_and_the_head(tmp_path: Pa
         {"dispatch_id": "d-review", "role": "code-review", "purpose": "work", "state": "working",
          "snapshot_commit": shas["second"], "commits": 0},
     ]
+
+
+def _qa_gate_record(checkout: Path, project: Path) -> None:
+    """Run the hook /qa-gate runs after every QA command passed in `checkout`."""
+    subprocess.run(
+        [sys.executable, str(HOOK), "record"],
+        cwd=checkout,
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
+        input="",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+@pytest.mark.real_process
+def test_the_checks_of_a_commit_come_from_reports_qa_gate_passes_and_its_message(
+    tmp_path: Path,
+) -> None:
+    repo, worktree, shas = _project(tmp_path)
+    (repo / ".harness/project.json").write_text(json.dumps({"branch_pattern": PATTERN}))
+    (repo / ".harness/.sandboxes").mkdir(parents=True)
+    # The qa-gate marker lives in the checkout, ignored as in a real project.
+    (repo / ".git/info/exclude").write_text(".claude/\n")
+    state = repo / ".harness/orchestration/state"
+    check = {"command": "make test", "evidence": "summary"}
+    _record(
+        state,
+        "reports/d-dev.json",
+        {"dispatch_id": "d-dev", "role": "developer", "outcome": "completed",
+         "commit_sha": shas["first"][:12],
+         "commit_map": [{"commit_sha": shas["first"], "plan_entry_id": "c1"}],
+         "checks_run": [{**check, "result": "pass"}]},
+    )
+    _record(
+        state,
+        "reports/d-dev2.json",
+        {"dispatch_id": "d-dev2", "role": "developer", "outcome": "completed",
+         "commit_sha": shas["second"], "checks_run": [{**check, "result": "fail"}]},
+    )
+    # The tests pass on the uncommitted work, and the commit is made from exactly that work.
+    _qa_gate_record(worktree, repo)
+    fourth = _commit(worktree, "feat: fourth\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+
+    payload = read_batch_commits(repo, BATCH)
+
+    assert payload is not None
+    commits = {
+        str(commit["sha"]): {str(item["id"]): item for item in commit["checks"]}
+        for commit in cast(list[dict[str, list[dict[str, object]]]], payload["commits"])
+    }
+    assert list(commits) == [fourth, shas["third"], shas["second"], shas["first"]]
+    tests = {sha: (item["tests_before_commit"]["state"], item["tests_before_commit"]["evidence"])
+             for sha, item in commits.items()}
+    assert tests[shas["first"]] == ("passed", "report d-dev")
+    assert tests[shas["second"]] == ("failed", "report d-dev2")
+    assert tests[shas["third"]] == ("unknown", None)
+    assert tests[fourth][0] == "passed"
+    assert str(tests[fourth][1]).startswith("qa-gate record ")
+    assert {sha: item["no_attribution"]["state"] for sha, item in commits.items()} == {
+        fourth: "failed", shas["third"]: "passed", shas["second"]: "passed",
+        shas["first"]: "passed",
+    }
+    assert commits[fourth]["no_attribution"]["evidence"] == "Co-Authored-By: Claude"
+    assert {item["branch_pattern"]["state"] for item in commits.values()} == {"passed"}
+
+
+@pytest.mark.real_process
+def test_the_checks_add_no_git_call_per_commit(tmp_path: Path) -> None:
+    repo, _, _ = _project(tmp_path)
+    calls: list[str] = []
+
+    def counted(cwd: Path, argv: Sequence[str]) -> tuple[int, str] | None:
+        calls.append(argv[0])
+        return run_git(cwd, argv)
+
+    payload = read_batch_commits(repo, BATCH, counted)
+
+    assert payload is not None
+    # Without a project config or a recorded pass every check that needs one is unknown.
+    first = cast(list[dict[str, list[dict[str, object]]]], payload["commits"])[0]
+    assert [(item["id"], item["state"]) for item in first["checks"]] == [
+        ("tests_before_commit", "unknown"), ("no_attribution", "passed"),
+        ("branch_pattern", "unknown"),
+    ]
+    assert sorted(calls) == ["diff", "log", "rev-parse", "rev-parse", "status", "worktree"]
 
 
 @pytest.mark.real_process

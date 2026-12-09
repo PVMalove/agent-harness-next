@@ -3,7 +3,8 @@
    newest reported head once both are gone), the uncommitted files of the worktree and the
    publication state. The shape follows harness/console/kernel/batch_commits.py and backend/infrastructure/batch_git.py by
    hand. Git records no role: the role of a commit is the one whose report listed it
-   (`commit_map`) or reported a head at or after it (`report_head`); null when no report did. */
+   (`commit_map`) or reported a head at or after it (`report_head`); null when no report did.
+   Every commit carries its three delivery checks; a check without evidence is `unknown`. */
 import { count, exact, flag, list, nullable, string } from "./ledger";
 import type { Check } from "./ledger";
 
@@ -14,6 +15,21 @@ export interface CommitFile {
   /** Lines; null for a binary or untracked file. */
   added: number | null;
   deleted: number | null;
+}
+
+/** The delivery checks of a commit, always in this order. */
+export const COMMIT_CHECK_IDS = ["tests_before_commit", "no_attribution", "branch_pattern"] as const;
+export type CommitCheckId = (typeof COMMIT_CHECK_IDS)[number];
+
+export interface CommitCheck {
+  /** `tests_before_commit`: a report, a qa-gate pass or the qa-gate marker covers the commit's
+      tree; `no_attribution`: the message has no assistant attribution; `branch_pattern`: the
+      batch branch matches `branch_pattern` of .harness/project.json. */
+  id: CommitCheckId;
+  state: "passed" | "failed" | "unknown";
+  /** `report <dispatch>`, `qa-gate record|mark <time>`, `qa-gate marker`, the attribution
+      found or the branch pattern; null for an unknown check or a clean message. */
+  evidence: string | null;
 }
 
 export interface BatchCommit {
@@ -27,6 +43,7 @@ export interface BatchCommit {
   dispatch_id: string | null;
   role_source: "commit_map" | "report_head" | null;
   head: boolean;
+  checks: CommitCheck[];
 }
 
 export interface BatchPublication {
@@ -75,6 +92,14 @@ const oneOf =
   (value) =>
     (typeof value === "string" || value === null) && values.includes(value);
 const file = exact({ status: string, path: string, added: nullable(count), deleted: nullable(count) });
+const commitCheck = exact({
+  id: oneOf(COMMIT_CHECK_IDS),
+  state: oneOf(["passed", "failed", "unknown"]),
+  evidence: nullable(string),
+});
+const checks: Check = (value) =>
+  list(commitCheck)(value) &&
+  (value as CommitCheck[]).map((check) => check.id).join() === COMMIT_CHECK_IDS.join();
 
 const snapshot = exact({
   batch_id: string,
@@ -97,6 +122,7 @@ const snapshot = exact({
       dispatch_id: nullable(string),
       role_source: oneOf(["commit_map", "report_head", null]),
       head: flag,
+      checks,
     }),
   ),
   commits_truncated: flag,
