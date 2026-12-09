@@ -1,1 +1,198 @@
-/* Design v4 screen sheet: #/open-project (docs/rfc/web-console-v4.md §3). Classes start with ds-. */
+/* Design v4 screen sheet: #/open-project (docs/rfc/web-console-v4.md §3 R4). Classes start with ds-.
+   The «Схема внедрения» card, the pill tabs «Проекты» / «Установка и состав» and their two-column
+   splits. A selected row or card gets a full outline and the surface tone, never a left stripe. */
+
+/* Shared bits: pills, the command box, notes */
+.ds-op-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ds-pill-bg);
+  color: var(--ds-muted);
+  font-size: var(--ds-fs-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ds-op-served { max-width: min(560px, 46vw); color: var(--ds-fg); }
+.ds-op-served-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ds-op-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: var(--ds-raised);
+  font-family: var(--ds-mono);
+  font-size: var(--ds-fs-s);
+}
+.ds-op-cmd code { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ds-op-cmd .ds-btn { flex: none; font-family: var(--ds-sans); }
+/* `.ds-app button` sets `font: inherit` (ds-shell.css) and outranks .ds-btn / .ds-btn-sm, so the
+   mockup's bold 11px small buttons are restated on this page. */
+.ds-page[data-section="Open project"] .ds-btn { font-weight: 600; }
+.ds-page[data-section="Open project"] .ds-btn-sm { font-size: var(--ds-fs-1); }
+.ds-op-hint { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-op-hint:empty { display: none; }
+.ds-op-text { margin: 0; color: var(--ds-muted); font-size: var(--ds-fs-s); line-height: 1.48; }
+.ds-op-label { color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-op-warn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--ds-err-bg);
+  border-radius: 11px;
+  background: var(--ds-err-bg);
+  color: var(--ds-muted);
+  font-size: var(--ds-fs-s);
+}
+.ds-op-warn b { color: var(--ds-fg); }
+.ds-op-warn code { font-family: var(--ds-mono); overflow-wrap: anywhere; }
+.ds-op-box { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; border-radius: 12px; background: var(--ds-raised); }
+.ds-op-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--ds-line); }
+.ds-op-foot-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.ds-op-foot-text { color: var(--ds-muted); font-size: var(--ds-fs-s); }
+
+/* A panel body laid out as the mockup card: a column with the foot pinned to the bottom. */
+.ds-op-list > .ds-panel-body,
+.ds-op-detail > .ds-panel-body,
+.ds-op-caps > .ds-panel-body,
+.ds-op-plan > .ds-panel-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 15px 13px;
+}
+.ds-page[data-section="Open project"] .ds-panel-head { padding: 13px 15px 4px; }
+
+/* «Схема внедрения» */
+.ds-op-scheme { flex: none; }
+.ds-op-scheme .ds-panel-meta { font-size: var(--ds-fs-s); }
+.ds-op-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 6px 15px 13px; list-style: none; }
+.ds-op-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1.5px solid transparent;
+  border-radius: 13px;
+  background: var(--ds-raised);
+}
+.ds-op-node[data-focus] { border-color: var(--ds-accent); background: var(--ds-surface); }
+.ds-op-node-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+.ds-op-node-value { overflow: hidden; font-family: var(--ds-mono); font-size: var(--ds-fs-2); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.ds-op-node-sub { overflow: hidden; color: var(--ds-muted); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
+.ds-app .ds-op-node-sub a { color: var(--ds-muted); text-decoration: none; }
+.ds-app .ds-op-node-sub a:hover { color: var(--ds-fg); text-decoration: underline; }
+
+/* Tab splits: projects | details and capability | plan */
+.ds-op-projects { display: grid; grid-template-columns: minmax(290px, 0.95fr) minmax(0, 1.15fr); gap: 12px; flex: 1; min-height: 0; }
+.ds-op-install { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 12px; flex: 1; min-height: 0; }
+
+/* «Проекты»: candidate rows and the local path foot */
+.ds-op-rows { display: flex; flex-direction: column; gap: 4px; }
+.ds-op-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--ds-raised);
+  color: var(--ds-fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.13s, background 0.13s;
+}
+.ds-op-row:hover { background: var(--ds-hover); }
+.ds-op-row[aria-selected="true"] { border-color: var(--ds-accent); background: var(--ds-surface); }
+.ds-op-row-main { flex: 1; min-width: 0; }
+.ds-op-row-main b { display: block; overflow: hidden; font-size: var(--ds-fs-2); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ds-op-row-main code { display: block; overflow: hidden; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
+.ds-op-row .ds-op-pill { flex: none; background: var(--ds-surface); }
+.ds-op-row[aria-selected="true"] .ds-op-pill { background: var(--ds-pill-bg); }
+.ds-op-path { display: flex; flex-direction: column; gap: 7px; }
+.ds-op-foot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ds-fs-s); }
+.ds-op-foot-head span { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-op-path-row { display: flex; align-items: center; gap: 8px; }
+.ds-op-path-row .ds-input { flex: 1; min-width: 0; font-family: var(--ds-mono); font-size: var(--ds-fs-s); }
+
+/* «Проекты»: details of the selected candidate */
+.ds-op-detail .ds-panel-title { flex-wrap: wrap; min-width: 0; gap: 8px; }
+.ds-op-detail-name { min-width: 0; overflow-wrap: anywhere; }
+.ds-op-detail .ds-op-detail-path { min-width: 0; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-s); font-weight: 400; overflow-wrap: anywhere; }
+.ds-op-checks { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ds-op-check { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 10px; background: var(--ds-raised); font-size: var(--ds-fs-s); }
+.ds-op-check > span:last-child { min-width: 0; }
+.ds-op-check b { display: block; font-size: var(--ds-fs-s); font-weight: 600; }
+.ds-op-check small { display: block; color: var(--ds-muted); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-op-launch { display: flex; flex-direction: column; gap: 7px; margin-top: auto; }
+.ds-op-launch > b { font-size: var(--ds-fs-s); font-weight: 600; }
+
+/* «Установка и состав»: capability cards */
+.ds-op-cap-list { display: flex; flex-direction: column; gap: 7px; }
+.ds-op-cap {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1.5px solid transparent;
+  border-radius: 13px;
+  background: var(--ds-raised);
+  cursor: pointer;
+  transition: border-color 0.13s, background 0.13s;
+}
+.ds-op-cap:hover { background: var(--ds-hover); }
+.ds-op-cap[data-on="true"] { border-color: var(--ds-accent); background: var(--ds-surface); }
+.ds-op-cap input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.ds-op-radio { display: grid; place-items: center; flex: none; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--ds-control); border-radius: 50%; }
+.ds-op-cap[data-on="true"] .ds-op-radio { border-color: var(--ds-accent); }
+.ds-op-cap[data-on="true"] .ds-op-radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ds-accent); }
+.ds-op-cap:focus-within { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+.ds-op-cap-body { flex: 1; min-width: 0; }
+.ds-op-cap-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ds-op-cap-body b { font-size: var(--ds-fs-2); font-weight: 600; }
+.ds-op-cap-body code { color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 500; }
+.ds-op-cap-body small { display: block; margin-top: 2px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+
+/* «Установка и состав»: the plan */
+.ds-op-kv { display: grid; grid-template-columns: 106px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: var(--ds-fs-s); }
+.ds-op-kv dt { color: var(--ds-faint); }
+.ds-op-kv dd { min-width: 0; margin: 0; color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-s); overflow-wrap: anywhere; }
+.ds-op-kv dd small { display: block; color: var(--ds-muted); font-family: var(--ds-sans); font-size: var(--ds-fs-1); }
+.ds-op-kv dd small[data-kind="warning"] { color: var(--ds-warn); }
+.ds-op-kv dd[data-tone="err"] { color: var(--ds-err); }
+.ds-op-kv dd[data-tone="warn"] { color: var(--ds-warn); }
+.ds-op-quick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ds-fs-s); }
+.ds-op-bar { display: flex; gap: 2px; height: 5px; overflow: hidden; border-radius: 999px; background: var(--ds-surface); }
+.ds-op-bar span { border-radius: 999px; background: var(--ds-line-strong); }
+.ds-op-bar span[data-tone="ok"] { background: var(--ds-dot-ok); }
+.ds-op-bar span[data-tone="warn"] { background: var(--ds-dot-warn); }
+.ds-op-bar span[data-tone="err"] { background: var(--ds-dot-err); }
+.ds-op-quick-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-op-legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: pre; }
+.ds-app .ds-op-links a { color: var(--ds-muted); text-decoration: none; }
+.ds-app .ds-op-links a:hover { color: var(--ds-fg); text-decoration: underline; }
+
+/* The empty legacy island takes no row gap until a job runs. */
+.ds-page[data-section="Open project"] > .ds-legacy-island:empty { display: none; }
+
+@media (max-width: 1180px) {
+  .ds-op-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .ds-op-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ds-op-projects,
+  .ds-op-install { flex: none; grid-template-columns: minmax(0, 1fr); }
+  .ds-op-served { max-width: 100%; }
+}

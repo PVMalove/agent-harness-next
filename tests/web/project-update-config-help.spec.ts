@@ -5,17 +5,17 @@
    screenshot baselines (ADR 0029).
 
    Manual mockup-conformance checklist (docs/design/web-console-mockups):
-   #open-project (README «Проект · шаг 5»)
-   - [ ] Title, subtitle, compact stepper: выбор проекта → проверки → установка → настройка → диагностика.
-   - [ ] «Текущий проект», «Проекты» and «Детали проекта»; «Проекты» and «Детали» equal height.
-   - [ ] Selecting a project row updates the details; the copyable `harness console --web <path>` command.
-   - [ ] «Путь к другому проекту» as a separate block under the list; checking it reads no Git or .harness.
-   - [ ] «План установки» with the command and the confirmation; «Состав Harness» choice changes the plan.
-   - [ ] «Детали проекта»: tracker line, name, path, branch · version, health counts, five check rows.
-   - [ ] «Схема внедрения» with Runtime and Health from the Home snapshot; «Состав Harness» with
-     descriptions and the footer; «Проверки» with counts, mode chips, fix links and the bar.
-   - Deviations: the server never switches project (no «Открыть проект →»); branch and version of
-     another candidate are not read; «Uncommitted files» is the local edits of managed files.
+   #open-project (docs/rfc/web-console-v4.md R4, .harness/.sandboxes/v4/open-project.html)
+   - [ ] Title, subtitle and the served project pill (path · version · skills); no KPI strip.
+   - [ ] «Схема внедрения» card with five nodes above the pill tabs; the capability node is outlined.
+   - [ ] Pill tabs «Проекты» (default, with the count) then «Установка и состав»; «Этап внедрения: N из 5».
+   - [ ] «Проекты»: candidate rows with a dot and a pill, the «Другой локальный путь» foot; the details
+     with the tracker pill, five check rows and «К установке и составу →» for the served project, the
+     copyable `harness console --web <path>` command for another one.
+   - [ ] «Установка и состав»: capability cards with a radio, the description and the blockers;
+     «План установки» with the command, the quick checks (Офлайн / Онлайн, bar, counts) and «Установить».
+   - Deviations: the server never switches project; branch, version and tracker of another candidate
+     are not read; the tracker pill shows the tracker kind without the remote URL.
    #update-harness (README «Обновление · шаг 4»)
    - [ ] Versions installed → available with capabilities, skills, managed files.
    - [ ] Three modes: Обычное, С перезаписью управляемых файлов, С перезаписью выбранных seed-файлов.
@@ -109,19 +109,20 @@ async function shot(page: Page, info: TestInfo, name: string) {
 for (const width of [1440, 390]) {
   test(`open project at ${width} px: a copied command sends nothing`, async ({ page }, info) => {
     const sent = await mockSocket(page);
-    await open(page, "open-project", width, "#open-project-current");
-    await expect(page.locator("#open-project-steps")).toContainText("Предварительные проверки");
+    await open(page, "open-project", width, "#open-project-flow");
+    await expect(page.locator("#open-project-flow .ds-op-node")).toHaveCount(5);
+    await expect(page.getByRole("tab", { name: /Проекты/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#open-project-list [data-path]")).toHaveCount(3);
     await page.locator('[data-path="/work/billing"]').click();
     await expect(page.locator("#open-project-command")).toHaveText("harness console --web /work/billing");
-    await expect(page.locator("#open-project-detail-checks .ds-row")).toHaveCount(5);
-    // The title carries only «Диагностика»; the plan is in the step «Установка / внедрение» under the rollout scheme.
+    await expect(page.locator("#open-project-detail-checks .ds-op-check")).toHaveCount(2);
+    // The title carries only the served project pill; the plan is in the tab «Установка и состав».
     await expect(page.locator(".ds-page-head .ds-head-actions > *")).toHaveCount(1);
-    await page.getByRole("tab", { name: /Установка \/ внедрение/ }).click();
+    await page.getByRole("tab", { name: /Установка и состав/ }).click();
     await expect(page.locator("#open-project-install-command")).toHaveText("harness update /work/project --capability engineering-suite");
     await page.locator("#open-project-plan").scrollIntoViewIfNeeded();
     await expect(page.locator("#open-project-plan")).toBeInViewport();
-    await page.getByRole("tab", { name: /Выбор проекта/ }).click();
+    await page.getByRole("tab", { name: /Проекты/ }).click();
     const before = sent.length;
     await page.getByLabel("Путь к локальному Git-проекту").fill("/srv/other");
     await expect(page.locator("#open-project-path-command")).toHaveText("harness console --web /srv/other");
