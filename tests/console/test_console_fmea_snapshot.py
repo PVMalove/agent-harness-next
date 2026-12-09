@@ -30,6 +30,7 @@ from harness.fmea.catalog import CATALOG_PATH, load_catalog, member_name
 from harness.fmea.db import build_db
 from harness.fmea.hooks import HOOK_FAILURE_MODES, NO_RECOVERY
 from harness.fmea.ids import FmeaId
+from harness.fmea.triggers import RECOVERY_ATTEMPTS
 
 ENTRIES = load_catalog()
 SOURCE_ROOT = CATALOG_PATH.parents[2]
@@ -134,6 +135,7 @@ def test_the_reply_pages_every_failure_mode_of_the_catalog() -> None:
     }
     assert hooks[-1]["fmea_id"] is None and isinstance(hooks[-1]["no_recovery"], str)
     assert snapshot["triggers"] == []
+    assert snapshot["budget"] == RECOVERY_ATTEMPTS
     assert snapshot["journal"] == {
         "path": ".harness/.sandboxes/logs/fmea-triggers.jsonl",
         "state": "absent",

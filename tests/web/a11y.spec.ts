@@ -77,6 +77,7 @@ const PAGED: Readonly<Record<string, unknown>> = {
   "recovery.view": fixture("recovery.json"),
   "task_board.specs": fixture("task-board-specs.json"),
   "task_board.snapshot": fixture("task-board.json"),
+  "fmea.snapshot": fixture("fmea-snapshot.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED: Readonly<Record<string, unknown>> = {
@@ -132,6 +133,7 @@ const NESTED: Readonly<Record<string, readonly string[]>> = {
   orchestration: ["Dispatch", "Контейнерный маршрут"],
   reports: [],
   publish: [],
+  fmea: [],
 };
 
 for (const [route, ready] of [
@@ -143,6 +145,7 @@ for (const [route, ready] of [
   ["harness", "#harness-install .ds-hx-item"],
   ["open-project", "#open-project-list [data-path]"],
   ["configuration", "#configuration-files [data-file]"],
+  ["fmea", "#fmea-list [data-fmea]"],
 ] as const) {
   for (const [width, height] of SIZES) {
     test(`${route} at ${width}x${height} has no WCAG 2.1 AA violation in any of its tabs and inner tabs`, async ({ page }) => {

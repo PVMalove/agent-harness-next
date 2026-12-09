@@ -29,6 +29,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "open_project.snapshot": read("open-project.json"),
   "task_board.specs": read("task-board-specs.json"),
   "task_board.snapshot": read("task-board.json"),
+  "fmea.snapshot": read("fmea-snapshot.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -147,6 +148,12 @@ const PAGES: PageSpec[] = [
     title: "Отчёты и публикация",
     blocks: ["#reports-kpi", "#reports-tabs", "#publish-candidates", "#publish-evidence", "#publish-pr", "#publish-candidate", "#publish-gate", "#publish-preflight", "#publish-reasons", "#publish-decision"],
     tabs: ["1Отчёты ролей6", "2Публикация и Release Gate1 блок", "3Evidence и хронология4/4"],
+  },
+  {
+    route: "fmea",
+    title: "FMEA",
+    blocks: [".ds-page-head", "#fmea-kpis", "#fmea-tabs", "#fmea-catalog", "#fmea-domains", "#fmea-search", "#fmea-list", "#fmea-detail", "#fmea-recovery", "#fmea-test"],
+    tabs: ["1Каталог отказов6", "2Контур срабатываний и RCAADR 0046", "3Целостность и команды3/4"],
   },
   { route: "recovery?batch=b-887", title: "Восстановление", blocks: ["#recovery-note", "#recovery-summary", "#recovery-history"] },
   { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-context", "#route-env", "#route-select", "#route-tabs", "#route-tab-state", "#view-actions"] },

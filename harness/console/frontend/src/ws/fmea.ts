@@ -95,6 +95,8 @@ export interface FmeaSnapshot {
   /** The command that runs every recovery test. */
   suite_command: string;
   triggers: FmeaTrigger[];
+  /** The recovery attempts ADR 0046 allows, given even while the journal is empty. */
+  budget: number;
   journal: FmeaJournal;
 }
 
@@ -157,6 +159,7 @@ const snapshot = exact({
       dispatch: nullable(string),
     }),
   ),
+  budget: count,
   journal: exact({ path: string, state: oneOf(["present", "absent"]), lines: count }),
 });
 

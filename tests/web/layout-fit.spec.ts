@@ -9,6 +9,7 @@ const token = () => process.env.CONSOLE_TOKEN!;
 const PAGES: [route: string, list: string, tab?: RegExp][] = [
   ["diagnostics", "#diag-checks .ds-panel-body", /Проверки/],
   ["agent-activity", ".work-sessions .work-list"],
+  ["fmea", "#fmea-list"],
 ];
 
 for (const [route, list, tab] of PAGES) {

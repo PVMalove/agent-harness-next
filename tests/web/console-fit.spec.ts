@@ -44,6 +44,7 @@ const PAGED: Readonly<Record<string, Body>> = {
   "reports.timeline": read("reports-timeline.json"),
   "container_route.view": read("container-route.json"),
   "recovery.view": read("recovery.json"),
+  "fmea.snapshot": read("fmea-snapshot.json"),
 };
 /** Paged replies the server sends without cache facts. */
 const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline"]);
@@ -61,6 +62,7 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["orchestration", 5],
   ["reports", 3],
   ["publish", 3],
+  ["fmea", 3],
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {

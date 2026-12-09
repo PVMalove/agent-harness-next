@@ -12,7 +12,8 @@ to that tree, not to the served project.
 a trigger counts the consecutive triggers of the same FMEA id from the same source and origin (the
 hook id or the CLI command) since their last recovery. The outcome is the one of that streak:
 `recovered` once a recovery follows it, `stopped` once an attempt exceeds `RECOVERY_ATTEMPTS`
-(ADR 0046), else `open`; a recovery after a stop leaves the stopped triggers stopped.
+(ADR 0046), else `open`; a recovery after a stop leaves the stopped triggers stopped. `budget`
+is that `RECOVERY_ATTEMPTS`, given even while the journal is empty.
 
 The domain of a failure mode is the first rule of `DOMAIN_PREFIXES` whose prefix starts its
 `title`, else `orchestration`: `hook-` is `hooks`, `fmea-` is `fmea`, `qa-` is `qa`; `git-`,
@@ -260,6 +261,7 @@ def fmea_payload(
         "hooks": hooks,
         "suite_command": SUITE_COMMAND,
         "triggers": fold_triggers(records, titles),
+        "budget": RECOVERY_ATTEMPTS,
         "journal": journal,
     }
 

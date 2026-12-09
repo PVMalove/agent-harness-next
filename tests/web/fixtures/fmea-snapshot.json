@@ -221,6 +221,7 @@
       "dispatch": null
     }
   ],
+  "budget": 2,
   "journal": {
     "path": ".harness/.sandboxes/logs/fmea-triggers.jsonl",
     "state": "present",

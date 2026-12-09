@@ -21,6 +21,7 @@ describe("fmea.snapshot", () => {
     const parsed = parseFmea(clone(FMEA));
     expect(parsed).not.toBeNull();
     expect(parsed!.journal.state).toBe("present");
+    expect(parsed!.budget).toBe(2);
     const [stopped, open] = parsed!.triggers;
     expect(stopped).toMatchObject({ source: "coordinator", attempt: 3, budget: 2, outcome: "stopped", reason_code: null });
     expect(open).toMatchObject({ source: "hook", origin: "check-branch-name", outcome: "open", batch: null });
