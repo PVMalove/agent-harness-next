@@ -39,6 +39,7 @@
 | [Две попытки по FMEA и RCA-тикет](./adr/0046-fmea-two-attempts-rca-ticket.md) | ADR 0046: две попытки восстановления по FMEA, ошибка без FMEA — сразу остановка, RCA-тикет заводится без подтверждения. |
 | [Возврат в auto после восстановления](./adr/0047-auto-resume-after-human-recovery.md) | ADR 0047: `resume-stop`/`rewind --resume-auto` возвращает остановленный батч в `approval_policy: auto` до следующей остановки. |
 | [Удаление закрытых batch](./adr/0048-closed-batch-purge.md) | ADR 0048: закрытый batch помечается состоянием `deleting` командой `batch mark-delete`, после чего purge удаляет его строки из runtime store; доказательства и цепочка аудита остаются. |
+| [Постраничное чтение store](./adr/0049-runtime-store-paged-read.md) | ADR 0049: поле `page` запроса `state.read` (minor 10) читает коллекцию по страницам, поэтому `audit` длинной истории читается без отказа `answer_too_large`; старый runtime читает её целиком. |
 
 Порядок выпуска описан в [releases.md](../site/docs/agents/releases.md), рабочий процесс — в
 [git-workflow.md](../harness/project/instructions/git-workflow.md). Дизайн публичного сайта и макеты — в

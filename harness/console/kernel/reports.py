@@ -224,8 +224,9 @@ _DIRECTORIES = (
 # batches, dispatches and reports collections of a long-lived project, would not fit one. The
 # batches are read by path through their plans (``read_with_batches``).
 _STORE_COLLECTIONS = ("dispatch-status", "risk-assessments", "qa-lane")
-# The audit of a long-lived project can outgrow one frame, and the view uses it only for the first
-# write timestamps, so it is read last and its failure leaves the view without those timestamps.
+# The audit of a long-lived project outgrows one frame, so it is read by pages (ADR 0049). The view
+# uses it only for the first write timestamps: it is read last, and a failure to read it (a runtime
+# older than paged reads, whose whole answer would not fit one frame) leaves the view without them.
 _AUDIT_COLLECTION = "audit"
 # The dispatch and report records are read by path, this many paths per ``state.read``.
 STORE_PATH_CHUNK = 100
@@ -246,11 +247,17 @@ class StoreUnreadable(Exception):
 
 def _runtime_read(client: RuntimeClient, timeout_seconds: float) -> StoreRead:
     """``state.read`` through the project's runtime; the console never starts the runtime."""
-    from ...orchestration.runtime_client import RuntimeClientError, read_state
+    from ...orchestration.runtime_client import (
+        RuntimeClientError,
+        read_state,
+        read_state_pages,
+    )
 
     def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+        # The audit is read by pages; every other read fits one frame.
+        paged = list(collections) == [_AUDIT_COLLECTION] and not paths
         try:
-            return read_state(
+            return (read_state_pages if paged else read_state)(
                 client,
                 {"collections": list(collections), "paths": list(paths)},
                 operation_id=f"console.ledger-{uuid.uuid4().hex}",

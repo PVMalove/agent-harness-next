@@ -239,6 +239,7 @@ def test_the_runtime_reads_of_one_view_share_one_kept_connection(
 
     monkeypatch.setattr(runtime_client, "RuntimeClient", FakeClient)
     monkeypatch.setattr(runtime_client, "read_state", read_state)
+    monkeypatch.setattr(runtime_client, "read_state_pages", read_state)
 
     view = load_ledger_view(tmp_path)
 

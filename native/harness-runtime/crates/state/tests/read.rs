@@ -548,3 +548,172 @@ mod snapshots {
         assert!(matches!(error, ReadError::RevisionConflict { .. }));
     }
 }
+
+mod page {
+    //! A paged read of a collection: the records in path order, a part at a time, so a collection
+    //! larger than one frame is read whole in several requests (ADR 0049).
+
+    use serde_json::{Map, Value, json};
+    use state::read::{ReadError, read};
+    use state::read_session::Registry;
+
+    use super::migrated;
+
+    /// Every page of `collections` from `after` on, `limit` records per page at most.
+    fn pages(state: &std::path::Path, collections: &Value, limit: u64) -> Vec<Map<String, Value>> {
+        let mut found = Vec::new();
+        let mut after = Value::Null;
+        loop {
+            let answer = read(
+                state,
+                Some(&json!({"collections": collections,
+                             "page": {"after": after, "limit": limit}})),
+                None,
+            )
+            .unwrap();
+            assert!(answer.paged);
+            found.push(answer.records);
+            match answer.next {
+                Some(next) => after = json!(next),
+                None => return found,
+            }
+        }
+    }
+
+    #[test]
+    fn the_pages_of_a_collection_answer_its_records_once_in_path_order() {
+        let (repo, _) = migrated("page-audit");
+        let whole = read(
+            &repo.state(),
+            Some(&json!({"collections": ["audit"]})),
+            None,
+        )
+        .unwrap();
+
+        let pages = pages(&repo.state(), &json!(["audit"]), 5);
+
+        // 18 records: three pages of five and one of three.
+        assert_eq!(pages.iter().map(Map::len).collect::<Vec<_>>(), [5, 5, 5, 3]);
+        let paths: Vec<&String> = pages.iter().flat_map(Map::keys).collect();
+        let mut sorted = paths.clone();
+        sorted.sort();
+        assert_eq!(paths, sorted);
+        let joined: Map<String, Value> = pages.into_iter().flatten().collect();
+        assert_eq!(joined, whole.records);
+    }
+
+    #[test]
+    fn a_page_of_several_collections_keeps_the_revisions_of_its_records() {
+        let (repo, _) = migrated("page-revisions");
+        let collections = json!(["batches", "dispatches", "dispatch-status"]);
+        let whole = read(
+            &repo.state(),
+            Some(&json!({"collections": collections})),
+            None,
+        )
+        .unwrap();
+
+        let first = read(
+            &repo.state(),
+            Some(&json!({"collections": collections, "page": {"limit": 2}})),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(first.records.len(), 2);
+        assert_eq!(first.revision, whole.revision);
+        let expected: Map<String, Value> = whole
+            .revisions
+            .iter()
+            .filter(|(path, _)| first.records.contains_key(*path))
+            .map(|(path, revision)| (path.clone(), revision.clone()))
+            .collect();
+        assert_eq!(first.revisions, expected);
+        assert!(first.next.is_some());
+    }
+
+    #[test]
+    fn a_page_without_a_limit_answers_what_fits_one_frame() {
+        let (repo, _) = migrated("page-unlimited");
+
+        let answer = read(
+            &repo.state(),
+            Some(&json!({"collections": ["audit"], "page": {}})),
+            None,
+        )
+        .unwrap();
+
+        assert!(answer.paged);
+        assert_eq!(answer.records.len(), 18);
+        assert_eq!(answer.next, None);
+    }
+
+    #[test]
+    fn a_read_without_a_page_is_not_paged() {
+        let (repo, _) = migrated("page-none");
+
+        let answer = read(
+            &repo.state(),
+            Some(&json!({"collections": ["audit"]})),
+            None,
+        )
+        .unwrap();
+
+        assert!(!answer.paged);
+        assert_eq!(answer.next, None);
+    }
+
+    #[test]
+    fn the_pages_of_one_snapshot_answer_from_the_same_store() {
+        let (repo, _) = migrated("page-snapshot");
+        let state = repo.state();
+        let registry = Registry::default();
+
+        let first = registry
+            .read(
+                &state,
+                Some(&json!({"snapshot": "open", "collections": ["audit"],
+                             "page": {"limit": 10}})),
+                None,
+            )
+            .unwrap();
+        let snapshot = first.snapshot.clone().unwrap();
+        let second = registry
+            .read(
+                &state,
+                Some(
+                    &json!({"snapshot": snapshot, "close": true, "collections": ["audit"],
+                             "page": {"after": first.next, "limit": 10}}),
+                ),
+                None,
+            )
+            .unwrap();
+
+        assert_eq!(first.records.len() + second.records.len(), 18);
+        assert_eq!(second.revision, first.revision);
+        assert_eq!(second.next, None);
+    }
+
+    #[test]
+    fn a_page_the_protocol_does_not_define_is_refused() {
+        let (repo, _) = migrated("page-malformed");
+
+        for payload in [
+            json!({"collections": ["audit"], "page": "first"}),
+            json!({"collections": ["audit"], "page": {"surprise": 1}}),
+            json!({"collections": ["audit"], "page": {"limit": 0}}),
+            json!({"collections": ["audit"], "page": {"limit": -1}}),
+            json!({"collections": ["audit"], "page": {"limit": "5"}}),
+            json!({"collections": ["audit"], "page": {"after": 1}}),
+            json!({"collections": ["audit"], "page": {"after": "../audit.json"}}),
+            json!({"collections": [], "page": {}}),
+            json!({"collections": ["audit"], "paths": ["plans/x.json"], "page": {}}),
+        ] {
+            let result = read(&repo.state(), Some(&payload), None);
+            assert!(
+                matches!(result, Err(ReadError::Malformed(_))),
+                "{payload}: {result:?}"
+            );
+        }
+    }
+}

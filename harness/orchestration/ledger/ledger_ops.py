@@ -279,6 +279,12 @@ def persist_writes(ledger: LifecycleLedger) -> None:
         unit.persist()
 
 
+# The collections a view reads by pages (ADR 0049): the ``audit`` grows with every write of the
+# store and outgrows one frame in a long history. ``startup.validate`` and
+# ``recovery_events.validate_events`` read it whole through ``state_view.glob``.
+_PAGED_COLLECTIONS = frozenset({"audit"})
+
+
 class _SnapshotRead:
     """``state.read`` through ``runtime_client``, from one read snapshot of the store.
 
@@ -310,6 +316,7 @@ class _SnapshotRead:
             FILTER_PROTOCOL_MINOR,
             RuntimeClientError,
             read_state,
+            read_state_pages,
         )
 
         payload: JsonObject = {
@@ -319,14 +326,28 @@ class _SnapshotRead:
         }
         if filter_ is not None:
             payload["filter"] = filter_.payload()
+        paged = (
+            filter_ is None
+            and not paths
+            and bool(collections)
+            and _PAGED_COLLECTIONS.issuperset(collections)
+        )
         try:
-            read = read_state(
-                self._client,
-                payload,
-                operation_id=f"state.read-{uuid.uuid4().hex}",
-                timeout_seconds=READ_TIMEOUT_SECONDS,
-                requires_minor=FILTER_PROTOCOL_MINOR if filter_ is not None else 0,
-            )
+            if paged:
+                read = read_state_pages(
+                    self._client,
+                    payload,
+                    operation_id=f"state.read-{uuid.uuid4().hex}",
+                    timeout_seconds=READ_TIMEOUT_SECONDS,
+                )
+            else:
+                read = read_state(
+                    self._client,
+                    payload,
+                    operation_id=f"state.read-{uuid.uuid4().hex}",
+                    timeout_seconds=READ_TIMEOUT_SECONDS,
+                    requires_minor=FILTER_PROTOCOL_MINOR if filter_ is not None else 0,
+                )
         except RuntimeClientError as exc:
             if exc.facts.get("reason") in {"snapshot_expired", "snapshot_limit"}:
                 self._snapshot, self._generation = None, None

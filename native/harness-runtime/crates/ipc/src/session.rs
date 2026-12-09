@@ -497,28 +497,47 @@ fn answer(request: &Request, outcome: Result<Value, ErrorBody>) -> Reply {
 const FILTER_SINCE_MINOR: u32 = 7;
 const _: () = assert!(FILTER_SINCE_MINOR <= PROTOCOL_VERSION.minor);
 
+/// The protocol minor a paged read needs: version 10 added the `page` payload field of
+/// `state.read` and the `next` field of its answer (ADR 0049). A peer that negotiated an older
+/// minor gets a typed `protocol_unsupported`, and the client reads the collection whole instead.
+const PAGE_SINCE_MINOR: u32 = 10;
+const _: () = assert!(PAGE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
+
+/// The `protocol_unsupported` refusal of a `state.read` payload field that needs the protocol
+/// minor `required`.
+fn newer_read_field(id: &str, field: &str, negotiated_minor: u32, required: u32) -> Reply {
+    failure(
+        id,
+        ErrorBody::new(
+            ErrorCode::ProtocolUnsupported,
+            FailureDomain::Tooling,
+            false,
+            format!("the {field} of state.read needs a newer protocol minor"),
+            format!(
+                "update harness or harness-runtime so that both speak protocol 1.{required}, then read again"
+            ),
+        )
+        .with_fact("negotiated_minor", negotiated_minor)
+        .with_fact("required_minor", required),
+        false,
+    )
+}
+
 /// `state.read`: records of the runtime store in the form of the legacy ledger files.
 fn state_read(shared: &Shared, request: &Request, negotiated_minor: u32) -> Reply {
     let id = &request.operation_id;
-    let filtered = request
-        .payload
-        .as_ref()
-        .and_then(|payload| payload.get("filter"))
-        .is_some_and(|filter| !filter.is_null());
-    if filtered && negotiated_minor < FILTER_SINCE_MINOR {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::ProtocolUnsupported,
-                FailureDomain::Tooling,
-                false,
-                "the filter of state.read needs a newer protocol minor",
-                "update harness or harness-runtime so that both speak protocol 1.7, then read again",
-            )
-            .with_fact("negotiated_minor", negotiated_minor)
-            .with_fact("required_minor", FILTER_SINCE_MINOR),
-            false,
-        );
+    let names = |field: &str| {
+        request
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.get(field))
+            .is_some_and(|value| !value.is_null())
+    };
+    if names("filter") && negotiated_minor < FILTER_SINCE_MINOR {
+        return newer_read_field(id, "filter", negotiated_minor, FILTER_SINCE_MINOR);
+    }
+    if names("page") && negotiated_minor < PAGE_SINCE_MINOR {
+        return newer_read_field(id, "page", negotiated_minor, PAGE_SINCE_MINOR);
     }
     let Some(state_dir) = shared.state_dir.as_deref() else {
         return failure(
@@ -546,6 +565,9 @@ fn state_read(shared: &Shared, request: &Request, negotiated_minor: u32) -> Repl
             });
             if let Some(snapshot) = answer.snapshot {
                 result["snapshot"] = json!(snapshot);
+            }
+            if answer.paged {
+                result["next"] = json!(answer.next);
             }
             let mut response = Response::ok(id, result);
             response.revision = Some(answer.revision);
@@ -937,7 +959,7 @@ mod tests {
 
         assert_eq!(code(&reply), ErrorCode::ProtocolUnsupported);
         let error = reply.response.error.unwrap();
-        assert_eq!(error.facts["server"], json!({"major": 1, "minor": 9}));
+        assert_eq!(error.facts["server"], json!({"major": 1, "minor": 10}));
         assert!(error.remedy.contains("update harness"));
         assert!(reply.close);
     }

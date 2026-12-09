@@ -678,6 +678,80 @@ fn a_filtered_read_from_an_older_protocol_minor_is_protocol_unsupported() {
     assert_eq!(facts["required_minor"], 7);
 }
 
+/// A paged read needs protocol minor 10: a peer that negotiated an older minor gets a typed
+/// `protocol_unsupported`, so a client can fall back to the whole read (ADR 0049).
+#[test]
+fn a_paged_read_from_an_older_protocol_minor_is_protocol_unsupported() {
+    let fixture = Fixture::new("page-minor");
+    let state_dir = cut_over(&fixture);
+    let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
+    let runtime = Running::start(Server::bind_serving(paths, Some(state_dir)).unwrap());
+    let mut stream = runtime.connect();
+    assert_eq!(
+        exchange(&mut stream, &hello_minor(&fixture.root, &runtime.token, 9)).status,
+        Status::Ok
+    );
+
+    let refused = exchange(
+        &mut stream,
+        &request_minor(
+            "state.read",
+            Some(json!({"collections": ["audit"], "page": {"limit": 1}})),
+            9,
+        ),
+    );
+
+    assert_eq!(error_code(&refused), ErrorCode::ProtocolUnsupported);
+    let facts = refused.error.unwrap().facts;
+    assert_eq!(facts["negotiated_minor"], 9);
+    assert_eq!(facts["required_minor"], 10);
+}
+
+/// The answer of a paged read names the path the next page reads on from, and `null` on the last
+/// page; every page carries the revision of the store it was read from.
+#[test]
+fn a_paged_read_names_the_next_page() {
+    let fixture = Fixture::new("page-next");
+    let state_dir = cut_over(&fixture);
+    let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
+    let runtime = Running::start(Server::bind_serving(paths, Some(state_dir)).unwrap());
+    let mut stream = runtime.connect();
+    assert_eq!(
+        exchange(&mut stream, &hello_minor(&fixture.root, &runtime.token, 10)).status,
+        Status::Ok
+    );
+
+    let first = exchange(
+        &mut stream,
+        &request_minor(
+            "state.read",
+            Some(json!({"collections": ["audit"], "page": {"limit": 1}})),
+            10,
+        ),
+    );
+    let next = first.result.as_ref().unwrap()["next"].clone();
+    let whole = exchange(
+        &mut stream,
+        &request_minor(
+            "state.read",
+            Some(json!({"collections": ["audit"], "page": {}})),
+            10,
+        ),
+    );
+
+    assert_eq!(first.status, Status::Ok, "{first:?}");
+    assert!(first.revision.is_some());
+    let records = first.result.as_ref().unwrap()["records"]
+        .as_object()
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        Some(&next),
+        records.keys().next().map(|path| json!(path)).as_ref()
+    );
+    assert_eq!(whole.result.as_ref().unwrap()["next"], Value::Null);
+}
+
 #[test]
 fn simultaneous_starts_leave_one_runtime_with_its_own_token() {
     let fixture = Arc::new(Fixture::new("race"));

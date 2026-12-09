@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -75,12 +76,21 @@ EXECUTION_STATES = ("launching", "running", "stopping", "exited", "lost", "unkno
 # store-side selection of one batch or dispatch (ADR 0020, section 3); minor 8 adds
 # ``worktree.create`` and ``worktree.remove``, the managed issue worktrees a sandboxed coordinator
 # cannot create or remove itself (ADR 0038); minor 9 adds ``worktree.commit``, a commit in such a
-# worktree whose git metadata the sandbox mounts read-only (ADR 0038, #1246).
-PROTOCOL_VERSION = (1, 9)
+# worktree whose git metadata the sandbox mounts read-only (ADR 0038, #1246); minor 10 adds the
+# ``page`` field of ``state.read`` and the ``next`` field of its answer, the read of a collection
+# larger than one frame a page at a time (ADR 0049).
+PROTOCOL_VERSION = (1, 10)
 # The protocol minor a filtered ``state.read`` needs (ADR 0020, section 3). A fixed floor, not
 # ``PROTOCOL_VERSION[1]``: a later minor keeps it. The floor of the recovery records, minor 5, is
 # ``RECOVERY_PROTOCOL`` in ``recovery_status/runtime.py``.
 FILTER_PROTOCOL_MINOR = 7
+# The protocol minor a paged ``state.read`` needs (ADR 0049), a fixed floor as the filter's.
+PAGE_PROTOCOL_MINOR = 10
+# The records of one page of ``read_state_pages``; ``None`` leaves the bound to the frame, so a
+# collection that fits one frame is read in one request.
+READ_PAGE_LIMIT: int | None = None
+# A paged read whose store moved between two of its pages starts again, at most this many times.
+PAGE_READ_ATTEMPTS = 3
 # The runtime operation that judges the stored QA evidence of a Release Gate pair.
 QA_EVIDENCE_VERIFY = "qa.evidence.verify"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -957,13 +967,19 @@ def read_state(
     string. Any other answer raises ``RuntimeClientError`` with the client-side code
     ``invalid_response``. An answer with an empty ``records`` object is an empty store.
     """
-    reply = client.call(
-        "state.read",
-        operation_id=operation_id,
-        payload=payload,
-        timeout_seconds=timeout_seconds,
-        requires_minor=requires_minor,
+    return _state_read(
+        client.call(
+            "state.read",
+            operation_id=operation_id,
+            payload=payload,
+            timeout_seconds=timeout_seconds,
+            requires_minor=requires_minor,
+        )
     )
+
+
+def _state_read(reply: RuntimeReply) -> StateRead:
+    """The checked answer of one ``state.read`` reply; see ``read_state``."""
     records = reply.result.get("records")
     revisions = reply.result.get("revisions", {})
     snapshot = reply.result.get("snapshot")
@@ -1005,3 +1021,90 @@ def runtime_status(args: argparse.Namespace) -> JsonObject:
         "features": reply.hello.get("features"),
         "runtime": reply.result,
     }
+
+
+def read_state_pages(
+    client: _StateCaller,
+    payload: JsonObject,
+    *,
+    operation_id: str,
+    timeout_seconds: float,
+) -> StateRead:
+    """``state.read`` of the collections of ``payload`` a page at a time (ADR 0049).
+
+    Each page is one request with ``page``; the answer's ``next`` names the path the next page
+    reads on from, so a collection larger than one frame is read whole. A ``"snapshot": "open"``
+    of ``payload`` is opened by the first page, and the later pages name that snapshot. Each page
+    outside a snapshot is a read transaction of its own: when the revision of a later page differs
+    from the first, the store moved between them and the read starts again, at most
+    ``PAGE_READ_ATTEMPTS`` times, then raises a retryable ``revision_conflict``. A runtime that
+    negotiated a minor older than ``PAGE_PROTOCOL_MINOR`` is read in one request, as before."""
+    for _ in range(PAGE_READ_ATTEMPTS):
+        try:
+            pages = _read_pages(client, payload, operation_id, timeout_seconds)
+        except RuntimeClientError as exc:
+            if (
+                exc.code == "protocol_unsupported"
+                and exc.facts.get("required_minor") == PAGE_PROTOCOL_MINOR
+            ):
+                return read_state(
+                    client,
+                    payload,
+                    operation_id=operation_id,
+                    timeout_seconds=timeout_seconds,
+                )
+            raise
+        if pages is not None:
+            return pages
+    raise RuntimeClientError(
+        "revision_conflict",
+        f"the store changed between the pages of {PAGE_READ_ATTEMPTS} paged reads",
+        remedy="read again",
+        domain=FailureDomain.INFRASTRUCTURE,
+        retryable=True,
+    )
+
+
+def _read_pages(
+    client: _StateCaller, payload: JsonObject, operation_id: str, timeout_seconds: float
+) -> StateRead | None:
+    """Every page of one paged read, or ``None`` when the store moved between two pages."""
+    records: dict[str, object] = {}
+    revisions: dict[str, object] = {}
+    first: StateRead | None = None
+    after: str | None = None
+    for number in itertools.count(1):
+        page: JsonObject = {}
+        if after is not None:
+            page["after"] = after
+        if READ_PAGE_LIMIT is not None:
+            page["limit"] = READ_PAGE_LIMIT
+        request: JsonObject = {**payload, "page": page}
+        if first is not None and first.snapshot is not None:
+            request["snapshot"] = first.snapshot
+        reply = client.call(
+            "state.read",
+            operation_id=f"{operation_id}.page-{number}",
+            payload=request,
+            timeout_seconds=timeout_seconds,
+            requires_minor=PAGE_PROTOCOL_MINOR,
+        )
+        read = _state_read(reply)
+        if first is None:
+            first = read
+        elif read.revision != first.revision:
+            return None
+        records.update(read.records)
+        revisions.update(read.revisions)
+        following = reply.result.get("next")
+        if not isinstance(following, str):
+            break
+        after = following
+    assert first is not None
+    return StateRead(
+        records=records,
+        revisions=revisions,
+        snapshot=first.snapshot,
+        generation_revision=first.generation_revision,
+        revision=first.revision,
+    )
