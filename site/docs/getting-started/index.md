@@ -405,4 +405,4 @@ systemctl --user enable --now harness-runtime.service
 - [Обзор архитектуры](../architecture/overview.md)
 - [Rust runtime](../architecture/runtime.md)
 - [Справочник](../reference/index.md)
-- [Демо](../demo/index.md)
+- [Веб-консоль](../demo/index.md)

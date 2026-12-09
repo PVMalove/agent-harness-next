@@ -407,4 +407,4 @@ The service has its own environment, not the environment of your shell:
 - [Architecture overview](../architecture/overview.md)
 - [Rust runtime](../architecture/runtime.md)
 - [Reference](../reference/index.md)
-- [Demo](../demo/index.md)
+- [Web console](../demo/index.md)

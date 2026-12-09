@@ -12,6 +12,7 @@ SPA веб-консоли на React и TypeScript (ADR 0029). Vite собира
 ```bash
 npm ci                 # точные версии из package-lock.json
 npm run build          # проверка типов и сборка в dist/
+npm run build:demo     # демонстрация для сайта в site/docs/demo/console/
 npm test               # Vitest: tests/web/**/*.test.ts(x), включая проверки dist/
 npm run typecheck      # tsc для src/ и tests/web/
 npx playwright install chromium   # один раз: браузер для Playwright
@@ -20,6 +21,12 @@ npm run test:e2e       # Playwright: tests/web/*.spec.ts против насто
 
 Из корня репозитория те же шаги запускают `make web-install`, `make web-build`, `make web-test`,
 `make web-typecheck` и `make web-e2e`.
+
+`npm run build:demo` собирает ту же SPA для страницы «Веб-консоль» сайта документации
+(`vite.demo.config.ts`, точка входа `demo/index.html`). Модуль `src/demo/fakeSocket.ts` заменяет
+WebSocket в браузере и отвечает на запросы консоли синтетическими данными из
+`tests/web/fixtures/`: сеть не используется, а команды и записи получают отказ. Результат
+коммитится в `site/docs/demo/console/`; `dist/` эта сборка не меняет.
 
 `npm test` проверяет и готовую сборку (`tests/web/dist.test.ts`), поэтому сначала выполните
 `npm run build`.
