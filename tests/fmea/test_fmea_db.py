@@ -244,7 +244,12 @@ def test_only_the_query_command_and_the_build_script_read_the_database() -> None
         if "harness.fmea.db" in _imported_modules(path)
     )
 
-    assert readers == ["harness/bin/harness.py", "scripts/fmea_catalog.py"]
+    # The console's FMEA screen opens the database read-only for its integrity row count only.
+    assert readers == [
+        "harness/bin/harness.py",
+        "harness/console/kernel/fmea_snapshot.py",
+        "scripts/fmea_catalog.py",
+    ]
 
 
 def test_the_database_file_is_ignored_by_git() -> None:
