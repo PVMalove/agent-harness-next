@@ -168,6 +168,7 @@ for (const size of SIZES) {
       created_at: "2026-11-06T09:00:00+00:00",
       updated_at: "2026-11-06T10:00:00+00:00",
       route: [{ role: "developer", state: "working" }],
+      title: "",
     }));
     await mock(page, { home: { ...HOME, problems, problems_total: 100, recent_sessions: sessions } });
     await openAt(page, "", size);

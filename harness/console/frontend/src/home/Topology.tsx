@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
-import { LINKS, ageText, linkShort, linkState } from "../routes/homeActivity";
+import { LINKS, ageText, linkFailing, linkShort, linkState, uptimeText } from "../routes/homeActivity";
 import type { Link } from "../routes/homeActivity";
 import type { HomeActivity, HomeSnapshot, StoreFacts } from "../ws/types";
 
@@ -19,7 +19,8 @@ interface NodeSpec {
   title: string;
   icon: string;
   lane: string;
-  /** The link whose counted rate is the node's metric; the runtime has none. */
+  /** The link whose counted rate is the node's metric and whose failure marks it; the runtime has
+      none. The runtime shows its uptime and the supervisor its live workers instead of a rate. */
   link: Link | null;
   x: number;
   y: number;
@@ -92,7 +93,11 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
   const store = snapshot?.store ?? null;
   const states = Object.fromEntries(LINKS.map((link) => [link, linkState(activity, link, t)])) as Record<Link, ReturnType<typeof linkState>>;
   const anyLive = LINKS.some((link) => states[link].animated);
+  const failed = Object.fromEntries(LINKS.map((link) => [link, linkFailing(activity, link)])) as Record<Link, boolean>;
+  const failing = LINKS.filter((link) => failed[link]);
   const found = (link: Link) => !!activity?.links.some((item) => item.link === link);
+  const workers = snapshot?.active_workers ?? null;
+  const uptime = uptimeText(snapshot?.runtime?.started_at, Date.now(), t);
 
   const sub: Record<NodeId, string> = {
     policy: "coordinator · approval",
@@ -116,7 +121,12 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
       generation: store?.generation ?? "—",
       cutover: cutover ?? "—",
     }),
-    supervisor: t("Запускает процессы и контейнеры worker и наблюдает за ними, ведёт линию QA."),
+    supervisor: [
+      t("Запускает процессы и контейнеры worker и наблюдает за ними, ведёт линию QA."),
+      workers === null ? "" : t("Сейчас запущено или работает dispatch: {count}.", { count: workers }),
+    ]
+      .filter(Boolean)
+      .join(" "),
     audit: store?.audit_records != null
       ? t("Неизменяемый журнал операций runtime: {count} записей.", { count: store.audit_records })
       : t("Неизменяемый журнал операций runtime."),
@@ -124,12 +134,17 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
   };
   /** Product names stay as they are; only the Russian audit title is translated. */
   const title = (node: NodeSpec) => (node.id === "audit" ? t(node.title) : node.title);
-  const metric = (node: NodeSpec) => (node.link ? rateText(activity, node.link, t) : "—");
+  const metric = (node: NodeSpec): string => {
+    if (node.id === "runtime") return uptime ?? "—";
+    if (node.id === "supervisor") return workers === null ? "—" : t("{count} ворк.", { count: workers });
+    return node.link ? rateText(activity, node.link, t) : "—";
+  };
   const nodeDot = (node: NodeSpec): string => {
     if (!node.link) {
       if (!store) return "ds-home-node-dot";
       return store.authority === "none" ? "ds-home-node-dot ds-home-node-dot-err" : "ds-home-node-dot ds-home-node-dot-ok";
     }
+    if (failed[node.link]) return "ds-home-node-dot ds-home-node-dot-err";
     return states[node.link].animated ? "ds-home-node-dot ds-home-node-dot-ok" : "ds-home-node-dot";
   };
   const current = NODES.find((node) => node.id === selected)!;
@@ -145,6 +160,11 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
     <span className="ds-home-pill">
       <i className="ds-dot" />
       {t("нет данных")}
+    </span>
+  ) : failing.length ? (
+    <span className="ds-home-pill ds-home-pill-err">
+      <i className="ds-dot ds-dot-err" />
+      {t("сбой · {links}", { links: failing.join(", ") })}
     </span>
   ) : anyLive ? (
     <span className="ds-home-pill ds-home-pill-live">
@@ -187,11 +207,13 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
           {LINKS.map((link) => {
             const edge = EDGES[link];
             const live = states[link].animated;
-            const classes = ["ds-home-edge", live ? "ds-home-edge-live" : "", connected(link) ? "" : "ds-home-edge-dim"].filter(Boolean).join(" ");
+            const err = failed[link];
+            const classes = ["ds-home-edge", live ? "ds-home-edge-live" : "", err ? "ds-home-edge-err" : "", connected(link) ? "" : "ds-home-edge-dim"].filter(Boolean).join(" ");
             const spd = speed(activity, link);
             return (
               <g key={link} className={classes} data-link={link}>
                 <path className="ds-home-flow" d={edge.d} />
+                {err ? <path className="ds-home-flow-err" d={edge.d} /> : null}
                 {live ? (
                   <>
                     <path className="ds-home-flow-live" style={{ ["--ds-home-spd" as string]: spd }} d={edge.d} />
@@ -204,7 +226,7 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
                 ) : null}
                 <g transform={`translate(${edge.x}, ${edge.y})`}>
                   <rect className="ds-home-rate-bg" x="-30" y="-10" width="60" height="20" rx="10" />
-                  <text className={`ds-home-rate${live ? " ds-home-rate-live" : found(link) ? "" : " ds-home-rate-none"}`} y="3.5">
+                  <text className={`ds-home-rate${err ? " ds-home-rate-err" : live ? " ds-home-rate-live" : found(link) ? "" : " ds-home-rate-none"}`} y="3.5">
                     {rateText(activity, link, t)}
                   </text>
                 </g>
@@ -250,10 +272,14 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
         title={t("Счётчики по звеньям считаются по событиям, которые увидела консоль (опрос раз в секунду); точность в пределах интервала опроса.")}
       >
         {LINKS.map((link) => (
-          <li key={link} data-link={link} className={states[link].animated ? "ds-home-flow-chip ds-home-flow-chip-live" : "ds-home-flow-chip"}>
+          <li
+            key={link}
+            data-link={link}
+            className={failed[link] ? "ds-home-flow-chip ds-home-flow-chip-err" : states[link].animated ? "ds-home-flow-chip ds-home-flow-chip-live" : "ds-home-flow-chip"}
+          >
             <span className="ds-home-flow-chip-top">
               <span>{link}</span>
-              <i className={states[link].animated ? "ds-dot ds-dot-ok" : "ds-dot"} />
+              <i className={failed[link] ? "ds-dot ds-dot-err" : states[link].animated ? "ds-dot ds-dot-ok" : "ds-dot"} />
             </span>
             <b className={activity ? "" : "ds-muted"} title={states[link].label}>
               {linkShort(activity, link, t)}

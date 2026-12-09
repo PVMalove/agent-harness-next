@@ -1753,6 +1753,10 @@
           "title": "State",
           "type": "string"
         },
+        "state_reason": {
+          "title": "State Reason",
+          "type": "string"
+        },
         "toggle": {
           "anyOf": [
             {
@@ -1769,6 +1773,7 @@
         "name",
         "category",
         "state",
+        "state_reason",
         "description",
         "off_effect",
         "depends_on",
@@ -3328,6 +3333,10 @@
           "title": "Events Per Minute",
           "type": "number"
         },
+        "failures_in_window": {
+          "title": "Failures In Window",
+          "type": "integer"
+        },
         "last_event_age_seconds": {
           "anyOf": [
             {
@@ -3338,6 +3347,28 @@
             }
           ],
           "title": "Last Event Age Seconds"
+        },
+        "last_failure_age_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Failure Age Seconds"
+        },
+        "last_success_age_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Success Age Seconds"
         },
         "link": {
           "enum": [
@@ -3355,7 +3386,10 @@
       "required": [
         "link",
         "events_per_minute",
-        "last_event_age_seconds"
+        "last_event_age_seconds",
+        "failures_in_window",
+        "last_failure_age_seconds",
+        "last_success_age_seconds"
       ],
       "title": "LinkActivityPayload",
       "type": "object"

@@ -156,29 +156,49 @@ def _packager() -> dict[str, object]:
     return runpy.run_path(str(BIN_HARNESS_PATH))
 
 
-def update_diff_text(repo: Path, relative: str, *, max_lines: int = 600) -> str:
-    """Unified diff of a project file against what `harness update` would write there: the package
-    file for managed files, the template for seed files. Empty text means nothing would change."""
+def _update_targets(repo: Path) -> Callable[[str], bytes | None]:
+    """What `harness update` would write at a project path: the package file for managed files,
+    the template for seed files, None when the update writes nothing there. The package and the
+    templates are read once for every path asked."""
     namespace = _packager()
     lock = namespace["load_lock"](repo)  # type: ignore[operator]
-    expected: bytes | None = None
+    package: dict[str, bytes] = {}
     if lock is not None:
         selected = namespace["selected_capabilities"](lock.get("capabilities"))  # type: ignore[operator]
-        expected = namespace["package_files"](selected).get(relative)  # type: ignore[operator]
-    if expected is None:
-        templates = namespace["seed_template_files"](  # type: ignore[operator]
-            repo, orchestration_enabled=(repo / ".harness/orchestration.json").exists()
-        )
-        expected = templates.get(relative)
+        package = namespace["package_files"](selected)  # type: ignore[operator]
+    templates: dict[str, bytes] | None = None
+
+    def expected(relative: str) -> bytes | None:
+        nonlocal templates
+        found = package.get(relative)
+        if found is None:
+            if templates is None:
+                templates = namespace["seed_template_files"](  # type: ignore[operator]
+                    repo,
+                    orchestration_enabled=(
+                        repo / ".harness/orchestration.json"
+                    ).exists(),
+                )
+            found = templates.get(relative)
+        return found
+
+    return expected
+
+
+def _update_diff_lines(
+    repo: Path, relative: str, expected: bytes | None
+) -> list[str] | None:
+    """The unified diff lines of `relative` against `expected`; None for a binary or unreadable
+    file."""
     path = repo / relative
     try:
         local = path.read_bytes() if path.is_file() else b""
         before = local.decode("utf-8").splitlines(keepends=True)
         after = (expected or b"").decode("utf-8").splitlines(keepends=True)
     except (OSError, UnicodeDecodeError):
-        return "Бинарный или нечитаемый файл: diff недоступен."
+        return None
     removed = expected is None and bool(local)
-    lines = list(
+    return list(
         difflib.unified_diff(
             before,
             after,
@@ -186,9 +206,34 @@ def update_diff_text(repo: Path, relative: str, *, max_lines: int = 600) -> str:
             tofile="(файл будет удалён)" if removed else f"после обновления/{relative}",
         )
     )
+
+
+def update_diff_text(repo: Path, relative: str, *, max_lines: int = 600) -> str:
+    """Unified diff of a project file against what `harness update` would write there: the package
+    file for managed files, the template for seed files. Empty text means nothing would change."""
+    lines = _update_diff_lines(repo, relative, _update_targets(repo)(relative))
+    if lines is None:
+        return "Бинарный или нечитаемый файл: diff недоступен."
     if len(lines) > max_lines:
         lines = lines[:max_lines] + [f"… ещё {len(lines) - max_lines} строк\n"]
     return "".join(lines)
+
+
+def update_diff_stats(repo: Path, paths: list[str]) -> dict[str, tuple[int, int]]:
+    """The lines `harness update` would add and remove in each of `paths`, counted on the whole
+    diff of `update_diff_text`; a binary or unreadable file has no counts."""
+    expected = _update_targets(repo)
+    stats: dict[str, tuple[int, int]] = {}
+    for relative in paths:
+        lines = _update_diff_lines(repo, relative, expected(relative))
+        if lines is None:
+            continue
+        body = lines[2:]
+        stats[relative] = (
+            sum(1 for line in body if line.startswith("+")),
+            sum(1 for line in body if line.startswith("-")),
+        )
+    return stats
 
 
 def run_health(repo: Path, *, online: bool = False, fix: bool = False) -> Report:

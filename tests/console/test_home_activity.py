@@ -100,6 +100,49 @@ def test_each_kind_feeds_its_links() -> None:
     assert _link(activity, "receipts").last_event_age_seconds == 40
 
 
+def test_failures_are_classified_per_link_from_the_same_events() -> None:
+    events = [
+        _event("gate.decision", 10, decision="block"),
+        _event("gate.decision", 20, decision="accept"),
+        _event("auto.stop", 30, category="budget"),
+        _event("batch.transition", 40, **{"from": "active", "to": "failed"}),
+        _event("dispatch.transition", 50, **{"from": "dispatched", "to": "failed"}),
+        _event("dispatch.transition", 60, **{"from": "approved", "to": "working"}),
+        _event("dispatch.transition", 70, **{"from": "working", "to": "blocked"}),
+        _event("qa.attempt", 80),
+        _event("qa.run", 90, outcome="failed"),
+        _event("qa.run", 100, outcome="completed"),
+    ]
+    activity = build_activity(events, NOW)
+    decision = _link(activity, "decision")
+    assert (decision.failures_in_window, decision.last_failure_age_seconds) == (3, 10)
+    assert decision.last_success_age_seconds == 20
+    launch = _link(activity, "launch")
+    assert (launch.failures_in_window, launch.last_failure_age_seconds) == (1, 50)
+    assert launch.last_success_age_seconds == 60
+    receipts = _link(activity, "receipts")
+    assert (receipts.failures_in_window, receipts.last_failure_age_seconds) == (3, 70)
+    assert receipts.last_success_age_seconds == 100
+    for name in ("typed", "write", "audit"):
+        quiet = _link(activity, name)
+        assert (quiet.failures_in_window, quiet.last_failure_age_seconds) == (0, None)
+    # The links without failures of their own: every event they see is a success.
+    assert _link(activity, "audit").last_success_age_seconds == 10
+
+
+def test_a_record_first_seen_failed_and_old_failures_are_not_failures_of_now() -> None:
+    activity = build_activity(
+        [
+            _event("dispatch.transition", 10, **{"from": None, "to": "failed"}),
+            _event("batch.transition", 20, **{"from": None, "to": "failed"}),
+            _event("gate.decision", WINDOW_SECONDS + 1, decision="fail"),
+        ],
+        NOW,
+    )
+    assert all(link.failures_in_window == 0 for link in activity.links)
+    assert all(link.last_failure_age_seconds is None for link in activity.links)
+
+
 def test_age_is_never_negative_and_unparsable_times_are_skipped() -> None:
     activity = build_activity(
         [
@@ -129,6 +172,9 @@ def test_payload_is_json_plain() -> None:
         "link": "decision",
         "events_per_minute": 0,
         "last_event_age_seconds": None,
+        "failures_in_window": 0,
+        "last_failure_age_seconds": None,
+        "last_success_age_seconds": None,
     }
     assert payload["events_per_minute"] == 0.2
     json.dumps(payload)

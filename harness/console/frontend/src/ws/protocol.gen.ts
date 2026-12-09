@@ -155,7 +155,10 @@ export type EventsPerMinute = number;
 export type EventsTotalWindow = number;
 export type LastEventAgeSeconds = number | null;
 export type EventsPerMinute1 = number;
+export type FailuresInWindow = number;
 export type LastEventAgeSeconds1 = number | null;
+export type LastFailureAgeSeconds = number | null;
+export type LastSuccessAgeSeconds = number | null;
 export type Link = "decision" | "typed" | "write" | "launch" | "audit" | "receipts";
 export type Links = LinkActivityPayload[];
 export type WindowSeconds = number;
@@ -318,6 +321,7 @@ export type Kind4 =
 export type Path3 = string;
 export type Sources = FeatureSource[];
 export type State2 = "working" | "partial" | "not_working" | "disabled";
+export type StateReason = string;
 export type Enabled = boolean;
 export type File2 = "project.json" | "orchestration.json";
 /**
@@ -916,7 +920,10 @@ export interface HomeActivityPayload {
  */
 export interface LinkActivityPayload {
   events_per_minute: EventsPerMinute1;
+  failures_in_window: FailuresInWindow;
   last_event_age_seconds: LastEventAgeSeconds1;
+  last_failure_age_seconds: LastFailureAgeSeconds;
+  last_success_age_seconds: LastSuccessAgeSeconds;
   link: Link;
 }
 export interface Snapshot {
@@ -1201,6 +1208,7 @@ export interface FeaturePayload {
   settings: Settings;
   sources: Sources;
   state: State2;
+  state_reason: StateReason;
   toggle: FeatureToggle | null;
 }
 /**

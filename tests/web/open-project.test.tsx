@@ -191,11 +191,11 @@ describe("the Project route (v4 R4)", () => {
     expect(openCommand("/work/project")).toBe("harness console --web /work/project");
   });
 
-  test("the details of the served project show its tracker and five checks; another one says what is not read", () => {
+  test("the details of the served project show its tracker and five checks; another one shows its file facts", () => {
     renderPage();
     const detail = () => document.querySelector("#open-project-detail") as HTMLElement;
     expect(detail().querySelector(".ds-panel-title")?.textContent).toBe("projectОткрыт/work/project");
-    expect(detail().querySelector(".ds-panel-end .ds-op-pill")?.textContent).toBe("GitHub");
+    expect(detail().querySelector(".ds-panel-end .ds-op-pill")?.textContent).toBe("GitHub (github.com/acme/project)");
     // Every check row has a dot with its spoken word, never a colour alone.
     const checks = () =>
       [...detail().querySelectorAll("#open-project-detail-checks .ds-op-check")].map((row) => [
@@ -214,9 +214,15 @@ describe("the Project route (v4 R4)", () => {
     expect(detail().textContent).toContain("Этот проект уже обслуживается текущей консолью.");
     select("/work/billing");
     expect(checks()).toEqual([
-      ["Harness config", "ok", "пройдено", "Harness установлен"],
+      ["Git repository", "ok", "пройдено", "/work/billing · feature/issue-12-billing · 4c1d9e07"],
+      ["Harness config", "ok", "пройдено", "Harness установлен · 1.5.0"],
       ["Состояние и проверки", "idle", "не проверено", "снимок читает только проект текущего сервера"],
     ]);
+    // A linked worktree is marked as one instead of its tracker.
+    expect(detail().querySelector(".ds-panel-end")?.textContent).toBe("Git worktree");
+    select("/work/new service");
+    expect(checks()[0]).toEqual(["Git repository", "idle", "не проверено", "HEAD не прочитан"]);
+    expect(checks()[1]).toEqual(["Harness config", "warn", "внимание", "Harness не установлен"]);
     expect(detail().querySelector(".ds-panel-end")?.textContent).toBe("");
     expect(detail().textContent).toContain("Команда запуска для другой консоли");
     expect(screen.queryByRole("button", { name: "К установке и составу →" })).toBeNull();

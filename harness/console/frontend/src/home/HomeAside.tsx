@@ -201,6 +201,7 @@ export function ContextCard({ snapshot, activity }: { snapshot: HomeSnapshot | n
   const memory = snapshot?.memory ?? null;
   const policy = memory?.policy ?? null;
   const tier = snapshot?.repo_map.tier ?? null;
+  const top = snapshot?.repo_map.languages[0] ?? null;
 
   const harnessDot = !install ? "" : !install.installed || drift?.total || install.uncatalogued.length ? "ds-dot-warn" : "ds-dot-ok";
   const storeDot = !store ? "" : store.authority === "none" ? "ds-dot-err" : store.authority === "runtime-store" ? "ds-dot-ok" : "ds-dot-warn";
@@ -249,7 +250,13 @@ export function ContextCard({ snapshot, activity }: { snapshot: HomeSnapshot | n
             <Fact label={fact("Уровень")} value={tier ? (map ? `${tier} · ${map.commit}` : tier) : null} />
             <Fact
               label={t("Файлы")}
-              value={map ? t("{files} файлов · {edges} связей", { files: number(map.files), edges: number(map.edges) }) : null}
+              value={
+                !map
+                  ? null
+                  : top
+                    ? t("{files} файлов · {count} {ext}", { files: number(map.files), count: number(top.files), ext: top.ext || t("без расширения") })
+                    : t("{files} файлов", { files: number(map.files) })
+              }
             />
             <Fact label={t("Объём")} value={map ? t("≈{count} токенов", { count: number(map.estimated_tokens) }) : null} />
           </dl>

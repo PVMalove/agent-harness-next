@@ -296,6 +296,22 @@ describe("the Diagnostics Features tab", () => {
     expect(document.querySelector('#features-list [data-feature="containers"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 
+  test("a feature that does not work says why in its row and in the detail; a working one shows its state", () => {
+    renderFeatures();
+    const row = document.querySelector('#features-list [data-feature="containers"] .ds-diag-row-end') as HTMLElement;
+    expect(row.textContent).toBe("Не работает: Движок контейнеров не найден в PATH");
+    expect(row.getAttribute("title")).toBe("Не работает · Движок контейнеров не найден в PATH");
+    const partial = document.querySelector('#features-list [data-feature="hook-policy"] .ds-diag-row-end') as HTMLElement;
+    expect(partial.textContent).toBe("Частично: Хук не подключён");
+    const working = document.querySelector('#features-list [data-feature="orchestration"] .ds-diag-row-end') as HTMLElement;
+    expect(working.textContent).toBe("Работает");
+    expect(working.getAttribute("title")).toBeNull();
+    pick("containers");
+    expect(document.querySelector("#feature-state")!.textContent).toBe(
+      "Исполнение · Не работает · Движок контейнеров не найден в PATH",
+    );
+  });
+
   test("a pending configuration write disables every switch with its reason", () => {
     renderFeatures({ ...FEATURES, transaction_pending: true });
     pick("memory");

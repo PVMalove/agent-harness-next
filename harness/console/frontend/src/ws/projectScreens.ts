@@ -26,6 +26,18 @@ export interface Candidate {
   current: boolean;
   /** `harness console --web <path>`: the server's own command line. */
   command: string;
+  /** A linked Git worktree: its `.git` is a file. */
+  worktree: boolean;
+  /** The checked-out branch of HEAD; null when detached or unread. */
+  branch: string | null;
+  /** The short commit of HEAD; null when unread. */
+  commit: string | null;
+  /** The installed version of `harness.lock`; "" when not installed or unread. */
+  version: string;
+  /** The tracker type `.harness/project.json` declares; "" when none. */
+  tracker: string;
+  /** The origin remote as `host/project`, without credentials; "" when none. */
+  remote: string;
 }
 
 export interface OpenProjectFacts {
@@ -45,6 +57,13 @@ export interface UpdateHarnessFacts {
   store: StoreFacts | null;
   /** The ledger schema an update migrates the store to; null when unknown. */
   store_target_schema: number | null;
+  /** The lines the update adds and removes in each listed file; a binary file is absent. */
+  diff_stats: Record<string, DiffStat>;
+}
+
+export interface DiffStat {
+  added: number;
+  removed: number;
 }
 
 export interface UpdateDiff {
@@ -151,7 +170,20 @@ const openProject = exact({
   target: nullable(target),
   error: string,
   blockers: (value) => isObject(value) && Object.values(value).every(strings),
-  candidates: list(exact({ path: string, installed: flag, current: flag, command: string })),
+  candidates: list(
+    exact({
+      path: string,
+      installed: flag,
+      current: flag,
+      command: string,
+      worktree: flag,
+      branch: nullable(string),
+      commit: nullable(string),
+      version: string,
+      tracker: string,
+      remote: string,
+    }),
+  ),
 });
 const storeFacts = exact({
   authority: string,
@@ -162,12 +194,14 @@ const storeFacts = exact({
   reason: string,
   start_command: string,
 });
+const diffStat = exact({ added: count, removed: count });
 const updateHarness = exact({
   state: harnessState,
   package_version: string,
   drift: nullable(isObject),
   store: nullable(storeFacts),
   store_target_schema: nullable(count),
+  diff_stats: (value) => isObject(value) && Object.values(value).every(diffStat),
 });
 const updateDiff = exact({ path: string, text: string });
 const configFile = exact({ exists: flag, digest: string, document: isObject, error: string });

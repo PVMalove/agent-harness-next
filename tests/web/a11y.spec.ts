@@ -2,7 +2,7 @@
    skip link is the first Tab stop, and a tab list follows the WAI-ARIA Tabs pattern with the
    arrow keys. Orchestration, Reports, Publication, Diagnostics, Update, Project and Settings are
    checked at the five window sizes of console-fit.spec.ts in every tab and every inner tab (the
-   feature detail, "how to update", the JSON file); the candidate drawer of Reports and Publication
+   feature detail, the JSON file); the candidate drawer of Reports and Publication
    is checked opened, in each of its tabs.
    The page sweep over every section lives in pages.spec.ts. */
 import { readFileSync } from "node:fs";
@@ -117,7 +117,7 @@ const SIZES: readonly [number, number][] = [[1920, 1080], [1920, 1010], [1920, 9
 /** Route -> the tab lists inside its tabs (aria-label) the sweep must reach. */
 const NESTED: Readonly<Record<string, readonly string[]>> = {
   diagnostics: [],
-  "update-harness": ["Как обновить"],
+  "update-harness": [],
   "open-project": [],
   configuration: ["Файл"],
   // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
@@ -131,7 +131,7 @@ for (const [route, ready] of [
   ["reports", "#report-list [data-stage]"],
   ["publish", "#publish-candidates [data-batch]"],
   ["diagnostics", "#features-list [data-feature]"],
-  ["update-harness", "#update-diff .ds-diff-file"],
+  ["update-harness", "#update-diff .ds-upd-file"],
   ["open-project", "#open-project-list [data-path]"],
   ["configuration", "#configuration-files [data-file]"],
 ] as const) {

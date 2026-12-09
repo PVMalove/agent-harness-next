@@ -234,8 +234,11 @@ function Tasks({ sessions }: { sessions: RecentSession[] }) {
           return (
             <a className="ds-home-task" key={session.batch_id} href={href("orchestration")}>
               <span className="ds-home-task-id">{session.ticket || "—"}</span>
-              <span className="ds-home-task-title" title={t("Название задачи недоступно; показана ветка")}>
-                {session.branch || session.batch_id}
+              <span
+                className="ds-home-task-title"
+                title={session.title ? session.branch || session.batch_id : t("Название задачи пока не прочитано из трекера; показана ветка")}
+              >
+                {session.title || session.branch || session.batch_id}
               </span>
               <span className="ds-home-pill ds-home-task-status">
                 <i className={sessionDot(session.state)} />

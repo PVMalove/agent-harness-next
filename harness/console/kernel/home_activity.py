@@ -1,6 +1,7 @@
 """Per-link activity of the Home contour, counted from the orchestration events the console
-observed: how many events per minute each link of the contour saw in the last window and how long
-ago the last one was. A pure function of the events and the time; nothing here reads a file."""
+observed: how many events per minute each link of the contour saw in the last window, how long
+ago the last one was, and how many of them were failures and how long ago the last failure and
+the last success were. A pure function of the events and the time; nothing here reads a file."""
 
 from __future__ import annotations
 
@@ -41,6 +42,64 @@ _LINK_EVENTS: tuple[tuple[str, EventPredicate], ...] = (
 )
 ACTIVITY_LINKS: tuple[str, ...] = tuple(link for link, _ in _LINK_EVENTS)
 
+# The states that end a batch or a dispatch unsuccessfully, and the QA report outcomes that do.
+_FAILED_STATES = frozenset({"failed", "blocked"})
+_FAILED_OUTCOMES = frozenset({"failed", "blocked"})
+# A dispatch that fails from one of these states failed before its worker was running.
+_BEFORE_WORK = frozenset({"proposed", "approved", "dispatched"})
+
+
+def _failed_transition(kind: str, *, before: frozenset[str] | None = None) -> EventPredicate:
+    """A move of `kind` into a failed state from a known state (of `before`, when given). A record
+    first seen already failed has no previous state: it is history, not a failure of now."""
+
+    def failed(event: Mapping[str, object]) -> bool:
+        if event.get("event") != kind or event.get("to") not in _FAILED_STATES:
+            return False
+        source = event.get("from")
+        return isinstance(source, str) and (before is None or source in before)
+
+    return failed
+
+
+def _gate_refused(event: Mapping[str, object]) -> bool:
+    return event.get("event") == "gate.decision" and event.get("decision") in {"block", "fail"}
+
+
+def _qa_failed(event: Mapping[str, object]) -> bool:
+    kind = event.get("event")
+    return kind == "qa.attempt" or (
+        kind == "qa.run" and event.get("outcome") in _FAILED_OUTCOMES
+    )
+
+
+def _worker_failed(event: Mapping[str, object]) -> bool:
+    return (
+        event.get("event") == "dispatch.transition"
+        and event.get("from") == "working"
+        and event.get("to") in _FAILED_STATES
+    )
+
+
+def _never(_event: Mapping[str, object]) -> bool:
+    return False
+
+
+# The failures each link sees in the same events; this is the one place of that mapping. A gate
+# that blocks or fails a stage, a stop of the automatic path and a failed batch are failures of
+# the policy decision; a dispatch that fails before its worker runs is a launch failure; a failed
+# QA lane attempt, a failed or blocked QA report and a worker that ends failed are failures of the
+# execution receipts. The IPC, the store writes and the audit chain report no failure of their own
+# in the events, so they never show one.
+_LINK_FAILURES: dict[str, EventPredicate] = {
+    "decision": _any_of(_gate_refused, _kind("auto.stop"), _failed_transition("batch.transition")),
+    "typed": _never,
+    "write": _never,
+    "launch": _failed_transition("dispatch.transition", before=_BEFORE_WORK),
+    "audit": _never,
+    "receipts": _any_of(_qa_failed, _worker_failed),
+}
+
 
 @dataclass(frozen=True)
 class LinkActivity:
@@ -48,6 +107,11 @@ class LinkActivity:
     events_per_minute: float
     # None: the link saw no event in the window.
     last_event_age_seconds: float | None
+    # The failures of the link in the window, the age of the last one and the age of the link's
+    # last event that is not a failure; None: there was none in the window.
+    failures_in_window: int = 0
+    last_failure_age_seconds: float | None = None
+    last_success_age_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +132,9 @@ class HomeActivity:
                     "link": link.link,
                     "events_per_minute": link.events_per_minute,
                     "last_event_age_seconds": link.last_event_age_seconds,
+                    "failures_in_window": link.failures_in_window,
+                    "last_failure_age_seconds": link.last_failure_age_seconds,
+                    "last_success_age_seconds": link.last_success_age_seconds,
                 }
                 for link in self.links
             ],
@@ -107,12 +174,18 @@ def build_activity(
             seen.append((event, age))
     links = []
     for name, accepts in _LINK_EVENTS:
+        failed = _LINK_FAILURES[name]
         ages = [age for event, age in seen if accepts(event)]
+        failures = [age for event, age in seen if failed(event)]
+        successes = [age for event, age in seen if accepts(event) and not failed(event)]
         links.append(
             LinkActivity(
                 name,
                 _round(len(ages) * 60 / WINDOW_SECONDS),
                 _round(min(ages)) if ages else None,
+                len(failures),
+                _round(min(failures)) if failures else None,
+                _round(min(successes)) if successes else None,
             )
         )
     return HomeActivity(

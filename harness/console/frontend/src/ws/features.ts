@@ -40,8 +40,8 @@ const requirementList = (value: unknown): boolean =>
 
 function feature(value: unknown): value is Feature {
   if (!isObject(value)) return false;
-  const { id, name, category, state, description, off_effect, depends_on, required_by, sources, requirements, settings, toggle } = value;
-  if (![id, name, description, off_effect].every((item) => typeof item === "string")) return false;
+  const { id, name, category, state, state_reason, description, off_effect, depends_on, required_by, sources, requirements, settings, toggle } = value;
+  if (![id, name, state_reason, description, off_effect].every((item) => typeof item === "string")) return false;
   if (!FEATURE_CATEGORIES.includes(category as FeatureCategory) || !FEATURE_STATES.includes(state as FeatureState)) return false;
   if (!strings(depends_on) || !strings(required_by)) return false;
   if (!Array.isArray(sources) || !sources.every((item) => isObject(item) && typeof item.kind === "string" && typeof item.path === "string")) return false;

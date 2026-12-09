@@ -55,8 +55,27 @@ def open_project() -> OpenProjectFacts:
             "backend-orchestration": (".harness/orchestration/roles/developer.md",),
         },
         candidates=(
-            Candidate(REPO, installed=True, current=True),
-            Candidate("/work/billing", installed=True, current=False),
+            Candidate(
+                REPO,
+                installed=True,
+                current=True,
+                branch="feature/issue-7",
+                commit="b3e4d28a",
+                version="1.5.1",
+                tracker="github",
+                remote="github.com/acme/project",
+            ),
+            Candidate(
+                "/work/billing",
+                installed=True,
+                current=False,
+                worktree=True,
+                branch="feature/issue-12-billing",
+                commit="4c1d9e07",
+                version="1.5.0",
+                tracker="github",
+                remote="github.com/acme/billing",
+            ),
             Candidate("/work/new service", installed=False, current=False),
         ),
     )
@@ -91,10 +110,24 @@ DIFF_TEXT = (
 )
 
 
+# The lines the update adds and removes per listed file; AGENTS.md matches DIFF_TEXT.
+DIFF_STATS = {
+    "AGENTS.md": (1, 1),
+    ".agents/skills/tdd/SKILL.md": (3, 1),
+    ".harness/orchestration/roles/developer.md": (2, 2),
+    ".agents/skills/research/SKILL.md": (12, 0),
+    ".claude/rules/technical-english.md": (0, 4),
+    ".harness/project.json": (1, 1),
+    ".harness/instructions/git-workflow.md": (5, 2),
+}
+
+
 def update() -> UpdateHarnessFacts:
     """A file-ledger project (schema 3) the update migrates to the runtime-store schema."""
     store = StoreFacts("file-ledger", 3, "generation-0007", 128)
-    return UpdateHarnessFacts(STATE, "2.0.0", DRIFT, store=store, store_target_schema=4)
+    return UpdateHarnessFacts(
+        STATE, "2.0.0", DRIFT, store=store, store_target_schema=4, diff_stats=DIFF_STATS
+    )
 
 
 def configuration() -> ConfigurationFacts:
@@ -322,6 +355,15 @@ def test_the_fixtures_decode_with_the_tui_codecs() -> None:
     reason="the facts files hold POSIX paths and shlex quoting; Windows renders its commands "
     "with subprocess.list2cmdline (open_project_snapshot.py) and its paths with backslashes",
 )
+def test_the_diff_stats_list_every_drift_file_and_count_the_fixture_diff() -> None:
+    assert set(DIFF_STATS) == diff_paths(DRIFT)
+    body = DIFF_TEXT.splitlines()[2:]
+    assert DIFF_STATS[DIFF_PATH] == (
+        sum(line.startswith("+") for line in body),
+        sum(line.startswith("-") for line in body),
+    )
+
+
 def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
     opened = json.loads((FIXTURES / "open-project-facts.json").read_text(encoding="utf-8"))
     assert opened == open_project_facts(_committed("open-project.json"))

@@ -173,16 +173,9 @@
 @media (max-width: 600px) {
   .view-row { grid-template-columns: 1fr; }
 }
-/* Update Harness and Open Project: the diff rows and the option cards are buttons and labels here. */
-button.diff-file { width: 100%; border: 0; border-bottom: 1px solid var(--rule); background: transparent; font: inherit; font-size: var(--fs-1); text-align: left; }
-.diff-kind.fail { color: var(--err); } .diff-kind.warn { color: var(--warn); }
-.update-page .modes, .project-page .modes { flex-direction: column; align-items: stretch; gap: 0; padding: 12px 16px; }
-.update-page .mode-card, .project-page .mode-card { margin-bottom: 8px; }
-.update-page .plan-card, .update-page .modes-card { min-width: 0; }
-@media (max-width: 600px) {
-  .diff-layout { grid-template-columns: 1fr; }
-  .diff-list { border-right: 0; border-bottom: 1px solid var(--rule); }
-}
+/* Open Project: the option cards are labels here. */
+.project-page .modes { flex-direction: column; align-items: stretch; gap: 0; padding: 12px 16px; }
+.project-page .mode-card { margin-bottom: 8px; }
 /* Configuration: a file or adapter row wraps its facts instead of the mockup's fixed columns. */
 .settings-history > code, .settings-history > .field, .settings-history > .settings-history-foot, .settings-history > .settings-note { margin: 8px 16px; }
 .settings-page .settings-textarea { box-sizing: border-box; font-family: var(--mono); }

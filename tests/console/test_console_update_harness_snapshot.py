@@ -128,6 +128,7 @@ def test_the_facts_of_an_installed_project_carry_its_drift_report(
 ) -> None:
     monkeypatch.setattr(screen_facts, "harness_state", lambda repo: STATE)
     monkeypatch.setattr(console_data, "drift_report", lambda repo: DRIFT)
+    monkeypatch.setattr(console_data, "update_diff_stats", lambda repo, paths: {})
 
     found = UpdateHarnessFacts.from_payload(screen_facts.update_harness_facts(tmp_path))
 
@@ -135,3 +136,54 @@ def test_the_facts_of_an_installed_project_carry_its_drift_report(
     service = composition.screen_service(tmp_path)
     assert service._collect_update_harness is screen_facts.update_harness_facts
     assert service._read_update_diff is screen_facts.update_diff
+
+
+STATS = {"AGENTS.md": (2, 1), "harness/a.py": (0, 0)}
+
+
+def test_the_diff_stats_round_trip_through_their_payload() -> None:
+    sut = UpdateHarnessFacts(STATE, "1.0.1", DRIFT, diff_stats=STATS)
+
+    payload = sut.to_payload()
+
+    assert payload["diff_stats"] == {
+        "AGENTS.md": {"added": 2, "removed": 1},
+        "harness/a.py": {"added": 0, "removed": 0},
+    }
+    assert UpdateHarnessFacts.from_payload(payload) == sut
+
+
+@pytest.mark.parametrize(
+    "stats",
+    [
+        [],
+        {"AGENTS.md": [2, 1]},
+        {"AGENTS.md": {"added": 2}},
+        {"AGENTS.md": {"added": -1, "removed": 0}},
+        {"AGENTS.md": {"added": True, "removed": 0}},
+    ],
+)
+def test_diff_stats_off_the_schema_are_a_value_error(stats: object) -> None:
+    payload = {**UpdateHarnessFacts(STATE, "1", DRIFT).to_payload(), "diff_stats": stats}
+
+    with pytest.raises(ValueError):
+        UpdateHarnessFacts.from_payload(payload)
+
+
+def test_the_facts_count_the_lines_of_every_file_the_drift_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[str]] = []
+
+    def stats(repo: Path, paths: list[str]) -> dict[str, tuple[int, int]]:
+        asked.append(paths)
+        return STATS
+
+    monkeypatch.setattr(screen_facts, "harness_state", lambda repo: STATE)
+    monkeypatch.setattr(console_data, "drift_report", lambda repo: DRIFT)
+    monkeypatch.setattr(console_data, "update_diff_stats", stats)
+
+    found = UpdateHarnessFacts.from_payload(screen_facts.update_harness_facts(tmp_path))
+
+    assert found.diff_stats == STATS
+    assert asked == [sorted(diff_paths(DRIFT))]

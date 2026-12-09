@@ -449,6 +449,11 @@ class LinkActivityPayload(_Strict):  # type: ignore[explicit-any]
     link: Literal["decision", "typed", "write", "launch", "audit", "receipts"]
     events_per_minute: float
     last_event_age_seconds: float | None
+    # The failures of the link in the window and the ages of its last failure and last success;
+    # the link is failing when its last failure is newer than its last success.
+    failures_in_window: int
+    last_failure_age_seconds: float | None
+    last_success_age_seconds: float | None
 
 
 class HomeActivityPayload(_Strict):  # type: ignore[explicit-any]
@@ -754,6 +759,8 @@ class FeaturePayload(_Strict):  # type: ignore[explicit-any]
         "platform",
     ]
     state: Literal["working", "partial", "not_working", "disabled"]
+    # The title of the first requirement that decides the state; "" for working and disabled.
+    state_reason: str
     description: str
     off_effect: str
     depends_on: list[str]

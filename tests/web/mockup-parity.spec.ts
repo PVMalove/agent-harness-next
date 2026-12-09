@@ -24,6 +24,9 @@ const PAGED: Readonly<Record<string, Body>> = {
   "harness.maintenance": read("harness-maintenance.json"),
   "repo_map.snapshot": read("repo-map.json"),
   "configuration.snapshot": read("configuration.json"),
+  "update_harness.snapshot": read("update-harness.json"),
+  "update_harness.diff": read("update-harness-diff.json"),
+  "open_project.snapshot": read("open-project.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -82,6 +85,12 @@ const PAGES: PageSpec[] = [
     blocks: [".ds-home-kpis", "#home-contour", "#home-attention", "#home-tasks", "#home-health", "#home-context"],
   },
   { route: "diagnostics", title: "Диагностика", blocks: [".ds-page-head", ".ds-pipe"] },
+  {
+    route: "update-harness",
+    title: "Обновление",
+    blocks: [".ds-page-head", "#update-modes-card", "#update-versions", "#update-plan-command", "#update-run", ".ds-upd-modes", "#update-diff", ".ds-upd-filters", "#update-diff-view", "#update-diff-view .ds-pipe", ".ds-upd-diff"],
+    tabs: ["1Изменения", "2Seed0/2", "3Миграция store"],
+  },
   {
     route: "harness",
     title: "Harness",

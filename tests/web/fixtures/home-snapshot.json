@@ -40,7 +40,29 @@
       "edges": 5310,
       "estimated_tokens": 48000
     },
-    "stale_map": null
+    "stale_map": null,
+    "languages": [
+      {
+        "ext": ".py",
+        "files": 612
+      },
+      {
+        "ext": ".ts",
+        "files": 241
+      },
+      {
+        "ext": ".md",
+        "files": 180
+      },
+      {
+        "ext": ".json",
+        "files": 95
+      },
+      {
+        "ext": "",
+        "files": 76
+      }
+    ]
   },
   "memory": {
     "state": {
@@ -140,7 +162,8 @@
           "state": "working"
         }
       ],
-      "updated_at": "2026-11-09T10:02:00+00:00"
+      "updated_at": "2026-11-09T10:02:00+00:00",
+      "title": "Ранний сбой worker и наблюдение за запуском"
     },
     {
       "batch_id": "batch-6",
@@ -162,7 +185,12 @@
           "state": "reported"
         }
       ],
-      "updated_at": "2026-11-08T09:31:00+00:00"
+      "updated_at": "2026-11-08T09:31:00+00:00",
+      "title": ""
     }
-  ]
+  ],
+  "active_workers": 1,
+  "runtime": {
+    "started_at": "2026-11-09T07:00:00+00:00"
+  }
 }

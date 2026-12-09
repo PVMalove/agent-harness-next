@@ -1,8 +1,9 @@
 /* The «Проекты» tab of the v4 Project screen: the candidate list with the local path check at its
    foot, and the details of the selected candidate. The served project's facts come from its Home
-   and Open Project snapshots; another candidate is only listed, so what the snapshots do not read
-   says so. The server never switches project: another one opens with its own command, which the
-   page only shows and copies. A typed path is turned into that command in the browser. */
+   and Open Project snapshots; another candidate shows the cheap facts its files give (HEAD, the
+   lock version, the declared tracker, the origin remote, a worktree mark) and says that its checks
+   are not read. The server never switches project: another one opens with its own command, which
+   the page only shows and copies. A typed path is turned into that command in the browser. */
 import { useState } from "react";
 import { Panel } from "../ds";
 import { useI18n } from "../i18n";
@@ -96,18 +97,38 @@ interface Check {
   text: string;
 }
 
-/** The check rows of the details: five facts of the served project, or what a listed one lacks. */
+/** HEAD of a candidate as its files give it: the branch (or "detached") and the short commit. */
+function headText(item: Candidate, t: (text: string) => string): string | null {
+  if (item.branch === null && item.commit === null) return null;
+  return [item.branch ?? t("detached HEAD"), item.commit].filter(Boolean).join(" · ");
+}
+
+/** The tracker pill: the declared tracker with the origin remote, or a worktree mark. */
+export function trackerText(item: Candidate, tracker: string, t: (text: string) => string): string {
+  if (item.worktree) return t("Git worktree");
+  const name = tracker ? (TRACKER_NAME[tracker] ?? tracker) : "";
+  if (name && item.remote) return `${name} (${item.remote})`;
+  return name || item.remote;
+}
+
+/** The check rows of the details: five facts of the served project, or the file facts of a listed one. */
 function checksOf(item: Candidate, facts: OpenProjectFacts, home: HomeSnapshot | null, t: (text: string, values?: Record<string, string | number>) => string, skills: (n: number) => string): Check[] {
   if (!item.current) {
+    const head = headText(item, t);
     return [
-      { label: "Harness config", tone: item.installed ? "ok" : "warn", text: t(item.installed ? "Harness установлен" : "Harness не установлен") },
+      { label: "Git repository", tone: head ? "ok" : "idle", text: head ? `${item.path} · ${head}` : t("HEAD не прочитан") },
+      {
+        label: "Harness config",
+        tone: item.installed ? "ok" : "warn",
+        text: item.installed ? [t("Harness установлен"), item.version].filter(Boolean).join(" · ") : t("Harness не установлен"),
+      },
       { label: t("Состояние и проверки"), tone: "idle", text: t("снимок читает только проект текущего сервера") },
     ];
   }
   const target = facts.target;
   const install = home?.harness ?? null;
   const drift = home?.drift_counts ?? null;
-  const branch = home?.project?.branch;
+  const branch = home?.project?.branch ?? headText(item, t);
   return [
     { label: "Git repository", tone: target ? "ok" : "err", text: target ? (branch ? `${item.path} · ${branch}` : item.path) : t(facts.error || "путь не является Git-репозиторием") },
     {
@@ -131,7 +152,7 @@ function checksOf(item: Candidate, facts: OpenProjectFacts, home: HomeSnapshot |
 
 function ProjectDetail({ item, facts, home, copied, onCopy, onInstall }: { item: Candidate; facts: OpenProjectFacts; home: HomeSnapshot | null; copied: string; onCopy: Copy; onInstall: () => void }) {
   const { t, plural } = useI18n();
-  const tracker = item.current ? (home?.project?.tracker ?? "") : "";
+  const tracker = trackerText(item, item.current ? home?.project?.tracker || item.tracker : item.tracker, t);
   const checks = checksOf(item, facts, home, t, (n) => plural(n, ["скилл", "скилла", "скиллов"], ["skill", "skills"]));
   const name = projectName(item.path);
   return (
@@ -151,7 +172,7 @@ function ProjectDetail({ item, facts, home, copied, onCopy, onInstall }: { item:
           <code className="ds-op-detail-path" title={item.path}>{item.path}</code>
         </>
       }
-      actions={tracker ? <span className="ds-op-pill">{TRACKER_NAME[tracker] ?? tracker}</span> : undefined}
+      actions={tracker ? <span className="ds-op-pill" id="open-project-tracker">{tracker}</span> : undefined}
     >
       <ul className="ds-op-checks" id="open-project-detail-checks">
         {checks.map((check) => (

@@ -285,3 +285,28 @@ def test_a_container_engine_missing_from_path_breaks_the_container_feature(
         "state": "err",
         "detail": engine,
     } in cast(list[dict[str, object]], features["containers"]["requirements"])
+
+
+def test_the_state_reason_is_the_title_of_the_first_requirement_that_decides_it(
+    tmp_path: Path,
+) -> None:
+    repo = _project(tmp_path)
+    _write(repo / ".claude/hooks/block-public-attribution.sh", "")
+    for script in ("protect-hook-policy.sh", "sensitive-path-recheck.sh"):
+        _write(repo / ".claude/hooks" / script, "")
+    _write(repo / ".claude/settings.local.json", _settings_with("protect-hook-policy.sh"))
+
+    features = _by_id(repo)
+
+    assert features["artifact-location"]["state"] == "not_working"
+    assert features["artifact-location"]["state_reason"] == "Файл хука отсутствует"
+    assert features["hook-policy"]["state"] == "partial"
+    assert features["hook-policy"]["state_reason"] == "Хук не подключён"
+    for item in features.values():
+        if item["state"] in ("working", "disabled"):
+            assert item["state_reason"] == ""
+        else:
+            level = "err" if item["state"] == "not_working" else "warn"
+            requirements = cast(list[dict[str, str]], item["requirements"])
+            first = next(row for row in requirements if row["state"] == level)
+            assert item["state_reason"] == first["title"]

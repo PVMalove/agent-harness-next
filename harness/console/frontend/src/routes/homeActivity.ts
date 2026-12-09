@@ -14,6 +14,19 @@ export interface LinkState {
   label: string;
 }
 
+type LinkEntry = HomeActivity["links"][number];
+
+/** A link fails when its last failure in the window is newer than its last success there. */
+export function failing(found: LinkEntry | undefined): boolean {
+  if (!found || found.last_failure_age_seconds === null) return false;
+  return found.last_success_age_seconds === null || found.last_failure_age_seconds < found.last_success_age_seconds;
+}
+
+/** Whether `link` of `activity` is failing now (see `failing`). */
+export function linkFailing(activity: HomeActivity | null, link: string): boolean {
+  return failing(activity?.links.find((item) => item.link === link));
+}
+
 /** How long ago something happened: seconds under two minutes, minutes after. */
 export function ageText(seconds: number, t: Translate): string {
   return seconds < 120
@@ -26,6 +39,15 @@ export function ageText(seconds: number, t: Translate): string {
 export function linkState(activity: HomeActivity | null, link: string, t: Translate): LinkState {
   const found = activity?.links.find((item) => item.link === link);
   if (!found) return { animated: false, label: t("нет данных") };
+  if (failing(found)) {
+    return {
+      animated: false,
+      label: t("сбой · {count} в окне · {age}", {
+        count: found.failures_in_window,
+        age: ageText(found.last_failure_age_seconds ?? 0, t),
+      }),
+    };
+  }
   const age = found.last_event_age_seconds;
   if (found.events_per_minute <= 0 || age === null) {
     return { animated: false, label: t("нет событий в окне") };
@@ -40,6 +62,10 @@ export function linkState(activity: HomeActivity | null, link: string, t: Transl
 export function linkShort(activity: HomeActivity | null, link: string, t: Translate): string {
   const found = activity?.links.find((item) => item.link === link);
   if (!found) return t("нет данных");
+  if (failing(found)) {
+    const ago = found.last_failure_age_seconds ?? 0;
+    return t("сбой · {age}", { age: ago < 120 ? t("{count} с", { count: Math.round(ago) }) : t("{count} мин", { count: Math.round(ago / 60) }) });
+  }
   const age = found.last_event_age_seconds;
   if (found.events_per_minute <= 0 || age === null) return t("нет событий");
   const when = age < 120 ? t("{count} с", { count: Math.round(age) }) : t("{count} мин", { count: Math.round(age / 60) });
@@ -54,7 +80,12 @@ export function ageActivity(activity: HomeActivity, elapsedSeconds: number): Hom
   return {
     ...activity,
     last_event_age_seconds: later(activity.last_event_age_seconds),
-    links: activity.links.map((item) => ({ ...item, last_event_age_seconds: later(item.last_event_age_seconds) })),
+    links: activity.links.map((item) => ({
+      ...item,
+      last_event_age_seconds: later(item.last_event_age_seconds),
+      last_failure_age_seconds: later(item.last_failure_age_seconds),
+      last_success_age_seconds: later(item.last_success_age_seconds),
+    })),
   };
 }
 
@@ -64,4 +95,16 @@ export function eventLine(event: HomeEvent, t: Translate): { title: string; deta
   const parts = [event.role, change, event.decision, event.outcome].filter((part): part is string => !!part);
   const detail = parts.length ? parts.join(" · ") : (event.ticket ?? event.batch_id ?? t("нет данных"));
   return { title: event.event, detail };
+}
+
+/** How long the runtime has run at `now`: "3ч 12м", "12м", "2д 4ч"; null without a start. */
+export function uptimeText(startedAt: string | null | undefined, now: number, t: Translate): string | null {
+  const started = startedAt ? Date.parse(startedAt) : Number.NaN;
+  if (!Number.isFinite(started)) return null;
+  const minutes = Math.max(0, Math.floor((now - started) / 60_000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days) return t("{days}д {hours}ч", { days, hours });
+  if (hours) return t("{hours}ч {minutes}м", { hours, minutes: minutes % 60 });
+  return t("{minutes}м", { minutes });
 }

@@ -210,6 +210,7 @@ class Facts:
             "drift": UPDATE_DRIFT,
             "store": None,
             "store_target_schema": None,
+            "diff_stats": {},
         }
 
     def configuration(self, repo: Path, /) -> dict[str, object]:

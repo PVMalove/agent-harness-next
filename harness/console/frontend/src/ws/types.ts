@@ -102,6 +102,19 @@ export interface RecentSession {
   route: RouteStep[];
   /** The latest dispatch time (the creation when there is none). */
   updated_at: string;
+  /** The ticket title the tracker gives; "" while it is unknown. */
+  title: string;
+}
+
+/** The files of the HEAD map with one extension ("" for a file without one). */
+export interface LanguageCount {
+  ext: string;
+  files: number;
+}
+
+export interface RuntimeFacts {
+  /** When the running runtime started (ISO-8601 UTC); null when it did not answer. */
+  started_at: string | null;
 }
 
 export interface HeadMap {
@@ -119,6 +132,8 @@ export interface RepoMapCard {
   head_map: HeadMap | null;
   /** The latest cached map of another commit when HEAD has none ("stale for HEAD"). */
   stale_map: HeadMap | null;
+  /** The files of the HEAD map by extension, the most common first. */
+  languages: LanguageCount[];
 }
 
 export interface MemoryState {
@@ -161,6 +176,9 @@ export interface HomeSnapshot {
   areas: AreaCounters[];
   skipped_checks: Problem[];
   recent_sessions: RecentSession[];
+  /** The live dispatches (dispatched or working); null: the ledger could not be read. */
+  active_workers: number | null;
+  runtime: RuntimeFacts | null;
 }
 
 type Check = (value: unknown) => boolean;
@@ -205,6 +223,7 @@ const SNAPSHOT = fields({
     stale_map: nullable(
       fields({ origin: string, commit: string, files: count, edges: count, estimated_tokens: count }),
     ),
+    languages: list(fields({ ext: string, files: count })),
   }),
   memory: fields({
     state: nullable(fields({ status: string, message: string })),
@@ -266,8 +285,11 @@ const SNAPSHOT = fields({
       created_at: string,
       route: list(fields({ role: string, state: string })),
       updated_at: string,
+      title: string,
     }),
   ),
+  active_workers: nullable(count),
+  runtime: nullable(fields({ started_at: nullable(string) })),
 });
 
 /** The snapshot when `value` has exactly its shape, otherwise null. */
@@ -282,7 +304,14 @@ const ACTIVITY = fields({
   window_seconds: count,
   events_per_minute: rate,
   links: list(
-    fields({ link: string, events_per_minute: rate, last_event_age_seconds: nullable(rate) }),
+    fields({
+      link: string,
+      events_per_minute: rate,
+      last_event_age_seconds: nullable(rate),
+      failures_in_window: count,
+      last_failure_age_seconds: nullable(rate),
+      last_success_age_seconds: nullable(rate),
+    }),
   ),
   last_event_age_seconds: nullable(rate),
   events_total_window: count,

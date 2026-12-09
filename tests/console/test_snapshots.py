@@ -25,10 +25,12 @@ from harness.console.kernel.home_snapshot import (
     HeadMap,
     HomeContext,
     HomeSnapshot,
+    LanguageCount,
     Problem,
     ProjectFacts,
     RecentSession,
     RouteStep,
+    RuntimeFacts,
     StoreFacts,
     build_home_snapshot,
     problems_from_text,
@@ -156,6 +158,7 @@ def test_snapshot_mirrors_the_home_facts_with_a_cached_map() -> None:
                 "estimated_tokens": 38400,
             },
             "stale_map": None,
+            "languages": [{"ext": ".py", "files": 4}],
         },
         "memory": {
             "state": {"status": "ok", "message": "индекс валиден (FTS5)"},
@@ -177,6 +180,8 @@ def test_snapshot_mirrors_the_home_facts_with_a_cached_map() -> None:
         "areas": [],
         "skipped_checks": [],
         "recent_sessions": [],
+        "active_workers": None,
+        "runtime": None,
     }
 
 
@@ -200,8 +205,10 @@ def test_snapshot_without_map_memory_or_orchestration_keeps_nulls() -> None:
         "message": "не установлен",
         "head_map": None,
         "stale_map": None,
+        "languages": [],
     }
     assert payload["memory"] == {"state": None, "policy": None}
+    assert payload["active_workers"] is None and payload["runtime"] is None
 
 
 def test_without_a_map_for_head_the_card_names_the_latest_cached_map_as_stale() -> None:
@@ -765,6 +772,11 @@ _DROP = object()
         {"repo_map.tier": 1},
         {"repo_map.head_map.files": 1.5},
         {"repo_map.head_map": []},
+        {"repo_map.languages.0.files": "4"},
+        {"repo_map.languages": _DROP},
+        {"active_workers": "2"},
+        {"runtime": {"started_at": 1}},
+        {"recent_sessions.0.title": None},
         {"memory.state.status": None},
         {"memory.policy.enabled": 1},
         {"memory.policy.source_types": "adr"},
@@ -1085,7 +1097,55 @@ def test_snapshot_with_new_facts_round_trips_through_the_wire() -> None:
     assert HomeSnapshot.from_payload(_wire(snapshot)) == snapshot
 
 
+def test_snapshot_carries_runtime_start_live_workers_and_ticket_titles() -> None:
+    context = replace(
+        FULL_CONTEXT,
+        active_workers=2,
+        runtime=RuntimeFacts("2026-11-25T10:35:11+00:00"),
+        recent_sessions=(
+            replace(FULL_CONTEXT.recent_sessions[0], title="Ранний сбой worker"),
+        ),
+    )
+    snapshot = build_home_snapshot(FULL_DATA, context)
+    payload = _wire(snapshot)
+    assert payload["active_workers"] == 2
+    assert payload["runtime"] == {"started_at": "2026-11-25T10:35:11+00:00"}
+    sessions = payload["recent_sessions"]
+    assert isinstance(sessions, list) and sessions[0]["title"] == "Ранний сбой worker"
+    assert HomeSnapshot.from_payload(payload) == snapshot
+
+
+def test_map_languages_count_the_head_map_files_by_extension_most_common_first() -> None:
+    files = ("a.py", "b.PY", "c.ts", "d.py", "Makefile", "e.ts", "f.md")
+    view = replace(VIEW, files=tuple(MapFile(path, (), "ok") for path in files))
+    card = build_home_snapshot(DATA, HomeContext(repo_map=view)).repo_map
+    assert card.languages == (
+        LanguageCount(".py", 3),
+        LanguageCount(".ts", 2),
+        LanguageCount("", 1),
+        LanguageCount(".md", 1),
+    )
+    stale = build_home_snapshot(DATA, HomeContext(stale_map=view)).repo_map
+    assert stale.languages == ()
+
+
+def test_map_languages_are_bounded() -> None:
+    files = tuple(MapFile(f"f{index}.x{index}", (), "ok") for index in range(40))
+    card = build_home_snapshot(DATA, HomeContext(repo_map=replace(VIEW, files=files))).repo_map
+    assert len(card.languages) == 16
+
+
 def test_unreadable_drift_is_null_not_zero() -> None:
     snapshot = build_home_snapshot(replace(FULL_DATA, drift_counts=None), FULL_CONTEXT)
     assert snapshot.drift_counts is None
     assert _wire(snapshot)["drift_counts"] is None
+
+
+def test_the_web_home_fixture_is_a_snapshot_the_server_can_send() -> None:
+    fixture = ROOT / "tests" / "web" / "fixtures" / "home-snapshot.json"
+    payload = json.loads(fixture.read_text(encoding="utf-8"))
+    snapshot = HomeSnapshot.from_payload(payload)
+    assert snapshot.runtime is not None and snapshot.active_workers == 1
+    assert sum(item.files for item in snapshot.repo_map.languages) == (
+        snapshot.repo_map.head_map.files if snapshot.repo_map.head_map else 0
+    )

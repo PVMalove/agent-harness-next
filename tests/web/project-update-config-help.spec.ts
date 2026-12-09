@@ -16,17 +16,16 @@
      «План установки» with the command, the quick checks (Офлайн / Онлайн, bar, counts) and «Установить».
    - Deviations: the server never switches project; branch, version and tracker of another candidate
      are not read; the tracker pill shows the tracker kind without the remote URL.
-   #update-harness (README «Обновление · шаг 4»)
-   - [ ] Versions installed → available with capabilities, skills, managed files.
-   - [ ] Three modes: Обычное, С перезаписью управляемых файлов, С перезаписью выбранных seed-файлов.
-   - [ ] Diff: file list left, diff right; a click shows the file's changes.
-   - [ ] Seed panel: paths, «отмечено N из M», warning, «Выбрать все» / «Снять выбор».
-   - [ ] «Что изменится» counts; «Версии» + «Что изменится» one block, «Режим» + «План» the second.
-   - [ ] The plan changes command, warning and counters with the mode and the seed selection.
-   - [ ] «Обновить» opens the confirmation; «Проверить заново» re-reads the snapshot.
-   - [ ] Diff rows are one line each (status, path with ellipsis, kind word), the first file is open.
-   - [ ] «Миграция runtime-store» from the store facts and «Результат последнего запуска» from this
-     console's update jobs, with an in-panel honest «нет данных».
+   #update-harness (docs/rfc/web-console-v4.md R3, .harness/.sandboxes/v4/update-harness.html)
+   - [ ] Title, subtitle and «Проверить заново»; no KPI strip.
+   - [ ] Variant 3: the top island with «installed → available», the drift pill (conflicts first) and
+     the store schema pill, the CLI line of the mode and «Обновить»; three mode radio cards in a row.
+   - [ ] Two islands below: «Файлы» with the count, «N без изменений», the filter pills and the files
+     by group (name over folder, +/− lines); the selected file with its dot, path, meaning, +/− pill.
+   - [ ] Pill tabs «Изменения» (diff with the decision strip), «Seed N/M», «Миграция store».
+   - [ ] «Обновить» opens the confirmation; cancelling starts nothing.
+   - Deviations: a fourth filter pill appears for restored, removed or locally edited files; the
+     last update run of this console shows as one line next to the command once there is one.
    #configuration (README «Настройки · шаг 11»)
    - [ ] KPI: project.json, orchestration.json validity, saved versions, runtime store, pending write.
    - [ ] Tabs Обзор / Параметры / JSON / Изменения / История.
@@ -115,7 +114,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator("#open-project-list [data-path]")).toHaveCount(3);
     await page.locator('[data-path="/work/billing"]').click();
     await expect(page.locator("#open-project-command")).toHaveText("harness console --web /work/billing");
-    await expect(page.locator("#open-project-detail-checks .ds-op-check")).toHaveCount(2);
+    // Another candidate: its HEAD, its harness config and the note that its checks are not read.
+    await expect(page.locator("#open-project-detail-checks .ds-op-check")).toHaveCount(3);
     // The title carries only the served project pill; the plan is in the tab «Установка и состав».
     await expect(page.locator(".ds-page-head .ds-head-actions > *")).toHaveCount(1);
     await page.getByRole("tab", { name: /Установка и состав/ }).click();
@@ -135,26 +135,26 @@ for (const width of [1440, 390]) {
   test(`update harness at ${width} px: a cancelled confirmation starts nothing`, async ({ page }, info) => {
     const sent = await mockSocket(page);
     await open(page, "update-harness", width, "#update-versions");
-    await expect(page.locator('#update-changes .ds-update-count[data-tone="fail"]')).toContainText("в конфликте (нужна перезапись)");
-    await expect(page.locator("#update-warning")).toContainText("Обычное обновление остановится: 1 конфликт");
-    // One compact line per diff entry (44 px); on a phone the kind may move under the path.
-    const rows = await page.locator("#update-diff .ds-diff-file").evaluateAll(
-      (items, wide) =>
-        items.map((row) => {
-          const path = row.querySelector(".ds-diff-path")!.getBoundingClientRect();
-          const kind = row.querySelector(".ds-diff-kind")!.getBoundingClientRect();
-          return { height: row.getBoundingClientRect().height, sameLine: wide ? Math.abs(path.top - kind.top) < 4 : true };
-        }),
-      width > 720,
+    await expect(page.locator("#update-versions .ds-upd-pill").first()).toHaveText("1 конфликт · 7 расхождений");
+    await expect(page.locator("#update-modes-card .ds-upd-mode")).toHaveCount(3);
+    await expect(page.locator("#update-plan-command")).toHaveText("harness update /work/project");
+    // One compact row per file: the name over its folder, and the line counts on the same line.
+    const rows = await page.locator("#update-diff .ds-upd-file").evaluateAll((items) =>
+      items.map((row) => {
+        const name = row.querySelector("b")!.getBoundingClientRect();
+        const stat = row.querySelector(".ds-upd-stat")!.getBoundingClientRect();
+        return { height: row.getBoundingClientRect().height, sameLine: stat.top < name.bottom + 14 };
+      }),
     );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.filter((row) => row.height > (width > 720 ? 44 : 72) || !row.sameLine)).toEqual([]);
-    await page.getByRole("tab", { name: /Миграция/ }).click();
-    await expect(page.locator("#update-migration .ds-steps .ds-row")).toHaveCount(4);
-    await page.getByRole("tab", { name: /План/ }).click();
-    await expect(page.locator("#update-result")).toContainText("Ещё не запускалось");
+    expect(rows.length).toBe(7);
+    expect(rows.filter((row) => row.height > 50 || !row.sameLine)).toEqual([]);
     await page.locator('#update-diff [data-path="AGENTS.md"]').click();
-    await expect(page.locator("#update-diff-view")).toContainText("+Package rule.");
+    await expect(page.locator("#update-diff-view .ds-upd-diff")).toContainText("+Package rule.");
+    await expect(page.locator("#update-decision")).toContainText("Решение для файла");
+    await page.getByRole("tab", { name: /Миграция store/ }).click();
+    await expect(page.locator("#update-migration .ds-upd-step")).toHaveCount(4);
+    await page.getByRole("tab", { name: /Seed/ }).click();
+    await expect(page.locator("#update-seeds .ds-upd-seed")).toHaveCount(2);
     expect(await noOverflow(page)).toBe(true);
     await shot(page, info, `update-harness-${width}`);
     await page.locator("#update-run").click();

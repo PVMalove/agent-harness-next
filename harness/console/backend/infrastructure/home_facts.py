@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import json
+import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol, cast
 
 from harness.health.project_tracker import resolve_project_tracker
-from harness.orchestration.core.constants import STATE_REL
+from harness.orchestration.core.constants import LIVE_DISPATCH_STATES, STATE_REL
 from harness.orchestration.core.utils import JsonObject
-from harness.orchestration.runtime_client import RuntimeClient, RuntimeClientError, serve_command
+from harness.orchestration.runtime_client import (
+    RuntimeClient,
+    RuntimeClientError,
+    runtime_paths,
+    serve_command,
+)
 from harness.orchestration.ledger.lifecycle import (
     POINTER_NAME,
     STORE_LEDGER_VERSION,
@@ -30,12 +37,16 @@ from ...kernel.home_snapshot import (
     ProjectFacts,
     RecentSession,
     RouteStep,
+    RuntimeFacts,
     StoreFacts,
     build_home_snapshot,
 )
 from ...kernel.reports import LedgerView, load_ledger_view
 from ...kernel.repo_map import head_commit, head_maps
 from ...kernel.repo_map_settings import memory_status
+from ..application.ports import SpecNotFound, TrackerUnavailable
+from .clock import monotonic
+from .task_board_tracker import TrackerBoardReader
 
 
 def project_facts(repo: Path) -> ProjectFacts:
@@ -177,8 +188,123 @@ def store_facts(
     )
 
 
-def recent_sessions(view: LedgerView) -> tuple[RecentSession, ...]:
-    """The newest batches with the roles and states of their dispatches in dispatch order."""
+def runtime_facts(
+    repo: Path,
+    store: StoreFacts,
+    *,
+    runtime: RuntimeCall | None = None,
+    runtime_unavailable: bool = False,
+) -> RuntimeFacts:
+    """When the project's running runtime started: the time of its token file, which the runtime
+    writes anew at every start and removes at its stop. Only a runtime that answered in this
+    snapshot has a start: the runtime-store facts tell whether it answered `state.validate`;
+    otherwise one bounded `status` request asks. The runtime is never started."""
+    if runtime_unavailable:
+        return RuntimeFacts(None)
+    if store.authority == "runtime-store":
+        answered = store.audit_records is not None or store.reason == NO_AUDIT_COUNT
+    else:
+        try:
+            (runtime or _runtime_call(repo))("status", {})
+            answered = True
+        except (RuntimeClientError, OSError, ValueError):
+            answered = False
+    if not answered:
+        return RuntimeFacts(None)
+    try:
+        written = runtime_paths(repo).token.stat().st_mtime
+    except (RuntimeClientError, OSError):
+        return RuntimeFacts(None)
+    started = datetime.fromtimestamp(written, timezone.utc)
+    return RuntimeFacts(started.isoformat(timespec="seconds"))
+
+
+def active_workers(view: LedgerView) -> int:
+    """The dispatches of the ledger whose worker is launched or running (dispatched, working)."""
+    return sum(1 for stage in view.stages if stage.state in LIVE_DISPATCH_STATES)
+
+
+type TitleRead = Callable[[Path, tuple[str, ...]], Mapping[str, str]]
+type Spawn = Callable[[Callable[[], None]], None]
+# A title read from the tracker is kept this long; a failed read is tried again after the shorter
+# time, so an offline tracker costs one attempt a minute, not one per Home refresh.
+TITLE_TTL_SECONDS = 600.0
+TITLE_RETRY_SECONDS = 60.0
+TITLE_DEADLINE_SECONDS = 5.0
+
+
+def _thread(job: Callable[[], None]) -> None:
+    threading.Thread(target=job, name="home-ticket-titles", daemon=True).start()
+
+
+class TicketTitles:
+    """The tracker titles of the Home tickets, kept in memory. `request` starts one background
+    read of the titles that are missing or old; `known` gives the titles read so far. A cold
+    Home never waits for the tracker: a title read later is shown by the next snapshot."""
+
+    def __init__(
+        self,
+        read: TitleRead | None = None,
+        *,
+        clock: Callable[[], float] = monotonic,
+        spawn: Spawn = _thread,
+    ) -> None:
+        self._read = read or TrackerBoardReader(deadline=TITLE_DEADLINE_SECONDS).titles
+        self._clock, self._spawn = clock, spawn
+        self._lock = threading.Lock()
+        # (repo, ref) -> (the time until which the entry is fresh, the title or "").
+        self._kept: dict[tuple[str, str], tuple[float, str]] = {}
+        self._reading: set[str] = set()
+
+    def _stale(self, repo: str, refs: Iterable[str]) -> tuple[str, ...]:
+        now = self._clock()
+        fresh = {ref for (key, ref), (until, _) in self._kept.items() if key == repo and until > now}
+        return tuple(sorted({ref for ref in refs if ref and ref not in fresh}))
+
+    def request(self, repo: Path, refs: Iterable[str]) -> None:
+        key = str(repo)
+        with self._lock:
+            missing = self._stale(key, refs)
+            if not missing or key in self._reading:
+                return
+            self._reading.add(key)
+
+        def job() -> None:
+            try:
+                found: Mapping[str, str] = self._read(repo, missing)
+                keep = TITLE_TTL_SECONDS
+            except (TrackerUnavailable, SpecNotFound, OSError, ValueError):
+                found, keep = {}, TITLE_RETRY_SECONDS
+            with self._lock:
+                now = self._clock()
+                for ref in missing:
+                    title = found.get(ref, "")
+                    # A ticket the tracker did not name is asked again sooner.
+                    until = now + (keep if title else TITLE_RETRY_SECONDS)
+                    self._kept[(key, ref)] = (until, title)
+                self._reading.discard(key)
+
+        self._spawn(job)
+
+    def known(self, repo: Path, refs: Iterable[str]) -> dict[str, str]:
+        key = str(repo)
+        with self._lock:
+            return {
+                ref: kept[1]
+                for ref in refs
+                if (kept := self._kept.get((key, ref))) is not None and kept[1]
+            }
+
+
+TITLES = TicketTitles()
+
+
+def recent_sessions(
+    view: LedgerView, titles: Mapping[str, str] | None = None
+) -> tuple[RecentSession, ...]:
+    """The newest batches with the roles and states of their dispatches in dispatch order and
+    the ticket titles of `titles` (by ticket)."""
+    titles = titles or {}
     sessions: list[RecentSession] = []
     for batch in view.batches[:RECENT_SESSIONS_LIMIT]:
         stages = sorted(
@@ -194,33 +320,46 @@ def recent_sessions(view: LedgerView) -> tuple[RecentSession, ...]:
                 created_at=batch.created_at,
                 route=tuple(RouteStep(stage.role, stage.state) for stage in stages),
                 updated_at=stages[-1].at if stages else batch.created_at,
+                title=titles.get(batch.ticket, ""),
             )
         )
     return tuple(sessions)
 
 
-def collect_context(repo: Path, *, runtime_unavailable: bool = False) -> HomeContext:
+def collect_context(
+    repo: Path, *, runtime_unavailable: bool = False, titles: TicketTitles | None = None
+) -> HomeContext:
     """Read the Repo Map cached for the project's HEAD (else the latest cached map of another
-    commit, shown as stale), the memory status, the project, harness
-    and store facts and the recent ledger sessions; builds and writes nothing."""
+    commit, shown as stale), the memory status, the project, harness, store and runtime facts,
+    the recent ledger sessions with the ticket titles read so far and the live workers; builds
+    and writes nothing. The titles of the sessions are asked for first, in the background."""
+    titles = TITLES if titles is None else titles
     head = head_commit(repo)
-    sessions: tuple[RecentSession, ...]
-    if runtime_unavailable:
-        sessions = ()
-    else:
+    view: LedgerView | None = None
+    if not runtime_unavailable:
         try:
-            sessions = recent_sessions(load_ledger_view(repo))
+            view = load_ledger_view(repo)
         except Exception:  # an unreadable ledger shows no sessions, never stale ones
-            sessions = ()
+            view = None
+    batches = view.batches if view is not None else []
+    tickets = tuple(batch.ticket for batch in batches[:RECENT_SESSIONS_LIMIT])
+    if tickets:
+        titles.request(repo, tickets)
     repo_map, stale_map = head_maps(repo, head) if head else (None, None)
+    store = store_facts(repo, runtime_unavailable=runtime_unavailable)
+    readable = view is not None and view.unavailable is None
     return HomeContext(
         repo_map=repo_map,
         stale_map=stale_map,
         memory=memory_status(repo),
         project=project_facts(repo),
         harness=harness_install(repo),
-        store=store_facts(repo, runtime_unavailable=runtime_unavailable),
-        recent_sessions=sessions,
+        store=store,
+        recent_sessions=(
+            recent_sessions(view, titles.known(repo, tickets)) if view is not None else ()
+        ),
+        active_workers=active_workers(view) if view is not None and readable else None,
+        runtime=runtime_facts(repo, store, runtime_unavailable=runtime_unavailable),
     )
 
 

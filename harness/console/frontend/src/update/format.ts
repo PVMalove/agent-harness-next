@@ -1,8 +1,8 @@
-/* Wording of the Update Harness page, ported from the pure renderers of
-   harness/console/tui/screens/update_harness.py (`MODES`, `_MODE_CONSEQUENCES`, `_DRIFT_ROWS`,
-   `_DIFF_KINDS`, `render_versions`, `version_verdict`, `render_drift`, `_stop_warning`,
-   `_plan_reasons`, `_plural`). Every version and counter is the server's; the Russian strings are
-   the TUI's and are the translation keys. tests/web/fixtures/update-harness-facts.json pins them. */
+/* Wording of the Update Harness page (design v4 R3), ported from the pure renderers of
+   harness/console/tui/screens/update_harness.py (`_MODE_CONSEQUENCES`, `_DIFF_KINDS`,
+   `render_versions`, `version_verdict`, `_stop_warning`, `_plan_reasons`, `_plural`) with the mode
+   titles, descriptions and file groups of the v4 mockup. Every version and counter is the
+   server's; the Russian strings are the translation keys. */
 import type { Language } from "../i18n";
 import type { UpdateHarnessFacts } from "../ws/projectScreens";
 import type { StoreFacts } from "../ws/types";
@@ -10,37 +10,38 @@ import { shellJoin } from "../project/format";
 
 type Translate = (text: string) => string;
 export type Tone = "ok" | "warn" | "fail" | "skipped";
-export const ICONS: Readonly<Record<Tone, string>> = { ok: "✔", warn: "⚠", fail: "✖", skipped: "○" };
 
 export const SEED_MODE = "update-seed-selected";
 export type UpdateMode = "update" | "update-force-managed" | typeof SEED_MODE;
 export const MODES: readonly (readonly [UpdateMode, string])[] = [
   ["update", "Обычное"],
-  ["update-force-managed", "С перезаписью управляемых файлов"],
-  [SEED_MODE, "С перезаписью выбранных seed-файлов"],
+  ["update-force-managed", "С перезаписью управляемых"],
+  [SEED_MODE, "Выбранные seed-файлы"],
 ];
 export const MODE_CONSEQUENCES: Readonly<Record<UpdateMode, readonly [string, Tone | null]>> = {
   update: ["Локальные правки сохраняются. Остановится на конфликтах.", null],
   "update-force-managed": ["⚠ Заменит и конфликтные файлы версией пакета: ваши правки в них пропадут.", "warn"],
   [SEED_MODE]: ["Только отмеченные seed-файлы; остальное не меняется.", null],
 };
-/** The mockup mode cards: (mode, short description, tag, tag tone). */
-export const MODE_CARDS: Readonly<Record<UpdateMode, readonly [string, string, "ok" | "err" | "active"]>> = {
-  update: ["Локальные правки сохраняются; стоп на конфликтах.", "рекомендуется", "ok"],
-  "update-force-managed": ["Заменит управляемые и конфликтные файлы; правки пропадут.", "опасно", "err"],
-  [SEED_MODE]: ["Только отмеченные seed-файлы.", "выборочно", "active"],
+/** The mode cards of the strip: (description, tag, dot). */
+export const MODE_CARDS: Readonly<Record<UpdateMode, readonly [string, string, Dot]>> = {
+  update: ["Локальные правки сохраняются; стоп на конфликтах.", "безопасно", "ok"],
+  "update-force-managed": ["Заменит управляемые и конфликтные файлы версией пакета.", "перезапись", "err"],
+  [SEED_MODE]: ["Обновит только отмеченные seed-файлы; остальное не трогает.", "выборочно", "warn"],
 };
-/** The mockup icon of a drift tone (count rows and diff list). */
-export const TONE_ICONS: Readonly<Record<Tone, string>> = { ok: "check", warn: "warning", fail: "x", skipped: "info" };
-export const TONE_CLASS: Readonly<Record<Tone, string>> = { ok: "ok", warn: "warn", fail: "err", skipped: "muted" };
-const DRIFT_ROWS: readonly (readonly [string, string, Tone])[] = [
-  ["package_changed", "обновятся", "ok"],
-  ["added", "добавятся", "ok"],
-  ["missing", "будут восстановлены", "warn"],
-  ["retired", "будут убраны", "warn"],
-  ["local_changed", "с локальными правками (сохранятся)", "warn"],
-  ["conflict", "в конфликте (нужна перезапись)", "fail"],
-];
+/** A status dot of the v4 «5% Точки»: idle is the grey dot. */
+export type Dot = "ok" | "warn" | "err" | "idle";
+export const TONE_DOT: Readonly<Record<Tone, Dot>> = { ok: "ok", warn: "warn", fail: "err", skipped: "idle" };
+/** The group heading of each drift field in the file list. */
+export const GROUP_LABELS: Readonly<Record<string, string>> = {
+  conflict: "Конфликт",
+  package_changed: "Обновятся",
+  added: "Добавятся",
+  missing: "Восстановятся",
+  retired: "Удалятся",
+  local_changed: "Ваши правки",
+  seed_differing: "Seed-файлы",
+};
 /** The files the diff block lists: (field, tag, what happens to the file, tone). */
 export const DIFF_KINDS: readonly (readonly [string, string, string, Tone])[] = [
   ["conflict", "конфликт", "Изменён и у вас, и в пакете: обычное обновление остановится, перезапись заменит файл версией пакета.", "fail"],
@@ -110,25 +111,20 @@ export function renderVersions(facts: UpdateHarnessFacts, t: Translate): Version
   };
 }
 
-export interface DriftRow {
-  count: number;
-  tone: Tone;
-  label: string;
+/** Every entry of the drift report in `DIFF_KINDS`: a file listed in two fields counts twice, as
+    the report does. */
+export function discrepancies(drift: Record<string, unknown> | null): number {
+  return DIFF_KINDS.reduce((sum, [field]) => sum + driftCount(drift?.[field]), 0);
 }
 
-/** What an update would touch, from the drift counters (`render_drift`): the rows, or one line. */
-export function renderDrift(drift: Record<string, unknown> | null, t: Translate): { rows: DriftRow[]; line: { tone: Tone | null; text: string } | null } {
-  if (drift === null) {
-    return { rows: [], line: { tone: "fail", text: t("Не удалось проверить дрейф") } };
-  }
-  const rows = DRIFT_ROWS.filter(([field]) => driftCount(drift[field])).map(([field, label, tone]) => ({
-    count: driftCount(drift[field]),
-    tone,
-    label: t(label),
-  }));
-  if (rows.length) return { rows, line: null };
-  if (drift.state === "clean") return { rows, line: { tone: "ok", text: t("Расхождений нет") } };
-  return { rows, line: { tone: null, text: `${t("Состояние:")} ${String(drift.state ?? t("неизвестно"))}` } };
+/** The drift fields whose files the lock already lists as managed. */
+const MANAGED_FIELDS = ["conflict", "package_changed", "local_changed", "missing", "retired"];
+
+/** The managed files of the lock the update leaves as they are: every managed file the drift report
+    does not list as changed, missing or retired. */
+export function unchangedFiles(managed: number, drift: Record<string, unknown> | null): number {
+  const listed = new Set(MANAGED_FIELDS.flatMap((field) => (Array.isArray(drift?.[field]) ? (drift![field] as unknown[]) : [])));
+  return Math.max(0, managed - listed.size);
 }
 
 /** A normal update stops on conflicts: said in the plan (`_stop_warning`, wide terminal). */
@@ -162,6 +158,30 @@ export interface DiffFile {
   tag: string;
   meaning: string;
   tone: Tone;
+}
+
+/** The file name and its folder, as the list shows them on two lines. */
+export function splitPath(path: string): { name: string; dir: string } {
+  const cut = path.lastIndexOf("/");
+  return cut < 0 ? { name: path, dir: "" } : { name: path.slice(cut + 1), dir: path.slice(0, cut) };
+}
+
+export type FileFilter = "all" | "conflict" | "update" | "local" | "seed";
+/** The filter pills of the file list: (filter, dot, the drift fields it keeps). The seed pill keeps
+    every seed file, whatever group the file is listed in. */
+export const FILE_FILTERS: readonly (readonly [Exclude<FileFilter, "all">, Dot, string, readonly string[]])[] = [
+  ["conflict", "err", "Конфликт", ["conflict"]],
+  ["update", "ok", "Обновятся и добавятся", ["package_changed", "added"]],
+  ["local", "warn", "Остальные изменения", ["missing", "retired", "local_changed"]],
+  ["seed", "warn", "Seed", []],
+];
+
+/** The files `filter` keeps. */
+export function filterFiles(files: readonly DiffFile[], filter: FileFilter, seeds: readonly string[]): DiffFile[] {
+  if (filter === "all") return [...files];
+  if (filter === "seed") return files.filter((file) => seeds.includes(file.path));
+  const fields = FILE_FILTERS.find(([key]) => key === filter)?.[3] ?? [];
+  return files.filter((file) => fields.includes(file.field));
 }
 
 /** The listed files in the TUI order: by kind, sorted, each file once (`_fill_diff_files`). */
@@ -216,13 +236,13 @@ export function migrationSteps(store: StoreFacts | null, target: number | null, 
       { num: "01", title: "Backup", caption: t("факт резервной копии в указателе не хранится"), state: "nodata" },
       { num: "02", title: `Schema ${from ?? "?"}`, caption: t("схема runtime-store"), state: "done" },
       { num: "03", title: "Cutover", caption: store?.cutover_at ? store.cutover_at.slice(0, 16).replace("T", " ") : t("время cutover не записано"), state: "done" },
-      { num: "04", title: "Health", caption: t("harness health после миграции"), state: "after" },
+      { num: "04", title: "Health", caption: t("harness health после шага"), state: "after" },
     ];
   }
   return [
     { num: "01", title: "Backup", caption: t("копия runtime.db до записи"), state: "pending" },
-    { num: "02", title: schema, caption: `schema ${from ?? "?"} → ${target ?? "?"}`, state: "pending" },
-    { num: "03", title: "Cutover", caption: "authority runtime-store", state: "pending" },
-    { num: "04", title: "Health", caption: t("harness health после миграции"), state: "after" },
+    { num: "02", title: schema, caption: t("миграция схемы store"), state: "pending" },
+    { num: "03", title: "Cutover", caption: "authority → runtime-store", state: "pending" },
+    { num: "04", title: "Health", caption: t("harness health после шага"), state: "after" },
   ];
 }

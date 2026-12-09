@@ -90,8 +90,17 @@ def test_the_open_project_facts_round_trip_and_off_schema_is_refused() -> None:
         error="",
         blockers={"engineering-suite": (), "backend-orchestration": ("AGENTS.md",)},
         candidates=(
-            Candidate("/work/project", installed=True, current=True),
-            Candidate("/work/other", installed=False, current=False),
+            Candidate(
+                "/work/project",
+                installed=True,
+                current=True,
+                branch="main",
+                commit="b52e0c0d",
+                version="2.1.4",
+                tracker="github",
+                remote="github.com/acme/project",
+            ),
+            Candidate("/work/other", installed=False, current=False, worktree=True),
         ),
     )
 
@@ -107,6 +116,10 @@ def test_the_open_project_facts_round_trip_and_off_schema_is_refused() -> None:
             "target": {**cast(dict[str, object], payload["target"]), "action": "x"},
         },
         {**payload, "candidates": [{"path": "/x", "installed": True}]},
+        {
+            **payload,
+            "candidates": [{**cast(list[dict[str, object]], payload["candidates"])[0], "branch": 1}],
+        },
     ):
         with pytest.raises(ValueError):
             OpenProjectFacts.from_payload(broken)
@@ -133,7 +146,7 @@ def test_the_served_project_comes_first_then_its_git_siblings_with_their_install
     assert sut.candidates == (
         Candidate(str(project), installed=False, current=True),
         Candidate(str(installed), installed=True, current=False),
-        Candidate(str(worktree), installed=False, current=False),
+        Candidate(str(worktree), installed=False, current=False, worktree=True),
     )
     assert sut.repo == str(project) and sut.error == ""
     assert sut.target is not None and sut.target.action == "init"
@@ -237,3 +250,112 @@ def test_the_shown_installation_command_is_the_one_the_server_job_runs(action: s
         served.function,
     )
     assert sut.inputs == ()
+
+
+def _git_files(path: Path, *, head: str, config: str = "", refs: dict[str, str] | None = None) -> Path:
+    git = path / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text(head, encoding="utf-8")
+    (git / "config").write_text(config, encoding="utf-8")
+    for ref, sha in (refs or {}).items():
+        (git / ref).parent.mkdir(parents=True, exist_ok=True)
+        (git / ref).write_text(sha + "\n", encoding="utf-8")
+    return path.resolve()
+
+
+SHA = "b52e0c0df2de5848b755ffa2bd8cb85c79a0aa8f"
+
+
+def test_candidate_files_give_branch_commit_version_tracker_and_a_clean_remote(
+    tmp_path: Path,
+) -> None:
+    from harness.console.backend.infrastructure.candidate_facts import (
+        CandidateFiles,
+        candidate_files,
+    )
+
+    project = _git_files(
+        tmp_path / "project",
+        head="ref: refs/heads/master\n",
+        config=(
+            '[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://example.com/x/y\n'
+            '[remote "origin"]\n\turl = https://user:ghp_SECRET@github.com/acme/project.git\n'
+        ),
+        refs={"refs/heads/master": SHA},
+    )
+    (project / ".harness").mkdir()
+    (project / ".harness" / "harness.lock").write_text(
+        '{"package_version": "2.1.4"}', encoding="utf-8"
+    )
+    (project / ".harness" / "project.json").write_text(
+        '{"tracker": {"type": "github"}}', encoding="utf-8"
+    )
+
+    facts = candidate_files(project)
+
+    assert facts == CandidateFiles(
+        False, "master", "b52e0c0d", "2.1.4", "github", "github.com/acme/project"
+    )
+    assert "SECRET" not in repr(facts)
+
+
+def test_a_worktree_candidate_reads_its_head_and_the_common_config(tmp_path: Path) -> None:
+    from harness.console.backend.infrastructure.candidate_facts import candidate_files
+
+    main = _git_files(
+        tmp_path / "main",
+        head="ref: refs/heads/master\n",
+        config='[remote "origin"]\n\turl = git@gitlab.example:group/app.git\n',
+    )
+    (main / ".git" / "packed-refs").write_text(
+        f"# pack-refs\n{SHA} refs/heads/feature/x\n", encoding="utf-8"
+    )
+    linked = main / ".git" / "worktrees" / "x"
+    linked.mkdir(parents=True)
+    (linked / "HEAD").write_text("ref: refs/heads/feature/x\n", encoding="utf-8")
+    (linked / "commondir").write_text("../..\n", encoding="utf-8")
+    tree = (tmp_path / "x").resolve()
+    tree.mkdir()
+    (tree / ".git").write_text(f"gitdir: {linked}\n", encoding="utf-8")
+
+    facts = candidate_files(tree)
+
+    assert facts.worktree is True
+    assert (facts.branch, facts.commit) == ("feature/x", "b52e0c0d")
+    assert facts.remote == "gitlab.example/group/app"
+    assert (facts.version, facts.tracker) == ("", "")
+
+
+def test_a_detached_head_a_local_remote_and_unreadable_files_leave_facts_unknown(
+    tmp_path: Path,
+) -> None:
+    from harness.console.backend.infrastructure.candidate_facts import (
+        CandidateFiles,
+        candidate_files,
+    )
+
+    detached = _git_files(
+        tmp_path / "detached",
+        head=SHA + "\n",
+        config='[remote "origin"]\n\turl = /srv/git/project.git\n',
+    )
+    (detached / ".harness").mkdir()
+    (detached / ".harness" / "harness.lock").write_text("{broken", encoding="utf-8")
+    assert candidate_files(detached) == CandidateFiles(False, None, "b52e0c0d")
+    assert candidate_files(tmp_path / "missing") == CandidateFiles()
+
+
+@pytest.mark.usefixtures("git_toplevel")
+def test_the_candidate_facts_stop_being_read_past_their_time(tmp_path: Path) -> None:
+    from harness.console.backend.infrastructure import screen_facts
+
+    project = _git_files(tmp_path / "project", head="ref: refs/heads/main\n")
+    other = _git_files(tmp_path / "other", head="ref: refs/heads/dev\n")
+    ticks = iter([0.0, 0.5, 5.0])
+
+    found = screen_facts._candidates(project, clock=lambda: next(ticks))
+    late = screen_facts._candidates(project, clock=iter([0.0, 5.0]).__next__)
+
+    assert [item.branch for item in found] == ["main", "dev"]
+    assert [item.branch for item in late] == ["main", None]
+    assert late[1].path == str(other)

@@ -24,7 +24,20 @@ ACTIONS: tuple[Action, ...] = ("init", "adopt", "update")
 
 _FIELDS = frozenset({"repo", "target", "error", "blockers", "candidates"})
 _TARGET_FIELDS = frozenset({"repo", "action", "capabilities", "conflicts", "found"})
-_CANDIDATE_FIELDS = frozenset({"path", "installed", "current", "command"})
+_CANDIDATE_FIELDS = frozenset(
+    {
+        "path",
+        "installed",
+        "current",
+        "command",
+        "worktree",
+        "branch",
+        "commit",
+        "version",
+        "tracker",
+        "remote",
+    }
+)
 
 
 def open_command(path: str) -> str:
@@ -36,11 +49,21 @@ def open_command(path: str) -> str:
 @dataclass(frozen=True)
 class Candidate:
     """A project the operator may open: its path, whether Harness is installed there and whether
-    it is the project this server serves."""
+    it is the project this server serves, with the cheap facts read from its files: whether it is
+    a linked Git worktree (its `.git` is a file), the checked-out branch and short commit of
+    `HEAD`, the installed version of `harness.lock`, the tracker type that `.harness/project.json`
+    declares and the origin remote as `host/project`, never with its credentials. A fact that
+    cannot be read is None or ""."""
 
     path: str
     installed: bool
     current: bool
+    worktree: bool = False
+    branch: str | None = None
+    commit: str | None = None
+    version: str = ""
+    tracker: str = ""
+    remote: str = ""
 
     @property
     def command(self) -> str:
@@ -81,6 +104,12 @@ class OpenProjectFacts:
                     "installed": item.installed,
                     "current": item.current,
                     "command": item.command,
+                    "worktree": item.worktree,
+                    "branch": item.branch,
+                    "commit": item.commit,
+                    "version": item.version,
+                    "tracker": item.tracker,
+                    "remote": item.remote,
                 }
                 for item in self.candidates
             ],
@@ -136,11 +165,19 @@ def _target(value: object) -> ProjectTarget:
 def _candidate(value: object) -> Candidate:
     found = _object(value, _CANDIDATE_FIELDS)
     path, installed, current = found["path"], found["installed"], found["current"]
+    worktree, branch, commit = found["worktree"], found["branch"], found["commit"]
+    version, tracker, remote = found["version"], found["tracker"], found["remote"]
     if not (
         isinstance(path, str)
         and isinstance(installed, bool)
         and isinstance(current, bool)
         and isinstance(found["command"], str)
+        and isinstance(worktree, bool)
+        and (branch is None or isinstance(branch, str))
+        and (commit is None or isinstance(commit, str))
+        and isinstance(version, str)
+        and isinstance(tracker, str)
+        and isinstance(remote, str)
     ):
         raise ValueError("open project candidate")
-    return Candidate(path, installed, current)
+    return Candidate(path, installed, current, worktree, branch, commit, version, tracker, remote)

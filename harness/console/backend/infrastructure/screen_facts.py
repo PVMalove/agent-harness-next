@@ -48,10 +48,12 @@ from ...kernel.repo_map_settings import language_files, memory_status, tier_sett
 from ...kernel.repo_map_snapshot import RepoMapFacts
 from ...kernel.reports import LedgerView, load_ledger_view
 from ...kernel.runner import CommandRunner, capturing_runner
-from ...kernel.update_harness_snapshot import UpdateHarnessFacts
+from ...kernel.update_harness_snapshot import UpdateHarnessFacts, diff_paths
 from ....health.project_tracker import ProjectTracker, resolve_project_tracker
 from ....orchestration.ledger.lifecycle import STORE_LEDGER_VERSION
 from ....orchestration.runtime_client import RuntimeClient, RuntimeClientError
+from .candidate_facts import candidate_files
+from .clock import monotonic
 from .home_facts import RUNTIME_DOWN, RUNTIME_TIMEOUT_SECONDS, runtime_reason, store_facts
 
 
@@ -300,15 +302,38 @@ def repo_map_facts(repo: Path) -> dict[str, object]:
 
 # «Открыть проект» lists at most this many sibling projects beside the served one.
 CANDIDATE_LIMIT = 20
+# The file facts of the candidates are read for at most this long; later ones are left unread.
+CANDIDATE_FACTS_SECONDS = 1.0
 
 
 def _installed(path: Path) -> bool:
     return (path / ".harness" / "harness.lock").is_file()
 
 
-def _candidates(repo: Path) -> tuple[Candidate, ...]:
+def _candidate(path: Path, current: bool, read: bool) -> Candidate:
+    """A candidate with the facts its files give when `read`, else with its path only."""
+    if not read:
+        return Candidate(str(path), _installed(path), current)
+    files = candidate_files(path)
+    return Candidate(
+        str(path),
+        _installed(path),
+        current,
+        files.worktree,
+        files.branch,
+        files.commit,
+        files.version,
+        files.tracker,
+        files.remote,
+    )
+
+
+def _candidates(
+    repo: Path, *, clock: Callable[[], float] = monotonic
+) -> tuple[Candidate, ...]:
     """The served project, then the Git projects beside it (a `.git` directory or worktree
-    file), by name; an unreadable parent lists only the served project."""
+    file), by name; an unreadable parent lists only the served project. The file facts of each
+    are read until `CANDIDATE_FACTS_SECONDS` pass; a later candidate keeps its path only."""
     try:
         siblings = sorted(
             path
@@ -317,13 +342,11 @@ def _candidates(repo: Path) -> tuple[Candidate, ...]:
         )
     except OSError:
         siblings = []
-    return (
-        Candidate(str(repo), _installed(repo), True),
-        *(
-            Candidate(str(path), _installed(path), False)
-            for path in siblings[:CANDIDATE_LIMIT]
-        ),
-    )
+    end = clock() + CANDIDATE_FACTS_SECONDS
+    found = [_candidate(repo, True, True)]
+    for path in siblings[:CANDIDATE_LIMIT]:
+        found.append(_candidate(path, False, clock() < end))
+    return tuple(found)
 
 
 def open_project_facts(repo: Path) -> dict[str, object]:
@@ -354,15 +377,18 @@ def update_harness_facts(repo: Path) -> dict[str, object]:
     """The installed harness, the package version and the `harness diff --json` report (in a
     subprocess); a project without the harness is never diffed, and an unreadable report is
     null. The runtime-store facts and the ledger schema an update migrates to fill the
-    migration panel; reading them never migrates anything."""
+    migration panel; reading them never migrates anything. Every file the report lists carries
+    the lines the update adds and removes there."""
     state = harness_state(repo)
     drift = console_data.drift_report(repo) if state.installed else None
+    paths = sorted(diff_paths(drift))
     return UpdateHarnessFacts(
         state,
         console_data.harness_version(),
         drift,
         store=store_facts(repo),
         store_target_schema=STORE_LEDGER_VERSION,
+        diff_stats=console_data.update_diff_stats(repo, paths) if paths else {},
     ).to_payload()
 
 

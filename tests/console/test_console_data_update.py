@@ -80,3 +80,20 @@ def test_a_file_that_matches_what_the_update_writes_has_an_empty_diff(
 def test_a_binary_file_has_no_diff(project: Path) -> None:
     (project / RULES).write_bytes(b"\xff\xfe\x00binary")
     assert "diff недоступен" in data.update_diff_text(project, RULES)
+
+
+def test_update_diff_stats_count_the_lines_each_file_adds_and_removes(
+    project: Path,
+) -> None:
+    (project / RULES).write_text("LOCAL\nmanaged rule\nEXTRA\n", encoding="utf-8")
+
+    assert data.update_diff_stats(project, [RULES, "no/such/file.md"]) == {
+        RULES: (0, 2),
+        "no/such/file.md": (0, 0),
+    }
+
+
+def test_update_diff_stats_skip_a_binary_file(project: Path) -> None:
+    (project / RULES).write_bytes(b"\xff\xfe\x00binary")
+
+    assert data.update_diff_stats(project, [RULES]) == {}

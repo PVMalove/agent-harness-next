@@ -105,10 +105,13 @@
 }
 @keyframes ds-home-flow-move { from { stroke-dashoffset: 32; } to { stroke-dashoffset: 0; } }
 .ds-home-flow-dot { fill: var(--ds-dot-ok); }
+/* A failing link: its last failure is newer than its last success. */
+.ds-home-flow-err { fill: none; stroke: var(--ds-dot-err); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 4 6; }
 .ds-home-edge-dim { opacity: 0.22; }
 .ds-home-rate-bg { fill: var(--ds-surface); stroke: var(--ds-line-strong); stroke-width: 1; }
 .ds-home-rate { fill: var(--ds-muted); font: 600 var(--ds-fs-1) / 1 var(--ds-mono); text-anchor: middle; }
 .ds-home-rate-live { fill: var(--ds-fg); }
+.ds-home-rate-err { fill: var(--ds-dot-err); }
 .ds-home-node { cursor: pointer; outline: none; }
 .ds-home-node-box { fill: var(--ds-surface); stroke: var(--ds-line-strong); stroke-width: 1; transition: stroke 0.15s; }
 .ds-home-node:hover .ds-home-node-box { stroke: var(--ds-fg); stroke-width: 1.5; }

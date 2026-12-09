@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
+from pathlib import PurePosixPath
 from typing import TypeVar
 
 from .data import DashboardData
@@ -26,6 +28,8 @@ SOURCE_TYPES_LIMIT = 32
 AREAS_LIMIT = 64
 RECENT_SESSIONS_LIMIT = 3
 ROUTE_LIMIT = 16
+# The file extensions of the Repo Map card: the most common ones only.
+LANGUAGES_LIMIT = 16
 
 _TIER = re.compile(r"tier=(\w+)")
 
@@ -43,6 +47,9 @@ class HomeContext:
     recent_sessions: tuple[RecentSession, ...] = ()
     # The latest cached map of another commit when HEAD has none ("stale for HEAD").
     stale_map: RepoMapView | None = None
+    # The live dispatches of the ledger (dispatched or working); None when it cannot be read.
+    active_workers: int | None = None
+    runtime: RuntimeFacts | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +92,15 @@ class HarnessInstall:
     # The installed capability names in lock order, and those `harness/CAPABILITIES.json` lacks.
     capability_names: tuple[str, ...] = ()
     uncatalogued: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RuntimeFacts:
+    """The running runtime of the project. `started_at` is when it started (ISO-8601 UTC): the
+    time its token file was written, which every start writes anew; None when the runtime did not
+    answer in this snapshot or the file cannot be read."""
+
+    started_at: str | None
 
 
 @dataclass(frozen=True)
@@ -150,6 +166,8 @@ class RecentSession:
     # The time of the batch's latest dispatch (its creation when it has none): the Home list shows
     # the duration from `created_at` to it.
     updated_at: str = ""
+    # The ticket title the tracker gives; "" while it is unknown.
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -164,12 +182,22 @@ class HeadMap:
 
 
 @dataclass(frozen=True)
+class LanguageCount:
+    """The files of the HEAD map with one extension (`ext` is "" for a file without one)."""
+
+    ext: str
+    files: int
+
+
+@dataclass(frozen=True)
 class RepoMapCard:
     tier: str | None
     message: str
     head_map: HeadMap | None  # None: there is no map for HEAD
     # The latest cached map of another commit, shown as stale for HEAD; None with a HEAD map.
     stale_map: HeadMap | None = None
+    # The files of the HEAD map by extension, the most common first; empty without a HEAD map.
+    languages: tuple[LanguageCount, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -217,6 +245,9 @@ class HomeSnapshot:
     # The skipped checks (bounded by PROBLEMS_LIMIT); they are not part of `problems`.
     skipped_checks: tuple[Problem, ...] = ()
     recent_sessions: tuple[RecentSession, ...] = ()
+    # The live dispatches (dispatched or working) of the ledger; None when it cannot be read.
+    active_workers: int | None = None
+    runtime: RuntimeFacts | None = None
 
     def to_payload(self) -> dict[str, object]:
         """The snapshot as one reply carries it: only the `listed_problems`, so that any reply
@@ -267,6 +298,8 @@ class HomeSnapshot:
             recent_sessions=tuple(
                 _session_from(item) for item in _list(found["recent_sessions"])
             ),
+            active_workers=_optional(found["active_workers"], _int),
+            runtime=_optional(found["runtime"], _runtime_from),
         )
 
 
@@ -363,6 +396,11 @@ def _store_from(value: object) -> StoreFacts:
     )
 
 
+def _runtime_from(value: object) -> RuntimeFacts:
+    found = _fields(value, RuntimeFacts)
+    return RuntimeFacts(started_at=_optional(found["started_at"], _str))
+
+
 def _drift_counts_from(value: object) -> DriftCounts:
     found = _fields(value, DriftCounts)
     return DriftCounts(**{name: _int(found[name]) for name in found})
@@ -394,6 +432,7 @@ def _session_from(value: object) -> RecentSession:
         created_at=_str(found["created_at"]),
         route=tuple(_route_step_from(item) for item in _list(found["route"])),
         updated_at=_str(found["updated_at"]),
+        title=_str(found["title"]),
     )
 
 
@@ -433,7 +472,13 @@ def _repo_map_from(value: object) -> RepoMapCard:
         message=_str(found["message"]),
         head_map=_optional(found["head_map"], _head_map_from),
         stale_map=_optional(found["stale_map"], _head_map_from),
+        languages=tuple(_language_from(item) for item in _list(found["languages"])),
     )
+
+
+def _language_from(value: object) -> LanguageCount:
+    found = _fields(value, LanguageCount)
+    return LanguageCount(ext=_str(found["ext"]), files=_int(found["files"]))
 
 
 def _memory_state_from(value: object) -> MemoryState:
@@ -475,6 +520,17 @@ def _head_map(view: RepoMapView | None) -> HeadMap | None:
     )
 
 
+def _languages(view: RepoMapView | None) -> tuple[LanguageCount, ...]:
+    """The files of `view` by lower-case extension, the most common first (then by extension)."""
+    if view is None:
+        return ()
+    counts = Counter(PurePosixPath(item.path).suffix.lower() for item in view.files)
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return tuple(
+        LanguageCount(_clip(ext, ID_BYTES), files) for ext, files in ranked[:LANGUAGES_LIMIT]
+    )
+
+
 def _repo_map_card(
     data: DashboardData, view: RepoMapView | None, stale: RepoMapView | None = None
 ) -> RepoMapCard:
@@ -485,6 +541,7 @@ def _repo_map_card(
         _clip(data.repo_map_tier, MESSAGE_BYTES),
         _head_map(view),
         _head_map(stale) if view is None else None,
+        _languages(view),
     )
 
 
@@ -567,6 +624,7 @@ def _bounded_sessions(
                 for step in session.route[-ROUTE_LIMIT:]
             ),
             updated_at=_clip(session.updated_at, ID_BYTES),
+            title=_clip(session.title, MESSAGE_BYTES),
         )
         for session in sessions[:RECENT_SESSIONS_LIMIT]
     )
@@ -604,4 +662,6 @@ def build_home_snapshot(data: DashboardData, context: HomeContext) -> HomeSnapsh
         areas=_areas(data),
         skipped_checks=_skipped(data),
         recent_sessions=_bounded_sessions(context.recent_sessions),
+        active_workers=context.active_workers,
+        runtime=context.runtime,
     )

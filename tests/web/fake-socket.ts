@@ -105,7 +105,7 @@ export const SNAPSHOT = {
   harness_version: "2.0.0",
   drift: "clean",
   active_batches: null,
-  repo_map: { tier: null, message: "no cache", head_map: null, stale_map: null },
+  repo_map: { tier: null, message: "no cache", head_map: null, stale_map: null, languages: [] },
   memory: { state: null, policy: null },
   project: null,
   harness: null,
@@ -114,6 +114,8 @@ export const SNAPSHOT = {
   areas: [],
   skipped_checks: [],
   recent_sessions: [],
+  active_workers: null,
+  runtime: null,
 };
 
 export function snapshotReply(id: unknown, snapshot: unknown = SNAPSHOT): Record<string, unknown> {

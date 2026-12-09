@@ -76,6 +76,8 @@ describe("Home R1 (design v4)", () => {
     expect(within(context).getByText("feature/issue-7")).toBeTruthy();
     expect(within(context).getByText("3 · generation-1a2b3c4d")).toBeTruthy();
     expect(within(context).getByText("full · b3e4d28")).toBeTruthy();
+    // The map files with the most common extension of the map.
+    expect(within(context).getByText("1 204 файлов · 612 .py")).toBeTruthy();
     expect(within(context).getByText("backend-orchestration · engineering-suite")).toBeTruthy();
   });
 
@@ -171,7 +173,7 @@ describe("Home R1 (design v4)", () => {
   });
 
   test("facts without a source show an explicit no-data state, never a demo value", () => {
-    renderHome({ ...fixture, project: null, recent_sessions: [], store: { ...fixture.store, authority: "runtime-store", cutover_at: null } });
+    renderHome({ ...fixture, project: null, recent_sessions: [], runtime: null, store: { ...fixture.store, authority: "runtime-store", cutover_at: null } });
     expect(within(document.getElementById("home-tasks")!).getByText("Сессий в ledger нет")).toBeTruthy();
     const context = document.getElementById("home-context")!;
     const branch = within(context).getByText("Ветка").parentElement!;
@@ -180,7 +182,7 @@ describe("Home R1 (design v4)", () => {
     const limit = within(context).getByText("Лимит").parentElement!;
     expect(limit.querySelector("dd")!.textContent).toBe("нет данных");
     expect(document.getElementById("home-contour")!.textContent).not.toContain("2.0.0");
-    // The runtime node has no counted metric of its own: a dash, not the mockup's uptime.
+    // A runtime that did not answer has no uptime: a dash, not the mockup's sample.
     expect(document.getElementById("home-inspector")!.textContent).toContain("Rust runtime");
     expect(document.getElementById("home-inspector")!.querySelector(".ds-home-pill")!.textContent).toBe("—");
   });
@@ -249,7 +251,14 @@ describe("Home cards", () => {
     renderHome();
     const rows = [...document.querySelectorAll("#home-tasks .ds-home-task")];
     expect(rows.map((row) => row.querySelector(".ds-home-task-id")!.textContent)).toEqual(["#7", "#6"]);
-    expect(rows[0]!.querySelector(".ds-home-task-title")!.textContent).toBe("feature/issue-7");
+    // The tracker title, the branch as its hint; a ticket without a read title shows the branch.
+    const title = rows[0]!.querySelector(".ds-home-task-title")!;
+    expect(title.textContent).toBe("Ранний сбой worker и наблюдение за запуском");
+    expect(title.getAttribute("title")).toBe("feature/issue-7");
+    expect(rows[1]!.querySelector(".ds-home-task-title")!.textContent).toBe("feature/issue-6");
+    expect(rows[1]!.querySelector(".ds-home-task-title")!.getAttribute("title")).toBe(
+      "Название задачи пока не прочитано из трекера; показана ветка",
+    );
     expect(rows[0]!.querySelector(".ds-home-task-status")!.textContent).toBe("В работе");
     expect(rows[0]!.querySelector(".ds-home-task-status .ds-dot")!.className).toBe("ds-dot ds-dot-ok");
     expect(rows[1]!.querySelector(".ds-home-task-status .ds-dot")!.className).toBe("ds-dot");
@@ -293,12 +302,12 @@ const ACTIVITY = {
   window_seconds: 300,
   events_per_minute: 1.4,
   links: [
-    { link: "decision", events_per_minute: 0, last_event_age_seconds: null },
-    { link: "typed", events_per_minute: 1.2, last_event_age_seconds: 4.4 },
-    { link: "write", events_per_minute: 0.2, last_event_age_seconds: 200 },
-    { link: "launch", events_per_minute: 0, last_event_age_seconds: null },
-    { link: "audit", events_per_minute: 1.4, last_event_age_seconds: 4.4 },
-    { link: "receipts", events_per_minute: 0, last_event_age_seconds: null },
+    { link: "decision", events_per_minute: 0, last_event_age_seconds: null, failures_in_window: 0, last_failure_age_seconds: null, last_success_age_seconds: null },
+    { link: "typed", events_per_minute: 1.2, last_event_age_seconds: 4.4, failures_in_window: 0, last_failure_age_seconds: null, last_success_age_seconds: null },
+    { link: "write", events_per_minute: 0.2, last_event_age_seconds: 200, failures_in_window: 0, last_failure_age_seconds: null, last_success_age_seconds: null },
+    { link: "launch", events_per_minute: 0, last_event_age_seconds: null, failures_in_window: 0, last_failure_age_seconds: null, last_success_age_seconds: null },
+    { link: "audit", events_per_minute: 1.4, last_event_age_seconds: 4.4, failures_in_window: 0, last_failure_age_seconds: null, last_success_age_seconds: null },
+    { link: "receipts", events_per_minute: 0, last_event_age_seconds: null, failures_in_window: 0, last_failure_age_seconds: null, last_success_age_seconds: null },
   ],
   last_event_age_seconds: 4.4,
   events_total_window: 7,
@@ -340,6 +349,47 @@ describe("Home topology and live flows", () => {
     expect(document.getElementById("home-contour")!.textContent).toContain("live · 1.4 соб/мин");
     expect(tiles()[4]!.querySelector(".ds-home-kpi-value")!.textContent).toBe("1.4");
     expect(document.getElementById("home-context")!.textContent).toContain("300 с");
+  });
+
+  test("the runtime node shows its uptime and the supervisor its live workers", () => {
+    vi.setSystemTime(new Date("2026-11-09T10:12:00Z"));
+    renderHome(fixture, ACTIVITY);
+    const metric = (node: string) => document.querySelector(`g[data-node="${node}"] .ds-home-node-metric`)!.textContent;
+    expect(metric("runtime")).toBe("3ч 12м");
+    expect(metric("supervisor")).toBe("1 ворк.");
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Supervisor · 02 · Runtime" })));
+    expect(document.getElementById("home-inspector")!.textContent).toContain("Сейчас запущено или работает dispatch: 1.");
+  });
+
+  test("without a runtime start or a readable ledger the nodes say no number", () => {
+    renderHome({ ...fixture, runtime: { started_at: null }, active_workers: null }, ACTIVITY);
+    const metric = (node: string) => document.querySelector(`g[data-node="${node}"] .ds-home-node-metric`)!.textContent;
+    expect(metric("runtime")).toBe("—");
+    expect(metric("supervisor")).toBe("—");
+  });
+
+  test("a link whose last failure is newer than its last success is drawn as failing", () => {
+    const failing = {
+      ...ACTIVITY,
+      links: ACTIVITY.links.map((item) =>
+        item.link === "launch"
+          ? { ...item, events_per_minute: 0.2, last_event_age_seconds: 8, failures_in_window: 1, last_failure_age_seconds: 8, last_success_age_seconds: null }
+          : item,
+      ),
+    };
+    renderHome(fixture, failing);
+    const edge = document.querySelector('#home-contour g[data-link="launch"]')!;
+    expect(edge.classList.contains("ds-home-edge-err")).toBe(true);
+    expect(edge.classList.contains("ds-home-edge-live")).toBe(false);
+    expect(edge.querySelector(".ds-home-flow-err")).not.toBeNull();
+    expect(edge.querySelector(".ds-home-rate")!.classList.contains("ds-home-rate-err")).toBe(true);
+    expect(counter("launch").classList.contains("ds-home-flow-chip-err")).toBe(true);
+    expect(counter("launch").querySelector(".ds-dot")!.className).toBe("ds-dot ds-dot-err");
+    expect(counter("launch").textContent).toBe("launchсбой · 8 с");
+    expect(document.querySelector('g[data-node="supervisor"] .ds-home-node-dot')!.getAttribute("class")).toContain("ds-home-node-dot-err");
+    expect(document.getElementById("home-contour")!.textContent).toContain("сбой · launch");
+    // A link without failures keeps its own state.
+    expect(document.querySelector('#home-contour g[data-link="typed"]')!.classList.contains("ds-home-edge-err")).toBe(false);
   });
 
   test("a link stops moving by itself when no new reply comes", () => {

@@ -211,13 +211,20 @@ export function FeaturesView({
                       <b>{t(item.name)}</b>
                       <small>{t(item.description)}</small>
                     </span>
-                    <span className="ds-diag-row-end">
+                    <span className="ds-diag-row-end" title={item.state_reason ? `${t(STATE_LABEL[item.state])} · ${t(item.state_reason)}` : undefined}>
                       {item.toggle !== null && (
                         <span title={t("Переключается из консоли")} aria-hidden="true">
                           ⇄{" "}
                         </span>
                       )}
-                      {t(STATE_LABEL[item.state])}
+                      {item.state_reason ? (
+                        <>
+                          <span className="ds-sr">{t(STATE_LABEL[item.state])}: </span>
+                          {t(item.state_reason)}
+                        </>
+                      ) : (
+                        t(STATE_LABEL[item.state])
+                      )}
                     </span>
                   </button>
                 ))}
@@ -238,8 +245,9 @@ export function FeaturesView({
                   <div className="ds-diag-title">
                     <i className={STATE_DOT[current.state]} aria-hidden="true" />
                     <h2>{t(current.name)}</h2>
-                    <span className="ds-chip">
+                    <span className="ds-chip" id="feature-state">
                       {t(CATEGORY_LABEL[current.category])} · {t(STATE_LABEL[current.state])}
+                      {current.state_reason ? ` · ${t(current.state_reason)}` : ""}
                     </span>
                   </div>
                   <p className="ds-diag-desc">{t(current.description)}</p>
