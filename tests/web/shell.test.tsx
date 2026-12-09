@@ -239,8 +239,8 @@ describe("the shell", () => {
     expect(window.location.hash).toBe("#/diagnostics");
   });
 
-  test("every page title equals its menu item (Home keeps the mockup's «Состояние харнесса»)", () => {
-    for (const item of NAV_ITEMS.filter((entry) => entry.route !== "")) {
+  test("every page title equals its menu item", () => {
+    for (const item of NAV_ITEMS) {
       window.location.hash = `#/${item.route}`;
       const { unmount } = renderApp();
       const link = within(navigation()).getAllByRole("link").find((node) => node.getAttribute("href") === `#/${item.route}`);

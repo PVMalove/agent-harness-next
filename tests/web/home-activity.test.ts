@@ -7,6 +7,7 @@ import {
   ageActivity,
   ageText,
   eventLine,
+  linkShort,
   linkState,
 } from "../../harness/console/frontend/src/routes/homeActivity";
 import { translate } from "../../harness/console/frontend/src/i18n";
@@ -108,5 +109,19 @@ describe("the links of the contour", () => {
       readFileSync(resolve(process.cwd(), "../backend/api/ws-schema.json"), "utf-8"),
     ) as { $defs: { LinkActivityPayload: { properties: { link: { enum: string[] } } } } };
     expect([...LINKS]).toEqual(schema.$defs.LinkActivityPayload.properties.link.enum);
+  });
+});
+
+describe("the short caption of a link (the topology counters)", () => {
+  test("no data, no events, and the rate with the age in both languages", () => {
+    expect(linkShort(null, "typed", ru)).toBe("нет данных");
+    expect(linkShort(activity([{ link: "typed", events_per_minute: 0, last_event_age_seconds: null }]), "typed", ru)).toBe("нет событий");
+    const counted = activity([
+      { link: "typed", events_per_minute: 1.2, last_event_age_seconds: 4.4 },
+      { link: "write", events_per_minute: 0.2, last_event_age_seconds: 200 },
+    ]);
+    expect(linkShort(counted, "typed", ru)).toBe("1.2/м · 4 с");
+    expect(linkShort(counted, "write", ru)).toBe("0.2/м · 3 мин");
+    expect(linkShort(counted, "typed", en)).toBe("1.2/m · 4 s");
   });
 });

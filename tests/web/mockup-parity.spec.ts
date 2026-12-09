@@ -78,8 +78,8 @@ interface PageSpec {
 const PAGES: PageSpec[] = [
   {
     route: "",
-    title: "Состояние харнесса",
-    blocks: ["#home-chips", "#home-attention", "#home-context", "#home-tasks", "#home-health", "#home-contour"],
+    title: "Главная",
+    blocks: [".ds-home-kpis", "#home-attention", "#home-context", "#home-tasks", "#home-health", "#home-contour"],
   },
   { route: "diagnostics", title: "Диагностика", blocks: [".ds-page-head", ".ds-pipe"] },
   {

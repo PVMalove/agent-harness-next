@@ -174,12 +174,12 @@ for (const size of SIZES) {
     }));
     await mock(page, { home: { ...HOME, problems, problems_total: 100, recent_sessions: sessions } });
     await openAt(page, "", size);
-    await expect(page.locator("#attention-list .it").first()).toBeVisible();
+    await expect(page.locator("#attention-list .ds-home-row").first()).toBeVisible();
     const facts = await record(page, "home-long", size);
     if (width >= 1800) {
       NOT_SCROLLING(facts);
       const lists = await page.evaluate(() =>
-        ["#attention-list", "#home-tasks .task-list"].map((selector) => {
+        ["#attention-list", "#home-tasks .ds-home-tasks"].map((selector) => {
           const node = document.querySelector<HTMLElement>(selector)!;
           return { overflowY: getComputedStyle(node).overflowY, scrolls: node.scrollHeight > node.clientHeight };
         }),

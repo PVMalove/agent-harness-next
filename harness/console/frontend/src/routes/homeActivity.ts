@@ -36,6 +36,16 @@ export function linkState(activity: HomeActivity | null, link: string, t: Transl
   };
 }
 
+/** The short caption of a link for a narrow counter: the rate and the age of its last event. */
+export function linkShort(activity: HomeActivity | null, link: string, t: Translate): string {
+  const found = activity?.links.find((item) => item.link === link);
+  if (!found) return t("нет данных");
+  const age = found.last_event_age_seconds;
+  if (found.events_per_minute <= 0 || age === null) return t("нет событий");
+  const when = age < 120 ? t("{count} с", { count: Math.round(age) }) : t("{count} мин", { count: Math.round(age / 60) });
+  return t("{rate}/м · {age}", { rate: String(found.events_per_minute), age: when });
+}
+
 /** The activity as it is `elapsedSeconds` after it was counted: the ages grow, so a link whose
     events stopped goes still without a new reply. The rates describe the window of the reply. */
 export function ageActivity(activity: HomeActivity, elapsedSeconds: number): HomeActivity {
