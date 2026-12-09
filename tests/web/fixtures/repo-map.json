@@ -108,7 +108,40 @@
     "problem": "",
     "inactive": "",
     "top_k": 5,
-    "max_tokens": 1000
+    "max_tokens": 1000,
+    "documents": [
+      {
+        "source_type": "adr",
+        "title": "ADR 0001 · Переносимая поставка capability",
+        "status": "accepted",
+        "path": "docs/adr/0001-portable-capability-delivery.md",
+        "source_hash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "source_type": "adr",
+        "title": "ADR 0008 · Repo Map и проверенный parser bundle",
+        "status": "accepted",
+        "path": "docs/adr/0008-repo-map.md",
+        "source_hash": "8888888888888888888888888888888888888888888888888888888888888888"
+      },
+      {
+        "source_type": "adr",
+        "title": "ADR 0009 · Harness Console",
+        "status": "accepted",
+        "path": "docs/adr/0009-harness-console.md",
+        "source_hash": "9999999999999999999999999999999999999999999999999999999999999999"
+      },
+      {
+        "source_type": "adr",
+        "title": "ADR 0010 · Память проекта",
+        "status": "accepted",
+        "path": "docs/adr/0010-project-memory.md",
+        "source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "by_source": {
+      "adr": 4
+    }
   },
   "parsers": {
     "registry": "/work/project/registry",

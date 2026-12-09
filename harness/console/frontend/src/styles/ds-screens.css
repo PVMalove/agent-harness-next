@@ -1,81 +1,11 @@
-/* Design system v3: the layout of the moved screens (Repo Map, Harness, Help, Diagnostics, Update, Project). General rules
+/* Design system v3: the layout of the moved screens (Harness, Help, Diagnostics, Update, Project). General rules
    live in ds-components.css; nothing here restyles a shared component. */
 .ds-tabpanel { display: flex; flex-direction: column; flex: 1; gap: 12px; min-height: 0; }
 .ds-tabpanel[hidden] { display: none; }
-.ds-foot-note { display: flex; align-items: center; gap: 8px; padding: 0; }
 
-/* Repo Map */
-.ds-files { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 12px; flex: 1 1 280px; min-height: 0; }
+/* Help: the split and the related titles */
 .ds-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; flex: 1 1 280px; min-height: 0; }
-.ds-tree { padding: 4px 0; }
-.ds-tree-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 28px;
-  padding: 2px 12px;
-  border: 0;
-  background: none;
-  color: var(--ds-fg);
-  font-size: var(--ds-fs-2);
-  text-align: left;
-  cursor: pointer;
-}
-.ds-tree-row:hover { background: var(--ds-hover); }
-.ds-tree-file { font-family: var(--ds-mono); color: var(--ds-muted); }
-.ds-tree-file[aria-pressed="true"] { background: var(--ds-accent-bg); color: var(--ds-fg); }
-.ds-tree-indent { display: inline-block; flex: none; }
-.ds-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-tree-status { flex: none; color: var(--ds-muted); font-size: var(--ds-fs-1); font-style: normal; }
-.ds-tree-dir b { font-weight: 600; }
-.ds-file-path { padding: 8px 12px; border-bottom: 1px solid var(--ds-line); color: var(--ds-muted); overflow-wrap: anywhere; }
-.ds-file-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); min-height: 0; }
-.ds-file-code,
-.ds-file-rel { min-width: 0; padding: 8px 12px; }
-.ds-file-rel { border-left: 1px solid var(--ds-line); }
 .ds-rel-title { margin: 0 0 4px; color: var(--ds-muted); font-size: var(--ds-fs-2); font-weight: 600; }
-.ds-rel-group { margin-bottom: 8px; }
-.ds-rel-empty { margin: 0; color: var(--ds-faint); }
-/* Confidence tag on the left, the path (wrapped, so its file name stays visible) with the kind under it. */
-.ds-rel-item { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: baseline; gap: 0 8px; min-height: 28px; padding: 4px 0; }
-.ds-rel-item code { min-width: 0; overflow-wrap: anywhere; }
-.ds-rel-item .ds-tag { text-align: center; }
-.ds-rel-item small { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-faint); font-size: var(--ds-fs-1); }
-/* Signatures wrap under their own text, not under the line number. */
-.ds-file-code .ds-code { white-space: pre-wrap; }
-.ds-line { display: flex; align-items: baseline; }
-.ds-line i { display: inline-block; flex: none; width: 32px; padding-right: 12px; color: var(--ds-faint); font-style: normal; text-align: right; }
-.ds-line code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ds-toolbar-flat { border: 0; border-bottom: 1px solid var(--ds-line); border-radius: 0; background: none; flex-wrap: wrap; }
-.ds-toolbar-flat .ds-input { flex: 1; min-width: 120px; }
-.ds-symbol-row { min-height: 44px; }
-.ds-kind { min-width: 64px; text-align: center; }
-.ds-symbol-name { display: block; font-size: var(--ds-fs-3); font-weight: 600; }
-.ds-graph-scroll { padding: 8px 12px; overflow: auto; }
-/* The graph keeps a readable scale: a narrow panel scrolls it sideways instead of shrinking the text. */
-.ds-graph { width: 100%; min-width: 640px; max-width: 800px; height: auto; }
-.ds-edge { fill: none; stroke: var(--ds-line-strong); stroke-width: 1.5; }
-.ds-node rect { fill: var(--ds-raised); stroke: var(--ds-line-strong); }
-.ds-node:hover rect,
-.ds-node:focus rect { stroke: var(--ds-accent); }
-.ds-node-title { fill: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-2); }
-.ds-link-table { padding: 0 12px 8px; overflow: auto; font-size: var(--ds-fs-2); }
-/* Fixed type and confidence columns keep the rows aligned; the table scrolls sideways when narrow. */
-.ds-link-head,
-.ds-link-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 136px 120px; gap: 12px; min-width: 600px; padding: 4px 0; border-bottom: 1px solid var(--ds-line); }
-.ds-link-head { color: var(--ds-muted); font-weight: 600; }
-.ds-link-row b { font-family: var(--ds-mono); font-weight: 500; overflow-wrap: anywhere; }
-.ds-link-row span { overflow-wrap: anywhere; }
-.ds-link-row span:nth-child(2) { font-family: var(--ds-mono); }
-/* Hubs: the path takes the free width, the count stays whole on the right. */
-.ds-hubs .ds-kv { grid-template-columns: minmax(0, 1fr) auto; }
-.ds-hubs .ds-kv dt { font-family: var(--ds-mono); overflow-wrap: anywhere; }
-.ds-hubs .ds-kv dd { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
-.ds-empty-state { align-items: center; justify-content: center; }
-.ds-empty-state .ds-empty { padding-bottom: 0; }
-.ds-empty-state .ds-note { max-width: 64ch; padding: 4px 16px 8px; font-size: var(--ds-fs-2); text-align: center; }
-.ds-repo .ds-facts-end > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 /* Shared by several screens: related tiles, a status line, the container engine facts */
 .ds-tiles-panel { flex: none; }
@@ -259,12 +189,9 @@
      panels spill over each other (UI audit 2026-11-17: Help, Repo Map, Reports, Publish). */
   .ds-tabpanel,
   .ds-split { flex: none; }
-  .ds-files,
   .ds-split,
   .ds-project-select,
-  .ds-project-install,
-  .ds-file-cols { grid-template-columns: minmax(0, 1fr); }
-  .ds-file-rel { border-left: 0; }
+  .ds-project-install { grid-template-columns: minmax(0, 1fr); }
   .ds-settings-cols,
   .ds-wz { grid-template-columns: minmax(0, 1fr); }
   .ds-settings-cols { flex: none; }
@@ -275,18 +202,6 @@
   .ds-project-install,
   .ds-page[data-section="Help"] .ds-split { flex: none; }
   .ds-pillars { grid-template-columns: minmax(0, 1fr); }
-  /* Repo Map: the tab panel and its grids take their content height; the tree scrolls inside itself,
-     so the file detail stays one swipe away. */
-  .ds-repo .ds-tabpanel,
-  .ds-repo .ds-files,
-  .ds-repo .ds-split { flex: none; }
-  .ds-repo .ds-files-tree .ds-panel-body { max-height: 320px; overflow: auto; }
-  /* The search takes its own line, the module filter and reset share the next one; the stale alert wraps its button. */
-  .ds-repo .ds-toolbar { flex-wrap: wrap; }
-  .ds-repo .ds-toolbar .ds-search { flex: 1 1 100%; }
-  .ds-repo .ds-toolbar .ds-select { flex: 1 1 160px; min-width: 0; }
-  .ds-repo .ds-alert { flex-wrap: wrap; }
-  .ds-repo .ds-alert > div { flex: 1 1 200px; }
   /* Project: the step note drops under the tabs instead of squeezing them. */
   .ds-wizard { flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; }
   .ds-wizard .ds-pipe { flex: 1 1 100%; }

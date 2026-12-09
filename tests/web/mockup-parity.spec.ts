@@ -108,8 +108,8 @@ const PAGES: PageSpec[] = [
   {
     route: "repo-map",
     title: "Repo Map",
-    blocks: ["#repo-facts", "#repo-tabs", ".ds-toolbar", "#repo-files"],
-    tabs: ["1Файлы", "2Символы", "3Связи"],
+    blocks: ["#repo-tabs-bar", "#repo-banner", "#repo-files", "#repo-file"],
+    tabs: ["1Файлы и символыхабы", "2RAG-память4 adr", "3Граф связей и хабы4"],
   },
   {
     route: "configuration",
@@ -229,9 +229,9 @@ for (const width of [1440, 390]) {
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "repo-map", width);
-    await page.getByRole("tab", { name: /Символы/ }).click();
-    await expect(page.locator("#repo-kind-chips button")).toHaveText(["Все 3", "Functions 2", "Modules 1"]);
-    await expect(page.locator(".ds-symbol-row .ds-kind").first()).toHaveText("function");
+    await page.locator("#repo-files").getByRole("button", { name: "Символы", exact: true }).click();
+    await expect(page.locator("#repo-list .ds-rm-st")).toHaveText(["function · core.py", "class · core.py", "function · cli.py"]);
+    await expect(page.locator("#repo-file .ds-rm-ce-kind").first()).toHaveText("function");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "orchestration", width);

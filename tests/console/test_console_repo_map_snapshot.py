@@ -62,6 +62,8 @@ def _set(payload: dict[str, object], path: tuple[str, ...], value: object) -> No
         (("tier", "extra"), ""),
         (("memory", "indexed"), True),
         (("memory", "source_types"), "adr"),
+        (("memory", "documents"), [{"path": "docs/adr/0008.md"}]),
+        (("memory", "by_source", "adr"), "4"),
         (("parsers", "grammars"), [1]),
         (("parsers", "pair"), 3),
         (("language_files", "python"), "3"),

@@ -17,7 +17,7 @@ from harness.repo_map.bundle_fetch import ParserStatus
 from .json_shape import json_bool, json_int, json_object, json_str
 from .repo_map import RepoMapView, parse_map
 from .repo_map_coverage import MapSelection, coverage, symbol_kinds
-from .repo_map_settings import MemoryStatus, TierSetting
+from .repo_map_settings import MemoryDocument, MemoryStatus, TierSetting
 
 T = TypeVar("T")
 
@@ -50,8 +50,11 @@ _MEMORY_FIELDS = frozenset(
         "inactive",
         "top_k",
         "max_tokens",
+        "documents",
+        "by_source",
     }
 )
+_DOCUMENT_FIELDS = frozenset({"source_type", "title", "status", "path", "source_hash"})
 _PARSER_FIELDS = frozenset({"registry", "pair", "source", "grammars", "problem"})
 
 
@@ -95,6 +98,17 @@ class RepoMapFacts:
                 "inactive": memory.inactive,
                 "top_k": memory.top_k,
                 "max_tokens": memory.max_tokens,
+                "documents": [
+                    {
+                        "source_type": item.source_type,
+                        "title": item.title,
+                        "status": item.status,
+                        "path": item.path,
+                        "source_hash": item.source_hash,
+                    }
+                    for item in memory.documents
+                ],
+                "by_source": dict(memory.by_source),
             },
             "parsers": None
             if parsers is None
@@ -221,7 +235,29 @@ def _memory(value: object) -> MemoryStatus:
         inactive=_str(found["inactive"]),
         top_k=_optional(found["top_k"], _int),
         max_tokens=_optional(found["max_tokens"], _int),
+        documents=tuple(_document(item) for item in _list(found["documents"])),
+        by_source=tuple(
+            (kind, _int(count))
+            for kind, count in _object(found["by_source"], None).items()
+        ),
     )
+
+
+def _document(value: object) -> MemoryDocument:
+    found = _object(value, _DOCUMENT_FIELDS)
+    return MemoryDocument(
+        _str(found["source_type"]),
+        _str(found["title"]),
+        _str(found["status"]),
+        _str(found["path"]),
+        _str(found["source_hash"]),
+    )
+
+
+def _list(value: object) -> list[object]:
+    if not isinstance(value, list):
+        raise ValueError("expected a list")
+    return value
 
 
 def _parsers(value: object) -> ParserStatus:
