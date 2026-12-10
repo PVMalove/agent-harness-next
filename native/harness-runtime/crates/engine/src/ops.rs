@@ -18,6 +18,15 @@ fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
 }
 
+/// Whether an object id would reach the engine CLI as an option instead of an id.
+fn flag_like(id: &str) -> bool {
+    id.starts_with('-')
+}
+
+fn refused_id(id: &str) -> String {
+    format!("refused object id {id:?}: it looks like an option")
+}
+
 fn ask(engine: &dyn Engine, argv: &[String]) -> (bool, String, bool) {
     let answer = engine.run(argv, ENGINE_TIMEOUT);
     (answer.ok(), answer.output(), answer.answered)
@@ -494,6 +503,9 @@ impl Inspection {
 
 /// Inspect one container by id or name.
 pub fn inspect(engine: &dyn Engine, id: &str) -> Inspection {
+    if flag_like(id) {
+        return Inspection::of(WorkerState::Unknown);
+    }
     let name = engine.kind().as_str();
     let (ok, output, answered) = ask(
         engine,
@@ -704,6 +716,9 @@ pub fn objects(
 
 /// Whether the engine knows an object of any kind by this id; `None` when it does not answer.
 pub fn exists(engine: &dyn Engine, id: &str) -> Option<bool> {
+    if flag_like(id) {
+        return None;
+    }
     let (ok, detail, answered) = ask(
         engine,
         &strings(&[engine.kind().as_str(), "inspect", "--format", "{{.Id}}", id]),
@@ -760,6 +775,11 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
                 ));
                 continue;
             }
+            if flag_like(&item.id) {
+                result.failed.push((label, refused_id(&item.id)));
+                gone_so_far = false;
+                continue;
+            }
             let argv = match item.role.as_str() {
                 "worker" => strings(&[name, "rm", &item.id]),
                 "proxy" => strings(&[name, "rm", "--force", &item.id]),
@@ -781,6 +801,9 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
 
 /// `<engine> stop --time <grace>`: the engine signals the worker and waits up to `grace`.
 pub fn stop(engine: &dyn Engine, id: &str, grace: Duration) -> (bool, String) {
+    if flag_like(id) {
+        return (false, refused_id(id));
+    }
     let name = engine.kind().as_str();
     let answer = engine.run(
         &strings(&[name, "stop", "--time", &grace.as_secs().to_string(), id]),
@@ -791,6 +814,9 @@ pub fn stop(engine: &dyn Engine, id: &str, grace: Duration) -> (bool, String) {
 
 /// `<engine> kill`: the worker outlived its stop.
 pub fn kill(engine: &dyn Engine, id: &str) -> (bool, String) {
+    if flag_like(id) {
+        return (false, refused_id(id));
+    }
     let (ok, output, _) = ask(engine, &strings(&[engine.kind().as_str(), "kill", id]));
     (ok, output)
 }
@@ -800,6 +826,9 @@ pub fn kill(engine: &dyn Engine, id: &str) -> (bool, String) {
 /// # Errors
 /// The engine refused or did not answer, or a file could not be written.
 pub fn logs(engine: &dyn Engine, id: &str, stdout: &Path, stderr: &Path) -> io::Result<()> {
+    if flag_like(id) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, refused_id(id)));
+    }
     let answer = engine.run(
         &strings(&[engine.kind().as_str(), "logs", id]),
         ENGINE_TIMEOUT,

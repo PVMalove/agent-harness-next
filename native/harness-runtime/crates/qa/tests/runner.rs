@@ -440,3 +440,26 @@ fn a_plan_refuses_unsafe_stage_ids_duplicates_and_empty_commands() {
     assert!(RunPlan::parse(&unknown).is_err());
     assert!(RunPlan::parse(&json!([])).is_err(), "a run has a command");
 }
+
+#[test]
+fn a_stage_id_may_not_take_a_suffix_of_the_runs_own_objects() {
+    let group = |stage: &str| {
+        json!([{"group": "gate", "run_when": "after-success", "stop_on_failure": true,
+                "commands": [{"stage_id": stage, "command": "x"}]}])
+    };
+    assert!(RunPlan::parse(&group("egress-net")).is_err());
+    for suffix in qa::plan::RESERVED_QA_SUFFIXES {
+        assert!(!qa::plan::valid_stage_id(suffix), "{suffix}");
+    }
+    // Each reserved suffix names an object the engine creates for a run base.
+    let names = [
+        engine::argv::internal_network_name("b"),
+        engine::argv::sidecar_name("b"),
+        engine::argv::egress_network_name("b"),
+    ];
+    let reserved: Vec<String> = qa::plan::RESERVED_QA_SUFFIXES
+        .iter()
+        .map(|suffix| format!("b-{suffix}"))
+        .collect();
+    assert_eq!(reserved, names);
+}

@@ -362,3 +362,35 @@ fn the_cli_engine_runs_only_its_own_binary() {
     );
     assert!(!answer.answered, "{answer:?}");
 }
+
+#[test]
+fn an_object_id_that_looks_like_a_flag_never_reaches_the_engine() {
+    let engine = Scripted::new(Kind::Podman);
+    engine
+        .answer(&["podman"], Answer::success(ID))
+        .answer(&["podman", "logs"], Answer::success("out"));
+    let flag = "--all";
+
+    assert_eq!(ops::inspect(&engine, flag).state, WorkerState::Unknown);
+    assert_eq!(ops::exists(&engine, flag), None);
+    assert!(!ops::stop(&engine, flag, Duration::from_secs(1)).0);
+    assert!(!ops::kill(&engine, flag).0);
+    let dir = std::env::temp_dir().join(format!("engine-flag-logs-{}", std::process::id()));
+    let refused = ops::logs(&engine, flag, &dir.join("out"), &dir.join("err"))
+        .expect_err("a flag is not an id");
+    assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+    let object = ops::Object {
+        engine: Kind::Podman,
+        kind: ObjectKind::Container,
+        id: flag.to_owned(),
+        name: "harness-d1".to_owned(),
+        dispatch: "d1".to_owned(),
+        role: "worker".to_owned(),
+        state: "exited".to_owned(),
+        execution: None,
+    };
+    let removal = ops::remove(&engine, &[object]);
+    assert_eq!(removal.failed.len(), 1, "{removal:?}");
+
+    assert_eq!(engine.calls(), Vec::<Vec<String>>::new());
+}
