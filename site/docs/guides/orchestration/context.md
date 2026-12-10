@@ -63,11 +63,19 @@ Coordinator берёт индекс, только если он дешевле �
 С `schema_version` 5 вершина `symbol_graph` перечисляет ссылки низкой уверенности
 (`ambiguous-name-ref`) в `ambiguous_references` и `ambiguous_referenced_by`; остальные ссылки имеют
 вид `unique-name-ref`, а импорты — `import`. Поле `map_selection` записывает, какие разрешённые
-политикой файлы не вошли в карту задачи и почему: `budget` — Repo Map не уместил файл в бюджет,
-`no-path` — от стартовых файлов до него нет пути в пределах `symbol_graph_depth`. Список содержит
-не больше 200 путей, а счётчики точные. Файлы, которые исключает сама политика, только считаются и
-не называются. Ещё поле хранит `symbol_graph_depth` и `memory_max_tokens` сборки. Пакет версии 4
-читается, как раньше, а консоль показывает уверенность его ссылок как `unknown`.
+политикой файлы не вошли в карту задачи и почему. Причины `budget` и `unreachable` называет сама
+Repo Map в поле выдачи `omitted`: `budget` — путь от seeds есть, но файл не поместился в
+`repo_map_policy.max_tokens`; `unreachable` — пути от seeds нет. `omitted` не входит в
+`estimated_tokens` карты. Причину `no-path` пакет назначает сам: файл есть в Repo Map, но от
+стартовых файлов до него нет пути в пределах `symbol_graph_depth`. Список содержит не больше 200
+путей, а счётчики `budget_excluded`, `unreachable` и `no_path` точные. Файлы, которые исключает сама
+политика, только считаются и не называются. Ещё поле хранит `symbol_graph_depth`,
+`memory_max_tokens`, `repo_map_tokens` (`estimated_tokens` самой Repo Map) и `package_max_tokens`
+сборки, поэтому консоль показывает две шкалы: Repo Map против `repo_map_policy.max_tokens` и
+`symbol_graph` против бюджета пакета. Пакет без `map_selection.reasons_version` записан до того, как
+Repo Map стала называть причины: консоль показывает его счётчики `budget_excluded` и `unreachable`
+как «—», а не как неверную причину. Пакет версии 4 читается, как раньше, а консоль показывает
+уверенность его ссылок как `unknown`.
 
 Запись пакета неизменяема, версионирована и проверяется по хэшу. Пакет общий для всего batch: на
 одних base и candidate architect, developer и continuation sessions получают один ID пакета.

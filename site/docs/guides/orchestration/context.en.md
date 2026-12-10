@@ -52,12 +52,20 @@ but it does not replace the token limit.
 With `schema_version` 5, a `symbol_graph` node lists its low-confidence references
 (`ambiguous-name-ref`) in `ambiguous_references` and `ambiguous_referenced_by`; any other reference
 is `unique-name-ref`, and an import is `import`. The `map_selection` field records which
-policy-allowed files the task map left out and why: `budget` means Repo Map did not fit the file
-into its budget, and `no-path` means no path reaches it from the starting files within
-`symbol_graph_depth`. The list names at most 200 paths; the counts are exact. Files that the policy
-itself excludes are only counted, never named. The field also keeps the `symbol_graph_depth` and
-`memory_max_tokens` of the build. A version 4 package still reads as before, and the console shows
-the confidence of its references as `unknown`.
+policy-allowed files the task map left out and why. Repo Map itself names the reasons `budget` and
+`unreachable` in its `omitted` output field: `budget` means a path from the seeds exists but the
+file did not fit into `repo_map_policy.max_tokens`, and `unreachable` means no path reaches it from
+the seeds. `omitted` is not counted in the map's `estimated_tokens`. The package assigns `no-path`
+itself: the file is in Repo Map, but no path reaches it from the starting files within
+`symbol_graph_depth`. The list names at most 200 paths; the counts `budget_excluded`,
+`unreachable`, and `no_path` are exact. Files that the policy itself excludes are only counted,
+never named. The field also keeps the `symbol_graph_depth`, `memory_max_tokens`, `repo_map_tokens`
+(the `estimated_tokens` of Repo Map itself), and `package_max_tokens` of the build, so the console
+shows two gauges: Repo Map against `repo_map_policy.max_tokens` and `symbol_graph` against the
+package budget. A package without `map_selection.reasons_version` was recorded before Repo Map
+named its reasons: the console shows its `budget_excluded` and `unreachable` counts as "—" rather
+than a wrong reason. A version 4 package still reads as before, and the console shows the
+confidence of its references as `unknown`.
 
 The package record is immutable, versioned, and hash-verifiable. It is shared within the batch. The same
 base/candidate reuses one package ID across the architect, developer, and continuation sessions.
