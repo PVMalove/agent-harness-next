@@ -61,16 +61,39 @@ WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 # Headless `claude -p` stops background tasks 10 minutes after the last turn and exits 0, so a
 # check left in the background loses the report (#1283). The worker session cannot start one.
 WORKER_ENVIRONMENT = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+# Without background tasks a check runs in the foreground, where the Bash tool stops it at its
+# 600 s default ceiling (#1427). The worker gets the QA command deadline of the execution policy
+# as `BASH_MAX_TIMEOUT_MS` instead. The adapter is stdlib-only and installed outside the hashed
+# orchestration package, so it repeats the default of harness/orchestration/core/constants.py;
+# a parity test keeps both equal.
+DEFAULT_FOREGROUND_TIMEOUT_SECONDS = 3_600
 
 
-def worker_environment(worktree: Path) -> dict[str, str]:
+def foreground_timeout_seconds(repo: Path) -> int:
+    """`execution_policy.qa_command_timeout_seconds` of the project, or its default."""
+    try:
+        config = json.loads((repo / ".harness/orchestration.json").read_text(encoding="utf-8"))
+        value = config["execution_policy"]["qa_command_timeout_seconds"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return DEFAULT_FOREGROUND_TIMEOUT_SECONDS
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    return DEFAULT_FOREGROUND_TIMEOUT_SECONDS
+
+
+def worker_environment(worktree: Path, timeout_seconds: int) -> dict[str, str]:
     """Bind the worker's hooks to its own checkout, not to the coordinator's.
 
     A coordinator started from a Claude Code session exports its own CLAUDE_PROJECT_DIR, the main
     checkout. Inherited by the worker, it sends every hook and the test-author preflight there,
     which answers project_dir_mismatch, and the developer never reaches the test author (#1331).
     """
-    return {**os.environ, **WORKER_ENVIRONMENT, "CLAUDE_PROJECT_DIR": str(worktree)}
+    return {
+        **os.environ,
+        **WORKER_ENVIRONMENT,
+        "BASH_MAX_TIMEOUT_MS": str(timeout_seconds * 1000),
+        "CLAUDE_PROJECT_DIR": str(worktree),
+    }
 
 # The notice Claude Code prints on stderr when it stops them.
 BACKGROUND_STOP_NOTICE = "Background tasks still running"
@@ -109,6 +132,8 @@ class WorkerJob(TypedDict):
     command: list[str]
     probe: str
     prompt: str
+    # The Bash foreground ceiling of the worker session, in seconds.
+    timeout_seconds: NotRequired[int]
     # The `state.json` of the role's skill session, restored when the worker exits.
     skill_session: NotRequired[str]
 
@@ -172,7 +197,9 @@ WORK = """\
 Context Package {package}: start from its summary in the brief. Read only the indicated
 start_line-end_line ranges needed for the task.
 Run every command, checks and tests included, in the foreground and wait for its result; this
-session cannot run background tasks, and your final reply ends it.
+session cannot run background tasks, and your final reply ends it. The Bash tool accepts a
+timeout of up to {timeout_ms} ms per command; pass that timeout to a command that can run longer
+than two minutes, such as a full test or verification run.
 {context_hint}Work within the brief; escalate a blocker for anything the brief and the package leave out.
 Before your final reply, write the completion report JSON to the exact report staging path using
 the common and role-specific report contract, with report_language: ru.
@@ -209,7 +236,12 @@ CONTAINER_PROMPT = CONTAINER_START + WORK + CONTAINER_END
 
 
 def build_prompt(
-    brief: Brief, brief_path: Path, repo: Path, worktree: Path, sha: str
+    brief: Brief,
+    brief_path: Path,
+    repo: Path,
+    worktree: Path,
+    sha: str,
+    timeout_seconds: int = DEFAULT_FOREGROUND_TIMEOUT_SECONDS,
 ) -> str:
     cli = " ".join(
         shlex.quote(part)
@@ -232,6 +264,7 @@ def build_prompt(
         sha=sha,
         heartbeat=brief["liveness"]["heartbeat_every_seconds"],
         package=brief["context_package_id"],
+        timeout_ms=timeout_seconds * 1000,
         context_hint=""
         if container
         else HOST_CONTEXT.format(cli=cli, dispatch_id=brief["dispatch_id"]),
@@ -564,7 +597,11 @@ def run_worker(job: WorkerJob, receipt: Path | None = None) -> int:
     """Send task input only after the same CLI process completes the native probe."""
     with subprocess.Popen(
         job["command"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8", env=worker_environment(Path.cwd().resolve()),
+        text=True, encoding="utf-8",
+        env=worker_environment(
+            Path.cwd().resolve(),
+            job.get("timeout_seconds", DEFAULT_FOREGROUND_TIMEOUT_SECONDS),
+        ),
     ) as process:
         assert process.stdin is not None
         output: queue.Queue[str | None] = queue.Queue(maxsize=64)
@@ -659,7 +696,8 @@ def start(args: argparse.Namespace) -> int:
     sha = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    prompt = build_prompt(brief, brief_path, repo, worktree, sha)
+    timeout_seconds = foreground_timeout_seconds(repo)
+    prompt = build_prompt(brief, brief_path, repo, worktree, sha, timeout_seconds)
     if args.extra_prompt_file:
         prompt += "\n" + Path(args.extra_prompt_file).read_text(encoding="utf-8")
     binary = resolve_claude(args.claude_bin)
@@ -668,8 +706,9 @@ def start(args: argparse.Namespace) -> int:
         "command": worker_command(brief, binary),
         "probe": native_write_probe(brief, worktree, directories),
         "prompt": prompt,
+        "timeout_seconds": timeout_seconds,
     }
-    skip = skill_session.skip_reason(brief, os.environ)
+    skip =skill_session.skip_reason(brief, os.environ)
     if skip is not None:
         print(f"claude worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
     if args.dry_run:
