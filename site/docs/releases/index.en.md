@@ -13,7 +13,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 ## v2.2.0 — 9 December 2026 {.ah-release-title}
 
-<p class="ah-release-meta">Added: 10 · Changed: 3 · Fixed: 5 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Open on GitHub</a></p>
+<p class="ah-release-meta">Added: 10 · Changed: 3 · Fixed: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Open on GitHub</a></p>
 
 <p class="ah-release-summary">Highlights: web console v4. All 13 sections moved to the new design with a floating sidebar, a `⌘K` palette and light and dark themes. The screens got new server data: the dispatch brief in reports, the FMEA trigger feed, commit checks, the general Repo Map and capability contents. Console snapshots build faster, and the runtime store reads collections in pages and no longer meets the frame limit.</p>
 
@@ -44,6 +44,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
     - **[Names on Home]:** Topology nodes and health links on Home take their accessible name from the visible text and pass the axe check. (#1417)
     - **[Label and update tests]:** The test of English labels of reports and orchestration reads the sources of the new design, and the test of a refused `harness update` does not count runtime state as a harness file. (#1417)
     - **[Commits switch]:** The "Whole batch / role" switch on the Commits tab of Agent activity sits in the branch row again and no longer stretches into a pale strip over the header and the commit rows. (#1419)
+    - **[Minor console defects]:** On the Timeline a short finished step no longer covers the start of the active bar's label, the Step age and Load and Retry rows on Statistics start at the top of their cards, and the role caption in Skill profiles wraps instead of cutting off the token estimate. (#1419)
     - **[Flaky tests]:** Two tests that failed at random without a code change and turned CI red are removed: the ledger cache release in console snapshots and the `dispatch wait` poll with heartbeats. (#1419)
 
 ## v2.1.5 — 8 December 2026 {.ah-release-title}
