@@ -144,6 +144,14 @@ test("the session island reads the shown session: thread, events with a filter, 
 
   await tab(page, "Коммиты").click();
   await expect(page.locator("#work-commits [data-sha]")).toHaveCount(3);
+  // The batch/role switch stays in the head row: the Gantt bar's absolute `.ds-aa-seg` once
+  // stretched it over the page.
+  const scope = island(page).getByRole("group", { name: "Коммиты batch или роли" });
+  const head = await island(page).locator(".ds-aa-git-head").boundingBox();
+  const box = await scope.boundingBox();
+  expect(await scope.evaluate((node) => getComputedStyle(node).position)).toBe("static");
+  expect(box!.y).toBeGreaterThanOrEqual(head!.y - 1);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(head!.y + head!.height + 1);
   await tab(page, "Repo Map").click();
   await expect(page.locator('#work-repomap [data-step="1"] [data-path]')).toHaveCount(3);
   await expect(page.locator("#work-open-repomap")).toHaveAttribute("href", "#/repo-map");

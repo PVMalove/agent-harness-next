@@ -100,7 +100,7 @@ export function CommitsTab({ session, data, error }: { session: RosterDispatch; 
         <span className="ds-aa-git-sum">
           <span>{t("{commits} комм. · {files} файлов", { commits: data.commits.length, files })}</span>
           <Delta files={all} />
-          <span className="ds-aa-seg" role="group" aria-label={t("Коммиты batch или роли")}>
+          <span className="ds-aa-scope" role="group" aria-label={t("Коммиты batch или роли")}>
             <button type="button" aria-pressed={scope === "batch"} onClick={() => setScope("batch")}>
               {t("Весь batch")}
             </button>
