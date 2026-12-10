@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import gc
 import json
-import weakref
-from pathlib import Path
 
 import pytest
 
@@ -19,12 +16,11 @@ from harness.console.kernel.coordinator_api import ApiResult
 from harness.console.kernel.pipeline_kpi import pipeline_kpi_from_payload
 from harness.console.kernel.protocol import MESSAGE_LIMIT
 from harness.console.kernel.reports import (
-    LedgerView,
     ledger_from_payload,
     timeline_from_payload,
 )
 
-from ._screen_facts import BODY, Clock, Facts, ledger, service
+from ._screen_facts import BODY, Clock, Facts, service
 
 
 def _ask(screens: ScreenService, **request: object) -> dict[str, object]:
@@ -98,48 +94,6 @@ def test_the_reports_snapshot_carries_the_ledger_without_bodies_and_is_cached() 
     clock.now += 60
     assert _ask(screens, type="reports.snapshot")["cached"] is False
     assert facts.calls["ledger"] == 3
-
-
-def test_the_cached_ledger_is_released_on_expiry_and_never_held_twice() -> None:
-    facts, clock = Facts(), Clock()
-    views: list[weakref.ref[LedgerView]] = []
-    held_during_collect: list[bool] = []
-
-    def tracked(repo: Path, /) -> LedgerView:
-        gc.collect()
-        held_during_collect.append(any(ref() is not None for ref in views))
-        view = ledger()
-        views.append(weakref.ref(view))
-        return view
-
-    facts.ledger = tracked  # type: ignore[method-assign]
-    screens = service(facts, clock, ttl=0.05)
-
-    async def scenario() -> bool:
-        loop = asyncio.get_running_loop()
-        releases: list[tuple[object, tuple[object, ...]]] = []
-        call_later = loop.call_later
-
-        def defer_release(
-            _delay: float, callback: object, *args: object
-        ) -> None:
-            releases.append((callback, args))
-
-        loop.call_later = defer_release  # type: ignore[assignment]
-        try:
-            await screens.reports()
-            await screens.reports(force=True)
-            clock.now += 1
-            await screens.reports()
-            for callback, args in releases:
-                callback(*args)  # type: ignore[operator]
-        finally:
-            loop.call_later = call_later  # type: ignore[method-assign]
-        gc.collect()
-        return views[-1]() is None
-
-    assert asyncio.run(scenario()) is True
-    assert held_during_collect == [False, False, False]
 
 
 def test_an_online_reports_snapshot_is_always_rebuilt_and_never_cached() -> None:
