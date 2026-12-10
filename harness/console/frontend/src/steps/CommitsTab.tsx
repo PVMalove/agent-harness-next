@@ -5,6 +5,7 @@
    its three delivery checks, the HEAD mark and the `git show --stat` command. The uncommitted files
    of the worktree come first. A role that did not commit says which snapshot it reads. */
 import { useState } from "react";
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import { COMMIT_CHECK_IDS } from "../ws/batchCommits";
 import type { BatchCommit, BatchCommits, CommitCheck, CommitFile } from "../ws/batchCommits";
@@ -66,7 +67,7 @@ export function CommitsTab({ session, data, error }: { session: RosterDispatch; 
       </p>
     );
   }
-  if (!data) return <div className="ds-aa-empty">{t("Загрузка…")}</div>;
+  if (!data) return <Loading />;
   if (data.source === null) {
     return (
       <div className="ds-aa-empty" id="work-commits">

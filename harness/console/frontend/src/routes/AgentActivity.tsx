@@ -13,7 +13,7 @@ import { useSearchParams } from "react-router";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { DecisionPanel } from "../decisions/DecisionPanel";
-import { PageHeader, PipeTabs } from "../ds";
+import { Loading, PageHeader, PipeTabs } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
@@ -34,6 +34,8 @@ type Tab = "overview" | "timeline" | "stats";
 export function AgentActivity() {
   const { t, section, tab: tabLabel } = useI18n();
   const live = useLiveSteps();
+  // The first roster has not arrived: the sessions are loading, not absent.
+  const rosterLoading = live.orchestration === null && live.error === null;
   const ledger = useScreen({ type: "orchestration.snapshot" }, parseOrchestration);
   const [filter, setFilter] = useState<StepFilter>({ dispatch: null, role: null });
   const [status, setStatus] = useState<"all" | SessionStatus>("all");
@@ -142,6 +144,7 @@ export function AgentActivity() {
             roster={live.dispatches}
             commits={commits}
             current={session?.dispatch_id ?? null}
+            loading={rosterLoading}
             confirm={
               <>
                 {pending ? <BatchDeleteConfirm target={pending} onConfirm={confirmDelete} onClose={() => setPending(null)} /> : null}
@@ -177,9 +180,13 @@ export function AgentActivity() {
               />
             ) : (
               <section className="ds-panel ds-aa-island ds-aa-session" id="work-session">
-                <div className="ds-aa-empty">
-                  {live.dispatches.length ? t("Выберите сессию слева.") : t("Сессий пока нет: маршрут появится, когда batch отправит первый worker.")}
-                </div>
+                {rosterLoading ? (
+                  <Loading label={t("Загрузка сессий…")} />
+                ) : (
+                  <div className="ds-aa-empty">
+                    {live.dispatches.length ? t("Выберите сессию слева.") : t("Сессий пока нет: маршрут появится, когда batch отправит первый worker.")}
+                  </div>
+                )}
               </section>
             )}
             {/* After the ledger read: four requests at once fill the connection, a fifth gets `busy`. */}

@@ -159,10 +159,10 @@ describe("the Task Board status change", () => {
     expect(overlay()?.getAttribute("role")).toBe("status");
     expect(overlay()?.textContent).toContain("Идёт обновление…");
     expect(overlay()?.querySelector(".ds-bd-mascot")).not.toBeNull();
-    // No card around the mascot: it hops on its own floor shadow, hidden from assistive tech.
+    // No card and no floor shadow around the mascot; it is hidden from assistive tech.
     expect(overlay()?.querySelector(".ds-bd-updating-card")).toBeNull();
     expect(overlay()?.querySelector(".ds-bd-mascot-stage")?.getAttribute("aria-hidden")).toBe("true");
-    expect(overlay()?.querySelector(".ds-bd-mascot-stage .ds-bd-mascot-shadow")).not.toBeNull();
+    expect(overlay()?.querySelector(".ds-bd-mascot-shadow")).toBeNull();
     expect(overlay()?.contains(document.activeElement)).toBe(false);
 
     finish(socket, result({ result: "changed", message: "status::ready -> status::in-progress" }));

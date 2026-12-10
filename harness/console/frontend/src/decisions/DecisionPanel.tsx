@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loading } from "../ds";
 import { ConfirmDialog } from "../commands/ConfirmDialog";
 import type { ConfirmRequest } from "../commands/ConfirmDialog";
 import { JobOutput } from "../commands/JobOutput";
@@ -112,7 +113,7 @@ export function DecisionPanel({ kinds, hideWhenEmpty = false, quietErrors = fals
       <button className="btn small" onClick={decisions.refresh}>{t("Обновить")}</button></div>
     {decisions.error ? <p role="alert" className="decision-read-error" data-code={decisions.error}>
       {t(READ_ERRORS[decisions.error] ?? "Не удалось прочитать ожидающие решения")} <code>{decisions.error}</code></p>
-      : snapshot === null ? <p role="status">{t("Загрузка решений…")}</p>
+      : snapshot === null ? <Loading label={t("Загрузка решений…")} />
       : snapshot.unavailable ? <p role="status">{t("Оркестрация недоступна")}</p>
       : items.length === 0 ? <p role="status">{t("Нет ожидающих решений")}</p> : null}
     {snapshot && snapshot.total > snapshot.items.length && <p role="status">{t("Показана часть решений. Обновите список после обработки.")}</p>}
@@ -131,7 +132,7 @@ export function DecisionPanel({ kinds, hideWhenEmpty = false, quietErrors = fals
         const command = jobs.commands?.find((entry) => entry.command_id === id);
         return command ? <DecisionAction key={id} item={item} command={command}
           disabled={!fresh || jobs.busy !== null || jobs.starting} onRun={(entry, values) => run(item, entry, values)} /> :
-          <p key={id}>{t("Загрузка каталога команд…")} <code>{id}</code></p>;
+          <p key={id}><Loading inline label={t("Загрузка каталога команд…")} /> <code>{id}</code></p>;
       })}
     </article>)}
     {jobs.shown && <JobOutput job={jobs.shown} onCancel={cancel} />}

@@ -2,6 +2,7 @@
    left; the key policies of the draft (a click opens the parameter) and the section's catalog
    commands with their reversibility on the right. */
 import type { ReactNode } from "react";
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import type { CommandDescriptor } from "../ws/jobs";
 import { CONFIG_NAMES } from "../ws/projectScreens";
@@ -181,7 +182,7 @@ export function OverviewTab({ facts, draft, store, profiles, commands, onParam }
             <span className="ds-cf-meta">confirmAll</span>
           </div>
           {commands === null ? (
-            <p className="ds-cf-empty">{t("Загрузка каталога команд…")}</p>
+            <Loading label={t("Загрузка каталога команд…")} />
           ) : (
             <div className="ds-cf-grid ds-cf-grid-scroll" data-scroll="list">
               {commands.map((command) => (

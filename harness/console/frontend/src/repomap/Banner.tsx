@@ -3,6 +3,7 @@
    «По задаче» the map the newest Context Package of the chosen batch recorded. No file is listed
    here: the left panel lists them. */
 import type { ReactNode } from "react";
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import type { ContextMap } from "../ws/contextMap";
 import type { BatchSummary } from "../ws/ledger";
@@ -149,7 +150,7 @@ export function Banner({ mode, onMode, batches, batch, onBatch, facts, map, task
   else if (batches !== null && batches.length === 0) body = <p className="ds-rm-note">{t("В ledger нет batch: карте задачи не из чего строиться")}</p>;
   else if (task.data) body = <TaskTiles task={task.data} general={map} />;
   else if (task.error) body = <p className="ds-rm-note" role="alert" data-code={task.error.code}>{t(TASK_ERRORS[task.error.code] ?? "Не удалось прочитать карту задачи")}</p>;
-  else body = <p className="ds-rm-note">{t("Читаю карту задачи…")}</p>;
+  else body = <Loading label={t("Читаю карту задачи…")} />;
   return (
     <section className="ds-panel ds-rm-island ds-rm-banner" id="repo-banner" aria-label="Repo Map">
       <div className="ds-rm-head">

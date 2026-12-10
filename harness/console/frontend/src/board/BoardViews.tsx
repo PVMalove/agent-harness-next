@@ -447,15 +447,14 @@ export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onR
 
 /** Over the board while its snapshot is read (the first read, a refresh or a status change): the
     frame stays readable under it, it never takes the focus, and reduced motion stops the hop.
-    There is no card: the mascot hops on its own floor shadow over a soft scrim. */
+    There is no card and no floor shadow: the mascot hops over a soft scrim. */
 export function BoardUpdating() {
   const { t } = useI18n();
   return (
     <div className="ds-bd-updating" id="board-updating" role="status" aria-live="polite">
       <span className="ds-bd-updating-body">
         <span className="ds-bd-mascot-stage" aria-hidden="true">
-          <span className="ds-bd-mascot-shadow" />
-          <img className="ds-bd-mascot" src={mascot} alt="" width={48} height={62} />
+          <img className="ds-bd-mascot" src={mascot} alt="" width={48} height={65} />
         </span>
         {t("Идёт обновление…")}
       </span>

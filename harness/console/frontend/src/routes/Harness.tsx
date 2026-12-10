@@ -117,7 +117,7 @@ export function Harness() {
         </p>
       )}
 
-      <Kpis overview={data} maintenance={view} unavailable={t("Недоступно в текущем снимке")} />
+      <Kpis overview={data} maintenance={view} unavailable={!data && overview.loading ? t("Загрузка…") : t("Недоступно в текущем снимке")} />
 
       <div className="ds-tabs-bar">
         <PipeTabs id="harness" label={section("Harness")} tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />

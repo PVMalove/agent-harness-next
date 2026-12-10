@@ -1121,5 +1121,7 @@
   "Проверки:": "Checks:",
   "Гейты: {gates}": "Gates: {gates}",
   "Бриф не получен": "Brief not received",
-  "Загрузка брифа…": "Loading the brief…"
+  "Загрузка брифа…": "Loading the brief…",
+  "Загрузка сессий…": "Loading sessions…",
+  "Загрузка снимка «Главной»…": "Loading the Home snapshot…"
 }

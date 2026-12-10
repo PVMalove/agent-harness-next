@@ -6,6 +6,7 @@
    server-driven confirmation, hide the command table when it runs commands only from its own
    controls, and learn when the shown job finishes. */
 import { useEffect, useRef, useState } from "react";
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import { JOB_ERROR_LABELS } from "../ws/jobs";
 import type { CommandDescriptor, LocalJob } from "../ws/jobs";
@@ -227,7 +228,7 @@ export function CommandPanel({
           <h2>{t("Команды")}</h2>
         </div>
         {commands === null ? (
-          refusal ? null : <p className="harness-note">{t("Загрузка каталога команд…")}</p>
+          refusal ? null : <Loading label={t("Загрузка каталога команд…")} />
         ) : commands.length === 0 ? (
           <p className="harness-note">{t("В этом разделе нет команд")}</p>
         ) : (

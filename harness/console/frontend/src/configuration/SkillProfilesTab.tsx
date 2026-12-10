@@ -7,6 +7,7 @@
    «Применить…». */
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import { estimateProfile } from "../ws/skillProfiles";
 import type { JsonObject, SkillProfilesSnapshot } from "../ws/skillProfiles";
@@ -83,7 +84,7 @@ export function SkillProfilesTab({ facts, error, onRun }: { facts: SkillProfiles
   if (!facts) {
     return (
       <section className="ds-panel ds-cf-island" id="configuration-skills">
-        <p className="ds-cf-empty">{error ? <span className="ds-alert ds-alert-err" role="alert">{error}</span> : t("Читаю профили скиллов…")}</p>
+        {error ? <p className="ds-cf-empty"><span className="ds-alert ds-alert-err" role="alert">{error}</span></p> : <Loading label={t("Читаю профили скиллов…")} />}
       </section>
     );
   }

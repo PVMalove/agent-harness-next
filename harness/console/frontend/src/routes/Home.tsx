@@ -4,7 +4,7 @@
    filled only with facts of the Home snapshot; a fact the snapshot does not carry is shown as
    unavailable, never invented. */
 import { useEffect, useRef, useState } from "react";
-import { PageHeader } from "../ds";
+import { Loading, PageHeader } from "../ds";
 import { useI18n } from "../i18n";
 import { useConsole } from "../useConsole";
 import { ContextCard, HealthCard } from "../home/HomeAside";
@@ -48,6 +48,8 @@ export function Home() {
   return (
     <div id="home" className="ds-page ds-home">
       <PageHeader title={t("Главная")} subtitle={t("Состояние проекта, живая топология runtime и контекст")} />
+      {/* Before the first snapshot the blocks would read «нет данных»: the page is loading instead. */}
+      {snapshot === null ? <Loading label={t("Загрузка снимка «Главной»…")} className="ds-home-loading" /> : (
       <div className="ds-home-grid">
         <div className="ds-home-stack ds-home-main">
           <KpiStrip snapshot={snapshot} activity={activity} online={online} />
@@ -70,6 +72,7 @@ export function Home() {
           <ContextCard snapshot={snapshot} activity={activity} />
         </aside>
       </div>
+      )}
     </div>
   );
 }

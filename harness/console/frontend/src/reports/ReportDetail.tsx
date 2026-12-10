@@ -5,7 +5,7 @@
    ever rendered as React text. */
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Panel } from "../ds";
+import { Loading, Panel } from "../ds";
 import { Icon } from "../icons";
 import type { IconName } from "../icons";
 import { useI18n } from "../i18n";
@@ -139,7 +139,7 @@ function LaunchFold({ ledger, stage, open, onToggle, brief, error }: LaunchProps
           {t("Бриф не получен")}: {error.message || error.code}
         </p>
       ) : (
-        !brief && <p className="ds-rp-faint">{t("Загрузка брифа…")}</p>
+        !brief && <Loading label={t("Загрузка брифа…")} />
       )}
     </FoldCard>
   );

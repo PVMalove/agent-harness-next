@@ -6,6 +6,7 @@
    they were read) and its run time. Only observed facts: a quiet dispatch is not reported as stopped. */
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { Loading } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { rosterRoles } from "../ws/steps";
@@ -66,6 +67,7 @@ export function StepFilters({
   commits = {},
   confirm,
   current = null,
+  loading = false,
 }: {
   dispatches: readonly RosterDispatch[];
   steps: readonly HeldStep[];
@@ -91,6 +93,8 @@ export function StepFilters({
   confirm?: ReactNode;
   /** The dispatch the session island shows, chosen or by default; its row is marked and kept in view. */
   current?: string | null;
+  /** The first roster has not arrived yet: the list shows the loading indicator, not «no sessions». */
+  loading?: boolean;
 }) {
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
@@ -183,7 +187,13 @@ export function StepFilters({
       </div>
       {confirm}
       <div ref={list} className="ds-aa-list" id="work-list" data-scroll="list" tabIndex={0} role="region" aria-label={t("Сессии")}>
-        {shown.length === 0 ? <div className="ds-aa-empty">{dispatches.length ? t("Подходящих сессий нет.") : t("Сессий пока нет")}</div> : null}
+        {shown.length === 0 ? (
+          loading ? (
+            <Loading label={t("Загрузка сессий…")} />
+          ) : (
+            <div className="ds-aa-empty">{dispatches.length ? t("Подходящих сессий нет.") : t("Сессий пока нет")}</div>
+          )
+        ) : null}
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} className="ds-aa-task" data-task-group={group.ticket}>
             {group.batches.map((item) => {
