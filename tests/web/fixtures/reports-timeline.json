@@ -2,6 +2,7 @@
   "batch": {
     "batch_id": "b-887",
     "branch": "feature/issue-887",
+    "completed_at": "",
     "created_at": "2026-11-08T09:00:00+00:00",
     "pr_created_at": "",
     "pr_state": "missing",
