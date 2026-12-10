@@ -3,6 +3,7 @@
 //! listing, and the attached runs of the scripted engine.
 
 use std::fs::File;
+use std::mem::DropGuard;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -369,13 +370,20 @@ fn the_object_listing_names_the_roles_of_a_qa_run() {
     );
 }
 
-fn streams(name: &str) -> (PathBuf, File, File) {
+/// A scratch directory removed when the guard drops, even when the test panics.
+type TempDir = DropGuard<PathBuf, fn(PathBuf)>;
+
+fn remove_dir(dir: PathBuf) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn streams(name: &str) -> (TempDir, File, File) {
     let dir = std::env::temp_dir().join(format!("engine-attached-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
     let out = File::create(dir.join("out")).expect("out");
     let err = File::create(dir.join("err")).expect("err");
-    (dir, out, err)
+    (DropGuard::new(dir, remove_dir), out, err)
 }
 
 fn wait(run: &mut Box<dyn Attached>) -> Option<i32> {
@@ -438,7 +446,6 @@ fn a_scripted_attached_run_writes_both_streams_and_ends_with_its_code() {
             .spawn(&strings(&["podman", "run", "x"]), out, err)
             .is_err()
     );
-    std::fs::remove_dir_all(dir).expect("cleanup");
 }
 
 #[test]
@@ -482,7 +489,7 @@ fn the_cli_engine_attaches_only_its_own_binary() {
     let (dir, out, err) = streams("cli");
     let refused = engine::Cli(Kind::Docker).spawn(&strings(&["podman", "run"]), out, err);
     assert!(refused.is_err());
-    std::fs::remove_dir_all(dir).expect("cleanup");
+    drop(dir);
 }
 
 fn cache_plan(variable: &serde_json::Value, resource: &str) -> Result<Plan, String> {

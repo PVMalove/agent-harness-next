@@ -3,6 +3,7 @@
 //! `not_run` for every command the run never reached, the deadline and the explicit stop.
 
 use std::fs::File;
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,10 +31,17 @@ fn labels() -> Labels {
     }
 }
 
-fn directory(name: &str) -> PathBuf {
+/// A scratch directory removed when the guard drops, even when the test panics.
+type TempDir = DropGuard<PathBuf, fn(PathBuf)>;
+
+fn remove_dir(dir: PathBuf) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn directory(name: &str) -> TempDir {
     let dir = std::env::temp_dir().join(format!("qa-runner-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    dir
+    DropGuard::new(dir, remove_dir)
 }
 
 fn limits(timeout_ms: u64) -> Limits {
@@ -607,7 +615,7 @@ fn recover_reads_each_record_and_names_a_command_without_one_not_run() {
 fn recover_refuses_a_corrupt_record_or_one_of_another_command() {
     let plan = gate("gate-1");
     let dir = directory("recover-corrupt");
-    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::create_dir_all(&*dir).expect("dir");
     let path = qa::runner::record_path(&dir, 0);
 
     std::fs::write(&path, "{not json").expect("corrupt");

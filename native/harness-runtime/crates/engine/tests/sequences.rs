@@ -1,6 +1,8 @@
 //! The engine sequences through `Scripted`: inspect, objects, remove, launch rollback, stop and
 //! logs. Every argv starts with the engine of the scripted answer; none names a volume.
 
+use std::mem::DropGuard;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use engine::argv::Spec;
@@ -21,6 +23,21 @@ fn container(id: &str, name: &str, repo: &str, status: &str) -> serde_json::Valu
         "State": {"Status": status, "ExitCode": 3, "FinishedAt": "2026-10-28T10:00:00Z", "OOMKilled": false},
         "Config": {"Labels": {"harness.dispatch": "d1", "harness.repository": repo, "harness.execution": "e1"}},
     })
+}
+
+/// A scratch directory removed when the guard drops, even when the test panics.
+type TempDir = DropGuard<PathBuf, fn(PathBuf)>;
+
+fn remove_dir(dir: PathBuf) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An empty scratch directory of this test process.
+fn scratch(name: &str) -> TempDir {
+    let dir = std::env::temp_dir().join(format!("engine-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    DropGuard::new(dir, remove_dir)
 }
 
 fn no_volume(engine: &Scripted) {
@@ -320,8 +337,7 @@ fn stop_kill_and_logs_use_the_engine_of_the_row() {
         .answer(&["podman", "stop"], Answer::success(ID))
         .answer(&["podman", "kill"], Answer::success(ID))
         .attach(&["podman", "logs"], Run::finish("out\n", "err\n", 0));
-    let dir = std::env::temp_dir().join(format!("engine-logs-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = scratch("logs");
 
     assert!(ops::stop(&engine, ID, Duration::from_secs(7)).0);
     assert!(ops::kill(&engine, ID).0);
@@ -349,7 +365,6 @@ fn stop_kill_and_logs_use_the_engine_of_the_row() {
             vec!["podman", "logs", ID],
         ]
     );
-    std::fs::remove_dir_all(dir).expect("cleanup");
 }
 
 #[test]
@@ -400,9 +415,7 @@ fn logs_keep_binary_bytes_and_a_failed_read_changes_no_file() {
         &["podman", "logs"],
         Run::finish(vec![0xff, 0x00, 0xfe], vec![0x80, b'\n'], 0),
     );
-    let dir = std::env::temp_dir().join(format!("engine-binary-logs-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = scratch("binary-logs");
     let (out, err) = (dir.join("stdout.log"), dir.join("stderr.log"));
 
     ops::logs(&engine, ID, &out, &err).expect("logs");
@@ -420,7 +433,7 @@ fn logs_keep_binary_bytes_and_a_failed_read_changes_no_file() {
         "{refused}"
     );
     assert_eq!(std::fs::read(&out).expect("out"), [0xff, 0x00, 0xfe]);
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
+    let mut names: Vec<String> = std::fs::read_dir(&*dir)
         .expect("dir")
         .map(|entry| {
             entry
@@ -436,5 +449,4 @@ fn logs_keep_binary_bytes_and_a_failed_read_changes_no_file() {
         ["stderr.log", "stdout.log"],
         "no staging file is left"
     );
-    std::fs::remove_dir_all(dir).expect("cleanup");
 }
