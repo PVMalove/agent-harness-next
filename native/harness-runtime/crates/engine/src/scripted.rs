@@ -17,16 +17,16 @@ const KILLED: i32 = 137;
 /// until the engine stops or kills its container by the name of its `--name`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
-    stdout: String,
-    stderr: String,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
     code: Option<i32>,
     /// Whether `stop` ends a hanging run; `kill` always does.
     stoppable: bool,
 }
 
 impl Run {
-    /// A command that writes both streams and exits `code`.
-    pub fn finish(stdout: impl Into<String>, stderr: impl Into<String>, code: i32) -> Self {
+    /// A command that writes both streams, as raw bytes, and exits `code`.
+    pub fn finish(stdout: impl Into<Vec<u8>>, stderr: impl Into<Vec<u8>>, code: i32) -> Self {
         Self {
             stdout: stdout.into(),
             stderr: stderr.into(),
@@ -37,7 +37,7 @@ impl Run {
 
     /// A command that writes both streams and runs until its container is stopped (143) or
     /// killed (137).
-    pub fn until_stopped(stdout: impl Into<String>, stderr: impl Into<String>) -> Self {
+    pub fn until_stopped(stdout: impl Into<Vec<u8>>, stderr: impl Into<Vec<u8>>) -> Self {
         Self {
             stdout: stdout.into(),
             stderr: stderr.into(),
@@ -47,7 +47,7 @@ impl Run {
     }
 
     /// A command that ignores the stop of its container and ends only when it is killed.
-    pub fn until_killed(stdout: impl Into<String>, stderr: impl Into<String>) -> Self {
+    pub fn until_killed(stdout: impl Into<Vec<u8>>, stderr: impl Into<Vec<u8>>) -> Self {
         Self {
             stoppable: false,
             ..Self::until_stopped(stdout, stderr)
@@ -198,8 +198,8 @@ impl Engine for Scripted {
             .map(|(_, run)| run.clone())
             .ok_or_else(|| format!("no scripted run for {argv:?}"))?;
         stdout
-            .write_all(run.stdout.as_bytes())
-            .and_then(|()| stderr.write_all(run.stderr.as_bytes()))
+            .write_all(&run.stdout)
+            .and_then(|()| stderr.write_all(&run.stderr))
             .map_err(|err| err.to_string())?;
         let name = argv
             .iter()

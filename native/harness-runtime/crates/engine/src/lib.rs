@@ -8,7 +8,8 @@
 //! The container engines of `harness-runtime` (ADR 0022, section 4; ADR 0025).
 //!
 //! Every engine command of the runtime goes through the [`Engine`] trait: [`Docker`] and
-//! [`Podman`] run the CLI, [`Scripted`] answers by argv prefix in tests. The argv builders are a
+//! [`Podman`] run the CLI; the scripted engine of the `test-support` feature answers by argv
+//! prefix in tests. The argv builders are a
 //! one-to-one port of the Python executor of ADR 0025; the only delta is the labels
 //! `harness.operation` and `harness.execution` after `harness.plan_digest`. Nothing here builds or
 //! pulls an image, and nothing lists or removes a volume. The one attached run is the foreground
@@ -20,6 +21,7 @@ pub mod facts;
 pub mod ops;
 pub mod plan;
 pub mod policy;
+#[cfg(feature = "test-support")]
 mod scripted;
 
 use std::fs::File;
@@ -28,6 +30,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "test-support")]
 pub use scripted::{Run, Scripted};
 
 /// One local engine query or container creation; a stuck daemon is the worst expected case.

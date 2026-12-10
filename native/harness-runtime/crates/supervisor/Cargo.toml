@@ -26,3 +26,6 @@ nix = { workspace = true, features = ["process", "signal", "user"] }
 
 [target.'cfg(windows)'.dependencies]
 platform-ffi.workspace = true
+
+[dev-dependencies]
+engine = { workspace = true, features = ["test-support"] }
