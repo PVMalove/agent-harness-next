@@ -69,7 +69,7 @@ export function parseRepoMap(v: unknown): RepoMap | null {
         (f.signatures === undefined || strings(f.signatures)) && (f.parser_status === undefined ||
           ["ok", "syntax_error", "invalid_encoding", "too_large"].includes(String(f.parser_status)))) ||
       !Array.isArray(v.edges) || !v.edges.every((e) => object(e) && typeof e.source === "string" &&
-        typeof e.target === "string" && ["import", "unique-name-ref", "ambiguous-name-ref"].includes(String(e.kind)) &&
+        typeof e.target === "string" && ["import", "unique-name-ref", "ambiguous-name-ref", "manifest"].includes(String(e.kind)) &&
         ["high", "medium", "low"].includes(String(e.confidence))) ||
       !Array.isArray(v.diagnostics) || !v.diagnostics.every((d) => object(d) &&
         typeof d.code === "string" && typeof d.path === "string")) return null;

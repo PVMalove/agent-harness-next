@@ -109,7 +109,12 @@ def _build_map(
             files = parsed.records
             diagnostics = parsed.diagnostics
             edges = build_graph(
-                files, parsed.facts, diagnostics, policy, parsed.extension_grammars
+                files,
+                parsed.facts,
+                diagnostics,
+                policy,
+                parsed.extension_grammars,
+                manifests=parsed.manifests,
             )
     payload: dict[str, object] = {
         "schema_version": 1,

@@ -1275,6 +1275,23 @@ class MapSelectionTests(ContextBuilderFixture):
             [{"path": "pkg/second_hop.py", "reason": "no-path"}],
         )
 
+    def test_a_manifest_edge_reaches_its_target_like_an_import(self) -> None:
+        stdout = _repo_map_stdout(
+            self.candidate_commit,
+            ["pkg/base.py", "pkg/consumer.py", "pkg/second_hop.py"],
+            [("pkg/base.py", "pkg/second_hop.py", "manifest", "high")],
+            omitted={"budget": [], "unreachable": []},
+        )
+        fake = subprocess.CompletedProcess(args=["repo_map"], returncode=0, stdout=stdout, stderr="")
+        with _patch_repo_map_call(fake):
+            package = build_context_package(
+                self.repo, self.base_commit, self.candidate_commit, min_starting_files=1
+            )
+
+        self.assertEqual(package.symbol_graph["pkg/base.py"]["imports"], ["pkg/second_hop.py"])
+        excluded = cast(list[dict[str, str]], package.map_selection["excluded"])
+        self.assertNotIn("pkg/second_hop.py", {item["path"] for item in excluded})
+
     def test_the_excluded_list_is_bounded_while_counts_stay_exact(self) -> None:
         omitted = {
             "budget": ["docs/adr/0001-base-module.md", "pkg/dependency.py"],

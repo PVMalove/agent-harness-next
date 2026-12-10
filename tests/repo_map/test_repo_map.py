@@ -620,6 +620,114 @@ def test_repo_map_task_map_adds_files_reachable_through_an_import_edge(
     assert task["omitted"] == {"budget": [], "unreachable": ["c.py"]}
 
 
+_CARGO_WORKSPACE = {
+    "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n',
+    "crates/a/Cargo.toml": '[package]\nname = "a"\nversion = "0.1.0"\n',
+    "crates/a/src/lib.rs": "pub fn a() {}\n",
+    "crates/b/Cargo.toml": '[package]\nname = "b"\nversion = "0.1.0"\n',
+    "crates/b/src/main.rs": "fn main() {}\n",
+    "notes.txt": "unrelated\n",
+}
+
+
+def test_repo_map_cargo_workspace_reaches_member_manifests_and_crate_roots(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, _CARGO_WORKSPACE)
+    manifests = {
+        path: content.encode()
+        for path, content in _CARGO_WORKSPACE.items()
+        if path.endswith("Cargo.toml")
+    }
+
+    class _Backend:
+        def identity(self) -> str:
+            return "fake-backend-cargo-v1"
+
+        def parse(self, commit: str, paths: list[str]) -> ParseOutcome:
+            records: dict[str, dict[str, object]] = {
+                path: {"path": path, "signatures": [], "parser_status": "ok"}
+                for path in paths
+            }
+            return ParseOutcome(
+                True,
+                "parser bundle applied",
+                {},
+                records,
+                {},
+                [],
+                {".py": "python"},
+                manifests=manifests,
+            )
+
+    task = json.loads(
+        repo_map.build_map(
+            repo,
+            commit,
+            100_000,
+            ["Cargo.toml"],
+            repo_map.RepoMapPolicy(tier="full"),
+            cache_dir=tmp_path / "cache",
+            backend=_Backend(),
+        )
+    )
+
+    assert sorted(item["path"] for item in task["files"]) == [
+        "Cargo.toml",
+        "crates/a/Cargo.toml",
+        "crates/a/src/lib.rs",
+        "crates/b/Cargo.toml",
+        "crates/b/src/main.rs",
+    ]
+    assert task["omitted"]["unreachable"] == ["notes.txt"]
+    assert {
+        "source": "Cargo.toml",
+        "target": "crates/a/Cargo.toml",
+        "kind": "manifest",
+        "confidence": "high",
+    } in task["edges"]
+    assert {
+        "source": "crates/b/Cargo.toml",
+        "target": "crates/b/src/main.rs",
+        "kind": "manifest",
+        "confidence": "high",
+    } in task["edges"]
+    assert all(
+        edge["confidence"] == "high"
+        for edge in task["edges"]
+        if edge["kind"] == "manifest"
+    )
+
+
+def test_cargo_manifest_edges_honour_exclude_explicit_lib_path_and_broken_toml() -> None:
+    from harness.repo_map.manifests import cargo_manifest_edges
+
+    manifests = {
+        "Cargo.toml": b'[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/skip"]\n',
+        "crates/a/Cargo.toml": b'[package]\nname = "a"\n[lib]\npath = "src/core.rs"\n'
+        b'[[bin]]\nname = "tool"\npath = "src/bin/tool.rs"\n',
+        "crates/skip/Cargo.toml": b'[package]\nname = "skip"\n',
+        "crates/broken/Cargo.toml": b"[package\nname=",
+    }
+    paths = {
+        *manifests,
+        "crates/a/src/core.rs",
+        "crates/a/src/lib.rs",
+        "crates/a/src/bin/tool.rs",
+        "crates/skip/src/lib.rs",
+        "crates/broken/src/lib.rs",
+    }
+
+    assert cargo_manifest_edges(manifests, paths) == {
+        ("Cargo.toml", "crates/a/Cargo.toml", "manifest", "high"),
+        ("Cargo.toml", "crates/broken/Cargo.toml", "manifest", "high"),
+        ("crates/a/Cargo.toml", "crates/a/src/core.rs", "manifest", "high"),
+        ("crates/a/Cargo.toml", "crates/a/src/bin/tool.rs", "manifest", "high"),
+        ("crates/skip/Cargo.toml", "crates/skip/src/lib.rs", "manifest", "high"),
+    }
+
+
 def test_repo_map_production_modules_never_import_stdlib_ast() -> None:
     for source_path in (
         ROOT / "harness" / "repo_map" / "repo_map.py",

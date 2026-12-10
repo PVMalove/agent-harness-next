@@ -331,7 +331,8 @@ def _import_and_reference_graphs(
     """Разделить рёбра Repo Map на граф импортов, аддитивный граф ссылок по именам и его часть
     низкой уверенности: ссылки только вида `ambiguous-name-ref`, без `unique-name-ref` той же пары.
 
-    Импорт всегда `import`/`high`; ссылка вне третьего графа — `unique-name-ref`/`medium`.
+    Импорт всегда `import`/`high`, ребро Cargo `manifest`/`high` тоже идёт в граф импортов;
+    ссылка вне третьего графа — `unique-name-ref`/`medium`.
     """
     entries: object = payload.get("edges")
     if not isinstance(entries, list):
@@ -351,7 +352,8 @@ def _import_and_reference_graphs(
         kind: object = edge.get("kind")
         if not isinstance(source, str) or not isinstance(target, str):
             continue
-        if kind == "import":
+        # A Cargo `manifest` edge links files as firmly as an import, so it joins the import graph.
+        if kind in ("import", "manifest"):
             import_graph.setdefault(source, set()).add(target)
         elif kind in ("unique-name-ref", "ambiguous-name-ref"):
             reference_graph.setdefault(source, set()).add(target)
