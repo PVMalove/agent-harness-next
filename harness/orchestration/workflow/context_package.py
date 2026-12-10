@@ -230,6 +230,8 @@ def _persist_context_package(
             else 1000,
         )
     except ContextPackageError as exc:
+        if exc.fmea is not None:
+            raise CoordinatorError(exc.message, fmea=exc.fmea) from exc
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
     package = {
         "context_package_id": f"context-package-{uuid.uuid4()}",

@@ -10,9 +10,13 @@ from harness.context_builder.context_builder import ContextPackageError, build_c
 from harness.errors import HarnessError
 from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
+from harness.orchestration.core.utils import CoordinatorError
+from harness.orchestration.workflow.context_package import _persist_context_package
 from harness.repo_map.policy import RepoMapPolicy
 from harness.repo_map.repo_map import build_map
 from tests.core.test_context_builder import _two_commit_repo
+from tests.memory.test_build import configure
+from tests.orchestration.legacy_state import seed_file_ledger
 from tests.repo_map.test_repo_map import _commit_files
 
 BASE = {"pkg/base.py": "value = 1\n", "pkg/other.py": "other = 1\n"}
@@ -49,6 +53,35 @@ def test_context_package_budget_exceeded_recovers_with_a_fitting_limit(
 
     package = build_context_package(repo, base, candidate, min_starting_files=1, **fitting)  # type: ignore[arg-type]
     assert package.starting_files
+
+
+def test_a_coordinator_package_refusal_keeps_the_fmea_entry(tmp_path: Path) -> None:
+    """The coordinator re-raises an oversized package with its FMEA id, so the CLI prints it."""
+    repo, base, _candidate = _two_commit_repo(tmp_path, BASE, CANDIDATE)
+    configure(repo)
+    root = tmp_path / "state"
+    ledger = seed_file_ledger(root)
+    batch = {
+        "batch_id": "batch-fmea",
+        "base_commit": base,
+        "goal": "",
+        "definition_of_done": [],
+        "context_packages": [],
+    }
+
+    with pytest.raises(CoordinatorError) as caught:
+        _persist_context_package(
+            repo,
+            root,
+            ledger,
+            batch,
+            role="shared",
+            snapshot=base,
+            inclusion_reason="test",
+            no_memory=True,
+            max_package_tokens=1,
+        )
+    _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED)
 
 
 @pytest.mark.fmea
