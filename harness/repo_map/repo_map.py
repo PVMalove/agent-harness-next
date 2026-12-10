@@ -132,16 +132,21 @@ def _build_map(
             f"--max-tokens={max_tokens} is too small for Repo Map metadata",
             fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED,
         )
+    rankings = [
+        rank_paths(list(files), edges, sorted(set(seeds) & files.keys()))
+        for seeds in seed_sets
+    ]
     return [
         select_within_budget(
             dict(payload),
-            rank_paths(list(files), edges, sorted(set(seeds) & files.keys())),
+            ranking.ordered,
             files,
             edges,
             diagnostics,
             max_tokens,
+            unreachable=ranking.unreachable,
         )
-        for seeds in seed_sets
+        for ranking in rankings
     ]
 
 

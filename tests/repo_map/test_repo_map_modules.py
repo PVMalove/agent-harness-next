@@ -89,9 +89,17 @@ def test_linear_budget_selects_exactly_what_full_reserialization_selects(
         """Сформировать базовую структуру полезной нагрузки карты репозитория."""
         return {"commit": "0" * 40, "tier": "full", "estimated_tokens": 0}
 
-    assert budget.select_within_budget(
+    selected = json.loads(
+        budget.select_within_budget(
+            payload(), ordered, files, edges, diagnostics, max_tokens
+        )
+    )
+    omitted = selected.pop("omitted")
+    assert budget.encode(selected) == _reference_selection(
         payload(), ordered, files, edges, diagnostics, max_tokens
-    ) == _reference_selection(payload(), ordered, files, edges, diagnostics, max_tokens)
+    )
+    kept = {item["path"] for item in selected["files"]}
+    assert omitted == {"budget": sorted(set(paths) - kept), "unreachable": []}
 
 
 def test_read_blobs_reads_every_object_kind_in_two_git_processes(
