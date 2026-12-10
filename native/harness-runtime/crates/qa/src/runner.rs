@@ -342,7 +342,7 @@ impl Runner<'_> {
         let spawned = files
             .map_err(|err| err.to_string())
             .and_then(|(stdout, stderr)| {
-                let argv = argv::qa_run_argv(&run, &command.stage_id, &command.command);
+                let argv = argv::qa_run_argv(&run, &command.stage_id, &command.command)?;
                 self.engine.spawn(&argv, stdout, stderr)
             });
         if spawned.is_ok() {

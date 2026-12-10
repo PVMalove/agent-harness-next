@@ -356,7 +356,7 @@ fn stop_kill_and_logs_use_the_engine_of_the_row() {
 
 #[test]
 fn the_cli_engine_runs_only_its_own_binary() {
-    let answer = engine::Docker.run(
+    let answer = engine::Cli(Kind::Docker).run(
         &["podman".to_owned(), "info".to_owned()],
         Duration::from_secs(1),
     );

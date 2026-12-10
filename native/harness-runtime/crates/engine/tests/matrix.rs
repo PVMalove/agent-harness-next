@@ -207,16 +207,18 @@ fn a_worker_create_sets_each_cache_variable_to_its_pinned_path() {
         operation: OPERATION.to_owned(),
         execution: EXECUTION.to_owned(),
     };
+    let command = vec!["/adapter".to_owned()];
     let argv = engine::argv::create_argv(&Spec {
         plan: &plan,
         labels: &labels,
-        command: &[],
+        command: &command,
         worker_image_id: "sha256:w",
         proxy_image_id: None,
         user: HostUser { uid: 1, gid: 1 },
         mode: engine::facts::Mode::Rootful,
         selinux: false,
-    });
+    })
+    .expect("argv");
     let joined = argv.join(" ");
     assert!(
         joined.contains("--env NPM_TOKEN --env CARGO_HOME=/work/cache/cargo"),

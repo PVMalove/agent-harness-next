@@ -7,8 +7,8 @@
 
 //! The container engines of `harness-runtime` (ADR 0022, section 4; ADR 0025).
 //!
-//! Every engine command of the runtime goes through the [`Engine`] trait: [`Docker`] and
-//! [`Podman`] run the CLI; the scripted engine of the `test-support` feature answers by argv
+//! Every engine command of the runtime goes through the [`Engine`] trait: [`Cli`] runs the
+//! Docker or Podman CLI; the scripted engine of the `test-support` feature answers by argv
 //! prefix in tests. The argv builders are a
 //! one-to-one port of the Python executor of ADR 0025; the only delta is the labels
 //! `harness.operation` and `harness.execution` after `harness.plan_digest`. Nothing here builds or
@@ -186,21 +186,17 @@ pub trait Engine: Send + Sync {
     }
 }
 
-/// The Docker CLI.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Docker;
+/// The CLI of an engine: it runs only the binary of its kind.
+#[derive(Clone, Copy, Debug)]
+pub struct Cli(pub Kind);
 
-/// The Podman CLI.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Podman;
-
-impl Engine for Docker {
+impl Engine for Cli {
     fn kind(&self) -> Kind {
-        Kind::Docker
+        self.0
     }
 
     fn run(&self, argv: &[String], timeout: Duration) -> Answer {
-        run_cli(Kind::Docker, argv, timeout)
+        run_cli(self.0, argv, timeout)
     }
 
     fn spawn(
@@ -209,35 +205,13 @@ impl Engine for Docker {
         stdout: File,
         stderr: File,
     ) -> Result<Box<dyn Attached>, String> {
-        spawn_cli(Kind::Docker, argv, stdout, stderr)
-    }
-}
-
-impl Engine for Podman {
-    fn kind(&self) -> Kind {
-        Kind::Podman
-    }
-
-    fn run(&self, argv: &[String], timeout: Duration) -> Answer {
-        run_cli(Kind::Podman, argv, timeout)
-    }
-
-    fn spawn(
-        &self,
-        argv: &[String],
-        stdout: File,
-        stderr: File,
-    ) -> Result<Box<dyn Attached>, String> {
-        spawn_cli(Kind::Podman, argv, stdout, stderr)
+        spawn_cli(self.0, argv, stdout, stderr)
     }
 }
 
 /// The CLI engine of `kind`.
 pub fn cli(kind: Kind) -> std::sync::Arc<dyn Engine> {
-    match kind {
-        Kind::Docker => std::sync::Arc::new(Docker),
-        Kind::Podman => std::sync::Arc::new(Podman),
-    }
+    std::sync::Arc::new(Cli(kind))
 }
 
 fn drain(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {

@@ -68,7 +68,8 @@ fn a_shell_command_runs_in_a_foreground_rm_init_container_from_the_pinned_id() {
     ];
     let qa = run(&labels, false, &environment, &settings, &mounts);
 
-    let argv = argv::qa_run_argv(&qa, "gate-1", &QaCommand::Shell("make lint".to_owned()));
+    let argv =
+        argv::qa_run_argv(&qa, "gate-1", &QaCommand::Shell("make lint".to_owned())).expect("argv");
 
     let mut expected = strings(&[
         "podman",
@@ -140,7 +141,8 @@ fn an_argv_command_keeps_its_words_and_hosts_route_through_the_run_sidecar() {
         &qa,
         "probe-1",
         &QaCommand::Argv(strings(&["python3", "-c", "print(1)"])),
-    );
+    )
+    .expect("argv");
 
     let at = |flag: &str| argv.iter().position(|part| part == flag).expect(flag);
     assert_eq!(argv[at("--network") + 1], "harness-d1-qa2-net");
@@ -175,12 +177,17 @@ fn value_less_proxy_names(argv: &[String]) -> Vec<&str> {
 fn the_upstream_proxy_names_reach_the_sidecar_only_and_never_with_a_value() {
     let plan = plan(&["pypi.org"]);
     let labels = labels();
-    let spec = spec(&plan, &labels);
+    let adapter = strings(&["/adapter"]);
+    let spec = Spec {
+        command: &adapter,
+        ..spec(&plan, &labels)
+    };
     let qa = run(&labels, true, &[], &[], &[]);
 
-    let sidecar = argv::proxy_argv(&spec, "harness-d1-qa2", &[]);
-    let worker = argv::create_argv(&spec);
-    let command = argv::qa_run_argv(&qa, "probe-1", &QaCommand::Shell("make lint".to_owned()));
+    let sidecar = argv::proxy_argv(&spec, "harness-d1-qa2", &[]).expect("sidecar");
+    let worker = argv::create_argv(&spec).expect("worker");
+    let command = argv::qa_run_argv(&qa, "probe-1", &QaCommand::Shell("make lint".to_owned()))
+        .expect("command");
 
     assert_eq!(value_less_proxy_names(&sidecar), UPSTREAM_PROXY_NAMES);
     assert!(
@@ -473,7 +480,7 @@ fn a_hanging_scripted_run_ends_only_when_its_container_is_stopped_or_killed() {
 #[test]
 fn the_cli_engine_attaches_only_its_own_binary() {
     let (dir, out, err) = streams("cli");
-    let refused = engine::Docker.spawn(&strings(&["podman", "run"]), out, err);
+    let refused = engine::Cli(Kind::Docker).spawn(&strings(&["podman", "run"]), out, err);
     assert!(refused.is_err());
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
@@ -549,7 +556,8 @@ fn a_qa_command_gets_the_cache_path_and_a_run_scoped_target_dir_without_a_volume
     qa.engine = Kind::Docker;
     qa.mode = Mode::Rootful;
 
-    let argv = argv::qa_run_argv(&qa, "cargo-1", &QaCommand::Shell("cargo test".to_owned()));
+    let argv = argv::qa_run_argv(&qa, "cargo-1", &QaCommand::Shell("cargo test".to_owned()))
+        .expect("argv");
 
     let joined = argv.join(" ");
     for part in [
@@ -588,14 +596,18 @@ fn a_qa_command_gets_the_cache_path_and_a_run_scoped_target_dir_without_a_volume
 fn the_upstream_proxy_name_is_pinned_in_the_sidecar_hosts_only() {
     let plan = plan(&["pypi.org"]);
     let labels = labels();
-    let spec = spec(&plan, &labels);
+    let adapter = strings(&["/adapter"]);
+    let spec = Spec {
+        command: &adapter,
+        ..spec(&plan, &labels)
+    };
     let upstream = [(
         "proxy.corp.example".to_owned(),
         std::net::Ipv4Addr::new(10, 1, 2, 3),
     )];
 
-    let sidecar = argv::proxy_argv(&spec, "harness-d1-qa2", &upstream);
-    let worker = argv::create_argv(&spec);
+    let sidecar = argv::proxy_argv(&spec, "harness-d1-qa2", &upstream).expect("sidecar");
+    let worker = argv::create_argv(&spec).expect("worker");
 
     let at = sidecar
         .iter()
@@ -609,6 +621,7 @@ fn the_upstream_proxy_name_is_pinned_in_the_sidecar_hosts_only() {
     );
     assert!(
         !argv::proxy_argv(&spec, "harness-d1-qa2", &[])
+            .expect("sidecar")
             .iter()
             .any(|part| part == "--add-host")
     );
@@ -642,4 +655,78 @@ fn an_upstream_proxy_url_yields_the_name_to_resolve_without_credentials() {
     assert_eq!(host(""), None);
     assert_eq!(host("http://proxy:notaport"), None);
     assert_eq!(host("http://bad name:3128"), None);
+}
+
+#[test]
+fn a_missing_value_is_refused_instead_of_an_empty_word() {
+    let plan = plan(&["pypi.org"]);
+    let labels = labels();
+    let command = strings(&["/adapter"]);
+    let full = Spec {
+        command: &command,
+        ..spec(&plan, &labels)
+    };
+    assert!(argv::create_argv(&full).is_ok());
+    assert!(
+        argv::create_argv(&Spec {
+            command: &[],
+            ..full
+        })
+        .is_err(),
+        "no command"
+    );
+    let no_checkout = Plan::parse(&json!({
+        "container": {"engine": "podman", "worker_image": "w:1"},
+        "requirements": [{"resource": "cache", "path": "/work/cache", "access": "write"}],
+        "plan_digest": "digest",
+    }))
+    .expect("plan");
+    assert!(
+        argv::create_argv(&Spec {
+            plan: &no_checkout,
+            ..full
+        })
+        .is_err(),
+        "no checkout root"
+    );
+    assert!(argv::proxy_argv(&full, "harness-d1-qa2", &[]).is_ok());
+    assert!(
+        argv::proxy_argv(
+            &Spec {
+                proxy_image_id: None,
+                ..full
+            },
+            "harness-d1-qa2",
+            &[]
+        )
+        .is_err(),
+        "no proxy image"
+    );
+    let qa = run(&labels, false, &[], &[], &[]);
+    assert!(argv::qa_run_argv(&qa, "gate-1", &QaCommand::Argv(Vec::new())).is_err());
+}
+
+#[test]
+fn a_launch_without_a_command_creates_nothing_it_does_not_remove() {
+    let plan = plan(&["pypi.org"]);
+    let labels = labels();
+    let engine = Scripted::new(Kind::Podman);
+    engine
+        .answer(&["podman", "network"], Answer::success(NET))
+        .answer(&["podman", "create"], Answer::success(ID))
+        .answer(&["podman", "start"], Answer::success(""))
+        .answer(&["podman", "rm"], Answer::success(""));
+
+    let failure = ops::launch(&engine, &spec(&plan, &labels)).expect_err("no command");
+
+    assert_eq!(failure.stage, "podman create");
+    assert!(failure.detail.contains("command"), "{failure:?}");
+    assert_eq!(failure.removals.len(), 3, "{failure:?}");
+    assert!(
+        !engine
+            .calls()
+            .iter()
+            .any(|argv| argv.iter().any(|part| part == "harness-d1") && argv[1] == "create"),
+        "the worker create never ran"
+    );
 }

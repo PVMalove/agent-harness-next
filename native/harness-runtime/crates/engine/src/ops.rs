@@ -245,6 +245,16 @@ struct Staged<'a> {
 }
 
 impl Staged<'_> {
+    /// Fail `stage` before its command runs: remove what the earlier stages created.
+    fn fail(&self, stage: &str, detail: &str) -> LaunchFailure {
+        LaunchFailure {
+            stage: stage.to_owned(),
+            detail: format!("{stage} failed: {detail}"),
+            removals: rollback(self.engine, &self.objects),
+            objects: self.objects.clone(),
+        }
+    }
+
     fn run(
         &mut self,
         stage: &str,
@@ -344,9 +354,12 @@ fn stage_sidecar(
     } else {
         engine.kind().default_network().to_owned()
     };
+    let stage = format!("{name} create (egress proxy)");
+    let proxy = argv::proxy_argv(spec, base, &upstream_proxy_addresses())
+        .map_err(|detail| staged.fail(&stage, &detail))?;
     let id = staged.run(
-        &format!("{name} create (egress proxy)"),
-        &argv::proxy_argv(spec, base, &upstream_proxy_addresses()),
+        &stage,
+        &proxy,
         Some((ObjectKind::Container, argv::sidecar_name(base))),
         true,
     )?;
@@ -397,9 +410,11 @@ pub fn launch(engine: &dyn Engine, spec: &Spec<'_>) -> Result<Launched, LaunchFa
         objects: Vec::new(),
     };
     let proxy_id = stage_sidecar(&mut staged, spec, &argv::container_name(dispatch))?;
+    let stage = format!("{name} create");
+    let create = argv::create_argv(spec).map_err(|detail| staged.fail(&stage, &detail))?;
     let worker_id = staged.run(
-        &format!("{name} create"),
-        &argv::create_argv(spec),
+        &stage,
+        &create,
         Some((ObjectKind::Container, argv::container_name(dispatch))),
         true,
     )?;
