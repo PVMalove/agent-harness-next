@@ -3,6 +3,7 @@
    "really empty" and "the server failed" never look alike (UX review of #1296). */
 import { useI18n } from "../i18n";
 import type { Screen } from "../screens/useScreen";
+import { Loading } from "./Loading";
 
 export function ScreenState<T>({ screen, noun }: { screen: Screen<T>; noun: string }) {
   const { t } = useI18n();
@@ -22,13 +23,7 @@ export function ScreenState<T>({ screen, noun }: { screen: Screen<T>; noun: stri
       </div>
     );
   }
-  if (screen.loading) {
-    return (
-      <p className="ds-note ds-loading" role="status" aria-live="polite">
-        {t("Загрузка…")}
-      </p>
-    );
-  }
+  if (screen.loading) return <Loading />;
   return null;
 }
 

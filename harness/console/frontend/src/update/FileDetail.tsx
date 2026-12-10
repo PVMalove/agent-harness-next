@@ -3,7 +3,7 @@
    update_harness.diff, read only for the open file, with the decision strip under it), «Seed» (the
    seed files of the seed mode) and «Миграция store» (the runtime-store plan from the store facts;
    the console never migrates). */
-import { PipeTabs, Switch } from "../ds";
+import { Loading, PipeTabs, Switch } from "../ds";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { TabPanel } from "../views/Tabs";
@@ -39,7 +39,7 @@ function DiffBox({ file }: { file: DiffFile }) {
   return (
     <pre className="ds-upd-diff" data-scroll="text" tabIndex={0} aria-label={t("Изменения файла")}>
       {!screen.data ? (
-        <span className="ds-upd-line ds-upd-hunk">{t("загружается…")}</span>
+        <span className="ds-upd-line ds-upd-hunk"><Loading inline label={t("загружается…")} /></span>
       ) : text ? (
         text.split("\n").map((line, index) => (
           <span key={index} className={lineClass(line)}>

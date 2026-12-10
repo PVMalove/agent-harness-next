@@ -12,3 +12,5 @@ export { RelatedTiles } from "./RelatedTiles";
 export type { Tile } from "./RelatedTiles";
 export { Switch } from "./Switch";
 export { LedgerAbsent, ScreenState } from "./ScreenState";
+export { Loading } from "./Loading";
+export type { LoadingProps } from "./Loading";

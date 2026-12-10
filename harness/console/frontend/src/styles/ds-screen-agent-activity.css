@@ -276,9 +276,9 @@
 .ds-aa-cmd code { color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
 .ds-aa-rm-head-l b { color: var(--ds-fg); }
 .ds-aa-git-sum { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
-.ds-aa-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--ds-raised); font-family: var(--ds-sans); }
-.ds-aa-seg button { padding: 2px 9px; border: 0; border-radius: 6px; background: none; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; cursor: pointer; }
-.ds-aa-seg button[aria-pressed="true"] { background: var(--ds-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07); color: var(--ds-fg); }
+.ds-aa-scope { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--ds-raised); font-family: var(--ds-sans); }
+.ds-aa-scope button { padding: 2px 9px; border: 0; border-radius: 6px; background: none; color: var(--ds-muted); font-size: var(--ds-fs-1); font-weight: 600; cursor: pointer; }
+.ds-aa-scope button[aria-pressed="true"] { background: var(--ds-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07); color: var(--ds-fg); }
 .ds-aa-dirty { display: flex; flex-direction: column; gap: 4px; padding: 8px 11px; border-radius: 10px; background: var(--ds-warn-bg); font-size: var(--ds-fs-1); }
 .ds-aa-dirty b { display: inline-flex; align-items: center; gap: 6px; }
 .ds-aa-dirty-row,
@@ -367,7 +367,9 @@
 .ds-aa-gantt-track { position: relative; height: 28px; overflow: hidden; border-radius: 8px; background: var(--ds-surface); }
 .ds-aa-seg { position: absolute; top: 3px; bottom: 3px; display: flex; align-items: center; min-width: 6px; padding: 0 8px; overflow: hidden; border-radius: 6px; font-size: var(--ds-fs-1); font-weight: 600; white-space: nowrap; }
 .ds-aa-seg span { overflow: hidden; text-overflow: ellipsis; }
-.ds-aa-seg-done { border: 1px solid var(--ds-line-strong); background: var(--ds-hover); color: var(--ds-muted); }
+/* A short finished step lies under the next one: its min-width never covers the active bar's label. */
+.ds-aa-seg { z-index: 1; }
+.ds-aa-seg-done { z-index: 0; border: 1px solid var(--ds-line-strong); background: var(--ds-hover); color: var(--ds-muted); }
 .ds-aa-seg-active { background: var(--ds-accent); color: var(--ds-on-accent); }
 .ds-aa-seg-wait { border: 1.5px dashed var(--ds-dot-warn); background: var(--ds-warn-bg); color: var(--ds-warn); }
 .ds-aa-seg-block { border: 1px solid var(--ds-dot-err); background: var(--ds-err-bg); color: var(--ds-err); }
@@ -395,7 +397,7 @@
 .ds-aa-rate-line { fill: none; stroke: var(--ds-fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ds-aa-rate-dot { fill: var(--ds-surface); stroke: var(--ds-fg); stroke-width: 1.6; }
 .ds-aa-rate-peak { fill: var(--ds-dot-ok); stroke: var(--ds-surface); stroke-width: 1.6; }
-.ds-aa-bars { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 9px; }
+.ds-aa-bars { display: flex; flex: 1; flex-direction: column; justify-content: flex-start; gap: 9px; }
 .ds-aa-bar-row { display: grid; grid-template-columns: 124px minmax(0, 1fr) 34px; align-items: center; gap: 10px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
 .ds-aa-bar-row > b { color: var(--ds-fg); font-family: var(--ds-mono); text-align: right; }
 .ds-aa-load-row { grid-template-columns: 94px minmax(0, 1fr) 96px; }
@@ -409,7 +411,7 @@
 .ds-aa-mini-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: var(--ds-raised); }
 .ds-aa-mini-cell span { color: var(--ds-faint); font-size: var(--ds-fs-1); }
 .ds-aa-mini-cell b { overflow: hidden; font-family: var(--ds-mono); font-size: var(--ds-fs-2); text-overflow: ellipsis; white-space: nowrap; }
-.ds-aa-bullets { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 12px; }
+.ds-aa-bullets { display: flex; flex: 1; flex-direction: column; justify-content: flex-start; gap: 12px; }
 .ds-aa-bullet { display: flex; flex-direction: column; gap: 5px; }
 .ds-aa-bullet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ds-fs-s); }
 .ds-aa-bullet-head > span { color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }

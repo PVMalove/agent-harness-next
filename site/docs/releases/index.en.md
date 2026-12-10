@@ -13,7 +13,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 ## v2.2.0 — 9 December 2026 {.ah-release-title}
 
-<p class="ah-release-meta">Added: 9 · Changed: 3 · Fixed: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Open on GitHub</a></p>
+<p class="ah-release-meta">Added: 10 · Changed: 3 · Fixed: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Open on GitHub</a></p>
 
 <p class="ah-release-summary">Highlights: web console v4. All 13 sections moved to the new design with a floating sidebar, a `⌘K` palette and light and dark themes. The screens got new server data: the dispatch brief in reports, the FMEA trigger feed, commit checks, the general Repo Map and capability contents. Console snapshots build faster, and the runtime store reads collections in pages and no longer meets the frame limit.</p>
 
@@ -30,6 +30,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
     - **[Capability contents in Project]:** The Project screen shows the number of files, skills and hooks of every capability, counted from the install plan. (#1417)
     - **[Skill profile writes]:** The Skill profiles tab in Settings applies changes with the `configuration-skill-profiles` command: it checks the file digest, validates the document and writes `.harness/skill-profiles.json` atomically. (#1417)
     - **[Paged store reads]:** The runtime store `state.read` request has an optional `page` field (protocol 1.10, ADR 0049): the `audit` collection is read in pages and no longer meets the 15 MiB frame limit. A client reads the whole collection as before when the runtime is older than 1.10. Restart `harness-runtime` to remove the limit risk. (#1417)
+    - **[Loading indicator]:** While a console section waits for its data, it shows a hopping mini mascot with a caption that names what is loading, so loading no longer looks like "no data" or "No sessions yet". Under `prefers-reduced-motion` the mascot stands still; the console mascot no longer has a floor shadow. (#1419)
 
     **Changed**
 
@@ -42,12 +43,15 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
     - **[Decisions snapshot]:** Home and the decisions section read reports and dispatches from the runtime store by path, so the decisions snapshot no longer fails with `malformed_request` on a large store. (#1417)
     - **[Names on Home]:** Topology nodes and health links on Home take their accessible name from the visible text and pass the axe check. (#1417)
     - **[Label and update tests]:** The test of English labels of reports and orchestration reads the sources of the new design, and the test of a refused `harness update` does not count runtime state as a harness file. (#1417)
+    - **[Commits switch]:** The "Whole batch / role" switch on the Commits tab of Agent activity sits in the branch row again and no longer stretches into a pale strip over the header and the commit rows. (#1419)
+    - **[Minor console defects]:** On the Timeline a short finished step no longer covers the start of the active bar's label, the Step age and Load and Retry rows on Statistics start at the top of their cards, and the role caption in Skill profiles wraps instead of cutting off the token estimate. (#1419)
+    - **[Flaky tests]:** Two tests that failed at random without a code change and turned CI red are removed: the ledger cache release in console snapshots and the `dispatch wait` poll with heartbeats. (#1419)
 
 ## v2.1.5 — 8 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 6 · Changed: 1 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.1.5">Open on GitHub</a></p>
 
-<p class="ah-release-summary">Highlights: skill profiles. A project describes them in `.harness/skill-profiles.json`, the main checkout and a user worktree see the `interactive` profile, and an external Claude Code or Codex worker sees only the skills of its role's profile pinned in the brief; `harness context-budget` and `harness health` estimate the startup context against a budget, and the token estimator is calibrated on Codex and Claude Code measurements.</p>
+<p class="ah-release-summary">Highlights: choosing the skills for each role. A project sets in `.harness/skill-profiles.json` which skills each role sees: an external Claude Code or Codex worker gets only the skills of its role's profile pinned in the brief, and the main checkout and a user worktree get the `interactive` profile; `harness context-budget` and `harness health` estimate the startup context against a budget, and the token estimator is calibrated on Codex and Claude Code measurements.</p>
 
 ??? note "Full notes"
 

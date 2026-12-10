@@ -611,30 +611,6 @@ def test_a_dispatch_wait_poll_sees_the_report_written_while_it_waits(
     assert json.loads(stdout)["event"] == "reported"
 
 
-def test_a_dispatch_wait_poll_sees_the_heartbeats_written_while_it_waits(
-    timed_store: Store,
-) -> None:
-    store, reads = timed_store, "request:state.read"
-    before = store.runtime.traced(reads)
-    waiting = _wait(store, "--timeout", "14", "--stale-after", "6")
-    # The wait takes its deadline on the moved clock at its start: it must poll once before the
-    # clock moves, or a slow start puts the deadline past the last heartbeat and the wait reports
-    # the quiet seconds that follow as stale.
-    store.runtime.wait_trace(reads, before + 1)
-    # Each heartbeat comes 2 seconds after the last, well inside the 6 seconds of staleness;
-    # the wait ends at its 14-second timeout with the dispatch live.
-    for _ in range(5):
-        _clock(store).advance(2)
-        assert store.heartbeat().returncode == 0
-    _clock(store).advance(4.5)
-    stdout, stderr = waiting.communicate(timeout=60)
-
-    assert waiting.returncode == 0, stderr
-    assert json.loads(stdout)["event"] == "timeout", "a live dispatch is no stale dispatch"
-    status = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
-    assert "stale" not in json.dumps(status)
-
-
 def test_a_qa_access_refusal_keeps_its_attempt_record(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:

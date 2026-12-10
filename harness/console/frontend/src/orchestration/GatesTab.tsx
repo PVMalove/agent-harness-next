@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { DecisionPanel } from "../decisions/DecisionPanel";
-import { ScreenState } from "../ds";
+import { Loading, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
 import { ABORT_REASON, FIX_APPLY_REASON, RECOVERY_COMMANDS, resumeText } from "../routes/Recovery";
@@ -146,7 +146,7 @@ export function GatesTab({ data, batch, onBatch }: { data: OrchestrationSnapshot
         <div className="ds-orch-block ds-orch-rule">
           <span className="ds-orch-label">{t("Команды координатора (каталог decisions)")}</span>
           {commands === null ? (
-            <p className="ds-orch-note">{t("Загрузка каталога команд…")}</p>
+            <Loading label={t("Загрузка каталога команд…")} />
           ) : commands.length === 0 ? (
             <p className="ds-orch-note">{t("Команд решений в каталоге нет")}</p>
           ) : (

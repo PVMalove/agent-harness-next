@@ -5,7 +5,7 @@
    server's confirmation and binds a cleanup to the digest of the plan shown here. */
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Panel } from "../ds";
+import { Loading, Panel } from "../ds";
 import { Icon } from "../icons";
 import { reasonText, useI18n } from "../i18n";
 import type { CommandDescriptor } from "../ws/jobs";
@@ -161,7 +161,7 @@ function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onR
       className="ds-hx-panel"
       fill
       title={t("Каталог команд Harness")}
-      meta={<span className="ds-hx-mono" id="harness-commands-count">{commands === null ? t("Загрузка каталога команд…") : t("{shown} из {total} · job сервера", { shown: shown.length, total: all.length })}</span>}
+      meta={<span className="ds-hx-mono" id="harness-commands-count">{commands === null ? <Loading inline label={t("Загрузка каталога команд…")} /> : t("{shown} из {total} · job сервера", { shown: shown.length, total: all.length })}</span>}
     >
       <div className="ds-hx-chips" role="group" aria-label={t("Группы команд")}>
         <button type="button" aria-pressed={filter === "all"} onClick={() => onFilter("all")}>{t("Все")} {all.length}</button>

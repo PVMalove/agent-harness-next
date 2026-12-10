@@ -4,6 +4,7 @@
    and memory budgets. Below come the files of the map by graph step from the seeds with the reason
    each one is in, the memory pointers, and the files left out with the reason. The comparison
    with the general map of the same commit closes the head. */
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
 import type { ContextMap, ExclusionReason, GraphVia, MapFile, SeedSource } from "../ws/contextMap";
@@ -55,7 +56,7 @@ export function RepoMapTab({ map, error }: { map: ContextMap | null; error: stri
       </div>
     );
   }
-  if (!map) return <div className="ds-aa-empty">{t("Загрузка…")}</div>;
+  if (!map) return <Loading />;
   const seeds = Object.entries(map.seeds) as [SeedSource, number][];
   const seedTotal = seeds.filter(([source]) => source !== "memory").reduce((total, [, count]) => total + count, 0);
   const steps = map.steps.filter((step) => step.step >= 0).sort((a, b) => a.step - b.step);

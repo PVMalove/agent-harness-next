@@ -14,7 +14,7 @@ import type { CheckFilter } from "../diagnostics/CheckList";
 import { downloadJson, exportName, exportPayload } from "../diagnostics/exportReport";
 import { FeaturesView } from "../diagnostics/FeaturesView";
 import { togglePlan } from "../diagnostics/togglePlan";
-import { PageHeader, PipeTabs } from "../ds";
+import { Loading, PageHeader, PipeTabs } from "../ds";
 import { Icon } from "../icons";
 import { checkTitle, groupLabel, useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
@@ -238,7 +238,7 @@ export function Diagnostics() {
             }
           />
         ) : (
-          !features.error && <p className="ds-empty">{t("Функции загружаются…")}</p>
+          !features.error && <Loading label={t("Функции загружаются…")} />
         )}
       </TabPanel>
 

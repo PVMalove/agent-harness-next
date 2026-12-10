@@ -1,6 +1,7 @@
 /* The «Хронология batch» tab of a session (#1388): the audit chronology of its batch
    (reports.timeline), newest first, on the vertical rail of «События». Only recorded facts; the
    agents' reasoning is never shown. */
+import { Loading } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import type { Screen } from "../screens/useScreen";
@@ -24,7 +25,7 @@ export function BatchEvents({ screen }: { screen: Screen<BatchTimeline> }) {
       </p>
     );
   }
-  if (!screen.data) return <div className="ds-aa-empty">{t("Загрузка…")}</div>;
+  if (!screen.data) return <Loading />;
   const events = [...screen.data.events].reverse().slice(0, EVENT_LIMIT);
   if (!events.length) return <div className="ds-aa-empty">{t("Событий нет.")}</div>;
   return (

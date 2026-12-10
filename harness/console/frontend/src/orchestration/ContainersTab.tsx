@@ -5,7 +5,7 @@
    ledger's, never runtime liveness. Only the re-check is interactive: every other action stays
    disabled with the TUI-only reason (routes/ContainerRoute.tsx `pageActions`). */
 import { useState } from "react";
-import { ScreenState } from "../ds";
+import { Loading, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
 import { roleName } from "../steps/ActivityViews";
 import { shortDispatch } from "../dispatchId";
@@ -271,7 +271,7 @@ export function ContainersTab({ containers, batch, onBatch }: { containers: Cont
               </div>
             </>
           ) : (
-            <p className="ds-empty">{screen.error ? t("Состояние контейнерного запуска не получено") : t("Маршрут загружается…")}</p>
+            screen.error ? <p className="ds-empty">{t("Состояние контейнерного запуска не получено")}</p> : <Loading label={t("Маршрут загружается…")} />
           )}
         </section>
       </div>

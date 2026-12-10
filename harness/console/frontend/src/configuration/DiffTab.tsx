@@ -5,6 +5,7 @@
    the history of `.harness/config_versions` with «+ Сохранить текущую». Every write runs through
    the confirmed configuration job; restoring a version stays in the TUI. */
 import { useState } from "react";
+import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { CONFIG_NAMES, parseConfiguration } from "../ws/projectScreens";
@@ -31,7 +32,7 @@ function VersionView({ id }: { id: string }) {
       </p>
     );
   }
-  if (!version) return <p className="ds-cf-empty">{t("Читаю версию…")}</p>;
+  if (!version) return <Loading label={t("Читаю версию…")} />;
   if (version.error) {
     return (
       <p className="ds-alert ds-alert-err" role="alert" id="configuration-version-error">

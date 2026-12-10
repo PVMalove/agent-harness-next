@@ -224,27 +224,15 @@
   font-size: var(--ds-fs-2);
   text-align: center;
 }
-.ds-bd-mascot-stage { position: relative; display: block; width: 48px; height: 72px; }
-/* The drawing carries its own floor shadow; it is cut off, and the shadow below stays on the floor. */
+.ds-bd-mascot-stage { position: relative; display: block; width: 48px; height: 84px; }
 .ds-bd-mascot {
   position: absolute;
-  bottom: 4px;
+  bottom: 0;
   left: 0;
   width: 48px;
-  height: 62px;
-  clip-path: inset(0 0 6% 0);
-  transform-origin: 50% 94%;
+  height: 65px;
+  transform-origin: 50% 100%;
   animation: ds-bd-mascot-jump 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-.ds-bd-mascot-shadow {
-  position: absolute;
-  bottom: 2px;
-  left: 8px;
-  width: 32px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ds-line-strong);
-  animation: ds-bd-mascot-shadow 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 /* One hop: a squat before the push, a stretch on the way up, a squash on landing, then a rest. */
 @keyframes ds-bd-mascot-jump {
@@ -256,15 +244,10 @@
   72% { transform: translateY(0) scale(1.07, 0.92); }
   84% { transform: translateY(0) scale(0.99, 1.02); }
 }
-@keyframes ds-bd-mascot-shadow {
-  0%, 14%, 72%, 100% { transform: scale(1); opacity: 1; }
-  46% { transform: scale(0.62); opacity: 0.45; }
-}
 @keyframes ds-bd-updating-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .ds-bd-updating,
-  .ds-bd-mascot,
-  .ds-bd-mascot-shadow { animation: none; }
+  .ds-bd-mascot { animation: none; }
 }
 
 /* The ticket drawer: a modal dialog floating at the right edge; the whole drawer scrolls */

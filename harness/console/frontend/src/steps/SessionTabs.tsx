@@ -10,7 +10,7 @@
    thinking, tool inputs or raw JSON. */
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { PipeTabs } from "../ds";
+import { Loading, PipeTabs } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { useConsole } from "../useConsole";
@@ -256,7 +256,7 @@ function Thread({ session, steps, live, footer }: { session: RosterDispatch; ste
     <>
       <div className="ds-aa-thread" id="work-chat" ref={log} role="log" aria-live="polite" aria-label={t("Сессия")} tabIndex={0} data-scroll="text">
         <StreamNote page={steps.page} error={steps.error} />
-        {!count ? <div className="ds-aa-empty">{steps.page || steps.error ? t("Шагов пока нет") : t("Загрузка…")}</div> : null}
+        {!count ? steps.page || steps.error ? <div className="ds-aa-empty">{t("Шагов пока нет")}</div> : <Loading /> : null}
         {turns(steps.steps).map(({ step, results }, index, all) => {
           const [, label, tone] = look(step.kind);
           if (step.kind === "output" || step.kind === "log") {
@@ -408,7 +408,7 @@ function Access({ context, error }: { context: WorkerContext | null; error: stri
       </p>
     );
   }
-  if (!context) return <div className="ds-aa-empty">{t("Загрузка…")}</div>;
+  if (!context) return <Loading />;
   const rows: [string, string, string][] = [
     ...(context.failure_kind || context.failure_error
       ? [["Причина", context.failure_error || context.failure_kind, "err"] as [string, string, string]]

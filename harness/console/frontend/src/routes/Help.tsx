@@ -5,7 +5,7 @@
    invented. The page only reads. */
 import { useState } from "react";
 import { blockText, blocks, countItems, Markdown } from "../help/Markdown";
-import { PageHeader, Panel, PipeTabs, RelatedTiles } from "../ds";
+import { Loading, PageHeader, Panel, PipeTabs, RelatedTiles } from "../ds";
 import type { Tile } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
@@ -109,7 +109,7 @@ export function Help() {
   const guideBody = (at: number, label: string, extra?: React.ReactNode) => (
     <Panel id={`help-section-${at}`} fill scroll="text" title={sections[at]?.title ?? label} label={sections[at]?.title ?? label}>
       {extra}
-      {sections[at] ? <Markdown text={sections[at]!.markdown} title={sections[at]!.title} /> : <p className="ds-empty">{screen.error ? "" : t("Справка загружается…")}</p>}
+      {sections[at] ? <Markdown text={sections[at]!.markdown} title={sections[at]!.title} /> : screen.error ? <p className="ds-empty" /> : <Loading label={t("Справка загружается…")} />}
     </Panel>
   );
   const hits = needle

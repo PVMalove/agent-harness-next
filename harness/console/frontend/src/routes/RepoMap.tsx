@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { downloadJson } from "../diagnostics/exportReport";
-import { PageHeader, PipeTabs } from "../ds";
+import { Loading, PageHeader, PipeTabs } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
 import { Banner } from "../repomap/Banner";
@@ -119,7 +119,7 @@ export function RepoMap() {
         </>}
       />
       {error && <p role="alert" className="ds-alert ds-alert-err" data-code={error}>{t(ERROR_LABELS[error] ?? "Не удалось прочитать Repo Map")}</p>}
-      {!facts ? (error ? null : <p className="ds-empty">{t("Читаю снимок Repo Map…")}</p>) : <>
+      {!facts ? (error ? null : <Loading label={t("Читаю снимок Repo Map…")} />) : <>
         <div className="ds-tabs-bar" id="repo-tabs-bar">
           <PipeTabs id="repo" label="Repo Map" tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
           <span className="ds-rm-tabs-meta">

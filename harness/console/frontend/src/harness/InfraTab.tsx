@@ -3,7 +3,7 @@
    the container engine inventory. Every fact is a field of harness.overview; the container rows
    of the cleanup plans come from harness.maintenance. */
 import type { ReactNode } from "react";
-import { Panel } from "../ds";
+import { Loading, Panel } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import type { HarnessOverview, MaintenanceView } from "../ws/screens";
@@ -42,7 +42,7 @@ function RuntimePanel({ overview }: { overview: HarnessOverview | null }) {
       title={t("Runtime store и Audit chain")}
       meta={store ? <Pill tone="ok">{store.authority}</Pill> : <Pill tone="idle">{t("нет данных")}</Pill>}
     >
-      {!overview ? <p className="ds-hx-faint">{t("Состояние харнесса загружается…")}</p> : (
+      {!overview ? <Loading label={t("Состояние харнесса загружается…")} /> : (
         <>
           <dl className="ds-hx-kv">
             <Kv label="Authority">{store?.authority ?? t("нет данных")}</Kv>
@@ -151,7 +151,7 @@ function ContainersPanel({ overview, maintenance, onPlan }: { overview: HarnessO
         ? <Pill tone="ok">{t("daemon отвечает")}</Pill>
         : <Pill tone="err">{t("daemon не отвечает")}</Pill>)}<span className="ds-hx-mono ds-hx-faint" id="harness-engine-line">{line}</span></>}
       label={t("Движок контейнеров")}
-      meta={<span className="ds-hx-mono" id="harness-container-plan">{planned === null ? t("План обслуживания загружается…") : t("очистка контейнеров: {count} в плане soft/hard", { count: planned })}</span>}
+      meta={<span className="ds-hx-mono" id="harness-container-plan">{planned === null ? <Loading inline label={t("План обслуживания загружается…")} /> : t("очистка контейнеров: {count} в плане soft/hard", { count: planned })}</span>}
     >
       {engine && (
         <dl className="ds-hx-kv ds-hx-kv-4" id="harness-engine">

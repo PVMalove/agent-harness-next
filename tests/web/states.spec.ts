@@ -114,3 +114,23 @@ test("empty: a valid snapshot without checks", async ({ page }) => {
   await expect(chip(page)).toHaveAttribute("data-status", "empty");
   await expect(page.locator("h1")).toHaveText("Данных пока нет");
 });
+
+test("loading: the mini mascot hops until the snapshot, and stands still under reduced motion", async ({ page }) => {
+  let answer: (() => void) | null = null;
+  await mockSocket(page, (ws, request) => {
+    if (request.type === "home.snapshot") answer = () => snapshot(ws, request);
+  });
+  await page.goto(`${base()}/#/`);
+  const status = page.locator('#home [role="status"][aria-busy="true"]');
+  await expect(status).toHaveText("Загрузка снимка «Главной»…");
+  await expect(page.locator("#home")).not.toContainText("нет данных");
+  const mascot = status.locator(".ds-loading-mascot");
+  await expect.poll(() => mascot.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  expect(await mascot.evaluate((el) => getComputedStyle(el).animationName)).toBe("ds-loading-hop");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await mascot.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  await expect.poll(() => answer !== null).toBe(true);
+  answer!();
+  await expect(status).toHaveCount(0);
+  await expect(page.locator(".ds-home-kpis")).toBeVisible();
+});

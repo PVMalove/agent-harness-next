@@ -2,7 +2,7 @@
    the four base artifacts, the QA attempts and runs of the chosen batch's ticket and the report
    results by role; on the right the chronology of the chosen batch (reports.timeline). The client
    never recomputes a cell: a stale one stays stale. */
-import { Panel } from "../ds";
+import { Loading, Panel } from "../ds";
 import { useI18n } from "../i18n";
 import type { ReportsSnapshot } from "../ws/ledger";
 import { dispatchLabel } from "./format";
@@ -198,7 +198,7 @@ function Chronology({ ledger, batchId, onBatch }: { ledger: ReportsSnapshot; bat
           </div>
         </>
       ) : (
-        !screen.error && <p className="ds-rp-empty">{t("Загрузка…")}</p>
+        !screen.error && <Loading />
       )}
     </Panel>
   );
