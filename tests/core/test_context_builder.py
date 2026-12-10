@@ -1992,7 +1992,24 @@ def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> Non
     package = build_context_package(repo, base, candidate, min_starting_files=1)
 
     assert [card.id for card in package.precedent_cards] == ["0001-base-module"]
-    assert "docs/adr/archive/0001-base-module.md" in package.file_hashes
+    assert package.precedent_cards[0].title == "Base module"
+    assert package.precedent_cards[0].summary == "The base contract."
+
+
+def test_a_matched_adr_precedent_is_a_card_without_its_full_text(tmp_path: Path) -> None:
+    """A long matched ADR stays a precedent card; its full text is reached through memory."""
+    adr_body = "# Base module\n\nКонтракт базового модуля.\n\n" + "Подробности решения. " * 5000
+    repo, base, candidate = _two_commit_repo(
+        tmp_path,
+        {"pkg/base.py": "value = 1\n", "docs/adr/0001-base-module.md": adr_body},
+        {"pkg/base.py": "value = 2\n"},
+    )
+
+    package = build_context_package(repo, base, candidate, min_starting_files=1)
+
+    assert [card.id for card in package.precedent_cards] == ["0001-base-module"]
+    assert "docs/adr/0001-base-module.md" not in package.file_hashes
+    assert package.estimated_tokens < estimate_tokens(adr_body)
 
 
 @pytest.mark.parametrize(

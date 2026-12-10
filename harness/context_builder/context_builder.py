@@ -600,12 +600,8 @@ def _related_tests(
 
 def _precedent_cards(
     repository: Path, commit: str, files: list[str], keywords: set[str]
-) -> list[tuple[str, PrecedentCard]]:
-    """Сформировать пары (путь ADR, карточка) релевантных прецедентов на основе ключевых слов.
-
-    Путь возвращается рядом с карточкой: ADR во вложенном каталоге `docs/adr/` не восстанавливается
-    из `id` карточки.
-    """
+) -> list[PrecedentCard]:
+    """Сформировать карточки релевантных ADR-прецедентов на основе ключевых слов."""
     adr_files: list[str] = sorted(
         path for path in files if path.startswith("docs/adr/") and path.endswith(".md")
     )
@@ -631,7 +627,7 @@ def _precedent_cards(
             (score, path, PrecedentCard(id=stem, title=title, summary=summary))
         )
     scored.sort(key=lambda entry: (-entry[0], entry[1]))
-    return [(path, card) for _, path, card in scored]
+    return [card for _, _, card in scored]
 
 
 def _markdown_sections(text: str) -> list[SectionPointer]:
@@ -939,14 +935,14 @@ def build_context_package(
         )
 
     keywords: set[str] = _keywords_for(starting_paths)
-    precedents: list[tuple[str, PrecedentCard]] = _precedent_cards(
+    precedent_cards: list[PrecedentCard] = _precedent_cards(
         repository, candidate_commit, files, keywords
     )
-    precedent_cards: list[PrecedentCard] = [card for _, card in precedents]
 
-    included_paths: list[str] = sorted(
-        set(starting_paths) | set(related_tests) | {path for path, _ in precedents}
-    )
+    # A precedent stays a card, so the package neither embeds nor charges the ADR's full text.
+    # With memory enabled, the role reaches that text through the memory section's ADR pointers;
+    # otherwise the card's summary is all the package gives.
+    included_paths: list[str] = sorted(set(starting_paths) | set(related_tests))
     contents: dict[str, str] = {
         path: _redact_symbols(
             _read_file(repository, candidate_commit, path), redact_symbol_patterns
