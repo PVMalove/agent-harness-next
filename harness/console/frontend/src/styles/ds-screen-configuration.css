@@ -261,8 +261,9 @@ select.ds-cf-ctl { min-width: 118px; cursor: pointer; }
 .ds-cf-role[data-active] { border-color: var(--ds-fg); background: var(--ds-surface); }
 .ds-cf-role-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ds-cf-role-main b { overflow: hidden; font-family: var(--ds-mono); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
-.ds-cf-role-main small { display: inline-flex; align-items: center; gap: 5px; overflow: hidden; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: nowrap; }
-.ds-cf-role-main .ds-dot { width: 6px; height: 6px; }
+/* The meta wraps in a narrow column: the token estimate is never cut to «≈(». */
+.ds-cf-role-main small { display: block; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+.ds-cf-role-main .ds-dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: middle; }
 .ds-cf-role select.ds-cf-ctl { min-width: 0; width: 112px; }
 .ds-cf-new { display: inline-flex; align-items: center; gap: 5px; }
 .ds-cf-new .ds-cf-ctl { width: 116px; }

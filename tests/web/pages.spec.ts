@@ -194,3 +194,19 @@ test("under prefers-reduced-motion no element of the live pages animates", async
     expect(moving, `#/${route}`).toEqual([]);
   }
 });
+
+test("the timeline's active bar keeps its label in front of a short finished step", async ({ page }) => {
+  await mockSocket(page);
+  await open(page, "agent-activity", 1440);
+  await page.getByRole("tab", { name: "Таймлайн" }).click();
+  await expect(page.locator(".ds-aa-gantt-track .ds-aa-seg").first()).toBeAttached();
+  // The point just inside each wide active label's start belongs to the active bar, not to a done stub.
+  const covered = await page.locator('.ds-aa-gantt-track .ds-aa-seg[data-tone="active"] span').evaluateAll((labels) =>
+    labels
+      .map((label) => label.getBoundingClientRect())
+      .filter((box) => box.width > 20)
+      .map((box) => document.elementFromPoint(box.left + 2, box.top + box.height / 2)?.closest(".ds-aa-seg")?.getAttribute("data-tone") ?? null),
+  );
+  expect(covered.length).toBeGreaterThan(0);
+  expect(new Set(covered)).toEqual(new Set(["active"]));
+});
