@@ -1,11 +1,12 @@
 //! The engine sequences of the runtime over `&dyn Engine`: observe, launch and its rollback,
 //! inspect, objects, remove, stop, kill and logs. None of them lists or removes a volume.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
@@ -217,6 +218,18 @@ pub struct LaunchFailure {
     pub objects: Vec<(ObjectKind, String)>,
     pub removals: Vec<String>,
 }
+
+impl std::fmt::Display for LaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)?;
+        if !self.removals.is_empty() {
+            write!(f, "; {}", self.removals.join("; "))?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for LaunchFailure {}
 
 /// Remove `objects` by name, newest first; best effort, each result is evidence only.
 pub fn rollback(engine: &dyn Engine, objects: &[(ObjectKind, String)]) -> Vec<String> {
@@ -564,6 +577,33 @@ pub fn inspect(engine: &dyn Engine, id: &str) -> Inspection {
     result
 }
 
+/// The role of an object among the objects of a dispatch. The declaration order is the removal
+/// order: worker, then sidecar, then network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ObjectRole {
+    Worker,
+    Proxy,
+    Network,
+}
+
+impl ObjectRole {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Worker => "worker",
+            Self::Proxy => "proxy",
+            Self::Network => "network",
+        }
+    }
+}
+
+/// A role compares equal to its name, so callers that still match the text keep working.
+impl PartialEq<&str> for ObjectRole {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// One container or network the harness created for a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Object {
@@ -572,8 +612,7 @@ pub struct Object {
     pub id: String,
     pub name: String,
     pub dispatch: String,
-    /// `worker`, `proxy` or `network`.
-    pub role: String,
+    pub role: ObjectRole,
     /// The engine status of a container; `present` for a network.
     pub state: String,
     /// The `harness.execution` label, absent on objects of the Python executor.
@@ -592,28 +631,25 @@ fn listed_ids(engine: &dyn Engine, command: &[&str], filters: &[String]) -> Opti
 
 /// The role an object name has among the objects of `dispatch`: its worker, sidecar and network,
 /// or the command containers, sidecar and network of a QA run `<worker>-qa<attempt>`.
-fn role_of(name: &str, dispatch: &str) -> Option<&'static str> {
+fn role_of(name: &str, dispatch: &str) -> Option<ObjectRole> {
     let worker = argv::container_name(dispatch);
     if name == worker {
-        return Some("worker");
+        return Some(ObjectRole::Worker);
     }
     if name == argv::proxy_name(dispatch) {
-        return Some("proxy");
+        return Some(ObjectRole::Proxy);
     }
-    if name == argv::network_name(dispatch) {
-        return Some("network");
-    }
-    if name == argv::egress_network_name(&worker) {
-        return Some("network");
+    if name == argv::network_name(dispatch) || name == argv::egress_network_name(&worker) {
+        return Some(ObjectRole::Network);
     }
     let rest = name.strip_prefix(&worker)?.strip_prefix("-qa")?;
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let suffix = rest[digits..].strip_prefix('-')?;
     match (digits, suffix) {
         (0, _) | (_, "") => None,
-        (_, "proxy") => Some("proxy"),
-        (_, "net" | "egress-net") => Some("network"),
-        _ => Some("worker"),
+        (_, "proxy") => Some(ObjectRole::Proxy),
+        (_, "net" | "egress-net") => Some(ObjectRole::Network),
+        _ => Some(ObjectRole::Worker),
     }
 }
 
@@ -663,7 +699,7 @@ fn labelled(
         // The engine filter only narrows the search: every object is checked against its labels.
         if labels.get(LABEL_REPOSITORY).and_then(Value::as_str) != Some(repository)
             || dispatch_id.is_some_and(|wanted| wanted != dispatch)
-            || (role == "network") == container
+            || (role == ObjectRole::Network) == container
         {
             continue;
         }
@@ -686,7 +722,7 @@ fn labelled(
                 .to_owned(),
             name: name.to_owned(),
             dispatch: dispatch.to_owned(),
-            role: role.to_owned(),
+            role,
             state,
             execution: labels
                 .get(LABEL_EXECUTION)
@@ -755,14 +791,6 @@ pub struct Removal {
     pub failed: Vec<(String, String)>,
 }
 
-fn role_order(role: &str) -> u8 {
-    match role {
-        "worker" => 0,
-        "proxy" => 1,
-        _ => 2,
-    }
-}
-
 /// Remove objects dispatch by dispatch: worker, then sidecar, then network.
 ///
 /// The worker goes by a plain `rm`: the engine itself refuses a running container. The sidecar
@@ -779,7 +807,7 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
     }
     for dispatch in dispatches {
         let mut group: Vec<&Object> = objects.iter().filter(|o| o.dispatch == dispatch).collect();
-        group.sort_by_key(|item| role_order(&item.role));
+        group.sort_by_key(|item| item.role);
         let mut gone_so_far = true;
         for item in group {
             let label = format!("{} {}", item.kind.as_str(), item.name);
@@ -795,10 +823,10 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
                 gone_so_far = false;
                 continue;
             }
-            let argv = match item.role.as_str() {
-                "worker" => strings(&[name, "rm", &item.id]),
-                "proxy" => strings(&[name, "rm", "--force", &item.id]),
-                _ => strings(&[name, "network", "rm", &item.id]),
+            let argv = match item.role {
+                ObjectRole::Worker => strings(&[name, "rm", &item.id]),
+                ObjectRole::Proxy => strings(&[name, "rm", "--force", &item.id]),
+                ObjectRole::Network => strings(&[name, "network", "rm", &item.id]),
             };
             let (ok, detail, answered) = ask(engine, &argv);
             if ok {
@@ -836,21 +864,80 @@ pub fn kill(engine: &dyn Engine, id: &str) -> (bool, String) {
     (ok, output)
 }
 
+/// The most of the engine's standard error a failed `logs` reports.
+const LOGS_ERROR_LIMIT: u64 = 4 * 1024;
+
+/// The file a stream is written to before it replaces `path`.
+fn staging(path: &Path) -> PathBuf {
+    let mut staged = path.as_os_str().to_owned();
+    staged.push(".streaming");
+    PathBuf::from(staged)
+}
+
+/// Run `<engine> logs` with its streams straight in the two staging files and wait for it.
+fn stream_logs(engine: &dyn Engine, id: &str, staged: &[PathBuf; 2]) -> io::Result<()> {
+    let out = File::create(&staged[0])?;
+    let err = File::create(&staged[1])?;
+    let argv = strings(&[engine.kind().as_str(), "logs", id]);
+    let mut attached = engine.spawn(&argv, out, err).map_err(io::Error::other)?;
+    let started = Instant::now();
+    let exit = loop {
+        match attached.try_wait() {
+            Ok(Some(exit)) => break exit,
+            Ok(None) if started.elapsed() < ENGINE_TIMEOUT => thread::sleep(crate::POLL),
+            Ok(None) => {
+                attached.kill();
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!(
+                        "{argv:?} did not end in {} seconds",
+                        ENGINE_TIMEOUT.as_secs()
+                    ),
+                ));
+            }
+            Err(err) => {
+                attached.kill();
+                return Err(err);
+            }
+        }
+    };
+    if exit.code == Some(0) {
+        return Ok(());
+    }
+    let mut detail = Vec::new();
+    File::open(&staged[1])?
+        .take(LOGS_ERROR_LIMIT)
+        .read_to_end(&mut detail)?;
+    let detail = String::from_utf8_lossy(&detail);
+    let detail = detail.trim();
+    Err(io::Error::other(match (detail.is_empty(), exit.code) {
+        (false, _) => detail.to_owned(),
+        (true, Some(code)) => format!("exit code {code}"),
+        (true, None) => "killed by a signal".to_owned(),
+    }))
+}
+
 /// Save the worker's standard output and error to the two files.
 ///
+/// The bytes go from the engine CLI straight into files beside the targets, without decoding or
+/// buffering, and replace the targets only when the CLI succeeded: on an error both targets are
+/// unchanged and no staging file remains.
+///
 /// # Errors
-/// The engine refused or did not answer, or a file could not be written.
+/// The id looks like an option, the engine refused or did not answer in time, or a file could not
+/// be written.
 pub fn logs(engine: &dyn Engine, id: &str, stdout: &Path, stderr: &Path) -> io::Result<()> {
     if flag_like(id) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, refused_id(id)));
     }
-    let answer = engine.run(
-        &strings(&[engine.kind().as_str(), "logs", id]),
-        ENGINE_TIMEOUT,
-    );
-    if !answer.ok() {
-        return Err(io::Error::other(answer.output()));
+    let staged = [staging(stdout), staging(stderr)];
+    let saved = stream_logs(engine, id, &staged)
+        .and_then(|()| fs::rename(&staged[0], stdout))
+        .and_then(|()| fs::rename(&staged[1], stderr));
+    if saved.is_err() {
+        for path in &staged {
+            let _ = fs::remove_file(path);
+        }
     }
-    fs::write(stdout, answer.stdout.as_bytes())?;
-    fs::write(stderr, answer.stderr.as_bytes())
+    saved
 }

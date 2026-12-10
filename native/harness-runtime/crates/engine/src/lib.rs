@@ -214,11 +214,18 @@ pub fn cli(kind: Kind) -> std::sync::Arc<dyn Engine> {
     std::sync::Arc::new(Cli(kind))
 }
 
+/// The most of one stream of an engine answer the runtime keeps: an answer is JSON or a short
+/// message, and a cut answer does not parse, which reads as an engine that did not answer.
+const ANSWER_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// Read a stream up to [`ANSWER_LIMIT`], then discard the rest so a full pipe never stalls the
+/// CLI.
 fn drain(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stream.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
+        let _ = stream.by_ref().take(ANSWER_LIMIT).read_to_end(&mut bytes);
+        let _ = io::copy(&mut stream, &mut io::sink());
+        String::from_utf8_lossy_owned(bytes)
     })
 }
 
@@ -236,21 +243,37 @@ fn own_binary(kind: Kind, argv: &[String]) -> Result<(&String, &[String]), Strin
     Ok((binary, args))
 }
 
-/// An attached engine CLI: the leader of its own process group.
+/// An engine CLI the runtime started: the leader of its own process group when attached. It is
+/// killed and reaped when it is dropped before it ended, so no exit path leaks the process.
 struct CliRun {
     child: Child,
 }
 
 impl Attached for CliRun {
     fn try_wait(&mut self) -> io::Result<Option<Exit>> {
-        Ok(self.child.try_wait()?.map(|status| Exit {
-            code: status.code(),
-        }))
+        match self.child.try_wait() {
+            Ok(status) => Ok(status.map(|status| Exit {
+                code: status.code(),
+            })),
+            // A CLI that cannot be waited for is never left behind.
+            Err(err) => {
+                self.kill();
+                Err(err)
+            }
+        }
     }
 
     fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+impl Drop for CliRun {
+    fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            self.kill();
+        }
     }
 }
 
@@ -296,21 +319,22 @@ fn run_cli(kind: Kind, argv: &[String], timeout: Duration) -> Answer {
         return Answer::silent(format!("{binary}: no output pipes"));
     };
     let (stdout, stderr) = (drain(stdout), drain(stderr));
+    // From here every return, and a panic, reaps the CLI through the guard's `Drop`.
+    let mut run = CliRun { child };
     let started = Instant::now();
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
+        match run.try_wait() {
+            Ok(Some(exit)) => {
                 return Answer {
                     answered: true,
-                    code: status.code(),
+                    code: exit.code,
                     stdout: stdout.join().unwrap_or_default(),
                     stderr: stderr.join().unwrap_or_default(),
                 };
             }
             Ok(None) if started.elapsed() < timeout => thread::sleep(POLL),
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                run.kill();
                 return Answer::silent(format!(
                     "{binary} did not answer in {} seconds",
                     timeout.as_secs()
@@ -318,5 +342,34 @@ fn run_cli(kind: Kind, argv: &[String], timeout: Duration) -> Answer {
             }
             Err(err) => return Answer::silent(format!("{binary}: {err}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_keeps_at_most_the_answer_limit_and_reads_the_rest() {
+        let size = ANSWER_LIMIT + 1024;
+
+        // 0xff is never UTF-8: each kept byte becomes one replacement character.
+        let text = drain(io::repeat(0xff).take(size)).join().expect("drain");
+
+        assert_eq!(u64::try_from(text.chars().count()).ok(), Some(ANSWER_LIMIT));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dropped_cli_run_leaves_no_process_behind() {
+        let child = Command::new("sleep").arg("30").spawn().expect("sleep");
+        let pid = child.id();
+
+        drop(CliRun { child });
+
+        assert!(
+            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "process {pid} is still there"
+        );
     }
 }

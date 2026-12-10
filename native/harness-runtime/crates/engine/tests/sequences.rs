@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use engine::argv::Spec;
 use engine::facts::Mode;
-use engine::ops::{self, ObjectKind, WorkerState};
+use engine::ops::{self, ObjectKind, ObjectRole, WorkerState};
 use engine::plan::{HostUser, Labels, Plan};
-use engine::{Answer, Engine, Kind, Scripted};
+use engine::{Answer, Engine, Kind, Run, Scripted};
 use serde_json::json;
 
 const ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -194,20 +194,20 @@ fn native_network_inspection_only_removes_the_requested_dispatchs_owned_network(
 #[test]
 fn remove_goes_worker_sidecar_network_and_stops_at_a_running_worker() {
     let engine = Scripted::new(Kind::Podman);
-    let object = |id: &str, role: &str, kind| ops::Object {
+    let object = |id: &str, role: ObjectRole, kind| ops::Object {
         engine: Kind::Podman,
         kind,
         id: id.to_owned(),
-        name: role.to_owned(),
+        name: role.as_str().to_owned(),
         dispatch: "d1".to_owned(),
-        role: role.to_owned(),
+        role,
         state: "exited".to_owned(),
         execution: None,
     };
     let objects = [
-        object(NET, "network", ObjectKind::Network),
-        object(OTHER, "proxy", ObjectKind::Container),
-        object(ID, "worker", ObjectKind::Container),
+        object(NET, ObjectRole::Network, ObjectKind::Network),
+        object(OTHER, ObjectRole::Proxy, ObjectKind::Container),
+        object(ID, ObjectRole::Worker, ObjectKind::Container),
     ];
     engine
         .answer(&["podman", "rm"], Answer::success("ok"))
@@ -304,6 +304,12 @@ fn a_failed_stage_rolls_back_every_attempted_object_newest_first() {
         ]
     );
     assert_eq!(failure.removals.len(), 4);
+    assert_eq!(
+        failure.to_string(),
+        format!("{}; {}", failure.detail, failure.removals.join("; "))
+    );
+    let error: &dyn std::error::Error = &failure;
+    assert!(error.source().is_none());
     no_volume(&engine);
 }
 
@@ -313,15 +319,7 @@ fn stop_kill_and_logs_use_the_engine_of_the_row() {
     engine
         .answer(&["podman", "stop"], Answer::success(ID))
         .answer(&["podman", "kill"], Answer::success(ID))
-        .answer(
-            &["podman", "logs"],
-            Answer {
-                answered: true,
-                code: Some(0),
-                stdout: "out\n".to_owned(),
-                stderr: "err\n".to_owned(),
-            },
-        );
+        .attach(&["podman", "logs"], Run::finish("out\n", "err\n", 0));
     let dir = std::env::temp_dir().join(format!("engine-logs-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
 
@@ -385,7 +383,7 @@ fn an_object_id_that_looks_like_a_flag_never_reaches_the_engine() {
         id: flag.to_owned(),
         name: "harness-d1".to_owned(),
         dispatch: "d1".to_owned(),
-        role: "worker".to_owned(),
+        role: ObjectRole::Worker,
         state: "exited".to_owned(),
         execution: None,
     };
@@ -393,4 +391,50 @@ fn an_object_id_that_looks_like_a_flag_never_reaches_the_engine() {
     assert_eq!(removal.failed.len(), 1, "{removal:?}");
 
     assert_eq!(engine.calls(), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn logs_keep_binary_bytes_and_a_failed_read_changes_no_file() {
+    let engine = Scripted::new(Kind::Podman);
+    engine.attach(
+        &["podman", "logs"],
+        Run::finish(vec![0xff, 0x00, 0xfe], vec![0x80, b'\n'], 0),
+    );
+    let dir = std::env::temp_dir().join(format!("engine-binary-logs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let (out, err) = (dir.join("stdout.log"), dir.join("stderr.log"));
+
+    ops::logs(&engine, ID, &out, &err).expect("logs");
+
+    assert_eq!(std::fs::read(&out).expect("out"), [0xff, 0x00, 0xfe]);
+    assert_eq!(std::fs::read(&err).expect("err"), [0x80, b'\n']);
+
+    engine.attach(
+        &["podman", "logs"],
+        Run::finish("new", "no such container", 1),
+    );
+    let refused = ops::logs(&engine, ID, &out, &err).expect_err("exit 1");
+    assert!(
+        refused.to_string().contains("no such container"),
+        "{refused}"
+    );
+    assert_eq!(std::fs::read(&out).expect("out"), [0xff, 0x00, 0xfe]);
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("dir")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["stderr.log", "stdout.log"],
+        "no staging file is left"
+    );
+    std::fs::remove_dir_all(dir).expect("cleanup");
 }
