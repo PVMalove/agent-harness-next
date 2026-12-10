@@ -51,7 +51,10 @@ but it does not replace the token limit.
 
 With `schema_version` 5, a `symbol_graph` node lists its low-confidence references
 (`ambiguous-name-ref`) in `ambiguous_references` and `ambiguous_referenced_by`; any other reference
-is `unique-name-ref`, and an import is `import`. The `map_selection` field records which
+is `unique-name-ref`, and an import is `import`. The package treats a Cargo `manifest` edge (the
+root `Cargo.toml` to the workspace member manifests, a package manifest to `src/lib.rs`,
+`src/main.rs`, and `[[bin]]`) as an import. A task map built with seeds holds only the seeds and the
+files reachable from them, so an unreachable file takes no Repo Map budget. The `map_selection` field records which
 policy-allowed files the task map left out and why. Repo Map itself names the reasons `budget` and
 `unreachable` in its `omitted` output field: `budget` means a path from the seeds exists but the
 file did not fit into `repo_map_policy.max_tokens`, and `unreachable` means no path reaches it from
@@ -62,7 +65,12 @@ itself: the file is in Repo Map, but no path reaches it from the starting files 
 never named. The field also keeps the `symbol_graph_depth`, `memory_max_tokens`, `repo_map_tokens`
 (the `estimated_tokens` of Repo Map itself), and `package_max_tokens` of the build, so the console
 shows two gauges: Repo Map against `repo_map_policy.max_tokens` and `symbol_graph` against the
-package budget. A package without `map_selection.reasons_version` was recorded before Repo Map
+package budget. `seed_paths` keeps the build's seeds in brief order: the task files first, then the
+standard files. `context_package_policy.max_starting_files` (default 30) is a ceiling, not a target,
+and the paths over it are recorded in `seeds_truncated`. The `seed_paths` set is part of the package
+identity: when the accepted architect report carries `context_seeds`, the developer gets a new
+package on the same snapshot, seeded with the literal `commit_plan[].expected_paths` and
+`context_seeds.paths`. A package without `map_selection.reasons_version` was recorded before Repo Map
 named its reasons: the console shows its `budget_excluded` and `unreachable` counts as "—" rather
 than a wrong reason. A version 4 package still reads as before, and the console shows the
 confidence of its references as `unknown`.
