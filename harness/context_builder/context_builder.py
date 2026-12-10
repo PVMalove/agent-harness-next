@@ -968,8 +968,13 @@ def build_context_package(
         )
 
     keywords: set[str] = _keywords_for(starting_paths)
+    # A task map keeps only files reachable from its seeds, so an ADR is usually unreachable; it
+    # stays a precedent candidate because `omitted.unreachable` already passed the map policy.
+    omitted_unreachable: list[str] = cast(
+        "dict[str, list[str]]", repo_map_payload.get("omitted") or {}
+    ).get("unreachable", [])
     precedent_cards: list[PrecedentCard] = _precedent_cards(
-        repository, candidate_commit, files, keywords
+        repository, candidate_commit, [*files, *omitted_unreachable], keywords
     )
 
     # A precedent stays a card, so the package neither embeds nor charges the ADR's full text.
