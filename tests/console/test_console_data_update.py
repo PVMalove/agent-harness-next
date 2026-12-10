@@ -85,7 +85,8 @@ def test_a_binary_file_has_no_diff(project: Path) -> None:
 def test_update_diff_stats_count_the_lines_each_file_adds_and_removes(
     project: Path,
 ) -> None:
-    (project / RULES).write_text("LOCAL\nmanaged rule\nEXTRA\n", encoding="utf-8")
+    # Bytes, not text: on Windows write_text would turn every "\n" into "\r\n" and no line would match.
+    (project / RULES).write_bytes(b"LOCAL\nmanaged rule\nEXTRA\n")
 
     assert data.update_diff_stats(project, [RULES, "no/such/file.md"]) == {
         RULES: (0, 2),

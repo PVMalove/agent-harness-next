@@ -118,7 +118,7 @@ const PAGES: PageSpec[] = [
     route: "configuration",
     title: "Настройки",
     blocks: [".ds-pipe", "#configuration-file-state", "#configuration-files", "#configuration-policy", "#configuration-commands"],
-    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры17", "4Профили скиллов2", "5Diff и версии0"],
+    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры127", "4Профили скиллов2", "5Diff и версии0"],
   },
   {
     route: "help",
