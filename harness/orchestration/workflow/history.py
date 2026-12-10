@@ -404,8 +404,15 @@ def _reusable_context_package(
     base_commit: str,
     candidate_commit: str,
     memory_identity: JsonObject | None = None,
+    *,
+    seed_paths: list[str] | None = None,
 ) -> JsonObject | None:
     """Return the current batch's shared package for exactly the same pinned diff.
+
+    With ``seed_paths``, the package must also record the same seed set in
+    ``map_selection.seed_paths`` (issue #1425): accepted ``context_seeds`` give the developer a new
+    package on the same snapshot, and a schema-5 package recorded without the field is rebuilt
+    once. A package without ``map_selection`` (schema 3 and 4) records no seeds and is not compared.
 
     A package is immutable and role-neutral. Architect and developer therefore share the base
     snapshot, and a resumed worker keeps its brief's exact package ID instead of rebuilding or
@@ -431,6 +438,13 @@ def _reusable_context_package(
         if _context_package_estimator_version(package) != TOKEN_ESTIMATOR_VERSION:
             continue
         if package.get("role") != "shared":
+            continue
+        # A package from before schema version 5 has no `map_selection` to hold its seeds.
+        if (
+            seed_paths is not None
+            and "map_selection" in package
+            and package["map_selection"].get("seed_paths") != seed_paths
+        ):
             continue
         if _memory_pointer_mismatch(repo, package) is not None:
             continue

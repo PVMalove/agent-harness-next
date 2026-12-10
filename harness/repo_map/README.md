@@ -19,7 +19,10 @@ Git. Карта помогает агенту выбрать, какие фай�
 4. **Граф.** Worker возвращает факты: сигнатуры, импорты, определения и ссылки. Основной процесс
    применяет к ним политику символов и строит рёбра.
 5. **Ранжирование и бюджет.** С seeds Repo Map сортирует файлы по расстоянию в графе через рёбра
-   высокой и средней уверенности. Без seeds — по входящей степени, затем по пути. Файл входит в
+   высокой и средней уверенности, и в карту задачи входят только seeds и достижимые от них файлы:
+   недостижимый файл не занимает остаток бюджета и попадает в `omitted.unreachable`. Если ни один
+   seed не прошёл нормализацию, Repo Map строит общую карту. Без seeds — по входящей степени, затем
+   по пути. Файл входит в
    карту, если сериализованный JSON вместе с ним укладывается в `max_tokens`. Иначе Repo Map
    пропускает файл и проверяет следующие. Размер кандидата равен приращению длины JSON, поэтому
    отбор линеен по числу файлов, рёбер и диагностик.
@@ -51,7 +54,7 @@ CLI не считает деградацию bundle ошибкой.
 | `token_estimator_version`, `estimated_tokens` | Версия оценщика и консервативная оценка размера самого JSON, включая это поле. |
 | `parser_provenance` | Режим политики (`enforced`/`portable`), её SHA-256 и лимиты. В полном режиме дополнительно: `bundle_mode`, `bundle_source`, теги Python и платформы, `lock_sha256`, `script_hash`, версия ядра, диапазон ABI и хеши грамматик для текущей пары. Поле не раскрывает шаблоны скрытых путей и символов. |
 | `files[]` | `path`; в полном режиме также `signatures[]` и `parser_status` (`ok`, `syntax_error`, `invalid_encoding`, `too_large`). |
-| `edges[]` | `source`, `target`, `kind` (`import`, `unique-name-ref`, `ambiguous-name-ref`), `confidence` (`high`, `medium`, `low`). |
+| `edges[]` | `source`, `target`, `kind` (`import`, `unique-name-ref`, `ambiguous-name-ref`, `manifest`), `confidence` (`high`, `medium`, `low`). |
 | `diagnostics[]` | `code` (`syntax_error`, `invalid_encoding`, `file_too_large`) и `path`. |
 
 Причины деградации (`parser_bundle.DegradationReason`): `offline parser bundle unavailable`,
@@ -141,6 +144,13 @@ Repo Map создаёт `unique-name-ref/medium`, если имя определ
 (`python`, `js`, `go`, `java`, `csharp`). Repo Map выводит семейство из грамматики, которую lock
 назначил расширению (`typescript`, `tsx` и `javascript` — одно семейство `js`). Файл без грамматики
 образует своё семейство. Рёбра низкой уверенности попадают в вывод, но не влияют на ранжирование.
+
+В режиме `full` Repo Map создаёт `manifest/high` из `Cargo.toml` (модуль `manifests.py`): корневой
+манифест workspace связывается с манифестами участников из `[workspace].members` за вычетом
+`exclude` (glob по сегментам, `*` не пересекает `/`), манифест пакета — с `[lib].path` или
+`src/lib.rs`, с `src/main.rs` и с каждым `[[bin]].path`. Цель должна быть среди файлов карты.
+Манифест, который не разбирается как TOML, рёбер не даёт. Path-зависимости `[dependencies]` в рёбра
+не входят. ChangeImpact рёбра `manifest` не использует.
 
 Repo Map выводит сигнатуру, только если каждый символ в ней проходит `redact_symbols` и
 `max_symbol_length`, а длина текста не превышает `max_signature_length`. Синтаксическая ошибка

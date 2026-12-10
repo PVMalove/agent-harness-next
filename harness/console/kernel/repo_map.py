@@ -39,7 +39,7 @@ BUILD_WARNING = (
 )
 
 # Schema v1 enum order: the order relations are listed in.
-EDGE_KINDS = ("import", "unique-name-ref", "ambiguous-name-ref")
+EDGE_KINDS = ("import", "unique-name-ref", "ambiguous-name-ref", "manifest")
 CONFIDENCES = ("high", "medium", "low")
 
 

@@ -125,8 +125,10 @@ def select_within_budget(
 
     В карту попадают рёбра только между выбранными файлами и диагностика только выбранных файлов.
     `payload` должен содержать пустые `files`, `edges` и `diagnostics`; он дополняется результатом.
-    Пропущенный файл из `unreachable` получает в `omitted` причину `unreachable`, остальные — `budget`.
+    Файл из `unreachable` (недостижим от seeds) в карту не отбирается и получает в `omitted`
+    причину `unreachable`; файл, не уместившийся в бюджет, — причину `budget`.
     """
+    unreachable_set = frozenset(unreachable)
     payload["files"], payload["edges"], payload["diagnostics"] = [], [], []
     payload["estimated_tokens"] = 0
     base_ascii, base_non_ascii = _payload_bytes(payload)
@@ -144,6 +146,8 @@ def select_within_budget(
     lists = {"files": _ListBytes(), "edges": _ListBytes(), "diagnostics": _ListBytes()}
     selected: set[str] = set()
     for path in ordered:
+        if path in unreachable_set:
+            continue
         new_edges = [
             index
             for index in incident[path]
@@ -184,7 +188,6 @@ def select_within_budget(
     ]
     sized(payload)
     omitted = sorted(set(ordered) - selected)
-    unreachable_set = frozenset(unreachable)
     payload["omitted"] = {
         "budget": [path for path in omitted if path not in unreachable_set],
         "unreachable": [path for path in omitted if path in unreachable_set],

@@ -427,7 +427,7 @@
           "description": "Максимальное количество связанных тестов в пакете (целое число >= 1, по умолчанию 25)."
         },
         "min_starting_files": {"type": "integer", "minimum": 1, "default": 5, "description": "Минимальное количество стартовых файлов при ручной регистрации Context Package."},
-        "max_starting_files": {"type": "integer", "minimum": 1, "default": 10, "description": "Максимальное количество стартовых файлов в Context Package."},
+        "max_starting_files": {"type": "integer", "minimum": 1, "default": 30, "description": "Потолок, а не целевое число стартовых файлов в Context Package: seeds берутся в порядке брифа, отрезанные потолком пути записываются в map_selection.seeds_truncated."},
         "section_index_min_tokens": {"type": "integer", "minimum": 1, "default": 20000, "description": "Порог оценки токенов, начиная с которого Markdown- или Python-файл попадает в Context Package как индекс разделов или символов с диапазонами строк, а не целиком (целое число, по умолчанию 20000)."}
       }
     },

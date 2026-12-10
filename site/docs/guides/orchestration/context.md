@@ -62,7 +62,10 @@ Coordinator берёт индекс, только если он дешевле �
 
 С `schema_version` 5 вершина `symbol_graph` перечисляет ссылки низкой уверенности
 (`ambiguous-name-ref`) в `ambiguous_references` и `ambiguous_referenced_by`; остальные ссылки имеют
-вид `unique-name-ref`, а импорты — `import`. Поле `map_selection` записывает, какие разрешённые
+вид `unique-name-ref`, а импорты — `import`. Ребро Cargo `manifest` (корневой `Cargo.toml` →
+манифесты участников workspace, манифест пакета → `src/lib.rs`, `src/main.rs`, `[[bin]]`) пакет
+учитывает как импорт. Карта задачи с seeds содержит только seeds и достижимые от них файлы, поэтому
+недостижимый файл не занимает бюджет Repo Map. Поле `map_selection` записывает, какие разрешённые
 политикой файлы не вошли в карту задачи и почему. Причины `budget` и `unreachable` называет сама
 Repo Map в поле выдачи `omitted`: `budget` — путь от seeds есть, но файл не поместился в
 `repo_map_policy.max_tokens`; `unreachable` — пути от seeds нет. `omitted` не входит в
@@ -72,7 +75,12 @@ Repo Map в поле выдачи `omitted`: `budget` — путь от seeds е
 политика, только считаются и не называются. Ещё поле хранит `symbol_graph_depth`,
 `memory_max_tokens`, `repo_map_tokens` (`estimated_tokens` самой Repo Map) и `package_max_tokens`
 сборки, поэтому консоль показывает две шкалы: Repo Map против `repo_map_policy.max_tokens` и
-`symbol_graph` против бюджета пакета. Пакет без `map_selection.reasons_version` записан до того, как
+`symbol_graph` против бюджета пакета. `seed_paths` хранит seeds сборки в порядке брифа: сначала
+файлы задачи, затем стандартные файлы. `context_package_policy.max_starting_files` (по умолчанию
+30) — потолок, а не целевое число, и пути сверх него записываются в `seeds_truncated`. Набор
+`seed_paths` входит в идентичность пакета: если принятый отчёт architect содержит `context_seeds`,
+developer получает новый пакет на том же snapshot с seeds из литеральных
+`commit_plan[].expected_paths` и `context_seeds.paths`. Пакет без `map_selection.reasons_version` записан до того, как
 Repo Map стала называть причины: консоль показывает его счётчики `budget_excluded` и `unreachable`
 как «—», а не как неверную причину. Пакет версии 4 читается, как раньше, а консоль показывает
 уверенность его ссылок как `unknown`.

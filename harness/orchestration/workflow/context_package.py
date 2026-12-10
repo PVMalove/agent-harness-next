@@ -89,6 +89,34 @@ def show_context_package(args: argparse.Namespace) -> JsonObject:
         return package
 
 
+def _task_seed_paths(root: Path, batch: JsonObject) -> list[str]:
+    """The task seeds of the batch's shared package, in brief order (issue #1425).
+
+    After an accepted architect report with ``context_seeds``: the literal
+    ``commit_plan[].expected_paths`` in entry order, then ``context_seeds.paths``. A glob entry
+    such as ``tests/**`` names no file and is not a seed. Otherwise the preflight
+    ``expected_files``, so a batch without ``context_seeds`` keeps its earlier package.
+    """
+    from harness.orchestration.core.constants import ACCEPTED_DECISIONS
+    from harness.orchestration.workflow import commit_plan as plan_rules
+    from harness.orchestration.workflow.history import _pending_report
+
+    for item in plan_rules.decided_entries(batch, "architect", ACCEPTED_DECISIONS):
+        seeds = _pending_report(root, batch, item).get("context_seeds")
+        if not isinstance(seeds, dict):
+            break
+        planned = [
+            path
+            for entry in batch.get("commit_plan", [])
+            for path in entry.get("expected_paths", [])
+            if isinstance(path, str) and not any(char in path for char in "*?[")
+        ]
+        return list(dict.fromkeys([*planned, *seeds["paths"]]))
+    scope = batch.get("scope_preflight")
+    expected_files = scope.get("expected_files", []) if isinstance(scope, dict) else []
+    return [path for path in expected_files if isinstance(path, str)]
+
+
 def _persist_context_package(
     repo: Path,
     root: Path,
@@ -127,8 +155,21 @@ def _persist_context_package(
         ).hexdigest(),
         "selection_policy": "fts-type-quota-v1",
     }
+    # The task seeds come first, the standard files after them; the seed set is part of the
+    # package identity, so new seeds on the same snapshot build a new package.
+    seed_files = list(
+        dict.fromkeys(
+            [
+                *_task_seed_paths(root, batch),
+                "AGENTS.md",
+                "README.md",
+                ".harness/orchestration/roles/common.md",
+                ".harness/orchestration/contract.py",
+            ]
+        )
+    )
     reusable = _reusable_context_package(
-        repo, root, batch, package_base, snapshot, identity
+        repo, root, batch, package_base, snapshot, identity, seed_paths=seed_files
     )
     required = list(dict.fromkeys(starting_files or []))
     if any(
@@ -197,16 +238,6 @@ def _persist_context_package(
         "diagnostic": memory.get("diagnostic", ""),
         "identity": identity,
     }
-    scope = batch.get("scope_preflight")
-    expected_files = scope.get("expected_files", []) if isinstance(scope, dict) else []
-    task_files = [path for path in expected_files if isinstance(path, str)]
-    seed_files = [
-        *task_files,
-        "AGENTS.md",
-        "README.md",
-        ".harness/orchestration/roles/common.md",
-        ".harness/orchestration/contract.py",
-    ]
     try:
         built = build_context_package(
             repo,

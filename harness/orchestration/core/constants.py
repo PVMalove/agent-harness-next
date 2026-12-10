@@ -599,6 +599,7 @@ REPORT_OPTIONAL_FIELDS = {
     "qa_stages",
     "commit_plan",
     "scope_extension",
+    "context_seeds",
 }
 # Per-stage evidence of a clean-room QA run (issue #618): the preparation commands, then the gate, in
 # one checkout. ``qa_stages`` is present only when the project declares ``qa_preparation``; a report
@@ -739,7 +740,7 @@ DEFAULT_CONTEXT_PACKAGE_POLICY = {
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20_000,
 }
 DEFAULT_EXECUTION_POLICY = {

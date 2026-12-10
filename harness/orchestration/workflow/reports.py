@@ -1720,6 +1720,89 @@ def scope_extension_paths(report: JsonObject) -> list[str]:
     return paths
 
 
+def _validate_context_seeds(
+    report: JsonObject, dispatch: JsonObject, repo: Path | None
+) -> None:
+    """An architect's optional ``context_seeds`` (issue #1425) names the extra read inputs of the
+    developer package: ``{"paths": [...], "reason": "..."}`` of literal tracked files at the
+    snapshot that the Repo Map policy allows, no more than ``max_starting_files``."""
+    if "context_seeds" not in report:
+        return
+
+    def refuse(message: str, hint: str) -> CoordinatorError:
+        return CoordinatorError(
+            f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID
+        )
+
+    if dispatch.get("role") != "architect":
+        raise refuse(
+            "only an architect completion report carries context_seeds",
+            "drop context_seeds from the completion report",
+        )
+    seeds = report["context_seeds"]
+    if (
+        not isinstance(seeds, dict)
+        or set(seeds) != {"paths", "reason"}
+        or not _non_empty(seeds.get("reason"))
+    ):
+        raise refuse(
+            "completion report context_seeds must be {\"paths\": [...], \"reason\": \"...\"} "
+            "with a non-empty reason",
+            "report context_seeds as an object with a list of tracked file paths and the "
+            "reason the developer needs them",
+        )
+    paths = _strings(seeds["paths"], "completion report context_seeds.paths")
+    for path in paths:
+        if (
+            path.startswith("/")
+            or "\\" in path
+            or ".." in path.split("/")
+            or any(character in path for character in "*?[")
+        ):
+            raise refuse(
+                f"completion report context_seeds path {path!r} is not a canonical "
+                "repository-relative literal path",
+                "name tracked files without a leading '/', a backslash, '..' or glob "
+                "characters (*, ?, [)",
+            )
+    unique = list(dict.fromkeys(paths))
+    ceiling = core_config._context_package_policy(
+        core_config._config(repo) if repo is not None else {}
+    )["max_starting_files"]
+    if len(unique) > ceiling:
+        raise refuse(
+            f"completion report context_seeds names {len(unique)} paths, over "
+            f"max_starting_files={ceiling}",
+            f"name at most {ceiling} files the developer must read first",
+        )
+    if repo is None:
+        return
+    snapshot = cast(str, dispatch["snapshot_commit"])
+    from harness.orchestration.core.git_utils import _git
+    from harness.repo_map.policy import load_policy, path_allowed
+
+    tracked = set(
+        _git(repo, "ls-tree", "-r", "-z", "--name-only", snapshot, "--", *unique).split(
+            "\0"
+        )
+    )
+    untracked = [path for path in unique if path not in tracked]
+    if untracked:
+        raise refuse(
+            f"completion report context_seeds path {untracked[0]!r} is not tracked at the "
+            f"snapshot {snapshot}",
+            "name only files tracked at the dispatch snapshot_commit",
+        )
+    policy = load_policy(repo / ".harness" / "orchestration.json", explicit=False)
+    denied = [path for path in unique if not path_allowed(path, policy)]
+    if denied:
+        raise refuse(
+            f"completion report context_seeds path {denied[0]!r} is excluded by the Repo Map "
+            "policy",
+            "drop paths that repo_map_policy or the built-in Repo Map exclusions forbid",
+        )
+
+
 def _validate_report(
     report: JsonObject,
     dispatch: JsonObject,
@@ -1778,6 +1861,7 @@ def _validate_report(
     _validate_tooling_blocker(report, dispatch)
     _validate_incomplete_items(report, role)
     _validate_reported_commit_plan(report, dispatch, allowed_paths)
+    _validate_context_seeds(report, dispatch, repo)
     for field in ("output", "next_coordinator_action"):
         if not _non_empty(report[field]):
             raise CoordinatorError(

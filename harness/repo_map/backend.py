@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -17,6 +17,7 @@ from harness.repo_map import parser_bundle
 from harness.repo_map.bundle_worker import FileFacts
 from harness.repo_map.git_source import Blob, read_blobs
 from harness.repo_map.graph import Diagnostic
+from harness.repo_map.manifests import MANIFEST_NAME
 from harness.repo_map.policy import RepoMapPolicy
 
 # `degradation_reason` of a `full` map: the contract field is required even when nothing degraded.
@@ -34,6 +35,8 @@ class ParseOutcome:
     facts: dict[str, FileFacts]
     diagnostics: list[Diagnostic]
     extension_grammars: dict[str, str]
+    # Content of the `Cargo.toml` blobs already read for parsing: source of `manifest` edges.
+    manifests: dict[str, bytes] = field(default_factory=dict)
 
     @classmethod
     def degraded(cls, reason: str, provenance: dict[str, object]) -> ParseOutcome:
@@ -189,4 +192,9 @@ class BundleParserBackend:
             facts,
             diagnostics,
             bundle.worker_extensions,
+            manifests={
+                path: blob.content
+                for path, blob in blobs.items()
+                if Path(path).name == MANIFEST_NAME and blob.content
+            },
         )

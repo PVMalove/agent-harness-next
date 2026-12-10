@@ -223,7 +223,7 @@ Every value in optional `context_package_policy` is an integer ≥ 1.
 | `context_package_policy.symbol_graph_depth` | Default `2`: symbol/import graph traversal depth during assembly. |
 | `context_package_policy.max_related_tests` | Default `25`: related-test limit. Exceeding it fails package assembly, without silently truncating tests. |
 | `context_package_policy.min_starting_files` | Default `5`: minimum starting-file count for manual registration. |
-| `context_package_policy.max_starting_files` | Default `10`: maximum starting-file count. |
+| `context_package_policy.max_starting_files` | Default `30`: a ceiling, not a target starting-file count. The package takes the seeds in brief order, then the standard files; paths over the ceiling are recorded in `map_selection.seeds_truncated`. |
 | `context_package_policy.section_index_min_tokens` | Default `20000`: threshold at which a large Markdown/Python file may enter as a section/symbol index with line ranges. |
 
 Constraints: `min_starting_files ≤ max_starting_files`, headroom is below the window, and
@@ -253,7 +253,7 @@ The managed example uses higher `max_tokens: 260000` and `context_window_tokens:
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20000
   }
 }

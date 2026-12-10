@@ -331,7 +331,8 @@ def _import_and_reference_graphs(
     """Разделить рёбра Repo Map на граф импортов, аддитивный граф ссылок по именам и его часть
     низкой уверенности: ссылки только вида `ambiguous-name-ref`, без `unique-name-ref` той же пары.
 
-    Импорт всегда `import`/`high`; ссылка вне третьего графа — `unique-name-ref`/`medium`.
+    Импорт всегда `import`/`high`, ребро Cargo `manifest`/`high` тоже идёт в граф импортов;
+    ссылка вне третьего графа — `unique-name-ref`/`medium`.
     """
     entries: object = payload.get("edges")
     if not isinstance(entries, list):
@@ -351,7 +352,8 @@ def _import_and_reference_graphs(
         kind: object = edge.get("kind")
         if not isinstance(source, str) or not isinstance(target, str):
             continue
-        if kind == "import":
+        # A Cargo `manifest` edge links files as firmly as an import, so it joins the import graph.
+        if kind in ("import", "manifest"):
             import_graph.setdefault(source, set()).add(target)
         elif kind in ("unique-name-ref", "ambiguous-name-ref"):
             reference_graph.setdefault(source, set()).add(target)
@@ -494,8 +496,13 @@ def _map_selection(
     symbol_graph_depth: int,
     memory_max_tokens: int,
     package_max_tokens: int | None,
+    seed_paths: list[str],
+    seeds_truncated: list[str],
 ) -> dict[str, object]:
     """Что карта задачи оставила за бортом и почему, с точными счётчиками.
+
+    `seed_paths` — seeds вызова без повторов (входит в идентичность пакета), `seeds_truncated` —
+    seeds, которые отрезал потолок `max_starting_files`.
 
     Причины `budget` и `unreachable` берутся из поля `omitted` выдачи Repo Map (только для файлов,
     разрешённых политикой); выдача без него (старый CLI) даёт для них `None` и ни одного пути. Файл
@@ -546,6 +553,8 @@ def _map_selection(
         "symbol_graph_depth": symbol_graph_depth,
         "memory_max_tokens": memory_max_tokens,
         "package_max_tokens": package_max_tokens,
+        "seed_paths": seed_paths,
+        "seeds_truncated": seeds_truncated,
     }
 
 
@@ -781,7 +790,7 @@ def build_context_package(
     *,
     symbol_graph_depth: int = 2,
     min_starting_files: int = 5,
-    max_starting_files: int = 10,
+    max_starting_files: int = 30,
     max_package_size_bytes: int | None = None,
     max_package_tokens: int | None = 80_000,
     max_related_tests: int | None = None,
@@ -819,9 +828,12 @@ def build_context_package(
             f"{len(required)} explicit starting files exceed max_starting_files={max_starting_files}",
             fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
-    repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or list(
-        seed_paths or []
-    )
+    # `max_starting_files` is a ceiling: the seeds keep the caller's (brief) order, and the paths the
+    # ceiling cuts off are recorded in `map_selection` instead of being dropped silently.
+    requested_seeds = list(dict.fromkeys([*required, *(seed_paths or [])]))
+    kept_seeds = requested_seeds[:max_starting_files]
+    truncated_seeds = requested_seeds[max_starting_files:]
+    repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or kept_seeds
     repo_map_seeds = list(dict.fromkeys([*repo_map_seeds, *required]))
     repo_map_payload: dict[str, object] = _run_repo_map(
         repository, candidate_commit, repo_map_seeds
@@ -887,7 +899,7 @@ def build_context_package(
             required=required,
         )
     else:
-        requested = [path for path in [*required, *(seed_paths or [])] if path in files]
+        requested = [path for path in kept_seeds if path in files]
         if not requested:
             requested = [path for path in ("AGENTS.md", "README.md") if path in files]
         if not requested:
@@ -957,6 +969,8 @@ def build_context_package(
         symbol_graph_depth=symbol_graph_depth,
         memory_max_tokens=memory_max_tokens,
         package_max_tokens=max_package_tokens,
+        seed_paths=list(dict.fromkeys(seed_paths or [])),
+        seeds_truncated=truncated_seeds,
     )
 
     related_tests: list[str] = _related_tests(import_graph, files, set(starting_paths))
@@ -968,8 +982,13 @@ def build_context_package(
         )
 
     keywords: set[str] = _keywords_for(starting_paths)
+    # A task map keeps only files reachable from its seeds, so an ADR is usually unreachable; it
+    # stays a precedent candidate because `omitted.unreachable` already passed the map policy.
+    omitted_unreachable: list[str] = cast(
+        "dict[str, list[str]]", repo_map_payload.get("omitted") or {}
+    ).get("unreachable", [])
     precedent_cards: list[PrecedentCard] = _precedent_cards(
-        repository, candidate_commit, files, keywords
+        repository, candidate_commit, [*files, *omitted_unreachable], keywords
     )
 
     # A precedent stays a card, so the package neither embeds nor charges the ADR's full text.

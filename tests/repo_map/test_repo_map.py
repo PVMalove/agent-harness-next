@@ -547,6 +547,187 @@ def test_repo_map_task_map_names_why_each_file_was_left_out(tmp_path: Path) -> N
     assert len(general["files"]) + len(general["omitted"]["budget"]) == 80
 
 
+def test_repo_map_task_map_holds_only_seeds_when_no_edge_reaches_other_files(
+    tmp_path: Path,
+) -> None:
+    """With room to spare, a seed without edges yields a map of only that seed; every other
+    file is named `unreachable`, none `budget`."""
+    repo = tmp_path / "project"
+    commit = _commit_files(
+        repo,
+        {
+            "a.py": "def a() -> None: pass\n",
+            "b.py": "def b() -> None: pass\n",
+            "c.py": "def c() -> None: pass\n",
+        },
+    )
+
+    task = json.loads(
+        repo_map.build_map(
+            repo,
+            commit,
+            100_000,
+            ["b.py"],
+            repo_map.RepoMapPolicy(tier="minimal"),
+            cache_dir=tmp_path / "cache",
+        )
+    )
+
+    assert [item["path"] for item in task["files"]] == ["b.py"]
+    assert task["omitted"] == {"budget": [], "unreachable": ["a.py", "c.py"]}
+
+
+def test_repo_map_task_map_adds_files_reachable_through_an_import_edge(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(
+        repo,
+        {"a.py": "import b\n", "b.py": "def b(): pass\n", "c.py": "def c(): pass\n"},
+    )
+
+    class _Backend:
+        def identity(self) -> str:
+            return "fake-backend-seeds-v1"
+
+        def parse(self, commit: str, paths: list[str]) -> ParseOutcome:
+            records: dict[str, dict[str, object]] = {
+                path: {"path": path, "signatures": [], "parser_status": "ok"}
+                for path in paths
+            }
+            facts = {
+                "a.py": cast(FileFacts, _facts(imports=[("b", 0, [])])),
+                "b.py": cast(FileFacts, _facts(definitions=["b"])),
+                "c.py": cast(FileFacts, _facts(definitions=["c"])),
+            }
+            return ParseOutcome(
+                True, "parser bundle applied", {}, records, facts, [], {".py": "python"}
+            )
+
+    task = json.loads(
+        repo_map.build_map(
+            repo,
+            commit,
+            100_000,
+            ["a.py"],
+            repo_map.RepoMapPolicy(tier="full"),
+            cache_dir=tmp_path / "cache",
+            backend=_Backend(),
+        )
+    )
+
+    assert sorted(item["path"] for item in task["files"]) == ["a.py", "b.py"]
+    assert task["omitted"] == {"budget": [], "unreachable": ["c.py"]}
+
+
+_CARGO_WORKSPACE = {
+    "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n',
+    "crates/a/Cargo.toml": '[package]\nname = "a"\nversion = "0.1.0"\n',
+    "crates/a/src/lib.rs": "pub fn a() {}\n",
+    "crates/b/Cargo.toml": '[package]\nname = "b"\nversion = "0.1.0"\n',
+    "crates/b/src/main.rs": "fn main() {}\n",
+    "notes.txt": "unrelated\n",
+}
+
+
+def test_repo_map_cargo_workspace_reaches_member_manifests_and_crate_roots(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, _CARGO_WORKSPACE)
+    manifests = {
+        path: content.encode()
+        for path, content in _CARGO_WORKSPACE.items()
+        if path.endswith("Cargo.toml")
+    }
+
+    class _Backend:
+        def identity(self) -> str:
+            return "fake-backend-cargo-v1"
+
+        def parse(self, commit: str, paths: list[str]) -> ParseOutcome:
+            records: dict[str, dict[str, object]] = {
+                path: {"path": path, "signatures": [], "parser_status": "ok"}
+                for path in paths
+            }
+            return ParseOutcome(
+                True,
+                "parser bundle applied",
+                {},
+                records,
+                {},
+                [],
+                {".py": "python"},
+                manifests=manifests,
+            )
+
+    task = json.loads(
+        repo_map.build_map(
+            repo,
+            commit,
+            100_000,
+            ["Cargo.toml"],
+            repo_map.RepoMapPolicy(tier="full"),
+            cache_dir=tmp_path / "cache",
+            backend=_Backend(),
+        )
+    )
+
+    assert sorted(item["path"] for item in task["files"]) == [
+        "Cargo.toml",
+        "crates/a/Cargo.toml",
+        "crates/a/src/lib.rs",
+        "crates/b/Cargo.toml",
+        "crates/b/src/main.rs",
+    ]
+    assert task["omitted"]["unreachable"] == ["notes.txt"]
+    assert {
+        "source": "Cargo.toml",
+        "target": "crates/a/Cargo.toml",
+        "kind": "manifest",
+        "confidence": "high",
+    } in task["edges"]
+    assert {
+        "source": "crates/b/Cargo.toml",
+        "target": "crates/b/src/main.rs",
+        "kind": "manifest",
+        "confidence": "high",
+    } in task["edges"]
+    assert all(
+        edge["confidence"] == "high"
+        for edge in task["edges"]
+        if edge["kind"] == "manifest"
+    )
+
+
+def test_cargo_manifest_edges_honour_exclude_explicit_lib_path_and_broken_toml() -> None:
+    from harness.repo_map.manifests import cargo_manifest_edges
+
+    manifests = {
+        "Cargo.toml": b'[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/skip"]\n',
+        "crates/a/Cargo.toml": b'[package]\nname = "a"\n[lib]\npath = "src/core.rs"\n'
+        b'[[bin]]\nname = "tool"\npath = "src/bin/tool.rs"\n',
+        "crates/skip/Cargo.toml": b'[package]\nname = "skip"\n',
+        "crates/broken/Cargo.toml": b"[package\nname=",
+    }
+    paths = {
+        *manifests,
+        "crates/a/src/core.rs",
+        "crates/a/src/lib.rs",
+        "crates/a/src/bin/tool.rs",
+        "crates/skip/src/lib.rs",
+        "crates/broken/src/lib.rs",
+    }
+
+    assert cargo_manifest_edges(manifests, paths) == {
+        ("Cargo.toml", "crates/a/Cargo.toml", "manifest", "high"),
+        ("Cargo.toml", "crates/broken/Cargo.toml", "manifest", "high"),
+        ("crates/a/Cargo.toml", "crates/a/src/core.rs", "manifest", "high"),
+        ("crates/a/Cargo.toml", "crates/a/src/bin/tool.rs", "manifest", "high"),
+        ("crates/skip/Cargo.toml", "crates/skip/src/lib.rs", "manifest", "high"),
+    }
+
+
 def test_repo_map_production_modules_never_import_stdlib_ast() -> None:
     for source_path in (
         ROOT / "harness" / "repo_map" / "repo_map.py",
@@ -692,9 +873,8 @@ def test_repo_map_ranks_the_importer_through_a_source_root_next_to_its_seed(
     assert [item["path"] for item in result["files"]] == [
         "svc_a/services/x.py",
         "svc_a/tests/unit/test_x.py",
-        "a_unrelated.py",
-        "svc_b/services/x.py",
     ]
+    assert result["omitted"]["unreachable"] == ["a_unrelated.py", "svc_b/services/x.py"]
 
 
 def test_repo_map_ranks_normalized_seeds_and_definition_references(
@@ -750,6 +930,8 @@ def test_repo_map_ranks_normalized_seeds_and_definition_references(
         "seed.py",
         "shared.py",
         "medium_user.py",
+    ]
+    assert normalized["omitted"]["unreachable"] == [
         "common_0.py",
         "common_1.py",
         "common_2.py",
@@ -760,19 +942,24 @@ def test_repo_map_ranks_normalized_seeds_and_definition_references(
         "low_user.py",
         "second.py",
     ]
+    general = json.loads(repo_map.build_map(repo, commit, 4000, [], policy))
+    assert {
+        "source": "low_user.py",
+        "target": "first.py",
+        "kind": "ambiguous-name-ref",
+        "confidence": "low",
+    } in general["edges"]
+    assert {
+        "source": "low_user.py",
+        "target": "second.py",
+        "kind": "ambiguous-name-ref",
+        "confidence": "low",
+    } in general["edges"]
+    assert not any(
+        edge["source"] == "common_0.py" and edge["kind"].endswith("name-ref")
+        for edge in general["edges"]
+    )
     assert normalized["edges"] == [
-        {
-            "source": "low_user.py",
-            "target": "first.py",
-            "kind": "ambiguous-name-ref",
-            "confidence": "low",
-        },
-        {
-            "source": "low_user.py",
-            "target": "second.py",
-            "kind": "ambiguous-name-ref",
-            "confidence": "low",
-        },
         {
             "source": "medium_user.py",
             "target": "shared.py",
@@ -792,10 +979,6 @@ def test_repo_map_ranks_normalized_seeds_and_definition_references(
             "confidence": "medium",
         },
     ]
-    assert not any(
-        edge["source"] == "common_0.py" and edge["kind"].endswith("name-ref")
-        for edge in normalized["edges"]
-    )
 
 
 def test_repo_map_enforces_project_policy_and_records_provenance(
