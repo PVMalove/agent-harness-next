@@ -2788,6 +2788,83 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         self._submit(brief["dispatch_id"], self._base_report(brief, "architect"))
         self._decide(batch_id, "accept")
 
+    # -- context_seeds of an architect report (issue #1425) ------------------------------------
+
+    def _live_architect_brief(self) -> JsonObject:
+        batch_id = self._create_batch()["batch_id"]
+        brief = cast(JsonObject, self._dispatch(batch_id, "architect")["brief"])
+        self._start(brief["dispatch_id"])
+        return brief
+
+    def _context_seeds_report(self, brief: JsonObject, paths: list[str]) -> JsonObject:
+        return self._base_report(
+            brief,
+            "architect",
+            context_seeds={"paths": paths, "reason": "the developer reads these files"},
+        )
+
+    def test_report_submit_refuses_context_seeds_over_the_starting_file_ceiling(
+        self,
+    ) -> None:
+        brief = self._live_architect_brief()
+        paths = [f"pkg/module_{index:02}.py" for index in range(31)]
+
+        with self.assertRaisesRegex(coordinator.CoordinatorError, "31 .*max_starting_files=30"):
+            self._submit(brief["dispatch_id"], self._context_seeds_report(brief, paths))
+
+    def test_report_submit_refuses_an_untracked_context_seed(self) -> None:
+        brief = self._live_architect_brief()
+
+        with self.assertRaisesRegex(
+            coordinator.CoordinatorError, "missing.py.*not tracked"
+        ):
+            self._submit(
+                brief["dispatch_id"],
+                self._context_seeds_report(brief, ["README.md", "missing.py"]),
+            )
+
+    def test_report_submit_refuses_a_context_seed_the_repo_map_policy_denies(
+        self,
+    ) -> None:
+        (self.repo / ".harness" / "orchestration.json").write_text(
+            json.dumps({"repo_map_policy": {"deny_paths": ["AGENTS.md"]}}),
+            encoding="utf-8",
+        )
+        brief = self._live_architect_brief()
+
+        with self.assertRaisesRegex(
+            coordinator.CoordinatorError, "AGENTS.md.*Repo Map policy"
+        ):
+            self._submit(
+                brief["dispatch_id"], self._context_seeds_report(brief, ["AGENTS.md"])
+            )
+
+    def test_report_submit_refuses_malformed_or_foreign_context_seeds(self) -> None:
+        brief = self._live_architect_brief()
+        for seeds, message in (
+            ({"paths": ["README.md"]}, "context_seeds must be"),
+            ({"paths": [], "reason": "why"}, "context_seeds.paths"),
+            ({"paths": ["docs/*.md"], "reason": "why"}, "literal"),
+            ({"paths": ["../README.md"], "reason": "why"}, "literal"),
+        ):
+            with (
+                self.subTest(seeds=seeds),
+                self.assertRaisesRegex(coordinator.CoordinatorError, message),
+            ):
+                self._submit(
+                    brief["dispatch_id"],
+                    self._base_report(brief, "architect", context_seeds=seeds),
+                )
+
+    def test_report_submit_accepts_valid_context_seeds(self) -> None:
+        brief = self._live_architect_brief()
+
+        receipt = self._submit(
+            brief["dispatch_id"], self._context_seeds_report(brief, ["README.md"])
+        )
+
+        self.assertEqual(receipt["dispatch_id"], brief["dispatch_id"])
+
     def test_compact_report_receipt_leaves_full_decision_available(self) -> None:
         batch_id = self._create_batch()["batch_id"]
         brief = self._dispatch(batch_id, "architect")["brief"]
