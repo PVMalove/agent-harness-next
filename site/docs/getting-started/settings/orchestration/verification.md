@@ -224,7 +224,7 @@ Repo Map показывает tracked-файлы закреплённого ко
 | `context_package_policy.symbol_graph_depth` | По умолчанию `2`: глубина обхода графа символов и импортов при сборке. |
 | `context_package_policy.max_related_tests` | По умолчанию `25`: предел связанных тестов. Если тестов больше, сборка пакета завершается ошибкой; молча тесты не отбрасываются. |
 | `context_package_policy.min_starting_files` | По умолчанию `5`: минимум стартовых файлов при ручной регистрации. |
-| `context_package_policy.max_starting_files` | По умолчанию `10`: максимум стартовых файлов. |
+| `context_package_policy.max_starting_files` | По умолчанию `30`: потолок, а не целевое число стартовых файлов. Пакет берёт seeds в порядке брифа, затем стандартные файлы; пути сверх потолка записываются в `map_selection.seeds_truncated`. |
 | `context_package_policy.section_index_min_tokens` | По умолчанию `20000`: начиная с этого размера большой Markdown- или Python-файл может войти в пакет оглавлением или индексом символов с диапазонами строк. |
 
 Условия: `min_starting_files ≤ max_starting_files`, резерв меньше окна,
@@ -254,7 +254,7 @@ Package такой конфиг отклонит. Успешная провер�
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20000
   }
 }

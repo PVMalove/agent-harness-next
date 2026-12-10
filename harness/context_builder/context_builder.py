@@ -496,8 +496,13 @@ def _map_selection(
     symbol_graph_depth: int,
     memory_max_tokens: int,
     package_max_tokens: int | None,
+    seed_paths: list[str],
+    seeds_truncated: list[str],
 ) -> dict[str, object]:
     """Что карта задачи оставила за бортом и почему, с точными счётчиками.
+
+    `seed_paths` — seeds вызова без повторов (входит в идентичность пакета), `seeds_truncated` —
+    seeds, которые отрезал потолок `max_starting_files`.
 
     Причины `budget` и `unreachable` берутся из поля `omitted` выдачи Repo Map (только для файлов,
     разрешённых политикой); выдача без него (старый CLI) даёт для них `None` и ни одного пути. Файл
@@ -548,6 +553,8 @@ def _map_selection(
         "symbol_graph_depth": symbol_graph_depth,
         "memory_max_tokens": memory_max_tokens,
         "package_max_tokens": package_max_tokens,
+        "seed_paths": seed_paths,
+        "seeds_truncated": seeds_truncated,
     }
 
 
@@ -783,7 +790,7 @@ def build_context_package(
     *,
     symbol_graph_depth: int = 2,
     min_starting_files: int = 5,
-    max_starting_files: int = 10,
+    max_starting_files: int = 30,
     max_package_size_bytes: int | None = None,
     max_package_tokens: int | None = 80_000,
     max_related_tests: int | None = None,
@@ -821,9 +828,12 @@ def build_context_package(
             f"{len(required)} explicit starting files exceed max_starting_files={max_starting_files}",
             fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
-    repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or list(
-        seed_paths or []
-    )
+    # `max_starting_files` is a ceiling: the seeds keep the caller's (brief) order, and the paths the
+    # ceiling cuts off are recorded in `map_selection` instead of being dropped silently.
+    requested_seeds = list(dict.fromkeys([*required, *(seed_paths or [])]))
+    kept_seeds = requested_seeds[:max_starting_files]
+    truncated_seeds = requested_seeds[max_starting_files:]
+    repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or kept_seeds
     repo_map_seeds = list(dict.fromkeys([*repo_map_seeds, *required]))
     repo_map_payload: dict[str, object] = _run_repo_map(
         repository, candidate_commit, repo_map_seeds
@@ -889,7 +899,7 @@ def build_context_package(
             required=required,
         )
     else:
-        requested = [path for path in [*required, *(seed_paths or [])] if path in files]
+        requested = [path for path in kept_seeds if path in files]
         if not requested:
             requested = [path for path in ("AGENTS.md", "README.md") if path in files]
         if not requested:
@@ -959,6 +969,8 @@ def build_context_package(
         symbol_graph_depth=symbol_graph_depth,
         memory_max_tokens=memory_max_tokens,
         package_max_tokens=max_package_tokens,
+        seed_paths=list(dict.fromkeys(seed_paths or [])),
+        seeds_truncated=truncated_seeds,
     )
 
     related_tests: list[str] = _related_tests(import_graph, files, set(starting_paths))

@@ -739,7 +739,7 @@ DEFAULT_CONTEXT_PACKAGE_POLICY = {
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20_000,
 }
 DEFAULT_EXECUTION_POLICY = {
