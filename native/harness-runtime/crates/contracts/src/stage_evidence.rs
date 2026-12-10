@@ -50,16 +50,40 @@ vocabulary! {
 }
 
 /// A document that breaks the `stage-evidence.v1` schema.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StageEvidenceError(String);
+#[derive(Debug)]
+pub struct StageEvidenceError(Inner);
 
-impl fmt::Display for StageEvidenceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "stage evidence: {}", self.0)
+#[derive(Debug)]
+enum Inner {
+    /// The text is not a document of the schema's shape; the parser error stays the source.
+    Json(serde_json::Error),
+    /// The document parses but breaks a rule of the schema.
+    Schema(String),
+}
+
+impl StageEvidenceError {
+    const fn schema(detail: String) -> Self {
+        Self(Inner::Schema(detail))
     }
 }
 
-impl std::error::Error for StageEvidenceError {}
+impl fmt::Display for StageEvidenceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Inner::Json(err) => write!(f, "stage evidence: {err}"),
+            Inner::Schema(detail) => write!(f, "stage evidence: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for StageEvidenceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.0 {
+            Inner::Json(err) => Some(err),
+            Inner::Schema(_) => None,
+        }
+    }
+}
 
 /// An optional field that must still be present: `null` is a value, a missing key is an error.
 fn required<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -133,7 +157,11 @@ fn is_lower_hex(text: &str, lengths: &[usize]) -> bool {
 
 impl StageEvidence {
     fn validate(&self, index: usize) -> Result<(), StageEvidenceError> {
-        let refuse = |problem: &str| Err(StageEvidenceError(format!("stages[{index}]: {problem}")));
+        let refuse = |problem: &str| {
+            Err(StageEvidenceError::schema(format!(
+                "stages[{index}]: {problem}"
+            )))
+        };
         if self.stage_id.is_empty() {
             return refuse("stage_id must not be empty");
         }
@@ -210,9 +238,11 @@ impl StageEvidenceDocument {
     /// Returns [`StageEvidenceError`] when the text is not JSON or breaks the schema.
     pub fn from_json_str(text: &str) -> Result<Self, StageEvidenceError> {
         let document: Self =
-            serde_json::from_str(text).map_err(|err| StageEvidenceError(err.to_string()))?;
+            serde_json::from_str(text).map_err(|err| StageEvidenceError(Inner::Json(err)))?;
         if document.schema != SCHEMA {
-            return Err(StageEvidenceError(format!("schema must be {SCHEMA:?}")));
+            return Err(StageEvidenceError::schema(format!(
+                "schema must be {SCHEMA:?}"
+            )));
         }
         for (index, stage) in document.stages.iter().enumerate() {
             stage.validate(index)?;
