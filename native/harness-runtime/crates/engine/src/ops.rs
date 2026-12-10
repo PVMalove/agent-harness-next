@@ -307,7 +307,7 @@ pub struct Sidecar {
 /// The IPv4 address the host resolves for each upstream proxy name of the runtime's own
 /// environment. A name the host cannot resolve is left out: the sidecar then reports the
 /// unreachable upstream itself.
-fn upstream_proxy_addresses() -> Vec<(String, Ipv4Addr)> {
+pub(crate) fn host_upstream_proxies() -> Vec<(String, Ipv4Addr)> {
     let mut found: Vec<(String, Ipv4Addr)> = Vec::new();
     for name in argv::PROXY_URL_ENV_NAMES {
         let Some((host, port)) = std::env::var(name)
@@ -368,7 +368,7 @@ fn stage_sidecar(
         engine.kind().default_network().to_owned()
     };
     let stage = format!("{name} create (egress proxy)");
-    let proxy = argv::proxy_argv(spec, base, &upstream_proxy_addresses())
+    let proxy = argv::proxy_argv(spec, base, &engine.upstream_proxies())
         .map_err(|detail| staged.fail(&stage, &detail))?;
     let id = staged.run(
         &stage,

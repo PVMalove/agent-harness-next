@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Write};
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -107,6 +108,8 @@ pub struct Scripted {
     calls: Mutex<Vec<Vec<String>>>,
     /// The containers `stop` or `kill` ended, by name or id, with their exit code.
     ended: Ended,
+    /// The upstream proxies the test set; none by default, whatever the test process runs behind.
+    upstream: Mutex<Vec<(String, Ipv4Addr)>>,
 }
 
 impl Scripted {
@@ -118,7 +121,17 @@ impl Scripted {
             runs: Mutex::new(Vec::new()),
             calls: Mutex::new(Vec::new()),
             ended: Arc::default(),
+            upstream: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Answer these upstream proxy names and addresses as the runtime's own proxies.
+    pub fn upstream(&self, proxies: &[(&str, Ipv4Addr)]) -> &Self {
+        *lock_unpoisoned(&self.upstream) = proxies
+            .iter()
+            .map(|(name, address)| ((*name).to_owned(), *address))
+            .collect();
+        self
     }
 
     /// Run every attached command that starts with `prefix` as `run`; the longest prefix wins.
@@ -214,5 +227,9 @@ impl Engine for Scripted {
             ended: Arc::clone(&self.ended),
             killed: false,
         }))
+    }
+
+    fn upstream_proxies(&self) -> Vec<(String, Ipv4Addr)> {
+        lock_unpoisoned(&self.upstream).clone()
     }
 }

@@ -26,6 +26,7 @@ mod scripted;
 
 use std::fs::File;
 use std::io::{self, Read};
+use std::net::Ipv4Addr;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -184,6 +185,13 @@ pub trait Engine: Send + Sync {
             self.kind().as_str()
         ))
     }
+
+    /// The upstream proxy names the egress sidecar resolves through its hosts, each with its
+    /// IPv4 address. Only [`Cli`] reads them from the runtime's own environment, so an engine of
+    /// a test answers the same argv behind any proxy.
+    fn upstream_proxies(&self) -> Vec<(String, Ipv4Addr)> {
+        Vec::new()
+    }
 }
 
 /// The CLI of an engine: it runs only the binary of its kind.
@@ -206,6 +214,10 @@ impl Engine for Cli {
         stderr: File,
     ) -> Result<Box<dyn Attached>, String> {
         spawn_cli(self.0, argv, stdout, stderr)
+    }
+
+    fn upstream_proxies(&self) -> Vec<(String, Ipv4Addr)> {
+        ops::host_upstream_proxies()
     }
 }
 

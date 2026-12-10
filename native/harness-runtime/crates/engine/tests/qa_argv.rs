@@ -634,6 +634,42 @@ fn the_upstream_proxy_name_is_pinned_in_the_sidecar_hosts_only() {
     );
 }
 
+/// The `--add-host` values of one sidecar create.
+fn added_hosts(argv: &[String]) -> Vec<String> {
+    argv.windows(2)
+        .filter(|pair| pair[0] == "--add-host")
+        .map(|pair| pair[1].clone())
+        .collect()
+}
+
+#[test]
+fn the_sidecar_pins_the_upstream_proxies_of_its_engine_only() {
+    let plan = plan(&["pypi.org"]);
+    let labels = labels();
+    let script = |engine: &Scripted| {
+        engine
+            .answer(&["podman", "network"], Answer::success(NET))
+            .answer(&["podman", "create"], Answer::success(ID))
+            .answer(&["podman", "start"], Answer::success(""));
+    };
+    let pinned = Scripted::new(Kind::Podman);
+    script(&pinned);
+    pinned.upstream(&[("proxy.corp.example", std::net::Ipv4Addr::new(10, 1, 2, 3))]);
+    let plain = Scripted::new(Kind::Podman);
+    script(&plain);
+
+    ops::sidecar(&pinned, &spec(&plan, &labels), "harness-d1-qa2").expect("sidecar");
+    ops::sidecar(&plain, &spec(&plan, &labels), "harness-d1-qa2").expect("sidecar");
+
+    assert_eq!(
+        added_hosts(&pinned.calls()[2]),
+        strings(&["proxy.corp.example:10.1.2.3"])
+    );
+    // A scripted engine has no upstream proxy unless the test sets one, whatever proxy the
+    // test process itself runs behind.
+    assert_eq!(added_hosts(&plain.calls()[2]), Vec::<String>::new());
+}
+
 #[test]
 fn an_upstream_proxy_url_yields_the_name_to_resolve_without_credentials() {
     let host = |url: &str| argv::upstream_proxy_host(url);
