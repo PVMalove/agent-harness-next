@@ -508,10 +508,43 @@ def test_repo_map_cache_large_fixture_measures_cold_warm_limits(tmp_path: Path) 
     tracemalloc.stop()
 
     assert warm == cold
-    assert len(cold.encode("utf-8")) <= 8_000
+    # `omitted` lists the files left out and is not part of the budgeted map.
+    cold_map = json.loads(cold)
+    omitted = cold_map.pop("omitted")
+    assert len(json.dumps(cold_map).encode("utf-8")) <= 8_000
+    assert len(cold_map["files"]) + len(omitted["budget"]) == 500
+    assert omitted["unreachable"] == []
     assert peak_memory < 32_000_000
     assert cold_latency < 10
     assert warm_latency < 10
+
+
+def test_repo_map_task_map_names_why_each_file_was_left_out(tmp_path: Path) -> None:
+    """A task map built with seeds names every left-out file `unreachable` when no edge reaches it
+    from the seeds; the general map of the same commit names them `budget`."""
+    repo = tmp_path / "project"
+    commit = _commit_files(
+        repo,
+        {f"src/module_{index:03}.py": "def run() -> None: pass\n" for index in range(80)},
+    )
+    policy = repo_map.RepoMapPolicy(tier="minimal")
+
+    task = json.loads(
+        repo_map.build_map(repo, commit, 600, ["src/module_079.py"], policy, cache_dir=tmp_path / "cache")
+    )
+    general = json.loads(
+        repo_map.build_map(repo, commit, 600, [], policy, cache_dir=tmp_path / "cache")
+    )
+
+    kept = [item["path"] for item in task["files"]]
+    assert kept[0] == "src/module_079.py"
+    assert task["omitted"]["budget"] == []
+    assert sorted(kept + task["omitted"]["unreachable"]) == sorted(
+        f"src/module_{index:03}.py" for index in range(80)
+    )
+    assert task["omitted"]["unreachable"]
+    assert general["omitted"]["unreachable"] == []
+    assert len(general["files"]) + len(general["omitted"]["budget"]) == 80
 
 
 def test_repo_map_production_modules_never_import_stdlib_ast() -> None:

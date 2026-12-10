@@ -88,8 +88,9 @@
     "policy_excluded": 2,
     "repo_map_files": 5,
     "included": 4,
-    "budget_excluded": 2,
+    "budget_excluded": 1,
     "unreachable": 1,
+    "no_path": 1,
     "excluded_truncated": false
   },
   "excluded": [
@@ -99,7 +100,7 @@
     },
     {
       "path": "huge.py",
-      "reason": "budget"
+      "reason": "unreachable"
     },
     {
       "path": "lone.py",
@@ -141,6 +142,8 @@
   },
   "budgets": {
     "repo_map_max_tokens": 4000,
+    "repo_map_tokens": 3900,
+    "package_max_tokens": 80000,
     "map_tokens": 144,
     "memory_tokens": 59,
     "package_tokens": 1200,

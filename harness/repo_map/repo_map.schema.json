@@ -102,6 +102,16 @@
       }
     },
     "diagnostics": {"type": "array"},
-    "estimated_tokens": {"type": "integer", "minimum": 0}
+    "estimated_tokens": {"type": "integer", "minimum": 0},
+    "omitted": {
+      "description": "Files the map left out, by reason: unreachable has no path from the seeds, budget did not fit max_tokens. Not counted in estimated_tokens. Optional: an older map has no such field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["budget", "unreachable"],
+      "properties": {
+        "budget": {"type": "array", "items": {"type": "string"}},
+        "unreachable": {"type": "array", "items": {"type": "string"}}
+      }
+    }
   }
 }

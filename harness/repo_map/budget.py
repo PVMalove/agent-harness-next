@@ -4,12 +4,16 @@
 ранжированному списку: файл входит в карту, если карта с ним укладывается в бюджет, иначе
 пропускается, и проверяются следующие. Размер кандидата считается приращением длины JSON, а не новой
 сериализацией всей карты, поэтому отбор линеен по числу файлов, рёбер и диагностик.
+
+Пропущенные файлы с причиной перечислены в `omitted`: `unreachable` — без пути от seeds, `budget` —
+не поместились в бюджет. `omitted` — диагностика отбора, а не часть карты для чтения: оно не входит
+в `estimated_tokens`, иначе список путей карты задачи большого репозитория сам превысил бы бюджет.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from harness.repo_map.graph import Diagnostic, EdgeRecord
 from harness.token_estimator import estimate_tokens_for_counts, utf8_byte_counts
@@ -114,11 +118,14 @@ def select_within_budget(
     edges: Sequence[EdgeRecord],
     diagnostics: Sequence[Diagnostic],
     max_tokens: int,
+    *,
+    unreachable: Collection[str] = frozenset(),
 ) -> str:
     """Отобрать файлы по порядку `ordered`, пока карта укладывается в `max_tokens`, и сериализовать её.
 
     В карту попадают рёбра только между выбранными файлами и диагностика только выбранных файлов.
     `payload` должен содержать пустые `files`, `edges` и `diagnostics`; он дополняется результатом.
+    Пропущенный файл из `unreachable` получает в `omitted` причину `unreachable`, остальные — `budget`.
     """
     payload["files"], payload["edges"], payload["diagnostics"] = [], [], []
     payload["estimated_tokens"] = 0
@@ -175,4 +182,11 @@ def select_within_budget(
     payload["diagnostics"] = [
         diagnostic for diagnostic in diagnostics if diagnostic["path"] in selected
     ]
-    return sized(payload)[0]
+    sized(payload)
+    omitted = sorted(set(ordered) - selected)
+    unreachable_set = frozenset(unreachable)
+    payload["omitted"] = {
+        "budget": [path for path in omitted if path not in unreachable_set],
+        "unreachable": [path for path in omitted if path in unreachable_set],
+    }
+    return encode(payload)

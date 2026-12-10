@@ -10,7 +10,7 @@ import posixpath
 import sys
 from collections import deque
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NamedTuple, TypedDict
 
 from harness.repo_map.bundle_worker import FileFacts, ImportFact, SignatureFact
 from harness.repo_map.policy import RepoMapPolicy, source_root, symbol_visible
@@ -367,21 +367,35 @@ def _seed_distances(
     return distances
 
 
+class Ranking(NamedTuple):
+    """Файлы в порядке важности для чтения и те из них, до которых нет пути от seeds."""
+
+    ordered: list[str]
+    unreachable: frozenset[str]
+
+
 def rank_paths(
     paths: list[str], edges: list[EdgeRecord], seeds: list[str]
-) -> list[str]:
+) -> Ranking:
     """Упорядочить файлы по важности для чтения.
 
     С seeds — по расстоянию в графе через рёбра высокой и средней уверенности, без seeds — по
-    входящей степени таких рёбер; при равенстве — по пути.
+    входящей степени таких рёбер; при равенстве — по пути. Файл, до которого от seeds нет пути по
+    этим рёбрам, попадает в `unreachable`; без seeds `unreachable` пусто.
     """
     ranking_edges = _ranking_edges(paths, edges)
     if seeds:
         distances = _seed_distances(paths, ranking_edges, seeds)
-        return sorted(
-            paths, key=lambda path: (distances.get(path, UNREACHABLE_DISTANCE), path)
+        return Ranking(
+            sorted(
+                paths,
+                key=lambda path: (distances.get(path, UNREACHABLE_DISTANCE), path),
+            ),
+            frozenset(paths) - distances.keys(),
         )
     indegree = dict.fromkeys(paths, 0)
     for edge in ranking_edges:
         indegree[edge["target"]] += 1
-    return sorted(paths, key=lambda path: (-indegree[path], path))
+    return Ranking(
+        sorted(paths, key=lambda path: (-indegree[path], path)), frozenset()
+    )

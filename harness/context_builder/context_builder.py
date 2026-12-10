@@ -15,6 +15,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import cast
@@ -49,9 +50,15 @@ GIT_TIMEOUT_SECONDS = 60
 # At most this many left-out files are named in `map_selection.excluded`; the counts stay exact.
 MAP_SELECTION_LIMIT = 200
 # Why a policy-allowed file is not in the task map, in the order `map_selection.excluded` lists them:
-# the Repo Map left it out for its token budget, or no edge reaches it from the starting files
-# within `symbol_graph_depth`.
-EXCLUSION_REASONS = ("budget", "no-path")
+# the Repo Map left it out for its token budget (`budget`) or because no edge reaches it from the
+# seeds (`unreachable`), as its `omitted` field names; or the file is in the Repo Map, but no edge
+# reaches it from the starting files within `symbol_graph_depth` (`no-path`).
+EXCLUSION_REASONS = ("budget", "unreachable", "no-path")
+# `map_selection.reasons_version`: 2 since the reasons `budget` and `unreachable` come from the
+# Repo Map and `unreachable` counts those files (`no_path` counts `no-path`). A package without it
+# blamed every policy-allowed file outside the Repo Map on the budget and counted `no-path` files
+# in `unreachable`.
+MAP_SELECTION_REASONS_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -482,14 +489,20 @@ def _map_selection(
     repo_map_files: set[str],
     graph_paths: set[str],
     *,
+    omitted: Mapping[str, list[str]] | None,
+    repo_map_tokens: int,
     symbol_graph_depth: int,
     memory_max_tokens: int,
+    package_max_tokens: int | None,
 ) -> dict[str, object]:
     """Что карта задачи оставила за бортом и почему, с точными счётчиками.
 
-    Разрешённый политикой файл вне Repo Map получает причину `budget`, файл Repo Map вне графа —
-    `no-path`; первые `MAP_SELECTION_LIMIT` из них перечислены в порядке `EXCLUSION_REASONS`, затем
-    по пути. Файлы, которые исключила сама политика, только считаются: их пути не записываются.
+    Причины `budget` и `unreachable` берутся из поля `omitted` выдачи Repo Map (только для файлов,
+    разрешённых политикой); выдача без него (старый CLI) даёт для них `None` и ни одного пути. Файл
+    Repo Map вне графа — `no-path`. Первые `MAP_SELECTION_LIMIT` файлов перечислены в порядке
+    `EXCLUSION_REASONS`, затем по пути. Файлы, которые исключила сама политика, только считаются:
+    их пути не записываются. `repo_map_tokens` — `estimated_tokens` самой Repo Map, для шкалы
+    против `repo_map_policy.max_tokens`.
     """
     policy = load_policy(repository / ".harness" / "orchestration.json", explicit=False)
     tracked = [
@@ -500,8 +513,17 @@ def _map_selection(
         if path
     ]
     allowed = {path for path in tracked if path_allowed(path, policy)}
+    budget, unreachable = (
+        (
+            sorted(set(omitted["budget"]) & allowed),
+            sorted(set(omitted["unreachable"]) & allowed),
+        )
+        if omitted is not None
+        else (None, None)
+    )
     by_reason = {
-        "budget": sorted(allowed - repo_map_files),
+        "budget": budget or [],
+        "unreachable": unreachable or [],
         "no-path": sorted(repo_map_files - graph_paths),
     }
     excluded = [
@@ -510,16 +532,20 @@ def _map_selection(
         for path in by_reason[reason]
     ]
     return {
+        "reasons_version": MAP_SELECTION_REASONS_VERSION,
         "policy_allowed": len(allowed),
         "policy_excluded": len(tracked) - len(allowed),
         "repo_map_files": len(repo_map_files),
+        "repo_map_tokens": repo_map_tokens,
         "included": len(graph_paths),
-        "budget_excluded": len(by_reason["budget"]),
-        "unreachable": len(by_reason["no-path"]),
+        "budget_excluded": None if budget is None else len(budget),
+        "unreachable": None if unreachable is None else len(unreachable),
+        "no_path": len(by_reason["no-path"]),
         "excluded": excluded[:MAP_SELECTION_LIMIT],
         "excluded_truncated": len(excluded) > MAP_SELECTION_LIMIT,
         "symbol_graph_depth": symbol_graph_depth,
         "memory_max_tokens": memory_max_tokens,
+        "package_max_tokens": package_max_tokens,
     }
 
 
@@ -922,8 +948,15 @@ def build_context_package(
         candidate_commit,
         files_set,
         set(symbol_graph),
+        # `_run_repo_map` validated the payload against repo_map.schema.json: `omitted`, when
+        # present, holds both reason lists of strings, and `estimated_tokens` is an integer.
+        omitted=cast(
+            "dict[str, list[str]] | None", repo_map_payload.get("omitted")
+        ),
+        repo_map_tokens=cast(int, repo_map_payload["estimated_tokens"]),
         symbol_graph_depth=symbol_graph_depth,
         memory_max_tokens=memory_max_tokens,
+        package_max_tokens=max_package_tokens,
     )
 
     related_tests: list[str] = _related_tests(import_graph, files, set(starting_paths))

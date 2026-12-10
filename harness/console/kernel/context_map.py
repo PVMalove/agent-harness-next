@@ -14,15 +14,18 @@ Every `via` names the kind and confidence of its edge: an import is `import`/`hi
 version 5 a node lists its `ambiguous-name-ref` references (`low`) in `ambiguous_references` and
 `ambiguous_referenced_by`, and any other reference is `unique-name-ref`/`medium`; an older package
 records no reference kind, so its reference is `name-ref`/`unknown`. A version 5 package also
-records `map_selection`: the policy-allowed files the task map left out with the reason (`budget`,
-`no-path`), exact counts, the graph depth and the memory budget; for an older package these are
-empty or null. The files the policy itself excludes are only counted.
+records `map_selection`: the policy-allowed files the task map left out with the reason (`budget`
+and `unreachable` as the Repo Map named them, `no-path`), exact counts, the graph depth, the memory
+budget, the Repo Map's own token estimate (`repo_map_tokens`) and the package budget; for an older
+package these are empty or null, and a package recorded before the Repo Map named its reasons has
+unknown budget and unreachable counts. The files the policy itself excludes are only counted.
 
 `general` compares the files of the recorded graph with the general map (built without seeds) the
 Repo Map cache holds for the package's candidate commit; null when there is none. Seeds taken from
-the ticket text are not recorded, so none is served. The token figures are estimates of the recorded
-sections with the harness estimator; the Repo Map budget is the batch's pinned
-`repo_map_policy.max_tokens`."""
+the ticket text are not recorded, so none is served. `map_tokens` and `memory_tokens` are estimates
+of the recorded sections with the harness estimator; `map_tokens` (the symbol graph) is measured
+against the package budget `package_max_tokens`, and the Repo Map's `repo_map_tokens` against the
+batch's pinned `repo_map_policy.max_tokens`."""
 
 from __future__ import annotations
 
@@ -42,6 +45,9 @@ COMPARE_LIMIT = 100
 CONFIDENCES = ("high", "medium", "low", "unknown")
 # The schema version since which a symbol graph node names its low-confidence references.
 CONFIDENCE_SCHEMA_VERSION = 5
+# The `map_selection.reasons_version` since which `budget` and `unreachable` are the Repo Map's own
+# reasons (`context_builder.MAP_SELECTION_REASONS_VERSION`).
+REASONS_VERSION = 2
 _LOW_LISTS = {
     "references": "ambiguous_references",
     "referenced_by": "ambiguous_referenced_by",
@@ -53,6 +59,7 @@ _SELECTION_COUNTS = (
     "included",
     "budget_excluded",
     "unreachable",
+    "no_path",
 )
 # Starting-file reasons of `context_builder` by prefix, and the seed source each one names.
 SEED_SOURCES = (
@@ -154,10 +161,22 @@ def _edge_confidence(
 def _selection(
     package: Mapping[str, object],
 ) -> tuple[dict[str, object] | None, list[dict[str, object]]]:
-    """The recorded counts of `map_selection` and its excluded files; None and [] before v5."""
+    """The recorded counts of `map_selection` and its excluded files; None and [] before v5.
+
+    A package recorded before `REASONS_VERSION` blamed every file outside the Repo Map on the
+    budget, and its `unreachable` counted the `no-path` files. Its budget and unreachable counts are
+    unknown (None), its `budget` entries are dropped, and its `unreachable` is served as `no_path`."""
     recorded = package.get("map_selection")
     if not isinstance(recorded, Mapping) or not recorded:
         return None, []
+    reasoned = recorded.get("reasons_version") == REASONS_VERSION
+    if not reasoned:
+        recorded = {
+            **recorded,
+            "budget_excluded": None,
+            "unreachable": None,
+            "no_path": recorded.get("unreachable"),
+        }
     counts: dict[str, object] = {
         key: recorded.get(key) if isinstance(recorded.get(key), int) else None
         for key in _SELECTION_COUNTS
@@ -169,6 +188,7 @@ def _selection(
         if isinstance(item, Mapping)
         and isinstance(item.get("path"), str)
         and isinstance(item.get("reason"), str)
+        and (reasoned or item["reason"] != "budget")
     ]
     return counts, excluded
 
@@ -282,6 +302,8 @@ def map_payload(
         },
         "budgets": {
             "repo_map_max_tokens": max_tokens if isinstance(max_tokens, int) else None,
+            "repo_map_tokens": _int(recorded.get("repo_map_tokens")),
+            "package_max_tokens": _int(recorded.get("package_max_tokens")),
             "map_tokens": _tokens(dict(raw_graph)),
             "memory_tokens": _tokens(dict(memory)) if memory else 0,
             "package_tokens": package.get("estimated_tokens"),
