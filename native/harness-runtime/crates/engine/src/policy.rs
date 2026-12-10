@@ -115,6 +115,46 @@ fn normal(path: &Path) -> bool {
             .all(|part| matches!(part, Component::RootDir | Component::Normal(_)))
 }
 
+/// The absolute `path` with `.` dropped and `..` applied to the components before it; `None` for
+/// a relative path.
+fn lexical(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            // `pop` keeps the root: `/..` is `/`.
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
+/// Every real form of the protected paths: the lexical one and, when it is normal, the physical
+/// one, which follows `..` through an existing symlink. Their union protects a superset.
+///
+/// # Errors
+/// A relative protected path: no root can be decided against it.
+fn protected_forms(protected: &[PathBuf]) -> Result<Vec<PathBuf>, &Path> {
+    let mut forms = Vec::new();
+    for item in protected {
+        let lexical = lexical(item).ok_or(item.as_path())?;
+        forms.push(resolve_prefix(&lexical));
+        let physical = resolve_prefix(item);
+        if normal(&physical) {
+            forms.push(physical);
+        }
+    }
+    forms.sort();
+    forms.dedup();
+    Ok(forms)
+}
+
 fn denial(root: &str, reason: String, remedy: String) -> Option<Denial> {
     Some(Denial {
         root: root.to_owned(),
@@ -130,6 +170,14 @@ fn check(root: &str, protected: &[PathBuf]) -> Option<Denial> {
             "move the root to a path without commas, quotes or line breaks outside {CONTAINER_HOME}"
         )
     };
+    if !path.is_absolute() {
+        // A relative root would resolve against the runtime's own working directory.
+        return denial(
+            root,
+            format!("plan root {root:?} is not an absolute path"),
+            format!("name {root} by its absolute path and repeat the command"),
+        );
+    }
     if unsafe_text(root) || overlaps_home(path) {
         return denial(
             root,
@@ -170,11 +218,7 @@ fn check(root: &str, protected: &[PathBuf]) -> Option<Denial> {
             unsafe_remedy(),
         );
     }
-    let item = protected
-        .iter()
-        .filter(|item| normal(item))
-        .map(|item| resolve_prefix(item))
-        .find(|item| related(&real, item))?;
+    let item = protected.iter().find(|item| related(&real, item))?;
     denial(
         root,
         format!(
@@ -191,10 +235,27 @@ fn check(root: &str, protected: &[PathBuf]) -> Option<Denial> {
 /// # Errors
 /// Every denied root, with its reason and remedy.
 pub fn deny_mounts(roots: &[String], protected: &[PathBuf]) -> Result<(), Vec<Denial>> {
-    let denials: Vec<Denial> = roots
-        .iter()
-        .filter_map(|root| check(root, protected))
-        .collect();
+    let denials: Vec<Denial> = match protected_forms(protected) {
+        Ok(forms) => roots
+            .iter()
+            .filter_map(|root| check(root, &forms))
+            .collect(),
+        // Fail closed: a protected path that cannot be placed protects everything.
+        Err(relative) => roots
+            .iter()
+            .filter_map(|root| {
+                denial(
+                    root,
+                    format!(
+                        "the protected path {} is not absolute, so plan root {root:?} cannot be \
+                         checked against it",
+                        relative.display()
+                    ),
+                    PROTECTED_REMEDY.to_owned(),
+                )
+            })
+            .collect(),
+    };
     if denials.is_empty() {
         Ok(())
     } else {

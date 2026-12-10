@@ -28,10 +28,11 @@ pub struct VersionRange {
     pub max: ProtocolVersion,
 }
 
-/// Choose the version of a connection, or `None` when the peers share no major.
+/// Choose the version of a connection, or `None` when the peers share no version.
 ///
 /// The server's major must lie in the client's range. The minor is the lower of the two, as
-/// far as the client's range names one for that major.
+/// far as the client's range names one for that major. A result below the client's minimum is
+/// refused: the server lacks a minor the client requires.
 pub fn negotiate(server: ProtocolVersion, client: VersionRange) -> Option<ProtocolVersion> {
     if client.min > client.max || server.major < client.min.major || server.major > client.max.major
     {
@@ -42,10 +43,11 @@ pub fn negotiate(server: ProtocolVersion, client: VersionRange) -> Option<Protoc
     } else {
         server.minor
     };
-    Some(ProtocolVersion {
+    let result = ProtocolVersion {
         major: server.major,
         minor,
-    })
+    };
+    (result >= client.min).then_some(result)
 }
 
 /// A request. The server refuses a field it does not know (`malformed_request`).
@@ -73,14 +75,25 @@ pub struct Request {
     pub payload: Option<Value>,
 }
 
-/// The payload of the `hello` operation.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The payload of the `hello` operation. Its `Debug` form never shows the token.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HelloPayload {
     pub protocol: VersionRange,
     pub client_version: String,
     pub repo_root: String,
     pub token: String,
+}
+
+impl std::fmt::Debug for HelloPayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HelloPayload")
+            .field("protocol", &self.protocol)
+            .field("client_version", &self.client_version)
+            .field("repo_root", &self.repo_root)
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// The result of a successful `hello`.
@@ -245,6 +258,34 @@ mod tests {
             negotiate(version(3, 0), range(version(1, 0), version(2, 5))),
             None
         );
+    }
+
+    #[test]
+    fn a_server_below_the_client_minimum_is_not_negotiated() {
+        assert_eq!(
+            negotiate(version(1, 0), range(version(1, 2), version(1, 5))),
+            None
+        );
+        assert_eq!(
+            negotiate(version(1, 2), range(version(1, 2), version(1, 5))),
+            Some(version(1, 2))
+        );
+    }
+
+    #[test]
+    fn the_debug_form_of_hello_hides_the_token() {
+        let hello = HelloPayload {
+            protocol: range(version(1, 0), version(1, 0)),
+            client_version: "1".to_owned(),
+            repo_root: "/r".to_owned(),
+            token: "s3cret-token".to_owned(),
+        };
+
+        let text = format!("{hello:?}");
+
+        assert!(!text.contains("s3cret-token"), "{text}");
+        assert!(text.contains("[REDACTED]"), "{text}");
+        assert!(text.contains("/r"), "{text}");
     }
 
     #[test]

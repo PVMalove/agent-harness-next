@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contracts::{ErrorCode, ExecutionState, FailureDomain, PROTOCOL_VERSION, Request};
-use engine::{Answer, Engine, Kind, Scripted};
+use engine::{Answer, Engine, Kind, Run, Scripted};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use state::canonical::{canonical_json, compact_sha256, object_sha256, sha256_hex};
@@ -157,14 +157,9 @@ impl Repo {
             .answer(&[bin, "create"], Answer::success(WORKER_ID))
             .answer(&[bin, "start"], Answer::success(WORKER_ID))
             .answer(&[bin, "rm"], Answer::success(WORKER_ID))
-            .answer(
+            .attach(
                 &[bin, "logs"],
-                Answer {
-                    answered: true,
-                    code: Some(0),
-                    stdout: "worker out\n".to_owned(),
-                    stderr: "worker err\n".to_owned(),
-                },
+                Run::finish("worker out\n", "worker err\n", 0),
             );
         repo
     }
@@ -543,14 +538,9 @@ fn a_running_worker_has_a_fresh_snapshot_of_its_logs_at_every_reconcile() {
         "worker out\n"
     );
     // The next snapshot replaces the file: the engine answers the whole stream every time.
-    repo.engine.answer(
+    repo.engine.attach(
         &["podman", "logs"],
-        engine::Answer {
-            answered: true,
-            code: Some(0),
-            stdout: "worker out\nmore\n".to_owned(),
-            stderr: String::new(),
-        },
+        Run::finish("worker out\nmore\n", "", 0),
     );
     supervisor.reconcile_all();
 

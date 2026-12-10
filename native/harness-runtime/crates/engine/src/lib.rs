@@ -7,8 +7,9 @@
 
 //! The container engines of `harness-runtime` (ADR 0022, section 4; ADR 0025).
 //!
-//! Every engine command of the runtime goes through the [`Engine`] trait: [`Docker`] and
-//! [`Podman`] run the CLI, [`Scripted`] answers by argv prefix in tests. The argv builders are a
+//! Every engine command of the runtime goes through the [`Engine`] trait: [`Cli`] runs the
+//! Docker or Podman CLI; the scripted engine of the `test-support` feature answers by argv
+//! prefix in tests. The argv builders are a
 //! one-to-one port of the Python executor of ADR 0025; the only delta is the labels
 //! `harness.operation` and `harness.execution` after `harness.plan_digest`. Nothing here builds or
 //! pulls an image, and nothing lists or removes a volume. The one attached run is the foreground
@@ -20,14 +21,17 @@ pub mod facts;
 pub mod ops;
 pub mod plan;
 pub mod policy;
+#[cfg(feature = "test-support")]
 mod scripted;
 
 use std::fs::File;
 use std::io::{self, Read};
+use std::net::Ipv4Addr;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "test-support")]
 pub use scripted::{Run, Scripted};
 
 /// One local engine query or container creation; a stuck daemon is the worst expected case.
@@ -181,23 +185,26 @@ pub trait Engine: Send + Sync {
             self.kind().as_str()
         ))
     }
+
+    /// The upstream proxy names the egress sidecar resolves through its hosts, each with its
+    /// IPv4 address. Only [`Cli`] reads them from the runtime's own environment, so an engine of
+    /// a test answers the same argv behind any proxy.
+    fn upstream_proxies(&self) -> Vec<(String, Ipv4Addr)> {
+        Vec::new()
+    }
 }
 
-/// The Docker CLI.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Docker;
+/// The CLI of an engine: it runs only the binary of its kind.
+#[derive(Clone, Copy, Debug)]
+pub struct Cli(pub Kind);
 
-/// The Podman CLI.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Podman;
-
-impl Engine for Docker {
+impl Engine for Cli {
     fn kind(&self) -> Kind {
-        Kind::Docker
+        self.0
     }
 
     fn run(&self, argv: &[String], timeout: Duration) -> Answer {
-        run_cli(Kind::Docker, argv, timeout)
+        run_cli(self.0, argv, timeout)
     }
 
     fn spawn(
@@ -206,42 +213,31 @@ impl Engine for Docker {
         stdout: File,
         stderr: File,
     ) -> Result<Box<dyn Attached>, String> {
-        spawn_cli(Kind::Docker, argv, stdout, stderr)
-    }
-}
-
-impl Engine for Podman {
-    fn kind(&self) -> Kind {
-        Kind::Podman
+        spawn_cli(self.0, argv, stdout, stderr)
     }
 
-    fn run(&self, argv: &[String], timeout: Duration) -> Answer {
-        run_cli(Kind::Podman, argv, timeout)
-    }
-
-    fn spawn(
-        &self,
-        argv: &[String],
-        stdout: File,
-        stderr: File,
-    ) -> Result<Box<dyn Attached>, String> {
-        spawn_cli(Kind::Podman, argv, stdout, stderr)
+    fn upstream_proxies(&self) -> Vec<(String, Ipv4Addr)> {
+        ops::host_upstream_proxies()
     }
 }
 
 /// The CLI engine of `kind`.
 pub fn cli(kind: Kind) -> std::sync::Arc<dyn Engine> {
-    match kind {
-        Kind::Docker => std::sync::Arc::new(Docker),
-        Kind::Podman => std::sync::Arc::new(Podman),
-    }
+    std::sync::Arc::new(Cli(kind))
 }
 
+/// The most of one stream of an engine answer the runtime keeps: an answer is JSON or a short
+/// message, and a cut answer does not parse, which reads as an engine that did not answer.
+const ANSWER_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// Read a stream up to [`ANSWER_LIMIT`], then discard the rest so a full pipe never stalls the
+/// CLI.
 fn drain(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stream.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
+        let _ = stream.by_ref().take(ANSWER_LIMIT).read_to_end(&mut bytes);
+        let _ = io::copy(&mut stream, &mut io::sink());
+        String::from_utf8_lossy_owned(bytes)
     })
 }
 
@@ -259,21 +255,37 @@ fn own_binary(kind: Kind, argv: &[String]) -> Result<(&String, &[String]), Strin
     Ok((binary, args))
 }
 
-/// An attached engine CLI: the leader of its own process group.
+/// An engine CLI the runtime started: the leader of its own process group when attached. It is
+/// killed and reaped when it is dropped before it ended, so no exit path leaks the process.
 struct CliRun {
     child: Child,
 }
 
 impl Attached for CliRun {
     fn try_wait(&mut self) -> io::Result<Option<Exit>> {
-        Ok(self.child.try_wait()?.map(|status| Exit {
-            code: status.code(),
-        }))
+        match self.child.try_wait() {
+            Ok(status) => Ok(status.map(|status| Exit {
+                code: status.code(),
+            })),
+            // A CLI that cannot be waited for is never left behind.
+            Err(err) => {
+                self.kill();
+                Err(err)
+            }
+        }
     }
 
     fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+impl Drop for CliRun {
+    fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            self.kill();
+        }
     }
 }
 
@@ -319,21 +331,22 @@ fn run_cli(kind: Kind, argv: &[String], timeout: Duration) -> Answer {
         return Answer::silent(format!("{binary}: no output pipes"));
     };
     let (stdout, stderr) = (drain(stdout), drain(stderr));
+    // From here every return, and a panic, reaps the CLI through the guard's `Drop`.
+    let mut run = CliRun { child };
     let started = Instant::now();
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
+        match run.try_wait() {
+            Ok(Some(exit)) => {
                 return Answer {
                     answered: true,
-                    code: status.code(),
+                    code: exit.code,
                     stdout: stdout.join().unwrap_or_default(),
                     stderr: stderr.join().unwrap_or_default(),
                 };
             }
             Ok(None) if started.elapsed() < timeout => thread::sleep(POLL),
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                run.kill();
                 return Answer::silent(format!(
                     "{binary} did not answer in {} seconds",
                     timeout.as_secs()
@@ -341,5 +354,34 @@ fn run_cli(kind: Kind, argv: &[String], timeout: Duration) -> Answer {
             }
             Err(err) => return Answer::silent(format!("{binary}: {err}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_keeps_at_most_the_answer_limit_and_reads_the_rest() {
+        let size = ANSWER_LIMIT + 1024;
+
+        // 0xff is never UTF-8: each kept byte becomes one replacement character.
+        let text = drain(io::repeat(0xff).take(size)).join().expect("drain");
+
+        assert_eq!(u64::try_from(text.chars().count()).ok(), Some(ANSWER_LIMIT));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dropped_cli_run_leaves_no_process_behind() {
+        let child = Command::new("sleep").arg("30").spawn().expect("sleep");
+        let pid = child.id();
+
+        drop(CliRun { child });
+
+        assert!(
+            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "process {pid} is still there"
+        );
     }
 }

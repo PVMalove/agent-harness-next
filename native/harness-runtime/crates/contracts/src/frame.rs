@@ -38,7 +38,14 @@ impl fmt::Display for FrameError {
     }
 }
 
-impl std::error::Error for FrameError {}
+impl std::error::Error for FrameError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
+    }
+}
 
 /// Write one frame: the length prefix, then the body.
 pub fn write_frame<W: Write>(writer: &mut W, body: &[u8]) -> Result<(), FrameError> {
@@ -72,14 +79,15 @@ pub fn read_frame<R: Read>(reader: &mut R) -> Result<Vec<u8>, FrameError> {
     if len > MAX_FRAME_LEN {
         return Err(FrameError::TooLarge(len));
     }
-    let mut body = vec![0_u8; len as usize];
-    reader.read_exact(&mut body).map_err(|err| {
-        if err.kind() == io::ErrorKind::UnexpectedEof {
-            FrameError::Truncated
-        } else {
-            FrameError::Io(err)
-        }
-    })?;
+    // The body grows with the bytes that arrive, so a lying prefix allocates nothing up front.
+    let mut body = Vec::new();
+    reader
+        .take(u64::from(len))
+        .read_to_end(&mut body)
+        .map_err(FrameError::Io)?;
+    if body.len() < len as usize {
+        return Err(FrameError::Truncated);
+    }
     Ok(body)
 }
 
@@ -141,6 +149,43 @@ mod tests {
             read_frame(&mut wire.as_slice()).unwrap().len(),
             MAX_FRAME_LEN as usize
         );
+    }
+
+    /// A reader that records the largest buffer a `read` call offered it.
+    struct Probe<'a> {
+        bytes: &'a [u8],
+        largest: usize,
+    }
+
+    impl Read for Probe<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.largest = self.largest.max(buf.len());
+            self.bytes.read(buf)
+        }
+    }
+
+    #[test]
+    fn a_lying_length_prefix_is_truncated_without_a_buffer_of_that_length() {
+        let prefix = MAX_FRAME_LEN.to_be_bytes();
+        let mut probe = Probe {
+            bytes: &prefix,
+            largest: 0,
+        };
+
+        let refusal = read_frame(&mut probe);
+
+        assert!(matches!(refusal, Err(FrameError::Truncated)));
+        assert!(probe.largest < 1024 * 1024, "offered {}", probe.largest);
+    }
+
+    #[test]
+    fn a_transport_failure_keeps_its_source() {
+        use std::error::Error as _;
+
+        let error = FrameError::Io(io::Error::other("reset"));
+
+        assert!(error.source().is_some());
+        assert!(FrameError::Truncated.source().is_none());
     }
 
     #[test]

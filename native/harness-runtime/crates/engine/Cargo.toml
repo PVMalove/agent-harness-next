@@ -11,4 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+
+[features]
+# The scripted engine of the tests; no production build enables it.
+test-support = []
+
+[dev-dependencies]
+engine = { workspace = true, features = ["test-support"] }

@@ -1,11 +1,12 @@
 //! The engine sequences of the runtime over `&dyn Engine`: observe, launch and its rollback,
 //! inspect, objects, remove, stop, kill and logs. None of them lists or removes a volume.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
@@ -16,6 +17,15 @@ use crate::{ENGINE_TIMEOUT, Engine, Kind};
 
 fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
+}
+
+/// Whether an object id would reach the engine CLI as an option instead of an id.
+fn flag_like(id: &str) -> bool {
+    id.starts_with('-')
+}
+
+fn refused_id(id: &str) -> String {
+    format!("refused object id {id:?}: it looks like an option")
 }
 
 fn ask(engine: &dyn Engine, argv: &[String]) -> (bool, String, bool) {
@@ -209,6 +219,18 @@ pub struct LaunchFailure {
     pub removals: Vec<String>,
 }
 
+impl std::fmt::Display for LaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)?;
+        if !self.removals.is_empty() {
+            write!(f, "; {}", self.removals.join("; "))?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for LaunchFailure {}
+
 /// Remove `objects` by name, newest first; best effort, each result is evidence only.
 pub fn rollback(engine: &dyn Engine, objects: &[(ObjectKind, String)]) -> Vec<String> {
     let name = engine.kind().as_str();
@@ -236,6 +258,16 @@ struct Staged<'a> {
 }
 
 impl Staged<'_> {
+    /// Fail `stage` before its command runs: remove what the earlier stages created.
+    fn fail(&self, stage: &str, detail: &str) -> LaunchFailure {
+        LaunchFailure {
+            stage: stage.to_owned(),
+            detail: format!("{stage} failed: {detail}"),
+            removals: rollback(self.engine, &self.objects),
+            objects: self.objects.clone(),
+        }
+    }
+
     fn run(
         &mut self,
         stage: &str,
@@ -275,7 +307,7 @@ pub struct Sidecar {
 /// The IPv4 address the host resolves for each upstream proxy name of the runtime's own
 /// environment. A name the host cannot resolve is left out: the sidecar then reports the
 /// unreachable upstream itself.
-fn upstream_proxy_addresses() -> Vec<(String, Ipv4Addr)> {
+pub(crate) fn host_upstream_proxies() -> Vec<(String, Ipv4Addr)> {
     let mut found: Vec<(String, Ipv4Addr)> = Vec::new();
     for name in argv::PROXY_URL_ENV_NAMES {
         let Some((host, port)) = std::env::var(name)
@@ -335,9 +367,12 @@ fn stage_sidecar(
     } else {
         engine.kind().default_network().to_owned()
     };
+    let stage = format!("{name} create (egress proxy)");
+    let proxy = argv::proxy_argv(spec, base, &engine.upstream_proxies())
+        .map_err(|detail| staged.fail(&stage, &detail))?;
     let id = staged.run(
-        &format!("{name} create (egress proxy)"),
-        &argv::proxy_argv(spec, base, &upstream_proxy_addresses()),
+        &stage,
+        &proxy,
         Some((ObjectKind::Container, argv::sidecar_name(base))),
         true,
     )?;
@@ -388,9 +423,11 @@ pub fn launch(engine: &dyn Engine, spec: &Spec<'_>) -> Result<Launched, LaunchFa
         objects: Vec::new(),
     };
     let proxy_id = stage_sidecar(&mut staged, spec, &argv::container_name(dispatch))?;
+    let stage = format!("{name} create");
+    let create = argv::create_argv(spec).map_err(|detail| staged.fail(&stage, &detail))?;
     let worker_id = staged.run(
-        &format!("{name} create"),
-        &argv::create_argv(spec),
+        &stage,
+        &create,
         Some((ObjectKind::Container, argv::container_name(dispatch))),
         true,
     )?;
@@ -494,6 +531,9 @@ impl Inspection {
 
 /// Inspect one container by id or name.
 pub fn inspect(engine: &dyn Engine, id: &str) -> Inspection {
+    if flag_like(id) {
+        return Inspection::of(WorkerState::Unknown);
+    }
     let name = engine.kind().as_str();
     let (ok, output, answered) = ask(
         engine,
@@ -537,6 +577,33 @@ pub fn inspect(engine: &dyn Engine, id: &str) -> Inspection {
     result
 }
 
+/// The role of an object among the objects of a dispatch. The declaration order is the removal
+/// order: worker, then sidecar, then network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ObjectRole {
+    Worker,
+    Proxy,
+    Network,
+}
+
+impl ObjectRole {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Worker => "worker",
+            Self::Proxy => "proxy",
+            Self::Network => "network",
+        }
+    }
+}
+
+/// A role compares equal to its name, so callers that still match the text keep working.
+impl PartialEq<&str> for ObjectRole {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// One container or network the harness created for a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Object {
@@ -545,8 +612,7 @@ pub struct Object {
     pub id: String,
     pub name: String,
     pub dispatch: String,
-    /// `worker`, `proxy` or `network`.
-    pub role: String,
+    pub role: ObjectRole,
     /// The engine status of a container; `present` for a network.
     pub state: String,
     /// The `harness.execution` label, absent on objects of the Python executor.
@@ -565,28 +631,25 @@ fn listed_ids(engine: &dyn Engine, command: &[&str], filters: &[String]) -> Opti
 
 /// The role an object name has among the objects of `dispatch`: its worker, sidecar and network,
 /// or the command containers, sidecar and network of a QA run `<worker>-qa<attempt>`.
-fn role_of(name: &str, dispatch: &str) -> Option<&'static str> {
+fn role_of(name: &str, dispatch: &str) -> Option<ObjectRole> {
     let worker = argv::container_name(dispatch);
     if name == worker {
-        return Some("worker");
+        return Some(ObjectRole::Worker);
     }
     if name == argv::proxy_name(dispatch) {
-        return Some("proxy");
+        return Some(ObjectRole::Proxy);
     }
-    if name == argv::network_name(dispatch) {
-        return Some("network");
-    }
-    if name == argv::egress_network_name(&worker) {
-        return Some("network");
+    if name == argv::network_name(dispatch) || name == argv::egress_network_name(&worker) {
+        return Some(ObjectRole::Network);
     }
     let rest = name.strip_prefix(&worker)?.strip_prefix("-qa")?;
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let suffix = rest[digits..].strip_prefix('-')?;
     match (digits, suffix) {
         (0, _) | (_, "") => None,
-        (_, "proxy") => Some("proxy"),
-        (_, "net" | "egress-net") => Some("network"),
-        _ => Some("worker"),
+        (_, "proxy") => Some(ObjectRole::Proxy),
+        (_, "net" | "egress-net") => Some(ObjectRole::Network),
+        _ => Some(ObjectRole::Worker),
     }
 }
 
@@ -636,7 +699,7 @@ fn labelled(
         // The engine filter only narrows the search: every object is checked against its labels.
         if labels.get(LABEL_REPOSITORY).and_then(Value::as_str) != Some(repository)
             || dispatch_id.is_some_and(|wanted| wanted != dispatch)
-            || (role == "network") == container
+            || (role == ObjectRole::Network) == container
         {
             continue;
         }
@@ -659,7 +722,7 @@ fn labelled(
                 .to_owned(),
             name: name.to_owned(),
             dispatch: dispatch.to_owned(),
-            role: role.to_owned(),
+            role,
             state,
             execution: labels
                 .get(LABEL_EXECUTION)
@@ -704,6 +767,9 @@ pub fn objects(
 
 /// Whether the engine knows an object of any kind by this id; `None` when it does not answer.
 pub fn exists(engine: &dyn Engine, id: &str) -> Option<bool> {
+    if flag_like(id) {
+        return None;
+    }
     let (ok, detail, answered) = ask(
         engine,
         &strings(&[engine.kind().as_str(), "inspect", "--format", "{{.Id}}", id]),
@@ -725,14 +791,6 @@ pub struct Removal {
     pub failed: Vec<(String, String)>,
 }
 
-fn role_order(role: &str) -> u8 {
-    match role {
-        "worker" => 0,
-        "proxy" => 1,
-        _ => 2,
-    }
-}
-
 /// Remove objects dispatch by dispatch: worker, then sidecar, then network.
 ///
 /// The worker goes by a plain `rm`: the engine itself refuses a running container. The sidecar
@@ -749,7 +807,7 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
     }
     for dispatch in dispatches {
         let mut group: Vec<&Object> = objects.iter().filter(|o| o.dispatch == dispatch).collect();
-        group.sort_by_key(|item| role_order(&item.role));
+        group.sort_by_key(|item| item.role);
         let mut gone_so_far = true;
         for item in group {
             let label = format!("{} {}", item.kind.as_str(), item.name);
@@ -760,10 +818,15 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
                 ));
                 continue;
             }
-            let argv = match item.role.as_str() {
-                "worker" => strings(&[name, "rm", &item.id]),
-                "proxy" => strings(&[name, "rm", "--force", &item.id]),
-                _ => strings(&[name, "network", "rm", &item.id]),
+            if flag_like(&item.id) {
+                result.failed.push((label, refused_id(&item.id)));
+                gone_so_far = false;
+                continue;
+            }
+            let argv = match item.role {
+                ObjectRole::Worker => strings(&[name, "rm", &item.id]),
+                ObjectRole::Proxy => strings(&[name, "rm", "--force", &item.id]),
+                ObjectRole::Network => strings(&[name, "network", "rm", &item.id]),
             };
             let (ok, detail, answered) = ask(engine, &argv);
             if ok {
@@ -781,6 +844,9 @@ pub fn remove(engine: &dyn Engine, objects: &[Object]) -> Removal {
 
 /// `<engine> stop --time <grace>`: the engine signals the worker and waits up to `grace`.
 pub fn stop(engine: &dyn Engine, id: &str, grace: Duration) -> (bool, String) {
+    if flag_like(id) {
+        return (false, refused_id(id));
+    }
     let name = engine.kind().as_str();
     let answer = engine.run(
         &strings(&[name, "stop", "--time", &grace.as_secs().to_string(), id]),
@@ -791,22 +857,87 @@ pub fn stop(engine: &dyn Engine, id: &str, grace: Duration) -> (bool, String) {
 
 /// `<engine> kill`: the worker outlived its stop.
 pub fn kill(engine: &dyn Engine, id: &str) -> (bool, String) {
+    if flag_like(id) {
+        return (false, refused_id(id));
+    }
     let (ok, output, _) = ask(engine, &strings(&[engine.kind().as_str(), "kill", id]));
     (ok, output)
 }
 
+/// The most of the engine's standard error a failed `logs` reports.
+const LOGS_ERROR_LIMIT: u64 = 4 * 1024;
+
+/// The file a stream is written to before it replaces `path`.
+fn staging(path: &Path) -> PathBuf {
+    let mut staged = path.as_os_str().to_owned();
+    staged.push(".streaming");
+    PathBuf::from(staged)
+}
+
+/// Run `<engine> logs` with its streams straight in the two staging files and wait for it.
+fn stream_logs(engine: &dyn Engine, id: &str, staged: &[PathBuf; 2]) -> io::Result<()> {
+    let out = File::create(&staged[0])?;
+    let err = File::create(&staged[1])?;
+    let argv = strings(&[engine.kind().as_str(), "logs", id]);
+    let mut attached = engine.spawn(&argv, out, err).map_err(io::Error::other)?;
+    let started = Instant::now();
+    let exit = loop {
+        match attached.try_wait() {
+            Ok(Some(exit)) => break exit,
+            Ok(None) if started.elapsed() < ENGINE_TIMEOUT => thread::sleep(crate::POLL),
+            Ok(None) => {
+                attached.kill();
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!(
+                        "{argv:?} did not end in {} seconds",
+                        ENGINE_TIMEOUT.as_secs()
+                    ),
+                ));
+            }
+            Err(err) => {
+                attached.kill();
+                return Err(err);
+            }
+        }
+    };
+    if exit.code == Some(0) {
+        return Ok(());
+    }
+    let mut detail = Vec::new();
+    File::open(&staged[1])?
+        .take(LOGS_ERROR_LIMIT)
+        .read_to_end(&mut detail)?;
+    let detail = String::from_utf8_lossy(&detail);
+    let detail = detail.trim();
+    Err(io::Error::other(match (detail.is_empty(), exit.code) {
+        (false, _) => detail.to_owned(),
+        (true, Some(code)) => format!("exit code {code}"),
+        (true, None) => "killed by a signal".to_owned(),
+    }))
+}
+
 /// Save the worker's standard output and error to the two files.
 ///
+/// The bytes go from the engine CLI straight into files beside the targets, without decoding or
+/// buffering, and replace the targets only when the CLI succeeded: on an error both targets are
+/// unchanged and no staging file remains.
+///
 /// # Errors
-/// The engine refused or did not answer, or a file could not be written.
+/// The id looks like an option, the engine refused or did not answer in time, or a file could not
+/// be written.
 pub fn logs(engine: &dyn Engine, id: &str, stdout: &Path, stderr: &Path) -> io::Result<()> {
-    let answer = engine.run(
-        &strings(&[engine.kind().as_str(), "logs", id]),
-        ENGINE_TIMEOUT,
-    );
-    if !answer.ok() {
-        return Err(io::Error::other(answer.output()));
+    if flag_like(id) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, refused_id(id)));
     }
-    fs::write(stdout, answer.stdout.as_bytes())?;
-    fs::write(stderr, answer.stderr.as_bytes())
+    let staged = [staging(stdout), staging(stderr)];
+    let saved = stream_logs(engine, id, &staged)
+        .and_then(|()| fs::rename(&staged[0], stdout))
+        .and_then(|()| fs::rename(&staged[1], stderr));
+    if saved.is_err() {
+        for path in &staged {
+            let _ = fs::remove_file(path);
+        }
+    }
+    saved
 }
