@@ -2,19 +2,19 @@
 //! command, separate stream files with their sha256, the real exit code, the command groups and
 //! `not_run` for every command the run never reached, the deadline and the explicit stop.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 
 use contracts::FailureDomain;
 use engine::argv::QaRun;
 use engine::facts::Mode;
 use engine::plan::{HostUser, Labels};
-use engine::{Answer, Kind, Run, Scripted};
+use engine::{Answer, Attached, Engine, Kind, Run, Scripted};
 use qa::plan::RunPlan;
-use qa::runner::{Limits, Runner, StoppedBy};
+use qa::runner::{CommandResult, Limits, Runner, StoppedBy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -54,6 +54,37 @@ fn sha256(text: &str) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// An engine that delegates to the scripted one and runs `action` when a spawned argv names
+/// `marker`.
+struct OnSpawn {
+    inner: Arc<Scripted>,
+    marker: String,
+    action: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Engine for OnSpawn {
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+
+    fn run(&self, argv: &[String], timeout: Duration) -> Answer {
+        self.inner.run(argv, timeout)
+    }
+
+    fn spawn(
+        &self,
+        argv: &[String],
+        stdout: File,
+        stderr: File,
+    ) -> Result<Box<dyn Attached>, String> {
+        let attached = self.inner.spawn(argv, stdout, stderr);
+        if argv.contains(&self.marker) {
+            (self.action)();
+        }
+        attached
+    }
 }
 
 fn container(stage: &str) -> String {
@@ -134,7 +165,7 @@ fn a_failed_gate_command_leaves_the_rest_of_its_group_not_run_with_real_codes_an
         .map(|item| {
             (
                 item.stage_id.clone(),
-                item.result.to_owned(),
+                item.result.as_str().to_owned(),
                 item.exit_code,
             )
         })
@@ -211,7 +242,7 @@ fn a_failed_preparation_skips_the_gate_and_runs_the_diagnostic_groups() {
     let results: Vec<(&str, &str)> = outcome
         .commands
         .iter()
-        .map(|item| (item.stage_id.as_str(), item.result))
+        .map(|item| (item.stage_id.as_str(), item.result.as_str()))
         .collect();
     assert_eq!(
         results,
@@ -253,7 +284,7 @@ fn a_command_past_its_deadline_is_stopped_with_its_grace_and_is_a_timeout() {
     );
     assert_eq!(first.domain, Some(FailureDomain::Timeout));
     assert_eq!(first.stopped_by, Some(StoppedBy::Deadline));
-    assert_eq!(outcome.commands[1].result, "not_run");
+    assert_eq!(outcome.commands[1].result, CommandResult::NotRun);
     assert_eq!(outcome.stopped_by, Some(StoppedBy::Deadline));
     let stop_call = engine
         .calls()
@@ -288,14 +319,24 @@ fn an_explicit_stop_ends_the_running_container_and_every_later_command_is_not_ru
         ]},
     ]));
     let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
-    let stopper = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(50));
-        flag.store(true, Ordering::SeqCst);
-    });
+    // The stop arrives exactly when the gate command starts: no timing decides the test.
+    let stopping = OnSpawn {
+        inner: Arc::clone(&engine),
+        marker: container("gate-1"),
+        action: Box::new({
+            let flag = Arc::clone(&stop);
+            move || flag.store(true, Ordering::SeqCst)
+        }),
+    };
 
-    let outcome = runner(&engine, &qa, &dir, limits(60_000)).run(&plan, &stop, |_| {});
-    stopper.join().expect("stopper");
+    let outcome = Runner {
+        engine: &stopping,
+        run: &qa,
+        directory: &dir,
+        limits: limits(60_000),
+        junit_dir: None,
+    }
+    .run(&plan, &stop, |_| {});
 
     let gate = &outcome.commands[2];
     assert_eq!(gate.stage_id, "gate-1");
@@ -306,8 +347,8 @@ fn an_explicit_stop_ends_the_running_container_and_every_later_command_is_not_ru
     );
     assert_eq!(gate.domain, Some(FailureDomain::Cancelled));
     assert_eq!(outcome.stopped_by, Some(StoppedBy::Command));
-    assert_eq!(outcome.commands[1].result, "not_run");
-    assert_eq!(outcome.commands[3].result, "not_run");
+    assert_eq!(outcome.commands[1].result, CommandResult::NotRun);
+    assert_eq!(outcome.commands[3].result, CommandResult::NotRun);
     let verbs: Vec<String> = engine
         .calls()
         .into_iter()
@@ -462,4 +503,120 @@ fn a_stage_id_may_not_take_a_suffix_of_the_runs_own_objects() {
         .map(|suffix| format!("b-{suffix}"))
         .collect();
     assert_eq!(reserved, names);
+}
+
+fn gate(stage: &str) -> RunPlan {
+    plan(&json!([
+        {"group": "gate", "run_when": "after-success", "stop_on_failure": true,
+         "commands": [{"stage_id": stage, "command": "make lint"}]},
+    ]))
+}
+
+#[test]
+fn a_record_that_cannot_be_written_makes_the_command_an_infrastructure_failure() {
+    let engine = Scripted::new(Kind::Podman);
+    attach(&engine, "gate-1", Run::finish("ok\n", "", 0));
+    let labels = labels();
+    let qa = qa_run(&labels);
+    let dir = directory("record");
+    // A directory where the record goes: the rename onto it fails.
+    std::fs::create_dir_all(qa::runner::record_path(&dir, 0)).expect("blocker");
+    let stop = AtomicBool::new(false);
+
+    let outcome = runner(&engine, &qa, &dir, limits(5_000)).run(&gate("gate-1"), &stop, |_| {});
+
+    let first = &outcome.commands[0];
+    assert_eq!(first.exit_code, Some(0));
+    assert_eq!(first.domain, Some(FailureDomain::Infrastructure));
+    assert!(!first.passed());
+    assert!(
+        first
+            .detail
+            .as_deref()
+            .is_some_and(|text| text.contains("record")),
+        "{first:?}"
+    );
+}
+
+#[test]
+fn a_stream_that_cannot_be_read_makes_the_command_an_infrastructure_failure() {
+    let engine = Arc::new(Scripted::new(Kind::Podman));
+    attach(&engine, "gate-1", Run::finish("ok\n", "", 0));
+    let labels = labels();
+    let qa = qa_run(&labels);
+    let dir = directory("stream");
+    let stdout = dir.join("gate-1.stdout.log");
+    let losing = OnSpawn {
+        inner: Arc::clone(&engine),
+        marker: container("gate-1"),
+        action: Box::new(move || {
+            let _ = std::fs::remove_file(&stdout);
+        }),
+    };
+    let stop = AtomicBool::new(false);
+
+    let outcome = Runner {
+        engine: &losing,
+        run: &qa,
+        directory: &dir,
+        limits: limits(5_000),
+        junit_dir: None,
+    }
+    .run(&gate("gate-1"), &stop, |_| {});
+
+    let first = &outcome.commands[0];
+    assert_eq!(first.exit_code, Some(0));
+    assert_eq!(first.stdout, None);
+    assert_eq!(first.domain, Some(FailureDomain::Infrastructure));
+    assert!(!first.passed());
+    let record: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("000.json")).expect("record"))
+            .expect("json");
+    assert_eq!(
+        record["domain"], "infrastructure",
+        "the record on disk agrees"
+    );
+}
+
+#[test]
+fn recover_reads_each_record_and_names_a_command_without_one_not_run() {
+    let engine = Scripted::new(Kind::Podman);
+    attach(&engine, "gate-1", Run::finish("ok\n", "", 0));
+    let labels = labels();
+    let qa = qa_run(&labels);
+    let dir = directory("recover");
+    let plan = plan(&json!([
+        {"group": "gate", "run_when": "after-success", "stop_on_failure": true, "commands": [
+            {"stage_id": "gate-1", "command": "make lint"},
+            {"stage_id": "gate-2", "command": "make docs"},
+        ]},
+    ]));
+    let stop = AtomicBool::new(false);
+    // One command ran and wrote its record; the other never did.
+    let ran = runner(&engine, &qa, &dir, limits(5_000)).run(&gate("gate-1"), &stop, |_| {});
+    let written = ran.commands[0].to_json();
+
+    let recovered = qa::runner::recover(&plan, &dir).expect("readable records");
+
+    assert_eq!(recovered[0], written);
+    assert_eq!(recovered[1]["result"], "not_run");
+    assert_eq!(recovered[1]["stage_id"], "gate-2");
+}
+
+#[test]
+fn recover_refuses_a_corrupt_record_or_one_of_another_command() {
+    let plan = gate("gate-1");
+    let dir = directory("recover-corrupt");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = qa::runner::record_path(&dir, 0);
+
+    std::fs::write(&path, "{not json").expect("corrupt");
+    let refused = qa::runner::recover(&plan, &dir).expect_err("corrupt");
+    assert!(refused.to_string().contains("000.json"), "{refused}");
+
+    std::fs::write(&path, json!({"index": 0, "stage_id": "gate-9"}).to_string()).expect("other");
+    assert!(qa::runner::recover(&plan, &dir).is_err(), "another stage");
+
+    std::fs::write(&path, json!([1]).to_string()).expect("array");
+    assert!(qa::runner::recover(&plan, &dir).is_err(), "not an object");
 }

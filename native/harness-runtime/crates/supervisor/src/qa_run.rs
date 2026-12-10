@@ -734,11 +734,19 @@ impl Supervisor {
         };
         let mut exit = match &outcome {
             Ok(outcome) => outcome.to_json(),
-            Err(reason) => json!({
-                "commands": runner::recover(&job.plan, &job.commands),
-                "stopped_by": null,
-                "error": format!("the directory of the commands cannot be created: {reason}"),
-            }),
+            Err(reason) => {
+                let mut error =
+                    format!("the directory of the commands cannot be created: {reason}");
+                let commands = runner::recover(&job.plan, &job.commands).unwrap_or_else(|err| {
+                    error.push_str(&format!("; the command records are unreadable: {err}"));
+                    Vec::new()
+                });
+                json!({
+                    "commands": commands,
+                    "stopped_by": null,
+                    "error": error,
+                })
+            }
         };
         exit["source"] = json!("qa-runner");
         exit["ended_at"] = json!(iso_now());
@@ -866,15 +874,23 @@ impl Supervisor {
             .get("groups")
             .cloned()
             .unwrap_or(Value::Null);
+        let mut unreadable = None;
         let commands = match (RunPlan::parse(&groups), self.commands_dir(&execution.id)) {
-            (Ok(plan), Ok(dir)) => runner::recover(&plan, &dir),
+            (Ok(plan), Ok(dir)) => runner::recover(&plan, &dir).unwrap_or_else(|err| {
+                unreadable = Some(err);
+                Vec::new()
+            }),
             _ => Vec::new(),
         };
-        let reason = if execution.receipt.is_none() {
+        let mut reason = if execution.receipt.is_none() {
             "the launch of the QA run did not finish; never resumed"
         } else {
             "no thread of this runtime runs the QA run; never resumed"
-        };
+        }
+        .to_owned();
+        if let Some(err) = unreadable {
+            reason.push_str(&format!("; the command records are unreadable: {err}"));
+        }
         let teardown = json!({
             "removed": removal.removed,
             "missing": removal.missing,
