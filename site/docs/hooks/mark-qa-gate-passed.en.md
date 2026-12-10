@@ -16,6 +16,8 @@ Only a run of the whole last command counts as a match. Its simple commands must
 
 On a match, the script builds a unique repository state identifier from the hash of the current commit (`HEAD`) and the hash of the uncommitted changes (`git diff HEAD`). It saves this string to the marker file `.claude/.qa-gate/passed`. Later, the `require-qa-gate.sh` hook checks that this marker exists and matches the current state before a pull request is created.
 
+Before the marker, the script appends the pass to the journal `.harness/.sandboxes/logs/qa-gate-passes.jsonl` of the main checkout when `.harness/.sandboxes` exists there. An entry holds only the time, the mode (`record` or `mark`), `HEAD` and the tree of the checkout's work as `git add -A` would stage it; the tree is built in a temporary copy of the index, so the checkout's index does not change. The console's «Коммиты» tab marks the "tests before commit" check of a commit with the same tree. A journal over 64 KiB is renamed to `qa-gate-passes.jsonl.1`, and a failed write does not change the script's result.
+
 This hook works as a fallback: normally the `qa-gate` skill writes this marker itself through the `record-qa-gate-pass.sh` script, because the skill runs in an isolated context. This hook covers the cases where the agent runs the QA gate commands directly through Bash calls in the main session.
 
 The hook is wired only in `.claude/settings.local.json`, where `PostToolUse` fires only after a successful command. It is not wired in the second coding runtime: that runtime also calls `PostToolUse` after a command with a non-zero exit code, and its payload has no exit code (see [install-and-update.md](install-and-update.md)).

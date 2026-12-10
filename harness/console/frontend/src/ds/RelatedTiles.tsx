@@ -14,11 +14,13 @@ export interface Tile {
   href?: string;
 }
 
-export function RelatedTiles({ title, tiles, onSelect, id }: {
+export function RelatedTiles({ title, tiles, onSelect, id, meta }: {
   title: ReactNode;
   tiles: readonly Tile[];
   onSelect?: (key: string) => void;
   id?: string;
+  /** A caption on the right of the header in place of the count chip («6 разделов»). */
+  meta?: ReactNode;
 }) {
   const body = (tile: Tile) => (
     <>
@@ -36,7 +38,7 @@ export function RelatedTiles({ title, tiles, onSelect, id }: {
     </>
   );
   return (
-    <Panel title={title} count={tiles.length} id={id} className="ds-tiles-panel">
+    <Panel title={title} count={meta ? undefined : tiles.length} meta={meta} id={id} className="ds-tiles-panel">
       <div className="ds-tiles">
         {tiles.map((tile) =>
           tile.href !== undefined ? (

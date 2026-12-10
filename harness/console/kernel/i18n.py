@@ -31,6 +31,7 @@ _SECTIONS = {
     "Repo Map": {"ru": "Repo Map", "en": "Repo Map"},
     "Configuration": {"ru": "Настройка", "en": "Configuration"},
     "Help": {"ru": "Справка", "en": "Help"},
+    "FMEA": {"ru": "FMEA", "en": "FMEA"},
 }
 
 # Command groups are keyed by their Russian title, the id the screens already use.

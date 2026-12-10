@@ -116,3 +116,37 @@ def test_a_batch_closes_when_a_whole_collection_is_too_large(
     records = store_records(store.repo, store.runtime, store.batch_path, store.status_path)
     assert records[store.batch_path]["state"] == "abandoned"
     assert records[store.status_path]["state"] == "abandoned"
+
+
+class _RefusingBatchesRead(_RefusingRead):
+    """The runtime read, also refusing an unfiltered read of the whole ``batches``."""
+
+    def __call__(
+        self,
+        collections: Sequence[str],
+        paths: Sequence[str],
+        revision: int | None,
+        filter_: state_view.Filter | None = None,
+        /,
+    ) -> tuple[dict[str, JsonObject], int | None, dict[str, int]]:
+        if filter_ is None and "batches" in collections:
+            raise state_view.AnswerTooLarge("the answer would not fit one frame")
+        return super().__call__(collections, paths, revision, filter_)
+
+
+def test_status_without_a_filter_answers_when_the_whole_batches_is_too_large(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The batches of a long history outgrow one frame too: the view reads them by path, through
+    the immutable plan every batch has under its own id."""
+    for name, value in store.runtime.environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(ledger_ops, "_runtime_fetch", _RefusingBatchesRead)
+    args = argparse.Namespace(
+        repo=str(store.repo), state_dir=None, dispatch=None, batch=None, stale_after=None
+    )
+
+    status = delivery.dispatch_status(args)
+
+    assert [entry["dispatch_id"] for entry in status["dispatches"]] == [store.dispatch]
+    assert status["dispatches"][0]["batch_id"] == store.batch

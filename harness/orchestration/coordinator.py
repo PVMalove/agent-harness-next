@@ -49,6 +49,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
     sys.modules["harness"] = importlib.util.module_from_spec(_spec)
 
 from harness.errors import HarnessError, print_and_exit
+from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
 from harness.orchestration.config_commands import validate_config as validate_config
 from harness.orchestration.coordinator_cli import build_parser
@@ -300,7 +301,8 @@ def main() -> int:
     # The lock owner record names the command, so `ledger lock-status` can say what holds it.
     command = getattr(args, "command", None)
     subcommand = getattr(args, f"{command}_command", None) if command else None
-    set_lock_operation(" ".join(str(part) for part in (command, subcommand) if part))
+    operation = " ".join(str(part) for part in (command, subcommand) if part)
+    set_lock_operation(operation)
     try:
         if _reads_coordinator_state(command, subcommand):
             _refuse_linked_worktree(_repo(args))
@@ -312,7 +314,16 @@ def main() -> int:
         with command_state(args):
             output = args.handler(args)
     except HarnessError as exc:
+        triggers.record_error(
+            _repo(args),
+            exc,
+            source="coordinator",
+            command=operation,
+            batch=getattr(args, "batch", None),
+            dispatch=getattr(args, "dispatch", None),
+        )
         return print_and_exit(exc)
+    triggers.record_success(_repo(args), source="coordinator", command=operation)
     print(json.dumps(output, ensure_ascii=False, sort_keys=True))
     if args.command == "worktree" and subcommand == "prepare" and args.launch:
         exit_code = output["exit_code"]

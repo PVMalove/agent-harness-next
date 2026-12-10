@@ -94,6 +94,22 @@
       "section": "configuration",
       "title": "Восстановить версию конфигурации",
       "typed_confirmation": null
+    },
+    {
+      "available": true,
+      "command_id": "configuration-skill-profiles",
+      "confirmation_reason": "Команда перезаписывает файлы харнесса в проекте (управляемые или seed) — незакоммиченные правки в них пропадут.",
+      "inputs": [
+        "request"
+      ],
+      "needs_confirmation": true,
+      "plan_required": false,
+      "read_only": false,
+      "reversibility": "overwrites-managed-files",
+      "reversibility_label": "⚠ перезапись",
+      "section": "configuration",
+      "title": "Применить профили скиллов",
+      "typed_confirmation": null
     }
   ]
 }

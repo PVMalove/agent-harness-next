@@ -1,0 +1,179 @@
+{
+  "batch_id": "batch-1",
+  "ticket": "#1",
+  "branch": "feature/issue-1-x",
+  "integration_ref": "main",
+  "base": "bde9890b68010a61321bd2c5143e44a5aaa22814",
+  "worktree": "/work/project/.harness/.sandboxes/worktrees/issue-1-x",
+  "source": "worktree",
+  "head": "9035f273f6836ed62436ac15459b07b117411868",
+  "error": null,
+  "commits": [
+    {
+      "sha": "9035f273f6836ed62436ac15459b07b117411868",
+      "subject": "fix: third",
+      "authored_at": "2026-12-09T11:27:22+00:00",
+      "files": [
+        {
+          "status": "M",
+          "path": "new.py",
+          "added": 0,
+          "deleted": 1
+        }
+      ],
+      "files_total": 1,
+      "role": null,
+      "dispatch_id": null,
+      "role_source": null,
+      "head": true,
+      "checks": [
+        {
+          "id": "tests_before_commit",
+          "state": "unknown",
+          "evidence": null
+        },
+        {
+          "id": "no_attribution",
+          "state": "passed",
+          "evidence": null
+        },
+        {
+          "id": "branch_pattern",
+          "state": "passed",
+          "evidence": "^feature/issue-[0-9]+-.+"
+        }
+      ]
+    },
+    {
+      "sha": "6bf1392c9397f84de62eb9e222d69f076e0a816c",
+      "subject": "feat: second",
+      "authored_at": "2026-12-09T11:27:22+00:00",
+      "files": [
+        {
+          "status": "D",
+          "path": "gone.txt",
+          "added": 0,
+          "deleted": 1
+        },
+        {
+          "status": "M",
+          "path": "keep.txt",
+          "added": 2,
+          "deleted": 1
+        }
+      ],
+      "files_total": 2,
+      "role": "developer",
+      "dispatch_id": "d-dev2",
+      "role_source": "report_head",
+      "head": false,
+      "checks": [
+        {
+          "id": "tests_before_commit",
+          "state": "failed",
+          "evidence": "report d-dev2"
+        },
+        {
+          "id": "no_attribution",
+          "state": "passed",
+          "evidence": null
+        },
+        {
+          "id": "branch_pattern",
+          "state": "passed",
+          "evidence": "^feature/issue-[0-9]+-.+"
+        }
+      ]
+    },
+    {
+      "sha": "a2fd980140c384701112b8e337b26930ff4738ee",
+      "subject": "test: first",
+      "authored_at": "2026-12-09T11:27:22+00:00",
+      "files": [
+        {
+          "status": "A",
+          "path": "new.py",
+          "added": 2,
+          "deleted": 0
+        }
+      ],
+      "files_total": 1,
+      "role": "developer",
+      "dispatch_id": "d-dev",
+      "role_source": "commit_map",
+      "head": false,
+      "checks": [
+        {
+          "id": "tests_before_commit",
+          "state": "passed",
+          "evidence": "report d-dev"
+        },
+        {
+          "id": "no_attribution",
+          "state": "passed",
+          "evidence": null
+        },
+        {
+          "id": "branch_pattern",
+          "state": "passed",
+          "evidence": "^feature/issue-[0-9]+-.+"
+        }
+      ]
+    }
+  ],
+  "commits_truncated": false,
+  "uncommitted": [
+    {
+      "status": "M",
+      "path": "keep.txt",
+      "added": 0,
+      "deleted": 2
+    },
+    {
+      "status": "?",
+      "path": "scratch.md",
+      "added": null,
+      "deleted": null
+    }
+  ],
+  "publication": {
+    "state": "local",
+    "dispatch_id": null,
+    "published_sha": null,
+    "remote_tip": null
+  },
+  "dispatches": [
+    {
+      "dispatch_id": "d-arch",
+      "role": "architect",
+      "purpose": "work",
+      "state": "reported",
+      "snapshot_commit": "bde9890b68010a61321bd2c5143e44a5aaa22814",
+      "commits": 0
+    },
+    {
+      "dispatch_id": "d-dev",
+      "role": "developer",
+      "purpose": "work",
+      "state": "reported",
+      "snapshot_commit": "bde9890b68010a61321bd2c5143e44a5aaa22814",
+      "commits": 1
+    },
+    {
+      "dispatch_id": "d-dev2",
+      "role": "developer",
+      "purpose": "work",
+      "state": "reported",
+      "snapshot_commit": "6bf1392c9397f84de62eb9e222d69f076e0a816c",
+      "commits": 1
+    },
+    {
+      "dispatch_id": "d-review",
+      "role": "code-review",
+      "purpose": "work",
+      "state": "working",
+      "snapshot_commit": "6bf1392c9397f84de62eb9e222d69f076e0a816c",
+      "commits": 0
+    }
+  ]
+}

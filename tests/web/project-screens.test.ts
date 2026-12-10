@@ -13,7 +13,21 @@ const OPEN = {
   target: { repo: "/work/project", action: "adopt", capabilities: [], conflicts: ["AGENTS.md"], found: ["AGENTS.md"] },
   error: "",
   blockers: { "engineering-suite": [], "backend-orchestration": ["AGENTS.md"] },
-  candidates: [{ path: "/work/project", installed: false, current: true, command: "harness console --web /work/project" }],
+  candidates: [
+    {
+      path: "/work/project",
+      installed: false,
+      current: true,
+      command: "harness console --web /work/project",
+      worktree: false,
+      branch: "main",
+      commit: null,
+      version: "",
+      tracker: "",
+      remote: "",
+    },
+  ],
+  contents: { "engineering-suite": { files: 205, skills: 34, hooks: 16 } },
 };
 const STATE = {
   installed: true,
@@ -54,17 +68,28 @@ describe("the Open Project, Update Harness, Configuration and Help parsers", () 
     expect(parseOpenProject({ ...OPEN, project: "/other" })).toBeNull();
     expect(parseOpenProject({ ...OPEN, target: { ...OPEN.target, action: "switch" } })).toBeNull();
     expect(parseOpenProject({ ...OPEN, candidates: [{ ...OPEN.candidates[0], command: 1 }] })).toBeNull();
+    expect(parseOpenProject({ ...OPEN, candidates: [{ ...OPEN.candidates[0], worktree: "no" }] })).toBeNull();
+    expect(parseOpenProject({ ...OPEN, candidates: [{ ...OPEN.candidates[0], branch: 1 }] })).toBeNull();
     expect(parseOpenProject({ ...OPEN, blockers: { x: [1] } })).toBeNull();
+    const { contents: _contents, ...withoutContents } = OPEN;
+    expect(parseOpenProject(withoutContents)).toBeNull();
+    expect(parseOpenProject({ ...OPEN, contents: {} })).toMatchObject({ contents: {} });
+    expect(parseOpenProject({ ...OPEN, contents: { x: { files: 1, skills: 1 } } })).toBeNull();
+    expect(parseOpenProject({ ...OPEN, contents: { x: { files: -1, skills: 1, hooks: 0 } } })).toBeNull();
+    expect(parseOpenProject({ ...OPEN, contents: { x: { files: "1", skills: 1, hooks: 0 } } })).toBeNull();
   });
 
   test("Update Harness keeps the drift report as the server sent it; a diff is a path and its text", () => {
     const drift = { state: "drift", conflict: ["AGENTS.md"], seed_differing: [".harness/project.json"], added: 2 };
     const store = { authority: "file-ledger", schema: 3, generation: "g-1", audit_records: 4, cutover_at: null, reason: "", start_command: "" };
-    const facts = { state: STATE, package_version: "2.0.1", drift, store, store_target_schema: 4 };
+    const diff_stats = { "AGENTS.md": { added: 2, removed: 1 } };
+    const facts = { state: STATE, package_version: "2.0.1", drift, store, store_target_schema: 4, diff_stats };
     expect(parseUpdateHarness(facts)).toEqual(facts);
+    expect(parseUpdateHarness({ ...facts, diff_stats: { "AGENTS.md": { added: 2 } } })).toBeNull();
+    expect(parseUpdateHarness({ ...facts, diff_stats: { "AGENTS.md": [2, 1] } })).toBeNull();
     expect(parseUpdateHarness({ ...facts, store: null, store_target_schema: null })).toMatchObject({ store: null });
     expect(parseUpdateHarness({ ...facts, store: { ...store, schema: "3" } })).toBeNull();
-    expect(parseUpdateHarness({ state: STATE, package_version: "2.0.1", drift })).toBeNull();
+    expect(parseUpdateHarness({ state: STATE, package_version: "2.0.1", drift, store, store_target_schema: 4 })).toBeNull();
     expect(parseUpdateHarness({ ...facts, drift: null })).toMatchObject({ drift: null });
     expect(parseUpdateHarness({ ...facts, drift: [] })).toBeNull();
     expect(parseUpdateHarness({ ...facts, state: { ...STATE, skills: -1 } })).toBeNull();

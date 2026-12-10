@@ -362,7 +362,8 @@
         "pr_state": "missing",
         "pr_url": "",
         "state": "active",
-        "ticket": "#887"
+        "ticket": "#887",
+        "title": ""
       },
       {
         "batch_id": "b-888",
@@ -372,7 +373,8 @@
         "pr_state": "missing",
         "pr_url": "",
         "state": "active",
-        "ticket": "#888"
+        "ticket": "#888",
+        "title": ""
       },
       {
         "batch_id": "b-886",
@@ -382,7 +384,8 @@
         "pr_state": "found",
         "pr_url": "https://example.com/pull/1011",
         "state": "completed",
-        "ticket": "#886"
+        "ticket": "#886",
+        "title": ""
       }
     ],
     "dispatches": {

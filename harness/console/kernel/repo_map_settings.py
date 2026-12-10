@@ -85,6 +85,21 @@ def apply_tier(repo: Path, tier: str) -> str:
     )
 
 
+# The indexed documents a snapshot names; `indexed` and `by_source` still count all of them.
+MEMORY_DOCUMENTS_LIMIT = 200
+
+
+@dataclass(frozen=True)
+class MemoryDocument:
+    """One document of the memory index as its `documents` row records it, never its text."""
+
+    source_type: str
+    title: str
+    status: str
+    path: str
+    source_hash: str
+
+
 @dataclass(frozen=True)
 class MemoryStatus:
     """Whether project memory is on, what it reads, and how much of it is indexed."""
@@ -98,6 +113,10 @@ class MemoryStatus:
     # The search limits of the memory policy: hits per query and tokens per answer.
     top_k: int | None = None
     max_tokens: int | None = None
+    # The indexed documents, at most MEMORY_DOCUMENTS_LIMIT by source type and path, and the
+    # count of every source type in the index.
+    documents: tuple[MemoryDocument, ...] = ()
+    by_source: tuple[tuple[str, int], ...] = ()
 
 
 def memory_status(repo: Path) -> MemoryStatus:
@@ -106,6 +125,8 @@ def memory_status(repo: Path) -> MemoryStatus:
     except ValueError as error:
         return MemoryStatus(False, False, (), None, str(error))
     indexed: int | None = None
+    documents: tuple[MemoryDocument, ...] = ()
+    by_source: tuple[tuple[str, int], ...] = ()
     if index.is_file():
         try:
             connection = sqlite3.connect(f"file:{index}?mode=ro", uri=True)
@@ -113,10 +134,25 @@ def memory_status(repo: Path) -> MemoryStatus:
                 indexed = int(
                     connection.execute("SELECT count(*) FROM documents").fetchone()[0]
                 )
+                by_source = tuple(
+                    (str(kind), int(count))
+                    for kind, count in connection.execute(
+                        "SELECT source_type, count(*) FROM documents"
+                        " GROUP BY source_type ORDER BY source_type"
+                    )
+                )
+                documents = tuple(
+                    MemoryDocument(*(str(value) for value in row))
+                    for row in connection.execute(
+                        "SELECT source_type, title, status, path, source_hash"
+                        " FROM documents ORDER BY source_type, path LIMIT ?",
+                        (MEMORY_DOCUMENTS_LIMIT,),
+                    )
+                )
             finally:
                 connection.close()
         except sqlite3.Error:
-            indexed = None
+            indexed, documents, by_source = None, (), ()
     inactive = ""
     if policy.enabled and not policy.active:
         inactive = (
@@ -133,6 +169,8 @@ def memory_status(repo: Path) -> MemoryStatus:
         inactive,
         policy.top_k,
         policy.max_tokens,
+        documents,
+        by_source,
     )
 
 

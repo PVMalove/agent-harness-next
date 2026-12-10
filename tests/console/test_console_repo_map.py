@@ -232,3 +232,92 @@ def test_latest_cached_map_is_the_newest_commit_other_than_head(
     stale = console_repo_map.latest_cached_map(tmp_path, exclude="c" * 40)
     assert stale is not None and stale.commit == "b" * 40
     assert console_repo_map.latest_cached_map(tmp_path, exclude="b" * 40).commit == "a" * 40  # type: ignore[union-attr]
+
+
+def _cache_invalid(
+    repo: Path, key: str, commit: str, *, mtime: float, breach: str = "tier"
+) -> None:
+    """A sealed cache entry (correct key and sha256) whose map breaks schema v1: the widest budget
+    and the newest mtime, so only validation keeps it out of the choice."""
+    import os
+
+    from harness.repo_map.cache import write_cache
+
+    payload = map_payload(commit)
+    provenance = dict(payload["parser_provenance"])  # type: ignore[call-overload]
+    provenance["max_tokens"] = 99999
+    payload["parser_provenance"] = provenance
+    if breach == "tier":
+        payload["parser"] = "path-only"  # a full tier with the path-only parser breaks the contract
+    else:
+        files = payload["files"]
+        assert isinstance(files, list)
+        files[0]["owner"] = "not in schema"
+    directory = repo / "cache"
+    write_cache(directory, key, json.dumps(payload))
+    os.utime(directory / f"{key}.json", (mtime, mtime))
+
+
+def test_cached_maps_skip_a_sealed_entry_outside_schema_v1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(console_repo_map, "cache_directory", lambda repo: repo / "cache")
+    _cache(tmp_path, "valid-a", "a" * 40, mtime=100)
+    _cache(tmp_path, "valid-b", "b" * 40, mtime=200)
+    _cache_invalid(tmp_path, "broken-a", "a" * 40, mtime=900)
+    _cache_invalid(tmp_path, "broken-c", "c" * 40, mtime=900, breach="field")
+    _cache_invalid(tmp_path, "broken-a2", "a" * 40, mtime=950, breach="field")
+
+    current = console_repo_map.cached_map(tmp_path, "a" * 40)
+    assert current is not None and current.provenance["max_tokens"] == 4000
+    assert current.parser == "bundle"
+    stale = console_repo_map.latest_cached_map(tmp_path, exclude="a" * 40)
+    assert stale is not None and stale.commit == "b" * 40
+    assert console_repo_map.cached_map(tmp_path, "c" * 40) is None
+
+
+def test_head_maps_is_the_cached_map_or_else_the_latest_stale_map(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One pass over the cache gives what `cached_map` and, without a map for HEAD,
+    `latest_cached_map` would give."""
+    monkeypatch.setattr(console_repo_map, "cache_directory", lambda repo: repo / "cache")
+    _cache(tmp_path, "small", "a" * 40, max_tokens=4000, mtime=200)
+    _cache(tmp_path, "wide", "a" * 40, max_tokens=16000, mtime=100)
+    _cache(tmp_path, "newer", "b" * 40, mtime=300)
+    _cache_invalid(tmp_path, "broken", "d" * 40, mtime=900)
+
+    for head in ("a" * 40, "b" * 40, "c" * 40, "d" * 40):
+        current, stale = console_repo_map.head_maps(tmp_path, head)
+        expected = console_repo_map.cached_map(tmp_path, head)
+        assert current == expected
+        assert stale == (
+            console_repo_map.latest_cached_map(tmp_path, exclude=head)
+            if expected is None
+            else None
+        )
+    current, stale = console_repo_map.head_maps(tmp_path, "a" * 40)
+    assert current is not None and current.provenance["max_tokens"] == 16000
+    assert stale is None
+    current, stale = console_repo_map.head_maps(tmp_path, "c" * 40)
+    assert current is None and stale is not None and stale.commit == "b" * 40
+    assert console_repo_map.head_maps(tmp_path / "missing", "a" * 40) == (None, None)
+
+
+@pytest.mark.real_process
+def test_the_console_reads_only_the_general_cache_never_a_task_map(tmp_path: Path) -> None:
+    """A map built with seeds lands in `results/`; the console's map for HEAD comes only from
+    `general/`, where Repo Map writes maps built without seeds."""
+    from harness.repo_map.cache import write_cache
+    from harness.storage import storage_path
+
+    head = "a" * 40
+    task = map_payload(head)
+    write_cache(storage_path(tmp_path, "cache", "repo_map", "results"), "task", json.dumps(task))
+
+    assert console_repo_map.cached_map(tmp_path, head) is None
+    assert console_repo_map.head_maps(tmp_path, head) == (None, None)
+
+    write_cache(storage_path(tmp_path, "cache", "repo_map", "general"), "general", json.dumps(task))
+    current = console_repo_map.cached_map(tmp_path, head)
+    assert current is not None and current.built_at is not None

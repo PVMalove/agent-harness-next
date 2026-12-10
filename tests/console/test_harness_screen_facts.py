@@ -11,6 +11,7 @@ import pytest
 from harness.console.backend.infrastructure import screen_facts
 from harness.console.kernel import data as console_data
 from harness.console.kernel.home_snapshot import StoreFacts
+from harness.console.kernel.reports import BatchSummary, LedgerView
 from harness.health.project_tracker import ProjectTracker
 from harness.orchestration.runtime_client import RuntimeClientError
 
@@ -132,3 +133,29 @@ def test_the_runtime_is_probed_when_the_store_read_did_not_wait_for_it(
     monkeypatch.setattr(screen_facts, "store_facts", lambda repo: store)
     monkeypatch.setattr(screen_facts, "runtime_status", lambda repo: {"state": "online", "revision": 9, "reason": ""})
     assert screen_facts.harness_facts(tmp_path)["runtime"] == {"state": "online", "revision": 9, "reason": ""}
+
+
+@pytest.mark.parametrize(
+    ("collect", "loader"),
+    [("collect_ledger", "load_ledger_view"), ("collect_ledger_online", "load_reports_view")],
+)
+def test_the_ledger_batches_carry_the_ticket_titles_known_so_far(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collect: str, loader: str
+) -> None:
+    from harness.console.backend.infrastructure.home_facts import TicketTitles
+
+    view = LedgerView(
+        batches=[BatchSummary("b-1", "#1", "active", "t"), BatchSummary("b-2", "#2", "active", "t")]
+    )
+    monkeypatch.setattr(screen_facts, loader, lambda repo: view)
+    asked: list[tuple[str, ...]] = []
+
+    def read(repo: Path, refs: tuple[str, ...]) -> dict[str, str]:
+        asked.append(refs)
+        return {"#1": "Первый"}
+
+    titles = TicketTitles(read, spawn=lambda job: job())
+    found = getattr(screen_facts, collect)(tmp_path, titles=titles)
+
+    assert [batch.title for batch in found.batches] == ["Первый", ""]
+    assert asked == [("#1", "#2")]

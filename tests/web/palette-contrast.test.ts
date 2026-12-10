@@ -64,7 +64,7 @@ describe.each(THEMES)("the mockup palette, %s theme", (theme) => {
   });
 });
 
-describe.each(THEMES)("the design system v3 palette, %s theme", (theme) => {
+describe.each(THEMES)("the design system v4 palette, %s theme", (theme) => {
   const ds = rootTokens(DS_CSS, theme);
   for (const tone of ["ds-ok", "ds-warn", "ds-err", "ds-muted", "ds-faint", "ds-accent"]) {
     for (const surface of ["ds-bg", "ds-surface", "ds-raised", "ds-rail"]) {
@@ -94,26 +94,37 @@ describe.each(THEMES)("the design system v3 palette, %s theme", (theme) => {
   }
 });
 
-/* Owner request 2026-11-16: the accent and the three status hues are pastels (light, low chroma),
- * and the legacy sheet of the not yet moved screens carries the same four hues. */
-describe("the pastel hues of the dark theme", () => {
-  const ds = rootTokens(DS_CSS);
-  const channels = (hex: string) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
-
-  for (const tone of ["ds-accent", "ds-ok", "ds-warn", "ds-err"]) {
-    test(`--${tone} is light and low in chroma`, () => {
-      const rgb = channels(ds[tone]!);
-      const [max, min] = [Math.max(...rgb), Math.min(...rgb)];
-      expect((max + min) / 2).toBeGreaterThanOrEqual(0.75);
-      expect(max - min).toBeLessThanOrEqual(0.35);
+/* Design v4 «B3 Soft Bento Float + 5% Точки» (docs/rfc/web-console-v4.md §2): the stone canvas,
+ * white islands and raised nested blocks of the spec, the ink as the accent (a black pill on the
+ * light theme, a bone pill on the dark one) and the pinpoint dot hues of the 5% colour budget. */
+describe("the B3 palette of design v4", () => {
+  const SPEC: Record<string, [string, string]> = {
+    "ds-bg": ["#ecebe6", "#131413"],
+    "ds-surface": ["#ffffff", "#1c1d1b"],
+    "ds-raised": ["#f5f4ef", "#242523"],
+    "ds-fg": ["#161717", "#f1f0ec"],
+    "ds-dot-ok": ["#2e7353", "#68b891"],
+    "ds-dot-warn": ["#ad7313", "#d9ac59"],
+    "ds-dot-err": ["#bd442e", "#df725a"],
+  };
+  for (const [token, [light, dark]] of Object.entries(SPEC)) {
+    test(`--${token} is ${light} light and ${dark} dark`, () => {
+      expect(rootTokens(DS_CSS, "light")[token]!.toLowerCase()).toBe(light);
+      expect(rootTokens(DS_CSS, "dark")[token]!.toLowerCase()).toBe(dark);
     });
   }
 
+  test("the active step pulses in one orange, #e86c1f, in both themes", () => {
+    expect(rootTokens(DS_CSS, "light")["ds-dot-live"]).toBe("#e86c1f");
+    expect(rootTokens(DS_CSS, "dark")["ds-dot-live"]).toBe("#e86c1f");
+  });
+
   for (const theme of THEMES) {
-    for (const [legacy, tone] of [["primary", "ds-accent"], ["ok", "ds-ok"], ["warn", "ds-warn"], ["err", "ds-err"]] as const) {
-      test(`the legacy --${legacy} equals --${tone} in the ${theme} theme`, () => {
-        expect(rootTokens(MOCKUP_CSS, theme)[legacy]!.toLowerCase()).toBe(rootTokens(DS_CSS, theme)[tone]!.toLowerCase());
-      });
-    }
+    test(`the accent is the ink of the ${theme} theme and its text reaches 4.5:1`, () => {
+      const ds = rootTokens(DS_CSS, theme);
+      expect(contrast(ds["ds-on-accent"]!, ds["ds-accent"]!)).toBeGreaterThanOrEqual(4.5);
+      const [r, g, b] = [1, 3, 5].map((start) => parseInt(ds["ds-accent"]!.slice(start, start + 2), 16));
+      expect(Math.max(r!, g!, b!) - Math.min(r!, g!, b!)).toBeLessThanOrEqual(12);
+    });
   }
 });

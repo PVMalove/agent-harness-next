@@ -18,13 +18,19 @@ from harness.console.kernel.configuration_snapshot import (
     AdapterFacts,
     ConfigFile,
     ConfigurationFacts,
+    adapter_cli,
+    read_hook_policy,
 )
 from harness.console.kernel.configuration import RuntimeAdapterPreview
 from harness.console.kernel.configuration_wizard import wizard_parameters
 from harness.console.kernel.harness_facts import HarnessState
 from harness.console.kernel.help_text import HelpSections, help_sections
 from harness.console.kernel.open_project_snapshot import Candidate, OpenProjectFacts
-from harness.console.kernel.project_target import ProjectTarget, installation_entry
+from harness.console.kernel.project_target import (
+    CapabilityContents,
+    ProjectTarget,
+    installation_entry,
+)
 from harness.console.kernel.home_snapshot import StoreFacts
 from harness.console.kernel.update_harness_snapshot import (
     UpdateHarnessFacts,
@@ -55,10 +61,33 @@ def open_project() -> OpenProjectFacts:
             "backend-orchestration": (".harness/orchestration/roles/developer.md",),
         },
         candidates=(
-            Candidate(REPO, installed=True, current=True),
-            Candidate("/work/billing", installed=True, current=False),
+            Candidate(
+                REPO,
+                installed=True,
+                current=True,
+                branch="feature/issue-7",
+                commit="b3e4d28a",
+                version="1.5.1",
+                tracker="github",
+                remote="github.com/acme/project",
+            ),
+            Candidate(
+                "/work/billing",
+                installed=True,
+                current=False,
+                worktree=True,
+                branch="feature/issue-12-billing",
+                commit="4c1d9e07",
+                version="1.5.0",
+                tracker="github",
+                remote="github.com/acme/billing",
+            ),
             Candidate("/work/new service", installed=False, current=False),
         ),
+        contents={
+            "engineering-suite": CapabilityContents(205, 34, 16),
+            "backend-orchestration": CapabilityContents(349, 34, 16),
+        },
     )
 
 
@@ -91,10 +120,51 @@ DIFF_TEXT = (
 )
 
 
+# The lines the update adds and removes per listed file; AGENTS.md matches DIFF_TEXT.
+DIFF_STATS = {
+    "AGENTS.md": (1, 1),
+    ".agents/skills/tdd/SKILL.md": (3, 1),
+    ".harness/orchestration/roles/developer.md": (2, 2),
+    ".agents/skills/research/SKILL.md": (12, 0),
+    ".claude/rules/technical-english.md": (0, 4),
+    ".harness/project.json": (1, 1),
+    ".harness/instructions/git-workflow.md": (5, 2),
+}
+
+
 def update() -> UpdateHarnessFacts:
     """A file-ledger project (schema 3) the update migrates to the runtime-store schema."""
     store = StoreFacts("file-ledger", 3, "generation-0007", 128)
-    return UpdateHarnessFacts(STATE, "2.0.0", DRIFT, store=store, store_target_schema=4)
+    return UpdateHarnessFacts(
+        STATE, "2.0.0", DRIFT, store=store, store_target_schema=4, diff_stats=DIFF_STATS
+    )
+
+
+ADAPTERS = (
+    ".harness/adapters/claude_worker.py",
+    ".harness/adapters/codex_worker.py",
+    ".harness/adapters/worker_write_probe.py",
+)
+# The generated hook policy of the served project (ADR 0024, section 3).
+HOOK_POLICY_FILE = {
+    "schema": 1,
+    "policy": {"profile": "standard", "escalations": []},
+    "hook_policy_sha256": "e" * 64,
+    "critical_guards": ["block-pr-merge", "check-branch-name", "protect-hook-policy"],
+    "hook_versions": {".claude/hooks/block-pr-merge.sh": "0" * 64, ".claude/hooks/check-branch-name.sh": "1" * 64},
+}
+
+
+def configuration_extras() -> JsonObject:
+    """The Web-only keys screen_facts adds to the configuration facts: the hook policy read by
+    the kernel from a project holding HOOK_POLICY_FILE, and the adapter CLIs where only `claude`
+    is in PATH."""
+    with tempfile.TemporaryDirectory() as root:
+        (Path(root) / ".harness").mkdir()
+        (Path(root) / ".harness/hook-policy.json").write_text(json.dumps(HOOK_POLICY_FILE), encoding="utf-8")
+        hook_policy = read_hook_policy(Path(root))
+    found = adapter_cli(ADAPTERS, lambda name: "/usr/bin/claude" if name == "claude" else None)
+    return {"hook_policy": hook_policy, "adapter_cli": found}
 
 
 def configuration() -> ConfigurationFacts:
@@ -122,17 +192,13 @@ def configuration() -> ConfigurationFacts:
         adapters=AdapterFacts(
             RuntimeAdapterPreview(
                 [
-                    {"path": ".harness/adapters/claude.json", "status": "current", "problem": None},
-                    {
-                        "path": ".harness/adapters/codex.json",
-                        "status": "outdated",
-                        "problem": "локальная правка",
-                    },
-                    {"path": ".harness/adapters/opencode.json", "status": "missing", "problem": None},
+                    {"path": ADAPTERS[0], "status": "current", "problem": None},
+                    {"path": ADAPTERS[1], "status": "outdated", "problem": "локальная правка"},
+                    {"path": ADAPTERS[2], "status": "missing", "problem": None},
                 ],
                 ["engineering-suite"],
                 "f" * 64,
-                "Будут обновлены: .harness/adapters/codex.json\nБудут добавлены: .harness/adapters/opencode.json",
+                f"Будут обновлены: {ADAPTERS[1]}\nБудут добавлены: {ADAPTERS[2]}",
                 False,
                 "",
             ),
@@ -270,7 +336,11 @@ def fixtures() -> JsonObject:
         "update-harness-diff.json": diff,
         "update-harness-facts.json": {"page": update_facts(updated), "diff": diff_facts(diff)},
         # The server adds the wizard catalog of the shipped schemas (screen_facts).
-        "configuration.json": {**configured, "wizard": wizard_parameters(Path(REPO))},
+        "configuration.json": {
+            **configured,
+            "wizard": wizard_parameters(Path(REPO)),
+            **configuration_extras(),
+        },
         "configuration-facts.json": configuration_facts(configured),
         "help-ru.json": ru,
         "help-en.json": en,
@@ -307,6 +377,9 @@ def test_the_fixtures_decode_with_the_tui_codecs() -> None:
     assert UpdateHarnessFacts.from_payload(_committed("update-harness.json")) == update()
     configured = _committed("configuration.json")
     wizard = configured.pop("wizard")
+    assert {key: configured.pop(key) for key in ("hook_policy", "adapter_cli")} == (
+        configuration_extras()
+    )
     assert ConfigurationFacts.from_payload(configured) == configuration()
     assert wizard == wizard_parameters(Path(REPO)) and wizard
     for language in ("ru", "en"):
@@ -315,6 +388,15 @@ def test_the_fixtures_decode_with_the_tui_codecs() -> None:
         ) == help_sections(language)
     # The diff fixture names a file the drift report lists: the server answers only for those.
     assert _committed("update-harness-diff.json")["path"] in diff_paths(DRIFT)
+
+
+def test_the_diff_stats_list_every_drift_file_and_count_the_fixture_diff() -> None:
+    assert set(DIFF_STATS) == diff_paths(DRIFT)
+    body = DIFF_TEXT.splitlines()[2:]
+    assert DIFF_STATS[DIFF_PATH] == (
+        sum(line.startswith("+") for line in body),
+        sum(line.startswith("-") for line in body),
+    )
 
 
 @pytest.mark.skipif(
@@ -333,7 +415,11 @@ def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
     assert "⚠ Обычное обновление остановится: 1 конфликт" in updated["page"]
     configured = json.loads((FIXTURES / "configuration-facts.json").read_text(encoding="utf-8"))
     assert configured == configuration_facts(
-        {k: v for k, v in _committed("configuration.json").items() if k != "wizard"}
+        {
+            k: v
+            for k, v in _committed("configuration.json").items()
+            if k not in {"wizard", "hook_policy", "adapter_cli"}
+        }
     )
     assert "⚠ требует обновления" in configured
     helped = _committed("help-facts.json")

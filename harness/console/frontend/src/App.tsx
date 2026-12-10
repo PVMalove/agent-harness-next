@@ -9,6 +9,7 @@ import { AgentActivity } from "./routes/AgentActivity";
 import { Configuration } from "./routes/Configuration";
 import { ContainerRoute } from "./routes/ContainerRoute";
 import { Diagnostics } from "./routes/Diagnostics";
+import { Fmea } from "./routes/Fmea";
 import { Harness } from "./routes/Harness";
 import { Publish } from "./routes/Publish";
 import { Help } from "./routes/Help";
@@ -40,6 +41,7 @@ const ROUTES: Readonly<Record<string, ReactElement>> = {
   board: <TaskBoard />,
   "repo-map": <RepoMap />,
   diagnostics: <Diagnostics />,
+  fmea: <Fmea />,
   harness: <Harness />,
   reports: <Reports />,
   recovery: <Recovery />,

@@ -1,4 +1,5 @@
-/* The 13 sections of the console menu in their three groups. */
+/* The 13 sections of the console menu in their three groups (design v4, docs/rfc/web-console-v4.md
+   §2): Reports and Publish are one section, FMEA sits in «Контекст». */
 import type { IconName } from "./icons";
 
 export interface NavItem {
@@ -33,8 +34,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { route: "board", section: "Доска задач", icon: "board" },
       { route: "agent-activity", section: "Ход работы", icon: "activity" },
       { route: "orchestration", section: "Orchestration", icon: "orchestration" },
-      { route: "reports", section: "Reports", icon: "reports" },
-      { route: "publish", section: "Публикация", icon: "github" },
+      { route: "reports", section: "Reports", icon: "reports", label: "Отчёты и публикация" },
     ],
   },
   {
@@ -42,6 +42,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       { route: "harness", section: "Harness", icon: "harness" },
       { route: "repo-map", section: "Repo Map", icon: "map" },
+      { route: "fmea", section: "FMEA", icon: "shield" },
       { route: "configuration", section: "Configuration", icon: "settings", label: "Настройки" },
       { route: "help", section: "Help", icon: "help" },
     ],
@@ -55,12 +56,14 @@ export const NAV_ITEMS: readonly NavItem[] = NAV_GROUPS.flatMap((group) => group
 export const HIDDEN_ROUTES: Readonly<Record<string, string>> = {
   recovery: "orchestration",
   "container-route": "orchestration",
+  publish: "reports",
 };
 
 /** The footer captions of the routes without a menu item, catalog keys. */
 export const HIDDEN_LABELS: Readonly<Record<string, string>> = {
   recovery: "Восстановление",
   "container-route": "Контейнеры",
+  publish: "Публикация",
 };
 
 /** The menu item a route belongs to: its own, a hidden route's owner, else Home. */
@@ -79,6 +82,16 @@ export const SHORTCUTS: Readonly<Record<string, string>> = {
 
 export const href = (route: string): string => `#/${route}`;
 
-/** Routes already built on the design system v3. The other screens render into a main area that
-    keeps the old page style (`ds-main--legacy`) until their slice of epic #1090 moves them. */
-export const DS_ROUTES: ReadonlySet<string> = new Set<string>(["repo-map", "harness", "help", "diagnostics", "update-harness", "open-project", "orchestration", "reports", "publish", "configuration"]);
+/** The menu group of a route, for the breadcrumb of the top bar. */
+export function navGroupOf(route: string): NavGroup {
+  const item = navItemOf(route);
+  return NAV_GROUPS.find((group) => group.items.includes(item)) ?? NAV_GROUPS[0]!;
+}
+
+/** Routes built on the design system. Every route of the v4 menu is; the old page style
+    (`ds-main--legacy`) stays only for the connection pages. */
+export const DS_ROUTES: ReadonlySet<string> = new Set<string>([
+  "",
+  ...NAV_GROUPS.flatMap((group) => group.items.map((item) => item.route)),
+  ...Object.keys(HIDDEN_ROUTES),
+]);

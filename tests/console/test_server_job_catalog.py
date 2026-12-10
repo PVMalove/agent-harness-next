@@ -131,8 +131,13 @@ def test_every_section_lists_only_kernel_catalog_entries(tmp_path: Path) -> None
         "decisions",
         "recovery",
         "update",
+        "agent-activity",
     }
     listed = {section: served.commands(section) for section in COMMAND_SECTIONS}
+    # «Ход работы» marks a closed batch for deletion from its batch header only.
+    activity = [str(c["command_id"]) for c in listed["agent-activity"]]
+    assert activity == ["batch-mark-delete"]
+    assert listed["agent-activity"][0]["needs_confirmation"] is True
     assert [c["command_id"] for c in listed["diagnostics"]] == [
         "diagnostics-fix",
         "diagnostics-online-fix",
@@ -147,7 +152,9 @@ def test_every_section_lists_only_kernel_catalog_entries(tmp_path: Path) -> None
     }
     assert not any(
         str(c["command_id"]).startswith(("batch-", "dispatch-", "native-"))
-        for section, commands in listed.items() if section != "decisions" for c in commands
+        for section, commands in listed.items()
+        if section not in {"decisions", "agent-activity"}
+        for c in commands
     )
     recovery = [str(c["command_id"]) for c in listed["recovery"]]
     assert recovery == [

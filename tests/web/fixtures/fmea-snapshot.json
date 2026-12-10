@@ -1,0 +1,244 @@
+{
+  "catalog_path": "harness/fmea/catalog.toml",
+  "error": null,
+  "entries": [
+    {
+      "id": "869778d3-80c0-4702-97eb-88068b2baab1",
+      "title": "git-timeout",
+      "member": "GIT_TIMEOUT",
+      "domain": "context",
+      "mode": "Git plumbing read (`git diff`, `git show`) of the pinned commits in the context builder hangs longer than `GIT_TIMEOUT_SECONDS`, usually on a held Git lock or an overloaded disk; the Context Package is not built.",
+      "detection": "`subprocess.run(..., timeout=GIT_TIMEOUT_SECONDS)` in `_run_git` of `harness/context_builder/context_builder.py` raises `TimeoutExpired`; `_run_git` raises `ContextPackageError` with `fmea=FmeaId.GIT_TIMEOUT`.",
+      "recovery": "check the repository for a held Git lock or an overloaded disk, then retry",
+      "test": "tests/fmea/test_git_timeout_recovery.py::test_git_timeout_recovers_after_the_lock_is_released",
+      "residual_risk": "the harness cannot tell a held lock from a slow disk or remove the lock itself; a lock that stays held fails the retry again.",
+      "pytest_command": ".harness/.venv/bin/python -m pytest -q tests/fmea/test_git_timeout_recovery.py::test_git_timeout_recovers_after_the_lock_is_released",
+      "show_command": "harness fmea show git-timeout",
+      "test_found": true
+    },
+    {
+      "id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "member": "HOOK_BRANCH_NAME",
+      "domain": "hooks",
+      "mode": "An agent creates a Git branch (`git checkout -b`, `git switch -c`) whose name does not match `branch_pattern` of `.harness/project.json`; the issue branch convention breaks.",
+      "detection": "`check-branch-name.sh` matches the new branch name against `branch_pattern`, prints `[branch-name]` and exits 2; `hook_response.py` answers `block` with this `fmea` id.",
+      "recovery": "create the branch with a name that matches branch_pattern from .harness/project.json, then retry",
+      "test": "tests/fmea/test_hook_recovery.py::test_branch_name_recovers_with_a_pattern_branch",
+      "residual_risk": "a name that matches the pattern can still encode a wrong issue number; the tracker lookup that catches it stays a legacy block without a remedy step.",
+      "pytest_command": ".harness/.venv/bin/python -m pytest -q tests/fmea/test_hook_recovery.py::test_branch_name_recovers_with_a_pattern_branch",
+      "show_command": "harness fmea show hook-branch-name",
+      "test_found": true
+    },
+    {
+      "id": "d86709a5-e3ce-4107-82ee-05c9d3994eb3",
+      "title": "fmea-db-not-built",
+      "member": "FMEA_DB_NOT_BUILT",
+      "domain": "fmea",
+      "mode": "The derived SQLite file `.harness/fmea.db` that `harness fmea show` queries is missing or unreadable by SQLite (never built, deleted or corrupted); the catalog query fails.",
+      "detection": "`find_entry` in `harness/fmea/db.py` finds no file at the path or catches `sqlite3.Error` while it reads the file, and raises `FmeaDbError` with `fmea=FmeaId.FMEA_DB_NOT_BUILT`.",
+      "recovery": "build it from harness/fmea/catalog.toml with `python scripts/fmea_catalog.py db`, then retry",
+      "test": "tests/fmea/test_fmea_db_recovery.py::test_fmea_db_recovers_after_a_rebuild",
+      "residual_risk": "a file that SQLite reads but that was built from an older catalog stays stale without an error; a directory that cannot be written fails the rebuild itself.",
+      "pytest_command": ".harness/.venv/bin/python -m pytest -q tests/fmea/test_fmea_db_recovery.py::test_fmea_db_recovers_after_a_rebuild",
+      "show_command": "harness fmea show fmea-db-not-built",
+      "test_found": true
+    },
+    {
+      "id": "14065775-14c4-4842-bb74-85f021534b4f",
+      "title": "stats-repo-not-git",
+      "member": "STATS_REPO_NOT_GIT",
+      "domain": "tooling",
+      "mode": "The `--repo` directory given to delivery stats is not a Git checkout; no branch, commit or session can be matched.",
+      "detection": "`build_report` in `harness/reporting/delivery_stats.py` finds no `.git` in the resolved `--repo` and raises `StatsError` with `fmea=FmeaId.STATS_REPO_NOT_GIT`; the message names the directory.",
+      "recovery": "pass --repo with the root of the project's Git checkout, then retry",
+      "test": "tests/fmea/test_stats_input_recovery.py::test_stats_repo_not_git_recovers_with_a_git_checkout",
+      "residual_risk": "a Git checkout of another project passes this check and gives an empty or unrelated report.",
+      "pytest_command": ".harness/.venv/bin/python -m pytest -q tests/fmea/test_stats_input_recovery.py::test_stats_repo_not_git_recovers_with_a_git_checkout",
+      "show_command": "harness fmea show stats-repo-not-git",
+      "test_found": true
+    },
+    {
+      "id": "1c817b19-ed2e-444b-8fe6-d31b6deb8a58",
+      "title": "qa-evidence-missing",
+      "member": "QA_EVIDENCE_MISSING",
+      "domain": "qa",
+      "mode": "No batch of the ticket branch has accepted green QA evidence for the named candidate commit: QA has not run or not been accepted for it, or the command names another SHA (a refreshed or local HEAD instead of the published candidate); `qa evidence` and publish refuse.",
+      "detection": "`_batch_for_ticket_branch` and `_accepted_qa_for_candidate` in `harness/orchestration/workflow/history.py` find no accepted completed QA report for the candidate and raise `CoordinatorError` with `fmea=FmeaId.QA_EVIDENCE_MISSING`.",
+      "recovery": "name the candidate commit that the accepted QA covers (the published head of the issue branch); if QA did not run or was not accepted for this commit, run QA for it and accept its green report first, then retry",
+      "test": "tests/fmea/test_integration_recovery.py::test_qa_evidence_missing_recovers_with_the_candidate_qa_accepted",
+      "residual_risk": "a refreshed candidate has no QA of its own; naming the old candidate only permits PR preparation, and the refreshed pair still needs CI or local QA (integration-route part B).",
+      "pytest_command": ".harness/.venv/bin/python -m pytest -q tests/fmea/test_integration_recovery.py::test_qa_evidence_missing_recovers_with_the_candidate_qa_accepted",
+      "show_command": "harness fmea show qa-evidence-missing",
+      "test_found": true
+    },
+    {
+      "id": "21239437-24ae-4cb4-8ddc-e50dcace7837",
+      "title": "dispatch-not-sendable",
+      "member": "DISPATCH_NOT_SENDABLE",
+      "domain": "orchestration",
+      "mode": "A coordinator runs `dispatch send` for a dispatch that is no longer approved: it was already sent (`dispatched`), or its worker already reported, or it was cancelled; sending it again would start a second worker on one immutable brief, so nothing is sent.",
+      "detection": "`_unsent_entry` in `harness/orchestration/workflow/delivery.py` reads the dispatch status, sees a state other than `approved` outside a supervised relaunch and raises `CoordinatorError` with `fmea=FmeaId.DISPATCH_NOT_SENDABLE`; the message names the dispatch and its current state.",
+      "recovery": "run `coordinator.py --repo . dispatch status --dispatch <id>`: for a `dispatched` dispatch wait for its worker with `dispatch wait --dispatch <id>` instead of sending again; for a reported or cancelled one, follow the `next_action` of `batch decision-packet --batch <batch>` and send only the approved dispatch it names",
+      "test": "tests/fmea/test_dispatch_send_recovery.py::test_dispatch_not_sendable_recovers_by_sending_only_the_approved_dispatch",
+      "residual_risk": "the recovery test proves the refusal and the send of the approved dispatch at the unit seam; a worker that died after `dispatched` is a stale dispatch that the watchdog and `batch auto-report` handle, not this mode.",
+      "pytest_command": ".harness/.venv/bin/python -m pytest -q tests/fmea/test_dispatch_send_recovery.py::test_dispatch_not_sendable_recovers_by_sending_only_the_approved_dispatch",
+      "show_command": "harness fmea show dispatch-not-sendable",
+      "test_found": true
+    }
+  ],
+  "domains": [
+    {
+      "id": "orchestration",
+      "count": 26
+    },
+    {
+      "id": "tooling",
+      "count": 19
+    },
+    {
+      "id": "hooks",
+      "count": 11
+    },
+    {
+      "id": "context",
+      "count": 7
+    },
+    {
+      "id": "qa",
+      "count": 4
+    },
+    {
+      "id": "fmea",
+      "count": 1
+    }
+  ],
+  "integrity": {
+    "catalog": {
+      "state": "ok",
+      "entries": 68
+    },
+    "ids": {
+      "path": "harness/fmea/ids.py",
+      "state": "synced",
+      "differences": []
+    },
+    "db": {
+      "path": ".harness/fmea.db",
+      "build_command": "python scripts/fmea_catalog.py db",
+      "rows": 67,
+      "state": "stale"
+    },
+    "tests": {
+      "checked": true,
+      "found": 68,
+      "total": 68,
+      "missing": []
+    }
+  },
+  "hooks": [
+    {
+      "reason_code": "branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "no_recovery": null
+    },
+    {
+      "reason_code": "worktree-branch-name",
+      "fmea_id": "f8ab43bc-46bd-454f-ad0f-3928f8171314",
+      "title": "hook-worktree-branch-name",
+      "no_recovery": null
+    },
+    {
+      "reason_code": "sensitive-path-touched",
+      "fmea_id": null,
+      "title": null,
+      "no_recovery": "advisory: the hook never blocks, so its hint stays informational"
+    },
+    {
+      "reason_code": "runtime-autostart-failed",
+      "fmea_id": null,
+      "title": null,
+      "no_recovery": "advisory: the hook never blocks, so its hint stays informational"
+    }
+  ],
+  "suite_command": ".harness/.venv/bin/python -m pytest -q -m fmea",
+  "triggers": [
+    {
+      "at": "2026-12-09T10:06:00+00:00",
+      "source": "coordinator",
+      "origin": "batch approve",
+      "fmea_id": "f9d8832d-8086-4c01-9060-4c9dbfd344e6",
+      "title": "coordinator-repo-is-linked-worktree",
+      "reason_code": null,
+      "code": "CoordinatorError",
+      "attempt": 3,
+      "budget": 2,
+      "outcome": "stopped",
+      "batch": "b-1417-console",
+      "dispatch": null
+    },
+    {
+      "at": "2026-12-09T10:05:00+00:00",
+      "source": "harness",
+      "origin": "doctor",
+      "fmea_id": null,
+      "title": null,
+      "reason_code": null,
+      "code": "HarnessError",
+      "attempt": 1,
+      "budget": 2,
+      "outcome": "stopped",
+      "batch": null,
+      "dispatch": "d-1417-dev-1"
+    },
+    {
+      "at": "2026-12-09T10:04:00+00:00",
+      "source": "hook",
+      "origin": "check-branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "reason_code": "branch-name",
+      "code": null,
+      "attempt": 1,
+      "budget": 2,
+      "outcome": "open",
+      "batch": null,
+      "dispatch": null
+    },
+    {
+      "at": "2026-12-09T10:01:00+00:00",
+      "source": "hook",
+      "origin": "check-branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "reason_code": "branch-name",
+      "code": null,
+      "attempt": 2,
+      "budget": 2,
+      "outcome": "recovered",
+      "batch": null,
+      "dispatch": null
+    },
+    {
+      "at": "2026-12-09T10:00:00+00:00",
+      "source": "hook",
+      "origin": "check-branch-name",
+      "fmea_id": "dc7fd21f-4972-4b26-a137-c3eb5afc0707",
+      "title": "hook-branch-name",
+      "reason_code": "branch-name",
+      "code": null,
+      "attempt": 1,
+      "budget": 2,
+      "outcome": "recovered",
+      "batch": null,
+      "dispatch": null
+    }
+  ],
+  "budget": 2,
+  "journal": {
+    "path": ".harness/.sandboxes/logs/fmea-triggers.jsonl",
+    "state": "present",
+    "lines": 10
+  }
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from harness.console.backend.infrastructure.home_facts import (
     store_facts,
 )
 from harness.console.kernel.i18n_strings import EN
-from harness.console.kernel.home_snapshot import RecentSession, RouteStep, StoreFacts
+from harness.console.kernel.home_snapshot import RecentSession, RouteStep, RuntimeFacts, StoreFacts
 from harness.console.kernel.reports import BatchSummary, LedgerView, StageEntry
 from harness.orchestration.core.constants import STATE_REL
 from harness.orchestration.runtime_client import RUNTIME_ERROR_CODES, RuntimeClientError
@@ -261,3 +262,192 @@ def test_a_runtime_without_an_audit_count_has_an_english_reason(tmp_path: Path) 
     facts = store_facts(tmp_path, runtime=lambda operation, payload: {"valid": True})
     assert facts.audit_records is None
     assert facts.reason in EN
+
+
+def test_recent_sessions_carry_the_ticket_titles_known_so_far() -> None:
+    view = LedgerView(
+        batches=[
+            BatchSummary("b-2", "#2", "active", "2026-11-02"),
+            BatchSummary("b-1", "#1", "completed", "2026-11-01"),
+        ]
+    )
+    sessions = recent_sessions(view, {"#2": "Ранний сбой worker"})
+    assert [session.title for session in sessions] == ["Ранний сбой worker", ""]
+
+
+def test_active_workers_count_the_launched_and_running_dispatches() -> None:
+    from harness.console.backend.infrastructure.home_facts import active_workers
+
+    view = LedgerView(
+        stages=[
+            StageEntry("d-1", "b-1", "#1", "developer", "working", "t1"),
+            StageEntry("d-2", "b-1", "#1", "qa", "dispatched", "t2"),
+            StageEntry("d-3", "b-2", "#2", "architect", "reported", "t3"),
+            StageEntry("d-4", "b-2", "#2", "developer", "failed", "t4"),
+        ]
+    )
+    assert active_workers(view) == 2
+    assert active_workers(LedgerView()) == 0
+
+
+def _token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, mtime: float | None) -> None:
+    from harness.console.backend.infrastructure import home_facts
+    from harness.orchestration.runtime_client import RuntimePaths
+
+    token = tmp_path / "runtime" / "id.token"
+    if mtime is not None:
+        token.parent.mkdir()
+        token.write_text("secret", encoding="utf-8")
+        os.utime(token, (mtime, mtime))
+    paths = RuntimePaths("id", token.parent, token.parent / "id.sock", token)
+    monkeypatch.setattr(home_facts, "runtime_paths", lambda repo: paths)
+
+
+STARTED = 1795602911.0  # 2026-11-25T10:35:11Z
+
+
+def test_runtime_start_is_the_token_time_of_a_runtime_that_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.console.backend.infrastructure.home_facts import runtime_facts
+    from harness.console.kernel.home_snapshot import RuntimeFacts
+
+    _token(tmp_path, monkeypatch, mtime=STARTED)
+    answered = StoreFacts("runtime-store", 4, "generation-1", 12)
+
+    def must_not_call(operation: str, payload: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("the store facts already say the runtime answered")
+
+    facts = runtime_facts(tmp_path, answered, runtime=must_not_call)
+    assert facts == RuntimeFacts("2026-11-25T10:35:11+00:00")
+
+
+def test_runtime_start_is_unknown_when_the_runtime_did_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.console.backend.infrastructure.home_facts import runtime_facts
+    from harness.console.kernel.home_snapshot import RuntimeFacts
+
+    _token(tmp_path, monkeypatch, mtime=STARTED)
+    down = StoreFacts("runtime-store", 4, "g", None, reason="runtime не отвечает (x)")
+    assert runtime_facts(tmp_path, down) == RuntimeFacts(None)
+    assert runtime_facts(tmp_path, down, runtime_unavailable=True) == RuntimeFacts(None)
+
+    def refused(operation: str, payload: dict[str, object]) -> dict[str, object]:
+        raise RuntimeClientError("runtime_unavailable", "no socket", remedy="", domain="x")
+
+    files = StoreFacts("file-ledger", 3, "g", 1)
+    assert runtime_facts(tmp_path, files, runtime=refused) == RuntimeFacts(None)
+
+
+def test_a_file_ledger_asks_the_runtime_status_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.console.backend.infrastructure.home_facts import runtime_facts
+
+    _token(tmp_path, monkeypatch, mtime=STARTED)
+    calls: list[str] = []
+
+    def status(operation: str, payload: dict[str, object]) -> dict[str, object]:
+        calls.append(operation)
+        return {"state": "serving"}
+
+    facts = runtime_facts(tmp_path, StoreFacts("file-ledger", 3, "g", 1), runtime=status)
+    assert calls == ["status"] and facts.started_at == "2026-11-25T10:35:11+00:00"
+    _token(tmp_path / "gone", monkeypatch, mtime=None)
+    missing = runtime_facts(tmp_path, StoreFacts("file-ledger", 3, "g", 1), runtime=status)
+    assert missing.started_at is None
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_ticket_titles_are_read_once_in_the_background_and_kept() -> None:
+    from harness.console.backend.infrastructure.home_facts import TITLE_TTL_SECONDS, TicketTitles
+
+    reads: list[tuple[str, ...]] = []
+    jobs: list[object] = []
+
+    def read(repo: Path, refs: tuple[str, ...]) -> dict[str, str]:
+        reads.append(refs)
+        return {"#1": "Первый"}
+
+    clock = _Clock()
+    titles = TicketTitles(read, clock=clock, spawn=jobs.append)
+    repo = Path("/work/project")
+
+    titles.request(repo, ("#1", "#2"))
+    # Nothing is known before the background read ends, and no second read starts meanwhile.
+    assert titles.known(repo, ("#1", "#2")) == {}
+    titles.request(repo, ("#1", "#2"))
+    assert len(jobs) == 1
+    jobs.pop()()  # type: ignore[operator]
+    assert reads == [("#1", "#2")]
+    assert titles.known(repo, ("#1", "#2")) == {"#1": "Первый"}
+
+    # A fresh title is not read again; the ticket the tracker did not name is asked again later.
+    clock.now = 61.0
+    titles.request(repo, ("#1", "#2"))
+    jobs.pop()()  # type: ignore[operator]
+    assert reads[-1] == ("#2",)
+    clock.now = TITLE_TTL_SECONDS + 1
+    titles.request(repo, ("#1",))
+    assert len(jobs) == 1
+
+
+def test_an_unavailable_tracker_leaves_the_titles_unknown_and_retries_later() -> None:
+    from harness.console.backend.application.ports import TrackerUnavailable
+    from harness.console.backend.infrastructure.home_facts import TicketTitles
+
+    def read(repo: Path, refs: tuple[str, ...]) -> dict[str, str]:
+        raise TrackerUnavailable("timeout", "gh did not answer in time")
+
+    jobs: list[object] = []
+    clock = _Clock()
+    titles = TicketTitles(read, clock=clock, spawn=jobs.append)
+    repo = Path("/work/project")
+    titles.request(repo, ("#1",))
+    jobs.pop()()  # type: ignore[operator]
+    assert titles.known(repo, ("#1",)) == {}
+    titles.request(repo, ("#1",))
+    assert jobs == []
+    clock.now = 61.0
+    titles.request(repo, ("#1",))
+    assert len(jobs) == 1
+
+
+def test_collect_context_asks_for_the_session_titles_and_counts_the_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.console.backend.infrastructure import home_facts
+
+    view = LedgerView(
+        batches=[BatchSummary("b-1", "#1", "active", "2026-11-01")],
+        stages=[StageEntry("d-1", "b-1", "#1", "developer", "working", "t1")],
+    )
+    monkeypatch.setattr(home_facts, "load_ledger_view", lambda repo: view)
+    monkeypatch.setattr(home_facts, "head_commit", lambda repo: None)
+    monkeypatch.setattr(home_facts, "memory_status", lambda repo: None)
+    monkeypatch.setattr(home_facts, "project_facts", lambda repo: None)
+    monkeypatch.setattr(home_facts, "harness_install", lambda repo: None)
+    monkeypatch.setattr(
+        home_facts, "store_facts", lambda repo, **kwargs: StoreFacts("none", None, None, None)
+    )
+    monkeypatch.setattr(
+        home_facts, "runtime_facts", lambda repo, store, **kwargs: RuntimeFacts(None)
+    )
+    titles = home_facts.TicketTitles(
+        lambda repo, refs: {"#1": "Первый"}, spawn=lambda job: job()
+    )
+
+    context = home_facts.collect_context(tmp_path, titles=titles)
+
+    assert [session.title for session in context.recent_sessions] == ["Первый"]
+    assert context.active_workers == 1
+    unreadable = home_facts.collect_context(tmp_path, runtime_unavailable=True, titles=titles)
+    assert unreadable.recent_sessions == () and unreadable.active_workers is None

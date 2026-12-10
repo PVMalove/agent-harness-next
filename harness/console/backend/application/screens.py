@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Generic, TypeVar
 
 from ...kernel.batch_history import History
+from ...kernel.dispatch_brief import dispatch_brief
 from ...kernel.dispatch_containers import container_payload
 from ...kernel.help_text import help_sections
 from ...kernel.pipeline_kpi import (
@@ -30,10 +31,13 @@ from ...kernel.update_harness_snapshot import diff_paths
 from ..domain.snapshots import HOME_TTL_SECONDS, TextPages
 from ....json_types import JsonObject
 from .ports import (
+    BatchCommitsReader,
     Clock,
     ConfigurationCollector,
     ConfigurationVersionCollector,
+    ContextMapReader,
     FeaturesCollector,
+    FmeaCollector,
     HarnessCollector,
     HealthCollector,
     LedgerCollector,
@@ -43,6 +47,7 @@ from .ports import (
     RecoveryReader,
     RepoMapCollector,
     RouteReader,
+    SkillProfilesCollector,
     UpdateDiffReader,
     UpdateHarnessCollector,
 )
@@ -182,6 +187,10 @@ class ScreenService:
         features: FeaturesCollector | None = None,
         board: TaskBoardService | None = None,
         publish_git: GitFacts | None = None,
+        fmea: FmeaCollector | None = None,
+        skill_profiles: SkillProfilesCollector | None = None,
+        batch_commits: BatchCommitsReader | None = None,
+        context_map: ContextMapReader | None = None,
     ) -> None:
         self._repo = repo
         self._git: GitFacts = publish_git or LocalGit(repo)
@@ -200,6 +209,10 @@ class ScreenService:
         self._collect_configuration = configuration
         self._collect_version = configuration_version
         self._collect_features = features
+        self._collect_fmea = fmea
+        self._collect_skill_profiles = skill_profiles
+        self._read_batch_commits = batch_commits
+        self._read_context_map = context_map
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
         self._history: _Source[History] = _Source(ttl, clock)
@@ -215,6 +228,8 @@ class ScreenService:
         self._update_harness: _Source[dict[str, object]] = _Source(ttl, clock)
         self._configuration: _Source[dict[str, object]] = _Source(ttl, clock)
         self._features: _Source[dict[str, object]] = _Source(ttl, clock)
+        self._fmea: _Source[dict[str, object]] = _Source(ttl, clock)
+        self._skill_profiles: _Source[dict[str, object]] = _Source(ttl, clock)
         self._pages = TextPages()
 
     async def _paged(
@@ -248,6 +263,14 @@ class ScreenService:
             if entry.dispatch_id == dispatch_id:
                 return await self._paged(entry.report)
         raise NotFound(dispatch_id)
+
+    async def brief(self, dispatch_id: str) -> Paged:
+        """The allowlisted brief of one dispatch record; `NotFound` when the ledger has none."""
+        ledger, _, _ = await self._cached_ledger(False)
+        brief = dispatch_brief(ledger.view, dispatch_id)
+        if brief is None:
+            raise NotFound(dispatch_id)
+        return await self._paged(brief)
 
     async def timeline(self, batch_id: str) -> Paged:
         """The chronology of one batch; `NotFound` when the ledger has no such batch."""
@@ -523,6 +546,50 @@ class ScreenService:
             selected = await asyncio.to_thread(read, self._repo, version)
             facts = {**facts, "version": selected}
         return await self._paged(facts, cached, age)
+
+    async def fmea(self, *, force: bool = False) -> Paged:
+        """The failure modes of the shipped FMEA catalog with their domains and commands, the
+        integrity of the catalog artifacts and the hook reason codes; `NotFound` without its
+        collector."""
+        collect = self._collect_fmea
+        if collect is None:
+            raise NotFound("fmea")
+        facts, cached, age = await self._fmea.get(lambda: collect(self._repo), force=force)
+        return await self._paged(facts, cached, age)
+
+    async def skill_profiles(self, *, force: bool = False) -> Paged:
+        """«Профили скиллов» of «Настройка»: the profile file, its lock sync state, the installed
+        skills with their resolver dependencies and the start-context estimate; `NotFound`
+        without its collector."""
+        collect = self._collect_skill_profiles
+        if collect is None:
+            raise NotFound("skill_profiles")
+        facts, cached, age = await self._skill_profiles.get(
+            lambda: collect(self._repo), force=force
+        )
+        return await self._paged(facts, cached, age)
+
+    async def batch_commits(self, batch_id: str) -> Paged:
+        """The commits of one batch over its integration base, its uncommitted files and its
+        publication state, read on every request; `NotFound` for an unknown batch."""
+        reader = self._read_batch_commits
+        if reader is None:
+            raise NotFound("batch.commits")
+        found = await asyncio.to_thread(reader, self._repo, batch_id)
+        if found is None:
+            raise NotFound(batch_id)
+        return await self._paged(found)
+
+    async def context_map(self, batch_id: str, dispatch_id: str = "") -> Paged:
+        """The repo map the Context Package of `dispatch_id` (empty: the newest of the batch)
+        recorded, read on every request; `NotFound` for an unknown batch, dispatch or package."""
+        reader = self._read_context_map
+        if reader is None:
+            raise NotFound("context_package.map")
+        found = await asyncio.to_thread(reader, self._repo, batch_id, dispatch_id)
+        if found is None:
+            raise NotFound(dispatch_id or batch_id)
+        return await self._paged(found)
 
     async def task_board_specs(self, *, force: bool = False) -> Paged:
         """The open specs of the task board; `NotFound` without a configured board."""

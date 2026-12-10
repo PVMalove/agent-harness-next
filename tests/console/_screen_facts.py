@@ -21,7 +21,12 @@ from harness.console.kernel.open_project_snapshot import Candidate, OpenProjectF
 from harness.console.kernel.publish_view import GitFacts
 from harness.console.kernel.project_target import ProjectTarget
 from harness.console.kernel.repo_map import parse_map
-from harness.console.kernel.repo_map_settings import MemoryStatus, TierSetting
+from harness.console.kernel.repo_map_coverage import MapSelection
+from harness.console.kernel.repo_map_settings import (
+    MemoryDocument,
+    MemoryStatus,
+    TierSetting,
+)
 from harness.console.kernel.repo_map_snapshot import RepoMapFacts
 from harness.console.kernel.reports import (
     BatchSummary,
@@ -93,12 +98,30 @@ def repo_map_facts() -> RepoMapFacts:
         head=HEAD,
         view=view,
         tier=TierSetting("full", True),
-        memory=MemoryStatus(True, True, ("adr",), 4, top_k=5, max_tokens=1000),
+        memory=MemoryStatus(
+            True,
+            True,
+            ("adr",),
+            4,
+            top_k=5,
+            max_tokens=1000,
+            documents=tuple(
+                MemoryDocument("adr", title, "accepted", path, digest * 64)
+                for title, path, digest in (
+                    ("ADR 0001 · Переносимая поставка capability", "docs/adr/0001-portable-capability-delivery.md", "1"),
+                    ("ADR 0008 · Repo Map и проверенный parser bundle", "docs/adr/0008-repo-map.md", "8"),
+                    ("ADR 0009 · Harness Console", "docs/adr/0009-harness-console.md", "9"),
+                    ("ADR 0010 · Память проекта", "docs/adr/0010-project-memory.md", "a"),
+                )
+            ),
+            by_source=(("adr", 4),),
+        ),
         parsers=ParserStatus(
             Path("/work/project/registry"), "cp312-linux", "bundle", ("python",), None
         ),
         language_files={"python": 3},
         excluded=2,
+        general=MapSelection("2026-12-09T10:00:00Z", 5, 1, 1),
     )
 
 
@@ -208,6 +231,7 @@ class Facts:
             "drift": UPDATE_DRIFT,
             "store": None,
             "store_target_schema": None,
+            "diff_stats": {},
         }
 
     def configuration(self, repo: Path, /) -> dict[str, object]:

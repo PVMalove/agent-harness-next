@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from harness.console.kernel.repo_map import RepoMapView
 from harness.console.kernel.repo_map_coverage import (
     MapCoverage,
+    MapSelection,
     coverage,
     excluded_files,
     file_class,
+    selection_counts,
     symbol_kind,
     symbol_kinds,
 )
 from harness.console.kernel.repo_map_snapshot import RepoMapFacts
+from harness.repo_map.policy import load_policy
 
 from ._screen_facts import repo_map_facts
 
@@ -80,7 +85,7 @@ def test_the_snapshot_carries_the_kinds_and_coverage_and_round_trips() -> None:
 
 
 def test_a_snapshot_without_a_map_has_no_kinds_or_coverage() -> None:
-    facts = replace(repo_map_facts(), view=None, excluded=None)
+    facts = replace(repo_map_facts(), view=None, excluded=None, general=None)
     payload = facts.to_payload()
     assert (payload["symbol_kinds"], payload["coverage"]) == (None, None)
     assert RepoMapFacts.from_payload(payload) == facts
@@ -111,3 +116,36 @@ def test_excluded_counts_tracked_files_missing_from_the_map() -> None:
     assert excluded_files(Path("/repo"), view, lambda argv: None) is None
     assert excluded_files(Path("/repo"), view, lambda argv: (128, "")) is None
     assert coverage(view, None) == MapCoverage(3, 1, 0, None)
+
+
+def _view_under_policy(tmp_path: Path, policy: dict[str, object]) -> RepoMapView:
+    """The fixture map, built (by its provenance) under the policy `tmp_path` now holds."""
+    (tmp_path / ".harness").mkdir()
+    path = tmp_path / ".harness" / "orchestration.json"
+    path.write_text(json.dumps({"repo_map_policy": policy}), encoding="utf-8")
+    view = repo_map_facts().view
+    assert view is not None
+    sha = load_policy(path, explicit=False).sha256
+    return replace(view, provenance={**view.provenance, "policy_sha256": sha}, built_at=1.5e9)
+
+
+def test_the_selection_counts_the_policy_slice_and_the_budget_cut(tmp_path: Path) -> None:
+    view = _view_under_policy(tmp_path, {"deny_paths": ["vendor/**"]})
+    tracked = "pkg/core.py\0pkg/cli.py\0pkg/broken.py\0README.md\0pkg/extra.py\0vendor/lib.js\0"
+
+    excluded, selection = selection_counts(tmp_path, view, lambda argv: (0, tracked))
+
+    assert excluded == 2
+    assert selection == MapSelection(
+        built_at="2017-07-14T02:40:00Z", policy_allowed=5, budget_excluded=1, policy_excluded=1
+    )
+
+
+def test_the_selection_is_unknown_under_another_policy_or_without_git(tmp_path: Path) -> None:
+    view = _view_under_policy(tmp_path, {"deny_paths": ["vendor/**"]})
+    other = replace(view, provenance={**view.provenance, "policy_sha256": "00" * 32})
+    tracked = "pkg/core.py\0vendor/lib.js\0"
+    unknown = MapSelection("2017-07-14T02:40:00Z", None, None, None)
+
+    assert selection_counts(tmp_path, other, lambda argv: (0, tracked)) == (1, unknown)
+    assert selection_counts(tmp_path, view, lambda argv: None) == (None, unknown)

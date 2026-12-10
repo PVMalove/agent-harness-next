@@ -1005,26 +1005,30 @@ def _status_collections(
     """The status, dispatch and batch records that ``dispatch status`` selects from the store.
 
     An unfiltered read of a whole collection can exceed one runtime frame once the store holds a
-    long batch history (#1276). The records are then read one batch at a time from the same
-    snapshot, so the answer does not depend on the size of the history."""
+    long batch history (#1276). Without a filter the dispatches, which hold every brief, are
+    therefore read by the path of each status, from the same snapshot; the statuses are read one
+    batch at a time when they outgrow a frame too. The answer does not depend on the size of the
+    history."""
     names = ("dispatch-status", "dispatches", "batches")
     try:
-        try:
+        if batch_id is not None or dispatch_id is not None:
             statuses, dispatches, batches = (
                 view.collection(name, batch_id=batch_id, dispatch_id=dispatch_id)
                 for name in names
             )
-        except state_view.AnswerTooLarge:
-            if batch_id is not None or dispatch_id is not None:
-                raise
-        else:
             return statuses, dispatches, batches
         batches = view.collection("batches")
-        statuses, dispatches = {}, {}
-        for record in batches.values():
-            identifier = cast(str, record["batch_id"])
-            statuses.update(view.collection("dispatch-status", batch_id=identifier))
-            dispatches.update(view.collection("dispatches", batch_id=identifier))
+        try:
+            statuses = view.collection("dispatch-status")
+        except state_view.AnswerTooLarge:
+            statuses = {}
+            for record in batches.values():
+                identifier = cast(str, record["batch_id"])
+                statuses.update(view.collection("dispatch-status", batch_id=identifier))
+        prefix = f"{DispatchStatusRecord.directory}/"
+        dispatches = view.records(
+            [f"{DispatchRecord.directory}/{path.removeprefix(prefix)}" for path in sorted(statuses)]
+        )
     except state_view.AnswerTooLarge as exc:
         raise CoordinatorError(
             f"dispatch status: {exc}",

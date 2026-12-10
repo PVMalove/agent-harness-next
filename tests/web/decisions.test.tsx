@@ -7,6 +7,7 @@ import { CANCEL_REASON, FakeSocket, ManualClock, screenPage } from "./fake-socke
 import ORCHESTRATION from "./fixtures/orch-snapshot.json";
 import { jobReply } from "./fake-socket";
 import fixture from "./fixtures/decisions.json";
+import REPORTS from "./fixtures/reports.json";
 
 const permission = {
   kind: "native-permission", batch_id: "batch-884", dispatch_id: "dispatch-aaaa",
@@ -35,7 +36,12 @@ function open(route = "orchestration") {
     // The pending decisions are the «Решения» tab of the mockup: open it over the snapshot.
     const asked = socket.request("orchestration.snapshot");
     act(() => socket.reply(screenPage(asked.id, "orchestration.snapshot", JSON.stringify(ORCHESTRATION))));
-    act(() => fireEvent.click(within(document.querySelector("#orch-tabs") as HTMLElement).getByRole("tab", { name: /Решения$/ })));
+    act(() => fireEvent.click(within(document.querySelector("#orch-tabs") as HTMLElement).getByRole("tab", { name: /Решения и recovery/ })));
+  } else if (route === "agent-activity") {
+    // «Ход работы» reads its decisions after the ledger, so the connection never holds a fifth request.
+    expect(socket.sent.some((body) => body.type === "decisions.snapshot")).toBe(false);
+    const asked = socket.request("orchestration.snapshot");
+    act(() => socket.reply(screenPage(asked.id, "orchestration.snapshot", JSON.stringify(ORCHESTRATION))));
   }
   return { socket, clock };
 }
@@ -83,8 +89,11 @@ test("the same choice cannot be submitted again while its start reply is pending
 
 test("a terminal report decision uses server choices and the operator's own approval fields", () => {
   const { socket } = open("publish");
+  // `#/publish` is the publication tab of «Отчёты и публикация»: its decisions follow the reports snapshot.
+  const asked = socket.request("reports.snapshot");
+  act(() => socket.reply(screenPage(asked.id, "reports.snapshot", JSON.stringify(REPORTS))));
   answer(socket, fixture.snapshot.items);
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Публикация");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Отчёты и публикация");
   const run = screen.getByRole("button", { name: "Решение по batch" }) as HTMLButtonElement;
   expect(run.disabled).toBe(true);
   act(() => fireEvent.change(screen.getByLabelText("batch-decide decision"), { target: { value: "block" } }));
@@ -148,7 +157,7 @@ test("the work view includes native requests and translates the decision context
   const { socket } = open("agent-activity");
   answer(socket, fixture.snapshot.items);
   expect(screen.queryByText("Одобрение dispatch")).toBeNull();
-  act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
+  act(() => fireEvent.click(document.getElementById("language-toggle")!));
   expect(screen.getByRole("heading", { name: "Pending decisions" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Native runtime permission request" })).toBeTruthy();
 });

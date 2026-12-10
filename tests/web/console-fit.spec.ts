@@ -1,9 +1,9 @@
 /* Window fit of the screens moved to the design system v3: Help (7 tabs), Harness (5) and Repo Map
-   (3) of #1091, Diagnostics (Функции, Проверки), Update (the file tabs Изменения, Решение),
-   Project (the five wizard steps), Settings (5 tabs, the JSON file tabs), Orchestration (6 tabs),
-   Reports (4) and Publication (4) at five window sizes. Every other tab list on the screen is
+   (3) of #1091, Diagnostics (Функции, Проверки), Update (the file tabs Изменения, Seed, Миграция store),
+   Project (Проекты, Установка и состав), Settings (5 tabs, the JSON file tabs), Orchestration (6 tabs),
+   Reports and Publication (3, one screen) at five window sizes. Every other tab list on the screen is
    walked in each of these tabs too: the feature detail (Готовность / Конфигурация / Связи) of
-   Diagnostics and "how to update" (Режим / Seed / План / Миграция) of Update. In every tab the page does not
+   Diagnostics. In every tab the page does not
    scroll, main does not scroll and the empty strip under the last block is at most 24 px (RFC
    section 5). Diagnostics is measured with a 57-check report, whose list really scrolls inside its
    panel at every size.
@@ -42,31 +42,50 @@ const PAGED: Readonly<Record<string, Body>> = {
   "orchestration.snapshot": read("orch-snapshot.json"),
   "reports.report": read("reports-report.json"),
   "reports.timeline": read("reports-timeline.json"),
+  "container_route.view": read("container-route.json"),
+  "recovery.view": read("recovery.json"),
+  "fmea.snapshot": read("fmea-snapshot.json"),
+  "batch.commits": read("batch-commits.json"),
+  "context_package.map": read("context-map.json"),
+  "skill_profiles.snapshot": read("skill-profiles.json"),
 };
 /** Paged replies the server sends without cache facts. */
-const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline"]);
+const UNCACHED = new Set(["update_harness.diff", "reports.report", "reports.timeline", "batch.commits", "context_package.map"]);
+/** «Ход работы»: the step feed, the shown session's steps and its launch facts. */
+const FEED = read("live-steps.json") as { roster: Body; steps: Body };
+const WORKER_PAGE = { source: "structured", structure: "available", state: "connected", reason: null, message: "", reset: false, more: false, last_step_age_seconds: 1 };
+const WORKER_STEPS = [
+  { kind: "output", text: "Смотрю тесты сервера" },
+  { kind: "tool", text: "Read" },
+  { kind: "tool-result", text: "line 1\nline 2" },
+  { kind: "result", text: "Тесты сервера прошли" },
+];
+const WORKER_CONTEXT = {
+  role: "developer", runtime: "claude", model: "claude-opus-5-5", effort: "high", access_mode: "container", runtime_session_id: "sess-1",
+  snapshot_commit: "0123456789ab", worktree: "issue-885-x", failure_kind: "", failure_error: "", readiness: [{ name: "Checkout", state: "ok" }],
+};
 
 const SIZES: readonly [number, number][] = [[1920, 1080], [1920, 1010], [1920, 950], [1680, 950], [1440, 900]];
 /** Route and the number of tabs the design promises. */
 const SCREENS: readonly [route: string, tabs: number][] = [
   ["help", 7],
-  ["harness", 5],
+  ["harness", 3],
   ["repo-map", 3],
   ["diagnostics", 2],
-  ["update-harness", 2],
-  ["open-project", 5],
+  ["update-harness", 3],
+  ["open-project", 2],
   ["configuration", 5],
-  ["orchestration", 6],
-  ["reports", 4],
-  ["publish", 4],
+  ["orchestration", 5],
+  ["reports", 3],
+  ["publish", 3],
+  ["fmea", 3],
+  ["agent-activity", 3],
 ];
 /** Route -> the tab lists inside its tabs (aria-label) and their tab counts. */
 const NESTED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  diagnostics: { Функция: 3 },
-  "update-harness": { "Как обновить": 4 },
-  configuration: { Файл: 2 },
-  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388).
-  orchestration: { Dispatch: 3 },
+  // «Все тикеты», Batch and Dispatch of the pipeline panel (#1388); the six container route stages.
+  orchestration: { Dispatch: 3, "Контейнерный маршрут": 6 },
+  "agent-activity": { "Вкладки сессии": 7 },
 };
 const MAX_STRIP = 24;
 
@@ -90,6 +109,13 @@ async function mockSocket(page: Page) {
       else if (type === "configuration.snapshot")
         paged(ws, id, type, request.version ? { ...CONFIGURATION, version: { id: VERSION_ID, error: "", files: CONFIGURATION.files } } : CONFIGURATION);
       else if (typeof type === "string" && type in PAGED) paged(ws, id, type, PAGED[type], UNCACHED.has(type) ? { cached: undefined, age_seconds: undefined } : {});
+      else if (type === "steps.subscribe") {
+        send(ws, { id, type, ...FEED.roster });
+        send(ws, { id, type, ...FEED.steps });
+      } else if (type === "worker.steps") {
+        const steps = Number(request.offset) === 0 ? WORKER_STEPS : [];
+        send(ws, { id, type, page: { ...WORKER_PAGE, dispatch_id: request.dispatch_id, offset: Number(request.offset) + 4, steps } });
+      } else if (type === "worker.context") send(ws, { id, type, context: { ...WORKER_CONTEXT, dispatch_id: request.dispatch_id } });
       else if (type === "decisions.snapshot") send(ws, { id, type, snapshot: { version: 1, items: [], total: 0, unavailable: false } });
       else if (type === "job.catalog") send(ws, { id, type, ...CATALOG });
       else if (type === "job.list") send(ws, { id, type, jobs: [] });
@@ -138,10 +164,10 @@ async function measure(page: Page) {
     }
     // A box whose content is taller than the box and whose overflow is not visible hides data: the
     // content is cut or sits behind an inner scroll. Only the long lists of the RFC (section 5) may
-    // do that and they carry data-scroll (Panel `scroll`). Visually hidden text (.ds-sr) is not content.
+    // do that and they carry data-scroll (Panel `scroll`). Visually hidden text (.ds-sr, the tab number .ds-pipe-n) is not content.
     const clipped: string[] = [];
     for (const element of main.querySelectorAll<HTMLElement>("*")) {
-      if (element.closest("[data-scroll], [hidden], svg, .ds-sr")) continue;
+      if (element.closest("[data-scroll], [hidden], svg, .ds-sr, .ds-pipe-n")) continue;
       const style = getComputedStyle(element);
       if (style.display === "none" || style.display === "contents" || element.clientHeight === 0) continue;
       if (style.overflowY === "visible") continue;
@@ -212,25 +238,22 @@ for (const [route, expectedTabs] of SCREENS) {
   }
 }
 
-test("harness at 390x800: the grids collapse to one column and a label shares its row with the value", async ({ page }) => {
+test("harness at 390x800: the islands stack in one column, the loop scrolls inside its stage", async ({ page }) => {
   await mockSocket(page);
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(`${base()}/#/harness`);
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
   const tracks = (selector: string) =>
     page.locator(selector).first().evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
-  await expect(page.locator(".ds-loop").first()).toBeVisible({ timeout: 20000 });
-  expect(await tracks(".ds-overview-top"), ".ds-overview-top tracks").toBe(1);
-  expect(await tracks(".ds-loop"), ".ds-loop tracks").toBe(1);
-  await page.getByRole("tab", { name: /Runtime/ }).click();
-  const pairs = await page.locator("#harness-runtime .ds-kv dt").evaluateAll((labels) =>
-    labels.map((label) => ({ label: label.textContent, label_top: Math.round(label.getBoundingClientRect().top), value_top: Math.round(label.nextElementSibling!.getBoundingClientRect().top) })),
-  );
-  expect(pairs.length).toBeGreaterThan(0);
-  for (const pair of pairs) expect(Math.abs(pair.value_top - pair.label_top), `${pair.label}: value on the label's row`).toBeLessThanOrEqual(2);
+  await expect(page.locator(".ds-hx-loop").first()).toBeVisible({ timeout: 20000 });
+  expect(await tracks(".ds-hx-split-ov"), ".ds-hx-split-ov tracks").toBe(1);
+  expect(await tracks(".ds-hx-kpis"), ".ds-hx-kpis tracks").toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no page overflow sideways").toBe(true);
+  expect(await page.locator(".ds-hx-loop").evaluate((stage) => getComputedStyle(stage).overflowX)).toBe("auto");
+  await page.getByRole("tab", { name: /Инфраструктура/ }).click();
+  expect(await tracks("#harness-runtime .ds-hx-kv"), "a two-column grid of pairs").toBe(2);
   await page.setViewportSize({ width: 1440, height: 900 });
-  const wide = await page.locator("#harness-runtime .ds-kv").evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length);
-  expect(wide, "a two-column list of pairs").toBe(2);
+  expect(await tracks(".ds-hx-split"), "the runtime and adapter islands side by side").toBe(2);
 });
 
 /** Whether the body of the panel `selector` scrolls inside it while the page and main do not. */

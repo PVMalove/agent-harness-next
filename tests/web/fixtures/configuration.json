@@ -1,20 +1,37 @@
 {
+  "adapter_cli": [
+    {
+      "cli": "claude",
+      "found": true,
+      "path": ".harness/adapters/claude_worker.py"
+    },
+    {
+      "cli": "codex",
+      "found": false,
+      "path": ".harness/adapters/codex_worker.py"
+    },
+    {
+      "cli": "",
+      "found": null,
+      "path": ".harness/adapters/worker_write_probe.py"
+    }
+  ],
   "adapters": {
     "error": "",
     "preview": {
       "adapters": [
         {
-          "path": ".harness/adapters/claude.json",
+          "path": ".harness/adapters/claude_worker.py",
           "problem": null,
           "status": "current"
         },
         {
-          "path": ".harness/adapters/codex.json",
+          "path": ".harness/adapters/codex_worker.py",
           "problem": "локальная правка",
           "status": "outdated"
         },
         {
-          "path": ".harness/adapters/opencode.json",
+          "path": ".harness/adapters/worker_write_probe.py",
           "problem": null,
           "status": "missing"
         }
@@ -25,7 +42,7 @@
       ],
       "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "reason": "",
-      "text": "Будут обновлены: .harness/adapters/codex.json\nБудут добавлены: .harness/adapters/opencode.json"
+      "text": "Будут обновлены: .harness/adapters/codex_worker.py\nБудут добавлены: .harness/adapters/worker_write_probe.py"
     }
   },
   "files": {
@@ -57,6 +74,17 @@
       "exists": true
     }
   },
+  "hook_policy": {
+    "critical_guards": 3,
+    "error": "",
+    "escalations": 0,
+    "exists": true,
+    "hooks": 2,
+    "path": ".harness/hook-policy.json",
+    "profile": "standard",
+    "schema": 1,
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
   "orchestration_installed": true,
   "schema_installed": true,
   "store_root": "/work/project/.harness/config_versions",
@@ -73,6 +101,7 @@
       "description": "Цель: контроль безопасности изменений. За что отвечает: политика человеческого согласования шагов оркестрации. Варианты: 'manual_all' (ручной аппрув на КАЖДЫЙ шаг, по умолчанию), 'milestone' (ручной аппрув только на ключевых вехах: QA, публикации, рисках), 'low_risk' (авто-продолжение для batch, чей allowed_paths целиком лежит в low_risk_paths), 'auto' (автоматический путь от batch approve до принятого publish: координатор сам согласует batch, каждый dispatch, включая publish, риск-триггеры, bypass-rerun и rebase target, плановое продолжение и решения batch auto-decide; каждое решение пишется как policy:auto с обоснованием и evidence в batch.auto_decisions; закрытый список остановок (budget-exhausted, integrity-failure, no-automatic-route) фиксируется явной командой batch auto-decide в batch.auto_stop и переводит batch в paused; batch auto-report только читает состояние; человеческие resume-stop и rewind записывают событие, сохраняют историю и включают manual_all для последующих шагов, включая 429; исторический итоговый отчёт сохраняется в batch.auto_report; PR открывает только человек, auto-merge запрещён; требует human_approval_gate 'trusted' и worker_attestation_required true).",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Политика согласования",
       "minimum": null,
       "path": [
@@ -90,6 +119,7 @@
       "description": "Цель: проверка аутентичности аппрува. За что отвечает: способ валидации согласования человеком. Варианты: 'trusted' (принимает аргументы CLI --approved-by/--approved-at, по умолчанию), 'tty' (требует интерактивный ввод человека в TTY-терминале).",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Проверка согласования человеком",
       "minimum": null,
       "path": [
@@ -104,6 +134,7 @@
       "description": "Цель: ограничение параллелизма. За что отвечает: максимальное количество одновременно активных batch (задач), обрабатываемых координатором. Варианты: целое число >= 1 (по умолчанию 1).",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Одновременных batch",
       "minimum": 1,
       "path": [
@@ -118,6 +149,7 @@
       "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, developer, conflict-resolver, rebaser, database-migrations, messaging-integration и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Аттестация всех воркеров",
       "minimum": null,
       "path": [
@@ -137,6 +169,7 @@
       "description": "Цель: не тратить повторы разработчика на замечания низкой серьёзности. За что отвечает: минимальная серьёзность review finding, при которой auto_policy отправляет отчёт на повтор; значение фиксируется в плане batch. Варианты: 'info' (повтор на любое замечание, по умолчанию), 'warning', 'error', 'blocker'.",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Минимальная серьёзность для повтора",
       "minimum": null,
       "path": [
@@ -151,6 +184,7 @@
       "description": "Максимальное количество повторных попыток разработчика на исправление замечаний (целое число >= 0, по умолчанию 1).",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Повторов разработчика",
       "minimum": 0,
       "path": [
@@ -166,6 +200,7 @@
       "description": "",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Инфраструктурные повторы",
       "minimum": null,
       "path": [
@@ -181,6 +216,7 @@
       "description": "Максимальное число сбоев инфраструктуры до остановки (целое число >= 0, по умолчанию 2).",
       "file": "orchestration.json",
       "group": "orchestrator",
+      "item_type": null,
       "label": "Инфраструктурных повторов до остановки",
       "minimum": 0,
       "path": [
@@ -199,6 +235,7 @@
       "description": "Output language for code-review reports and the PR body template.",
       "file": "project.json",
       "group": "project",
+      "item_type": null,
       "label": "Язык отчётов",
       "minimum": null,
       "path": [
@@ -213,6 +250,7 @@
       "description": "Project release/base branch. Epic integration/<service-or-team> branches start from it. It is also the fallback base for work without an epic.",
       "file": "project.json",
       "group": "project",
+      "item_type": null,
       "label": "Базовая ветка",
       "minimum": null,
       "path": [
@@ -230,6 +268,7 @@
       "description": "Shell qa-gate wraps each qa_gate_commands entry in before running it. 'bash' (default when this field is absent) runs 'bash -lc <command>' - correct on Linux/macOS and inside WSL. 'powershell' runs 'powershell -NoProfile -NonInteractive -Command <command>' - use this on a native Windows checkout, where a bare 'bash' on PATH can resolve to the System32 WSL launcher stub ahead of Git Bash and fail if no WSL distro is configured, even for a command that needs no shell at all.",
       "file": "project.json",
       "group": "qa",
+      "item_type": null,
       "label": "Оболочка qa-gate",
       "minimum": null,
       "path": [
@@ -244,6 +283,7 @@
       "description": "Срок аренды QA lane в секундах.",
       "file": "orchestration.json",
       "group": "qa",
+      "item_type": null,
       "label": "Аренда QA lane, с",
       "minimum": 1,
       "path": [
@@ -259,6 +299,7 @@
       "description": "Время одного ожидания dispatch в секундах.",
       "file": "orchestration.json",
       "group": "dispatch",
+      "item_type": null,
       "label": "Ожидание dispatch, с",
       "minimum": 1,
       "path": [
@@ -274,6 +315,7 @@
       "description": "Интервал опроса dispatch в секундах.",
       "file": "orchestration.json",
       "group": "dispatch",
+      "item_type": null,
       "label": "Интервал опроса dispatch, с",
       "minimum": 1,
       "path": [
@@ -289,6 +331,7 @@
       "description": "Максимальное время молчания воркера, после которого dispatch считается зависшим (секунды, по умолчанию 3600).",
       "file": "orchestration.json",
       "group": "dispatch",
+      "item_type": null,
       "label": "Молчание воркера до зависания, с",
       "minimum": 1,
       "path": [
@@ -304,6 +347,7 @@
       "description": "Желаемый интервал heartbeat воркера в секундах; фактический интервал ограничен третью stale_dispatch_seconds.",
       "file": "orchestration.json",
       "group": "dispatch",
+      "item_type": null,
       "label": "Интервал heartbeat, с",
       "minimum": 1,
       "path": [
@@ -319,6 +363,7 @@
       "description": "Regex a new branch name must match, enforced by check-branch-name.sh/check-worktree-branch-name.sh. If this file is missing entirely, the hooks fall back to their own built-in default (^feature/issue-[0-9]+-.+) instead of blocking every branch name - that fallback does not apply if this field is merely empty.",
       "file": "project.json",
       "group": "hooks",
+      "item_type": null,
       "label": "Шаблон имени ветки",
       "minimum": null,
       "path": [
@@ -326,6 +371,1785 @@
       ],
       "recommendation": null,
       "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "defaults",
+      "minimum": null,
+      "path": [
+        "access_policy",
+        "defaults"
+      ],
+      "recommendation": null,
+      "type": "json"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "roles",
+      "minimum": null,
+      "path": [
+        "access_policy",
+        "roles"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "operations",
+      "minimum": null,
+      "path": [
+        "access_policy",
+        "operations"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Словарь профилей провайдеров (LLM-моделей и их агентов). Каждая запись задаёт список поддерживаемых возможностей (capabilities), имя агента, цепочку резервных профилей (fallback) и известные ограничения. Используется ролями в планах назначения (assignment_plans).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "provider_profiles",
+      "minimum": null,
+      "path": [
+        "provider_profiles"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Планы назначения ролей ('architect', 'developer', 'code-review', 'qa'). Определяют потолок записи роли (write_paths), какие рантаймы (например, 'claude', 'codex') доступны, с какой моделью, уровнем усилий ('effort') и транспортом ('in-process' или 'external').",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "assignment_plans",
+      "minimum": null,
+      "path": [
+        "assignment_plans"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Устаревшее: именованные зоны доступа. Больше не нужны и не блокируют параллельные batch; граница записи — явный allowed_paths batch в пределах write_paths роли. Существующая конфигурация с зонами остаётся валидной.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "backend_zones",
+      "minimum": null,
+      "path": [
+        "backend_zones"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: обеспечение качества. За что отвечает: список shell-команд (тестов, линтеров, статического анализа), выполнение которых обязательно для успешной приемки работы. Варианты: массив строк (например, ['python scripts/verify.py']).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "verification_commands",
+      "minimum": null,
+      "path": [
+        "verification_commands"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: ускорение итераций разработки. За что отвечает: оптимизированное подмножество проверочных команд, запускаемых разработчиком. Варианты: массив строк; если не задан, используются полные verification_commands.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "developer_verification_commands",
+      "minimum": null,
+      "path": [
+        "developer_verification_commands"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Локальные оверлеи именованных точек проверки.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "workflow_overlays",
+      "minimum": null,
+      "path": [
+        "workflow_overlays"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Проектные проверки, которые выполняются первыми в QA-гейте кандидата, после подготовки окружения.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "pre_qa_commands",
+      "minimum": null,
+      "path": [
+        "pre_qa_commands"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: отделить подготовку окружения QA от проверок кода. За что отвечает: shell-команды подготовки (установка зависимостей и т.п.), которые clean-room QA выполняет в том же checkout кандидата до verification_commands и останавливается на первой упавшей. Варианты: массив строк; если не задан или пуст, QA сразу выполняет verification_commands.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "qa_preparation",
+      "minimum": null,
+      "path": [
+        "qa_preparation"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: независимо подтвердить, что окружение QA неисправно. За что отвечает: shell-команды (например, проверка доступности реестра пакетов), которые QA выполняет в том же checkout только после упавшей qa_preparation; упавшая проба при успешных qa_project_file_checks подтверждает инфраструктурную причину. Варианты: массив строк; если не задан, инфраструктурная причина не подтверждается и провал требует triage.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "qa_environment_probes",
+      "minimum": null,
+      "path": [
+        "qa_environment_probes"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: независимо проверить файлы проекта без сети. За что отвечает: shell-команды (например, проверка согласованности lock-файла), которые QA выполняет в том же checkout только после упавшей qa_preparation; упавшая проверка подтверждает дефект проекта, а успешные проверки вместе с упавшей пробой — инфраструктурную причину. Варианты: массив строк; если не задан, инфраструктурная причина не подтверждается.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "qa_project_file_checks",
+      "minimum": null,
+      "path": [
+        "qa_project_file_checks"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: быстрая проверка при ревью. За что отвечает: команды, которые code-review запускает на candidate commit. Варианты: массив строк (может быть пустым); если не задан, используются полные verification_commands.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "review_verification_commands",
+      "minimum": null,
+      "path": [
+        "review_verification_commands"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: фокусные проверки по области batch. За что отвечает: при batch create выбирается первый профиль, чьи paths покрывают все allowed_paths batch; его developer и review замораживаются в batch вместо developer_verification_commands и review_verification_commands. Варианты: массив объектов {paths, developer, review}; если ни один профиль не покрывает batch целиком или ключ не задан, используются общие списки. Clean-room QA всегда выполняет verification_commands.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "verification_profiles",
+      "minimum": null,
+      "path": [
+        "verification_profiles"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Команды lint, с которых начинается brief developer-retry (например, ['make lint']).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "lint",
+      "minimum": null,
+      "path": [
+        "retry_verification",
+        "lint"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Команда тестов, к которой добавляются пути related_tests Context Package (например, 'pytest -q -n 8').",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "test_command",
+      "minimum": null,
+      "path": [
+        "retry_verification",
+        "test_command"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Порог числа related_tests ChangeImpact: при превышении выбор стадии pytest расширяется до full, а не завершается ошибкой.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_related_tests",
+      "minimum": 1,
+      "path": [
+        "verification_plan_policy",
+        "max_related_tests"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": false,
+      "description": "Выключатель выбора тестов по diff тикета (ADR 0023). При true и цели integration/* планы developer-retry, code-review и qa выбирают ровно тесты diff base..candidate (selection ticket-diff) и никогда не расширяются до full. Первый developer получает такой же план по ожидаемому diff: base..snapshot плюс expected_files из batch preflight. Команды этих brief выводятся из плана; стадия pytest без тестов команды не получает, а not_run_stages называет причину no-tests-in-diff. При false или цели в ветку по умолчанию планы и команды прежние. Замораживается в batch вместе с политикой.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "ticket_diff_selection",
+      "minimum": null,
+      "path": [
+        "verification_plan_policy",
+        "ticket_diff_selection"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Шаблоны стадий плана проверки в порядке выполнения; хотя бы одна стадия обязана иметь kind pytest, иначе review и qa отказывают impact_not_covered при любых related_tests.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "stages",
+      "minimum": null,
+      "path": [
+        "verification_plan_policy",
+        "stages"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: идентификация тестовых файлов. За что отвечает: glob-шаблоны путей к тестам для определения delta-review (оптимизация проверки при изменении только тестов). Варианты: массив glob-строк (например, ['tests/**', '**/test_*.py']).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "test_path_patterns",
+      "minimum": null,
+      "path": [
+        "test_path_patterns"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: авто-согласование безопасных правок. За что отвечает: glob-шаблоны путей с низким риском в форме 'dir/**', '**' или точного файла, без сегментов '.', '..' и пустых, без ведущего '/' (сравнение по сегментам пути); batch продолжается без ручного аппрува при approval_policy = 'low_risk', только если весь его allowed_paths лежит внутри этих шаблонов. Без шаблонов ничто не считается низкорисковым. Варианты: массив шаблонов путей.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "low_risk_paths",
+      "minimum": null,
+      "path": [
+        "low_risk_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Устаревшее: имена зон из backend_zones. Отображается на их пути, как если бы они были перечислены в low_risk_paths; batch, запланированный до явных областей, по-прежнему определяется своей зоной.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "low_risk_zones",
+      "minimum": null,
+      "path": [
+        "low_risk_zones"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: общение между агентами. За что отвечает: язык технического контекста и сообщений между воркерами. Варианты: только 'en' (английский).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "agent_to_agent_language",
+      "minimum": null,
+      "path": [
+        "communication_policy",
+        "agent_to_agent_language"
+      ],
+      "recommendation": null,
+      "type": "json"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: отчёты для человека. За что отвечает: язык сводок и итоговых отчётов координатора. Варианты: только 'ru' (русский).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "coordinator_report_language",
+      "minimum": null,
+      "path": [
+        "communication_policy",
+        "coordinator_report_language"
+      ],
+      "recommendation": null,
+      "type": "json"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Порог токенов контекста для возобновления dispatch (целое число >= 1, по умолчанию 150000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "context_limit",
+      "minimum": 1,
+      "path": [
+        "adaptive_continuation_policy",
+        "context_limit"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Число TDD-циклов до адаптивного возобновления (целое число >= 1, по умолчанию 3).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "tdd_cycle_count",
+      "minimum": 1,
+      "path": [
+        "adaptive_continuation_policy",
+        "tdd_cycle_count"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Порог размера лога ошибок в байтах для триггера продолжения (целое число >= 1, по умолчанию 20000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "failure_log_bytes",
+      "minimum": 1,
+      "path": [
+        "adaptive_continuation_policy",
+        "failure_log_bytes"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Доля от context_limit (от 0 до 1), при достижении которой генерируется предупреждение о давлении контекста (по умолчанию 0.8).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "context_warn_ratio",
+      "minimum": null,
+      "path": [
+        "adaptive_continuation_policy",
+        "context_warn_ratio"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Ограничения инструментов по режимам доступа. Варианты ключей: 'read-only', 'write'.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "modes",
+      "minimum": null,
+      "path": [
+        "tool_policy",
+        "modes"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Ограничения инструментов для конкретных ролей. Варианты ключей: 'architect', 'developer', 'code-review', 'qa'.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "roles",
+      "minimum": null,
+      "path": [
+        "tool_policy",
+        "roles"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": 200000,
+      "description": "Максимальное число токенов в пакете (целое число, по умолчанию 200000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_tokens",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "max_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 250000,
+      "description": "Общий размер окна контекста целевой модели (целое число, по умолчанию 250000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "context_window_tokens",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "context_window_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 20000,
+      "description": "Зарезервированный объём токенов под системный промпт и инструкции (целое число, по умолчанию 20000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "reserved_prompt_tokens",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "reserved_prompt_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2,
+      "description": "Глубина обхода графа импортов/символов (целое число >= 1, по умолчанию 2).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "symbol_graph_depth",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "symbol_graph_depth"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 25,
+      "description": "Максимальное количество связанных тестов в пакете (целое число >= 1, по умолчанию 25).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_related_tests",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "max_related_tests"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 5,
+      "description": "Минимальное количество стартовых файлов при ручной регистрации Context Package.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_starting_files",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "min_starting_files"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 10,
+      "description": "Максимальное количество стартовых файлов в Context Package.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_starting_files",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "max_starting_files"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 20000,
+      "description": "Порог оценки токенов, начиная с которого Markdown- или Python-файл попадает в Context Package как индекс разделов или символов с диапазонами строк, а не целиком (целое число, по умолчанию 20000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "section_index_min_tokens",
+      "minimum": 1,
+      "path": [
+        "context_package_policy",
+        "section_index_min_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Список glob-шаблонов разрешённых путей для включения в карту репозитория.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "allow_paths",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "allow_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Список glob-шаблонов исключаемых путей.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "deny_paths",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "deny_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Пути, из которых вырезается внутреннее содержимое символов.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "redact_paths",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "redact_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Имена функций/классов, скрываемые из карты репозитория.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "redact_symbols",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "redact_symbols"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Корни импорта Python: glob-шаблоны каталогов относительно корня репозитория, например [\"api_gateway\", \"libs/*/src\"]. Шаблон сравнивается с каталогом по сегментам пути, `*` не пересекает `/`. Файл под корнем получает имя модуля относительно самого длинного совпавшего корня. Без ключа имена модулей считаются от корня репозитория.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "python_source_roots",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "python_source_roots"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": 10000,
+      "description": "Максимальное число файлов в карте (целое число, по умолчанию 10000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_files",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "max_files"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2000000,
+      "description": "Максимальный размер обрабатываемого файла в байтах (по умолчанию 2000000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_file_bytes",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "max_file_bytes"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 4096,
+      "description": "Максимальная длина пути к файлу в символах (по умолчанию 4096).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_path_length",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "max_path_length"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 256,
+      "description": "Максимальная длина имени символа (по умолчанию 256).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_symbol_length",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "max_symbol_length"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2048,
+      "description": "Максимальная длина сигнатуры функции (по умолчанию 2048).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_signature_length",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "max_signature_length"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 10,
+      "description": "Таймаут сборки карты в секундах (по умолчанию 10).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "timeout_seconds",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "timeout_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Лимит токенов на итоговый вывод карты репозитория (по умолчанию 4000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_tokens",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "max_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": "full",
+      "description": "Режим карты: 'full' (полный AST-парсинг через tree-sitter, по умолчанию) или 'minimal' (только список путей файлов).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "tier",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "tier"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "Минимальный tier Repo Map Context Package, требуемый для всего репозитория при допуске dispatch (без значения деградация никогда не блокирует dispatch).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.architect",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "architect"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.developer",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "developer"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "minimal",
+        "full"
+      ],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "min_tier_by_role.code-review",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "min_tier_by_role",
+        "code-review"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Пути к локальным реестрам бандлов офлайн-парсера tree-sitter.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "parser_bundle_registry_paths",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "parser_bundle_registry_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": 30,
+      "description": "Таймаут выполнения парсер-бандла в секундах (по умолчанию 30).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "parser_bundle_timeout_seconds",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "parser_bundle_timeout_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 10000000,
+      "description": "Максимальный размер вывода парсер-бандла в байтах (по умолчанию 10000000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "parser_bundle_max_output_bytes",
+      "minimum": 1,
+      "path": [
+        "repo_map_policy",
+        "parser_bundle_max_output_bytes"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2,
+      "description": "Максимальное число продолжений сессии воркера на один dispatch (целое число >= 1, по умолчанию 2).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_continuations",
+      "minimum": 1,
+      "path": [
+        "continuation_policy",
+        "max_continuations"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 1,
+      "description": "Максимальное число возобновлений при исчерпании лимитов провайдера (rate limit) (целое число >= 1, по умолчанию 1).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_rate_limit_resumes",
+      "minimum": 1,
+      "path": [
+        "continuation_policy",
+        "max_rate_limit_resumes"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 120,
+      "description": "Срок ожидания первого self-report; таймаут не доказывает остановку worker.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "worker_startup_timeout_seconds",
+      "minimum": 1,
+      "path": [
+        "execution_policy",
+        "worker_startup_timeout_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 60,
+      "description": "Ожидание повторной попытки при rate limit, если провайдер не указал срок.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "rate_limit_retry_seconds",
+      "minimum": 1,
+      "path": [
+        "execution_policy",
+        "rate_limit_retry_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 14400,
+      "description": "Срок исполнения worker под супервизором harness-runtime; по его истечении runtime останавливает группу процессов.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "worker_execution_timeout_seconds",
+      "minimum": 1,
+      "path": [
+        "execution_policy",
+        "worker_execution_timeout_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 30,
+      "description": "Пауза между SIGTERM и SIGKILL группе процессов при остановке по сроку.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "stop_grace_seconds",
+      "minimum": 1,
+      "path": [
+        "execution_policy",
+        "stop_grace_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 3600,
+      "description": "Срок одной QA-команды в контейнере под harness-runtime; по его истечении runtime останавливает контейнер команды с паузой stop_grace_seconds.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "qa_command_timeout_seconds",
+      "minimum": 1,
+      "path": [
+        "execution_policy",
+        "qa_command_timeout_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 3600,
+      "description": "Максимальное время ожидания в очереди повторов до привлечения человека (секунды, по умолчанию 3600).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "retry_queue_seconds",
+      "minimum": 1,
+      "path": [
+        "attention_policy",
+        "retry_queue_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: освобождение QA-lane после смерти владельца. За что отвечает: срок lease QA-lane в эпохе runtime store; владелец продлевает его heartbeat каждую треть срока, а runtime проверяет живость владельца только после истечения. Варианты: целое число от 1 до 86400 (по умолчанию 300).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "lease_ttl_seconds",
+      "minimum": 1,
+      "path": [
+        "lease_ttl_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: безопасность устаревших аппрувов. За что отвечает: срок действия ручного согласования в секундах. Варианты: целое число >= 1 (например, 3600 для 1 часа).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "approval_ttl_seconds",
+      "minimum": 1,
+      "path": [
+        "approval_ttl_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Цель: подключение внешней инфраструктуры. За что отвечает: модули уведомления, телеметрии, проверки здоровья и подтверждения доступа среды запуска. Варианты ключей: 'transport_health', 'verification_environment_health', 'retry_reason_classifier', 'context_telemetry_provider', 'human_notifier', 'runtime_access'. Варианты значений: 'none' (по умолчанию), имя зарегистрированного модуля или 'module:factory'. Для 'runtime_access' встроено имя 'docker' — контейнерный исполнитель; он требует access_policy.defaults.container, а без defaults — access_policy.operations.qa.container. In-process роль, которую называют defaults или roles.<роль>, называется предупреждением при загрузке, а dispatch preflight её блокирует.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "extensions",
+      "minimum": null,
+      "path": [
+        "extensions"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "Требовать ли наличие оценок трудоёмкости перед запуском. Варианты: true (по умолчанию), false.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "require_estimates",
+      "minimum": null,
+      "path": [
+        "preflight_policy",
+        "require_estimates"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": 5,
+      "description": "Максимальное количество пунктов Definition of Done (целое число, по умолчанию 5).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_definition_of_done_items",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "max_definition_of_done_items"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 3,
+      "description": "Максимальное количество зависимостей от других тикетов (целое число, по умолчанию 3).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_dependencies",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "max_dependencies"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 12,
+      "description": "Максимальное ожидаемое число изменённых файлов (целое число, по умолчанию 12).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_expected_files",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "max_expected_files"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 1,
+      "description": "Максимальное количество затрагиваемых сервисов (целое число, по умолчанию 1).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_expected_services",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "max_expected_services"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 800,
+      "description": "Максимальное ожидаемое число изменённых строк кода (целое число, по умолчанию 800).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_expected_changed_lines",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "max_expected_changed_lines"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 80000,
+      "description": "Максимальный ожидаемый объём контекста в токенах (целое число, по умолчанию 80000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_expected_context_tokens",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "max_expected_context_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 20,
+      "description": "Оценка токенов на одну изменённую строку для preflight.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "estimated_tokens_per_changed_line",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "estimated_tokens_per_changed_line"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 2000,
+      "description": "Оценка токенов на один затронутый файл для preflight.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "estimated_tokens_per_file",
+      "minimum": 1,
+      "path": [
+        "preflight_policy",
+        "estimated_tokens_per_file"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Lint/typecheck/test commands qa-gate runs in order before a PR opens. An empty list is valid here but qa-gate refuses to silently skip on one - it stops and asks you to fill this in rather than treating an empty list as 'no checks configured, proceed'.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "qa_gate_commands",
+      "minimum": null,
+      "path": [
+        "qa_gate_commands"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Additional project questions to address when preparing a pull request: up to 32 single-line items, each with a non-whitespace character.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "pr_checklist",
+      "minimum": null,
+      "path": [
+        "pr_checklist"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [
+        "github",
+        "gitlab",
+        "local"
+      ],
+      "default": null,
+      "description": "Tracker kind: 'github', 'gitlab' (including self-hosted) or 'local' (markdown tracker, no online checks).",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "type",
+      "minimum": null,
+      "path": [
+        "tracker",
+        "type"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Tracker web host with an optional port and no scheme, path or userinfo, e.g. gitlab.example.test:4443. Required for github and gitlab.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "host",
+      "minimum": null,
+      "path": [
+        "tracker",
+        "host"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Full project path including subgroups, e.g. group/sub/project. Required for github and gitlab.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "project",
+      "minimum": null,
+      "path": [
+        "tracker",
+        "project"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Optional names of the CI checks that must all pass on a pull request's combined result before 'integration collect-ci' accepts CI evidence in place of a repeat of full local QA. Empty or absent means CI evidence is not configured and the local QA fallback applies.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "ci_required_checks",
+      "minimum": null,
+      "path": [
+        "ci_required_checks"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Optional test paths: relative globs without '..' segments that are the only write zone of the test author; without this field the test author is off. The isolated test runner (.claude/hooks/run-test.sh, site/docs/hooks/run-test.md) mounts only '<directory>/**' entries writable and refuses every other form.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "test_paths",
+      "minimum": null,
+      "path": [
+        "test_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [
+        "minimal",
+        "standard",
+        "strict"
+      ],
+      "default": null,
+      "description": "Base hook profile.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "profile",
+      "minimum": null,
+      "path": [
+        "hook_policy",
+        "profile"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Optional escalations; the strictest matching one wins over the base profile.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "escalations",
+      "minimum": null,
+      "path": [
+        "hook_policy",
+        "escalations"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Argument vector run without a shell, e.g. [\"python3\", \"-m\", \"unittest\", \"{test_id}\"]. Exactly one element is '{test_id}' and it is not the first; the runner replaces it with the selected test id as one argument. 'harness health' also rejects a second '{test_id}' element, which this draft-07 schema cannot express.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "command",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "command"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "build.command",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "build",
+        "command"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "build.artifact_paths",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "build",
+        "artifact_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "database.engine",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "database",
+        "engine"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "database.test_ids",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "database",
+        "test_ids"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "database.command",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "database",
+        "command"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "database.ready_command",
+      "minimum": null,
+      "path": [
+        "test_runner",
+        "database",
+        "ready_command"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Fibonacci-like story-point values to-tickets may assign (1, 2, 3, 5, 8, 13, ...).",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "integer",
+      "label": "scale",
+      "minimum": null,
+      "path": [
+        "story_points",
+        "scale"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Score at or below which to-tickets proposes pipeline::fast (score <= fast_threshold).",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "fast_threshold",
+      "minimum": null,
+      "path": [
+        "story_points",
+        "fast_threshold"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Score at or above which to-tickets proposes pipeline::full (score >= full_threshold).",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "full_threshold",
+      "minimum": null,
+      "path": [
+        "story_points",
+        "full_threshold"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "The single score strictly between fast_threshold and full_threshold that triggers a second advisory scoring pass in to-tickets.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "gray_zone",
+      "minimum": null,
+      "path": [
+        "story_points",
+        "gray_zone"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Optional estimate of the hours a person needs for a ticket of each score: keys are values from scale, values are positive hours. to-tickets shows it in the ticket card and summary table; without it the estimate column shows a dash.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "number",
+      "label": "hours",
+      "minimum": null,
+      "path": [
+        "story_points",
+        "hours"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "enabled",
+      "minimum": null,
+      "path": [
+        "memory",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "source_types",
+      "minimum": null,
+      "path": [
+        "memory_policy",
+        "source_types"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "allow_paths",
+      "minimum": null,
+      "path": [
+        "memory_policy",
+        "allow_paths"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "redact_rules",
+      "minimum": null,
+      "path": [
+        "memory_policy",
+        "redact_rules"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Dormant until cosine-vector slice; does not filter FTS5 ranks.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "min_similarity",
+      "minimum": 0,
+      "path": [
+        "memory_policy",
+        "min_similarity"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "top_k",
+      "minimum": 1,
+      "path": [
+        "memory_policy",
+        "top_k"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "max_tokens",
+      "minimum": 1,
+      "path": [
+        "memory_policy",
+        "max_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Selected runtime ID. An unavailable protected adapter gives an explicit refusal, never a runtime fallback.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "runtime",
+      "minimum": null,
+      "path": [
+        "test_author",
+        "runtime"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Explicit CLI model ID or alias.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "model",
+      "minimum": null,
+      "path": [
+        "test_author",
+        "model"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "default": null,
+      "description": "Explicit effort from the project executor settings.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "effort",
+      "minimum": null,
+      "path": [
+        "test_author",
+        "effort"
+      ],
+      "recommendation": null,
+      "type": "enum"
     }
   ]
 }

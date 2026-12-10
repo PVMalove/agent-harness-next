@@ -40,6 +40,7 @@ from harness.orchestration.core.constants import (
     LEGACY_CONTEXT_PACKAGE_FIELDS,
     LEGACY_CONTEXT_PACKAGE_FIELDS_NO_TOKENS,
     POLICY_BRIEF_FIELDS,
+    V4_CONTEXT_PACKAGE_FIELDS,
 )
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.ledger.lifecycle import (
@@ -1015,6 +1016,11 @@ _ALL_CONTEXT_PACKAGE_FIELD_VALUES: JsonObject = {
     "schema_version": 2,
     "parser": "path-only",
     "parser_provenance": {},
+    "goal": "",
+    "definition_of_done": [],
+    "memory": {},
+    "token_estimator_version": "utf8-bytes-per-2-v1",
+    "map_selection": {},
 }
 
 
@@ -1069,6 +1075,18 @@ class ContextPackageSchemaCompatibilityTests(unittest.TestCase):
                 temporary, frozenset(CONTEXT_PACKAGE_FIELDS)
             )
             history._validate_context_package(root, batch, package)  # must not raise
+
+    def test_the_current_shape_has_every_field_and_the_v4_shape_still_validates(
+        self,
+    ) -> None:
+        for field_set in (CONTEXT_PACKAGE_FIELDS, V4_CONTEXT_PACKAGE_FIELDS):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+                root, batch, package = self._register(temporary, frozenset(field_set))
+                self.assertEqual(set(package), field_set)
+                history._validate_context_package(root, batch, package)  # must not raise
+        self.assertEqual(
+            CONTEXT_PACKAGE_FIELDS - V4_CONTEXT_PACKAGE_FIELDS, {"map_selection"}
+        )
 
     def test_the_pre_274_legacy_shape_without_schema_version_still_validates(
         self,

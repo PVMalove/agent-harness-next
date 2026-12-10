@@ -24,6 +24,15 @@ const PAGED: Readonly<Record<string, Body>> = {
   "harness.maintenance": read("harness-maintenance.json"),
   "repo_map.snapshot": read("repo-map.json"),
   "configuration.snapshot": read("configuration.json"),
+  "skill_profiles.snapshot": read("skill-profiles.json"),
+  "update_harness.snapshot": read("update-harness.json"),
+  "update_harness.diff": read("update-harness-diff.json"),
+  "open_project.snapshot": read("open-project.json"),
+  "task_board.specs": read("task-board-specs.json"),
+  "task_board.snapshot": read("task-board.json"),
+  "fmea.snapshot": read("fmea-snapshot.json"),
+  "batch.commits": read("batch-commits.json"),
+  "context_package.map": read("context-map.json"),
 };
 const HELP = read("help-ru.json");
 const OVERVIEW = read("harness-overview.json");
@@ -78,58 +87,76 @@ interface PageSpec {
 const PAGES: PageSpec[] = [
   {
     route: "",
-    title: "Состояние харнесса",
-    blocks: ["#home-chips", "#home-attention", "#home-context", "#home-tasks", "#home-health", "#home-contour"],
+    title: "Главная",
+    blocks: [".ds-home-kpis", "#home-contour", "#home-attention", "#home-tasks", "#home-health", "#home-context"],
   },
   { route: "diagnostics", title: "Диагностика", blocks: [".ds-page-head", ".ds-pipe"] },
   {
+    route: "board",
+    title: "Доска задач",
+    blocks: [".ds-page-head", "#board-kpis", "#board-view-board", "#board-refresh", "#board-bar", "#board-spec", "#board-spec-number", "#board-search", "#board-priority", "#board-free", "#board-count", "#board-columns"],
+  },
+  {
+    route: "update-harness",
+    title: "Обновление",
+    blocks: [".ds-page-head", "#update-modes-card", "#update-versions", "#update-plan-command", "#update-run", ".ds-upd-modes", "#update-diff", ".ds-upd-filters", "#update-diff-view", "#update-diff-view .ds-pipe", ".ds-upd-diff"],
+    tabs: ["1Изменения", "2Seed0/2", "3Миграция store"],
+  },
+  {
     route: "harness",
     title: "Harness",
-    blocks: ["#harness-kpis", "#harness-tabs", "#harness-install", "#harness-attention", "#harness-loop", "#harness-related"],
-    tabs: ["1Обзор", "2Runtime", "3Адаптеры", "4Контейнеры", "5Команды"],
+    blocks: ["#harness-kpis", "#harness-tabs", "#harness-install", "#harness-attention", "#harness-usage", "#harness-loop"],
+    tabs: ["1Обзор и контур3 сигнала", "2ИнфраструктураRuntime · docker", "3Обслуживание и команды23.1 MiB"],
   },
   {
     route: "repo-map",
     title: "Repo Map",
-    blocks: ["#repo-facts", "#repo-tabs", ".ds-toolbar", "#repo-files"],
-    tabs: ["1Файлы", "2Символы", "3Связи"],
+    blocks: ["#repo-tabs-bar", "#repo-banner", "#repo-files", "#repo-file"],
+    tabs: ["1Файлы и символыхабы", "2RAG-память4 adr", "3Граф связей и хабы4"],
   },
   {
     route: "configuration",
     title: "Настройки",
-    blocks: ["#configuration-kpi", ".ds-pipe", "#configuration-files", "#configuration-policy", "#configuration-adapters"],
-    tabs: ["1Обзор", "2Параметры", "3JSON", "4Изменения", "5История"],
+    blocks: [".ds-pipe", "#configuration-file-state", "#configuration-files", "#configuration-policy", "#configuration-commands"],
+    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры127", "4Профили скиллов2", "5Diff и версии0"],
   },
   {
     route: "help",
     title: "Справка",
-    blocks: ["#help-kpis", ".ds-toolbar", "#help-tabs", "#help-intro", "#help-next"],
+    blocks: [".ds-help-search", ".ds-tabs-bar", "#help-tabs", "#help-intro", "#help-next"],
     tabs: ["1Начало", "2Разделы13", "3Клавиши4", "4Статусы7", "5Безопасность12", "6Вопросы4", "7Документация3"],
   },
   {
     route: "agent-activity",
     title: "Ход работы",
-    blocks: ["#work-facts", ".work-sources", ".work-sessions", "#work-route", "#work-session"],
-    tabs: ["Обзор", "Таймлайн", "Статистика"],
+    blocks: [".ds-page-head", "#work-tabs", "#work-refresh", "#work-sessions", "#work-status-chips", "#work-list", "#work-session", "#work-route", "#work-session-tabs"],
+    tabs: ["1Обзор", "2Таймлайн", "3Статистика"],
   },
   {
     route: "orchestration",
     title: "Оркестрация",
     // «Все тикеты» is a tab of the Dispatch panel since #1388: the tabs stand for it.
-    blocks: ["#orch-summary", "#orch-mockup-kpis", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-queue-tabs", "#orch-batch-cards"],
-    tabs: ["1Конвейер", "2Поток", "3Качество", "4Runtime", "5Контейнер", "6Решения0"],
+    blocks: ["#orch-summary", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-queue-tabs", "#orch-batch-cards"],
+    tabs: ["1Конвейер", "2Поток и качество", "3Runtime", "4Контейнеры и маршрут2", "5Решения и recovery0"],
   },
   {
     route: "reports",
-    title: "Отчёты",
-    blocks: ["#reports-summary", "#reports-kpi", "#reports-tabs", "#report-types", "#report-detail", "#qa-lane"],
-    tabs: ["1Отчёты", "2Evidence", "3Качество", "4Готовность"],
+    title: "Отчёты и публикация",
+    blocks: ["#reports-kpi", "#reports-tabs", "#report-types", "#report-list", "#report-batches", "#report-detail", "#report-meta", "#report-checks", "#qa-lane"],
+    tabs: ["1Отчёты ролей6", "2Публикация и Release Gate1 блок", "3Evidence и хронология4/4"],
   },
   {
+    // `#/publish` is the publication tab of the same screen (v4 R8).
     route: "publish",
-    title: "Публикация",
-    blocks: ["#publish-kpis", "#publish-tabs", "#publish-candidates", "#publish-candidate", "#publish-gate", "#publish-preflight-overview", "#publish-decision"],
-    tabs: ["1Обзор", "2Preflight", "3PR / MR", "4Evidence"],
+    title: "Отчёты и публикация",
+    blocks: ["#reports-kpi", "#reports-tabs", "#publish-candidates", "#publish-evidence", "#publish-pr", "#publish-candidate", "#publish-gate", "#publish-preflight", "#publish-reasons", "#publish-decision"],
+    tabs: ["1Отчёты ролей6", "2Публикация и Release Gate1 блок", "3Evidence и хронология4/4"],
+  },
+  {
+    route: "fmea",
+    title: "FMEA",
+    blocks: [".ds-page-head", "#fmea-kpis", "#fmea-tabs", "#fmea-catalog", "#fmea-domains", "#fmea-search", "#fmea-list", "#fmea-detail", "#fmea-recovery", "#fmea-test"],
+    tabs: ["1Каталог отказов6", "2Контур срабатываний и RCAADR 0046", "3Целостность и команды3/4"],
   },
   { route: "recovery?batch=b-887", title: "Восстановление", blocks: ["#recovery-note", "#recovery-summary", "#recovery-history"] },
   { route: "container-route?batch=b-887", title: "Контейнерный запуск", blocks: ["#route-context", "#route-env", "#route-select", "#route-tabs", "#route-tab-state", "#view-actions"] },
@@ -150,16 +177,15 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, "", width);
     await expect(page.locator(".ds-brand b")).toHaveText("Harness next");
-    await expect(page.locator(".ds-version")).toHaveText("1.5.1");
+    await expect(page.locator("#harness-version")).toHaveText("1.5.1");
     await expect(page.locator(".ds-channel")).toHaveCount(0);
-    await expect(page.locator("#project")).toHaveText("claude-agent-harness");
+    await expect(page.locator(".ds-ws-meta span")).toHaveText("claude-agent-harness");
     if (width < 600) await page.locator("#menu-toggle").click();
     const nav = page.getByRole("navigation", { name: "Разделы консоли" });
     await expect(nav.locator(".ds-nav-text")).toContainText(["Главная", "Диагностика", "Обновление", "Проект"]);
     await expect(nav.locator('[data-route="diagnostics"]')).toHaveText("2");
     await expect(nav.locator('[data-route="update-harness"]')).toHaveText("3");
     await expect(nav.locator('[data-route="repo-map"]')).toHaveText("full");
-    await expect(page.locator("#foot-status")).toHaveText("1.5.1 · file-ledger · Главная");
     expect(await noOverflow(page)).toBe(true);
   });
 
@@ -180,12 +206,11 @@ for (const width of [1440, 390]) {
 test("a mockup tab without a source shows an explicit no-data state", async ({ page }) => {
   await mockSocket(page);
   await open(page, "harness", 1440);
-  await page.getByRole("tab", { name: /Контейнеры/ }).click();
-  // Running and Disk have no source; the fixture's volume probe failed with its reason.
-  await expect(page.locator("#harness-containers #harness-container-summary .no-data")).toHaveCount(3);
-  await expect(page.locator("[data-fact='images-volumes'] .no-data")).toHaveAttribute("title", /docker volume ls/);
-  await page.getByRole("tab", { name: /Runtime/ }).click();
-  await expect(page.locator("#harness-tab-runtime")).toContainText("нет данных");
+  await page.getByRole("tab", { name: /Инфраструктура/ }).click();
+  // The fixture's volume probe failed with its reason; the snapshot carries no runtime probe.
+  await expect(page.locator("[data-fact='images-volumes'] > span").nth(1)).toHaveAttribute("title", /docker volume ls/);
+  await expect(page.locator("#harness-engine-note")).toContainText("docker volume ls");
+  await expect(page.locator("#harness-runtime")).toContainText("не сообщается");
 });
 
 for (const width of [1440, 390]) {
@@ -194,34 +219,35 @@ for (const width of [1440, 390]) {
     await open(page, "diagnostics", width);
     await page.getByRole("tab", { name: /Проверки/ }).click();
     await page.locator('#diag-list [data-check="hooks.policy"]').click();
-    await expect(page.locator(".diag-detail-panel .diag-rationale")).toHaveText(/^Без записанной политики хуков/);
+    await expect(page.locator('#diag-detail [data-rationale="catalog"]')).toHaveText(/^Без записанной политики хуков/);
     // An id the kernel catalog does not describe keeps the no-data state.
     await page.locator('#diag-list [data-check="files.managed"]').click();
-    await expect(page.locator(".diag-detail-panel .diag-facts .no-data")).toHaveText("нет данных · обоснование для проверки не записано");
+    await expect(page.locator('#diag-detail [data-rationale="none"]')).toHaveText("нет данных · обоснование для проверки не записано");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "harness", width);
-    await page.getByRole("tab", { name: /Контейнеры/ }).click();
+    await page.getByRole("tab", { name: /Инфраструктура/ }).click();
     await expect(page.locator("#harness-engine-line")).toHaveText("docker · 27.4.1 · rootless · cgroup v2 · systemd");
-    await expect(page.locator("#harness-engine")).toContainText("SELinux выключен");
+    await expect(page.locator("#harness-engine")).toContainText("SELinux выкл.");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "repo-map", width);
-    await page.getByRole("tab", { name: /Символы/ }).click();
-    await expect(page.locator("#repo-kind-chips button")).toHaveText(["Все 3", "Functions 2", "Modules 1"]);
-    await expect(page.locator(".ds-symbol-row .ds-kind").first()).toHaveText("function");
+    await page.locator("#repo-files").getByRole("button", { name: "Символы", exact: true }).click();
+    await expect(page.locator("#repo-list .ds-rm-st")).toHaveText(["function · core.py", "class · core.py", "function · cli.py"]);
+    await expect(page.locator("#repo-file .ds-rm-ce-kind").first()).toHaveText("function");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "orchestration", width);
     await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
-    await expect(page.locator("#orch-gate-trend circle")).toHaveCount(2);
+    await expect(page.locator("#orch-gates")).toContainText("10 мин / 10 мин");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "reports", width);
-    await page.getByRole("tab", { name: "Evidence" }).click();
+    await page.getByRole("tab", { name: /Evidence и хронология/ }).click();
     await expect(page.locator("#reports-evidence .ds-evidence-row")).toHaveCount(3);
-    await page.getByRole("tab", { name: "Готовность" }).click();
-    await expect(page.locator("#reports-readiness [data-verdict]")).toHaveText("Заблокировано");
+    await expect(page.locator("#report-timeline .ds-rp-vtl-item").first()).toBeVisible();
+    await page.getByRole("tab", { name: /Публикация и Release Gate/ }).click();
+    await expect(page.locator("#publish-verdict")).toHaveAttribute("data-verdict", "blocked");
     expect(await noOverflow(page)).toBe(true);
 
     await open(page, "publish", width);

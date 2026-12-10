@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -659,3 +660,65 @@ def test_every_command_is_read_only(tmp_path: Path) -> None:
 )
 def test_non_read_commands_are_refused(tmp_path: Path, argv: list[str]) -> None:
     assert not read_only(argv)
+
+
+def test_github_titles_of_the_named_tickets_come_from_one_query(tmp_path: Path) -> None:
+    def handler(argv: list[str], env: Mapping[str, str] | None) -> tuple[int, str, str]:
+        names = {716: "Ранний сбой worker", 704: "Offline worker"}
+        aliases = re.findall(r"(t\d+): issue\(number: (\d+)\)", _query(argv))
+        assert sorted(int(number) for _, number in aliases) == [704, 716]
+        found = {alias: {"title": names[int(number)]} for alias, number in aliases}
+        return 0, json.dumps({"data": {"repository": found}}), ""
+
+    reader, runner = _reader(GITHUB, handler)
+
+    titles = reader.titles(tmp_path, ("#716", "#704", "?", "#716"))
+
+    assert titles == {"#716": "Ранний сбой worker", "#704": "Offline worker"}
+    assert len(runner.calls) == 1 and read_only(runner.calls[0][0])
+
+
+def test_github_titles_skip_a_ticket_the_tracker_does_not_know(tmp_path: Path) -> None:
+    def handler(argv: list[str], env: Mapping[str, str] | None) -> tuple[int, str, str]:
+        query = _query(argv)
+        if "issue(number: 9)" in query:
+            return 1, "", "GraphQL: Could not resolve to an Issue with the number of 9."
+        return 0, json.dumps({"data": {"repository": {"t0": {"title": "Known"}}}}), ""
+
+    reader, _ = _reader(GITHUB, handler)
+
+    assert reader.titles(tmp_path, ("#5", "#9")) == {"#5": "Known"}
+
+
+def test_titles_without_tickets_run_nothing(tmp_path: Path) -> None:
+    reader, runner = _reader(GITHUB, _github)
+    assert reader.titles(tmp_path, ("?", "")) == {}
+    assert runner.calls == []
+
+
+def test_gitlab_titles_come_from_one_issue_page(tmp_path: Path) -> None:
+    reader, runner = _reader(GITLAB, _gitlab)
+
+    titles = reader.titles(tmp_path, ("#11", "#12"))
+
+    assert titles == {"#11": "Issue 11", "#12": "Issue 12"}
+    assert len(runner.calls) == 1
+    assert "iids[]=11" in runner.calls[0][0][2] and read_only(runner.calls[0][0])
+
+
+def test_local_titles_are_read_from_the_ticket_files_inside_scratch(tmp_path: Path) -> None:
+    _local_tree(tmp_path)
+    reader, runner = _reader(LOCAL, lambda argv, env: None)
+
+    titles = reader.titles(
+        tmp_path,
+        (
+            ".scratch/board/issues/02-second.md",
+            ".scratch/escape/issues/01-y.md",
+            "../outside/issues/01-y.md",
+            "#3",
+        ),
+    )
+
+    assert titles == {".scratch/board/issues/02-second.md": "02 — Second"}
+    assert runner.calls == []

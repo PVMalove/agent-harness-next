@@ -38,6 +38,8 @@ export interface BatchSummary {
   pr_created_at: string;
   pr_url: string;
   pr_state: string;
+  /** The tracker title of the ticket, "" while unknown; absent in a payload of an older server. */
+  title?: string;
 }
 
 export interface ReportHead {
@@ -241,7 +243,7 @@ const figures =
   (value) =>
     exact(Object.fromEntries(keys.map((key) => [key, nullable(count)])))(value);
 
-const batch = exact({
+const BATCH = {
   batch_id: string,
   ticket: string,
   state: string,
@@ -250,7 +252,10 @@ const batch = exact({
   pr_created_at: string,
   pr_url: string,
   pr_state: string,
-});
+};
+// `title` is additive: a batch carries it from the current server and lacks it from an older one.
+const batch: Check = (value) =>
+  isObject(value) && (Object.hasOwn(value, "title") ? exact({ ...BATCH, title: string }) : exact(BATCH))(value);
 const reportHead = exact({
   dispatch_id: string,
   batch_id: string,
@@ -393,4 +398,49 @@ export function parseTimeline(value: unknown): BatchTimeline | null {
 /** The reports.report payload: any JSON object. */
 export function parseReport(value: unknown): ReportBody | null {
   return isObject(value) ? value : null;
+}
+
+/** The brief of one dispatch (kernel/dispatch_brief.py `brief_payload`): the allowlisted fields of
+    its immutable record, every string with recognizable secrets masked. Its text is untrusted. */
+export interface DispatchBrief {
+  dispatch_id: string;
+  batch_id: string;
+  ticket: string;
+  role: string;
+  access: string;
+  purpose: string;
+  branch: string;
+  created_at: string;
+  /** The definition of done. */
+  objective: string[];
+  write_paths: string[];
+  allowed_paths: string[];
+  review_scope: string[];
+  prohibited_changes: string[];
+  verification_commands: string[];
+  required_gates: string[];
+}
+
+const texts = list(string);
+const dispatchBrief = exact({
+  dispatch_id: string,
+  batch_id: string,
+  ticket: string,
+  role: string,
+  access: string,
+  purpose: string,
+  branch: string,
+  created_at: string,
+  objective: texts,
+  write_paths: texts,
+  allowed_paths: texts,
+  review_scope: texts,
+  prohibited_changes: texts,
+  verification_commands: texts,
+  required_gates: texts,
+});
+
+/** The reports.brief payload, or null for any other shape. */
+export function parseBrief(value: unknown): DispatchBrief | null {
+  return dispatchBrief(value) ? (value as unknown as DispatchBrief) : null;
 }

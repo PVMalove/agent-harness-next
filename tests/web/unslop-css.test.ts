@@ -1,6 +1,8 @@
-/* Unslop direction approved 2026-11-11: a short type scale with no text below 11px, weights 400-600,
- * no letter-spaced caps, tabular figures, a 4px spacing grid, one KPI accent, no italic and no
- * infinite animation outside a live state. Checked over the mockup stylesheet and the SPA layer. */
+/* Unslop direction approved 2026-11-11, restated for design v4 (docs/rfc/web-console-v4.md): a
+ * short type scale with no text below 11px, no letter-spaced caps, tabular figures, one KPI
+ * accent, no italic and no infinite animation outside a live state. The legacy sheets keep their
+ * 400-600 weights and 4px grid; the v4 design-system sheets follow the approved mockup: headings in
+ * Plus Jakarta Sans 700 and the mockup's own spacing. */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -51,21 +53,23 @@ describe("the type scale", () => {
       expect(sizes.filter((size) => size < 11)).toEqual([]);
     });
 
-    test(`${name}: weights stay within 400-600`, () => {
+    const v4 = DS_SHEETS.includes(name);
+    test(`${name}: weights stay within ${v4 ? "400-700" : "400-600"}`, () => {
       const weights = [
         ...[...css.matchAll(/font-weight:\s*(\d+|bold)/g)].map((m) => m[1]),
         ...[...css.matchAll(/font:\s*(\d{3})\s/g)].map((m) => m[1]),
       ].map((w) => (w === "bold" ? 700 : Number(w)));
-      expect(weights.filter((w) => w > 600 || w < 400)).toEqual([]);
+      expect(weights.filter((w) => w > (v4 ? 700 : 600) || w < 400)).toEqual([]);
     });
 
     test(`${name}: no letter-spaced uppercase labels and no italic`, () => {
       expect(css).not.toMatch(/text-transform:\s*uppercase/);
-      expect(css).not.toMatch(/letter-spacing/);
+      // v4 tightens its display headings (negative tracking); nothing is spaced out.
+      expect(css).not.toMatch(/letter-spacing:\s*[0-9.]+(?:em|px)/);
       expect(css).not.toMatch(/font-style:\s*italic/);
     });
 
-    test(`${name}: padding, margin and gap sit on the 4px grid (2px inside small controls)`, () => {
+    if (!v4) test(`${name}: padding, margin and gap sit on the 4px grid (2px inside small controls)`, () => {
       const off: string[] = [];
       for (const m of css.matchAll(/(?:padding|margin|gap)[\w-]*\s*:([^;}]+)/g)) {
         for (const value of m[1].matchAll(/(\d+(?:\.\d+)?)px/g)) {
@@ -102,7 +106,7 @@ describe("numbers and accents", () => {
   });
 });
 
-describe("the design system v3 sheets", () => {
+describe("the design system v4 sheets", () => {
   const sheets = DS_SHEETS.map((name) => [name, read(`${STYLES}/${name}`)] as const);
 
   test("the token, shell, component and screen sheets are all present once the shell lands", () => {
@@ -114,25 +118,26 @@ describe("the design system v3 sheets", () => {
       const sizes = [...css.matchAll(/(?:^|[;{\s])font(?:-size)?:\s*([^;}]+)/g)].map((m) => m[1]!.trim());
       const loose = sizes.filter((value) => /\d+(?:\.\d+)?(?:px|rem|em)\b/.test(value.replace(/var\([^)]*\)/g, "")));
       expect(loose).toEqual([]);
-      const tokens = [...css.matchAll(/var\(--ds-fs-(\d+)\)/g)].map((m) => Number(m[1]));
-      expect(tokens.filter((n) => n < 1 || n > 5)).toEqual([]);
+      const tokens = [...css.matchAll(/var\(--ds-fs-(\w+)\)/g)].map((m) => m[1]!);
+      expect(tokens.filter((n) => !["1", "s", "2", "3", "4", "5"].includes(n))).toEqual([]);
     });
 
-    test(`${name}: only transform and opacity move, and nothing is letter-spaced`, () => {
+    test(`${name}: transitions are paint-only (the rail width is the one layout move)`, () => {
       for (const [selector, body] of rules(css)) {
         for (const m of body.matchAll(/transition(?:-property)?:\s*([^;]+)/g)) {
-          const props = m[1]!.split(",").map((part) => part.trim().split(/\s+/)[0]);
-          expect(props.filter((p) => !["transform", "opacity", "none"].includes(p!)), selector).toEqual([]);
+          const props = m[1]!.split(/,(?![^(]*\))/).map((part) => part.trim().split(/\s+/)[0]);
+          const allowed = ["transform", "opacity", "none", "background", "color", "box-shadow", "border-color", "fill", "stroke"];
+          if (selector === ".ds-rail") allowed.push("width");
+          expect(props.filter((p) => !allowed.includes(p!)), selector).toEqual([]);
         }
       }
-      expect(css).not.toMatch(/letter-spacing/);
     });
   }
 
-  test("the type scale tokens are 11, 13, 16, 20 and 28 px in rem, so they follow the OS text scale", () => {
+  test("the type scale tokens are 11, 12, 13, 14, 19 and 21 px in rem, so they follow the OS text scale", () => {
     const tokens = read(`${STYLES}/ds-tokens.css`);
-    const scale = [...tokens.matchAll(/--ds-fs-(\d):\s*(\d+(?:\.\d+)?)rem/g)].map((m) => [m[1], Number(m[2]) * 16]);
-    expect(scale).toEqual([["1", 11], ["2", 13], ["3", 16], ["4", 20], ["5", 28]]);
+    const scale = [...tokens.matchAll(/--ds-fs-(\w):\s*(\d+(?:\.\d+)?)rem/g)].map((m) => [m[1], Number(m[2]) * 16]);
+    expect(scale).toEqual([["1", 11], ["s", 12], ["2", 13], ["3", 14], ["4", 19], ["5", 21]]);
   });
 
   test("prefers-reduced-motion switches animation and transition off", () => {

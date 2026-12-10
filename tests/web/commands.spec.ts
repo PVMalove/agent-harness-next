@@ -1,4 +1,4 @@
-/* Harness · Commands (the «Команды» tab) in the real build over a mocked socket: a run streams its output, a dropped
+/* Harness · Commands (the «Обслуживание и команды» tab) in the real build over a mocked socket: a run streams its output, a dropped
    socket resumes it from the held cursor, and the panel and its confirmation dialog work at 1440
    and 390 px. */
 import { readFileSync } from "node:fs";
@@ -66,7 +66,7 @@ async function open(page: Page, width: number) {
   await page.clock.setFixedTime(new Date("2026-11-05T10:41:00Z"));
   await page.goto(`${base()}/#/harness`);
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
-  await page.getByRole("tab", { name: /Команды/ }).click();
+  await page.getByRole("tab", { name: /Обслуживание/ }).click();
   await expect(page.locator('[data-command="diff"]')).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }

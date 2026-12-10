@@ -1,11 +1,11 @@
-/* Help (#/help) on the design system v3: seven tabs (Start, Sections, Keys, Statuses, Safety, FAQ,
+/* Help (#/help), design v4 R13: seven tabs (Start, Sections, Keys, Statuses, Safety, FAQ,
    Documentation) built on the client from the seven Markdown sections of help.snapshot, one search
    over every block of every tab, and the "read next" tiles. The counters of the summary and the
    tabs are counted from the data (menu sections, SHORTCUTS, list items of the guide); nothing is
    invented. The page only reads. */
 import { useState } from "react";
 import { blockText, blocks, countItems, Markdown } from "../help/Markdown";
-import { PageHeader, Panel, PipeTabs, RelatedTiles, Summary } from "../ds";
+import { PageHeader, Panel, PipeTabs, RelatedTiles } from "../ds";
 import type { Tile } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
@@ -13,7 +13,6 @@ import { NAV_GROUPS, NAV_ITEMS, SHORTCUTS, href } from "../navigation";
 import { useScreen } from "../screens/useScreen";
 import { NoData } from "../steps/ActivityViews";
 import { useConsole } from "../useConsole";
-import { preRelease } from "../AppShell";
 import { parseHelp } from "../ws/projectScreens";
 import { TabPanel } from "../views/Tabs";
 
@@ -88,7 +87,7 @@ export function Help() {
   };
   const version = snapshot?.harness_version ?? null;
   const health = snapshot ? snapshot.health.ok + snapshot.health.warn + snapshot.health.fail + snapshot.health.skipped : null;
-  const quickCaption = (route: string) => {
+  const quickFact = (route: string) => {
     const none = <NoData why={t("Снимок Главной ещё не получен")} />;
     if (route === "diagnostics") return health === null ? none : t("{count} проверок", { count: health });
     if (route === "update-harness") return snapshot?.drift_counts ? t("{count} изменений пакета", { count: snapshot.drift_counts.total }) : none;
@@ -98,6 +97,11 @@ export function Help() {
     }
     return "project.json";
   };
+  const quickCaption = (route: string) => (
+    <>
+      {quickFact(route)} · #/{route}
+    </>
+  );
   const tabEntry = TABS.find((entry) => entry[0] === tab)!;
   const tiles: Tile[] = TABS.filter((entry) => entry[0] !== tab).map((entry) => ({
     key: entry[0], icon: entry[4], title: name(entry), count: counts[entry[0]], text: t(TILE_TEXT[entry[0]]),
@@ -126,21 +130,22 @@ export function Help() {
         return (
           <>
             <div className="ds-split">
-              <Panel id="help-intro" fill scroll="text" title={`${t("Справка")}${version ? ` · ${version}` : ""}`} label={t("Справка")}>
-                {guide && <Markdown text={guide.intro} />}
+              <Panel id="help-intro" fill scroll="text" title={`${t("Справка по консоли")}${version ? ` · ${version}` : ""}`} meta={<span className="ds-mono">{t("оболочка над CLI harness")}</span>} label={t("Справка")}>
+                {/* The panel title already names the guide: the intro's own first heading is dropped. */}
+                {guide && <Markdown text={guide.intro.replace(/^#{1,6} [^\n]*\n+/, "")} />}
                 <div className="ds-pillars">{PILLARS.map(([head, text]) => (<div key={head}><b>{t(head)}</b><span>{t(text)}</span></div>))}</div>
                 {sections[0] && <Markdown text={sections[0].markdown} />}
               </Panel>
-              <Panel fill scroll="list" title={t("Быстрые ссылки")} label={t("Быстрые ссылки")}>
-                <ul className="ds-rows">{QUICK.map(([route, icon, label]) => (
+              <Panel fill scroll="list" title={t("Быстрые ссылки")} meta={t("переход по проекту")} label={t("Быстрые ссылки")}>
+                <ul className="ds-quick-list">{QUICK.map(([route, icon, label]) => (
                   <li key={route}><a className="ds-row ds-quick" href={href(route)}>
-                    <Icon name={icon} className="ds-ic" />
-                    <span className="ds-row-main"><b className="ds-row-title">{t(label)}</b><small className="ds-row-sub">{quickCaption(route)}</small></span>
-                    <Icon name="chevron" className="ds-ic-sm" />
+                    <span className="ds-tile-icon"><Icon name={icon} className="ds-ic" /></span>
+                    <span className="ds-row-main"><b className="ds-row-title">{t(label)}</b><small className="ds-row-sub ds-mono">{quickCaption(route)}</small></span>
+                    <Icon name="chevron" className="ds-ic-sm ds-tile-go" />
                   </a></li>))}</ul>
               </Panel>
             </div>
-            <RelatedTiles id="help-next" title={t("Читать дальше")} tiles={tiles} onSelect={(key) => setTab(key as Tab)} />
+            <RelatedTiles id="help-next" title={t("Читать дальше")} meta={<span className="ds-mono">{t("{count} разделов", { count: tiles.length })}</span>} tiles={tiles} onSelect={(key) => setTab(key as Tab)} />
           </>
         );
       case "sections":
@@ -183,41 +188,28 @@ export function Help() {
         title={section("Help")}
         subtitle={t("Как устроена консоль: разделы, клавиши, статусы и правила безопасности.")}
         actions={<>
+          <span className="ds-head-note">{t("Справка ничего не запускает")}</span>
           <button className="ds-btn" type="button" title={t("Документация консоли")} onClick={() => { setQuery(""); setTab("docs"); }}>
-            <Icon name="reports" className="ds-ic-sm" /> README
+            README
           </button>
-          <a className="ds-btn" href={href("diagnostics")}><Icon name="pulse" className="ds-ic-sm" /> {section("Diagnostics")}</a>
         </>}
       />
       {screen.error && !guide && (
         <p className="ds-alert ds-alert-err" role="alert" data-code={screen.error.code}>{t("Справка недоступна:")} {screen.error.message || screen.error.code}</p>
       )}
-      <Summary
-        id="help-kpis"
-        label={t("Сводка справки")}
-        stats={[
-          { label: t("Разделов"), value: NAV_ITEMS.length },
-          { label: t("Сочетаний клавиш"), value: KEY_ROUTES.length },
-          { label: t("Правил безопасности"), value: guide ? counts.safety ?? 0 : "—" },
-          { label: t("Вопросов"), value: guide ? faq.length : "—" },
-        ]}
-        facts={<>
-          {version && <span>Harness {version}</span>}
-          {version && preRelease(version) && <span>pre-release</span>}
-          <span>{t("Текст передаёт сервер консоли")}</span>
-        </>}
-        snapshot={<span>{t("Справка ничего не запускает")}</span>}
-      />
-      <div className="ds-toolbar">
-        <label className="ds-search">
+      <div className="ds-help-search">
+        <label className="ds-search ds-search-island">
           <Icon name="search" className="ds-ic-sm" />
-          <input className="ds-input" type="search" aria-label={t("Поиск по справке")} placeholder={t("Поиск по справке: раздел, клавиша, статус, команда")}
+          <input className="ds-input" type="search" aria-label={t("Поиск по справке")} placeholder={t("Поиск по справке: раздел, клавиша, статус, команда…")}
             value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <button className="ds-btn ds-btn-sm" type="button" disabled={!query} onClick={() => setQuery("")}>{t("Сбросить")}</button>
+        <button className="ds-btn" type="button" disabled={!query} onClick={() => setQuery("")}>{t("Сбросить")}</button>
       </div>
-      <PipeTabs id="help" label={section("Help")} value={tab} onChange={(id) => { setTab(id as Tab); setQuery(""); }}
-        tabs={TABS.map((entry) => ({ id: entry[0], label: name(entry), count: counts[entry[0]] }))} />
+      <div className="ds-tabs-bar">
+        <PipeTabs id="help" label={section("Help")} value={tab} onChange={(id) => { setTab(id as Tab); setQuery(""); }}
+          tabs={TABS.map((entry) => ({ id: entry[0], label: name(entry), count: counts[entry[0]] }))} />
+        <span className="ds-tabs-meta ds-mono">help.snapshot · {language.toUpperCase()}</span>
+      </div>
       {/* Every tab names an existing panel (aria-controls); only the chosen one has content. */}
       {TABS.map(([id]) => (
         <TabPanel key={id} id="help" tab={id} value={tab} className="ds-tabpanel">

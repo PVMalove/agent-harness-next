@@ -52,6 +52,7 @@ if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_fil
 
 # Keep these explicit re-exports for callers of the installed delivery_stats.py script.
 from harness.errors import HarnessError, print_and_exit  # noqa: I001
+from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import ProjectTracker, resolve_project_tracker
 from harness.reporting.baseline import (
@@ -1489,7 +1490,13 @@ def _materialize_store(repo: Path, target: Path) -> str | None:
     """Write the `batches` and the `dispatches` they name into `target` as files, read through
     `state.read` of the runtime (#814). Answers why it could not, or `None`."""
     try:
-        batches = _store_call(repo, {"collections": ["batches"]})
+        # The whole `batches` of a long history outgrows one runtime frame: every batch is read
+        # by path, through the immutable plan it has under its own id.
+        plans = _store_call(repo, {"collections": ["plans"]})
+        paths = sorted(f"batches/{path.partition('/')[2]}" for path in plans)
+        batches: JsonObject = {}
+        for start in range(0, len(paths), STORE_READ_CHUNK):
+            batches.update(_store_call(repo, {"paths": paths[start : start + STORE_READ_CHUNK]}))
         names: list[str] = []
         for record in batches.values():
             if isinstance(record, dict):
@@ -1801,7 +1808,9 @@ def main() -> int:
             write_dashboard(report, destination)
             report["html"] = str(destination)
     except HarnessError as exc:
+        triggers.record_error(Path(args.repo), exc, source="delivery-stats", command="delivery-stats")
         return print_and_exit(exc)
+    triggers.record_success(Path(args.repo), source="delivery-stats", command="delivery-stats")
 
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))

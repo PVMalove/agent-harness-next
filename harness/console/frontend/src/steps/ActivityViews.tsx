@@ -1,9 +1,8 @@
-/* The mockup's Agent activity blocks over the live roster and the ledger snapshot: the session
-   route, the timeline and the statistics. Counts come from the roster
-   or the server's analytics; a figure without a source shows an explicit no-data state. */
-import { useState } from "react";
-import type { CSSProperties } from "react";
-import { Icon } from "../icons";
+/* The v4 «Ход работы» blocks over the live roster and the ledger snapshot (docs/rfc/web-console-v4.md
+   R6): the session route with the orange pulse on the working stage, the batch timeline and the
+   statistics. Counts come from the roster or the server's analytics; a figure without a source shows
+   an explicit no-data state. */
+import { Fragment, useState } from "react";
 import { compactDuration, useI18n } from "../i18n";
 import type { Language } from "../i18n";
 import type { Analytics, Ledger, StageHead } from "../ws/ledger";
@@ -105,62 +104,22 @@ export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
   return groups;
 }
 
-/** What a trash icon of the sessions panel marks for deletion: the `batch mark-delete` selector
-    and its value, the batches with their dispatches the confirmation lists, and the live batches
-    a task selector skips. Whether marking is allowed is the server's `batch_deletable`; the
+/** What the trash icon of a batch header marks for deletion: the batch with the dispatches the
+    confirmation lists. Whether marking is allowed is the server's `batch_deletable`; the
     coordinator checks it again. */
 export interface DeleteTarget {
-  selector: "ticket" | "batch" | "dispatch";
-  value: string;
+  batch_id: string;
   enabled: boolean;
-  batches: { batch_id: string; dispatches: string[] }[];
-  skipped: string[];
+  dispatches: string[];
 }
 
-const listed = (batch: BatchGroup) => ({
-  batch_id: batch.batch_id,
-  dispatches: batch.dispatches.map((entry) => entry.dispatch_id),
-});
-
-/** The batches of `ticket` in the whole roster: the coordinator's `--ticket` and `--batch`
-    selectors mark every closed batch and dispatch, so a target never reads a filtered or limited
-    list of the panel. */
-const rosterBatches = (ticket: string, roster: readonly RosterDispatch[]): BatchGroup[] =>
-  taskGroups(roster.filter((entry) => entry.ticket === ticket)).flatMap((group) => group.batches);
-
-/** The task target: enabled for a task with a ticket and at least one closed batch of the roster. */
-export function taskTarget(group: TaskGroup, roster: readonly RosterDispatch[]): DeleteTarget {
-  const batches = rosterBatches(group.ticket, roster);
-  const closed = batches.filter((batch) => batch.batch_deletable);
-  return {
-    selector: "ticket",
-    value: group.ticket,
-    enabled: group.ticket !== "" && closed.length > 0,
-    batches: closed.map(listed),
-    skipped: batches.filter((batch) => !batch.batch_deletable).map((batch) => batch.batch_id),
-  };
-}
-
-/** The batch target: enabled for a closed batch only; it lists every dispatch of the batch in the roster. */
+/** The batch target: enabled for a closed batch only; it lists every dispatch of the batch in the
+    whole roster, never a filtered list of the panel. */
 export function batchTarget(batch: BatchGroup, roster: readonly RosterDispatch[]): DeleteTarget {
-  const dispatches = roster.filter((entry) => entry.batch_id === batch.batch_id);
   return {
-    selector: "batch",
-    value: batch.batch_id,
+    batch_id: batch.batch_id,
     enabled: batch.batch_deletable,
-    batches: [listed({ ...batch, dispatches })],
-    skipped: [],
-  };
-}
-
-/** The dispatch target: enabled when its batch is closed. */
-export function dispatchTarget(entry: RosterDispatch): DeleteTarget {
-  return {
-    selector: "dispatch",
-    value: entry.dispatch_id,
-    enabled: entry.batch_deletable,
-    batches: [{ batch_id: entry.batch_id, dispatches: [entry.dispatch_id] }],
-    skipped: [],
+    dispatches: roster.filter((entry) => entry.batch_id === batch.batch_id).map((entry) => entry.dispatch_id),
   };
 }
 
@@ -203,15 +162,14 @@ export function ranMinutes(entry: RosterDispatch, now: number): number | null {
   return Number.isNaN(end) ? null : ageMinutes(entry.started_at, end);
 }
 
-/** The mockup's bar: the share of `value` in `max`, at least 3% when not zero. */
-export function Bar({ value, max, tone = "cyan" }: { value: number; max: number; tone?: string }) {
-  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
-  return (
-    <span className="orch-bar">
-      <i className={tone} style={{ width: `${value ? Math.max(3, pct) : 0}%` }} />
-    </span>
-  );
-}
+
+/** The runtime names of the console; another runtime keeps its own id. */
+export const RUNTIME_NAMES: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
+export const runtimeName = (runtime: string): string => RUNTIME_NAMES[runtime] ?? runtime;
+/** Whether a runtime's log carries structure: Claude Code logs do, a Codex log is a plain tail.
+    null for a runtime whose log kind the console does not know. */
+export const runtimeSource = (runtime: string): "structured" | "plain" | null =>
+  runtime === "claude" ? "structured" : runtime === "codex" ? "plain" : null;
 
 /** The one no-data token: a muted caption-size word, the reason in its tooltip. */
 export function NoData({ why }: { why?: string }) {
@@ -223,12 +181,21 @@ export function NoData({ why }: { why?: string }) {
   );
 }
 
-const ROUTE: [string, string[], string][] = [
-  ["Architect", ["architect"], "architect"],
-  ["Developer", ["developer"], "developer"],
-  ["Review", ["review", "code-review"], "review"],
-  ["QA", ["qa"], "qa"],
-  ["Publish", ["developer"], "branch"],
+/** The orange heartbeat trace of the working stage (the mockup's `pulse-orange-ico`). */
+export function Pulse() {
+  return (
+    <svg className="ds-aa-pulse-live" viewBox="0 0 24 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 7h4.5l2.2-5 3.1 10 2.5-5H23" />
+    </svg>
+  );
+}
+
+const ROUTE: [string, string[]][] = [
+  ["Architect", ["architect"]],
+  ["Developer", ["developer"]],
+  ["Review", ["review", "code-review"]],
+  ["QA", ["qa"]],
+  ["Publish", ["developer"]],
 ];
 
 /** A roster dispatch belongs to a route stage by role; publish is a developer dispatch with
@@ -239,86 +206,78 @@ function onStage(name: string, roles: string[], entry: RosterDispatch): boolean 
   return entry.purpose !== "publish";
 }
 
-/** The route of the selected session's batch: Architect -> Developer -> Review -> QA -> Publish -> PR,
-    the step diagram alone; the session's facts are in its tabs (#1388). */
+type StageState = "pending" | "done" | "current";
+
+/** The route of the selected session's batch: Architect › Developer › Review › QA › Publish › PR in
+    one raised row (the mockup's animation 3); the stage of the shown session is raised. The working stage carries the orange pulse; when no
+    stage works and the session waits for a decision, its stage carries the warning radar. The
+    state of each stage is its tooltip and stays for assistive technology. */
 export function SessionRoute({
   session,
   dispatches,
   prState,
-  now,
 }: {
-  session: RosterDispatch | null;
+  session: RosterDispatch;
   dispatches: readonly RosterDispatch[];
   prState: string | null;
-  now: number;
 }) {
-  const { t, language, state: stateText } = useI18n();
-  if (!session) {
-    return (
-      <div className="work-route-panel" id="work-route">
-        <div className="work-empty">
-          {dispatches.length ? t("Выберите сессию слева.") : t("Сессий пока нет: маршрут появится, когда batch отправит первый worker.")}
-        </div>
-      </div>
-    );
-  }
+  const { t, state: stateText } = useI18n();
   const batch = dispatches.filter((entry) => entry.batch_id === session.batch_id);
-  const tone = STATUS_TONE[sessionStatus(session)];
-  const steps = ROUTE.map(([name, roles, icon]) => {
+  const steps = ROUTE.map(([name, roles]) => {
     const entry = batch.filter((item) => onStage(name, roles, item)).at(-1);
-    const state = !entry ? "pending" : sessionStatus(entry) === "running" ? "current" : "done";
-    return { name, state, icon, label: entry ? stateText(entry.state) : t("Не начат") };
+    const state: StageState = !entry ? "pending" : sessionStatus(entry) === "running" ? "current" : "done";
+    return { name, state, entry, self: onStage(name, roles, session), label: entry ? stateText(entry.state) : t("Не начат") };
   });
-  steps.push({ name: "PR", state: prState ? "done" : "pending", icon: "pr", label: prState ? stateText(prState) : t("нет данных") });
+  steps.push({ name: "PR", state: prState ? "done" : "pending", entry: undefined, self: false, label: prState ? stateText(prState) : t("Не начат") });
+  // No stage works and the session waits: its own stage is the current one, in the warning tone.
+  const waiting = !steps.some((step) => step.state === "current") && sessionStatus(session) === "awaiting";
+  const shown = steps.map((step) => ({
+    ...step,
+    warn: waiting && step.entry?.dispatch_id === session.dispatch_id,
+    state: waiting && step.entry?.dispatch_id === session.dispatch_id ? ("current" as StageState) : step.state,
+  }));
   return (
-    <div className="work-route-panel" id="work-route">
-      <div className="panel-head">
-        <h2>{t("Маршрут сессии {id}", { id: session.ticket || session.batch_id })}</h2>
-      </div>
-      <div className="work-route-body">
-        <div className="work-task-meta">
-          <span>
-            <Icon name={roleIcon(session.role)} /> {roleName(session.role)}
-          </span>
-          <span className="branch-inline">
-            <Icon name="branch" />
-            <b>{session.branch || "—"}</b>
-          </span>
-          <span>
-            <Icon name="clock" /> {isLive(session) ? "" : `${t("шёл")} `}
-            {formatMinutes(ranMinutes(session, now), language)}
-            {session.started_at ? ` · ${t("старт")} ${shortMoment(session.started_at)}` : ""}
-          </span>
-        </div>
-        <div className="work-flow-scroll" tabIndex={0} role="region" aria-label={t("Маршрут сессии")}>
-          {/* A new session replays the route: its steps come in one by one (off under reduced motion). */}
-          <div className="work-flow" key={session.dispatch_id}>
-            {steps.map((step, index) => (
-              <span key={step.name} style={{ display: "contents" }}>
-                <div
-                  // A new key on a step change replays the mockup's step transition (off under reduced motion).
-                  key={`${step.name}-${step.state}`}
-                  className={`work-flow-node ${step.state} ${step.state === "current" ? tone : ""}`}
-                  data-step={step.name}
-                  style={{ "--step": index } as CSSProperties}
-                >
-                  <span className="work-flow-icon">
-                    <Icon name={step.icon} />
-                  </span>
-                  <b>{step.name}</b>
-                  <small>{step.label}</small>
-                </div>
-                {index < steps.length - 1 ? (
-                  <div
-                    style={{ "--step": index } as CSSProperties}
-                    className={`work-flow-edge ${steps[index + 1]!.state === "current" ? `active ${tone}` : step.state === "done" && steps[index + 1]!.state === "done" ? "done" : ""}`}
-                  />
-                ) : null}
+    <div className="ds-aa-route" id="work-route" role="list" aria-label={t("Маршрут сессии")}>
+      {shown.map((step, index) => {
+        const next = shown[index + 1];
+        const chevrons = !next
+          ? null
+          : next.state === "current"
+            ? `ds-aa-chevs ds-aa-chevs-active${next.warn ? " ds-aa-chevs-warn" : ""}`
+            : step.state === "done" && next.state === "done"
+              ? "ds-aa-chevs ds-aa-chevs-done"
+              : "ds-aa-chevs";
+        return (
+          <Fragment key={step.name}>
+            <span
+              role="listitem"
+              className={`ds-aa-node ds-aa-node-${step.state}${step.warn ? " ds-aa-node-warn" : ""}${step.self ? " ds-aa-node-self" : ""}`}
+              aria-current={step.self ? "step" : undefined}
+              data-step={step.name}
+              data-state={step.state}
+              title={step.label}
+            >
+              {step.state === "current" && !step.warn ? (
+                <Pulse />
+              ) : (
+                <span className="ds-aa-radar" aria-hidden="true">
+                  {step.warn ? <span className="ds-aa-wave-live" /> : null}
+                  <span className="ds-aa-core" />
+                </span>
+              )}
+              <span>{step.name}</span>
+              <span className="ds-sr"> · {step.label}</span>
+            </span>
+            {chevrons ? (
+              <span className={chevrons} aria-hidden="true">
+                <i>›</i>
+                <i>›</i>
+                <i>›</i>
               </span>
-            ))}
-          </div>
-        </div>
-      </div>
+            ) : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
@@ -327,10 +286,10 @@ interface Segment {
   role: string;
   from: number;
   to: number;
-  tone: string;
+  tone: "done" | "active" | "wait" | "block";
 }
 
-/** The ledger states that wait for a start or a decision (the mockup's blue «ожидание»). */
+/** The ledger states that wait for a start or a decision (the mockup's «ожидание»). */
 const WAITING = new Set(["approved", "awaiting_approval", "queued"]);
 /** A live stage whose worker has not sent a heartbeat for this long is shown as silent. */
 const SILENT_MINUTES = 15;
@@ -355,7 +314,7 @@ export function timelineRows(stages: readonly StageHead[], now: number): Timelin
   }
   return [...byBatch.entries()].map(([batch, items]) => {
     const start = Math.min(...items.map((item) => Date.parse(item.started_at)));
-    const segments = items.map((item) => {
+    const segments = items.map((item): Segment => {
       const open = item.state === "working" || item.state === "dispatched";
       const end = open ? now : Date.parse(item.at) || now;
       const from = Math.round((Date.parse(item.started_at) - start) / 60000);
@@ -363,7 +322,7 @@ export function timelineRows(stages: readonly StageHead[], now: number): Timelin
         role: item.role,
         from,
         to: Math.max(from + 1, Math.round((end - start) / 60000)),
-        tone: open ? "cyan" : item.state === "failed" || item.state === "blocked" ? "violet" : WAITING.has(item.state) ? "blue" : "mint",
+        tone: open ? "active" : item.state === "failed" || item.state === "blocked" ? "block" : WAITING.has(item.state) ? "wait" : "done",
       };
     });
     const times = items.flatMap((item) => [Date.parse(item.at), Date.parse(item.heartbeat_at)]).filter((time) => !Number.isNaN(time));
@@ -390,6 +349,13 @@ export function timelineAxis(longest: number, language: Language): { span: numbe
   return { span, ticks };
 }
 
+const LEGEND: [Segment["tone"], string][] = [
+  ["done", "готово"],
+  ["active", "активно"],
+  ["wait", "ожидание"],
+  ["block", "блок"],
+];
+
 /** The batches of the ledger on one time axis; the task filter beside the title keeps one ticket's
     batches, and the axis then spans only them (#1388). */
 export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: number }) {
@@ -401,12 +367,13 @@ export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: 
   const rows = ticket ? all.filter((row) => row.ticket === ticket) : all;
   const axis = timelineAxis(Math.max(1, ...rows.map((row) => row.total)), language);
   const max = axis.span;
+  const last = (row: TimelineRow) => (row.last === null ? "—" : `${row.silent ? `${t("тишина")} ` : ""}${formatMinutes(row.last, language)}`);
   return (
-    <section className="panel work-analytics" id="work-timeline">
-      <div className="panel-head">
-        <div className="work-timeline-title">
-          <h2>{t("Таймлайн")}</h2>
-          <select aria-label={t("Выбрать задачу")} value={ticket} onChange={(event) => setTicket(event.target.value)}>
+    <section className="ds-panel ds-aa-island ds-aa-timeline" id="work-timeline">
+      <div className="ds-aa-island-head">
+        <div className="ds-aa-title-row">
+          <h2 className="ds-aa-h">{t("Таймлайн batch")}</h2>
+          <select className="ds-aa-select ds-aa-select-auto" aria-label={t("Выбрать задачу")} value={ticket} onChange={(event) => setTicket(event.target.value)}>
             <option value="">{t("Все задачи")}</option>
             {tickets.map((item) => (
               <option key={item} value={item}>
@@ -415,15 +382,15 @@ export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: 
             ))}
           </select>
         </div>
-        <span className="small muted">{t("прошлое и текущий шаг · без внутренних рассуждений")}</span>
+        <span className="ds-aa-meta">{t("прошлое и текущий шаг · без внутренних рассуждений")}</span>
       </div>
       {rows.length === 0 ? (
-        <div className="work-empty">{ledger ? t("Этапов с временем начала нет") : t("нет данных")}</div>
+        <div className="ds-aa-empty">{ledger ? t("Этапов с временем начала нет") : t("Снимок оркестрации ещё не получен")}</div>
       ) : (
-        <div className="work-gantt" tabIndex={0} role="region" aria-label={t("Таймлайн")}>
-          <div className="work-gantt-axis">
-            <span />
-            <div className="work-gantt-ticks">
+        <div className="ds-aa-gantt" tabIndex={0} role="region" aria-label={t("Таймлайн")} data-scroll="list">
+          <div className="ds-aa-gantt-axis">
+            <span>{t("Задача")}</span>
+            <div className="ds-aa-gantt-ticks">
               {axis.ticks.map((tick) => (
                 <span key={tick.at} style={{ left: `${(tick.at / max) * 100}%` }}>
                   {tick.label}
@@ -433,47 +400,40 @@ export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: 
             <span>{t("последнее")}</span>
           </div>
           {rows.map((row) => (
-            <div className="work-gantt-row" key={row.batch}>
-              <div className="work-gantt-name">
+            <div className="ds-aa-gantt-row" key={row.batch} data-batch={row.batch}>
+              <div className="ds-aa-gantt-name">
                 <b>{row.ticket || row.batch}</b>
-                <small>{formatMinutes(row.total, language)}</small>
+                <small>
+                  {formatMinutes(row.total, language)} · {shortBatch(row.batch)}
+                </small>
               </div>
-              <div className="work-gantt-track">
+              <div className="ds-aa-gantt-track">
                 {row.segments.map((segment, index) => (
                   <div
                     key={index}
-                    className={`work-gantt-seg ${segment.tone}`}
+                    className={`ds-aa-seg ds-aa-seg-${segment.tone}`}
+                    data-tone={segment.tone}
                     style={{ left: `${(segment.from / max) * 100}%`, width: `${((segment.to - segment.from) / max) * 100}%` }}
-                    title={`${segment.role} · ${segment.from}–${segment.to} ${t("мин")}`}
+                    title={`${roleName(segment.role)} · ${segment.from}–${segment.to} ${t("мин")}`}
                   >
-                    <span>{segment.role}</span>
+                    <span>{roleName(segment.role)}</span>
                   </div>
                 ))}
               </div>
-              <div className={`work-gantt-last${row.silent ? " silent" : ""}`} title={row.last === null ? undefined : `${row.silent ? `${t("тишина")} ` : ""}${formatMinutes(row.last, language)}`}>
-                {row.last === null ? "—" : `${row.silent ? `${t("тишина")} ` : ""}${formatMinutes(row.last, language)}`}
+              <div className={`ds-aa-gantt-last${row.silent ? " ds-aa-silent" : ""}`} title={last(row)}>
+                {last(row)}
               </div>
             </div>
           ))}
         </div>
       )}
-      <div className="orch-legend">
-        <span>
-          <i className="mint" />
-          {t("готово")}
-        </span>
-        <span>
-          <i className="cyan" />
-          {t("активно")}
-        </span>
-        <span>
-          <i className="blue" />
-          {t("ожидание")}
-        </span>
-        <span>
-          <i className="violet" />
-          {t("блок")}
-        </span>
+      <div className="ds-aa-legend">
+        {LEGEND.map(([tone, label]) => (
+          <span key={tone}>
+            <i className={`ds-aa-sw ds-aa-seg-${tone}`} />
+            {t(label)}
+          </span>
+        ))}
       </div>
     </section>
   );
@@ -482,21 +442,31 @@ export function ActivityTimeline({ ledger, now }: { ledger: Ledger | null; now: 
 const record = (figure: unknown): Record<string, number> =>
   figure && typeof figure === "object" && !Array.isArray(figure) ? (figure as Record<string, number>) : {};
 
-function Rows({ values, tone, name = (key) => key }: { values: Record<string, number>; tone: string; name?: (key: string) => string }) {
+/** A bar of `value` in `max`, at least 3% when not zero. */
+function Bar({ value, max, tone = "" }: { value: number; max: number; tone?: string }) {
+  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+  return (
+    <span className="ds-aa-bar">
+      <i className={tone ? `ds-aa-bar-${tone}` : undefined} style={{ width: `${value ? Math.max(3, pct) : 0}%` }} />
+    </span>
+  );
+}
+
+function Rows({ values, tone, name = (key) => key }: { values: Record<string, number>; tone?: string; name?: (key: string) => string }) {
   const { t } = useI18n();
   const entries = Object.entries(values);
-  if (!entries.length) return <p className="orch-note">{t("нет данных")}</p>;
+  if (!entries.length) return <p className="ds-aa-note">{t("Событий за час нет")}</p>;
   const max = Math.max(...entries.map(([, value]) => value));
   return (
-    <>
+    <div className="ds-aa-bars">
       {entries.map(([label, value]) => (
-        <div className="work-stat-row" key={label}>
+        <div className="ds-aa-bar-row" key={label}>
           <span>{name(label)}</span>
           <Bar value={value} max={max} tone={tone} />
           <b>{value}</b>
         </div>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -533,142 +503,222 @@ const EVENT_TYPES: Record<string, string> = {
 /** The mockup's events-per-minute line over the last hour; a flat chart when nothing was seen. */
 function RateChart({ rate }: { rate: readonly number[] }) {
   const { t, language } = useI18n();
-  const W = 760;
-  const H = 170;
+  const W = 580;
+  const H = 158;
   const L = 28;
-  const R = 10;
-  const T = 12;
+  const R = 12;
+  const T = 14;
   const B = 24;
   const max = Math.max(1, ...rate);
   const x = (i: number) => L + (i * (W - L - R)) / Math.max(1, rate.length - 1);
   const y = (v: number) => T + ((max - v) / max) * (H - T - B);
   const points = rate.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const peak = Math.max(...rate);
   return (
-    <div className="work-rate-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("События в минуту за последний час")}>
-        {[0, max / 2, max].map((v) => (
-          <g key={v}>
-            <line x1={L} y1={y(v)} x2={W - R} y2={y(v)} className="work-rate-grid" />
-            <text x={L - 5} y={y(v) + 3} textAnchor="end" className="work-rate-axis">
-              {Math.round(v * 10) / 10}
-            </text>
-          </g>
-        ))}
-        {[0, 15, 30, 45, 60].map((m) => (
-          <text key={m} x={L + (m / 60) * (W - L - R)} y={H - 7} textAnchor={m === 0 ? "start" : m === 60 ? "end" : "middle"} className="work-rate-axis">
-            {`${m}${language === "ru" ? "м" : "m"}`}
+    <svg className="ds-aa-rate" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("События в минуту за последний час")}>
+      {[0, max / 2, max].map((v) => (
+        <g key={v}>
+          <line x1={L} y1={y(v)} x2={W - R} y2={y(v)} className="ds-aa-rate-grid" />
+          <text x={L - 6} y={y(v) + 3} textAnchor="end" className="ds-aa-rate-axis">
+            {Math.round(v * 10) / 10}
           </text>
-        ))}
-        <polyline points={points} className="work-rate-line" />
-      </svg>
-    </div>
+        </g>
+      ))}
+      {[0, 15, 30, 45, 60].map((m) => (
+        <text key={m} x={L + (m / 60) * (W - L - R)} y={H - 6} textAnchor={m === 0 ? "start" : m === 60 ? "end" : "middle"} className="ds-aa-rate-axis">
+          {`${m}${language === "ru" ? "м" : "m"}`}
+        </text>
+      ))}
+      <polygon points={`${L},${H - B} ${points} ${W - R},${H - B}`} className="ds-aa-rate-area" />
+      <polyline points={points} className="ds-aa-rate-line" />
+      {rate.map((v, i) => (
+        <circle key={i} cx={x(i)} cy={y(v)} r={v === peak && peak > 0 ? 4 : 2.6} className={v === peak && peak > 0 ? "ds-aa-rate-peak" : "ds-aa-rate-dot"} />
+      ))}
+    </svg>
   );
 }
 
+const minutesOf = (seconds: number | undefined) => (seconds === undefined ? 0 : Math.round(seconds / 60));
+const sum = (values: Record<string, number>) => Object.values(values).reduce((total, value) => total + value, 0);
+
+/** «Статистика»: four figures over the roster, the step feed and the ledger analytics, the events
+    per minute and by type, the age of each role's open stage against its p50/p95, and the load and
+    retries by role. A figure without a source says so. */
 export function ActivityStats({
   analytics,
   steps = [],
+  dispatches = [],
   now = Date.now(),
 }: {
   analytics: Analytics | null;
   steps?: readonly HeldStep[];
+  dispatches?: readonly RosterDispatch[];
   now?: number;
 }) {
-  const { t } = useI18n();
-  const why = t("Журнал событий не агрегируется сервером");
+  const { t, language } = useI18n();
+  // Why a role ran again: the reports that sent work back, by the role that sent it, and failed QA attempts.
+  const returns = record(analytics?.quality.returns_by_role);
+  const failedQa = typeof analytics?.quality.qa_attempts_failed === "number" ? analytics.quality.qa_attempts_failed : 0;
+  const reasons = [
+    ...Object.entries(returns).map(([role, count]) => t("возврат от {role} · {count}", { role: roleName(role), count })),
+    ...(failedQa ? [t("упавшие попытки QA · {count}", { count: failedQa })] : []),
+  ];
   const events = eventFigures(steps, now);
-  const typeRows = Object.fromEntries(
-    Object.entries(events.types).map(([type, count]) => [t(EVENT_TYPES[type] ?? type), count]),
-  );
+  const typeRows = Object.fromEntries(Object.entries(events.types).map(([type, count]) => [t(EVENT_TYPES[type] ?? type), count]));
+  const counts = statusCounts(dispatches);
   const open = record(analytics?.runtime.open_age_by_role);
   const p50 = record(analytics?.flow.stage_p50_by_role);
   const p95 = record(analytics?.flow.stage_p95_by_role);
+  const current = record(analytics?.flow.current_by_role);
+  const rework = record(analytics?.quality.rework_by_role);
   const roles = [...new Set([...Object.keys(open), ...Object.keys(p50)])];
-  const minutes = (seconds: number | undefined) => (seconds === undefined ? 0 : Math.round(seconds / 60));
-  const maxAge = Math.max(1, ...roles.flatMap((role) => [minutes(open[role]), minutes(p95[role])]));
+  const span = Math.max(1, ...roles.flatMap((role) => [minutesOf(open[role]), minutesOf(p95[role])]));
+  const loadRoles = [...new Set([...Object.keys(current), ...Object.keys(rework)])];
+  const loadMax = Math.max(1, ...Object.values(current));
+  const cycle50 = typeof analytics?.flow.cycle_p50_seconds === "number" ? analytics.flow.cycle_p50_seconds : null;
+  const cycle95 = typeof analytics?.flow.cycle_p95_seconds === "number" ? analytics.flow.cycle_p95_seconds : null;
+  const runtimes = new Map<string, number>();
+  for (const entry of dispatches) if (entry.runtime) runtimes.set(entry.runtime, (runtimes.get(entry.runtime) ?? 0) + 1);
+  const silent = dispatches.filter((entry) => entry.silent);
+  const peak = Math.max(...events.rate);
   return (
-    <section className="panel work-analytics" id="work-stats" tabIndex={0} role="region" aria-label={t("Статистика")}>
-      <div className="panel-head">
-        <h2>{t("Статистика")}</h2>
-        <span className="small muted">{t("срез последнего часа · только события")}</span>
+    <div className="ds-aa-dash" id="work-stats" tabIndex={0} role="region" aria-label={t("Статистика")} data-scroll="list">
+      <div className="ds-aa-kpis">
+        <div className="ds-aa-kpi">
+          <div className="ds-aa-kpi-top">
+            <span>{t("События за час")}</span>
+            <i className={`ds-dot${events.total ? " ds-dot-ok" : ""}`} />
+          </div>
+          <div className="ds-aa-kpi-row">
+            <b>{events.total}</b>
+            <small>{t("ср. {rate} / мин", { rate: Math.round((events.total / 60) * 10) / 10 })}</small>
+          </div>
+        </div>
+        <div className="ds-aa-kpi">
+          <div className="ds-aa-kpi-top">
+            <span>{t("Активные сессии")}</span>
+            <small>{t("{shown} из {total}", { shown: counts.running, total: counts.all })}</small>
+          </div>
+          <div className="ds-aa-kpi-row">
+            <b>{counts.running}</b>
+            <small>{t("{awaiting} ждёт · {blocked} блок", { awaiting: counts.awaiting, blocked: counts.blocked })}</small>
+          </div>
+        </div>
+        <div className="ds-aa-kpi">
+          <div className="ds-aa-kpi-top">
+            <span>{t("Цикл batch (p50)")}</span>
+            <small>{t("все batch")}</small>
+          </div>
+          <div className="ds-aa-kpi-row">
+            <b>{cycle50 === null ? "—" : formatMinutes(minutesOf(cycle50), language)}</b>
+            <small>{cycle95 === null ? t("нет batch с PR") : `p95 · ${formatMinutes(minutesOf(cycle95), language)}`}</small>
+          </div>
+        </div>
+        <div className="ds-aa-kpi">
+          <div className="ds-aa-kpi-top">
+            <span>{t("Повторы (Retry)")}</span>
+            <i className={`ds-dot${sum(rework) ? " ds-dot-warn" : ""}`} />
+          </div>
+          <div className="ds-aa-kpi-row">
+            <b>{analytics ? sum(rework) : "—"}</b>
+            <small>{Object.entries(rework).map(([role, value]) => `${roleName(role)} ${value}`).join(" · ")}</small>
+          </div>
+        </div>
       </div>
-      <div className="orch-analytics-grid">
-        <article className="orch-chart wide" id="work-rate">
-          <div className="orch-chart-head">
-            <h3>{t("События в минуту")}</h3>
-            <span>{t("{count} событий за час", { count: events.total })}</span>
+      <div className="ds-aa-dash-row ds-aa-dash-r1">
+        <section className="ds-panel ds-aa-island" id="work-rate">
+          <div className="ds-aa-island-head">
+            <h3 className="ds-aa-h">{t("События в минуту")}</h3>
+            <span className="ds-aa-meta">{t("пик {peak}/м · 60 мин", { peak })}</span>
           </div>
           <RateChart rate={events.rate} />
-          <p className="orch-note">{t("Шаги наблюдаются с открытия страницы; события до этого не учитываются.")}</p>
-        </article>
-        <article className="orch-chart" id="work-event-types">
-          <div className="orch-chart-head">
-            <h3>{t("Типы событий")}</h3>
-            <span>{t("за час")}</span>
+          <span className="ds-aa-note">{t("Шаги наблюдаются с открытия страницы; события до этого не учитываются.")}</span>
+        </section>
+        <section className="ds-panel ds-aa-island" id="work-event-types">
+          <div className="ds-aa-island-head">
+            <h3 className="ds-aa-h">{t("Типы событий")}</h3>
+            <span className="ds-aa-meta">{t("{count} за час", { count: events.total })}</span>
           </div>
-          <Rows values={typeRows} tone="cyan" />
-        </article>
-        <article className="orch-chart">
-          <div className="orch-chart-head">
-            <h3>{t("Загрузка ролей")}</h3>
-            <span>{t("активные сессии")}</span>
+          <Rows values={typeRows} />
+          <div className="ds-aa-mini">
+            {[...runtimes.entries()].map(([runtime, count]) => (
+              <div className="ds-aa-mini-cell" key={runtime}>
+                <span>{runtimeName(runtime)}</span>
+                <b>{t("{count} сессий", { count })}</b>
+              </div>
+            ))}
+            <div className="ds-aa-mini-cell">
+              <span>{t("Тишина >15м")}</span>
+              <b className={silent.length ? "ds-aa-warn-text" : undefined}>{silent.length ? silent.map((entry) => roleName(entry.role)).join(", ") : "0"}</b>
+            </div>
           </div>
-          {analytics ? <Rows values={record(analytics.flow.current_by_role)} tone="cyan" name={roleName} /> : <NoData />}
-        </article>
-        <article className="orch-chart wide">
-          <div className="orch-chart-head">
-            <h3>{t("Возраст шага vs p50/p95")}</h3>
-            <span>{t("минуты")}</span>
+        </section>
+      </div>
+      <div className="ds-aa-dash-row ds-aa-dash-r2">
+        <section className="ds-panel ds-aa-island" id="work-age">
+          <div className="ds-aa-island-head">
+            <h3 className="ds-aa-h">{t("Возраст шага vs p50 / p95")}</h3>
+            <span className="ds-aa-meta">{t("● сейчас · │ p50 · ▬ p95")}</span>
           </div>
           {roles.length === 0 ? (
-            <p className="orch-note">{t("нет данных")}</p>
+            <p className="ds-aa-note">{t("Открытых этапов нет.")}</p>
           ) : (
-            roles.map((role) => (
-              <div className="work-stage-age" key={role}>
-                <span>{roleName(role)}</span>
-                <div className="work-age-bars">
-                  {(
-                    [
-                      [open[role], "blue"],
-                      [p50[role], "cyan"],
-                      [p95[role], "violet"],
-                    ] as const
-                  ).map(([seconds, tone]) => (
-                    <div key={tone}>
-                      <Bar value={minutes(seconds)} max={maxAge} tone={tone} />
-                      <small>{seconds === undefined ? "—" : minutes(seconds)}</small>
+            <div className="ds-aa-bullets">
+              {roles.map((role) => {
+                const now50 = minutesOf(p50[role]);
+                const cur = minutesOf(open[role]);
+                const late = open[role] !== undefined && p50[role] !== undefined && cur > now50;
+                return (
+                  <div className="ds-aa-bullet" key={role} data-role={role}>
+                    <div className="ds-aa-bullet-head">
+                      <b>{roleName(role)}</b>
+                      <span>
+                        {t("сейчас")} <b className={late ? "ds-aa-warn-text" : "ds-aa-ok-text"}>{open[role] === undefined ? "—" : `${cur}м`}</b> · p50{" "}
+                        {p50[role] === undefined ? "—" : `${now50}м`} · p95 {p95[role] === undefined ? "—" : `${minutesOf(p95[role])}м`}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            ))
+                    <div className="ds-aa-bullet-track">
+                      {p95[role] === undefined ? null : <i className="ds-aa-bullet-p95" style={{ width: `${(minutesOf(p95[role]) / span) * 100}%` }} />}
+                      {p50[role] === undefined ? null : <i className="ds-aa-bullet-p50" style={{ left: `${(now50 / span) * 100}%` }} />}
+                      {open[role] === undefined ? null : (
+                        <i className={`ds-aa-bullet-cur ${late ? "ds-aa-bullet-warn" : "ds-aa-bullet-ok"}`} style={{ left: `${(cur / span) * 100}%` }} />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
-          <div className="orch-legend">
-            <span>
-              <i className="blue" />
-              current
-            </span>
-            <span>
-              <i className="cyan" />
-              p50
-            </span>
-            <span>
-              <i className="violet" />
-              p95
-            </span>
+        </section>
+        <section className="ds-panel ds-aa-island" id="work-load">
+          <div className="ds-aa-island-head">
+            <h3 className="ds-aa-h">{t("Загрузка и Retry по ролям")}</h3>
+            <span className="ds-aa-meta">{t("активные / повторы")}</span>
           </div>
-        </article>
-        <article className="orch-chart wide">
-          <div className="orch-chart-head">
-            <h3>Retry</h3>
-            <span>{t("по ролям")}</span>
-          </div>
-          {analytics ? <Rows values={record(analytics.quality.rework_by_role)} tone="violet" name={roleName} /> : <NoData />}
-          <p className="orch-note">
-            {t("Причины повтора")}: <NoData why={why} />
-          </p>
-        </article>
+          {!analytics ? (
+            <p className="ds-aa-note">{t("Снимок оркестрации ещё не получен")}</p>
+          ) : loadRoles.length === 0 ? (
+            <p className="ds-aa-note">{t("Активных этапов и повторов нет")}</p>
+          ) : (
+            <div className="ds-aa-bars">
+              {loadRoles.map((role) => (
+                <div className="ds-aa-bar-row ds-aa-load-row" key={role} data-role={role}>
+                  <b>{roleName(role)}</b>
+                  <Bar value={current[role] ?? 0} max={loadMax} tone={current[role] ? "ok" : ""} />
+                  <span>
+                    <b>{current[role] ?? 0}</b> {t("акт")} · <b className={rework[role] ? "ds-aa-warn-text" : undefined}>{rework[role] ?? 0}</b> ret
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {analytics ? (
+            <span className="ds-aa-note ds-aa-note-rule" id="work-retry-reasons">
+              {t("Причины повтора")}: {reasons.length ? reasons.join(" · ") : t("возвратов нет")}
+            </span>
+          ) : null}
+        </section>
       </div>
-    </section>
+    </div>
   );
 }

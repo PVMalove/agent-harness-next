@@ -617,4 +617,10 @@ CONFIGURATION_COMMANDS: tuple[CatalogEntry, ...] = (
         "restore",
         Reversibility.OVERWRITES_MANAGED_FILES,
     ),
+    _configuration(
+        "skill-profiles",
+        "Применить профили скиллов",
+        "skill-profiles",
+        Reversibility.OVERWRITES_MANAGED_FILES,
+    ),
 )

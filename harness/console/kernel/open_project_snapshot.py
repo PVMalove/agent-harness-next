@@ -10,21 +10,35 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
 
 from .json_shape import json_list, json_object
-from .project_target import ProjectTarget
+from .project_target import CapabilityContents, ProjectTarget
 
 # `harness console --web <path>`: the Web console of another project, started by its own server.
 OPEN_ARGV = ("harness", "console", "--web")
 Action = Literal["init", "adopt", "update"]
 ACTIONS: tuple[Action, ...] = ("init", "adopt", "update")
 
-_FIELDS = frozenset({"repo", "target", "error", "blockers", "candidates"})
+_FIELDS = frozenset({"repo", "target", "error", "blockers", "candidates", "contents"})
+_CONTENTS_FIELDS = frozenset({"files", "skills", "hooks"})
 _TARGET_FIELDS = frozenset({"repo", "action", "capabilities", "conflicts", "found"})
-_CANDIDATE_FIELDS = frozenset({"path", "installed", "current", "command"})
+_CANDIDATE_FIELDS = frozenset(
+    {
+        "path",
+        "installed",
+        "current",
+        "command",
+        "worktree",
+        "branch",
+        "commit",
+        "version",
+        "tracker",
+        "remote",
+    }
+)
 
 
 def open_command(path: str) -> str:
@@ -36,11 +50,21 @@ def open_command(path: str) -> str:
 @dataclass(frozen=True)
 class Candidate:
     """A project the operator may open: its path, whether Harness is installed there and whether
-    it is the project this server serves."""
+    it is the project this server serves, with the cheap facts read from its files: whether it is
+    a linked Git worktree (its `.git` is a file), the checked-out branch and short commit of
+    `HEAD`, the installed version of `harness.lock`, the tracker type that `.harness/project.json`
+    declares and the origin remote as `host/project`, never with its credentials. A fact that
+    cannot be read is None or ""."""
 
     path: str
     installed: bool
     current: bool
+    worktree: bool = False
+    branch: str | None = None
+    commit: str | None = None
+    version: str = ""
+    tracker: str = ""
+    remote: str = ""
 
     @property
     def command(self) -> str:
@@ -51,13 +75,15 @@ class Candidate:
 class OpenProjectFacts:
     """What «Открыть проект» shows for the served project `repo`: `target` is None, with the
     reason in `error`, when the project cannot be installed into (not a Git project, a broken
-    lock); `blockers` lists, per capability, the paths that stop its installation."""
+    lock); `blockers` lists, per capability, the paths that stop its installation, and
+    `contents` what each capability installs (absent when the package cannot resolve it)."""
 
     repo: str
     target: ProjectTarget | None
     error: str
     blockers: dict[str, tuple[str, ...]]
     candidates: tuple[Candidate, ...]
+    contents: dict[str, CapabilityContents] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, object]:
         """The JSON object of an `open_project.snapshot` reply."""
@@ -81,9 +107,19 @@ class OpenProjectFacts:
                     "installed": item.installed,
                     "current": item.current,
                     "command": item.command,
+                    "worktree": item.worktree,
+                    "branch": item.branch,
+                    "commit": item.commit,
+                    "version": item.version,
+                    "tracker": item.tracker,
+                    "remote": item.remote,
                 }
                 for item in self.candidates
             ],
+            "contents": {
+                name: {"files": item.files, "skills": item.skills, "hooks": item.hooks}
+                for name, item in self.contents.items()
+            },
         }
 
     @classmethod
@@ -101,6 +137,7 @@ class OpenProjectFacts:
             error,
             {name: _strings(paths) for name, paths in blockers.items()},
             tuple(_candidate(item) for item in _list(found["candidates"])),
+            {name: _contents(item) for name, item in _object(found["contents"]).items()},
         )
 
 
@@ -133,14 +170,31 @@ def _target(value: object) -> ProjectTarget:
     )
 
 
+def _contents(value: object) -> CapabilityContents:
+    found = _object(value, _CONTENTS_FIELDS)
+    counts = [found["files"], found["skills"], found["hooks"]]
+    if not all(type(item) is int and item >= 0 for item in counts):
+        raise ValueError("open project capability contents")
+    files, skills, hooks = cast(list[int], counts)
+    return CapabilityContents(files, skills, hooks)
+
+
 def _candidate(value: object) -> Candidate:
     found = _object(value, _CANDIDATE_FIELDS)
     path, installed, current = found["path"], found["installed"], found["current"]
+    worktree, branch, commit = found["worktree"], found["branch"], found["commit"]
+    version, tracker, remote = found["version"], found["tracker"], found["remote"]
     if not (
         isinstance(path, str)
         and isinstance(installed, bool)
         and isinstance(current, bool)
         and isinstance(found["command"], str)
+        and isinstance(worktree, bool)
+        and (branch is None or isinstance(branch, str))
+        and (commit is None or isinstance(commit, str))
+        and isinstance(version, str)
+        and isinstance(tracker, str)
+        and isinstance(remote, str)
     ):
         raise ValueError("open project candidate")
-    return Candidate(path, installed, current)
+    return Candidate(path, installed, current, worktree, branch, commit, version, tracker, remote)

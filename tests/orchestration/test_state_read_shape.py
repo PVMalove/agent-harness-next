@@ -107,7 +107,7 @@ def _orchestration_reader(tmp_path: Path) -> object:
 
 
 def _reports(tmp_path: Path) -> object:
-    return reports._runtime_read(tmp_path, 1)(["batches"], [])
+    return reports._runtime_read(runtime_client.RuntimeClient(tmp_path), 1)(["batches"], [])
 
 
 def _console_ledger(tmp_path: Path) -> object:

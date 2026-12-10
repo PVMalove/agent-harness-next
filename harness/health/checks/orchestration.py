@@ -32,6 +32,7 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 
 from ..context import HealthContext
 from ..model import CheckResult, Fix, JsonObject
+from ..tree_usage import measure as measure_tree
 
 _MIGRATION_MESSAGE = "ledger оркестрации требует миграции схемы"
 
@@ -618,6 +619,15 @@ def _human_size(size: int) -> str:
     return f"{value:.1f} GB"
 
 
+def _tree_bytes(root: Path) -> int:
+    """Bytes of every file under ``root``, counted the way ``rglob("*")`` + ``is_file()`` +
+    ``stat()`` would: a symlink to a file counts its target, a symlink to a directory is never
+    descended, and an unreadable entry or directory is skipped. The walk is shared with the
+    console maintenance snapshot that sizes the same directory at the same time."""
+    usage = measure_tree(root)
+    return usage.regular_bytes + usage.linked_file_bytes
+
+
 def check_disposable_data(context: HealthContext) -> CheckResult:
     check_id = "orchestration.disposable_data"
     if not context.orchestration_enabled():
@@ -647,12 +657,7 @@ def check_disposable_data(context: HealthContext) -> CheckResult:
             if item["kind"] == "file":
                 total += path.stat().st_size
             else:
-                for sub in path.rglob("*"):
-                    try:
-                        if sub.is_file():
-                            total += sub.stat().st_size
-                    except OSError:
-                        continue
+                total += _tree_bytes(path)
         except OSError:
             continue
     if total == 0:

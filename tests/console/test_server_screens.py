@@ -370,6 +370,33 @@ def test_the_repo_map_facts_of_a_project_without_git_have_no_head_and_no_map(
     )
 
 
+def test_without_a_map_for_head_the_facts_count_the_stale_map_by_the_same_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.console.backend.infrastructure import screen_facts
+
+    stale = repo_map_facts().view
+    assert stale is not None
+    counted: list[str] = []
+
+    def counts(repo: Path, view: object) -> tuple[int, object]:
+        counted.append(getattr(view, "commit"))
+        return 2, None
+
+    monkeypatch.setattr(screen_facts, "head_commit", lambda repo: "c" * 40)
+    monkeypatch.setattr(screen_facts, "head_maps", lambda repo, head: (None, stale))
+    monkeypatch.setattr(screen_facts, "selection_counts", counts)
+    monkeypatch.setattr(screen_facts, "parser_status", lambda repo: None)
+    monkeypatch.setattr(screen_facts, "language_files", lambda repo: {})
+    memory = MemoryStatus(False, False, (), None, "нет Git")
+    monkeypatch.setattr(screen_facts, "memory_status", lambda repo: memory)
+    payload = screen_facts.repo_map_facts(tmp_path)
+    found = RepoMapFacts.from_payload(payload)
+    assert counted == [stale.commit]
+    assert (found.view, found.stale, found.excluded, found.general) == (None, stale, 2, None)
+    assert payload["derived_commit"] == stale.commit
+
+
 def test_the_job_service_builds_the_repo_map_of_the_given_commit(tmp_path: Path) -> None:
     """The map is built by the server as the `repo-map-build` job for the commit the screen
     showed, with the Repo Map CLI of the harness package, so a project without an installed copy

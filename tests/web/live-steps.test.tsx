@@ -6,6 +6,7 @@ import { sessionStatus } from "../../harness/console/frontend/src/steps/Activity
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import {
   AGENT_STEP,
+  CANCEL_REASON,
   CODEX_STEP,
   FakeSocket,
   ManualClock,
@@ -16,6 +17,8 @@ import {
   screenPage,
   stepsReply,
 } from "./fake-socket";
+import COMMITS from "./fixtures/batch-commits.json";
+import MAP from "./fixtures/context-map.json";
 import TIMELINE from "./fixtures/reports-timeline.json";
 import ORCH from "./fixtures/orch-snapshot.json";
 
@@ -41,11 +44,24 @@ function renderActivity(dispatches: unknown = ROSTER, query = "") {
 }
 
 const list = () => document.querySelector("#work-steps") as HTMLElement;
-// An event of the «События» timeline: its text, and its head (number, kind, tool) apart (#1388).
-const rows = () => [...list().querySelectorAll(".work-event")].map((row) => row.querySelector(".work-event-text")?.textContent);
-const heads = () => [...list().querySelectorAll(".work-event")].map((row) => row.querySelector(".work-event-head")?.textContent);
+// An event of the «События» rail: its text, and its head (number, kind, tool) apart.
+const rows = () => [...list().querySelectorAll(".ds-aa-vtl-item")].map((row) => row.querySelector(".ds-aa-vtl-body")?.textContent);
+const heads = () => [...list().querySelectorAll(".ds-aa-vtl-item")].map((row) => row.querySelector(".ds-aa-vtl-title")?.textContent);
 const sessionTabs = () => document.querySelector("#work-session") as HTMLElement;
-const sessionTab = (name: string) => act(() => fireEvent.click(within(sessionTabs()).getByRole("tab", { name })));
+const tabNames = () =>
+  within(sessionTabs())
+    .getAllByRole("tab")
+    .map((tab) => tab.querySelector(".ds-pipe-label")?.textContent);
+const sessionTab = (name: string) =>
+  act(() => fireEvent.click(within(sessionTabs()).getAllByRole("tab").find((tab) => tab.querySelector(".ds-pipe-label")?.textContent === name)!));
+const badge = (name: string) =>
+  within(sessionTabs())
+    .getAllByRole("tab")
+    .find((tab) => tab.querySelector(".ds-pipe-label")?.textContent === name)!
+    .querySelector(".ds-pipe-badge")?.textContent ?? null;
+const sessionRows = () => [...document.querySelectorAll("#work-list .ds-aa-row")].map((row) => row.getAttribute("data-dispatch"));
+const row = (id: string) => document.querySelector(`.ds-aa-row[data-dispatch="${id}"]`) as HTMLElement;
+const pageTab = (name: string) => act(() => fireEvent.click(within(document.querySelector("#work-tabs") as HTMLElement).getByRole("tab", { name: new RegExp(name) })));
 
 type StepItem = { kind: string; text: string } & Record<string, unknown>;
 
@@ -77,12 +93,57 @@ function answerSteps(socket: FakeSocket, steps: StepItem[], page: Record<string,
   return ask;
 }
 
+const CONTEXT = {
+  role: "developer",
+  runtime: "claude",
+  model: "claude-opus-5-5",
+  effort: "high",
+  access_mode: "container",
+  runtime_session_id: "",
+  snapshot_commit: "0123456789ab",
+  worktree: "issue-885-x",
+  failure_kind: "",
+  failure_error: "",
+  readiness: [
+    { name: "Checkout", state: "ok" },
+    { name: "Git metadata", state: "skipped" },
+    { name: "Ledger / inbox", state: "skipped" },
+    { name: "Self-report", state: "fail" },
+  ],
+};
+
+/** The server answers the last `worker.context` read. */
+function answerContext(socket: FakeSocket, context: Record<string, unknown> = {}) {
+  const ask = socket.request("worker.context");
+  act(() => socket.reply({ v: 1, id: ask.id, type: "worker.context", ok: true, context: { ...CONTEXT, dispatch_id: ask.dispatch_id, ...context } }));
+  return ask;
+}
+
+/** The server answers the last screen read of `type` with `value`. */
+function answerScreen(socket: FakeSocket, type: string, value: unknown) {
+  const ask = socket.request(type);
+  act(() => socket.reply(screenPage(ask.id, type, JSON.stringify(value))));
+  return ask;
+}
+
+const failScreen = (socket: FakeSocket, type: string, code: string) => {
+  const ask = socket.request(type);
+  act(() => socket.reply({ v: 1, id: ask.id, type, ok: false, error: { code, message: "" } }));
+  return ask;
+};
+
 const DIALOGUE: StepItem[] = [
   { kind: "output", text: "Смотрю тесты" },
   { kind: "tool", text: "Read" },
   { kind: "tool-result", text: "line 1\nline 2" },
   { kind: "error", text: "boom" },
   { kind: "result", text: "Готово" },
+];
+
+// A session of the batch the commit and map fixtures describe.
+const BATCH_ONE = [
+  { ...ROSTER[0], dispatch_id: "d-dev", batch_id: "batch-1", ticket: "#1", role: "developer", state: "reported", batch_state: "completed", branch: "feature/issue-1-x" },
+  { ...ROSTER[1], dispatch_id: "d-review", batch_id: "batch-1", ticket: "#1", role: "code-review", state: "working", batch_state: "completed", branch: "feature/issue-1-x", last_event_at: "2026-11-05T10:01:00+00:00" },
 ];
 
 describe("the agent activity route", () => {
@@ -117,13 +178,7 @@ describe("the agent activity route", () => {
   });
 
   test("tells an in-process worker without a self-report or checkpoints apart from a mismatched one", () => {
-    const quiet = {
-      stream_reason: "in_process",
-      heartbeat_at: "",
-      self_report: null,
-      checkpoints: [],
-      checkpoint_count: 0,
-    };
+    const quiet = { stream_reason: "in_process", heartbeat_at: "", self_report: null, checkpoints: [], checkpoint_count: 0 };
 
     renderActivity([{ ...ROSTER[0], observation: quiet }, ROSTER[1]]);
 
@@ -158,19 +213,12 @@ describe("the agent activity route", () => {
   });
 
   test("shows a stream reason it has no text for as the server sent it", () => {
-    const observation = {
-      stream_reason: "future_reason",
-      heartbeat_at: "",
-      self_report: null,
-      checkpoints: [],
-      checkpoint_count: 0,
-    };
+    const observation = { stream_reason: "future_reason", heartbeat_at: "", self_report: null, checkpoints: [], checkpoint_count: 0 };
 
     renderActivity([{ ...ROSTER[0], observation }, ROSTER[1]]);
 
     sessionTab("Выполнение");
-    const panel = document.querySelector("#work-observation") as HTMLElement;
-    expect(within(panel).getByText("future_reason")).toBeTruthy();
+    expect(within(document.querySelector("#work-observation") as HTMLElement).getByText("future_reason")).toBeTruthy();
   });
 
   test("shows no in-process panel for a worker with an event stream", () => {
@@ -180,103 +228,146 @@ describe("the agent activity route", () => {
     expect(document.querySelector("#work-observation")).toBeNull();
   });
 
-  test("the session tab is a chat: messages as bubbles, a tool call with its folded result, outcome cards", () => {
+  test("the session tab is a thread: messages under the role, a tool call folded over its result, outcome pins", () => {
     const { socket } = renderActivity();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ход работы");
     expect(socket.sent.filter((body) => body.type === "steps.subscribe")).toHaveLength(1);
-    // The newest session is selected and its steps are read from the start of its log.
+    // The newest session is shown and its steps are read from the start of its log.
     const ask = answerSteps(socket, DIALOGUE);
     expect(ask).toMatchObject({ dispatch_id: "dispatch-dev", offset: 0 });
     const chat = document.querySelector("#work-chat") as HTMLElement;
     expect(chat.getAttribute("role")).toBe("log");
-    expect(chat.querySelector(".chat-msg .chat-bubble")!.textContent).toBe("Смотрю тесты");
-    expect(chat.querySelector(".chat-msg .chat-avatar [data-icon]")!.getAttribute("data-icon")).toBe("developer");
-    const tool = chat.querySelector(".chat-tool") as HTMLElement;
-    expect(tool.querySelector("b")!.textContent).toBe("Read");
-    expect(tool.querySelector("summary")!.textContent).toBe("line 1 · ещё 1 строк");
-    expect(tool.querySelector("pre")!.textContent).toBe("line 1\nline 2");
-    expect([...chat.querySelectorAll(".chat-card")].map((card) => [card.getAttribute("data-kind"), card.className])).toEqual([
-      ["error", "chat-card err"],
-      ["result", "chat-card ok"],
+    expect(chat.getAttribute("data-scroll")).toBe("text");
+    const message = chat.querySelector('.ds-aa-step[data-kind="output"]') as HTMLElement;
+    expect(message.querySelector(".ds-aa-step-meta b")!.textContent).toBe("Developer");
+    expect(message.querySelector(".ds-aa-step-text")!.textContent).toBe("Смотрю тесты");
+    const tool = chat.querySelector('.ds-aa-step[data-kind="tool"] details') as HTMLElement;
+    expect(tool.querySelector(".ds-aa-verb")!.textContent).toBe("Read");
+    expect(tool.querySelector(".ds-aa-verb")!.className).toContain("ds-aa-verb-read");
+    expect(tool.querySelector(".ds-aa-arg")!.textContent).toBe("line 1");
+    expect(tool.querySelector(".ds-aa-tag")!.textContent).toBe("2 строк");
+    expect([...tool.querySelectorAll(".ds-aa-cline")].map((line) => line.textContent)).toEqual(["1line 1", "2line 2"]);
+    // A tool result joins its call: no pin of its own.
+    expect(chat.querySelector('.ds-aa-step[data-kind="tool-result"]')).toBeNull();
+    expect([...chat.querySelectorAll('.ds-aa-step[data-kind="error"], .ds-aa-step[data-kind="result"]')].map((step) => step.querySelector("b")!.className)).toEqual([
+      "ds-aa-tone-err",
+      "ds-aa-tone-ok",
     ]);
-    const sources = document.querySelector(".work-sources") as HTMLElement;
-    expect(within(sources).getByText("структура доступна")).toBeTruthy();
+    // A running session says the thread is live, with its runtime.
+    expect(document.querySelector("#work-live")!.textContent).toContain("Claude Code");
+    const runtime = document.querySelector("#work-runtime") as HTMLElement;
+    expect(runtime.getAttribute("data-source")).toBe("structured");
+    expect(runtime.textContent).toBe("Claude Code");
   });
 
-  test("the mockup summary, KPI row, status chips, session route and tabs", () => {
+  test("a tool result that is a unified diff marks its added, deleted and hunk lines", () => {
+    const { socket } = renderActivity();
+    answerSteps(socket, [
+      { kind: "tool", text: "Edit" },
+      { kind: "tool-result", text: "@@ -1,2 +1,2 @@\n-old\n+new\n ctx" },
+    ]);
+    const tool = document.querySelector('#work-chat .ds-aa-step[data-kind="tool"]') as HTMLElement;
+    expect(tool.querySelector(".ds-aa-verb")!.className).toContain("ds-aa-verb-edit");
+    expect([...tool.querySelectorAll(".ds-aa-cline")].map((line) => line.className.replace("ds-aa-cline ", ""))).toEqual([
+      "ds-aa-cline-hunk",
+      "ds-aa-cline-del",
+      "ds-aa-cline-add",
+      "ds-aa-cline-ctx",
+    ]);
+    expect(tool.querySelector(".ds-aa-add")!.textContent).toBe("+1");
+    expect(tool.querySelector(".ds-aa-del")!.textContent).toBe("−1");
+  });
+
+  test("the page tabs, the status chips, the session route and the session tabs of the mockup", () => {
     renderActivity();
-    // The KPI tiles are gone: the header facts carry the counts, the sources sit beside the buttons.
-    expect(document.querySelector("#work-summary")).toBeNull();
-    expect(document.querySelector("#work-kpis")).toBeNull();
-    expect(document.querySelector("#work-facts")!.textContent).toContain("2 сессий");
-    expect(document.querySelector(".work-title .actions .work-sources")).not.toBeNull();
-    // The route and the session tabs are one panel.
-    expect(document.querySelector("#work-route")!.closest(".panel")).toBe(document.querySelector("#work-session")!.closest(".panel"));
-    expect(document.querySelector("#work-route .panel-head .work-status")).toBeNull();
     const pageTabs = document.querySelector("#work-tabs") as HTMLElement;
-    expect(within(pageTabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Обзор", "Таймлайн", "Статистика"]);
-    // The session tabs of the TUI, in its order.
-    expect(within(sessionTabs()).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Сессия",
-      "События",
-      "Хронология batch",
-      "Выполнение",
-      "Доступы",
+    expect(within(pageTabs).getAllByRole("tab").map((tab) => tab.querySelector(".ds-pipe-label")?.textContent)).toEqual(["Обзор", "Таймлайн", "Статистика"]);
+    expect(tabNames()).toEqual(["Сессия", "События", "Коммиты", "Repo Map", "Хронология batch", "Выполнение", "Доступы"]);
+    expect(document.querySelector("#work-shown")!.textContent).toBe("2 из 2");
+    const chips = document.querySelector("#work-status-chips") as HTMLElement;
+    expect([...chips.querySelectorAll("button")].map((chip) => chip.textContent)).toEqual([
+      "Все 2",
+      "Выполняется 2",
+      "Заблокировано 0",
+      "Ждёт решения 0",
     ]);
-    const chips = document.querySelector("#work-status-chips")!;
-    act(() => fireEvent.click(within(chips as HTMLElement).getByRole("button", { name: /Выполняется/ })));
-    expect(document.querySelectorAll(".work-sessions .work-row")).toHaveLength(2);
-    const route = document.querySelector("#work-route")!;
-    expect(route.textContent).toContain("Маршрут сессии #885");
-    expect([...route.querySelectorAll(".work-flow-node b")].map((node) => node.textContent)).toEqual([
-      "Architect",
-      "Developer",
-      "Review",
-      "QA",
-      "Publish",
-      "PR",
-    ]);
-    act(() => fireEvent.click(within(pageTabs).getByRole("tab", { name: "Статистика" })));
+    act(() => fireEvent.click(within(chips).getByRole("button", { name: "Заблокировано 0" })));
+    expect(sessionRows()).toEqual([]);
+    expect(document.querySelector("#work-list")!.textContent).toContain("Подходящих сессий нет.");
+    act(() => fireEvent.click(within(chips).getByRole("button", { name: "Выполняется 2" })));
+    expect(sessionRows()).toHaveLength(2);
+    expect(document.querySelector("#work-session h2")!.textContent).toBe("#885 · Developer");
+    const route = document.querySelector("#work-route") as HTMLElement;
+    expect([...route.querySelectorAll("[data-step]")].map((node) => node.getAttribute("data-step"))).toEqual(["Architect", "Developer", "Review", "QA", "Publish", "PR"]);
+    // The stage of the shown session is raised; the running stages carry the pulse.
+    expect(route.querySelector('[aria-current="step"]')!.getAttribute("data-step")).toBe("Developer");
+    expect(route.querySelector('[data-step="Developer"]')!.getAttribute("data-state")).toBe("current");
+    expect(route.querySelector('[data-step="QA"]')!.getAttribute("data-state")).toBe("pending");
+    expect(route.querySelectorAll("a")).toHaveLength(0);
+    pageTab("Статистика");
     expect(document.querySelector("#work-stats")!.textContent).toContain("События в минуту");
-    act(() => fireEvent.click(within(pageTabs).getByRole("tab", { name: "Таймлайн" })));
+    pageTab("Таймлайн");
     expect(document.querySelector("#work-timeline")).not.toBeNull();
   });
 
-  test("sessions show role icons and localized statuses; the ticket picker narrows them", () => {
+  test("sessions show role icons, runtimes and localized statuses; the ticket picker narrows them", () => {
     const { socket, id } = renderActivity();
     const other = { ...ROSTER[0], dispatch_id: "dispatch-qa-9", batch_id: "batch-901", ticket: "#901", role: "qa", state: "failed" };
     act(() => socket.reply(rosterReply(id, true, [other, ...ROSTER])));
-    const sessions = document.querySelector(".work-sessions") as HTMLElement;
-    const icons = [...sessions.querySelectorAll(".work-row .work-role [data-icon]")].map((icon) => icon.getAttribute("data-icon"));
+    const sessions = document.querySelector("#work-sessions") as HTMLElement;
+    const icons = [...sessions.querySelectorAll(".ds-aa-row .ds-aa-badge [data-icon]")].map((icon) => icon.getAttribute("data-icon"));
     // The roster order: the task #901 first, then #885 with its dispatches in pipeline order.
     expect(icons).toEqual(["qa", "developer", "review"]);
-    // The status is an icon; its label stays for assistive technology, and a quiet dispatch says so by its run time.
-    const statuses = [...sessions.querySelectorAll(".work-row .work-status")].map((status) => status.textContent?.trim());
+    // The status is an icon; its label stays for assistive technology.
+    const statuses = [...sessions.querySelectorAll(".ds-aa-row .ds-aa-st")].map((status) => status.textContent?.trim());
     expect(statuses).toEqual(["Заблокировано", "Выполняется", "Выполняется"]);
-    expect(sessions.querySelector('.work-row[data-dispatch="dispatch-rev"] .work-time.silent')!.textContent).toContain("тишина");
+    expect(row("dispatch-rev").querySelector(".ds-aa-dur.ds-aa-silent")!.textContent).toContain("тишина");
+    // Each row names the runtime the dispatch record resolved and the kind of its log.
+    expect(row("dispatch-rev").querySelector('[data-runtime="codex"]')!.textContent).toBe("Codex");
+    expect(row("dispatch-rev").querySelector(".ds-aa-row-sub")!.textContent).toContain("лог");
+    expect(row("dispatch-dev").querySelector(".ds-aa-row-sub")!.textContent).toContain("структура");
     expect(sessions.textContent).not.toContain("working");
     const picker = screen.getByRole("combobox", { name: "Выбрать задачу" }) as HTMLSelectElement;
     expect([...picker.options].map((option) => option.value)).toEqual(["", "#901", "#885"]);
     act(() => fireEvent.change(picker, { target: { value: "#901" } }));
-    expect([...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"))).toEqual(["dispatch-qa-9"]);
-    expect(document.querySelector("#work-route")!.textContent).toContain("Маршрут сессии #901");
+    expect(sessionRows()).toEqual(["dispatch-qa-9"]);
+    expect(document.querySelector("#work-session h2")!.textContent).toBe("#901 · QA");
+  });
+
+  test("every row counts the commits its dispatch made from the roster, before any branch is read", () => {
+    const { socket, id } = renderActivity();
+    const other = { ...ROSTER[0], dispatch_id: "dispatch-dev-9", batch_id: "batch-901", ticket: "#901", commits: null };
+    act(() => socket.reply(rosterReply(id, true, [other, ...ROSTER])));
+    expect(row("dispatch-dev").querySelector("[data-commits]")!.textContent).toBe("⎇ 2");
+    // Nothing for a dispatch without commits or not counted yet.
+    expect(row("dispatch-rev").querySelector("[data-commits]")).toBeNull();
+    expect(row("dispatch-dev-9").querySelector("[data-commits]")).toBeNull();
+    // A count that is not a whole number of commits drops the roster.
+    act(() => socket.reply(rosterReply(id, true, [{ ...ROSTER[0], commits: -1 }])));
+    act(() => socket.reply(rosterReply(id, true, [{ ...ROSTER[0], commits: "2" }])));
+    expect(sessionRows()).toEqual(["dispatch-dev-9", "dispatch-dev", "dispatch-rev"]);
+  });
+
+  test("the shown session's row is marked even before a row is picked", () => {
+    renderActivity();
+    expect(row("dispatch-dev").getAttribute("aria-current")).toBe("true");
+    expect(row("dispatch-dev").getAttribute("aria-pressed")).toBe("false");
+    expect(row("dispatch-rev").getAttribute("aria-current")).toBeNull();
   });
 
   test("?batch= from an Orchestration card shows only that batch's dispatches until the chip is reset", () => {
     const other = { ...ROSTER[0], dispatch_id: "dispatch-qa-9", batch_id: "batch-901", ticket: "#901", role: "qa", state: "failed" };
     renderActivity([other, ...ROSTER], "?batch=batch-901");
-    const sessions = document.querySelector(".work-sessions") as HTMLElement;
-    const shown = () => [...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"));
-    expect(shown()).toEqual(["dispatch-qa-9"]);
+    expect(sessionRows()).toEqual(["dispatch-qa-9"]);
     const chip = document.querySelector("#work-batch-chip") as HTMLElement;
     expect(chip.textContent).toContain("batch-901");
     act(() => fireEvent.click(within(chip).getByRole("button")));
     expect(document.querySelector("#work-batch-chip")).toBeNull();
-    expect(shown().length).toBe(1 + ROSTER.length);
+    expect(sessionRows().length).toBe(1 + ROSTER.length);
   });
 
   test("sessions are grouped by task and batch in the roster order, without sorting", () => {
-    const row = (dispatch_id: string, batch_id: string, ticket: string, batch_created_at: string, last_event_at: string) => ({
+    const entry = (dispatch_id: string, batch_id: string, ticket: string, batch_created_at: string, last_event_at: string) => ({
       ...ROSTER[0],
       dispatch_id,
       batch_id,
@@ -287,25 +378,23 @@ describe("the agent activity route", () => {
       last_event_at,
     });
     const roster = [
-      row("dispatch-a", "batch-new", "#1349", "2026-11-20T10:00:00+00:00", "2026-11-01T10:00:00+00:00"),
-      row("dispatch-b", "batch-new", "#1349", "2026-11-20T10:00:00+00:00", "2026-11-30T10:00:00+00:00"),
-      row("dispatch-c", "batch-old", "#1349", "2026-11-02T10:00:00+00:00", "2026-11-29T10:00:00+00:00"),
-      row("dispatch-d", "batch-12", "#12", "2026-11-25T10:00:00+00:00", "2026-12-01T10:00:00+00:00"),
-      row("dispatch-e", "batch-none", "", "", ""),
+      entry("dispatch-a", "batch-new", "#1349", "2026-11-20T10:00:00+00:00", "2026-11-01T10:00:00+00:00"),
+      entry("dispatch-b", "batch-new", "#1349", "2026-11-20T10:00:00+00:00", "2026-11-30T10:00:00+00:00"),
+      entry("dispatch-c", "batch-old", "#1349", "2026-11-02T10:00:00+00:00", "2026-11-29T10:00:00+00:00"),
+      entry("dispatch-d", "batch-12", "#12", "2026-11-25T10:00:00+00:00", "2026-12-01T10:00:00+00:00"),
+      entry("dispatch-e", "batch-none", "", "", ""),
     ];
 
     renderActivity(roster);
 
-    const sessions = document.querySelector(".work-sessions") as HTMLElement;
-    const groups = [...sessions.querySelectorAll("[data-task-group]")];
+    const groups = [...document.querySelectorAll("#work-list [data-task-group]")];
     expect(groups.map((group) => group.getAttribute("data-task-group"))).toEqual(["#1349", "#12", ""]);
     expect(groups.map((group) => group.querySelector("[data-task-title]")?.textContent)).toEqual(["#1349", "#12", "Без задачи"]);
     const batches = [...groups[0]!.querySelectorAll("[data-batch-group]")].map((batch) => batch.getAttribute("data-batch-group"));
     expect(batches).toEqual(["batch-new", "batch-old"]);
-    // Like the TUI, a batch is one header line: task · batch · its creation without the year.
-    expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toBe("#1349 · batch-new · 20-11 10:00");
-    const order = [...sessions.querySelectorAll(".work-row")].map((item) => item.getAttribute("data-dispatch"));
-    expect(order).toEqual(["dispatch-a", "dispatch-b", "dispatch-c", "dispatch-d", "dispatch-e"]);
+    // A batch is one header line: task, batch and its creation without the year.
+    expect(groups[0]!.querySelector('[data-batch-group="batch-new"] [data-batch-title]')!.textContent).toBe("#1349batch-new · 20-11 10:00");
+    expect(sessionRows()).toEqual(["dispatch-a", "dispatch-b", "dispatch-c", "dispatch-d", "dispatch-e"]);
   });
 
   test("only a dispatch of an open batch waits for a decision", () => {
@@ -319,23 +408,17 @@ describe("the agent activity route", () => {
   });
 
   test("a running session shows its start and age, a finished one its end and how long it ran", () => {
-    const finished = {
-      ...ROSTER[1],
-      state: "reported",
-      started_at: "2026-11-05T10:05:00+00:00",
-      last_event_at: "2026-11-05T10:17:00+00:00",
-      silent: false,
-    };
+    const finished = { ...ROSTER[1], state: "reported", started_at: "2026-11-05T10:05:00+00:00", last_event_at: "2026-11-05T10:17:00+00:00", silent: false };
 
     renderActivity([ROSTER[0], finished]);
 
-    const row = (id: string) => document.querySelector(`.work-row[data-dispatch="${id}"]`) as HTMLElement;
-    expect(row("dispatch-dev").querySelector(".work-moment")!.textContent).toBe("05-11 10:00");
-    expect(row("dispatch-dev").querySelector(".work-time")!.textContent).not.toContain("шёл");
-    expect(row("dispatch-rev").querySelector(".work-moment")!.textContent).toBe("05-11 10:17");
-    expect(row("dispatch-rev").querySelector(".work-time")!.textContent).toBe("шёл 12 мин");
+    expect(row("dispatch-dev").querySelector(".ds-aa-at")!.textContent).toBe("05-11 10:00");
+    expect(row("dispatch-dev").querySelector(".ds-aa-dur")!.textContent).not.toContain("шёл");
+    expect(row("dispatch-rev").querySelector(".ds-aa-at")!.textContent).toBe("05-11 10:17");
+    expect(row("dispatch-rev").querySelector(".ds-aa-dur")!.textContent).toBe("шёл 12 мин");
     act(() => fireEvent.click(row("dispatch-rev")));
-    expect(document.querySelector("#work-route .work-task-meta")!.textContent).toContain("шёл 12 мин");
+    expect(document.querySelector("#work-time")!.textContent).toContain("шёл 12 мин");
+    expect(document.querySelector("#work-time")!.textContent).toContain("старт 05-11 10:05");
   });
 
   test("a dispatch of an abandoned batch is not shown as running", () => {
@@ -344,39 +427,88 @@ describe("the agent activity route", () => {
     renderActivity([abandoned]);
 
     expect(sessionStatus(abandoned)).not.toBe("running");
-    const status = document.querySelector('.work-row[data-dispatch="dispatch-dev"] .work-status') as HTMLElement;
-    expect(status.textContent).not.toContain("Выполняется");
+    expect(row("dispatch-dev").querySelector(".ds-aa-st")!.textContent).not.toContain("Выполняется");
   });
 
-  test("the session route carries role icons and localized step labels; the batch chronology is a tab", () => {
+  test("the session reads one request after another, so the connection never holds a fifth", () => {
+    const { socket } = renderActivity();
+    const asked = (type: string) => socket.sent.some((body) => body.type === type);
+    // The decisions panel waits for the ledger read.
+    expect(asked("decisions.snapshot")).toBe(false);
+    answerScreen(socket, "orchestration.snapshot", ORCH);
+    expect(asked("decisions.snapshot")).toBe(true);
+    expect(asked("worker.context")).toBe(false);
+    answerSteps(socket, DIALOGUE);
+    expect(asked("worker.context")).toBe(true);
+    expect(asked("batch.commits")).toBe(false);
+    answerContext(socket);
+    expect(socket.request("batch.commits")).toMatchObject({ batch: "batch-885" });
+    expect(asked("context_package.map")).toBe(false);
+    failScreen(socket, "batch.commits", "not_found");
+    expect(socket.request("context_package.map")).toMatchObject({ batch: "batch-885", dispatch_id: "dispatch-dev" });
+    expect(asked("reports.timeline")).toBe(false);
+    failScreen(socket, "context_package.map", "not_found");
+    expect(socket.request("reports.timeline")).toMatchObject({ batch_id: "batch-885" });
+    // The command panel of the batch deletion mounts with the first marking only.
+    expect(socket.sent.some((body) => body.type === "job.catalog" && body.section === "agent-activity")).toBe(false);
+  });
+
+  test("«Обновить» reads the ledger again and re-runs the session reads in order", () => {
+    const { socket } = renderActivity();
+    answerSteps(socket, DIALOGUE);
+    answerContext(socket);
+    answerScreen(socket, "batch.commits", COMMITS);
+    answerScreen(socket, "context_package.map", MAP);
+    answerScreen(socket, "reports.timeline", TIMELINE);
+    const count = (type: string) => socket.sent.filter((body) => body.type === type).length;
+    const before = { ledger: count("orchestration.snapshot"), commits: count("batch.commits"), map: count("context_package.map") };
+    act(() => fireEvent.click(document.querySelector("#work-refresh")!));
+    expect(count("orchestration.snapshot")).toBe(before.ledger + 1);
+    expect(count("batch.commits")).toBe(before.commits + 1);
+    expect(count("context_package.map")).toBe(before.map);
+    // The last good values stay while the reads run.
+    expect(badge("Коммиты")).toBe("3");
+    answerScreen(socket, "batch.commits", COMMITS);
+    expect(count("context_package.map")).toBe(before.map + 1);
+  });
+
+  test("the session route names each stage's state; the batch chronology is a tab, newest first", () => {
     const { socket } = renderActivity();
     const route = document.querySelector("#work-route")!;
-    expect([...route.querySelectorAll(".work-flow-icon [data-icon]")].map((icon) => icon.getAttribute("data-icon"))).toEqual([
-      "architect",
-      "developer",
-      "review",
-      "qa",
-      "branch",
-      "pr",
-    ]);
-    expect(route.querySelector('[data-step="Developer"] small')!.textContent).toBe("Выполняется");
-    sessionTab("Хронология batch");
+    expect(route.querySelector('[data-step="Developer"] .ds-sr')!.textContent).toBe(" · Выполняется");
+    answerSteps(socket, DIALOGUE);
+    answerContext(socket);
+    failScreen(socket, "batch.commits", "not_found");
+    failScreen(socket, "context_package.map", "not_found");
     const ask = socket.request("reports.timeline");
-    expect(ask).toMatchObject({ batch_id: "batch-885" });
-    act(() => socket.reply(screenPage(ask.id, "reports.timeline", JSON.stringify(TIMELINE))));
-    const events = document.querySelector("#work-events") as HTMLElement;
-    expect(events.getAttribute("role")).toBe("region");
-    const first = events.querySelector(".work-event") as HTMLElement;
-    expect(first.querySelector(".work-event-text")!.textContent).toBe(TIMELINE.events.at(-1)!.text);
-    expect(events.querySelector('[data-kind="report"] .work-event-head')!.textContent).toContain(" · отчёт");
+    const events = Array.from({ length: 14 }, (_, index) => ({ at: `2026-11-08T09:${String(10 + index)}:00+00:00`, kind: "state", role: null, text: `event ${index}` }));
+    act(() => socket.reply(screenPage(ask.id, "reports.timeline", JSON.stringify({ ...TIMELINE, events }))));
+    expect(badge("Хронология batch")).toBe("14");
+    sessionTab("Хронология batch");
+    const shown = [...document.querySelectorAll("#work-events .ds-aa-vtl-body")].map((item) => item.textContent);
+    expect(shown).toEqual(Array.from({ length: 14 }, (_, index) => `event ${13 - index}`));
+    expect(document.querySelector("#work-events")?.getAttribute("role")).toBe("region");
   });
 
-  test("statistics count the observed events of the last hour by type", () => {
+  test("statistics count the observed events of the last hour by type, with an axis of 0м … 60м", () => {
     renderActivity();
-    act(() => fireEvent.click(within(document.querySelector("#work-tabs") as HTMLElement).getByRole("tab", { name: "Статистика" })));
-    const types = document.querySelector("#work-event-types") as HTMLElement;
-    expect(types.textContent).toContain("за час");
+    pageTab("Статистика");
+    expect(document.querySelector("#work-event-types")!.textContent).toContain("за час");
     expect(document.querySelector("#work-rate svg")).not.toBeNull();
+    const minutes = [...document.querySelectorAll("#work-rate text.ds-aa-rate-axis")].filter((label) => /м$/.test(label.textContent ?? ""));
+    expect(minutes.map((label) => label.textContent)).toEqual(["0м", "15м", "30м", "45м", "60м"]);
+    expect(minutes.at(-1)!.getAttribute("text-anchor")).toBe("end");
+    // The runtimes of the roster are counted beside the event types.
+    expect(document.querySelector("#work-event-types")!.textContent).toContain("Codex");
+  });
+
+  test("statistics name why roles ran again from the ledger analytics", () => {
+    const { socket } = renderActivity();
+    const analytics = { ...ORCH.analytics, quality: { ...ORCH.analytics.quality, returns_by_role: { review: 2 }, qa_attempts_failed: 1 } };
+    answerScreen(socket, "orchestration.snapshot", { ...ORCH, analytics });
+    pageTab("Статистика");
+    expect(document.querySelector("#work-retry-reasons")!.textContent).toBe("Причины повтора: возврат от Review · 2 · упавшие попытки QA · 1");
+    expect(document.querySelector("#work-stats")!.textContent).not.toContain("нет данных");
   });
 
   test("the session tabs never show thinking, tool inputs or raw JSON", () => {
@@ -395,14 +527,15 @@ describe("the agent activity route", () => {
   test("a dispatch row selects the session whose steps the tabs read", () => {
     const { socket } = renderActivity();
     answerSteps(socket, DIALOGUE);
-    act(() => fireEvent.click(screen.getByRole("button", { name: /dispatch-rev/ })));
-    expect(screen.getByRole("button", { name: /dispatch-rev/ }).getAttribute("aria-pressed")).toBe("true");
+    act(() => fireEvent.click(row("dispatch-rev")));
+    expect(row("dispatch-rev").getAttribute("aria-pressed")).toBe("true");
     // A new session starts empty and reads its own log from the start.
     expect(socket.request("worker.steps")).toMatchObject({ dispatch_id: "dispatch-rev", offset: 0 });
-    expect(document.querySelector("#work-chat")).toBeNull();
+    expect(document.querySelector('#work-chat .ds-aa-step[data-kind="output"]')).toBeNull();
     answerSteps(socket, [{ kind: "log", text: "Проверяю тесты" }], { source: "plain", structure: "unavailable" });
-    expect(document.querySelector("#work-chat .chat-note span")!.textContent).toBe("Проверяю тесты");
+    expect(document.querySelector('#work-chat .ds-aa-step[data-kind="log"] .ds-aa-step-text')!.textContent).toBe("Проверяю тесты");
     expect(within(sessionTabs()).getByText("Структура недоступна: показан хвост обычного лога worker.")).toBeTruthy();
+    expect(document.querySelector("#work-runtime")!.getAttribute("data-source")).toBe("plain");
     const select = screen.getByRole("combobox", { name: "Фильтр по роли" }) as HTMLSelectElement;
     expect([...select.options].map((option) => option.value)).toEqual(["", "developer", "review"]);
   });
@@ -412,16 +545,16 @@ describe("the agent activity route", () => {
     answerSteps(socket, [{ kind: "output", text: "first" }], { more: true, offset: 40 });
     expect(socket.request("worker.steps")).toMatchObject({ dispatch_id: "dispatch-dev", offset: 40 });
     answerSteps(socket, [{ kind: "output", text: "second" }]);
-    expect([...document.querySelectorAll("#work-chat .chat-bubble")].map((item) => item.textContent)).toEqual(["first", "second"]);
+    expect([...document.querySelectorAll("#work-chat .ds-aa-step-text")].map((item) => item.textContent)).toEqual(["first", "second"]);
     const ask = socket.request("worker.steps");
-    act(() => fireEvent.click(screen.getByRole("button", { name: /dispatch-rev/ })));
+    act(() => fireEvent.click(row("dispatch-rev")));
     const next = socket.request("worker.steps");
     expect(next.id).not.toBe(ask.id);
     act(() => socket.reply({ v: 1, id: next.id, type: "worker.steps", ok: false, error: { code: "not_found", message: "" } }));
-    expect(within(sessionTabs()).getByText("Шаги worker недоступны: not_found")).toBeTruthy();
+    expect(within(sessionTabs()).getAllByText("Шаги worker недоступны: not_found").length).toBeGreaterThan(0);
   });
 
-  test("the events tab is a timeline: a head of number, kind and tool over the text, with a kind filter", () => {
+  test("the events tab is a rail: a head of number, kind and tool over the text, with a kind filter", () => {
     const { socket } = renderActivity();
     answerSteps(socket, DIALOGUE);
     sessionTab("События");
@@ -429,48 +562,27 @@ describe("the agent activity route", () => {
     expect(list().tabIndex).toBe(0);
     // A tool call holds what the tool returned, so it never reads as one word.
     expect(rows()).toEqual(["Смотрю тесты", "line 1\nline 2", "boom", "Готово"]);
-    expect(heads()).toEqual(["1 · вывод", "2 · инструмент · Read", "3 · ошибка", "4 · итог"]);
+    expect(heads()).toEqual(["#1 · вывод", "#2 · инструмент · Read", "#3 · ошибка", "#4 · итог"]);
     const filter = within(sessionTabs()).getByRole("combobox", { name: "Фильтр событий" }) as HTMLSelectElement;
     expect([...filter.options].map((option) => option.textContent)).toEqual(["Все события", "Вывод", "Инструменты", "Ошибки", "Разрешения"]);
     act(() => fireEvent.change(filter, { target: { value: "tool" } }));
-    expect(heads()).toEqual(["1 · инструмент · Read"]);
+    expect(heads()).toEqual(["#1 · инструмент · Read"]);
+    expect(within(sessionTabs()).getByText("1 из 4")).toBeTruthy();
     act(() => fireEvent.change(filter, { target: { value: "error" } }));
     expect(rows()).toEqual(["boom"]);
-    // The head names each kind, so the tab needs no legend.
-    expect(sessionTabs().querySelector(".work-legend")).toBeNull();
   });
 
   test("the access tab shows the launch facts and the environment checks of worker.context", () => {
     const { socket } = renderActivity();
-    sessionTab("Доступы");
-    const ask = socket.request("worker.context");
+    answerSteps(socket, DIALOGUE);
+    const ask = answerContext(socket);
     expect(ask).toMatchObject({ dispatch_id: "dispatch-dev" });
     expect(ask).not.toHaveProperty("offset");
-    const context = {
-      dispatch_id: "dispatch-dev",
-      role: "developer",
-      runtime: "claude",
-      model: "claude-opus-5-5",
-      effort: "high",
-      access_mode: "container",
-      runtime_session_id: "",
-      snapshot_commit: "0123456789ab",
-      worktree: "issue-885-x",
-      failure_kind: "",
-      failure_error: "",
-      readiness: [
-        { name: "Checkout", state: "ok" },
-        { name: "Git metadata", state: "skipped" },
-        { name: "Ledger / inbox", state: "skipped" },
-        { name: "Self-report", state: "fail" },
-      ],
-    };
-    act(() => socket.reply({ v: 1, id: ask.id, type: "worker.context", ok: true, context }));
+    // The thread footer names the model the context reported.
+    expect(document.querySelector("#work-live")!.textContent).toContain("claude-opus-5-5");
+    sessionTab("Доступы");
     const access = document.querySelector("#work-access") as HTMLElement;
-    const facts = [...access.querySelectorAll(".work-access-facts > div")].map((row) => [
-      row.querySelector("dt")!.textContent,
-      row.querySelector("dd")!.textContent,
-    ]);
+    const facts = [...access.querySelectorAll(".ds-aa-fact")].map((fact) => [fact.querySelector("dt")!.textContent, fact.querySelector("dd")!.textContent]);
     expect(facts).toEqual([
       ["Dispatch", "dispatch-dev"],
       ["Роль", "Developer"],
@@ -482,34 +594,22 @@ describe("the agent activity route", () => {
       ["Snapshot", "0123456789ab"],
       ["Worktree", "issue-885-x"],
     ]);
-    expect([...access.querySelectorAll(".work-readiness li")].map((item) => item.getAttribute("data-state"))).toEqual([
-      "ok",
-      "skipped",
-      "skipped",
-      "fail",
-    ]);
+    expect([...access.querySelectorAll(".ds-aa-readiness li")].map((item) => item.getAttribute("data-state"))).toEqual(["ok", "skipped", "skipped", "fail"]);
   });
 
-  test("a reset roster empties the tabs and the English labels translate them", () => {
+  test("a reset roster empties the session island and the English labels translate the tabs", () => {
     const { socket, id } = renderActivity();
     answerSteps(socket, DIALOGUE);
-    act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
-    expect(within(sessionTabs()).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Session",
-      "Events",
-      "Batch timeline",
-      "Execution",
-      "Access",
-    ]);
+    act(() => fireEvent.click(document.getElementById("language-toggle")!));
+    expect(tabNames()).toEqual(["Session", "Events", "Commits", "Repo Map", "Batch timeline", "Execution", "Access"]);
     sessionTab("Events");
-    expect(heads()[1]).toBe("2 · tool · Read");
+    expect(heads()[1]).toBe("#2 · tool · Read");
     act(() => socket.reply(rosterReply(id, true, [])));
-    expect(within(sessionTabs()).getByText("Select a session on the left.")).toBeTruthy();
+    expect(document.querySelector("#work-session")!.textContent).toContain("No sessions yet");
   });
 
-  test("sessions are one filter row and all of them in roster order, without a limit", () => {
+  test("sessions are one filter row and all of them in roster order, without a limit, inside a scroll region", () => {
     const { socket, id } = renderActivity();
-    // The server's roster order: tickets by descending number; the list keeps it.
     const many = Array.from({ length: 7 }, (_, index) => ({
       ...ROSTER[0],
       dispatch_id: `dispatch-${index}`,
@@ -518,66 +618,131 @@ describe("the agent activity route", () => {
       last_event_at: `2026-11-05T10:${String(10 + index).padStart(2, "0")}:00+00:00`,
     })).reverse();
     act(() => socket.reply(rosterReply(id, true, many)));
-    const sessions = document.querySelector(".work-sessions") as HTMLElement;
-    const shown = () => [...sessions.querySelectorAll(".work-row")].map((row) => row.getAttribute("data-dispatch"));
-    expect(shown()).toEqual(["dispatch-6", "dispatch-5", "dispatch-4", "dispatch-3", "dispatch-2", "dispatch-1", "dispatch-0"]);
-    expect(sessions.querySelector(".panel-head .small")?.textContent).toBe("7 из 7");
-    expect(within(sessions).queryByRole("button", { name: "Все сессии" })).toBeNull();
-    const filters = sessions.querySelector(".work-filters") as HTMLElement;
-    expect(filters.querySelectorAll("select")).toHaveLength(2);
-    expect(filters.querySelector(".chips")).not.toBeNull();
+    expect(sessionRows()).toEqual(["dispatch-6", "dispatch-5", "dispatch-4", "dispatch-3", "dispatch-2", "dispatch-1", "dispatch-0"]);
+    expect(document.querySelector("#work-shown")!.textContent).toBe("7 из 7");
+    const sessions = document.querySelector("#work-sessions") as HTMLElement;
+    expect(sessions.querySelectorAll(".ds-aa-filters select")).toHaveLength(2);
     expect(within(sessions).queryByRole("button", { name: /Показать/ })).toBeNull();
-  });
-
-  test("the session route keeps only its step diagram", () => {
-    renderActivity();
-    const route = document.querySelector("#work-route") as HTMLElement;
-    expect(route.querySelector(".work-flow")).not.toBeNull();
-    expect(route.querySelector(".work-route-actions")).toBeNull();
-    expect(route.querySelector(".work-current")).toBeNull();
-    expect(route.querySelectorAll("a")).toHaveLength(0);
-  });
-
-  test("the batch chronology is compact rows inside a scroll region, newest first", () => {
-    const { socket } = renderActivity();
-    sessionTab("Хронология batch");
-    const ask = socket.request("reports.timeline");
-    const events = Array.from({ length: 14 }, (_, index) => ({ at: `2026-11-08T09:${String(10 + index)}:00+00:00`, kind: "state", role: null, text: `event ${index}` }));
-    act(() => socket.reply(screenPage(ask.id, "reports.timeline", JSON.stringify({ ...TIMELINE, events }))));
-    const shown = [...document.querySelectorAll("#work-events .work-event .work-event-text")].map((item) => item.textContent);
-    expect(shown).toEqual(Array.from({ length: 14 }, (_, index) => `event ${13 - index}`));
-    expect(document.querySelector("#work-events")?.getAttribute("role")).toBe("region");
+    const scroller = document.querySelector("#work-list") as HTMLElement;
+    expect(scroller.getAttribute("data-scroll")).toBe("list");
+    expect(scroller.getAttribute("role")).toBe("region");
   });
 
   test("the timeline has the time axis on top, the total and the last event at the side and the wait legend", () => {
     const { socket } = renderActivity();
-    const ask = socket.request("orchestration.snapshot");
-    act(() => socket.reply(screenPage(ask.id, "orchestration.snapshot", JSON.stringify(ORCH))));
-    act(() => fireEvent.click(within(document.querySelector("#work-tabs") as HTMLElement).getByRole("tab", { name: "Таймлайн" })));
-    const gantt = document.querySelector("#work-timeline .work-gantt") as HTMLElement;
-    expect(gantt.firstElementChild?.classList.contains("work-gantt-axis")).toBe(true);
-    const ticks = [...gantt.querySelectorAll(".work-gantt-ticks span")].map((tick) => tick.textContent);
+    answerScreen(socket, "orchestration.snapshot", ORCH);
+    pageTab("Таймлайн");
+    const gantt = document.querySelector("#work-timeline .ds-aa-gantt") as HTMLElement;
+    expect(gantt.firstElementChild?.classList.contains("ds-aa-gantt-axis")).toBe(true);
+    const ticks = [...gantt.querySelectorAll(".ds-aa-gantt-ticks span")].map((tick) => tick.textContent);
     expect(ticks[0]).toMatch(/^0(м|ч)$/);
-    const row = gantt.querySelector(".work-gantt-row") as HTMLElement;
-    expect(row.querySelector(".work-gantt-name small")?.textContent).not.toMatch(/\d+[hm]\b/);
-    expect(row.querySelector(".work-gantt-last")?.textContent).not.toBe("");
+    const first = gantt.querySelector(".ds-aa-gantt-row") as HTMLElement;
+    expect(first.querySelector(".ds-aa-gantt-name small")?.textContent).not.toMatch(/\d+[hm]\b/);
+    expect(first.querySelector(".ds-aa-gantt-last")?.textContent).not.toBe("");
     expect(gantt.getAttribute("role")).toBe("region");
-    expect([...document.querySelectorAll("#work-timeline .orch-legend span")].map((item) => item.textContent)).toEqual(["готово", "активно", "ожидание", "блок"]);
-    // The task filter keeps one ticket's batches, and the axis follows the rows that stay (#1388).
-    expect(gantt.querySelectorAll(".work-gantt-row")).toHaveLength(3);
+    expect([...document.querySelectorAll("#work-timeline .ds-aa-legend span")].map((item) => item.textContent)).toEqual(["готово", "активно", "ожидание", "блок"]);
+    // The task filter keeps one ticket's batches.
+    expect(gantt.querySelectorAll(".ds-aa-gantt-row")).toHaveLength(3);
     const filter = within(document.querySelector("#work-timeline") as HTMLElement).getByRole("combobox", { name: "Выбрать задачу" }) as HTMLSelectElement;
     expect([...filter.options].map((option) => option.value)).toEqual(["", "#888", "#887", "#886"]);
     act(() => fireEvent.change(filter, { target: { value: "#887" } }));
-    expect([...document.querySelectorAll("#work-timeline .work-gantt-name b")].map((name) => name.textContent)).toEqual(["#887"]);
+    expect([...document.querySelectorAll("#work-timeline .ds-aa-gantt-name b")].map((name) => name.textContent)).toEqual(["#887"]);
   });
 
-  test("the statistics axis reads 0м … 60м like the mockup, the last label anchored at the end", () => {
-    renderActivity();
-    act(() => fireEvent.click(within(document.querySelector("#work-tabs") as HTMLElement).getByRole("tab", { name: "Статистика" })));
-    const labels = [...document.querySelectorAll("#work-rate text.work-rate-axis")].filter((label) => label.getAttribute("text-anchor") !== "end" || /м$/.test(label.textContent ?? ""));
-    const minutes = labels.map((label) => label.textContent).filter((text) => /м$/.test(text ?? ""));
-    expect(minutes).toEqual(["0м", "15м", "30м", "45м", "60м"]);
-    expect(labels.find((label) => label.textContent === "60м")?.getAttribute("text-anchor")).toBe("end");
+  test("a ledger the server cannot read is named on the timeline and statistics tabs", () => {
+    const { socket } = renderActivity();
+    failScreen(socket, "orchestration.snapshot", "ledger_unavailable");
+    expect(document.querySelector('[data-code="ledger_unavailable"]')).toBeNull();
+    pageTab("Таймлайн");
+    expect(document.querySelector('[data-code="ledger_unavailable"]')!.textContent).toBe("Снимок оркестрации не получен: ledger_unavailable");
+    expect(document.querySelector("#work-timeline")!.textContent).toContain("Снимок оркестрации ещё не получен");
+  });
+});
+
+describe("the commits and Repo Map tabs of a session", () => {
+  beforeEach(() => FakeSocket.reset());
+
+  const readThrough = (socket: FakeSocket) => {
+    answerSteps(socket, DIALOGUE);
+    answerContext(socket);
+  };
+
+  test("«Коммиты» lists the batch branch with each commit's role and checks, and the role filter", () => {
+    const { socket } = renderActivity(BATCH_ONE);
+    readThrough(socket);
+    expect(socket.request("batch.commits")).toMatchObject({ batch: "batch-1" });
+    answerScreen(socket, "batch.commits", COMMITS);
+    expect(badge("Коммиты")).toBe("3");
+    // The commits each dispatch made show in its roster row.
+    expect(row("d-dev").querySelector("[data-commits]")!.textContent).toBe("⎇ 1");
+    expect(row("d-review").querySelector("[data-commits]")).toBeNull();
+    sessionTab("Коммиты");
+    const tab = document.querySelector("#work-commits") as HTMLElement;
+    expect(tab.getAttribute("data-scroll")).toBe("list");
+    expect(tab.querySelector(".ds-aa-git-head-l")!.textContent).toContain("⎇ feature/issue-1-x");
+    expect(tab.querySelector(".ds-aa-git-head-l")!.textContent).toContain(`main @${COMMITS.base.slice(0, 7)}`);
+    expect(tab.querySelector("#work-publication")!.getAttribute("data-state")).toBe(COMMITS.publication.state);
+    expect([...tab.querySelectorAll("[data-sha]")].map((commit) => commit.getAttribute("data-sha"))).toEqual(COMMITS.commits.map((commit) => commit.sha));
+    const head = tab.querySelector(`[data-sha="${COMMITS.commits[0]!.sha}"]`) as HTMLElement;
+    expect(head.className).toContain("ds-aa-commit-head");
+    expect(head.querySelector(".ds-aa-grole")!.textContent).toBe("роль не записана");
+    expect([...head.querySelectorAll("[data-check]")].map((check) => [check.getAttribute("data-check"), check.getAttribute("data-state")])).toContainEqual([
+      "branch_pattern",
+      "passed",
+    ]);
+    expect(tab.querySelector("#work-uncommitted")!.textContent).toContain("Не закоммичено в worktree · 2");
+    act(() => fireEvent.click(within(tab).getByRole("button", { name: "Developer · 1" })));
+    expect(tab.querySelectorAll("[data-sha]")).toHaveLength(1);
+    expect(tab.querySelector("[data-sha]")!.className).toContain("ds-aa-commit-mine");
+  });
+
+  test("a reading role says it does not commit and names the snapshot it read", () => {
+    const { socket } = renderActivity(BATCH_ONE);
+    act(() => fireEvent.click(row("d-review")));
+    readThrough(socket);
+    answerScreen(socket, "batch.commits", COMMITS);
+    sessionTab("Коммиты");
+    const note = document.querySelector("#work-commits-note") as HTMLElement;
+    expect(note.textContent).toContain("Роль Review не коммитит в эту ветку");
+    expect(note.querySelector("code")!.textContent).toBe("6bf1392c");
+  });
+
+  test("a batch without commits read names the server code", () => {
+    const { socket } = renderActivity(BATCH_ONE);
+    readThrough(socket);
+    failScreen(socket, "batch.commits", "ledger_unavailable");
+    sessionTab("Коммиты");
+    expect(within(sessionTabs()).getByText("Коммиты batch не получены: ledger_unavailable")).toBeTruthy();
+  });
+
+  test("«Repo Map» groups the session's map by graph step with the budgets and what was left out", () => {
+    const { socket } = renderActivity(BATCH_ONE);
+    readThrough(socket);
+    answerScreen(socket, "batch.commits", COMMITS);
+    expect(socket.request("context_package.map")).toMatchObject({ batch: "batch-1", dispatch_id: "d-dev" });
+    answerScreen(socket, "context_package.map", MAP);
+    expect(badge("Repo Map")).not.toBeNull();
+    sessionTab("Repo Map");
+    const tab = document.querySelector("#work-repomap") as HTMLElement;
+    expect(tab.querySelector("#work-repomap-seeds")!.textContent).toContain("Seeds: 1");
+    expect([...tab.querySelectorAll('[data-step="0"] [data-path]')].map((item) => item.getAttribute("data-path"))).toEqual(["a.py"]);
+    expect([...tab.querySelectorAll('[data-step="1"] [data-path]')].map((item) => item.getAttribute("data-path"))).toEqual(["b.py", "c.py", "d.py"]);
+    expect(tab.querySelector('[data-step="memory"] [data-path="docs/adr/0008.md"]')).not.toBeNull();
+    const cut = tab.querySelector('[data-step="cut"]') as HTMLElement;
+    expect(cut.querySelector('[data-path="big.py"]')!.textContent).toContain("не хватило бюджета токенов");
+    expect(cut.querySelector('[data-path="far.py"]')!.textContent).toContain("дальше глубины графа");
+    expect(tab.querySelector(".ds-aa-rm-budget")!.textContent).toContain("Repo Map");
+    expect(tab.querySelector("#work-repomap-general")).not.toBeNull();
+    expect(tab.querySelector("#work-open-repomap")!.getAttribute("href")).toBe("#/repo-map");
+  });
+
+  test("a session without a recorded map says so", () => {
+    const { socket } = renderActivity(BATCH_ONE);
+    readThrough(socket);
+    answerScreen(socket, "batch.commits", COMMITS);
+    failScreen(socket, "context_package.map", "not_found");
+    sessionTab("Repo Map");
+    expect(document.querySelector("#work-repomap")!.textContent).toBe("Context Package этой сессии не записан или собран без Repo Map.");
   });
 });
 
@@ -589,7 +754,7 @@ describe("the session tabs of a long or supervised session", () => {
     const many = Array.from({ length: 600 }, (_, index) => ({ kind: "output", text: `bulk ${index}` }));
     answerSteps(socket, many);
     sessionTab("События");
-    expect(list().querySelectorAll(".work-event")).toHaveLength(500);
+    expect(list().querySelectorAll(".ds-aa-vtl-item")).toHaveLength(500);
     expect(rows()[0]).toBe("bulk 100");
     expect(within(sessionTabs()).getByText("500 из 500")).toBeTruthy();
   });
@@ -613,8 +778,8 @@ describe("the session tabs of a long or supervised session", () => {
     const publish = { ...dev!, dispatch_id: "dispatch-pub", purpose: "publish", state: "reported" };
     const { socket } = renderActivity([{ ...dev!, execution }, rev!, publish]);
     const route = document.querySelector("#work-route")!;
-    expect(route.querySelector('[data-step="Developer"] small')!.textContent).toBe("Выполняется");
-    expect(route.querySelector('[data-step="Publish"]')!.className).toContain("done");
+    expect(route.querySelector('[data-step="Developer"]')!.getAttribute("data-state")).toBe("current");
+    expect(route.querySelector('[data-step="Publish"]')!.getAttribute("data-state")).toBe("done");
     sessionTab("Выполнение");
     const panel = document.querySelector("#work-execution") as HTMLElement;
     expect(panel.textContent).toContain("podman");
@@ -626,7 +791,7 @@ describe("the session tabs of a long or supervised session", () => {
       { kind: "stage-result", text: "tests: fail · exit 1 · 1.5 s" },
     ], { source: "stages" });
     sessionTab("События");
-    expect([...list().querySelectorAll(".work-event")].map((row) => row.getAttribute("data-kind"))).toEqual(["stage", "stage-result"]);
+    expect([...list().querySelectorAll(".ds-aa-vtl-item")].map((item) => item.getAttribute("data-kind"))).toEqual(["stage", "stage-result"]);
   });
 
   test("a session the runtime does not observe says so in the execution tab", () => {
@@ -636,67 +801,86 @@ describe("the session tabs of a long or supervised session", () => {
   });
 });
 
-describe("the trash icon of the sessions panel (#1355)", () => {
+describe("the trash icon of a batch header (#1355)", () => {
   beforeEach(() => FakeSocket.reset());
 
   const CLOSED = [
     { ...ROSTER[0], dispatch_id: "dispatch-old", batch_id: "batch-old", state: "reported", batch_state: "completed", batch_deletable: true },
     { ...ROSTER[1], dispatch_id: "dispatch-old-rev", batch_id: "batch-old", state: "reported", batch_state: "completed", batch_deletable: true },
   ];
-  const trash = (kind: string, target: string) =>
-    document.querySelector(`.work-trash[data-trash="${kind}"][data-target="${target}"]`) as HTMLButtonElement;
-  const pickTask = (ticket: string) =>
-    act(() => fireEvent.change(screen.getByRole("combobox", { name: "Выбрать задачу" }), { target: { value: ticket } }));
-
-  test("is enabled on the task, batch and dispatch of a closed batch and disabled for a live batch", () => {
-    renderActivity([...ROSTER, ...CLOSED]);
-    // One trash per line: a batch line carries only its own, the task's sits beside the picked task.
-    expect(trash("ticket", "#885")).toBeNull();
-    expect(document.querySelectorAll('[data-batch-group="batch-old"] .work-head .work-trash')).toHaveLength(1);
-    pickTask("#885");
-
-    expect(trash("ticket", "#885").closest(".work-filters")).not.toBeNull();
-    expect(trash("ticket", "#885").disabled).toBe(false);
-    expect(trash("batch", "batch-old").disabled).toBe(false);
-    expect(trash("dispatch", "dispatch-old").disabled).toBe(false);
-    expect(trash("batch", "batch-885").disabled).toBe(true);
-    expect(trash("dispatch", "dispatch-dev").disabled).toBe(true);
-    expect(trash("dispatch", "dispatch-dev").title).toBe("Удалить можно только закрытый batch");
-  });
-
-  test("a task without a closed batch has its trash icon disabled", () => {
-    renderActivity(ROSTER);
-    pickTask("#885");
-
-    expect(trash("ticket", "#885").disabled).toBe(true);
-  });
-
-  test("the confirmation lists the batch and its dispatches and runs batch mark-delete with the approval", () => {
-    const { socket } = renderActivity([...ROSTER, ...CLOSED]);
-    pickTask("#885");
-
-    act(() => fireEvent.click(trash("ticket", "#885")));
+  const trash = (target: string) => document.querySelector(`.ds-aa-trash[data-trash="batch"][data-target="${target}"]`) as HTMLButtonElement;
+  const MARK_DELETE = {
+    command_id: "batch-mark-delete",
+    title: "Пометить batch на удаление",
+    section: "agent-activity",
+    reversibility: "terminal-coordinator-action",
+    reversibility_label: "⚠ решение",
+    needs_confirmation: true,
+    confirmation_reason: "Batch помечается на удаление.",
+    typed_confirmation: null,
+    read_only: false,
+    inputs: ["batch"],
+    available: true,
+    plan_required: false,
+    fields: ["batch", "approved_by", "approved_at", "reason"].map((dest) => ({
+      dest,
+      flag: `--${dest.replace("_", "-")}`,
+      required: dest === "batch",
+      repeatable: false,
+      choices: null,
+      help: "",
+      default: null,
+      takes_value: true,
+    })),
+  };
+  const confirmMarking = (approver: string, reason: string) => {
     const dialog = document.querySelector("#mark-delete-confirm") as HTMLElement;
-    const listed = [...dialog.querySelectorAll("[data-dispatch]")].map((item) => item.getAttribute("data-dispatch"));
-    expect(listed).toEqual(["dispatch-old", "dispatch-old-rev"]);
-    expect(dialog.querySelector('[data-batch="batch-old"]')).toBeTruthy();
-    expect(dialog.querySelector("[data-mark-delete-skipped]")!.textContent).toContain("batch-885");
+    act(() => fireEvent.change(dialog.querySelector("#mark-delete-approver")!, { target: { value: approver } }));
+    act(() => fireEvent.change(dialog.querySelector("#mark-delete-reason")!, { target: { value: reason } }));
+    act(() => fireEvent.click(dialog.querySelector("#mark-delete-ok")!));
+  };
+
+  test("only a batch header carries a trash icon, enabled for a closed batch", () => {
+    renderActivity([...ROSTER, ...CLOSED]);
+    expect(document.querySelectorAll(".ds-aa-trash")).toHaveLength(2);
+    expect(document.querySelectorAll('.ds-aa-row .ds-aa-trash, [data-trash="ticket"], [data-trash="dispatch"]')).toHaveLength(0);
+    expect(trash("batch-old").closest(".ds-aa-batch-head")).not.toBeNull();
+    expect(trash("batch-old").disabled).toBe(false);
+    expect(trash("batch-885").disabled).toBe(true);
+    expect(trash("batch-885").title).toBe("Удалить можно только закрытый batch");
+  });
+
+  test("the confirmation lists the dispatches and runs batch-mark-delete through the server confirmation", () => {
+    const { socket } = renderActivity([...ROSTER, ...CLOSED]);
+    act(() => fireEvent.click(trash("batch-old")));
+    const dialog = document.querySelector("#mark-delete-confirm") as HTMLElement;
+    expect(dialog.getAttribute("data-batch")).toBe("batch-old");
+    expect([...dialog.querySelectorAll("[data-dispatch]")].map((item) => item.getAttribute("data-dispatch"))).toEqual(["dispatch-old", "dispatch-old-rev"]);
     const ok = dialog.querySelector("#mark-delete-ok") as HTMLButtonElement;
     expect(ok.disabled).toBe(true);
     act(() => fireEvent.change(dialog.querySelector("#mark-delete-approver")!, { target: { value: "operator" } }));
     expect(ok.disabled).toBe(true);
-    act(() => fireEvent.change(dialog.querySelector("#mark-delete-reason")!, { target: { value: "closed work" } }));
-    act(() => fireEvent.click(ok));
+    confirmMarking("operator", "closed work");
+    expect(document.querySelector("#mark-delete-confirm")).toBeNull();
+
+    // The screen's command panel reads its section and asks the server's confirmation of the class.
+    const catalog = socket.request("job.catalog");
+    expect(catalog).toMatchObject({ section: "agent-activity" });
+    act(() => socket.reply({ v: 1, id: catalog.id, type: "job.catalog", ok: true, commands: [MARK_DELETE], cancel_reason: CANCEL_REASON }));
+    expect(socket.sent.some((body) => body.type === "job.start")).toBe(false);
+    const confirm = screen.getByRole("dialog");
+    expect(confirm.textContent).toContain("Пометить batch batch-old на удаление");
+    act(() => fireEvent.click(within(confirm).getByRole("button", { name: "Запустить" })));
 
     const start = socket.request("job.start");
     expect(start).toMatchObject({
       command_id: "batch-mark-delete",
       confirmed: true,
-      values: { ticket: "#885", approved_by: "operator", reason: "closed work" },
+      values: { batch: "batch-old", approved_by: "operator", reason: "closed work" },
     });
     const values = start.values as Record<string, string>;
     expect(values.approved_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    expect(Object.keys(values).sort()).toEqual(["approved_at", "approved_by", "reason", "ticket"]);
+    expect(Object.keys(values).sort()).toEqual(["approved_at", "approved_by", "batch", "reason"]);
 
     act(() =>
       socket.reply(
@@ -714,54 +898,53 @@ describe("the trash icon of the sessions panel (#1355)", () => {
     expect(document.querySelector("#mark-delete-notice")!.getAttribute("data-kind")).toBe("ok");
   });
 
-  test("a dispatch row sends the dispatch selector and a batch being deleted is labelled", () => {
-    const deleting = { ...CLOSED[1], dispatch_id: "dispatch-left", batch_id: "batch-gone", batch_state: "deleting", batch_deletable: false };
-    const { socket } = renderActivity([...CLOSED, deleting]);
-
-    const title = document.querySelector('[data-batch-group="batch-gone"] [data-batch-title]') as HTMLElement;
-    expect(title.querySelector("[data-batch-deleting]")!.textContent).toContain("Удаляется");
-    const row = document.querySelector('.work-row[data-dispatch="dispatch-left"] .work-status') as HTMLElement;
-    expect(row.querySelector("[data-icon]")!.getAttribute("data-icon")).toBe("trash");
-    expect(trash("batch", "batch-gone").disabled).toBe(true);
-
-    act(() => fireEvent.click(trash("dispatch", "dispatch-old")));
-    const dialog = document.querySelector("#mark-delete-confirm") as HTMLElement;
-    act(() => fireEvent.change(dialog.querySelector("#mark-delete-approver")!, { target: { value: "operator" } }));
-    act(() => fireEvent.change(dialog.querySelector("#mark-delete-reason")!, { target: { value: "noise" } }));
-    act(() => fireEvent.click(dialog.querySelector("#mark-delete-ok")!));
-
-    expect(socket.request("job.start")).toMatchObject({ values: { dispatch: "dispatch-old" } });
+  test("a refused marking shows the coordinator's last line", () => {
+    const { socket } = renderActivity(CLOSED);
+    act(() => fireEvent.click(trash("batch-old")));
+    confirmMarking("operator", "noise");
+    const catalog = socket.request("job.catalog");
+    act(() => socket.reply({ v: 1, id: catalog.id, type: "job.catalog", ok: true, commands: [MARK_DELETE], cancel_reason: CANCEL_REASON }));
+    act(() => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запустить" })));
+    const start = socket.request("job.start");
+    act(() =>
+      socket.reply(
+        jobReply(start.id, "job.start", {
+          id: "job-8",
+          command_id: "batch-mark-delete",
+          phase: "failed",
+          done: true,
+          returncode: 2,
+          cursor: 1,
+          output: [{ channel: "stderr", text: "batch is not closed\n" }],
+        }),
+      ),
+    );
+    const notice = document.querySelector("#mark-delete-notice") as HTMLElement;
+    expect(notice.getAttribute("data-kind")).toBe("err");
+    expect(notice.textContent).toContain("batch is not closed");
   });
 
-  const listedDispatches = () =>
-    [...(document.querySelector("#mark-delete-confirm") as HTMLElement).querySelectorAll("[data-dispatch]")].map((item) =>
-      item.getAttribute("data-dispatch"),
-    );
+  test("a batch being deleted is labelled and its trash is disabled", () => {
+    const deleting = { ...CLOSED[1], dispatch_id: "dispatch-left", batch_id: "batch-gone", batch_state: "deleting", batch_deletable: false };
+    renderActivity([...CLOSED, deleting]);
+    const title = document.querySelector('[data-batch-group="batch-gone"] [data-batch-title]') as HTMLElement;
+    expect(title.querySelector("[data-batch-deleting]")!.textContent).toContain("Удаляется");
+    expect(row("dispatch-left").querySelector(".ds-aa-st [data-icon]")!.getAttribute("data-icon")).toBe("trash");
+    expect(trash("batch-gone").disabled).toBe(true);
+  });
 
-  test("the batch confirmation lists every dispatch of a long batch", () => {
+  test("the batch confirmation lists every dispatch of the batch, also those a role filter hides", () => {
     const many = Array.from({ length: 7 }, (_, index) => ({
-      ...CLOSED[0],
+      ...CLOSED[index % 2]!,
       dispatch_id: `dispatch-many-${index}`,
       started_at: `2026-11-05T10:0${index}:00+00:00`,
     }));
     renderActivity(many);
-    expect(document.querySelectorAll(".work-row")).toHaveLength(7);
-
-    act(() => fireEvent.click(trash("batch", "batch-old")));
-
-    expect(listedDispatches()).toEqual(many.map((entry) => entry.dispatch_id));
-  });
-
-  test("the task confirmation lists the closed batches a role filter hides", () => {
-    const other = { ...CLOSED[1], dispatch_id: "dispatch-other", batch_id: "batch-other" };
-    renderActivity([ROSTER[0]!, CLOSED[0]!, other]);
-    pickTask("#885");
-    const role = document.querySelector('select[aria-label="Фильтр по роли"]') as HTMLSelectElement;
-    act(() => fireEvent.change(role, { target: { value: ROSTER[0]!.role } }));
-    expect(document.querySelector('[data-batch-group="batch-other"]')).toBeNull();
-
-    act(() => fireEvent.click(trash("ticket", "#885")));
-
-    expect(listedDispatches()).toEqual(["dispatch-old", "dispatch-other"]);
+    const role = screen.getByRole("combobox", { name: "Фильтр по роли" }) as HTMLSelectElement;
+    act(() => fireEvent.change(role, { target: { value: "developer" } }));
+    expect(sessionRows()).toHaveLength(4);
+    act(() => fireEvent.click(trash("batch-old")));
+    const listed = [...document.querySelectorAll("#mark-delete-confirm [data-dispatch]")].map((item) => item.getAttribute("data-dispatch"));
+    expect(listed).toEqual(many.map((entry) => entry.dispatch_id));
   });
 });

@@ -89,7 +89,7 @@ CLOSE_TIMEOUT = 1.0
 # A running job is polled with `job.get`, never waited on under the connection lock.
 JOB_POLL_SECONDS = 0.5
 # The keys of a `configuration.snapshot` reply that only the Web console reads.
-_WEB_ONLY = frozenset({"wizard", "versions", "version"})
+_WEB_ONLY = frozenset({"wizard", "versions", "version", "hook_policy", "adapter_cli"})
 
 
 class ConsoleClientError(Exception):

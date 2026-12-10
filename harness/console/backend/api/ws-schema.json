@@ -513,6 +513,84 @@
       "title": "AgentStep",
       "type": "object"
     },
+    "BatchCommitsRequest": {
+      "additionalProperties": false,
+      "description": "The commits of one batch; read on every request, so no `force`.",
+      "properties": {
+        "batch": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Batch",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "batch.commits",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "batch"
+      ],
+      "title": "BatchCommitsRequest",
+      "type": "object"
+    },
+    "BriefRequest": {
+      "additionalProperties": false,
+      "description": "The allowlisted brief of one dispatch, read from the cached ledger; no `force`.",
+      "properties": {
+        "dispatch_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "reports.brief",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "dispatch_id"
+      ],
+      "title": "BriefRequest",
+      "type": "object"
+    },
     "CliStatusPayload": {
       "additionalProperties": false,
       "description": "What the CLI check learned; null for a stage it did not reach.",
@@ -649,7 +727,8 @@
             "memory",
             "decisions",
             "recovery",
-            "update"
+            "update",
+            "agent-activity"
           ],
           "title": "Section",
           "type": "string"
@@ -815,12 +894,15 @@
           "advisor.ask": "#/$defs/AdvisorAskRequest",
           "advisor.cancel": "#/$defs/AdvisorCancelRequest",
           "advisor.check": "#/$defs/AdvisorCheckRequest",
+          "batch.commits": "#/$defs/BatchCommitsRequest",
           "configuration.snapshot": "#/$defs/ConfigurationSnapshotRequest",
           "container_route.snapshot": "#/$defs/ContainerRouteSnapshotRequest",
           "container_route.view": "#/$defs/ContainerRouteViewRequest",
+          "context_package.map": "#/$defs/ContextMapRequest",
           "decisions.snapshot": "#/$defs/DecisionsSnapshotRequest",
           "diagnostics.snapshot": "#/$defs/DiagnosticsSnapshotRequest",
           "features.snapshot": "#/$defs/FeaturesSnapshotRequest",
+          "fmea.snapshot": "#/$defs/FmeaSnapshotRequest",
           "harness.maintenance": "#/$defs/HarnessMaintenanceRequest",
           "harness.overview": "#/$defs/HarnessOverviewRequest",
           "harness.snapshot": "#/$defs/HarnessSnapshotRequest",
@@ -840,9 +922,11 @@
           "recovery.snapshot": "#/$defs/RecoverySnapshotRequest",
           "recovery.view": "#/$defs/RecoveryViewRequest",
           "repo_map.snapshot": "#/$defs/RepoMapSnapshotRequest",
+          "reports.brief": "#/$defs/BriefRequest",
           "reports.report": "#/$defs/ReportRequest",
           "reports.snapshot": "#/$defs/ReportsSnapshotRequest",
           "reports.timeline": "#/$defs/TimelineRequest",
+          "skill_profiles.snapshot": "#/$defs/SkillProfilesSnapshotRequest",
           "snapshot.page": "#/$defs/SnapshotPageRequest",
           "steps.subscribe": "#/$defs/StepsSubscribeRequest",
           "task_board.snapshot": "#/$defs/TaskBoardSnapshotRequest",
@@ -891,6 +975,9 @@
         },
         {
           "$ref": "#/$defs/ReportRequest"
+        },
+        {
+          "$ref": "#/$defs/BriefRequest"
         },
         {
           "$ref": "#/$defs/TimelineRequest"
@@ -951,6 +1038,18 @@
         },
         {
           "$ref": "#/$defs/ConfigurationSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/FmeaSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/SkillProfilesSnapshotRequest"
+        },
+        {
+          "$ref": "#/$defs/BatchCommitsRequest"
+        },
+        {
+          "$ref": "#/$defs/ContextMapRequest"
         },
         {
           "$ref": "#/$defs/AdvisorCheckRequest"
@@ -1213,6 +1312,51 @@
         "volumes_problem"
       ],
       "title": "ContainersPayload",
+      "type": "object"
+    },
+    "ContextMapRequest": {
+      "additionalProperties": false,
+      "description": "The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest\npackage of the batch when `dispatch_id` is empty or absent.",
+      "properties": {
+        "batch": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Batch",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "context_package.map",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "batch"
+      ],
+      "title": "ContextMapRequest",
       "type": "object"
     },
     "CoordinatorInput": {
@@ -1653,6 +1797,10 @@
           "title": "State",
           "type": "string"
         },
+        "state_reason": {
+          "title": "State Reason",
+          "type": "string"
+        },
         "toggle": {
           "anyOf": [
             {
@@ -1669,6 +1817,7 @@
         "name",
         "category",
         "state",
+        "state_reason",
         "description",
         "off_effect",
         "depends_on",
@@ -1950,6 +2099,42 @@
         "type"
       ],
       "title": "FeaturesSnapshotRequest",
+      "type": "object"
+    },
+    "FmeaSnapshotRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "fmea.snapshot",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "FmeaSnapshotRequest",
       "type": "object"
     },
     "HarnessMaintenanceRequest": {
@@ -2791,7 +2976,8 @@
             "memory",
             "decisions",
             "recovery",
-            "update"
+            "update",
+            "agent-activity"
           ],
           "title": "Section",
           "type": "string"
@@ -3192,6 +3378,10 @@
           "title": "Events Per Minute",
           "type": "number"
         },
+        "failures_in_window": {
+          "title": "Failures In Window",
+          "type": "integer"
+        },
         "last_event_age_seconds": {
           "anyOf": [
             {
@@ -3202,6 +3392,28 @@
             }
           ],
           "title": "Last Event Age Seconds"
+        },
+        "last_failure_age_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Failure Age Seconds"
+        },
+        "last_success_age_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Success Age Seconds"
         },
         "link": {
           "enum": [
@@ -3219,7 +3431,10 @@
       "required": [
         "link",
         "events_per_minute",
-        "last_event_age_seconds"
+        "last_event_age_seconds",
+        "failures_in_window",
+        "last_failure_age_seconds",
+        "last_success_age_seconds"
       ],
       "title": "LinkActivityPayload",
       "type": "object"
@@ -3818,7 +4033,7 @@
     },
     "PagedReply": {
       "additionalProperties": false,
-      "description": "The first page of a report body, a batch chronology or an update diff as JSON text.",
+      "description": "The first page of a report body, a dispatch brief, a batch chronology, an update diff,\nthe commits of a batch or the repo map of a Context Package as JSON text.",
       "properties": {
         "done": {
           "title": "Done",
@@ -3859,8 +4074,11 @@
         "type": {
           "enum": [
             "reports.report",
+            "reports.brief",
             "reports.timeline",
-            "update_harness.diff"
+            "update_harness.diff",
+            "batch.commits",
+            "context_package.map"
           ],
           "title": "Type",
           "type": "string"
@@ -4183,7 +4401,7 @@
     },
     "RosterDispatch": {
       "additionalProperties": false,
-      "description": "A dispatch of the journal view; its timing is \"\" until read, `last_event_at` of a\ndispatch that is not live is when it ended, and `silent` is true for a live dispatch only.\nThe observation is set for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted.",
+      "description": "A dispatch of the journal view; its timing is \"\" until read, `last_event_at` of a\ndispatch that is not live is when it ended, and `silent` is true for a live dispatch only.\nThe observation is set for an in-process dispatch only (null otherwise).\n`purpose` is `work` or `publish` once its record was read; `execution` is set for a\ndispatch whose execution the runtime supervises. `batch_created_at` is when the batch was\ncreated (\"\" until the journal view carries it); the roster lists tasks by descending ticket\nnumber and the batches of one task from newest to oldest. `batch_deletable` is true when the\ncoordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not\nlisted. `runtime` is the `resolved_runtime` of the dispatch record (\"\" until read).\n`commits` is the number of commits the dispatch authored on the batch branch, as\n`batch.commits` counts them; null until counted or when the batch cannot be read.",
       "properties": {
         "batch_created_at": {
           "title": "Batch Created At",
@@ -4204,6 +4422,18 @@
         "branch": {
           "title": "Branch",
           "type": "string"
+        },
+        "commits": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commits"
         },
         "dispatch_id": {
           "title": "Dispatch Id",
@@ -4241,6 +4471,10 @@
           "title": "Role",
           "type": "string"
         },
+        "runtime": {
+          "title": "Runtime",
+          "type": "string"
+        },
         "silent": {
           "title": "Silent",
           "type": "boolean"
@@ -4273,7 +4507,9 @@
         "silent",
         "observation",
         "purpose",
-        "execution"
+        "execution",
+        "runtime",
+        "commits"
       ],
       "title": "RosterDispatch",
       "type": "object"
@@ -4380,7 +4616,9 @@
             "open_project.snapshot",
             "help.snapshot",
             "update_harness.snapshot",
-            "configuration.snapshot"
+            "configuration.snapshot",
+            "fmea.snapshot",
+            "skill_profiles.snapshot"
           ],
           "title": "Type",
           "type": "string"
@@ -4404,6 +4642,42 @@
         "age_seconds"
       ],
       "title": "ScreenSnapshotReply",
+      "type": "object"
+    },
+    "SkillProfilesSnapshotRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "type": {
+          "const": "skill_profiles.snapshot",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "SkillProfilesSnapshotRequest",
       "type": "object"
     },
     "SnapshotPageReply": {

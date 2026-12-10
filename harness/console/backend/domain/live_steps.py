@@ -139,6 +139,12 @@ class RosterDispatch:
     # Whether the coordinator accepts `batch mark-delete` for this batch: its state is one of
     # `DELETABLE_BATCH_STATES`. The console only enables its trash icon by it.
     batch_deletable: bool = False
+    # The runtime the dispatch record resolved (`resolved_runtime`: claude, codex, ...); ""
+    # until the record is read or when it names none.
+    runtime: str = ""
+    # The commits the dispatch authored on the batch branch, as `batch.commits` counts them;
+    # None until counted or when its batch cannot be read.
+    commits: int | None = None
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -159,17 +165,20 @@ class RosterDispatch:
             else self.observation.to_wire(),
             "purpose": self.purpose,
             "execution": None if self.execution is None else self.execution.to_wire(),
+            "runtime": self.runtime,
+            "commits": self.commits,
         }
 
 
 @dataclass(frozen=True)
 class DispatchTiming:
     """When a dispatch was created and its latest heartbeat or state change; "" when unknown.
-    ``purpose`` comes from the same dispatch record."""
+    ``purpose`` and ``runtime`` (its `resolved_runtime`) come from the same dispatch record."""
 
     started_at: str
     last_event_at: str
     purpose: str = ""
+    runtime: str = ""
 
 
 @dataclass(frozen=True)
@@ -203,6 +212,7 @@ def dispatch_timing(
         started_at=_clip(text(dispatch.get("created_at")), ID_BYTES),
         last_event_at=_clip(max(moments)[1], ID_BYTES) if moments else "",
         purpose=_clip(text(dispatch.get("purpose")), ID_BYTES),
+        runtime=_clip(text(dispatch.get("resolved_runtime")), ID_BYTES),
     )
 
 
@@ -227,6 +237,7 @@ def timed(
         last_event_at=timing.last_event_at,
         silent=silent,
         purpose=timing.purpose or entry.purpose,
+        runtime=timing.runtime or entry.runtime,
     )
 
 

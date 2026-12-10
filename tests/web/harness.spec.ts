@@ -1,20 +1,7 @@
-/* Harness in the real build over a mocked socket: the overview and maintenance facts, the
-   «Очистить…» button that opens the server's confirmation in the Commands tab and starts the
-   cleanup bound to the shown plan's digest, and the page at 1440 and 390 px without horizontal overflow.
-
-   Manual mockup-conformance checklist (docs/design/web-console-mockups, route #harness):
-   - [x] Title: h1, subtitle, facts (installed version, skills, drift, lock time), actions
-         «Проверить», «Диагностика», «Обновление».
-   - [x] KPI row of four tiles (Установлено, Skills, Конвейер, Временные файлы).
-   - [x] Tab bar «Обзор» / «Команды»; both panels mounted, the inactive one hidden.
-   - [x] «Обзор»: «Установка» (version pair, capability, components, actions) beside
-         «Использование конвейера»; below it «Обслуживание» with the server's sizes, categories,
-         skips, hard-mode extra, plan details and worktrees with «Удалить…».
-   - [x] «Команды»: the section's catalog commands as server jobs, the server's confirmation dialog.
-   - Deviations: the Runtime store and Audit chain KPIs are replaced by pipeline usage and
-     temporary files (the TUI has no runtime or audit facts); the Runtime, Адаптеры and
-     Контейнеры tabs and the Python → Rust flow diagram are not shown (no TUI facts yet); the
-     command rows carry no CLI line (descriptors carry no argv). */
+/* Harness (v4 R10) in the real build over a mocked socket: the summary cards, the three pill
+   tabs, the attention signals, the soft cleanup bound to the shown plan's digest, the command
+   catalog, and the page at 1440 and 390 px without horizontal overflow. Mockup:
+   docs/rfc/web-console-v4.html, screen «Harness». DOM assertions only (ADR 0029). */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -61,23 +48,24 @@ async function open(page: Page, width: number) {
   await page.clock.setFixedTime(new Date("2026-11-05T10:41:00Z"));
   await page.goto(`${base()}/#/harness`);
   await expect(page.locator("#connection-state")).toHaveAttribute("data-status", "connected");
-  await expect(page.locator("#harness-version")).toHaveText("2.0.0 → 2.0.1");
-  await expect(page.locator("#harness-install .ds-row")).toHaveCount(6);
+  await expect(page.locator("#harness-installed")).toHaveText("2.0.0");
+  await expect(page.locator("#harness-install .ds-hx-item")).toHaveCount(5);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
 test("the overview shows the server's facts and the cleanup is bound to the shown plan", async ({ page }) => {
   const starts = await mockSocket(page);
   await open(page, 1440);
-  await expect(page.locator("#harness-usage")).toHaveCount(0);
-  await page.getByRole("tab", { name: /Адаптеры/ }).click();
-  await expect(page.locator("#harness-tab-adapters #harness-adapters .ds-adapter")).toHaveCount(3);
-  await page.getByRole("tab", { name: /Обзор/ }).click();
-  await expect(page.locator("#harness-tab-overview #harness-maintenance")).toHaveCount(0);
-  await page.getByRole("tab", { name: /Команды/ }).click();
-  await expect(page.locator("#harness-maintenance")).toContainText("Жёсткий режим: +40.0 MiB");
-  await page.getByRole("button", { name: "Очистить…" }).click();
-  await expect(page.getByRole("tab", { name: /Команды/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("main [role=tablist]").first().getByRole("tab")).toHaveText([/^1Обзор и контур/, /^2Инфраструктура/, /^3Обслуживание и команды/]);
+  await expect(page.locator("#harness-attention [data-signal]")).toHaveCount(3);
+  await expect(page.locator("#harness-loop .ds-hx-node")).toHaveCount(6);
+  await page.getByRole("tab", { name: /Инфраструктура/ }).click();
+  await expect(page.locator("#harness-adapters [data-adapter]")).toHaveCount(3);
+  await expect(page.locator("#harness-engine-line")).toHaveText("docker · 27.4.1 · rootless · cgroup v2 · systemd");
+  await page.getByRole("tab", { name: /Обслуживание/ }).click();
+  await expect(page.locator("#harness-kpi-cleanup")).toContainText("hard +40.0 MiB");
+  await expect(page.locator("#harness-commands [data-command]")).toHaveCount(20);
+  await page.getByRole("button", { name: "Очистить (soft)…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("cleanup-apply");
   await dialog.getByRole("button", { name: "Запустить" }).click();
@@ -91,8 +79,8 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // The installation rows stay one line each, and no overview panel overflows its frame.
-    const rows = await page.locator("#harness-install .ds-row").evaluateAll((items) =>
+    // The installation rows stay one line each, and no overview island overflows its frame sideways.
+    const rows = await page.locator("#harness-install .ds-hx-item").evaluateAll((items) =>
       items.map((item) => Math.round(item.getBoundingClientRect().height)),
     );
     expect(Math.max(...rows)).toBeLessThanOrEqual(width > 600 ? 48 : 112);

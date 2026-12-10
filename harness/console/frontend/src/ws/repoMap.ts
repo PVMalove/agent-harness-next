@@ -15,20 +15,39 @@ export interface RepoMap {
   parser_provenance: Record<string, unknown>;
   files: MapFile[]; edges: MapEdge[]; diagnostics: { code: string; path: string }[];
 }
+/** How the general map was cut from its commit (kernel/repo_map_coverage.py `MapSelection`). A
+    count is null when Git cannot list the commit or the policy changed since the map was built;
+    the files the policy excludes are only counted. */
+export interface GeneralMapFacts {
+  /** When the cache entry was written (UTC, ISO 8601). */
+  built_at: string | null;
+  policy_allowed: number | null; budget_excluded: number | null; policy_excluded: number | null;
+}
+/** One row of the memory index: a pointer, never the document text. */
+export interface MemoryDocument { source_type: string; title: string; status: string; path: string; source_hash: string }
 export interface RepoMapFacts {
+  /** `map` is the general map of HEAD: built without seeds, never a task's Context Package map. */
   head: string | null; map: RepoMap | null;
   /** The latest cached map of another commit when HEAD has none: shown "stale for HEAD". */
   stale_map: RepoMap | null;
   tier: { tier: string; editable: boolean; reason: string };
   memory: { enabled: boolean; active: boolean; source_types: string[]; indexed: number | null;
-    problem: string; inactive: string; top_k: number | null; max_tokens: number | null };
+    problem: string; inactive: string; top_k: number | null; max_tokens: number | null;
+    /** The indexed documents (at most 200, by source type and path) and the count of every
+        source type in the index; empty without an index. */
+    documents: MemoryDocument[]; by_source: Record<string, number> };
   parsers: { registry: string; pair: string | null; source: string | null;
     grammars: string[]; problem: string | null } | null;
   language_files: Record<string, number>;
-  /** The kernel's kind of each signature, by file path (kernel/repo_map_coverage.py); null without a map. */
+  /** The kernel's kind of each signature, by file path (kernel/repo_map_coverage.py), of the shown
+      map: HEAD's, else the stale one; null without either. */
   symbol_kinds: Record<string, SymbolKind[]> | null;
-  /** The map's files by class and the tracked files it leaves out (null: Git could not tell). */
+  /** The shown map's files by class and the tracked files it leaves out (null: Git could not tell). */
   coverage: { source: number; docs: number; tests: number; excluded: number | null } | null;
+  /** The commit of the map `symbol_kinds` and `coverage` describe; null without a map. */
+  derived_commit: string | null;
+  /** Null without a map. */
+  general: GeneralMapFacts | null;
 }
 export const SYMBOL_KINDS = ["function", "method", "class", "struct", "interface", "other"] as const;
 export type SymbolKind = (typeof SYMBOL_KINDS)[number];
@@ -65,7 +84,10 @@ export function parseRepoMapFacts(v: unknown): RepoMapFacts | null {
   const m = v.memory;
   if (typeof m.enabled !== "boolean" || typeof m.active !== "boolean" || !strings(m.source_types) ||
       !optionalInt(m.indexed) || typeof m.problem !== "string" || typeof m.inactive !== "string" ||
-      !optionalInt(m.top_k) || !optionalInt(m.max_tokens) || !object(v.language_files) ||
+      !optionalInt(m.top_k) || !optionalInt(m.max_tokens) || !Array.isArray(m.documents) ||
+      !m.documents.every((d) => object(d) && ["source_type", "title", "status", "path", "source_hash"]
+        .every((key) => typeof d[key] === "string")) ||
+      !object(m.by_source) || !Object.values(m.by_source).every(integer) || !object(v.language_files) ||
       !Object.values(v.language_files).every(integer)) return null;
   const p = v.parsers;
   if (p !== null && (!object(p) || typeof p.registry !== "string" || !optionalString(p.pair) ||
@@ -76,7 +98,14 @@ export function parseRepoMapFacts(v: unknown): RepoMapFacts | null {
   const c = v.coverage;
   if (c !== null && (!object(c) || !integer(c.source) || !integer(c.docs) || !integer(c.tests) ||
       !optionalInt(c.excluded))) return null;
-  if ((v.map === null) !== (kinds === null) || (v.map === null) !== (c === null)) return null;
+  // The kinds and the coverage describe the shown map, HEAD's else the stale one, by its commit.
+  const derived = (v.map ?? v.stale_map) as { commit: string } | null;
+  if ((derived === null) !== (kinds === null) || (derived === null) !== (c === null) ||
+      v.derived_commit !== (derived === null ? null : derived.commit)) return null;
+  const g = v.general;
+  if (g !== null && (!object(g) || Object.keys(g).length !== 4 || !optionalString(g.built_at) ||
+      !optionalInt(g.policy_allowed) || !optionalInt(g.budget_excluded) || !optionalInt(g.policy_excluded))) return null;
+  if (v.map === null && g !== null) return null;
   const facts = v as unknown as RepoMapFacts;
   if (facts.map !== null && facts.map.commit !== facts.head) return null;
   return facts;

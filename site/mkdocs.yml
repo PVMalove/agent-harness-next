@@ -136,6 +136,7 @@ plugins:
             Релизы: Releases
             Миграция на 2.0: Upgrade to 2.0
             Платформы: Platforms
+            Веб-консоль: Web console
 
 extra_css:
   - assets/docs-site.css
@@ -348,7 +349,7 @@ nav:
           - Обзор: architecture/overview.md
           - Rust runtime: architecture/runtime.md
   - Релизы: releases/index.md
-  - Demo: demo/index.md
+  - Веб-консоль: demo/index.md
 
 copyright: © 2026 Agent Harness Next · Business Source License 1.1
 

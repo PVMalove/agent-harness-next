@@ -15,6 +15,8 @@ HOME_PROBLEMS_REQUEST = "home.problems"
 # first page of a JSON text the client completes with `snapshot.page`.
 REPORTS_REQUEST = "reports.snapshot"
 REPORT_REQUEST = "reports.report"
+# The brief of one dispatch: its role, purpose, objective, scope and constraints, allowlisted.
+BRIEF_REQUEST = "reports.brief"
 TIMELINE_REQUEST = "reports.timeline"
 ORCHESTRATION_REQUEST = "orchestration.snapshot"
 LOCK_REQUEST = "orchestration.lock"
@@ -42,6 +44,18 @@ HARNESS_OVERVIEW_REQUEST = "harness.overview"
 FEATURES_REQUEST = "features.snapshot"
 # The Repo Map screen: HEAD, its cached map, the tier, the parser bundle and the memory status.
 REPO_MAP_REQUEST = "repo_map.snapshot"
+# The FMEA screen: the failure modes of the shipped catalog with their domains and commands, the
+# integrity of the catalog artifacts and the hook reason codes. Paged, read only.
+FMEA_REQUEST = "fmea.snapshot"
+# «Профили скиллов» of «Настройка»: `.harness/skill-profiles.json`, its lock sync state, the
+# installed skills with their resolver dependencies and the start-context estimate. Paged.
+SKILL_PROFILES_REQUEST = "skill_profiles.snapshot"
+# «Коммиты» of «Ход работы»: the commits of one batch branch over its integration base, read in
+# the batch worktree with Git, its uncommitted files and its publication state. Paged, uncached.
+BATCH_COMMITS_REQUEST = "batch.commits"
+# The repo map a Context Package of one batch recorded: seeds, files by graph step, the files
+# beyond the graph depth, tier and budgets («Repo Map» of «Ход работы», task mode of Repo Map).
+CONTEXT_MAP_REQUEST = "context_package.map"
 # «Открыть проект»: the installation state of the served project and the candidate projects, each
 # with the command that starts the Web console there; the server never switches its project.
 OPEN_PROJECT_REQUEST = "open_project.snapshot"

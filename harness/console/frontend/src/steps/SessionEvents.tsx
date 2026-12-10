@@ -1,53 +1,56 @@
 /* The «Хронология batch» tab of a session (#1388): the audit chronology of its batch
-   (reports.timeline), newest first. Only recorded facts; the agents' reasoning is never shown. */
+   (reports.timeline), newest first, on the vertical rail of «События». Only recorded facts; the
+   agents' reasoning is never shown. */
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { useScreen } from "../screens/useScreen";
-import { parseTimeline } from "../ws/ledger";
-import { EVENT_LIMIT, roleIcon, roleName } from "./ActivityViews";
+import type { Screen } from "../screens/useScreen";
+import type { BatchTimeline } from "../ws/ledger";
+import { EVENT_LIMIT, roleName } from "./ActivityViews";
 
-const KINDS: Record<string, string> = {
-  state: "состояние",
-  dispatch: "запуск роли",
-  report: "отчёт",
-  decision: "решение",
-  risk: "риск",
+const KINDS: Record<string, [label: string, icon: string, tone: string]> = {
+  state: ["состояние", "activity", ""],
+  dispatch: ["запуск роли", "play", "ok"],
+  report: ["отчёт", "check", "ok"],
+  decision: ["решение", "awaiting", "warn"],
+  risk: ["риск", "warning", "err"],
 };
 
-export function BatchEvents({ batchId }: { batchId: string }) {
+export function BatchEvents({ screen }: { screen: Screen<BatchTimeline> }) {
   const { t } = useI18n();
-  const screen = useScreen({ type: "reports.timeline", params: { batch_id: batchId } }, parseTimeline);
   if (screen.error && !screen.data) {
     return (
-      <p className="command-refusal err" role="alert" data-code={screen.error.code}>
+      <p className="ds-alert ds-alert-err" role="alert" data-code={screen.error.code}>
         {screen.error.message || screen.error.code}
       </p>
     );
   }
-  if (!screen.data) return <div className="work-empty">{screen.loading ? t("Загрузка…") : t("нет данных")}</div>;
+  if (!screen.data) return <div className="ds-aa-empty">{t("Загрузка…")}</div>;
   const events = [...screen.data.events].reverse().slice(0, EVENT_LIMIT);
-  if (!events.length) return <div className="work-empty">{t("Событий нет.")}</div>;
-  // One timeline with «События»: the moment, the kind and the role over the recorded text (#1388).
+  if (!events.length) return <div className="ds-aa-empty">{t("Событий нет.")}</div>;
   return (
-    <div className="work-events" id="work-events" tabIndex={0} role="region" aria-label={t("Хронология batch")}>
-    <ol className="timeline work-timeline">
-      {events.map((event, index) => (
-        <li className="work-event" key={index} data-kind={event.kind}>
-          <small className="work-event-head" title={event.at}>
-            {event.at ? event.at.slice(5, 19).replace("T", " ") : "—"} · {t(KINDS[event.kind] ?? event.kind)}
-            {event.role ? (
-              <>
-                {" · "}
-                <span className="work-event-role">
-                  <Icon name={roleIcon(event.role)} /> {roleName(event.role)}
-                </span>
-              </>
-            ) : null}
-          </small>
-          <span className="work-event-text">{event.text}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="ds-aa-events" id="work-events" tabIndex={0} role="region" aria-label={t("Хронология batch")} data-scroll="list">
+      <ol className="ds-aa-vtl">
+        {events.map((event, index) => {
+          const [label, icon, tone] = KINDS[event.kind] ?? [event.kind, "info", ""];
+          return (
+            <li className="ds-aa-vtl-item" key={index} data-kind={event.kind}>
+              <span className={`ds-aa-vtl-node${tone ? ` ds-aa-vtl-${tone}` : ""}`} aria-hidden="true">
+                <Icon name={icon} />
+              </span>
+              <div className="ds-aa-vtl-content">
+                <div className="ds-aa-vtl-head">
+                  <span className="ds-aa-vtl-title">
+                    {t(label)}
+                    {event.role ? <b>{roleName(event.role)}</b> : null}
+                  </span>
+                  <span title={event.at}>{event.at ? event.at.slice(5, 16).replace("T", " ") : "—"}</span>
+                </div>
+                <div className="ds-aa-vtl-body">{event.text}</div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

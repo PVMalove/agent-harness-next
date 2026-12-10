@@ -7,24 +7,54 @@
   },
   "candidates": [
     {
+      "branch": "feature/issue-7",
       "command": "harness console --web /work/project",
+      "commit": "b3e4d28a",
       "current": true,
       "installed": true,
-      "path": "/work/project"
+      "path": "/work/project",
+      "remote": "github.com/acme/project",
+      "tracker": "github",
+      "version": "1.5.1",
+      "worktree": false
     },
     {
+      "branch": "feature/issue-12-billing",
       "command": "harness console --web /work/billing",
+      "commit": "4c1d9e07",
       "current": false,
       "installed": true,
-      "path": "/work/billing"
+      "path": "/work/billing",
+      "remote": "github.com/acme/billing",
+      "tracker": "github",
+      "version": "1.5.0",
+      "worktree": true
     },
     {
+      "branch": null,
       "command": "harness console --web '/work/new service'",
+      "commit": null,
       "current": false,
       "installed": false,
-      "path": "/work/new service"
+      "path": "/work/new service",
+      "remote": "",
+      "tracker": "",
+      "version": "",
+      "worktree": false
     }
   ],
+  "contents": {
+    "backend-orchestration": {
+      "files": 349,
+      "hooks": 16,
+      "skills": 34
+    },
+    "engineering-suite": {
+      "files": 205,
+      "hooks": 16,
+      "skills": 34
+    }
+  },
   "error": "",
   "repo": "/work/project",
   "target": {

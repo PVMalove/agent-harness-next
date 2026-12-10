@@ -10,7 +10,7 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Protocol
@@ -165,6 +165,16 @@ def _path(data: object, *keys: str) -> object:
     for key in keys:
         data = _dict(data).get(key)
     return data
+
+
+def _numbers(refs: Iterable[str]) -> dict[str, int]:
+    """The tracker numbers of the refs that name one (`#123` or `123`), each ref once."""
+    found: dict[str, int] = {}
+    for ref in refs:
+        match = _SPEC_REF.match(ref.strip())
+        if match is not None:
+            found.setdefault(ref, int(match.group(1)))
+    return found
 
 
 def _spec_number(spec_ref: str) -> int:
@@ -348,6 +358,40 @@ class _GitHub:
             spec, tuple(tickets), {t.ref: t.closed for t in tickets}, more
         )
 
+    def _titles_query(self, numbers: list[int]) -> dict[int, str]:
+        # The numbers are parsed integers, so they are written into the query as they are.
+        fields = " ".join(
+            f"t{index}: issue(number: {number}) {{ title }}"
+            for index, number in enumerate(numbers)
+        )
+        query = (
+            "query($owner: String!, $name: String!) {"
+            f" repository(owner: $owner, name: $name) {{ {fields} }} }}"
+        )
+        repository = _path(self._graphql(query), "data", "repository")
+        return {
+            number: title
+            for index, number in enumerate(numbers)
+            if (title := _text(_path(repository, f"t{index}", "title")))
+        }
+
+    def titles(self, refs: Iterable[str]) -> dict[str, str]:
+        numbers = _numbers(refs)
+        wanted = sorted(set(numbers.values()))
+        if not wanted:
+            return {}
+        try:
+            found = self._titles_query(wanted)
+        except SpecNotFound:
+            # One unknown number fails the whole query: ask for each one alone.
+            found = {}
+            for number in wanted:
+                try:
+                    found.update(self._titles_query([number]))
+                except SpecNotFound:
+                    continue
+        return {ref: found[n] for ref, n in numbers.items() if n in found}
+
 
 class _GitLab:
     def __init__(self, collect: _Collect, tracker: ProjectTracker) -> None:
@@ -464,6 +508,21 @@ class _GitLab:
         return SpecTickets(
             self._spec(spec_issue, kids), tickets, states, more or more_mrs
         )
+
+    def titles(self, refs: Iterable[str]) -> dict[str, str]:
+        numbers = _numbers(refs)
+        wanted = sorted(set(numbers.values()))
+        if not wanted:
+            return {}
+        iids = "&".join(f"iids[]={number}" for number in wanted)
+        issues, _ = self._pages(f"issues?{iids}", 1)
+        found = {
+            iid: title
+            for issue in issues
+            if (iid := _int(issue.get("iid"))) is not None
+            and (title := _text(issue.get("title")))
+        }
+        return {ref: found[n] for ref, n in numbers.items() if n in found}
 
 
 def _read(path: Path) -> str:
@@ -586,6 +645,19 @@ class _Local:
                 found.append(read[0])
         return SpecList(tuple(found[:MAX_SPECS]), len(found) > MAX_SPECS)
 
+    def titles(self, refs: Iterable[str]) -> dict[str, str]:
+        """The `# ` titles of the ticket files that `refs` name by their repository path."""
+        found: dict[str, str] = {}
+        for ref in refs:
+            path = self._repo / ref
+            if ref in found or not _LOCAL_TICKET.match(path.name):
+                continue
+            if path.is_file() and self._inside(path):
+                title = _title(_read(path), "")
+                if title:
+                    found[ref] = title
+        return found
+
     def board(self, spec_ref: str) -> SpecTickets:
         if (
             not spec_ref
@@ -640,5 +712,14 @@ class TrackerBoardReader:
     def board(self, repo: Path, spec_ref: str) -> SpecTickets:
         try:
             return self._source(repo).board(spec_ref)
+        except OSError as exc:
+            raise TrackerUnavailable("failed", str(exc) or type(exc).__name__) from exc
+
+    def titles(self, repo: Path, refs: Iterable[str]) -> dict[str, str]:
+        """The titles of the tickets `refs` as the ledger names them (`#123`, or a `.scratch/`
+        path on the local tracker) that the tracker knows; an unknown ref is left out. Raises
+        `TrackerUnavailable` like `board`."""
+        try:
+            return self._source(repo).titles(refs)
         except OSError as exc:
             raise TrackerUnavailable("failed", str(exc) or type(exc).__name__) from exc

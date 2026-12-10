@@ -43,7 +43,7 @@ CATEGORIES = (
     "platform",
 )
 STATES = ("working", "partial", "not_working", "disabled")
-VALUE_CHARS = 120
+VALUE_CHARS = 4000
 
 Level = Literal["ok", "warn", "err"]
 Document = Mapping[str, object]
@@ -123,6 +123,13 @@ def _state(feature: _Feature) -> str:
     if "warn" in levels:
         return "partial"
     return "working"
+
+
+def _state_reason(feature: _Feature) -> str:
+    """The title of the first requirement that decides the state: an error for `not_working`, a
+    warning for `partial`; "" for a working or a disabled feature, whose state no row decides."""
+    level = {"not_working": "err", "partial": "warn"}.get(_state(feature))
+    return next((title for title, found, _ in feature.requirements if found == level), "")
 
 
 # --- requirement builders -------------------------------------------------------------------
@@ -744,6 +751,7 @@ def feature_payloads(facts: Facts) -> list[dict[str, object]]:
                 "name": item.name,
                 "category": item.category,
                 "state": _state(item),
+                "state_reason": _state_reason(item),
                 "description": item.description,
                 "off_effect": item.off_effect,
                 "depends_on": list(item.depends_on),

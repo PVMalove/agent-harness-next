@@ -172,3 +172,70 @@ def test_versions_are_saved_without_applying_and_restored_by_digest(
     assert configuration_cli.main(["recover", "--repo", str(tmp_path)]) == 0
     assert configuration_cli.main(["apply", "--repo", str(tmp_path), "--request", "{"]) == 2
     capsys.readouterr()
+
+
+def _skill_profiles_request(document: object, expected: str) -> str:
+    return json.dumps({"document": document, "expected": expected})
+
+
+def test_skill_profiles_are_written_and_built_once_the_digest_matches(tmp_path: Path) -> None:
+    import hashlib
+
+    from tests.console.test_console_skill_profiles_snapshot import CONFIG
+    from tests.console.test_console_skill_profiles_snapshot import _project as profiled
+
+    repo = profiled(tmp_path)
+    path = repo / ".harness/skill-profiles.json"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    document = {**CONFIG, "interactive": "review"}
+
+    message = configuration_writes.OPERATIONS["skill-profiles"](
+        repo, _skill_profiles_request(document, digest)
+    )
+
+    assert json.loads(path.read_text(encoding="utf-8")) == document
+    assert path.read_text(encoding="utf-8").endswith("}\n")
+    lock = json.loads((repo / ".harness/skill-profiles.lock.json").read_text(encoding="utf-8"))
+    assert lock["interactive"] == "review"
+    assert (repo / ".harness/skill-profiles/core/alpha").is_symlink()
+    assert "skill-profiles.lock.json" in message and "harness update" in message
+
+
+def test_skill_profiles_with_a_stale_digest_or_a_resolver_error_are_not_written(
+    tmp_path: Path,
+) -> None:
+    from tests.console.test_console_skill_profiles_snapshot import CONFIG
+    from tests.console.test_console_skill_profiles_snapshot import _project as profiled
+
+    repo = profiled(tmp_path)
+    path = repo / ".harness/skill-profiles.json"
+    before = path.read_bytes()
+    write = configuration_writes.OPERATIONS["skill-profiles"]
+
+    with pytest.raises(StaleConfiguration):
+        write(repo, _skill_profiles_request(CONFIG, "0" * 64))
+    import hashlib
+
+    digest = hashlib.sha256(before).hexdigest()
+    # alpha links ../beta/: a profile without beta fails the resolver.
+    broken = {**CONFIG, "profiles": {**CONFIG["profiles"], "core": {"skills": ["alpha"]}}}  # type: ignore[dict-item]
+    with pytest.raises(ValueError, match="beta"):
+        write(repo, _skill_profiles_request(broken, digest))
+    with pytest.raises(ValueError):
+        write(repo, json.dumps({"document": [], "expected": digest}))
+    assert path.read_bytes() == before
+    assert not (repo / ".harness/skill-profiles.lock.json").exists()
+
+
+def test_a_first_skill_profiles_file_expects_no_file(tmp_path: Path) -> None:
+    from tests.console.test_console_skill_profiles_snapshot import CONFIG
+    from tests.console.test_console_skill_profiles_snapshot import _project as profiled
+
+    repo = profiled(tmp_path, None)
+
+    code = configuration_cli.main(
+        ["skill-profiles", "--repo", str(repo), "--request", _skill_profiles_request(CONFIG, "")]
+    )
+
+    assert code == 0
+    assert json.loads((repo / ".harness/skill-profiles.json").read_text(encoding="utf-8")) == CONFIG

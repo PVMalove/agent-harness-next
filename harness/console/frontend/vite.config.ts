@@ -10,7 +10,7 @@ export const MOCKUP_CSS = fileURLToPath(
 );
 const CSS_NAME = "execution-console.css";
 
-function mockupStylesheet(): Plugin {
+export function mockupStylesheet(): Plugin {
   return {
     name: "harness-mockup-stylesheet",
     configureServer(server) {

@@ -13,11 +13,13 @@ import pytest
 
 from harness.configuration import SECRET_MASK
 from harness.console.backend import composition
+from harness.console.backend.application.screens import Paged
 from harness.console.backend.infrastructure import screen_facts
 from harness.console.kernel.configuration_snapshot import (
     ConfigurationFacts,
     collect_configuration,
     config_digest,
+    read_hook_policy,
 )
 from harness.console.kernel.configuration_wizard import wizard_parameters
 
@@ -132,6 +134,8 @@ def test_the_screen_facts_adapter_is_the_kernel_collector(tmp_path: Path) -> Non
     payload = screen_facts.configuration_facts(tmp_path)
     wizard = payload.pop("wizard")
     assert payload.pop("versions") == []
+    assert payload.pop("hook_policy") == read_hook_policy(tmp_path)
+    assert payload.pop("adapter_cli") == []
 
     found = ConfigurationFacts.from_payload(payload)
 
@@ -158,7 +162,10 @@ def _saved_version(repo: Path) -> str:
 def test_versions_are_listed_without_creating_the_store_or_moving_a_legacy_one(
     tmp_path: Path,
 ) -> None:
-    from harness.console.kernel.configuration_snapshot import list_versions, read_version
+    from harness.console.kernel.configuration_snapshot import (
+        list_versions,
+        read_version,
+    )
 
     _project(tmp_path)
     legacy = tmp_path / ".harness/config-versions"
@@ -175,7 +182,10 @@ def test_versions_are_listed_without_creating_the_store_or_moving_a_legacy_one(
 
 
 def test_the_selected_version_is_its_own_masked_content(tmp_path: Path) -> None:
-    from harness.console.kernel.configuration_snapshot import list_versions, read_version
+    from harness.console.kernel.configuration_snapshot import (
+        list_versions,
+        read_version,
+    )
 
     identifier = _saved_version(tmp_path)
 
@@ -219,10 +229,18 @@ def test_the_snapshot_merges_the_selected_version_uncached(tmp_path: Path) -> No
     identifier = _saved_version(tmp_path)
     service = composition.screen_service(tmp_path)
 
+    def whole(first: Paged) -> dict[str, object]:
+        """The snapshot text of every page of a reply: the catalog makes it longer than one."""
+        text, offset, done = first.text, first.next, first.done
+        while not done:
+            more, offset, done = service.page(first.snapshot_id, offset)
+            text += more
+        return json.loads(text)  # type: ignore[no-any-return]
+
     async def scenario() -> tuple[dict[str, object], dict[str, object]]:
         plain = await service.configuration()
         chosen = await service.configuration(version=identifier)
-        return json.loads(plain.text), json.loads(chosen.text)
+        return whole(plain), whole(chosen)
 
     plain, chosen = asyncio.run(scenario())
 
@@ -268,5 +286,73 @@ def test_the_wizard_carries_the_console_recommendation(tmp_path: Path) -> None:
 @pytest.fixture(autouse=True)
 def no_remote_branch(monkeypatch: pytest.MonkeyPatch) -> None:
     from harness.console.kernel import project_facts
+    from harness.health import project_tracker
 
     monkeypatch.setattr(project_facts, "_default_branch", lambda _repo: None)
+    # The tracker recommendation reads `git remote -v`: no process in a console unit test.
+    monkeypatch.setattr(project_tracker, "_origin_url", lambda _repo: None)
+
+
+def test_the_hook_policy_is_read_from_its_generated_file(tmp_path: Path) -> None:
+    from harness.console.kernel.configuration_snapshot import read_hook_policy
+
+    missing = read_hook_policy(tmp_path)
+    assert missing == {
+        "path": ".harness/hook-policy.json",
+        "exists": False,
+        "schema": None,
+        "profile": None,
+        "escalations": 0,
+        "critical_guards": 0,
+        "hooks": 0,
+        "sha256": "",
+        "error": "",
+    }
+    root = tmp_path / ".harness"
+    root.mkdir()
+    (root / "hook-policy.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "policy": {"profile": "strict", "escalations": [{"paths": ["a/**"]}]},
+                "hook_policy_sha256": "c" * 64,
+                "critical_guards": ["block-pr-merge", "check-branch-name"],
+                "hook_versions": {".claude/hooks/a.sh": "0" * 64},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert read_hook_policy(tmp_path) == {
+        **missing,
+        "exists": True,
+        "schema": 1,
+        "profile": "strict",
+        "escalations": 1,
+        "critical_guards": 2,
+        "hooks": 1,
+        "sha256": "c" * 64,
+    }
+    (root / "hook-policy.json").write_text("{", encoding="utf-8")
+    broken = read_hook_policy(tmp_path)
+    assert broken["exists"] is True and broken["profile"] is None and broken["error"]
+
+
+def test_the_adapter_cli_names_the_executable_each_adapter_starts() -> None:
+    from harness.console.kernel.configuration_snapshot import adapter_cli
+
+    found = adapter_cli(
+        [
+            ".harness/adapters/claude_worker.py",
+            ".harness/adapters/codex_worker.py",
+            ".harness/adapters/worker_write_probe.py",
+            ".harness/adapters/other.py",
+        ],
+        lambda name: "/usr/bin/claude" if name == "claude" else None,
+    )
+
+    assert found == [
+        {"path": ".harness/adapters/claude_worker.py", "cli": "claude", "found": True},
+        {"path": ".harness/adapters/codex_worker.py", "cli": "codex", "found": False},
+        {"path": ".harness/adapters/worker_write_probe.py", "cli": "", "found": None},
+        {"path": ".harness/adapters/other.py", "cli": None, "found": None},
+    ]

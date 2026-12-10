@@ -1,7 +1,7 @@
 # Manual acceptance of the web console SPA Home page
 
 Basis: ADR 0029 and the accepted
-[mockup](../demo/console.html). The Home page is a React SPA from
+mockup; the [demo](../demo/index.md) shows the current console. The Home page is a React SPA from
 `harness/console/frontend`. The console server serves it as the static `dist/` build, and the facts
 arrive only over the authenticated WebSocket `/ws`.
 

@@ -99,6 +99,7 @@ CommandSection = Literal[
     "decisions",
     "recovery",
     "update",
+    "agent-activity",
 ]
 ReversibilityClass = Literal[
     "reversible",
@@ -141,6 +142,14 @@ class ReportsSnapshotRequest(_Strict):  # type: ignore[explicit-any]
 class ReportRequest(_Strict):  # type: ignore[explicit-any]
     id: RequestId = None
     type: Literal["reports.report"]
+    dispatch_id: ScreenId
+
+
+class BriefRequest(_Strict):  # type: ignore[explicit-any]
+    """The allowlisted brief of one dispatch, read from the cached ledger; no `force`."""
+
+    id: RequestId = None
+    type: Literal["reports.brief"]
     dispatch_id: ScreenId
 
 
@@ -278,6 +287,36 @@ class ConfigurationSnapshotRequest(_Strict):  # type: ignore[explicit-any]
     )
 
 
+class FmeaSnapshotRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["fmea.snapshot"]
+    force: bool = False
+
+
+class SkillProfilesSnapshotRequest(_Strict):  # type: ignore[explicit-any]
+    id: RequestId = None
+    type: Literal["skill_profiles.snapshot"]
+    force: bool = False
+
+
+class BatchCommitsRequest(_Strict):  # type: ignore[explicit-any]
+    """The commits of one batch; read on every request, so no `force`."""
+
+    id: RequestId = None
+    type: Literal["batch.commits"]
+    batch: ScreenId
+
+
+class ContextMapRequest(_Strict):  # type: ignore[explicit-any]
+    """The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest
+    package of the batch when `dispatch_id` is empty or absent."""
+
+    id: RequestId = None
+    type: Literal["context_package.map"]
+    batch: ScreenId
+    dispatch_id: OptionalScreenId = ""
+
+
 AdvisorProvider = Literal["codex", "claude"]
 AdvisorPathPart = Annotated[str, Field(pattern="^[A-Za-z0-9_.-]{1,64}$")]
 RequiredId = Annotated[str, Field(min_length=1, max_length=64)] | StrictInt
@@ -359,6 +398,7 @@ ConsoleRequest = Annotated[
     | OrchestrationSubscribeRequest
     | ReportsSnapshotRequest
     | ReportRequest
+    | BriefRequest
     | TimelineRequest
     | OrchestrationSnapshotRequest
     | OrchestrationLockRequest
@@ -379,6 +419,10 @@ ConsoleRequest = Annotated[
     | UpdateHarnessSnapshotRequest
     | UpdateHarnessDiffRequest
     | ConfigurationSnapshotRequest
+    | FmeaSnapshotRequest
+    | SkillProfilesSnapshotRequest
+    | BatchCommitsRequest
+    | ContextMapRequest
     | AdvisorCheckRequest
     | AdvisorAskRequest
     | AdvisorCancelRequest
@@ -415,6 +459,11 @@ class LinkActivityPayload(_Strict):  # type: ignore[explicit-any]
     link: Literal["decision", "typed", "write", "launch", "audit", "receipts"]
     events_per_minute: float
     last_event_age_seconds: float | None
+    # The failures of the link in the window and the ages of its last failure and last success;
+    # the link is failing when its last failure is newer than its last success.
+    failures_in_window: int
+    last_failure_age_seconds: float | None
+    last_success_age_seconds: float | None
 
 
 class HomeActivityPayload(_Strict):  # type: ignore[explicit-any]
@@ -545,6 +594,8 @@ class ScreenSnapshotReply(_Envelope):  # type: ignore[explicit-any]
         "help.snapshot",
         "update_harness.snapshot",
         "configuration.snapshot",
+        "fmea.snapshot",
+        "skill_profiles.snapshot",
     ]
     ok: Literal[True]
     snapshot_id: int
@@ -718,6 +769,8 @@ class FeaturePayload(_Strict):  # type: ignore[explicit-any]
         "platform",
     ]
     state: Literal["working", "partial", "not_working", "disabled"]
+    # The title of the first requirement that decides the state; "" for working and disabled.
+    state_reason: str
     description: str
     off_effect: str
     depends_on: list[str]
@@ -742,9 +795,17 @@ class FeaturesSnapshotReply(_Envelope):  # type: ignore[explicit-any]
 
 
 class PagedReply(_Envelope):  # type: ignore[explicit-any]
-    """The first page of a report body, a batch chronology or an update diff as JSON text."""
+    """The first page of a report body, a dispatch brief, a batch chronology, an update diff,
+    the commits of a batch or the repo map of a Context Package as JSON text."""
 
-    type: Literal["reports.report", "reports.timeline", "update_harness.diff"]
+    type: Literal[
+        "reports.report",
+        "reports.brief",
+        "reports.timeline",
+        "update_harness.diff",
+        "batch.commits",
+        "context_package.map",
+    ]
     ok: Literal[True]
     snapshot_id: int
     text: str
@@ -886,7 +947,9 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     created ("" until the journal view carries it); the roster lists tasks by descending ticket
     number and the batches of one task from newest to oldest. `batch_deletable` is true when the
     coordinator accepts `batch mark-delete` for the batch; a dispatch marked for deletion is not
-    listed."""
+    listed. `runtime` is the `resolved_runtime` of the dispatch record ("" until read).
+    `commits` is the number of commits the dispatch authored on the batch branch, as
+    `batch.commits` counts them; null until counted or when the batch cannot be read."""
 
     dispatch_id: str
     batch_id: str
@@ -903,6 +966,8 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     observation: InProcessObservation | None
     purpose: str
     execution: ExecutionSummary | None
+    runtime: str
+    commits: Annotated[int, Field(ge=0)] | None
 
 
 class StepsRosterReply(_Envelope):  # type: ignore[explicit-any]

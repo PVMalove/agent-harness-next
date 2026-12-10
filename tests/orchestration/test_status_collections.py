@@ -28,6 +28,7 @@ class _Store:
         for batch in BATCHES:
             dispatch = f"dispatch-{batch}"
             self.records[f"batches/{batch}.json"] = {"batch_id": batch}
+            self.records[f"plans/{batch}.json"] = {"batch_id": batch}
             for name in ("dispatch-status", "dispatches"):
                 self.records[f"{name}/{dispatch}.json"] = {
                     "batch_id": batch,
@@ -66,6 +67,7 @@ class _Store:
                 ):
                     continue
                 found[path] = record
+        found.update({path: self.records[path] for path in paths if path in self.records})
         return found, 1, {}
 
 
@@ -76,16 +78,20 @@ def _collections(
     return delivery._status_collections(view, batch_id, None)
 
 
-def test_whole_collections_are_read_once_when_they_fit_one_frame(tmp_path: Path) -> None:
+def test_the_statuses_and_batches_are_read_whole_and_the_dispatches_by_path(
+    tmp_path: Path,
+) -> None:
+    """The dispatches hold every brief and outgrow one frame on a long history: the runtime would
+    build that answer only to refuse it, so they are read by the path of each status."""
     store = _Store(refuse="none")
 
     statuses, dispatches, batches = _collections(store, tmp_path)
 
     assert len(statuses) == len(dispatches) == len(batches) == 2
-    assert store.filters == [
-        ("dispatch-status", None),
-        ("dispatches", None),
-        ("batches", None),
+    assert sorted(store.filters) == [("batches", None), ("dispatch-status", None)]
+    assert sorted(dispatches) == [
+        "dispatches/dispatch-batch-a.json",
+        "dispatches/dispatch-batch-b.json",
     ]
 
 
@@ -118,11 +124,11 @@ def test_a_filtered_read_that_is_too_large_is_a_coordinator_error(tmp_path: Path
     assert "--dispatch" in raised.value.remedy
 
 
-def test_batches_too_large_for_one_frame_is_a_coordinator_error(tmp_path: Path) -> None:
+def test_batches_too_large_for_one_frame_are_read_through_their_plans(tmp_path: Path) -> None:
     store = _Store(refuse="batches")
 
-    with pytest.raises(CoordinatorError) as raised:
-        _collections(store, tmp_path)
+    statuses, dispatches, batches = _collections(store, tmp_path)
 
-    assert "frame" in str(raised.value)
-    assert raised.value.remedy
+    assert len(statuses) == len(dispatches) == 2
+    assert sorted(batches) == ["batches/batch-a.json", "batches/batch-b.json"]
+    assert ("plans", None) in store.filters

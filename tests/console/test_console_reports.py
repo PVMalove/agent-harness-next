@@ -281,6 +281,16 @@ def test_the_ledger_payload_round_trips_without_report_bodies_or_raw_records() -
     assert back.timeline("b-1") is None
 
 
+def test_a_batch_carries_its_ticket_title_through_the_payload() -> None:
+    view = reports.LedgerView(
+        batches=[reports.BatchSummary("b-1", "#1", "active", "t", title="Карта задачи")]
+    )
+    payload = reports.ledger_payload(view)
+    assert payload["batches"][0]["title"] == "Карта задачи"  # type: ignore[index]
+    back = reports.ledger_from_payload(json.loads(json.dumps(payload)))
+    assert back.batches == view.batches
+
+
 def test_a_malformed_ledger_payload_is_refused() -> None:
     payload = reports.ledger_payload(_codec_view())
     broken: object

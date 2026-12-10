@@ -1,0 +1,362 @@
+/* Design v4 screen sheet: #/board (docs/rfc/web-console-v4.md §3 R5). Classes start with ds-.
+   The title with its facts and the «Доска / Список» switch, the bar island (spec, spec number,
+   search, priorities, «Без блокеров»), five soft columns whose card lists scroll inside them, the
+   list view and the ticket drawer docked to the right. The page itself never scrolls. A selected or
+   dragged card gets a full outline, never a left stripe. */
+
+.ds-bd-page { position: relative; gap: 10px; }
+.ds-bd-ic { width: 14px; height: 14px; flex: none; }
+.ds-bd-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ds-dot-idle); }
+.ds-bd-dot-err { background: var(--ds-dot-err); }
+.ds-bd-dot-ok { background: var(--ds-dot-ok); }
+.ds-bd-dot-idle { background: var(--ds-dot-idle); }
+.ds-bd-faint { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-bd-mono { font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: nowrap; }
+
+/* Head: the facts on the title's baseline, the view switch on a white island */
+.ds-bd-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-bd-facts > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ds-bd-facts > span + span::before { content: "·"; margin-right: 6px; color: var(--ds-faint); }
+.ds-bd-facts b { color: var(--ds-fg); font-weight: 700; }
+.ds-bd-facts .ds-bd-age,
+.ds-bd-facts .ds-bd-age b { color: var(--ds-faint); font-weight: 400; }
+.ds-filter.ds-bd-view { background: var(--ds-surface); box-shadow: var(--ds-shadow); }
+.ds-filter.ds-bd-view button[aria-pressed="true"] { background: var(--ds-raised); }
+.ds-bd-page .ds-head-actions .ds-btn-sm { min-height: 28px; font-size: var(--ds-fs-1); }
+
+/* The bar island */
+.ds-bd-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
+}
+.ds-select.ds-bd-spec { min-height: 30px; max-width: min(460px, 100%); padding: 4px 10px; border-radius: 9px; font-size: var(--ds-fs-2); font-weight: 600; cursor: pointer; }
+.ds-bd-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 160px;
+  min-width: 120px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--ds-raised);
+  color: var(--ds-faint);
+}
+.ds-bd-search:focus-within { outline: 2px solid var(--ds-accent); outline-offset: 0; }
+.ds-bd-search.ds-bd-number { flex: 0 1 132px; min-width: 104px; }
+.ds-bd-hash { font-family: var(--ds-mono); font-size: var(--ds-fs-s); }
+.ds-bd-search input { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ds-fg); font-size: var(--ds-fs-s); outline: none; }
+.ds-bd-search input::placeholder { color: var(--ds-faint); }
+.ds-bd-missing { color: var(--ds-warn); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-filter.ds-bd-prio button { min-height: 24px; padding: 2px 9px; font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-bd-switch { display: inline-flex; align-items: center; gap: 7px; color: var(--ds-muted); font-size: var(--ds-fs-s); white-space: nowrap; cursor: pointer; }
+.ds-chip.ds-bd-shown { padding: 2px 8px; font-weight: 600; white-space: nowrap; }
+
+/* Notices, the tracker banner and the empty states */
+.ds-bd-notice { margin: 0; padding: 0 4px; color: var(--ds-muted); font-size: var(--ds-fs-s); overflow-wrap: anywhere; }
+.ds-bd-notice-err { color: var(--ds-err); }
+.ds-bd-banner span { min-width: 0; overflow-wrap: anywhere; }
+.ds-bd-state { flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 32px 24px; text-align: center; }
+.ds-bd-state-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--ds-raised); color: var(--ds-muted); }
+.ds-bd-state-title { font-family: var(--ds-display); font-size: var(--ds-fs-4); }
+.ds-bd-state-text { max-width: 460px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+
+/* Five columns: soft raised lanes whose card lists scroll inside them */
+.ds-bd-cols { display: flex; flex: 1 1 auto; align-items: stretch; gap: 10px; min-height: 0; }
+.ds-bd-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--ds-raised);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: background 0.13s;
+}
+.ds-bd-col.ds-bd-drop-ok { background: var(--ds-ok-bg); outline-color: var(--ds-ok); }
+.ds-bd-col.ds-bd-drop-no { background: var(--ds-err-bg); outline-color: var(--ds-err); }
+.ds-bd-col-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 4px; }
+.ds-bd-col-title { display: flex; flex-direction: column; min-width: 0; }
+.ds-bd-col-name { overflow: hidden; font-family: var(--ds-display); font-size: var(--ds-fs-2); font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.ds-bd-col-hint { overflow: hidden; color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: nowrap; text-overflow: ellipsis; }
+.ds-chip.ds-bd-count { flex: none; padding: 2px 8px; font-weight: 600; }
+.ds-bd-cards { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ds-bd-empty { padding: 18px 8px; color: var(--ds-faint); font-size: var(--ds-fs-1); text-align: center; }
+
+/* The ticket card */
+.ds-bd-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow);
+  cursor: pointer;
+  transition: border-color 0.13s, transform 0.12s;
+}
+.ds-bd-card:hover { border-color: var(--ds-line-strong); transform: translateY(-1px); }
+.ds-bd-card:focus-visible { border-color: var(--ds-fg); outline: none; }
+.ds-bd-card[data-dragging] { opacity: 0.45; }
+.ds-bd-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ds-bd-id { color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-bd-badges { display: inline-flex; align-items: center; gap: 4px; }
+.ds-bd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--ds-raised);
+  color: var(--ds-muted);
+  font-family: var(--ds-mono);
+  font-size: var(--ds-fs-1);
+  white-space: nowrap;
+}
+.ds-bd-badge.ds-bd-prio-badge { color: var(--ds-fg); font-weight: 700; }
+.ds-bd-card-title { color: var(--ds-fg); font-size: var(--ds-fs-2); font-weight: 600; line-height: 1.32; overflow-wrap: anywhere; }
+.ds-bd-what {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ds-muted);
+  font-size: var(--ds-fs-1);
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ds-bd-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ds-bd-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--ds-raised);
+  color: var(--ds-muted);
+  font-family: var(--ds-mono);
+  font-size: var(--ds-fs-1);
+  overflow-wrap: anywhere;
+}
+.ds-bd-tag.ds-bd-blocked { color: var(--ds-fg); font-weight: 600; }
+.ds-bd-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ds-line);
+  color: var(--ds-faint);
+  font-size: var(--ds-fs-1);
+}
+.ds-bd-open { color: var(--ds-muted); font-weight: 600; }
+
+/* The column index of a narrow screen, where the columns scroll sideways */
+.ds-bd-jump { display: none; }
+@media (max-width: 1199px) {
+  .ds-bd-cols { min-height: 360px; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 2px; }
+  .ds-bd-col { flex: 1 0 215px; }
+}
+@media (max-width: 1099px) {
+  .ds-bd-jump { display: flex; flex: none; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+  .ds-bd-jump button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ds-surface);
+    box-shadow: var(--ds-shadow);
+    color: var(--ds-fg);
+    font-size: var(--ds-fs-1);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .ds-bd-jump-n { color: var(--ds-muted); font-family: var(--ds-mono); }
+}
+
+/* The list view: one clean table on a white island */
+.ds-bd-list { flex: 1 1 auto; padding: 6px 8px; }
+.ds-bd-table td { white-space: normal; }
+.ds-bd-table tbody tr { cursor: pointer; transition: background 0.12s; }
+.ds-bd-table tbody tr:hover { background: var(--ds-raised); }
+.ds-bd-table .ds-chip,
+.ds-bd-table .ds-bd-blocked { white-space: nowrap; }
+.ds-bd-row-open { padding: 0; border: 0; background: none; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 600; cursor: pointer; }
+.ds-bd-row-open:hover { color: var(--ds-fg); }
+.ds-bd-row-what { color: var(--ds-muted); font-size: var(--ds-fs-1); }
+
+/* The updating overlay: the mascot hops over a soft scrim; the board stays readable under it */
+.ds-bd-updating {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: ds-bd-updating-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+}
+.ds-bd-updating-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 64px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ds-bg) 94%, transparent) 55%, transparent);
+  color: var(--ds-fg);
+  font-size: var(--ds-fs-2);
+  text-align: center;
+}
+.ds-bd-mascot-stage { position: relative; display: block; width: 48px; height: 72px; }
+/* The drawing carries its own floor shadow; it is cut off, and the shadow below stays on the floor. */
+.ds-bd-mascot {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 48px;
+  height: 62px;
+  clip-path: inset(0 0 6% 0);
+  transform-origin: 50% 94%;
+  animation: ds-bd-mascot-jump 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ds-bd-mascot-shadow {
+  position: absolute;
+  bottom: 2px;
+  left: 8px;
+  width: 32px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ds-line-strong);
+  animation: ds-bd-mascot-shadow 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+/* One hop: a squat before the push, a stretch on the way up, a squash on landing, then a rest. */
+@keyframes ds-bd-mascot-jump {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  14% { transform: translateY(0) scale(1.08, 0.9); }
+  34% { transform: translateY(-15px) scale(0.96, 1.05); }
+  46% { transform: translateY(-18px) scale(1, 1); }
+  58% { transform: translateY(-15px) scale(0.98, 1.03); }
+  72% { transform: translateY(0) scale(1.07, 0.92); }
+  84% { transform: translateY(0) scale(0.99, 1.02); }
+}
+@keyframes ds-bd-mascot-shadow {
+  0%, 14%, 72%, 100% { transform: scale(1); opacity: 1; }
+  46% { transform: scale(0.62); opacity: 0.45; }
+}
+@keyframes ds-bd-updating-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ds-bd-updating,
+  .ds-bd-mascot,
+  .ds-bd-mascot-shadow { animation: none; }
+}
+
+/* The ticket drawer: a modal dialog floating at the right edge; the whole drawer scrolls */
+.ds-bd-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(500px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  height: calc(100dvh - 28px);
+  max-height: calc(100dvh - 28px);
+  margin: 14px 14px 14px auto;
+  padding: 18px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 20px;
+  background: var(--ds-surface);
+  box-shadow: var(--ds-shadow-pop);
+  color: var(--ds-fg);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-2);
+  line-height: 1.48;
+}
+.ds-bd-drawer:not([open]) { display: none; }
+.ds-bd-drawer::backdrop { background: rgb(16 17 16 / 0.28); backdrop-filter: blur(2px); }
+.ds-bd-drawer[open] { animation: ds-bd-drawer-in 0.16s ease-out both; }
+@keyframes ds-bd-drawer-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ds-bd-drawer[open] { animation: none; } }
+.ds-bd-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ds-bd-drawer-titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ds-bd-eyebrow { color: var(--ds-faint); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-bd-drawer-title { margin: 0 0 2px; font-family: var(--ds-display); font-size: var(--ds-fs-4); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ds-bd-close { flex: none; width: 28px; padding: 0; }
+.ds-bd-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--ds-raised);
+  font-size: var(--ds-fs-s);
+}
+.ds-bd-meta-refs { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.ds-bd-meta-refs a { font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-bd-branch { min-width: 0; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-bd-meta-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ds-select.ds-bd-select { min-height: 28px; max-width: 100%; padding: 2px 8px; font-size: var(--ds-fs-s); }
+.ds-bd-drawer-tabs { flex: none; }
+.ds-bd-drawer-body { display: flex; flex-direction: column; gap: 12px; }
+.ds-bd-sec { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-radius: 14px; background: var(--ds-raised); }
+.ds-bd-sec[data-open] { background: var(--ds-err-bg); }
+.ds-bd-sec-title { display: flex; justify-content: space-between; gap: 8px; margin: 0; color: var(--ds-muted); font-family: var(--ds-sans); font-size: var(--ds-fs-1); font-weight: 700; }
+.ds-bd-what-full { font-size: var(--ds-fs-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ds-bd-blocker { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: var(--ds-fs-2); overflow-wrap: anywhere; }
+.ds-bd-blocker .ds-bd-dot { align-self: center; }
+.ds-bd-blocker-state { margin-left: auto; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); }
+.ds-bd-criteria { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: var(--ds-fs-2); }
+.ds-bd-criteria li { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+.ds-bd-criteria .ds-bd-dot { transform: translateY(-1px); }
+.ds-bd-file { display: flex; flex-direction: column; gap: 1px; font-size: var(--ds-fs-s); }
+.ds-bd-file code { min-width: 0; font-family: var(--ds-mono); overflow-wrap: anywhere; }
+.ds-bd-file span { color: var(--ds-muted); font-size: var(--ds-fs-1); }
+/* `max-height: none` lifts the old sheet's cap on a pre inside a dialog: the drawer scrolls instead. */
+.ds-bd-prompt {
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--ds-raised);
+  font-family: var(--ds-mono);
+  font-size: var(--ds-fs-1);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ds-bd-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--ds-line);
+  color: var(--ds-faint);
+  font-size: var(--ds-fs-1);
+}
+.ds-bd-drawer-foot a { display: inline-flex; align-items: center; gap: 4px; color: var(--ds-fg); font-weight: 600; }
+@media (max-width: 600px) {
+  .ds-bd-drawer { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+}

@@ -1,127 +1,140 @@
-/* Reports on the design system v3: the page header (refresh and the JSON export on the right), the
-   summary (reports by state; the Reports KPIs as facts) and four pipeline tabs over
-   reports.snapshot only. «Отчёты» filters and orders the stages and opens one stage's report
-   (reports.report) with the QA lane and its log; Evidence is the kernel's evidence matrix;
-   «Качество» the results by role, first-pass QA and the QA attempts; «Готовность» the Release Gate
-   rows, each opening the shared candidate drawer. The same facts as the TUI Reports screen for the
-   same snapshot; report text is untrusted and stays text. The batch history and its chronology
-   stay on Orchestration. */
-import { downloadJson } from "../diagnostics/exportReport";
+/* «Отчёты и публикация», design v4 R8 (docs/rfc/web-console-v4.md §3): one screen over
+   reports.snapshot that joins the former Reports and Publication pages. The page header (the
+   snapshot time, refresh and the JSON export), the strip of four KPI cards and three pill tabs:
+   «Отчёты ролей» (the stage list and the selected report with its QA lane), «Публикация и Release
+   Gate» (the candidates, preflight and the human decision) and «Evidence и хронология» (the
+   evidence matrix and a batch chronology). A report, its candidate and its chronology link to one
+   another; the candidate drawer opens over the screen. `#/publish` opens the publication tab. The
+   figures are the server's; report text is untrusted and stays text. */
 import { useMemo, useState } from "react";
-import { LedgerAbsent, PageHeader, Panel, PipeTabs, ScreenState, Summary } from "../ds";
+import { downloadJson } from "../diagnostics/exportReport";
+import { LedgerAbsent, PageHeader, PipeTabs, ScreenState } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import { href } from "../navigation";
 import { CandidateDrawer } from "../reports/CandidateDrawer";
-import { NO_FILTERS, reportsById, reportsKpiTiles, selectStages } from "../reports/format";
-import type { StageFilters, Tile } from "../reports/format";
-import { QaLogs } from "../reports/QaLogs";
+import { EvidenceTab } from "../reports/EvidenceTab";
+import { reportsById } from "../reports/format";
+import { defaultBatch } from "../reports/preflight";
+import { PublishTab } from "../reports/PublishTab";
 import { ReportDetail } from "../reports/ReportDetail";
-import { StageFilterBar, StageList } from "../reports/StageList";
-import { EVIDENCE_COLUMNS, EvidenceTab, QaLane, QualityTab, ReadinessTab, reportCounts, reportState } from "../reports/ReportViews";
-import type { ReportState } from "../reports/ReportViews";
+import { Dot } from "../reports/ReportViews";
+import { NO_ROLE_FILTERS, StageList, filterStages } from "../reports/StageList";
+import type { RoleFilters } from "../reports/StageList";
+import { kpiCards } from "../reports/view";
 import { useScreen } from "../screens/useScreen";
 import { snapshotClock } from "../update/format";
 import { TabPanel } from "../views/Tabs";
-import type { ReportHead, ReportsSnapshot, StageHead } from "../ws/ledger";
+import type { ReportHead, ReportsSnapshot } from "../ws/ledger";
 import { parseReports } from "../ws/ledger";
 
-type Tab = "list" | "evidence" | "quality" | "readiness";
-const TYPE_CHIPS: [string, string][] = [
-  ["", "Все"],
-  ["qa", "QA"],
-  ["review", "Review"],
-  ["developer", "Developer"],
-];
+export type ReportsTab = "roles" | "publish" | "evidence";
 
-/** The mockup's free search: a stage matches when its ticket, role, report outcome or dispatch
-    id holds the text. */
-function matchesQuery(stage: StageHead, report: ReportHead | undefined, query: string): boolean {
-  const text = query.trim().toLowerCase();
-  if (!text) return true;
-  return [stage.ticket, stage.role, report?.outcome ?? "", stage.dispatch_id].some((field) => field.toLowerCase().includes(text));
-}
-
-/** The mockup's KPI facts: evidence completeness, stale evidence cells of the kernel's matrix,
-    report latency and first-pass QA; the risk and blocker tiles go to the Quality tab. */
-function kpiRow(ledger: ReportsSnapshot, tiles: readonly Tile[], t: (text: string) => string): Tile[] {
-  const stale = ledger.evidence.reduce(
-    (sum, row) => sum + EVIDENCE_COLUMNS.filter(([column]) => row[column] === "stale").length,
-    0,
-  );
-  const staleTile: Tile = {
-    label: t("Evidence устарела"),
-    figure: String(stale),
-    hint: t("нельзя считать актуальным"),
-    tone: stale ? "warning" : "",
-  };
-  return [tiles[1]!, staleTile, tiles[2]!, tiles[3]!];
-}
-
-function KpiTiles({ id, tiles }: { id: string; tiles: readonly Tile[] }) {
+function KpiStrip({ ledger }: { ledger: ReportsSnapshot }) {
+  const { t, language } = useI18n();
   return (
-    <div className="report-kpis" id={id}>
-      {tiles.map((tile) => (
-        <div key={tile.label} data-tone={tile.tone || undefined}>
-          <span>{tile.label}</span>
-          <b className={tile.tone === "warning" ? "warn" : undefined}>{tile.figure}</b>
-          {tile.hint && <small>{tile.hint}</small>}
+    <section className="ds-rp-kpis" id="reports-kpi" aria-label={t("Сводка отчётов")}>
+      {kpiCards(ledger, t, language).map((card) => (
+        <div className="ds-rp-kpi" key={card.id} id={card.id}>
+          <div className="ds-rp-kpi-top">
+            <span>{card.label}</span>
+            {card.tone ? <Dot tone={card.tone} /> : <span className="ds-rp-mono ds-rp-faint">{card.corner}</span>}
+          </div>
+          <div className="ds-rp-kpi-row">
+            <b className="ds-rp-kpi-value">
+              {card.value}
+              {card.extra && <span className="ds-rp-kpi-extra">{card.extra}</span>}
+            </b>
+            <span className="ds-rp-kpi-sub" title={card.sub}>
+              {card.sub}
+            </span>
+          </div>
         </div>
       ))}
-    </div>
+    </section>
   );
 }
 
-/** The JSON of the shown stages and their report heads: the export of the current selection. */
-function exportSelection(stages: readonly unknown[], reports: readonly unknown[]) {
-  // The shared helper revokes the URL after the download started, never in the same tick.
-  downloadJson("reports.json", { stages, reports });
-}
-
-export function Reports() {
-  const { t, section, language, tab: tabLabel } = useI18n();
+export function Reports({ initialTab = "roles" }: { initialTab?: ReportsTab }) {
+  const { t, language, section } = useI18n();
   const screen = useScreen({ type: "reports.snapshot" }, parseReports);
-  const [tab, setTab] = useState<Tab>("list");
-  const [filters, setFilters] = useState<StageFilters>(NO_FILTERS);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"all" | ReportState>("all");
-  const [candidate, setCandidate] = useState<string | null>(null);
   const ledger = screen.data;
+  const [tab, setTab] = useState<ReportsTab>(initialTab);
+  const [filters, setFilters] = useState<RoleFilters>(NO_ROLE_FILTERS);
+  const [more, setMore] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [candidate, setCandidate] = useState<string | null>(null);
+  const [timelineBatch, setTimelineBatch] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState(false);
 
   const reports = useMemo(() => (ledger ? reportsById(ledger) : new Map<string, ReportHead>()), [ledger]);
-  const shown = useMemo(
-    () =>
-      ledger
-        ? selectStages(ledger.stages, reports, filters).filter((stage) => {
-            const report = stage.report === null ? undefined : reports.get(stage.report);
-            return matchesQuery(stage, report, query) && (status === "all" || (report !== undefined && reportState(report) === status));
-          })
-        : [],
-    [ledger, reports, filters, query, status],
-  );
+  const shown = useMemo(() => (ledger ? filterStages(ledger.stages, reports, filters) : []), [ledger, reports, filters]);
   const current = shown.find((stage) => stage.dispatch_id === selected) ?? shown[0] ?? null;
-  const tiles = ledger ? reportsKpiTiles(ledger.reports_kpi, t, language) : [];
-  const counts = ledger ? reportCounts(ledger.reports) : null;
-  const opened = ledger && candidate ? (ledger.publish.find((entry) => entry.batch_id === candidate) ?? null) : null;
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "list", label: tabLabel(t("Отчёты")) },
-    { id: "evidence", label: "Evidence" },
-    { id: "quality", label: t("Качество") },
-    { id: "readiness", label: t("Готовность") },
+  const chosen = ledger ? (candidate ?? defaultBatch(ledger.publish) ?? ledger.batches[0]?.batch_id ?? null) : null;
+  const entry = ledger && chosen ? (ledger.publish.find((item) => item.batch_id === chosen) ?? null) : null;
+  const chronology = ledger ? (timelineBatch ?? current?.batch_id ?? ledger.batches[0]?.batch_id ?? null) : null;
+
+  const toPublish = (batchId: string) => {
+    setCandidate(batchId);
+    setTab("publish");
+  };
+  const toReports = (batchId: string) => {
+    setFilters({ ...NO_ROLE_FILTERS, batch: batchId });
+    setMore(true);
+    setTab("roles");
+  };
+  const toTimeline = (batchId: string) => {
+    setTimelineBatch(batchId);
+    setTab("evidence");
+  };
+
+  const blocked = ledger ? ledger.publish.filter((item) => item.verdict === "blocked").length : 0;
+  const ready = ledger ? ledger.publish.filter((item) => item.verdict === "ready").length : 0;
+  const complete = ledger?.reports_kpi.evidence_complete ?? 0;
+  const total = ledger?.reports_kpi.reports ?? 0;
+  const tabs = [
+    { id: "roles", label: t("Отчёты ролей"), count: ledger ? ledger.stages.length : "—" },
+    {
+      id: "publish",
+      label: t("Публикация и Release Gate"),
+      badge: ledger ? (
+        <>
+          <Dot tone={blocked ? "err" : ready ? "ok" : "idle"} />
+          {blocked ? t("{count} блок", { count: blocked }) : t("{count} готово", { count: ready })}
+        </>
+      ) : (
+        "—"
+      ),
+    },
+    {
+      id: "evidence",
+      label: t("Evidence и хронология"),
+      badge: ledger ? (
+        <>
+          <Dot tone={total && complete === total ? "ok" : total ? "warn" : "idle"} />
+          {`${complete}/${total}`}
+        </>
+      ) : (
+        "—"
+      ),
+    },
   ];
 
   return (
-    <div className="ds-page ds-fit reports-page" data-section="Reports">
+    <div className="ds-page ds-fit ds-rp-page" data-section="Reports">
       <PageHeader
-        title={section("Reports")}
-        subtitle={t("Результаты ролей, QA evidence и события. Отчёты хранятся отдельно от решений человека.")}
+        title={t("Отчёты и публикация")}
+        subtitle={t("Результаты ролей, QA evidence, Release Gate и передача PR человеку — единый срез reports.snapshot.")}
         actions={
           <>
-            <button id="reports-refresh" className="ds-btn ds-btn-icon" type="button" aria-label={t("Обновить")} title={t("Обновить")} onClick={() => screen.refresh(true)}>
-              <Icon name="refresh" className="ds-ic-sm" />
+            {ledger && (
+              <span className="ds-head-note ds-rp-mono" title={`${screen.cached ? t("Кэш") : t("Новый снимок")} · ${screen.ageSeconds ?? 0} s`}>
+                {t("Снимок")} <span id="reports-updated">{snapshotClock(screen.ageSeconds, language)}</span>
+              </span>
+            )}
+            <button id="reports-refresh" className="ds-btn" type="button" onClick={() => screen.refresh(true)}>
+              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
             </button>
-            <button id="reports-export" className="ds-btn" type="button" disabled={!ledger} onClick={() => exportSelection(shown, ledger ? ledger.reports : [])}>
+            <button id="reports-export" className="ds-btn" type="button" disabled={!ledger} onClick={() => downloadJson("reports.json", { stages: shown, reports: ledger ? ledger.reports : [] })}>
               <Icon name="download" className="ds-ic-sm" /> {t("Экспорт JSON")}
             </button>
           </>
@@ -131,130 +144,46 @@ export function Reports() {
       <ScreenState screen={screen} noun="Снимок отчётов не получен" />
       <LedgerAbsent reason={ledger?.unavailable} />
 
-      <Summary
-        id="reports-summary"
-        label={t("Сводка отчётов")}
-        stats={[
-          { label: t("Отчётов"), value: counts?.all ?? "—", caption: t("в выборке") },
-          { label: t("Пройдено"), value: counts?.passed ?? "—", caption: t("без рисков и блокеров") },
-          { label: t("Внимание"), value: counts?.attention ?? "—", caption: t("нужен просмотр") },
-          { label: t("Заблокировано"), value: counts?.blocked ?? "—", caption: t("решение человека") },
-        ]}
-        facts={ledger && tiles.length > 0 ? <KpiTiles id="reports-kpi" tiles={kpiRow(ledger, tiles, t)} /> : null}
-        snapshot={
-          ledger ? (
-            <span title={`${screen.cached ? t("Кэш") : t("Новый снимок")} · ${screen.ageSeconds ?? 0} s`}>
-              <Icon name="clock" className="ds-ic-sm" /> {t("Снимок")} <span id="reports-updated">{snapshotClock(screen.ageSeconds, language)}</span>
-            </span>
-          ) : undefined
-        }
-      />
+      {ledger && <KpiStrip ledger={ledger} />}
 
-      <PipeTabs id="reports" label={t("Отчёты")} tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
+      <div className="ds-tabs-bar">
+        <PipeTabs id="reports" label={section("Reports")} tabs={tabs} value={tab} onChange={(id) => setTab(id as ReportsTab)} />
+      </div>
 
-      <TabPanel id="reports" tab="list" value={tab} className="ds-tabpanel">
+      <TabPanel id="reports" tab="roles" value={tab} className="ds-tabpanel">
         {ledger && (
-          <div className="ds-split reports-grid">
-            <Panel
-              title={t("Список отчётов")}
-              count={<span id="reports-count">{t("{shown} из {total}", { shown: shown.length, total: ledger.stages.length })}</span>}
-              fill
-              scroll="list"
-              id="reports-list"
-              label={t("Список отчётов")}
-            >
-              <div className="report-filters">
-                <div className="chips" id="report-types">
-                  {TYPE_CHIPS.map(([role, label]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className={`chip ${filters.role === role ? "on" : ""}`}
-                      aria-pressed={filters.role === role}
-                      onClick={() => setFilters({ ...filters, role })}
-                    >
-                      {role ? label : t(label)}
-                    </button>
-                  ))}
-                  <a className="chip" href={href("diagnostics")}>
-                    Health
-                  </a>
-                  <a className="chip" href={href("publish")}>
-                    Publish
-                  </a>
-                </div>
-                <div className="report-filter-row" id="report-filter-row">
-                  <select
-                    id="report-status"
-                    aria-label={t("Статус отчёта")}
-                    value={status}
-                    onChange={(event) => setStatus(event.target.value as "all" | ReportState)}
-                  >
-                    <option value="all">{t("Все статусы")}</option>
-                    <option value="passed">{t("Пройдено")}</option>
-                    <option value="attention">{t("Внимание")}</option>
-                    <option value="blocked">{t("Заблокировано")}</option>
-                  </select>
-                  <label className="report-search">
-                    <Icon name="search" />
-                    <input
-                      id="reports-search"
-                      type="search"
-                      placeholder={t("Найти отчёт")}
-                      aria-label={t("Поиск отчёта")}
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                    />
-                  </label>
-                </div>
-                <details className="report-more-filters" id="report-more-filters">
-                  <summary>{t("Ещё фильтры")}</summary>
-                  <StageFilterBar filters={filters} onChange={setFilters} />
-                </details>
-              </div>
-              <StageList stages={shown} any={ledger.stages.length > 0} reports={reports} selected={current?.dispatch_id ?? null} onSelect={setSelected} />
-              <div className="report-list-foot">{t("Отчёты не заменяют решение; evidence доступен в деталях.")}</div>
-            </Panel>
-            <Panel title={t("Детали отчёта")} fill scroll="text" id="reports-detail" label={t("Детали отчёта")}>
-              {current ? (
-                <>
-                  <ReportDetail key={current.dispatch_id} stage={current} report={current.report === null ? undefined : reports.get(current.report)} />
-                  <QaLane ledger={ledger} ticket={current.ticket}>
-                    <QaLogs ledger={ledger} dispatchId={current.dispatch_id} />
-                  </QaLane>
-                </>
-              ) : (
-                <p className="ds-empty" id="report-detail">
-                  {ledger.stages.length ? t("Ничего не найдено") : t("Отчётов ещё нет")}
-                </p>
-              )}
-            </Panel>
+          <div className="ds-rp-split ds-rp-split-roles">
+            <StageList
+              ledger={ledger}
+              reports={reports}
+              shown={shown}
+              filters={filters}
+              onFilters={setFilters}
+              more={more}
+              onMore={setMore}
+              selected={current?.dispatch_id ?? null}
+              onSelect={setSelected}
+            />
+            <ReportDetail
+              key={current?.dispatch_id ?? ""}
+              ledger={ledger}
+              stage={current}
+              report={current && current.report !== null ? reports.get(current.report) : undefined}
+              onPublish={toPublish}
+              onTimeline={toTimeline}
+            />
           </div>
         )}
       </TabPanel>
+      <TabPanel id="reports" tab="publish" value={tab} className="ds-tabpanel">
+        {ledger && (
+          <PublishTab ledger={ledger} selected={chosen} onSelect={setCandidate} onOpenDrawer={() => setDrawer(true)} onReports={toReports} onTimeline={toTimeline} />
+        )}
+      </TabPanel>
       <TabPanel id="reports" tab="evidence" value={tab} className="ds-tabpanel">
-        {ledger && (
-          <Panel title="Evidence" fill scroll="list" id="reports-evidence-panel" label="Evidence">
-            <EvidenceTab rows={ledger.evidence} />
-          </Panel>
-        )}
+        {ledger && <EvidenceTab ledger={ledger} batchId={chronology} onBatch={setTimelineBatch} />}
       </TabPanel>
-      <TabPanel id="reports" tab="quality" value={tab} className="ds-tabpanel">
-        {ledger && (
-          <Panel title={t("Качество")} meta={`${t("результаты по ролям")} · ${t("попытки")}`} fill scroll="list" id="reports-quality-panel" label={t("Качество")}>
-            <KpiTiles id="reports-quality-kpi" tiles={tiles.slice(4)} />
-            <QualityTab ledger={ledger} />
-          </Panel>
-        )}
-      </TabPanel>
-      <TabPanel id="reports" tab="readiness" value={tab} className="ds-tabpanel">
-        {ledger && (
-          <Panel title={t("Готовность")} fill scroll="list" id="reports-readiness-panel" label={t("Готовность")}>
-            <ReadinessTab ledger={ledger} onOpen={setCandidate} />
-          </Panel>
-        )}
-      </TabPanel>
-      {ledger && opened && <CandidateDrawer entry={opened} ledger={ledger} onClose={() => setCandidate(null)} />}
+      {ledger && entry && drawer && <CandidateDrawer entry={entry} ledger={ledger} onClose={() => setDrawer(false)} />}
     </div>
   );
 }

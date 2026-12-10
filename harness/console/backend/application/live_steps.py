@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -42,6 +42,9 @@ MAX_FOLLOWED = 4
 # and an ended one for this long after its dispatch left the live states (exit and cleanup).
 EXECUTION_SECONDS = 5.0
 EXECUTION_AFTER_END_SECONDS = 60.0
+# The batches whose commits are counted in one tick, the first in roster order (newest first);
+# the rest keep an unknown count until a later tick.
+COMMIT_BATCHES = 8
 _BATCH_EVENTS = 32
 
 
@@ -91,8 +94,17 @@ class LiveSteps:
         | None = None,
         execution: Callable[[str], Awaitable[ExecutionSummary | None]] | None = None,
         settled: Callable[[str], Awaitable[SettledDispatch]] | None = None,
+        commits: Callable[[str], Awaitable[Mapping[str, int] | None]] | None = None,
+        commit_batches: int = COMMIT_BATCHES,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._commits = commits
+        self._commit_batches = commit_batches
+        # batch -> (its state and the states of its dispatches when counted, the counts): a
+        # dispatch's count changes only with its report, so only with a state of the batch.
+        self._counts: dict[
+            str, tuple[tuple[str, tuple[tuple[str, str], ...]], Mapping[str, int] | None]
+        ] = {}
         self._settle_port = settled
         self._timing = timing
         self._observation = observation
@@ -222,6 +234,37 @@ class LiveSteps:
             found.append(replace(entry, execution=summary))
         return tuple(found)
 
+    async def _counted(
+        self, roster: tuple[RosterDispatch, ...]
+    ) -> tuple[RosterDispatch, ...]:
+        """The roster with the commits of its dispatches, counted once per batch state: at most
+        `commit_batches` batches are read in one tick."""
+        if self._commits is None:
+            return roster
+        keys: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {}
+        for entry in roster:
+            state, pairs = keys.get(entry.batch_id, (entry.batch_state, ()))
+            keys[entry.batch_id] = (state, (*pairs, (entry.dispatch_id, entry.state)))
+        for gone in self._counts.keys() - keys.keys():
+            del self._counts[gone]
+        budget = self._commit_batches
+        for batch_id, key in keys.items():
+            cached = self._counts.get(batch_id)
+            if (cached is not None and cached[0] == key) or budget <= 0:
+                continue
+            budget -= 1
+            try:
+                self._counts[batch_id] = (key, await self._commits(batch_id))
+            except WorkerLedgerUnavailable:
+                continue  # Unknown this tick; counted again on a later one.
+        found: list[RosterDispatch] = []
+        for entry in roster:
+            cached = self._counts.get(entry.batch_id)
+            counts = cached[1] if cached is not None else None
+            count = counts.get(entry.dispatch_id) if counts is not None else None
+            found.append(entry if count is None else replace(entry, commits=count))
+        return tuple(found)
+
     async def subscribe(self) -> AsyncGenerator[RosterItem | StepsItem, None]:
         """The roster and the steps until the subscriber stops."""
         await self._events.ensure_started()
@@ -248,8 +291,8 @@ class LiveSteps:
                 page = self._events.read_after(position, _BATCH_EVENTS)
             roster = roster_from_view(page.view if page is not None else None)
             await self._settle(roster)
-            roster = await self._executed(
-                await self._observed(await self._timed(roster))
+            roster = await self._counted(
+                await self._executed(await self._observed(await self._timed(roster)))
             )
             source = (
                 "available" if page is not None and page.available else "unavailable"

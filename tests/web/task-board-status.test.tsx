@@ -39,7 +39,7 @@ const column = (id: string) => document.querySelector(`[data-board-col="${id}"]`
 const targets = () =>
   [...document.querySelectorAll("[data-board-col]")].map((col) => [
     col.getAttribute("data-board-col"),
-    col.classList.contains("drop-ok") ? "ok" : col.classList.contains("drop-no") ? "no" : "",
+    col.classList.contains("ds-bd-drop-ok") ? "ok" : col.classList.contains("ds-bd-drop-no") ? "no" : "",
   ]);
 const notice = () => document.querySelector("#board-move-notice");
 const starts = (socket: FakeSocket) => socket.sent.filter((body) => body.type === "job.start");
@@ -158,11 +158,11 @@ describe("the Task Board status change", () => {
     expect(document.querySelector('[data-board-state="loading"]')).toBeNull();
     expect(overlay()?.getAttribute("role")).toBe("status");
     expect(overlay()?.textContent).toContain("Идёт обновление…");
-    expect(overlay()?.querySelector(".board-mascot")).not.toBeNull();
+    expect(overlay()?.querySelector(".ds-bd-mascot")).not.toBeNull();
     // No card around the mascot: it hops on its own floor shadow, hidden from assistive tech.
-    expect(overlay()?.querySelector(".board-updating-card")).toBeNull();
-    expect(overlay()?.querySelector(".board-mascot-stage")?.getAttribute("aria-hidden")).toBe("true");
-    expect(overlay()?.querySelector(".board-mascot-stage .board-mascot-shadow")).not.toBeNull();
+    expect(overlay()?.querySelector(".ds-bd-updating-card")).toBeNull();
+    expect(overlay()?.querySelector(".ds-bd-mascot-stage")?.getAttribute("aria-hidden")).toBe("true");
+    expect(overlay()?.querySelector(".ds-bd-mascot-stage .ds-bd-mascot-shadow")).not.toBeNull();
     expect(overlay()?.contains(document.activeElement)).toBe(false);
 
     finish(socket, result({ result: "changed", message: "status::ready -> status::in-progress" }));

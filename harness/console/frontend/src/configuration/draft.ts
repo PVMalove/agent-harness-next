@@ -32,6 +32,18 @@ function withValue(document: JsonObject, path: readonly string[], value: unknown
   return { ...document, [head]: rest.length === 0 ? value : withValue(isObject(child) ? child : {}, rest, value) };
 }
 
+/** `document` without the key at `path`; unchanged when a key on the way is absent. */
+function withoutValue(document: JsonObject, path: readonly string[]): JsonObject {
+  const [head, ...rest] = path;
+  if (head === undefined || !Object.hasOwn(document, head)) return document;
+  if (rest.length === 0) {
+    const { [head]: _removed, ...kept } = document;
+    return kept;
+  }
+  const child = document[head];
+  return isObject(child) ? { ...document, [head]: withoutValue(child, rest) } : document;
+}
+
 /** The value at `path`, or undefined when a key on the way is absent. */
 export function valueAt(document: JsonObject, path: readonly string[]): unknown {
   let value: unknown = document;
@@ -52,6 +64,9 @@ export interface ConfigurationDraft {
   setText(file: ConfigName, text: string): void;
   /** Sets one value; refused (false) while the file's text is broken. */
   setValue(file: ConfigName, path: readonly string[], value: unknown): boolean;
+  /** Puts the served value back at `path` (or removes a key the served file lacks); refused
+      (false) while the file's text is broken. */
+  revert(file: ConfigName, path: readonly string[]): boolean;
   /** The leaf changes of every file against its served document. */
   changes: Change[];
   /** The first reason no change can be sent, or null. */
@@ -80,7 +95,14 @@ export function useConfigurationDraft(facts: ConfigurationFacts): ConfigurationD
     setText(file, pretty(withValue(edited, path, value)));
     return true;
   };
+  const revert = (file: ConfigName, path: readonly string[]) => {
+    const edited = document(file);
+    if (edited === null) return false;
+    const served = valueAt(facts.files[file].document, path);
+    setText(file, pretty(served === undefined ? withoutValue(edited, path) : withValue(edited, path, served)));
+    return true;
+  };
   const changes = CONFIG_NAMES.flatMap(fileChanges);
   const problem = CONFIG_NAMES.map(error).find((reason) => reason !== null) ?? null;
-  return { text, document, error, setText, setValue, changes, problem, reset: () => setTexts({}) };
+  return { text, document, error, setText, setValue, revert, changes, problem, reset: () => setTexts({}) };
 }

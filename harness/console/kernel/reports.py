@@ -22,11 +22,12 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ...gate_runner.gate_runner import parse_command_log
 from ...orchestration.core.constants import STATE_REL
 from ...orchestration.core.report_evidence import evidence_is_none
+from ...orchestration.core.state_view import read_with_batches
 from ...orchestration.ledger.lifecycle import (
     JsonObject,
     JsonValue,
@@ -38,6 +39,9 @@ from .export import MarkdownDocument, MarkdownSection
 from .home_snapshot import _bool, _fields, _int, _list, _optional, _str
 from .json_fields import strings, text
 from .status import Status
+
+if TYPE_CHECKING:
+    from ...orchestration.runtime_client import RuntimeClient
 
 REPORT_SECTIONS = ("Output", "Checks", "Risks", "Blockers", "Next action")
 # The Russian title a screen shows for each section; the English name stays the section's key in
@@ -106,6 +110,8 @@ class BatchSummary:
     pr_created_at: str = ""
     pr_url: str = ""
     pr_state: str = "unknown"
+    # The ticket title the tracker gives; "" while it is unknown (the ledger records none).
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -215,10 +221,12 @@ _DIRECTORIES = (
     "qa-lane/attempts",
 )
 # The runtime store answers each of these collections in one frame; all of them together, or the
-# dispatches and reports collections of a long-lived project, would not fit one.
-_STORE_COLLECTIONS = ("batches", "dispatch-status", "risk-assessments", "qa-lane")
-# The audit of a long-lived project can outgrow one frame, and the view uses it only for the first
-# write timestamps, so it is read last and its failure leaves the view without those timestamps.
+# batches, dispatches and reports collections of a long-lived project, would not fit one. The
+# batches are read by path through their plans (``read_with_batches``).
+_STORE_COLLECTIONS = ("dispatch-status", "risk-assessments", "qa-lane")
+# The audit of a long-lived project outgrows one frame, so it is read by pages (ADR 0049). The view
+# uses it only for the first write timestamps: it is read last, and a failure to read it (a runtime
+# older than paged reads, whose whole answer would not fit one frame) leaves the view without them.
 _AUDIT_COLLECTION = "audit"
 # The dispatch and report records are read by path, this many paths per ``state.read``.
 STORE_PATH_CHUNK = 100
@@ -237,19 +245,19 @@ class StoreUnreadable(Exception):
     """The runtime store did not answer a ``state.read`` of the view."""
 
 
-def _runtime_read(repo: Path, timeout_seconds: float) -> StoreRead:
+def _runtime_read(client: RuntimeClient, timeout_seconds: float) -> StoreRead:
     """``state.read`` through the project's runtime; the console never starts the runtime."""
     from ...orchestration.runtime_client import (
-        RuntimeClient,
         RuntimeClientError,
         read_state,
+        read_state_pages,
     )
 
-    client = RuntimeClient(repo)
-
     def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+        # The audit is read by pages; every other read fits one frame.
+        paged = list(collections) == [_AUDIT_COLLECTION] and not paths
         try:
-            return read_state(
+            return (read_state_pages if paged else read_state)(
                 client,
                 {"collections": list(collections), "paths": list(paths)},
                 operation_id=f"console.ledger-{uuid.uuid4().hex}",
@@ -266,7 +274,8 @@ def _runtime_read(repo: Path, timeout_seconds: float) -> StoreRead:
 def _store_records(read: StoreRead) -> dict[str, list[JsonObject]]:
     """The records of the view from the runtime store, by directory and in path order.
 
-    A dispatch and its report are read by the id that a batch entry or a dispatch status names."""
+    Every batch is read by path through its plan; a dispatch and its report are read by the id
+    that a batch entry or a dispatch status names."""
     found: dict[str, list[JsonObject]] = {directory: [] for directory in _DIRECTORIES}
 
     def add(records: Mapping[str, object]) -> None:
@@ -275,6 +284,7 @@ def _store_records(read: StoreRead) -> dict[str, list[JsonObject]]:
             if directory in found and isinstance(record, dict):
                 found[directory].append(cast(JsonObject, record))
 
+    add(read_with_batches(read))
     for collection in _STORE_COLLECTIONS:
         add(read([collection], []))
     ids = {
@@ -344,7 +354,14 @@ def load_ledger_view(
     state = repo / STATE_REL
     if store_is_authority(state):
         try:
-            records = _store_records(store_read or _runtime_read(repo, read_timeout))
+            if store_read is not None:
+                records = _store_records(store_read)
+            else:
+                from ...orchestration.runtime_client import RuntimeClient
+
+                # The reads of one view share one connection and one ``hello``.
+                with RuntimeClient(repo) as client:
+                    records = _store_records(_runtime_read(client, read_timeout))
         except StoreUnreadable as exc:
             return LedgerView(unavailable=str(exc))
         return _build_view(records, ())

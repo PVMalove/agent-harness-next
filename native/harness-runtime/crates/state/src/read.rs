@@ -11,6 +11,12 @@
 //! collections: the store then selects those rows itself, so a command that reads one batch never
 //! reads or validates the records of the other batches. The filter is part of the same read
 //! transaction, so a filtered answer comes from the same snapshot as an unfiltered one.
+//!
+//! A request may also name a `page` (`{"after": <path>, "limit": <n>}`, both optional) beside its
+//! collections: the answer then holds the records after `after` in path order, at most `limit` of
+//! them and never more than one frame, and `next` names the path to read on from (ADR 0049). A
+//! collection larger than one frame, the `audit` of a long history, is read whole in several
+//! requests; the readers of one snapshot see one store, and the others compare the revisions.
 
 use std::path::Path;
 
@@ -69,6 +75,10 @@ pub struct Answer {
     pub revisions: Map<String, Value>,
     /// The snapshot the answer came from, when the request opened or named one.
     pub snapshot: Option<String>,
+    /// Whether the request named a `page`: the answer then holds one page of its collections.
+    pub paged: bool,
+    /// The path the next page reads on from, when records remain after this page.
+    pub next: Option<String>,
 }
 
 /// One read transaction of the store: a read-only connection inside `BEGIN`, after its first
@@ -95,6 +105,15 @@ pub struct Wanted {
     collections: Vec<String>,
     paths: Vec<String>,
     filter: Option<Filter>,
+    page: Option<Page>,
+}
+
+/// One page of a collection read: the records after `after` in path order, at most `limit` of
+/// them and never more than fit one frame.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Page {
+    pub after: Option<String>,
+    pub limit: Option<usize>,
 }
 
 /// The store-side filter of one read: the batch and/or the dispatch a command asks for. Both
@@ -577,7 +596,7 @@ pub fn wanted(payload: Option<&Value>, extra: &[&str]) -> Result<Wanted, ReadErr
         ));
     };
     if let Some(unknown) = members.keys().find(|key| {
-        !matches!(key.as_str(), "collections" | "paths" | "filter")
+        !matches!(key.as_str(), "collections" | "paths" | "filter" | "page")
             && !extra.contains(&key.as_str())
     }) {
         return Err(ReadError::Malformed(format!(
@@ -615,10 +634,22 @@ pub fn wanted(payload: Option<&Value>, extra: &[&str]) -> Result<Wanted, ReadErr
             )));
         }
     }
+    let page = page_of(members)?;
+    if page.is_some() {
+        if !paths.is_empty() {
+            return Err(ReadError::Malformed(
+                "page reads collections, not named paths".to_owned(),
+            ));
+        }
+        if collections.is_empty() {
+            return Err(ReadError::Malformed("page needs a collection".to_owned()));
+        }
+    }
     Ok(Wanted {
         collections,
         paths,
         filter,
+        page,
     })
 }
 
@@ -662,6 +693,9 @@ impl Snapshot {
     /// See [`ReadError`].
     pub fn answer(&self, wanted: &Wanted) -> Result<Answer, ReadError> {
         let answer = self.unbounded(wanted)?;
+        if let Some(page) = &wanted.page {
+            return paginate(answer, page, MAX_ANSWER_BYTES);
+        }
         let size: usize = answer
             .records
             .iter()
@@ -699,6 +733,8 @@ impl Snapshot {
             records,
             revisions,
             snapshot: None,
+            paged: false,
+            next: None,
         })
     }
 
@@ -724,14 +760,118 @@ impl Snapshot {
     }
 }
 
+/// The page of a `state.read` payload: absent, or an object with an optional `after` (a record
+/// path) and an optional `limit` (a positive integer).
+fn page_of(members: &Map<String, Value>) -> Result<Option<Page>, ReadError> {
+    let value = match members.get("page") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => value,
+    };
+    let Value::Object(fields) = value else {
+        return Err(ReadError::Malformed("page must be an object".to_owned()));
+    };
+    if let Some(unknown) = fields
+        .keys()
+        .find(|key| !matches!(key.as_str(), "after" | "limit"))
+    {
+        return Err(ReadError::Malformed(format!(
+            "unknown page field {unknown:?}"
+        )));
+    }
+    let after = match fields.get("after") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) if valid_path(path) => Some(path.clone()),
+        Some(_) => {
+            return Err(ReadError::Malformed(
+                "page.after must be a record path".to_owned(),
+            ));
+        }
+    };
+    let limit = match fields.get("limit") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => match number.as_u64().map(usize::try_from) {
+            Some(Ok(limit)) if limit > 0 => Some(limit),
+            _ => {
+                return Err(ReadError::Malformed(
+                    "page.limit must be a positive integer".to_owned(),
+                ));
+            }
+        },
+        Some(_) => {
+            return Err(ReadError::Malformed(
+                "page.limit must be a positive integer".to_owned(),
+            ));
+        }
+    };
+    Ok(Some(Page { after, limit }))
+}
+
+/// The bytes a record takes in an answer: its path, its JSON and the revision of its row.
+fn answer_bytes(path: &str, record: &Value, revision: Option<&Value>) -> usize {
+    path.len()
+        + record.to_string().len()
+        + revision.map_or(0, |revision| path.len() + revision.to_string().len())
+}
+
+/// One page of `answer`: the records after `page.after` in path order, at most `page.limit` of
+/// them and at most `budget` bytes, and the path the next page reads on from.
+///
+/// # Errors
+/// `TooLarge` when the first record of the page alone exceeds `budget`.
+fn paginate(answer: Answer, page: &Page, budget: usize) -> Result<Answer, ReadError> {
+    let Answer {
+        revision,
+        generation_revision,
+        records,
+        mut revisions,
+        snapshot,
+        ..
+    } = answer;
+    let limit = page.limit.unwrap_or(usize::MAX);
+    let mut kept = Map::new();
+    let mut kept_revisions = Map::new();
+    let mut size = 0;
+    let mut next = None;
+    // `Map` keeps its keys in order, so the records come in path order.
+    for (path, record) in records {
+        if page.after.as_ref().is_some_and(|after| path <= *after) {
+            continue;
+        }
+        let row_revision = revisions.remove(&path);
+        let bytes = answer_bytes(&path, &record, row_revision.as_ref());
+        if kept.len() == limit || size + bytes > budget {
+            if kept.is_empty() {
+                return Err(ReadError::TooLarge);
+            }
+            next = kept.keys().next_back().cloned();
+            break;
+        }
+        size += bytes;
+        if let Some(row_revision) = row_revision {
+            kept_revisions.insert(path.clone(), row_revision);
+        }
+        kept.insert(path, record);
+    }
+    Ok(Answer {
+        revision,
+        generation_revision,
+        records: kept,
+        revisions: kept_revisions,
+        snapshot,
+        paged: true,
+        next,
+    })
+}
+
 /// Answer one `state.read` request for the store of `state`, in a read transaction of its own.
 ///
-/// The payload is `{"collections": [...], "paths": [...], "filter": {...}}`: a collection is a
-/// record directory of the legacy generation (`batches`, `dispatch-status`, `qa-lane`, `audit`,
-/// `reports`, ...), a path is one record file relative to the generation, and an optional `filter`
-/// (`batch_id` and/or `dispatch_id`, only with `batches`, `plans`, `dispatches` and
-/// `dispatch-status`) makes the store select the rows itself. A path that holds no record is left
-/// out.
+/// The payload is `{"collections": [...], "paths": [...], "filter": {...}, "page": {...}}`: a
+/// collection is a record directory of the legacy generation (`batches`, `dispatch-status`,
+/// `qa-lane`, `audit`, `reports`, ...), a path is one record file relative to the generation, and
+/// an optional `filter` (`batch_id` and/or `dispatch_id`, only with `batches`, `plans`,
+/// `dispatches` and `dispatch-status`) makes the store select the rows itself. An optional `page`
+/// (`after`, `limit`, only with collections) answers one page of them in path order. A path that
+/// holds no record is left out.
 ///
 /// # Errors
 /// See [`ReadError`].
@@ -754,4 +894,68 @@ pub fn read(
     let answer = snapshot.answer(&wanted);
     snapshot.close();
     answer
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map, Value, json};
+
+    use super::{Answer, Page, ReadError, paginate};
+
+    fn answer(records: &[(&str, Value)]) -> Answer {
+        Answer {
+            revision: 7,
+            generation_revision: 3,
+            records: records
+                .iter()
+                .map(|(path, record)| ((*path).to_owned(), record.clone()))
+                .collect(),
+            revisions: Map::new(),
+            snapshot: None,
+            paged: false,
+            next: None,
+        }
+    }
+
+    #[test]
+    fn a_page_ends_before_the_record_that_would_overflow_its_budget() {
+        let whole = answer(&[
+            ("audit/a.json", json!({"x": "1234"})),
+            ("audit/b.json", json!({"x": "1234"})),
+            ("audit/c.json", json!({"x": "1234"})),
+        ]);
+        // One record takes 12 bytes of path and 12 of JSON.
+        let page = paginate(whole, &Page::default(), 50).unwrap();
+
+        assert_eq!(
+            page.records.keys().collect::<Vec<_>>(),
+            ["audit/a.json", "audit/b.json"]
+        );
+        assert_eq!(page.next.as_deref(), Some("audit/b.json"));
+        assert_eq!(page.revision, 7);
+        assert_eq!(page.generation_revision, 3);
+    }
+
+    #[test]
+    fn a_record_larger_than_the_budget_is_too_large() {
+        let whole = answer(&[("audit/a.json", json!({"x": "1234"}))]);
+
+        let refused = paginate(whole, &Page::default(), 10);
+
+        assert!(matches!(refused, Err(ReadError::TooLarge)));
+    }
+
+    #[test]
+    fn the_last_page_names_no_next() {
+        let whole = answer(&[("audit/a.json", json!({})), ("audit/b.json", json!({}))]);
+        let page = Page {
+            after: Some("audit/a.json".to_owned()),
+            limit: Some(1),
+        };
+
+        let last = paginate(whole, &page, 1_000).unwrap();
+
+        assert_eq!(last.records.keys().collect::<Vec<_>>(), ["audit/b.json"]);
+        assert_eq!(last.next, None);
+    }
 }

@@ -678,7 +678,11 @@ V3_CONTEXT_PACKAGE_FIELDS = V2_CONTEXT_PACKAGE_FIELDS | {
 }
 # Schema version 4 (issue #1314): a package names the token estimator version that computed its
 # estimated_tokens. A version 3 record has no such field and reads as utf8-bytes-per-2-v1.
-CONTEXT_PACKAGE_FIELDS = V3_CONTEXT_PACKAGE_FIELDS | {"token_estimator_version"}
+V4_CONTEXT_PACKAGE_FIELDS = V3_CONTEXT_PACKAGE_FIELDS | {"token_estimator_version"}
+# Schema version 5 (issue #1417): `map_selection` records the files the task map left out and why,
+# and a symbol graph node names its low-confidence references. A version 4 record has neither; the
+# console reads its edge confidence as unknown.
+CONTEXT_PACKAGE_FIELDS = V4_CONTEXT_PACKAGE_FIELDS | {"map_selection"}
 # Schema version 1 (issue #274): before build_context_package delegated its graph/signatures to
 # Repo Map, a package had no schema_version/parser/parser_provenance. Kept valid for one schema
 # version so an already-persisted v1 record still reads back.

@@ -1,4 +1,34 @@
 {
+  "diff_stats": {
+    ".agents/skills/research/SKILL.md": {
+      "added": 12,
+      "removed": 0
+    },
+    ".agents/skills/tdd/SKILL.md": {
+      "added": 3,
+      "removed": 1
+    },
+    ".claude/rules/technical-english.md": {
+      "added": 0,
+      "removed": 4
+    },
+    ".harness/instructions/git-workflow.md": {
+      "added": 5,
+      "removed": 2
+    },
+    ".harness/orchestration/roles/developer.md": {
+      "added": 2,
+      "removed": 2
+    },
+    ".harness/project.json": {
+      "added": 1,
+      "removed": 1
+    },
+    "AGENTS.md": {
+      "added": 1,
+      "removed": 1
+    }
+  },
   "drift": {
     "added": [
       ".agents/skills/research/SKILL.md"

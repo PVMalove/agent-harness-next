@@ -141,6 +141,38 @@ class FeaturesCollector(Protocol):
     def __call__(self, repo: Path, /) -> dict[str, object]: ...
 
 
+class FmeaCollector(Protocol):
+    """The FMEA screen (`kernel.fmea_snapshot.collect_fmea`): the failure modes of the shipped
+    catalog, the integrity of its artifacts and the hook reason codes; never writes."""
+
+    def __call__(self, repo: Path, /) -> dict[str, object]: ...
+
+
+class SkillProfilesCollector(Protocol):
+    """«Профили скиллов» (`kernel.skill_profiles_snapshot.collect_skill_profiles`): the profile
+    file, its lock sync state, the installed skills and the start-context estimate; never writes."""
+
+    def __call__(self, repo: Path, /) -> dict[str, object]: ...
+
+
+class BatchCommitsReader(Protocol):
+    """«Коммиты» of one batch (`infrastructure.batch_git.read_batch_commits`): its commits over
+    the integration base, its uncommitted files and its publication state; None for an unknown
+    batch. Runs bounded local Git reads only; never writes or fetches."""
+
+    def __call__(self, repo: Path, batch_id: str, /) -> dict[str, object] | None: ...
+
+
+class ContextMapReader(Protocol):
+    """The repo map of a batch's Context Package (`infrastructure.batch_git.read_context_map`):
+    the package of `dispatch_id`, or the newest one of the batch for an empty id; None when the
+    batch, the dispatch or its package is unknown. Reads ledger records only."""
+
+    def __call__(
+        self, repo: Path, batch_id: str, dispatch_id: str, /
+    ) -> dict[str, object] | None: ...
+
+
 class JobExecutor(Protocol):
     """Emit on the event loop, and finish all output callbacks before returning an exit code.
 

@@ -40,7 +40,7 @@ describe("the shell header and menu counters", () => {
       ...(fixture as unknown as HomeSnapshot),
       health: { ok: 1, warn: 1, fail: 2, skipped: 0 },
       drift_counts: { total: 3, added: 1, missing: 0, package_changed: 2, local_changed: 0, conflict: 0, retired: 0 },
-      repo_map: { tier: "full", message: "", head_map: null, stale_map: null },
+      repo_map: { tier: "full", message: "", head_map: null, stale_map: null, languages: [] },
     };
     expect(menuCounter("diagnostics", snapshot)).toEqual({ text: "2", css: "err" });
     expect(menuCounter("update-harness", snapshot)).toEqual({ text: "3", css: "warn" });
@@ -78,7 +78,7 @@ describe("the shell", () => {
       "Работа",
       "Контекст",
     ]);
-    expect([...groups].map((group) => group.querySelectorAll("a").length)).toEqual([4, 5, 4]);
+    expect([...groups].map((group) => group.querySelectorAll("a").length)).toEqual([4, 4, 5]);
     const links = within(nav).getAllByRole("link");
     expect(links).toHaveLength(13);
     expect(links.filter((link) => link.getAttribute("aria-current") === "page")).toEqual([
@@ -124,9 +124,9 @@ describe("the shell", () => {
     const current = within(navigation()).getByRole("link", { name: "Harness" });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Harness");
-    // The command panel lives in the "Команды" tab, mounted even while another tab is shown.
-    expect(screen.getAllByRole("heading", { level: 2, name: "Команды", hidden: true }).length).toBeGreaterThan(0);
-    expect(document.querySelector(".command-panel")?.closest("main")).toBeTruthy();
+    // The command catalog lives in the «Обслуживание и команды» tab, mounted even while another tab is shown.
+    expect(screen.getAllByRole("heading", { level: 2, name: "Каталог команд Harness", hidden: true }).length).toBeGreaterThan(0);
+    expect(document.querySelector("#harness-commands")?.closest("main")).toBeTruthy();
     expect(screen.queryByText("Этот раздел ещё недоступен в веб-консоли")).toBeNull();
   });
 
@@ -153,7 +153,8 @@ describe("the shell", () => {
     const current = within(navigation()).getByRole("link", { name: "Ход работы" });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ход работы");
-    expect(screen.getByRole("tablist", { name: "Вкладки сессии" })).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "Ход работы" })).toBeTruthy();
+    expect(document.querySelector("#work-sessions")?.closest("main")).toBeTruthy();
     expect(document.querySelector("#work-session")?.closest("main")).toBeTruthy();
     expect(screen.queryByText("Этот раздел ещё недоступен в веб-консоли")).toBeNull();
   });
@@ -174,13 +175,12 @@ describe("the shell", () => {
     expect(document.body.classList.contains("nav-open")).toBe(true);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(scrim.hidden).toBe(false);
-    // The open menu is modal: the page and the footer behind it are inert, focus is in the menu.
-    expect(document.getElementById("content")!.inert).toBe(true);
-    expect(document.querySelector<HTMLElement>(".ds-foot")!.inert).toBe(true);
+    // The open menu is modal: the column behind it is inert, focus is in the menu.
+    expect(document.querySelector<HTMLElement>(".ds-col")!.inert).toBe(true);
     expect(document.getElementById("navigation")!.contains(document.activeElement)).toBe(true);
     act(() => fireEvent.click(scrim));
     expect(document.body.classList.contains("nav-open")).toBe(false);
-    expect(document.getElementById("content")!.inert).toBe(false);
+    expect(document.querySelector<HTMLElement>(".ds-col")!.inert).toBe(false);
 
     act(() => fireEvent.click(toggle));
     act(() => fireEvent.keyDown(document, { key: "Escape" }));
@@ -189,7 +189,7 @@ describe("the shell", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  test("the narrow header switches the language with one button that names its action", () => {
+  test("the sidebar switches the language with one button that names its action", () => {
     renderApp();
     const one = screen.getByRole("button", { name: "RU · Переключить на английский" });
     expect(one.textContent).toBe("RU");
@@ -223,12 +223,10 @@ describe("the shell", () => {
 
   test("the language switch translates the shell in place", () => {
     renderApp();
-    act(() => fireEvent.click(screen.getByRole("button", { name: "EN · Английский язык" })));
+    act(() => fireEvent.click(document.getElementById("language-toggle")!));
     const nav = screen.getByRole("navigation", { name: "Console sections" });
     expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("button", { name: "EN · English language" }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "EN · Switch to Russian" }).textContent).toBe("EN");
   });
 
   test("a skip link comes first and moves focus to the page without touching the route", async () => {
@@ -242,8 +240,8 @@ describe("the shell", () => {
     expect(window.location.hash).toBe("#/diagnostics");
   });
 
-  test("every page title equals its menu item (Home keeps the mockup's «Состояние харнесса»)", () => {
-    for (const item of NAV_ITEMS.filter((entry) => entry.route !== "")) {
+  test("every page title equals its menu item", () => {
+    for (const item of NAV_ITEMS) {
       window.location.hash = `#/${item.route}`;
       const { unmount } = renderApp();
       const link = within(navigation()).getAllByRole("link").find((node) => node.getAttribute("href") === `#/${item.route}`);
@@ -254,7 +252,7 @@ describe("the shell", () => {
   });
 });
 
-describe("the v3 shell contract", () => {
+describe("the v4 shell contract", () => {
   beforeEach(() => {
     window.location.hash = "#/";
     localStorage.clear();
@@ -263,9 +261,9 @@ describe("the v3 shell contract", () => {
 
   test("keeps the ids the e2e specs and shortcuts rely on", () => {
     renderApp();
-    for (const id of ["app", "navigation", "nav-collapse", "menu-toggle", "nav-scrim", "connection-state", "content", "foot-status"])
+    for (const id of ["app", "navigation", "nav-collapse", "menu-toggle", "nav-scrim", "connection-state", "content", "palette-open", "theme-toggle", "language-toggle"])
       expect(document.getElementById(id), id).not.toBeNull();
-    expect(document.getElementById("navigation")!.tagName).toBe("DIV");
+    expect(document.getElementById("navigation")!.tagName).toBe("ASIDE");
     expect(document.getElementById("navigation")!.getAttribute("role")).toBe("navigation");
   });
 
@@ -281,14 +279,41 @@ describe("the v3 shell contract", () => {
     expect(document.body.classList.contains("nav-collapsed")).toBe(false);
   });
 
-  test("a screen outside DS_ROUTES renders into the main area that keeps the old page style", async () => {
+  test("every menu route renders into the design-system main area", async () => {
     renderApp();
     await act(async () => {
       window.location.hash = "#/board";
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     const main = document.getElementById("content")!;
-    expect(main.className).toBe("ds-main ds-main--legacy");
+    expect(main.className).toBe("ds-main");
+  });
+
+  test("[ folds the rail outside inputs, and ⌘K opens the palette that jumps to a section", async () => {
+    renderApp();
+    act(() => fireEvent.keyDown(document, { key: "[" }));
+    expect(document.getElementById("app")!.dataset.collapsed).toBe("1");
+    expect(screen.getByRole("button", { name: "Развернуть меню" }).dataset.mark).toBe("H›");
+    act(() => fireEvent.keyDown(document, { key: "[" }));
+    expect(document.getElementById("app")!.dataset.collapsed).toBeUndefined();
+    act(() => fireEvent.keyDown(document, { key: "k", ctrlKey: true }));
+    const dialog = screen.getByRole("dialog", { name: "Командная палитра" });
+    const input = within(dialog).getByRole("textbox");
+    act(() => fireEvent.change(input, { target: { value: "fmea" } }));
+    expect(within(dialog).getAllByRole("option").map((option) => option.querySelector("b")?.textContent)).toEqual(["FMEA"]);
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe("#/fmea");
+  });
+
+  test("the theme button flips between the light sun and the dark crescent", () => {
+    renderApp();
+    const button = document.getElementById("theme-toggle")!;
+    const before = button.querySelector("svg")!.getAttribute("data-theme-icon");
+    act(() => fireEvent.click(button));
+    const after = button.querySelector("svg")!.getAttribute("data-theme-icon");
+    expect(new Set([before, after])).toEqual(new Set(["sun", "moon"]));
+    expect(document.documentElement.dataset.theme).toBe(after === "moon" ? "dark" : "light");
   });
 });
 

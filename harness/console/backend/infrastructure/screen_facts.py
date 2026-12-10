@@ -12,7 +12,7 @@ import shutil
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from ....health.report_json import to_json
@@ -22,8 +22,10 @@ from ....storage import storage_root
 from ...kernel import data as console_data
 from ...kernel.batch_history import History, load_history
 from ...kernel.configuration_snapshot import (
+    adapter_cli,
     collect_configuration,
     list_versions,
+    read_hook_policy,
     read_version,
 )
 from ...kernel.configuration_wizard import wizard_parameters
@@ -37,32 +39,52 @@ from ...kernel.maintenance import load_maintenance
 from ...kernel.open_project_snapshot import Candidate, OpenProjectFacts
 from ...kernel.project_target import (
     ProjectTarget,
+    capability_contents,
     capability_options,
     inspect_target,
     installation_blockers,
 )
 from ...kernel.pr_timings import load_reports_view
-from ...kernel.repo_map import cached_map, head_commit, latest_cached_map
-from ...kernel.repo_map_coverage import excluded_files
+from ...kernel.repo_map import head_commit, head_maps
+from ...kernel.repo_map_coverage import selection_counts
 from ...kernel.repo_map_settings import language_files, memory_status, tier_setting
 from ...kernel.repo_map_snapshot import RepoMapFacts
 from ...kernel.reports import LedgerView, load_ledger_view
 from ...kernel.runner import CommandRunner, capturing_runner
-from ...kernel.update_harness_snapshot import UpdateHarnessFacts
+from ...kernel.update_harness_snapshot import UpdateHarnessFacts, diff_paths
 from ....health.project_tracker import ProjectTracker, resolve_project_tracker
 from ....orchestration.ledger.lifecycle import STORE_LEDGER_VERSION
 from ....orchestration.runtime_client import RuntimeClient, RuntimeClientError
-from .home_facts import RUNTIME_DOWN, RUNTIME_TIMEOUT_SECONDS, runtime_reason, store_facts
+from .candidate_facts import candidate_files
+from .clock import monotonic
+from .home_facts import (
+    RUNTIME_DOWN,
+    RUNTIME_TIMEOUT_SECONDS,
+    TITLES,
+    TicketTitles,
+    runtime_reason,
+    store_facts,
+)
 
 
-def collect_ledger(repo: Path) -> LedgerView:
+def _titled(repo: Path, view: LedgerView, titles: TicketTitles) -> LedgerView:
+    """`view` with the tracker titles of its batch tickets read so far. A missing title is read
+    in the background, as on Home: a later snapshot shows it."""
+    refs = [batch.ticket for batch in view.batches]
+    titles.request(repo, refs)
+    known = titles.known(repo, refs)
+    view.batches[:] = [replace(batch, title=known.get(batch.ticket, "")) for batch in view.batches]
+    return view
+
+
+def collect_ledger(repo: Path, titles: TicketTitles = TITLES) -> LedgerView:
     """The ledger as the Reports screen reads it, without PR timings."""
-    return load_ledger_view(repo)
+    return _titled(repo, load_ledger_view(repo), titles)
 
 
-def collect_ledger_online(repo: Path) -> LedgerView:
+def collect_ledger_online(repo: Path, titles: TicketTitles = TITLES) -> LedgerView:
     """The ledger with the PR timings of the project's tracker."""
-    return load_reports_view(repo)
+    return _titled(repo, load_reports_view(repo), titles)
 
 
 def read_lock(repo: Path) -> dict[str, object]:
@@ -271,12 +293,20 @@ def maintenance_facts(repo: Path) -> dict[str, object]:
 
 
 def repo_map_facts(repo: Path) -> dict[str, object]:
-    """HEAD, the map cached for it, the tier, the parser bundle (null when it cannot be read),
+    """HEAD, the general map cached for it (built without seeds) with how it was cut, the tier,
+    the parser bundle (null when it cannot be read),
     the latest cached map of another commit when HEAD has none (stale for HEAD),
-    the project languages, the memory status and the tracked files the map leaves out
-    (`git ls-tree`, read-only); never runs the Repo Map CLI."""
+    the project languages, the memory status and the tracked files the shown map (HEAD's, else
+    the stale one) leaves out (`git ls-tree`, read-only); never runs the Repo Map CLI."""
     head = head_commit(repo)
-    view = cached_map(repo, head) if head is not None else None
+    view, stale = head_maps(repo, head) if head is not None else (None, None)
+    # Without a map for HEAD the stale map is counted by the same (current) policy; how a
+    # general map was cut stays HEAD's alone.
+    shown = view if view is not None else stale
+    excluded, selection = (
+        selection_counts(repo, shown) if shown is not None else (None, None)
+    )
+    general = selection if view is not None else None
     try:
         parsers: ParserStatus | None = parser_status(repo)
     except Exception:  # an unreadable bundle is shown as unknown, never as installed
@@ -288,22 +318,46 @@ def repo_map_facts(repo: Path) -> dict[str, object]:
         memory=memory_status(repo),
         parsers=parsers,
         language_files=language_files(repo),
-        excluded=excluded_files(repo, view) if view is not None else None,
-        stale=latest_cached_map(repo, exclude=head) if head is not None and view is None else None,
+        excluded=excluded,
+        stale=stale,
+        general=general,
     ).to_payload()
 
 
 # «Открыть проект» lists at most this many sibling projects beside the served one.
 CANDIDATE_LIMIT = 20
+# The file facts of the candidates are read for at most this long; later ones are left unread.
+CANDIDATE_FACTS_SECONDS = 1.0
 
 
 def _installed(path: Path) -> bool:
     return (path / ".harness" / "harness.lock").is_file()
 
 
-def _candidates(repo: Path) -> tuple[Candidate, ...]:
+def _candidate(path: Path, current: bool, read: bool) -> Candidate:
+    """A candidate with the facts its files give when `read`, else with its path only."""
+    if not read:
+        return Candidate(str(path), _installed(path), current)
+    files = candidate_files(path)
+    return Candidate(
+        str(path),
+        _installed(path),
+        current,
+        files.worktree,
+        files.branch,
+        files.commit,
+        files.version,
+        files.tracker,
+        files.remote,
+    )
+
+
+def _candidates(
+    repo: Path, *, clock: Callable[[], float] = monotonic
+) -> tuple[Candidate, ...]:
     """The served project, then the Git projects beside it (a `.git` directory or worktree
-    file), by name; an unreadable parent lists only the served project."""
+    file), by name; an unreadable parent lists only the served project. The file facts of each
+    are read until `CANDIDATE_FACTS_SECONDS` pass; a later candidate keeps its path only."""
     try:
         siblings = sorted(
             path
@@ -312,19 +366,17 @@ def _candidates(repo: Path) -> tuple[Candidate, ...]:
         )
     except OSError:
         siblings = []
-    return (
-        Candidate(str(repo), _installed(repo), True),
-        *(
-            Candidate(str(path), _installed(path), False)
-            for path in siblings[:CANDIDATE_LIMIT]
-        ),
-    )
+    end = clock() + CANDIDATE_FACTS_SECONDS
+    found = [_candidate(repo, True, True)]
+    for path in siblings[:CANDIDATE_LIMIT]:
+        found.append(_candidate(path, False, clock() < end))
+    return tuple(found)
 
 
 def open_project_facts(repo: Path) -> dict[str, object]:
     """The installation state of the served project (the plan target and the blockers of every
-    capability, or why it cannot be installed into) and the candidate projects; reads files and
-    runs `git rev-parse`, never installs."""
+    capability, or why it cannot be installed into), the files, skills and hooks each capability
+    installs and the candidate projects; reads files and runs `git rev-parse`, never installs."""
     target: ProjectTarget | None = None
     blockers: dict[str, tuple[str, ...]] = {}
     error = ""
@@ -341,7 +393,7 @@ def open_project_facts(repo: Path) -> dict[str, object]:
     ) as exc:  # unreadable files: the plan stays unchecked, never unblocked
         blockers, error = {}, str(exc) or type(exc).__name__
     return OpenProjectFacts(
-        str(repo), target, error, blockers, _candidates(repo)
+        str(repo), target, error, blockers, _candidates(repo), capability_contents()
     ).to_payload()
 
 
@@ -349,15 +401,18 @@ def update_harness_facts(repo: Path) -> dict[str, object]:
     """The installed harness, the package version and the `harness diff --json` report (in a
     subprocess); a project without the harness is never diffed, and an unreadable report is
     null. The runtime-store facts and the ledger schema an update migrates to fill the
-    migration panel; reading them never migrates anything."""
+    migration panel; reading them never migrates anything. Every file the report lists carries
+    the lines the update adds and removes there."""
     state = harness_state(repo)
     drift = console_data.drift_report(repo) if state.installed else None
+    paths = sorted(diff_paths(drift))
     return UpdateHarnessFacts(
         state,
         console_data.harness_version(),
         drift,
         store=store_facts(repo),
         store_target_schema=STORE_LEDGER_VERSION,
+        diff_stats=console_data.update_diff_stats(repo, paths) if paths else {},
     ).to_payload()
 
 
@@ -371,11 +426,21 @@ def configuration_facts(repo: Path) -> dict[str, object]:
     adapter preview with the Settings wizard parameter catalog and the saved versions; never
     writes, recovers or creates the version store."""
     facts = collect_configuration(repo)
+    preview = facts.adapters.preview
     return {
         **facts.to_payload(),
         "wizard": wizard_parameters(repo, facts),
         "versions": list_versions(repo),
+        "hook_policy": read_hook_policy(repo),
+        "adapter_cli": adapter_cli(
+            [item["path"] for item in preview.adapters] if preview else [], _which_cli
+        ),
     }
+
+
+def _which_cli(name: str) -> str | None:
+    """A runtime CLI in `PATH`, then in `~/.local/bin`, where the Claude Code adapter looks too."""
+    return shutil.which(name) or shutil.which(name, path=str(Path.home() / ".local" / "bin"))
 
 
 def configuration_version_facts(repo: Path, identifier: str) -> dict[str, object]:

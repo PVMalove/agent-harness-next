@@ -1,0 +1,265 @@
+{
+  "config": {
+    "path": ".harness/skill-profiles.json",
+    "exists": true,
+    "document": {
+      "profiles": {
+        "core": {
+          "skills": [
+            "alpha",
+            "beta"
+          ]
+        },
+        "review": {
+          "skills": [
+            "gamma"
+          ],
+          "ignore_mentions": [
+            "alpha"
+          ]
+        }
+      },
+      "interactive": "core",
+      "worker": {
+        "default": "core",
+        "roles": {
+          "qa": "review"
+        }
+      },
+      "budget": {
+        "total_tokens": 5000,
+        "profiles": {
+          "review": 100
+        }
+      },
+      "context_window_tokens": 200000
+    },
+    "sha256": "3526867c5948c86fa35fd619db507bc90a5e2dfd99e3df06db89427b0f62733a",
+    "problems": []
+  },
+  "errors": [],
+  "warnings": [
+    "profile 'core': skill 'alpha' mentions /gamma outside the profile; add 'gamma' or list it in ignore_mentions"
+  ],
+  "lock": {
+    "path": ".harness/skill-profiles.lock.json",
+    "exists": false,
+    "state": "stale",
+    "drift": [
+      ".harness/skill-profiles.lock.json",
+      ".harness/skill-profiles/core/REGISTRY.md",
+      ".harness/skill-profiles/core/alpha",
+      ".harness/skill-profiles/core/beta",
+      ".harness/skill-profiles/review/REGISTRY.md",
+      ".harness/skill-profiles/review/gamma"
+    ],
+    "drift_count": 6
+  },
+  "orchestration_installed": true,
+  "roles": [
+    "developer",
+    "qa"
+  ],
+  "assignments": [
+    {
+      "scope": "interactive",
+      "role": null,
+      "profile": "core",
+      "effective": "core"
+    },
+    {
+      "scope": "worker.default",
+      "role": null,
+      "profile": "core",
+      "effective": "core"
+    },
+    {
+      "scope": "worker.roles.developer",
+      "role": "developer",
+      "profile": null,
+      "effective": "core"
+    },
+    {
+      "scope": "worker.roles.qa",
+      "role": "qa",
+      "profile": "review",
+      "effective": "review"
+    }
+  ],
+  "skills": [
+    {
+      "name": "alpha",
+      "hard": [
+        "beta"
+      ],
+      "soft": [
+        "gamma"
+      ],
+      "tokens": {
+        "claude": 13,
+        "codex": 13
+      },
+      "hidden": {
+        "claude": false,
+        "codex": false
+      }
+    },
+    {
+      "name": "beta",
+      "hard": [],
+      "soft": [],
+      "tokens": {
+        "claude": 12,
+        "codex": 12
+      },
+      "hidden": {
+        "claude": false,
+        "codex": false
+      }
+    },
+    {
+      "name": "gamma",
+      "hard": [],
+      "soft": [
+        "alpha"
+      ],
+      "tokens": {
+        "claude": 13,
+        "codex": 13
+      },
+      "hidden": {
+        "claude": false,
+        "codex": false
+      }
+    }
+  ],
+  "context": {
+    "token_estimator_version": "utf8-ascii-split-v2",
+    "context_window_tokens": 200000,
+    "config_problems": [],
+    "cells": [
+      {
+        "runtime": "claude",
+        "scope": "full",
+        "profile": null,
+        "budget_tokens": 5000,
+        "total_tokens": 52,
+        "window_share_percent": 0.0,
+        "skills": 3,
+        "by_kind": {
+          "instructions": 6,
+          "rule": 8,
+          "skill": 38
+        }
+      },
+      {
+        "runtime": "claude",
+        "scope": "interactive",
+        "profile": "core",
+        "budget_tokens": 5000,
+        "total_tokens": 39,
+        "window_share_percent": 0.0,
+        "skills": 2,
+        "by_kind": {
+          "instructions": 6,
+          "rule": 8,
+          "skill": 25
+        }
+      },
+      {
+        "runtime": "claude",
+        "scope": "worker.default",
+        "profile": "core",
+        "budget_tokens": 5000,
+        "total_tokens": 39,
+        "window_share_percent": 0.0,
+        "skills": 2,
+        "by_kind": {
+          "instructions": 6,
+          "rule": 8,
+          "skill": 25
+        }
+      },
+      {
+        "runtime": "claude",
+        "scope": "worker.roles.qa",
+        "profile": "review",
+        "budget_tokens": 100,
+        "total_tokens": 27,
+        "window_share_percent": 0.0,
+        "skills": 1,
+        "by_kind": {
+          "instructions": 6,
+          "rule": 8,
+          "skill": 13
+        }
+      },
+      {
+        "runtime": "codex",
+        "scope": "full",
+        "profile": null,
+        "budget_tokens": 5000,
+        "total_tokens": 55,
+        "window_share_percent": 0.0,
+        "skills": 3,
+        "by_kind": {
+          "instructions": 9,
+          "rule": 8,
+          "skill": 38
+        }
+      },
+      {
+        "runtime": "codex",
+        "scope": "interactive",
+        "profile": "core",
+        "budget_tokens": 5000,
+        "total_tokens": 42,
+        "window_share_percent": 0.0,
+        "skills": 2,
+        "by_kind": {
+          "instructions": 9,
+          "rule": 8,
+          "skill": 25
+        }
+      },
+      {
+        "runtime": "codex",
+        "scope": "worker.default",
+        "profile": "core",
+        "budget_tokens": 5000,
+        "total_tokens": 42,
+        "window_share_percent": 0.0,
+        "skills": 2,
+        "by_kind": {
+          "instructions": 9,
+          "rule": 8,
+          "skill": 25
+        }
+      },
+      {
+        "runtime": "codex",
+        "scope": "worker.roles.qa",
+        "profile": "review",
+        "budget_tokens": 100,
+        "total_tokens": 30,
+        "window_share_percent": 0.0,
+        "skills": 1,
+        "by_kind": {
+          "instructions": 9,
+          "rule": 8,
+          "skill": 13
+        }
+      }
+    ],
+    "base": {
+      "claude": {
+        "instructions": 6,
+        "rule": 8
+      },
+      "codex": {
+        "instructions": 9,
+        "rule": 8
+      }
+    }
+  }
+}

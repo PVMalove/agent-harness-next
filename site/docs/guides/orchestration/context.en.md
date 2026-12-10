@@ -49,6 +49,16 @@ Dependency cards use Repo Map signatures for direct local dependencies. If signa
 the token limit even after replacing files with indexes, the build ends with an error and does not silently truncate the package. You may set the legacy `--max-package-size-bytes` as an additional diagnostic,
 but it does not replace the token limit.
 
+With `schema_version` 5, a `symbol_graph` node lists its low-confidence references
+(`ambiguous-name-ref`) in `ambiguous_references` and `ambiguous_referenced_by`; any other reference
+is `unique-name-ref`, and an import is `import`. The `map_selection` field records which
+policy-allowed files the task map left out and why: `budget` means Repo Map did not fit the file
+into its budget, and `no-path` means no path reaches it from the starting files within
+`symbol_graph_depth`. The list names at most 200 paths; the counts are exact. Files that the policy
+itself excludes are only counted, never named. The field also keeps the `symbol_graph_depth` and
+`memory_max_tokens` of the build. A version 4 package still reads as before, and the console shows
+the confidence of its references as `unknown`.
+
 The package record is immutable, versioned, and hash-verifiable. It is shared within the batch. The same
 base/candidate reuses one package ID across the architect, developer, and continuation sessions.
 A new package is created only after a new candidate. The coordinator does not reuse a package if

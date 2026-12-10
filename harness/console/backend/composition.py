@@ -10,8 +10,9 @@ adapters into the use cases."""
 
 from __future__ import annotations
 
+import asyncio
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,8 @@ from ..kernel.catalog import (
     UPDATE_SEED_SELECTED,
 )
 from ..kernel.coordinator_catalog import COORDINATOR_COMMANDS
+from ..kernel.fmea_snapshot import collect_fmea
+from ..kernel.skill_profiles_snapshot import collect_skill_profiles
 from harness.orchestration.core.constants import LIVE_DISPATCH_STATES
 from .api.request_router import RequestRouter
 from .application.advisor import AdvisorService
@@ -36,11 +39,14 @@ from .application.jobs import JobService
 from .application.live_steps import POLL_SECONDS as STEPS_POLL_SECONDS
 from .application.live_steps import LiveSteps
 from .application.ports import (
+    BatchCommitsReader,
     Clock,
     ConfigurationCollector,
     ConfigurationVersionCollector,
     CommandSpec,
+    ContextMapReader,
     FeaturesCollector,
+    FmeaCollector,
     HarnessCollector,
     HealthCollector,
     HomeCollector,
@@ -53,8 +59,10 @@ from .application.ports import (
     RecoveryReader,
     RepoMapCollector,
     RouteReader,
+    SkillProfilesCollector,
     UpdateDiffReader,
     UpdateHarnessCollector,
+    WorkerLedgerUnavailable,
 )
 from .application.screens import ScreenService
 from .application.task_board import TaskBoardService
@@ -65,6 +73,14 @@ from .domain.approvals import DecisionsSnapshot
 from .domain.snapshots import HOME_TTL_SECONDS
 from .infrastructure import command_journal
 from .infrastructure.advisor import CliAdvisor
+from .infrastructure.batch_git import (
+    LedgerUnavailable,
+    RangeCache,
+    read_batch_commits,
+    read_context_map,
+    read_dispatch_commits,
+    run_git,
+)
 from .infrastructure.clock import monotonic, utc_now_iso
 from .infrastructure.discovery import Discovery
 from .infrastructure.event_journal import opener
@@ -142,6 +158,10 @@ def screen_service(
     configuration_version: ConfigurationVersionCollector | None = None,
     features: FeaturesCollector | None = None,
     board: TaskBoardService | None = None,
+    fmea: FmeaCollector | None = None,
+    skill_profiles: SkillProfilesCollector | None = None,
+    batch_commits: BatchCommitsReader | None = None,
+    context_map: ContextMapReader | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
     facts = CoordinatorFacts()
@@ -172,6 +192,12 @@ def screen_service(
             else configuration_version
         ),
         features=features_facts if features is None else features,
+        fmea=collect_fmea if fmea is None else fmea,
+        skill_profiles=(
+            collect_skill_profiles if skill_profiles is None else skill_profiles
+        ),
+        batch_commits=read_batch_commits if batch_commits is None else batch_commits,
+        context_map=read_context_map if context_map is None else context_map,
         board=(
             TaskBoardService(
                 repo, clock=clock, reader=TrackerBoardReader(), ledger=ledger
@@ -238,6 +264,11 @@ def job_service(repo: Path, *, executor: JobExecutor | None = None) -> JobServic
         "recovery": tuple(
             entry for entry in COORDINATOR_COMMANDS if entry.key in RECOVERY_COMMANDS
         ),
+        # «Ход работы» marks a closed batch for deletion from its batch header, behind the
+        # server's confirmation.
+        "agent-activity": tuple(
+            entry for entry in COORDINATOR_COMMANDS if entry.key == "batch-mark-delete"
+        ),
         # The Update Harness page runs these behind a confirmation.
         "update": (
             *(entry for entry in HARNESS_COMMANDS if entry.key in UPDATE_COMMANDS),
@@ -299,6 +330,27 @@ def worker_steps_query(
     )
 
 
+# The `base..head` commit lists the roster counts keep in memory: one per batch head, so a
+# ledger of a few hundred batches is listed once per server.
+COMMIT_RANGES = 512
+
+
+def roster_commits(
+    repo: Path,
+) -> Callable[[str], Coroutine[object, object, Mapping[str, int] | None]]:
+    """The commits each dispatch of a batch authored, read off the event loop with one shared
+    cache of commit ranges; a store read without an answer is an unavailable ledger."""
+    cache = RangeCache(COMMIT_RANGES)
+
+    async def count(batch_id: str) -> Mapping[str, int] | None:
+        try:
+            return await asyncio.to_thread(read_dispatch_commits, repo, batch_id, run_git, cache)
+        except LedgerUnavailable as exc:
+            raise WorkerLedgerUnavailable(str(exc)) from None
+
+    return count
+
+
 def live_steps(
     events: OrchestrationEvents,
     workers: WorkerStepsQuery,
@@ -317,6 +369,7 @@ def live_steps(
         observation=workers.observation,
         execution=workers.execution,
         settled=workers.settled,
+        commits=roster_commits(workers.repo),
     )
 
 

@@ -248,13 +248,24 @@ def _is_ignored(relative: str, ignored: frozenset[str]) -> bool:
 
 
 def _tree_files(root: Path) -> list[Path]:
-    return sorted(
-        item
-        for item in root.rglob("*")
-        if item.is_file()
-        and not RUNTIME_VOLATILE_PARTS.intersection(item.relative_to(root).parts)
-        and item.suffix != ".pyc"
-    )
+    """The files `root.rglob("*")` lists that are files (a symlink to a file included), without
+    bytecode and without anything a volatile part names. A volatile directory is never entered:
+    the runtime state under it holds tens of thousands of files that the pin never counts."""
+    files: list[Path] = []
+    for directory, directories, names in os.walk(root):
+        # Like rglob, os.walk lists a symlink to a directory but never descends into it.
+        directories[:] = [
+            name for name in directories if name not in RUNTIME_VOLATILE_PARTS
+        ]
+        for name in names:
+            item = Path(directory, name)
+            if (
+                name not in RUNTIME_VOLATILE_PARTS
+                and item.suffix != ".pyc"
+                and item.is_file()
+            ):
+                files.append(item)
+    return sorted(files)
 
 
 def _files_sha256(root: Path, files: list[Path]) -> str:

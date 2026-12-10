@@ -1,0 +1,261 @@
+/* Design v4 screen sheet: #/update-harness (docs/rfc/web-console-v4.md §3 R3, variant 3). Classes
+   start with ds-. The top island holds the versions, the CLI line with «Обновить» and the three
+   mode cards in one row; under it two islands: the file list (its list scrolls inside the island)
+   and the selected file with the pill tabs, whose diff fills the free height. A selection is a
+   filled background or an outline, never a left stripe. */
+
+/* Shared bits: a quiet pill with a dot, faint text */
+.ds-upd-pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ds-pill-bg);
+  color: var(--ds-muted);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ds-upd-pill-mono { font-family: var(--ds-mono); }
+.ds-upd-faint { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+
+/* Top island: versions, pills, command and the mode row */
+.ds-upd-strip { flex: none; gap: 9px; padding: 13px 15px; }
+.ds-upd-strip-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.ds-upd-strip-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--ds-display);
+  font-size: var(--ds-fs-3);
+  font-weight: 700;
+}
+.ds-upd-strip-run { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ds-upd-cmd { min-width: 0; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-upd-reason { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-upd-last { display: inline-flex; align-items: center; gap: 5px; color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-upd-last code { font-family: var(--ds-mono); }
+.ds-upd-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ds-upd-mode {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--ds-raised);
+  cursor: pointer;
+  transition: border-color 0.13s, background 0.13s;
+}
+.ds-upd-mode:hover { background: var(--ds-hover); }
+.ds-upd-mode[data-on="true"] { border-color: var(--ds-fg); background: var(--ds-surface); }
+.ds-upd-mode:focus-within { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.ds-upd-radio {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border: 1.5px solid var(--ds-control);
+  border-radius: 50%;
+}
+.ds-upd-mode[data-on="true"] .ds-upd-radio { border-color: var(--ds-fg); }
+.ds-upd-mode[data-on="true"] .ds-upd-radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ds-fg); }
+.ds-upd-mode-body { flex: 1; min-width: 0; }
+.ds-upd-mode-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ds-upd-mode-top b { font-size: var(--ds-fs-2); font-weight: 600; }
+.ds-upd-mode-body small { display: block; margin-top: 2px; color: var(--ds-muted); font-size: var(--ds-fs-1); line-height: 1.4; }
+
+/* The two islands under the strip */
+.ds-upd-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  gap: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.ds-upd-files,
+.ds-upd-detail { gap: 9px; min-height: 0; padding: 13px 15px; overflow: hidden; }
+.ds-upd-head { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 8px; }
+.ds-upd-head-main { flex: 1; min-width: 0; }
+.ds-upd-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--ds-display);
+  font-size: var(--ds-fs-3);
+  font-weight: 700;
+}
+.ds-upd-title code { min-width: 0; font-family: var(--ds-mono); font-size: var(--ds-fs-2); overflow-wrap: anywhere; }
+.ds-upd-meaning { margin: 2px 0 0; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+
+/* File list island */
+.ds-upd-filters { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: 4px; }
+.ds-app .ds-upd-fpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ds-muted);
+  font-family: var(--ds-sans);
+  font-size: var(--ds-fs-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.ds-app .ds-upd-fpill:hover { background: var(--ds-raised); color: var(--ds-fg); }
+.ds-app .ds-upd-fpill[aria-pressed="true"] { border-color: var(--ds-line-strong); background: var(--ds-surface); color: var(--ds-fg); }
+.ds-upd-list { position: relative; display: flex; flex: 1 1 0; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.ds-upd-group { display: flex; flex-direction: column; gap: 2px; }
+.ds-upd-group-label { margin: 0; padding: 7px 8px 2px; color: var(--ds-faint); font-size: var(--ds-fs-1); font-weight: 600; }
+.ds-upd-group:first-child .ds-upd-group-label { padding-top: 0; }
+.ds-app .ds-upd-file {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ds-fg);
+  font-family: var(--ds-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ds-app .ds-upd-file:hover { background: var(--ds-raised); }
+.ds-app .ds-upd-file[aria-pressed="true"] { background: var(--ds-hover); }
+.ds-upd-file-main { flex: 1; min-width: 0; }
+.ds-upd-file-main b,
+.ds-upd-file-main small { display: block; overflow: hidden; font-family: var(--ds-mono); text-overflow: ellipsis; white-space: nowrap; }
+.ds-upd-file-main b { font-size: var(--ds-fs-s); font-weight: 600; }
+.ds-upd-file-main small { color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-upd-stat { color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); white-space: nowrap; }
+.ds-upd-none { margin: 0; padding: 16px; color: var(--ds-faint); text-align: center; }
+
+/* Selected file island: tabs, the diff that fills the height, the decision strip */
+.ds-upd-detail > .ds-pipe { flex: none; }
+/* The tabs switch at once: a fading pill reads as low contrast to a check run right after the click. */
+.ds-upd-detail .ds-pipe-tab { transition: none; }
+.ds-upd-panel { display: flex; flex: 1 1 0; flex-direction: column; gap: 9px; min-height: 0; }
+.ds-upd-panel[hidden] { display: none; }
+/* The legacy sheet caps every pre at 360 px with a border: the diff fills the island instead. */
+.ds-upd-diff {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 11px 12px;
+  overflow: auto;
+  border: 0;
+  border-radius: 13px;
+  background: var(--ds-raised);
+  color: var(--ds-fg);
+  font-family: var(--ds-mono);
+  font-size: var(--ds-fs-s);
+  line-height: 1.62;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.ds-upd-line { display: block; padding: 0 4px; border-radius: 4px; }
+.ds-upd-add { background: var(--ds-ok-bg); color: var(--ds-ok); }
+.ds-upd-del { background: var(--ds-err-bg); color: var(--ds-err); }
+.ds-upd-hunk { color: var(--ds-faint); }
+.ds-upd-resolve {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--ds-raised);
+}
+.ds-upd-resolve > span:first-child { flex: 1 1 200px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-upd-resolve b { color: var(--ds-fg); }
+.ds-upd-resolve-actions,
+.ds-upd-seed-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+/* Seed and migration tabs */
+.ds-upd-tab { display: flex; flex: 1 1 0; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.ds-upd-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--ds-warn-bg);
+  color: var(--ds-muted);
+  font-size: var(--ds-fs-s);
+}
+.ds-upd-note b { color: var(--ds-fg); }
+.ds-upd-note .ds-btn { margin-top: 6px; }
+.ds-upd-seed-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ds-muted); font-size: var(--ds-fs-s); }
+.ds-upd-seeds,
+.ds-upd-steps { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ds-upd-seed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ds-raised);
+}
+.ds-upd-seed code { min-width: 0; font-family: var(--ds-mono); font-size: var(--ds-fs-1); overflow-wrap: anywhere; }
+.ds-upd-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--ds-raised);
+}
+.ds-upd-step b,
+.ds-upd-step small { display: block; }
+.ds-upd-step b { font-size: var(--ds-fs-2); font-weight: 600; }
+.ds-upd-step small { color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-upd-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ds-raised);
+  font-size: var(--ds-fs-s);
+}
+.ds-upd-kv-row { display: contents; }
+.ds-upd-kv dt { color: var(--ds-faint); }
+.ds-upd-kv dd { margin: 0; font-family: var(--ds-mono); font-size: var(--ds-fs-1); text-align: right; overflow-wrap: anywhere; }
+.ds-upd-foot { margin: 0; color: var(--ds-faint); font-size: var(--ds-fs-1); }
+.ds-upd-tab > .ds-upd-foot { margin-top: auto; }
+.ds-upd-foot code { font-family: var(--ds-mono); }
+
+/* Narrower windows: the modes and the islands stack, the page scrolls and the lists keep a height. */
+@media (max-width: 1100px) {
+  .ds-page[data-section="Update Harness"].ds-fit { height: auto; }
+  .ds-upd-modes,
+  .ds-upd-grid { grid-template-columns: minmax(0, 1fr); }
+  .ds-upd-grid { flex: none; }
+  .ds-upd-list { flex: none; max-height: 320px; }
+  .ds-upd-detail { min-height: 420px; }
+}

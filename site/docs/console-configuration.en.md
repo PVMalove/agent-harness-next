@@ -4,8 +4,11 @@ The console connects a Git repository, edits `project.json` and `orchestration.j
 result and saves configuration versions. It previews changes and asks before writing.
 Field definitions belong in [Settings](getting-started/settings/index.md).
 
-This guide describes the terminal interface. Its keyboard shortcuts and action names do not
-describe the layout of the web console.
+This guide describes the terminal interface. The web console works with the same data but looks
+different: a floating sidebar with 13 sections on the left (the `[` key collapses it), `⌘K` or
+`Ctrl+K` opens a palette to jump between sections, the tabs of a section are pills, and the theme
+switches in the top bar. The terminal's keyboard shortcuts and action names do not describe the
+layout of the web console.
 
 ## Connecting a project
 

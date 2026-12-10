@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
+
+from harness import skill_profiles
 
 from harness.configuration import (
     SECRET_MASK,
@@ -32,6 +36,7 @@ from .configuration import (
     preview_runtime_adapters,
 )
 from .configuration_snapshot import config_digest
+from .skill_profiles_snapshot import orchestration_installed
 
 _STALE = "Файл изменён другим процессом; загрузите внешние изменения и заново просмотрите итог"
 
@@ -230,6 +235,60 @@ def restore(repo: Path, request: str) -> str:
     return "Версия восстановлена. Обратный откат: " + backup.id
 
 
+def _write_atomically(path: Path, data: bytes) -> None:
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def apply_skill_profiles(repo: Path, request: str) -> str:
+    """Write `.harness/skill-profiles.json` (ADR 0044) from `{"document", "expected"}`: once the
+    file still has the `expected` digest (empty: no file) and the resolver accepts the document
+    against the installed skills and roles, the file is replaced atomically and the profile
+    directories and the lock are rebuilt by `skill_profiles.build`, as `harness health --fix`
+    does. The discovery links of the main checkout follow `interactive` after `harness update`."""
+    found = _request(request)
+    document, expected = found.get("document"), found.get("expected")
+    if not isinstance(expected, str):
+        raise ValueError("Запрос записи профилей скиллов без digest файла")
+    if not isinstance(document, dict):
+        raise ValueError("Профили скиллов должны быть JSON-объектом")
+    repo = repo.expanduser().resolve()
+    path = repo / skill_profiles.CONFIG_REL
+    if path.is_symlink():
+        raise ValueError(f"{skill_profiles.CONFIG_REL.as_posix()} — ссылка: запись отклонена")
+    current = path.read_bytes() if path.exists() else None
+    if config_digest(current) != expected:
+        raise StaleConfiguration(_STALE)
+    orchestration = orchestration_installed(repo)
+    resolution = skill_profiles.resolve(
+        document,
+        skill_profiles.disk_skills(repo),
+        skill_profiles.disk_roles(repo) if orchestration else None,
+    )
+    if resolution.errors:
+        raise ValueError("Профили скиллов отклонены: " + "; ".join(resolution.errors))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomically(path, (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode())
+    built = skill_profiles.build(repo, orchestration_enabled=orchestration)
+    return "\n".join(
+        [
+            f"{skill_profiles.CONFIG_REL.as_posix()} записан",
+            f"Пересобраны каталоги профилей и {skill_profiles.LOCK_REL.as_posix()}: "
+            f"{len(built.changed)} путей",
+            "Ссылки discovery переключит `harness update .`",
+        ]
+    )
+
+
 # The CLI operation name of every write.
 OPERATIONS: dict[str, Callable[[Path, str], str]] = {
     "save-draft": save_draft,
@@ -238,4 +297,5 @@ OPERATIONS: dict[str, Callable[[Path, str], str]] = {
     "adapters": apply_adapters,
     "recover": recover,
     "restore": restore,
+    "skill-profiles": apply_skill_profiles,
 }

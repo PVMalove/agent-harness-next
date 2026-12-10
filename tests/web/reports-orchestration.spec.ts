@@ -4,30 +4,35 @@
    confirmation that, cancelled, starts nothing. No screenshot baselines (ADR 0029).
 
    Manual mockup-conformance checklist (docs/design/web-console-mockups):
-   #reports (v3 shell)
-   - [ ] Page header: h1 «Отчёты», subtitle, the refresh icon and «Экспорт JSON» on the right.
-   - [ ] `reports-summary`: 4 stats and the `report-kpis` facts (Evidence полно, Stale evidence,
-         Задержка отчёта, QA с первого раза) with the snapshot time; risk and blocker tiles sit on
-         the «Качество» tab.
-   - [ ] Pipe tabs Отчёты / Evidence / Качество / Готовность, data from reports.* only.
-   - [ ] «Отчёты»: the list panel with type chips, one row (status select, search) and the TUI
-         filters folded under «Ещё фильтры»; compact rows (icon, role · ticket, status, HH:MM);
-         «Детали отчёта» in the mockup order with the QA lane and its folded log.
-   - [ ] «Готовность»: Release Gate rows with StatusIcon; a candidate opens the shared drawer with
-         Evidence, Качество and Готовность tabs.
-   - Deviations: the batch history and chronology stay on Orchestration; «Открыть отчёт» has no
-     reader in the web console (docs/design/web-console-mockups/parity-1066.md).
-   #orchestration (v3 shell, docs/rfc/web-console-v3/mockup)
-   - [ ] Page header with the refresh icon and «Отчёты» on the right; the summary (batches,
-         dispatch, active, attention) with the pipeline KPI facts and the snapshot time.
-   - [ ] Six pipe tabs: Конвейер (stage strip, dispatch queue with the Активные / Все scope and
-         every ticket, batch cards), Поток (the compact pipeline map 1200×270 and the flow figures),
-         Качество (figures, QA lane), Runtime (figures, «Lock ledger», Recovery / Container route,
-         «История batch»), Контейнер (dispatch containers by ledger state or the empty state),
-         Решения (gate figures and the pending human decisions).
-   - [ ] A chosen batch opens its chronology and is carried to Recovery and Container route.
-   - Deviations: the container state is the ledger's, not runtime liveness; the TUI command menu
-     is not reproduced (decisions cover the human gate).
+   #reports and #publish (v4 design, .harness mockup reports.html; docs/rfc/web-console-v4.md §3 R8)
+   - [ ] Page header: h1 «Отчёты и публикация», subtitle, the snapshot time, «Обновить» and
+         «Экспорт JSON» on the right; four KPI cards (role reports, first-pass QA, Evidence
+         completeness, Release Gate).
+   - [ ] Three pill tabs: Отчёты ролей / Публикация и Release Gate / Evidence и хронология, data
+         from reports.* only; `#/publish` opens the publication tab.
+   - [ ] «Отчёты ролей»: role chips, the status select, search and «Ещё» (batch, order); compact
+         rows (icon, role · ticket, status pill, HH:MM); batch chips that filter the list; the
+         report with its meta, folding cards, checks, conclusion and the QA lane with its log tail.
+   - [ ] «Публикация»: candidates (publish[]) and the other ledger batches, the candidate's
+         evidence and PR receipt; the Release candidate with gate facts, preflight, reasons and the
+         human decision; «Карточка кандидата» opens the drawer with Evidence, Качество, Готовность.
+   - [ ] «Evidence и хронология»: the matrix, completeness bars, QA runs, results by role and the
+         batch chronology.
+   - Deviations: «Стартовый промпт» shows the allowlisted dispatch brief (reports.brief, read when
+     the card is first opened), not the full worker prompt; a batch without a review report shows
+     no candidate instead of preflight rows.
+   #orchestration (v4 design, .harness mockup orchestration.html; docs/rfc/web-console-v4.md §3)
+   - [ ] Page header: the snapshot age and «Обновить» on the right; the KPI strip (batches,
+         dispatch, active, decisions and recovery).
+   - [ ] Five pill tabs: Конвейер (role strip, the Все тикеты / Batch / Dispatch queue with the
+         scope and role filters, batch cards), Поток и качество (the 1280×278 live scheme with the
+         node inspector, cycle, aging and quality islands), Runtime (figures, stage states, «Lock
+         ledger», «История batch»), Контейнеры и маршрут (dispatch containers by ledger state, the
+         six-stage container route of the batch), Решения и recovery (the pending human decisions,
+         the coordinator commands and the recovery of a batch).
+   - [ ] A batch chosen on one tab is the batch the containers and recovery tabs open.
+   - Deviations: the container state is the ledger's, not runtime liveness; the decisions keep the
+     shared DecisionPanel; the advisory «skip» stays on the hidden #/recovery route.
    #recovery (hidden)
    - [ ] No menu item; «Оркестрация» highlighted; reached from Orchestration with the batch.
    - [ ] History, the recovery gate (mark and reason) and «Открыть recovery».
@@ -54,12 +59,13 @@ const HOME = read("home-snapshot.json");
 const PAGED: Readonly<Record<string, Body>> = {
   "reports.snapshot": read("reports.json"),
   "reports.report": read("reports-report.json"),
+  "reports.brief": read("reports-brief.json"),
   "reports.timeline": read("reports-timeline.json"),
   "orchestration.snapshot": read("orch-snapshot.json"),
   "recovery.view": read("recovery.json"),
   "container_route.view": read("container-route.json"),
 };
-const UNCACHED = new Set(["reports.report", "reports.timeline"]);
+const UNCACHED = new Set(["reports.report", "reports.brief", "reports.timeline"]);
 const RECOVERY_CATALOG = read("recovery-catalog.json");
 
 const send = (ws: WebSocketRoute, body: Body) => ws.send(JSON.stringify({ v: 1, ok: true, ...body }));
@@ -114,22 +120,25 @@ for (const width of [1440, 390]) {
     await mockSocket(page);
     await open(page, "reports", width, "#reports-kpi");
     await expect(page.locator("#report-list [data-stage]")).toHaveCount(6);
-    await expect(page.locator("#report-detail .report-evidences .report-evidence")).toHaveCount(3);
-    await expect(page.locator("#qa-lane #report-qa-log")).toContainText("хвост лога (последние 2 из 42 строк):");
+    await expect(page.locator("#report-detail #report-checks .ds-rp-check")).toHaveCount(3);
+    await expect(page.locator("#qa-lane #qa-log-tail")).toContainText("FAILED tests/console/test_reports.py::test_kpi");
     await expect(page.locator("#batch-list")).toHaveCount(0);
-    // Every block of the page stays inside its frame, and a report row is one line.
+    // The launch card reads the dispatch brief when opened.
+    await page.locator("#report-prompt .ds-rp-card-toggle").click();
+    await expect(page.locator("#report-prompt-body")).toContainText("Не коммитить в master и integration/*.");
+    await expect(page.locator("#report-prompt-body")).toContainText("Гейты: review, qa");
+    // Every block of the page stays inside its frame.
     const wide = await page.evaluate(() =>
-      [...document.querySelectorAll(".reports-page .ds-panel, .reports-page .panel, .reports-page .report-kpis, .reports-page .ds-summary, .report-row, .report-section")]
+      [...document.querySelectorAll(".ds-rp-page .ds-panel, .ds-rp-page .ds-rp-kpi, .ds-rp-stage")]
         .filter((box) => box.scrollWidth > box.clientWidth + 1)
         .map((box) => box.className),
     );
     expect(wide).toEqual([]);
-    // On a phone the mockup moves the time under the row (its 720 px rule); on a desktop a row is one line.
-    const rowHeight = await page.locator("#report-list .report-row").first().evaluate((row) => row.getBoundingClientRect().height);
+    // A report row is one line on a desktop.
+    const rowHeight = await page.locator("#report-list .ds-rp-stage").first().evaluate((row) => row.getBoundingClientRect().height);
     expect(rowHeight).toBeLessThanOrEqual(width > 600 ? 64 : 96);
-    await page.getByRole("tab", { name: "Готовность" }).click();
-    await expect(page.locator("#reports-readiness .orch-pill")).toHaveCount(0);
-    await page.locator('#reports-readiness [data-batch="b-887"] .report-ready-open').click();
+    await page.getByRole("tab", { name: /Публикация и Release Gate/ }).click();
+    await page.locator("#publish-open-candidate").click();
     const drawer = page.getByRole("dialog", { name: /Кандидат · #887/ });
     await expect(drawer.getByRole("tab")).toHaveText(["Evidence", "Качество", "Готовность"]);
     await page.keyboard.press("Escape");
@@ -139,24 +148,24 @@ for (const width of [1440, 390]) {
 
   test(`publication at ${width} px: five preflight rows whose status never covers the title`, async ({ page }) => {
     await mockSocket(page);
-    await open(page, "publish", width, "#publish-kpis");
-    await expect(page.locator("#publish-preflight-overview .publish-check")).toHaveCount(5);
+    await open(page, "publish", width, "#publish-candidates .ds-rp-cand");
+    await expect(page.getByRole("tab", { selected: true })).toContainText("Публикация и Release Gate");
+    await expect(page.locator("#publish-preflight [data-check]")).toHaveCount(5);
     const overlaps = await page.evaluate(() =>
-      [...document.querySelectorAll("#publish-preflight-overview .publish-check")].filter((row) => {
-        const status = row.querySelector(".ds-status-line")!.getBoundingClientRect();
+      [...document.querySelectorAll("#publish-preflight [data-check]")].filter((row) => {
+        const status = row.querySelector(".ds-rp-pill")!.getBoundingClientRect();
         const title = row.querySelector("b")!.getBoundingClientRect();
         return status.left < title.right && status.right > title.left;
       }).length,
     );
     expect(overlaps).toBe(0);
     await expect(page.locator('#publish-candidates [data-batch="b-887"]')).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Почему" }).click();
     await expect(page.locator("#publish-why li")).toHaveCount(3);
-    await page.getByRole("button", { name: "Открыть кандидата" }).click();
+    await page.getByRole("button", { name: "Карточка кандидата" }).click();
     await expect(page.getByRole("dialog", { name: /Кандидат · #887/ })).toBeVisible();
     await page.keyboard.press("Escape");
     const wide = await page.evaluate(() =>
-      [...document.querySelectorAll(".publish-page .ds-panel, .publish-page .ds-summary")].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.className),
+      [...document.querySelectorAll(".ds-rp-page .ds-panel, .ds-rp-cand, .ds-rp-pf")].filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.className),
     );
     expect(wide).toEqual([]);
     expect(await noOverflow(page)).toBe(true);
@@ -164,42 +173,60 @@ for (const width of [1440, 390]) {
 
   test(`orchestration at ${width} px`, async ({ page }) => {
     await mockSocket(page);
-    await open(page, "orchestration", width, "#orch-mockup-kpis");
-    // The pipe tabs, and «Все тикеты» / Batch / Dispatch of the pipeline panel (#1388).
+    await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
+    // The pill tabs, and «Все тикеты» / Batch / Dispatch of the queue (#1388).
     await expect(page.locator("main [role=tablist]")).toHaveCount(2);
-    // The Pipeline tab: a card per batch of the history (four), every ticket first, then five-column dispatch rows.
-    await expect(page.locator(".orch-batches > article.orch-batch")).toHaveCount(4);
-    await expect(page.locator(".orch-ticket-table .orch-ticket-row")).toHaveCount(3);
+    // The Pipeline tab: a card per batch of the history (four), every ticket first, then the dispatches.
+    await expect(page.locator("#orch-batch-cards article.ds-orch-card")).toHaveCount(4);
+    await expect(page.locator("#orch-tickets tr[data-batch]")).toHaveCount(3);
     await page.locator("#orch-queue-tabs").getByRole("tab", { name: "Dispatch" }).click();
-    await expect(page.locator(".orch-dispatch-row").first()).toBeVisible();
-    const children = await page.locator(".orch-dispatch-row").evaluateAll((rows) => rows.map((row) => row.children.length));
-    expect(children.every((count) => count === 5)).toBe(true);
+    await expect(page.locator("#orch-dispatch-list tr[data-dispatch]")).toHaveCount(6);
     await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
     await expect(page.getByRole("heading", { name: "Ожидающие решения" })).toBeVisible();
-    await page.locator("#orch-tabs").getByRole("tab", { name: /Контейнер/ }).click();
+    await expect(page.locator('#recovery-actions [data-action="resume"]')).toBeVisible();
+    await page.locator("#orch-tabs").getByRole("tab", { name: /Контейнеры/ }).click();
     await expect(page.locator("#orch-containers [data-container]")).toHaveCount(2);
+    await expect(page.locator("#orch-route-tabs [role=tab]")).toHaveCount(6);
     await page.locator("#orch-tabs").getByRole("tab", { name: "Runtime" }).click();
     await expect(page.locator("#ledger-lock")).toContainText("Lock ledger занят: report submit");
-    await page.locator('#batch-history [data-batch="b-887"]').click();
-    await expect(page.locator("#open-recovery")).toHaveAttribute("href", "#/recovery?batch=b-887");
+    await page.locator("#open-recovery").click();
+    await expect(page.locator("#recovery-view")).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
+  });
+
+  test(`orchestration at ${width} px: a cancelled recovery confirmation starts nothing`, async ({ page }) => {
+    const starts = await mockSocket(page);
+    await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
+    await page.locator("#orch-tabs").getByRole("tab", { name: /Решения/ }).click();
+    await page.locator('#recovery-actions [data-action="reload"] button').click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("recovery-reload");
+    await dialog.getByRole("button", { name: "Отмена", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(starts).toEqual([]);
   });
 
   test(`orchestration at ${width} px: only the live step moves, and never under reduced motion`, async ({ page }) => {
     await mockSocket(page);
-    await open(page, "orchestration", width, "#orch-mockup-kpis");
+    await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
     await page.locator("#orch-tabs").getByRole("tab", { name: /Поток/ }).click();
     const animations = () =>
-      page.locator("#orch-scheme").evaluate((map) => ({
-        edges: [...map.querySelectorAll(".orch-map-edge.active")].map((edge) => getComputedStyle(edge).animationName),
-        nodes: [...map.querySelectorAll(".orch-map-node.active .orch-map-bg, .orch-map-node.live .orch-map-bg")].map((bg) => getComputedStyle(bg).animationName),
+      page.locator("main").evaluate((main) => ({
+        edges: [...main.querySelectorAll("#orch-scheme .ds-orch-flow-live, #orch-scheme .ds-orch-flow-ret")].map((edge) => [edge.getAttribute("class"), getComputedStyle(edge).animationName]),
+        pulses: [...main.querySelectorAll(".ds-orch-pulse-live path")].map((path) => getComputedStyle(path).animationName),
       }));
     const moving = await animations();
-    expect(moving.edges).toEqual(["orchMapFlow", "orchMapFlow"]);
-    expect(moving.nodes).toEqual(["orchMapPulse", "orchMapPulse"]);
+    // #888's architect works and #887 waits on the QA gate: their incoming edges move; the
+    // Developer is not at work, so no return route moves.
+    const live = moving.edges.filter(([name]) => name === "ds-orch-flow-live");
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.every(([, animation]) => animation === "ds-orch-flow")).toBe(true);
+    expect(moving.edges.filter(([name]) => name !== "ds-orch-flow-live").every(([name, animation]) => name === "ds-orch-flow-ret" && animation === "none")).toBe(true);
+    expect(moving.pulses.length).toBeGreaterThan(0);
+    expect(moving.pulses.every((name) => name === "ds-orch-trace")).toBe(true);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const still = await animations();
-    expect([...still.edges, ...still.nodes].every((name) => name === "none")).toBe(true);
+    expect([...still.edges.map(([, animation]) => animation), ...still.pulses].every((name) => name === "none")).toBe(true);
   });
 
   test(`recovery at ${width} px: hidden route, a cancelled confirmation starts nothing`, async ({ page }) => {

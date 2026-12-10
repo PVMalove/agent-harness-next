@@ -1,9 +1,10 @@
-/* Diagnostics on the design system v3 with two tabs. «Функции»: the Harness feature registry of
-   features.snapshot (FeaturesView). «Проверки»: the `harness health --json` report of the
-   diagnostics.snapshot screen snapshot; counts come from the report's summary, never recounted.
-   The fix commands of the section run as server jobs through the command panel; a finished fix
-   job's report (its stdout, with the fixes it applied) replaces the shown one, as in the TUI.
-   The diagnostics command panel is mounted only in the Checks tab. */
+/* Diagnostics, design v4 R2 (docs/rfc/web-console-v4.md §3), with the unified pill tabs.
+   «Функции»: the Harness feature registry of features.snapshot (FeaturesView), master-detail.
+   «Проверки»: the `harness health --json` report of the diagnostics.snapshot screen snapshot: a
+   summary strip, the check list and the check detail; counts come from the report's summary, never
+   recounted. «Исправить» runs the section's fix command as a server job through the command panel;
+   a finished fix job's report (its stdout, with the fixes it applied) replaces the shown one, as in
+   the TUI. The diagnostics command panel is mounted only in the Checks tab. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
@@ -13,10 +14,9 @@ import type { CheckFilter } from "../diagnostics/CheckList";
 import { downloadJson, exportName, exportPayload } from "../diagnostics/exportReport";
 import { FeaturesView } from "../diagnostics/FeaturesView";
 import { togglePlan } from "../diagnostics/togglePlan";
-import { PageHeader, Panel, PipeTabs, Summary } from "../ds";
+import { PageHeader, PipeTabs } from "../ds";
 import { Icon } from "../icons";
 import { checkTitle, groupLabel, useI18n } from "../i18n";
-import { href } from "../navigation";
 import { useScreen } from "../screens/useScreen";
 import type { LocalJob } from "../ws/jobs";
 import { parseFeatures } from "../ws/features";
@@ -67,7 +67,7 @@ export function fixReport(job: LocalJob): HealthReport | null {
 type Tab = "features" | "checks";
 
 export function Diagnostics() {
-  const { t, section, language } = useI18n();
+  const { t, section, language, plural } = useI18n();
   const [tab, setTab] = useState<Tab>("features");
   const [online, setOnline] = useState(false);
   const screen = useScreen({ type: "diagnostics.snapshot", online }, parseHealthReport);
@@ -151,44 +151,67 @@ export function Diagnostics() {
   const summary = report?.summary;
   const total = summary ? checkTotal(summary) : 0;
   const groups = report ? new Set(report.checks.map((check) => check.group)).size : 0;
-  const counters: [keyof NonNullable<typeof summary>, string][] = [
-    ["ok", t("пройдено")],
-    ["warn", t("внимание")],
-    ["fail", t("ошибки")],
-    ["skipped", t("пропущено")],
+  const counters: [keyof NonNullable<typeof summary>, string, string][] = [
+    ["ok", t("пройдено"), "ds-dot ds-dot-ok"],
+    ["warn", t("внимание"), "ds-dot ds-dot-warn"],
+    ["fail", t("ошибки"), "ds-dot ds-dot-err"],
+    ["skipped", t("пропущено"), "ds-dot"],
   ];
+  const share = (count: number) => (total > 0 ? `${(count / total) * 100}%` : "0%");
   const snapshot = features.data;
+  const switchable = snapshot ? snapshot.features.filter((item) => item.toggle !== null).length : 0;
 
   return (
     <div className="ds-page ds-fit" data-section="Diagnostics">
       <PageHeader
         title={section("Diagnostics")}
-        subtitle={t("Состояние функций Harness и отчёт harness health. Консоль не выполняет команды из «Как исправить»: запустите их вручную.")}
+        subtitle={
+          <>
+            {t("Функции Harness и отчёт")} <code>harness health</code> · {t("ручные команды не выполняются автоматически")}
+          </>
+        }
         actions={
           <>
-            <button id="diag-refresh" className="ds-btn" type="button" onClick={refresh}>
+            <button id="diag-export" className="ds-btn" type="button" disabled={!report} onClick={exportReport}>
+              {t("Экспорт JSON")}
+            </button>
+            <button id="diag-refresh" className="ds-btn ds-btn-primary" type="button" onClick={refresh}>
               <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить")}
             </button>
-            <button id="diag-export" className="ds-btn" type="button" disabled={!report} onClick={exportReport}>
-              <Icon name="reports" className="ds-ic-sm" /> {t("Экспорт")}
-            </button>
-            <a className="ds-btn ds-btn-primary" href={href("update-harness")}>
-              {t("Обновление")}
-            </a>
           </>
         }
       />
 
-      <PipeTabs
-        id="diagnostics"
-        label={section("Diagnostics")}
-        value={tab}
-        onChange={(id) => setTab(id as Tab)}
-        tabs={[
-          { id: "features", label: t("Функции"), count: snapshot ? snapshot.features.length : "—" },
-          { id: "checks", label: t("Проверки"), count: summary ? total : "—" },
-        ]}
-      />
+      <div className="ds-tabs-bar">
+        <PipeTabs
+          id="diagnostics"
+          label={section("Diagnostics")}
+          value={tab}
+          onChange={(id) => setTab(id as Tab)}
+          tabs={[
+            { id: "features", label: t("Функции"), count: snapshot ? snapshot.features.length : "—" },
+            { id: "checks", label: t("Проверки"), count: summary ? total : "—" },
+          ]}
+        />
+        {tab === "features" ? (
+          <span className="ds-tabs-meta" id="features-note">
+            {t("Выключенная функция не считается ошибкой")}
+            {snapshot && <> · {t("{count} из {total} переключаются из консоли", { count: switchable, total: snapshot.features.length })}</>}
+          </span>
+        ) : (
+          <span className="ds-diag-mode">
+            <code id="diag-cli">{cliLine(shownOnline)}</code>
+            <span className="ds-filter" role="group" aria-label={t("Режим проверки")}>
+              <button type="button" aria-pressed={!online} onClick={() => switchMode(false)}>
+                {t("Офлайн")}
+              </button>
+              <button type="button" aria-pressed={online} onClick={() => switchMode(true)}>
+                {t("Онлайн")}
+              </button>
+            </span>
+          </span>
+        )}
+      </div>
 
       {/* Both panels stay mounted: a job started on one tab still reports back after a tab change. */}
       <TabPanel id="diagnostics" tab="features" value={tab} className="ds-tabpanel" keepMounted>
@@ -208,13 +231,15 @@ export function Diagnostics() {
                 </p>
               )
             }
+            commands={
+              <div className="ds-legacy-island ds-diag-jobs">
+                <CommandPanel section="configuration" confirmAll listed={false} request={toggle} onJobDone={onWriteDone} />
+              </div>
+            }
           />
         ) : (
           !features.error && <p className="ds-empty">{t("Функции загружаются…")}</p>
         )}
-        <div className="ds-legacy-island ds-feature-commands">
-          <CommandPanel section="configuration" confirmAll listed={false} request={toggle} onJobDone={onWriteDone} />
-        </div>
       </TabPanel>
 
       <TabPanel id="diagnostics" tab="checks" value={tab} className="ds-tabpanel" keepMounted>
@@ -228,93 +253,81 @@ export function Diagnostics() {
             {t("Исправление не удалось")}: {fixError}
           </p>
         )}
-        <Summary
-          id="diag-summary"
-          label={t("Сводка здоровья")}
-          stats={counters.map(([key, label]) => ({
-            label,
-            value: <span id={`diag-${key}`}>{summary ? summary[key] : "—"}</span>,
-          }))}
-          facts={
-            <>
-              <span id="diag-total">{report ? t("{count} проверок", { count: total }) : t("Недоступно в текущем снимке")}</span>
-              {report && <span>{t("групп: {count}", { count: groups })}</span>}
-              <span id="diag-checked">
-                {clock} ·{" "}
-                {summary
-                  ? t("проверено {checked} из {total}", { checked: total - summary.skipped, total })
-                  : screen.loading
-                    ? t("Отчёт строится…")
-                    : t("Недоступно в текущем снимке")}
-              </span>
-              <span className="ds-filter" role="group" aria-label={t("Режим проверки")}>
-                <button type="button" aria-pressed={!online} onClick={() => switchMode(false)}>
-                  {t("Офлайн")}
-                </button>
-                <button type="button" aria-pressed={online} onClick={() => switchMode(true)}>
-                  {t("Онлайн")}
-                </button>
-              </span>
+        <section className="ds-diag-strip" id="diag-summary" aria-label={t("Сводка здоровья")}>
+          <div className="ds-diag-strip-top">
+            <span className="ds-diag-strip-counts">
+              {counters.map(([key, label, dot]) => (
+                <span key={key}>
+                  <i className={dot} aria-hidden="true" /> <b id={`diag-${key}`}>{summary ? summary[key] : "—"}</b> {label}
+                </span>
+              ))}
+            </span>
+            <span className="ds-diag-strip-facts" id="diag-checked">
+              {summary
+                ? t("проверено {checked} из {total}", { checked: total - summary.skipped, total })
+                : screen.loading
+                  ? t("Отчёт строится…")
+                  : t("Недоступно в текущем снимке")}
+              {report && (
+                <>
+                  {" · "}
+                  {plural(groups, ["группа", "группы", "групп"], ["group", "groups"])}
+                </>
+              )}
+              {" · "}
               <span id="diag-mode">{shownOnline ? t("онлайн") : t("офлайн")}</span>
-              <code>{cliLine(shownOnline)}</code>
-            </>
-          }
-          snapshot={
-            screen.data && !fixed ? (
-              <span id="diag-cache" title={`${screen.cached ? t("Кэш") : t("Новый снимок")} · ${screen.ageSeconds ?? 0} s`}>
-                <Icon name="clock" className="ds-ic-sm" /> {snapshotClock(screen.ageSeconds, language)}
-              </span>
-            ) : undefined
-          }
-        />
+              {screen.data && !fixed && (
+                <>
+                  {" · "}
+                  <span id="diag-cache" title={`${screen.cached ? t("Кэш") : t("Новый снимок")} · ${screen.ageSeconds ?? 0} s`}>
+                    {snapshotClock(screen.ageSeconds, language)}
+                  </span>
+                </>
+              )}
+            </span>
+          </div>
+          <div className="ds-diag-bar" aria-hidden="true">
+            {summary && (
+              <>
+                <span className="ds-diag-bar-ok" style={{ width: share(summary.ok) }} />
+                <span className="ds-diag-bar-warn" style={{ width: share(summary.warn) }} />
+                <span className="ds-diag-bar-err" style={{ width: share(summary.fail) }} />
+                <span className="ds-diag-bar-skip" style={{ width: share(summary.skipped) }} />
+              </>
+            )}
+          </div>
+        </section>
 
         {report && (
-          <div className="ds-diag-checks">
-            <Panel title={t("Проверки")} count={<span id="diag-count">{t("{shown} из {total}", { shown: visible.length, total: report.checks.length })}</span>} fill scroll="list" id="diag-checks" label={t("Список проверок")}>
-              <div className="ds-legacy-island">
-                <CheckList
-                  report={report}
-                  filter={filter}
-                  query={query}
-                  visible={visible}
-                  selected={current?.id ?? null}
-                  onFilter={setFilter}
-                  onQuery={setQuery}
-                  onSelect={setSelected}
-                  cli={cliLine(report.online)}
-                  bare
-                />
-              </div>
-            </Panel>
-            <Panel title={t("Детали проверки")} fill scroll="text" id="diag-detail-panel" label={t("Детали проверки")}>
-              <div className="ds-legacy-island">
-                <div id="diag-detail">
-                  <CheckDetail
-                    check={current}
-                    cli={cliLine(report.online)}
-                    online={report.online}
-                    clock={clock}
-                    onFix={fix}
-                  />
+          <div className="ds-diag-split">
+            <CheckList
+              report={report}
+              filter={filter}
+              query={query}
+              visible={visible}
+              selected={current?.id ?? null}
+              onFilter={setFilter}
+              onQuery={setQuery}
+              onSelect={setSelected}
+            />
+            <CheckDetail check={current} cli={cliLine(report.online)} online={report.online} clock={clock} onFix={fix}>
+              {report.fixes_applied.length > 0 && (
+                <div className="ds-diag-box" id="diag-fixes">
+                  <div className="ds-diag-box-head">
+                    <span>{t("Применённые фиксы:")}</span>
+                    <span className="ds-chip">{report.fixes_applied.length}</span>
+                  </div>
+                  <ul className="ds-diag-fixes">
+                    {report.fixes_applied.map((text, index) => (
+                      <li key={index}>{text}</li>
+                    ))}
+                  </ul>
                 </div>
-                {report.fixes_applied.length > 0 && (
-                  <section className="panel diag-fixes" id="diag-fixes">
-                    <div className="panel-head">
-                      <h2>{t("Применённые фиксы:")}</h2>
-                      <span className="small muted">{report.fixes_applied.length}</span>
-                    </div>
-                    <ul className="diag-fixes-list">
-                      {report.fixes_applied.map((text, index) => (
-                        <li key={index}>{text}</li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                <div className="diag-commands">
-                  <CommandPanel section="diagnostics" request={request} onJobDone={onJobDone} />
-                </div>
+              )}
+              <div className="ds-legacy-island ds-diag-jobs">
+                <CommandPanel section="diagnostics" listed={false} request={request} onJobDone={onJobDone} />
               </div>
-            </Panel>
+            </CheckDetail>
           </div>
         )}
       </TabPanel>

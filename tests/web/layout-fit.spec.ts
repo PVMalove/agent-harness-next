@@ -8,7 +8,8 @@ const token = () => process.env.CONSOLE_TOKEN!;
 
 const PAGES: [route: string, list: string, tab?: RegExp][] = [
   ["diagnostics", "#diag-checks .ds-panel-body", /Проверки/],
-  ["agent-activity", ".work-sessions .work-list"],
+  ["agent-activity", "#work-list"],
+  ["fmea", "#fmea-list"],
 ];
 
 for (const [route, list, tab] of PAGES) {
@@ -108,7 +109,7 @@ async function fit(page: Page) {
   return page.evaluate(() => {
     const main = document.querySelector("main#content") as HTMLElement;
     const box = main.getBoundingClientRect();
-    const blocks = [...main.querySelectorAll<HTMLElement>(".panel, .board-col")].filter((node) => {
+    const blocks = [...main.querySelectorAll<HTMLElement>(".panel, [data-board-col]")].filter((node) => {
       const rect = node.getBoundingClientRect();
       return rect.height > 0;
     });
@@ -144,16 +145,13 @@ for (const size of SIZES) {
   const [width] = size;
   const label = size.join("x");
 
-  test(`Home on an empty project at ${label}: ${width >= 1800 ? "fits without page scroll" : "a scrolling column"}`, async ({ page }) => {
+  test(`Home on an empty project at ${label}: fits without page scroll`, async ({ page }) => {
     await page.goto(`${base()}/?token=${process.env.CONSOLE_TOKEN!}`);
     await openAt(page, "", size);
     await expect(page.locator("#home-contour")).toBeVisible();
     const facts = await record(page, "home-empty", size);
-    if (width >= 1800) NOT_SCROLLING(facts);
-    else {
-      expect(facts.main.overflowY).toBe("auto");
-      expect(facts.main.scroll).toBeGreaterThan(facts.main.client);
-    }
+    // v4: the Home grid fills the window at every size (RFC web-console-v4, R1).
+    NOT_SCROLLING(facts);
   });
 
   test(`Home with a long problem list at ${label} scrolls inside its blocks`, async ({ page }) => {
@@ -171,26 +169,23 @@ for (const size of SIZES) {
       created_at: "2026-11-06T09:00:00+00:00",
       updated_at: "2026-11-06T10:00:00+00:00",
       route: [{ role: "developer", state: "working" }],
+      title: "",
     }));
     await mock(page, { home: { ...HOME, problems, problems_total: 100, recent_sessions: sessions } });
     await openAt(page, "", size);
-    await expect(page.locator("#attention-list .it").first()).toBeVisible();
+    await expect(page.locator("#attention-list .ds-home-row").first()).toBeVisible();
     const facts = await record(page, "home-long", size);
-    if (width >= 1800) {
-      NOT_SCROLLING(facts);
-      const lists = await page.evaluate(() =>
-        ["#attention-list", "#home-tasks .task-list"].map((selector) => {
-          const node = document.querySelector<HTMLElement>(selector)!;
-          return { overflowY: getComputedStyle(node).overflowY, scrolls: node.scrollHeight > node.clientHeight };
-        }),
-      );
-      expect(lists).toEqual([
-        { overflowY: "auto", scrolls: true },
-        { overflowY: "auto", scrolls: true },
-      ]);
-    } else {
-      expect(facts.main.scroll).toBeGreaterThan(facts.main.client);
-    }
+    NOT_SCROLLING(facts);
+    const lists = await page.evaluate(() =>
+      ["#attention-list", "#home-tasks .ds-home-tasks"].map((selector) => {
+        const node = document.querySelector<HTMLElement>(selector)!;
+        return { overflowY: getComputedStyle(node).overflowY, scrolls: node.scrollHeight > node.clientHeight };
+      }),
+    );
+    expect(lists).toEqual([
+      { overflowY: "auto", scrolls: true },
+      { overflowY: "auto", scrolls: true },
+    ]);
   });
 
   test(`Task board with 220 cards at ${label}: only the columns scroll`, async ({ page }) => {
@@ -242,7 +237,7 @@ for (const size of SIZES) {
   test(`Workflow on an empty project at ${label}: no page scroll`, async ({ page }) => {
     await page.goto(`${base()}/?token=${process.env.CONSOLE_TOKEN!}`);
     await openAt(page, "agent-activity", size);
-    await expect(page.locator(".work-page")).toBeVisible();
+    await expect(page.locator(".ds-aa-page")).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-empty", size));
   });
 
@@ -250,8 +245,8 @@ for (const size of SIZES) {
     const workerSteps = Array.from({ length: 600 }, (_, index) => ({ kind: "output", text: `Шаг ${index}` }));
     await mock(page, { workerSteps });
     await openAt(page, "agent-activity", size);
-    await page.locator("#work-session").getByRole("tab", { name: "События" }).click();
-    await expect(page.locator("#work-steps .work-event").first()).toBeVisible();
+    await page.locator("#work-session").getByRole("tab", { name: /События/ }).click();
+    await expect(page.locator("#work-steps .ds-aa-vtl-item").first()).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-long", size));
     const events = await page.locator("#work-steps").evaluate((node) => ({
       overflowY: getComputedStyle(node).overflowY,
@@ -264,7 +259,7 @@ for (const size of SIZES) {
     const idle = { ...FEED.roster, dispatches: FEED.roster.dispatches.map((entry) => ({ ...entry, state: "reported" })) };
     await mock(page, { roster: idle, workerSteps: [{ kind: "result", text: "Готово" }] });
     await openAt(page, "agent-activity", size);
-    await expect(page.locator(".work-sessions .work-row").first()).toBeVisible();
+    await expect(page.locator("#work-list .ds-aa-row").first()).toBeVisible();
     NOT_SCROLLING(await record(page, "workflow-idle", size));
   });
 }

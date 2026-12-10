@@ -181,7 +181,13 @@ def test_legacy_v2_integrity_is_read_without_rewriting_or_v3_reuse(
         key: value
         for key, value in package.items()
         if key
-        not in {"goal", "definition_of_done", "memory", "token_estimator_version"}
+        not in {
+            "goal",
+            "definition_of_done",
+            "memory",
+            "token_estimator_version",
+            "map_selection",
+        }
     }
     legacy["schema_version"] = 2
     root, _, batch = prepared
@@ -201,7 +207,7 @@ def test_legacy_v2_integrity_is_read_without_rewriting_or_v3_reuse(
     ).hexdigest()
     _validate_context_package(root, batch, legacy)
     new = freeze(tmp_path, prepared)
-    assert new["schema_version"] == 4
+    assert new["schema_version"] == 5
     assert new["context_package_id"] != legacy["context_package_id"]
     assert path.read_bytes() == original_bytes
 

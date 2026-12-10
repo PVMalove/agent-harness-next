@@ -96,7 +96,7 @@ export function StatusNoticeLine({
   const { t } = useI18n();
   if (running) {
     return (
-      <p className="small muted board-move-notice" role="status" id={id} data-reason="running">
+      <p className="ds-bd-notice" role="status" id={id} data-reason="running">
         {t("Смена статуса…")}
       </p>
     );
@@ -104,7 +104,7 @@ export function StatusNoticeLine({
   if (!notice) return null;
   return (
     <p
-      className={notice.kind === "err" ? "command-refusal err board-move-notice" : "small muted board-move-notice"}
+      className={notice.kind === "err" ? "ds-bd-notice ds-bd-notice-err" : "ds-bd-notice"}
       role={notice.kind === "err" ? "alert" : "status"}
       id={id}
       data-reason={notice.reason}

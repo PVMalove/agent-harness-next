@@ -40,7 +40,10 @@ from ...kernel.protocol import (
 from .protocol.workers import worker_request_type
 from .protocol.workers import replies as worker_replies
 
-MAX_UNFINISHED_REQUESTS = 4
+# On `open` the shell alone sends Home, the job list and the section catalog, and a route adds
+# the project header and up to three screens of its own. A cached screen is rebuilt by one
+# collect at a time whatever the number of requests, so a slot adds no work of its own.
+MAX_UNFINISHED_REQUESTS = 8
 # A subscription stays unfinished while its job runs or its stream is open, so it never takes a
 # request slot.
 MAX_SUBSCRIPTIONS = 4

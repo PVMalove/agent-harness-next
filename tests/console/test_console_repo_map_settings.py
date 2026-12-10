@@ -123,3 +123,52 @@ def test_enabling_memory_without_any_documents_says_so(tmp_path: Path) -> None:
     path.write_text(json.dumps(document))
     with pytest.raises(ValueError, match="нет документов для памяти"):
         plan_memory_enable(tmp_path)
+
+
+def test_memory_status_lists_the_indexed_documents_and_counts_them_by_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from harness.console.kernel import repo_map_settings
+    from harness.console.kernel.repo_map_settings import (
+        MEMORY_DOCUMENTS_LIMIT,
+        MemoryDocument,
+        memory_status,
+    )
+    from harness.memory.index import initialize
+    from harness.memory.policy import parse_policy
+
+    policy = parse_policy(
+        {"memory": {"enabled": True}, "memory_policy": DEFAULT_MEMORY_POLICY}
+    )
+    index = tmp_path / "index.sqlite3"
+    monkeypatch.setattr(
+        repo_map_settings, "memory_context", lambda repo: (repo, index, policy)
+    )
+    connection = sqlite3.connect(index)
+    initialize(connection)
+    rows = [
+        ("glossary", "Глоссарий", "active", "CONTEXT.md", "b" * 64),
+        ("adr", "ADR 0008 · Repo Map", "accepted", "docs/adr/0008.md", "a" * 64),
+    ] + [
+        ("adr", f"ADR {n}", "accepted", f"docs/adr/{n:04d}.md", "c" * 64)
+        for n in range(100, 100 + MEMORY_DOCUMENTS_LIMIT)
+    ]
+    connection.executemany(
+        "INSERT INTO documents (source_type, title, status, date, superseded_by, path, source_hash) VALUES (?, ?, ?, '', '', ?, ?)",
+        rows,
+    )
+    connection.commit()
+    connection.close()
+
+    status = memory_status(tmp_path)
+
+    assert status.indexed == MEMORY_DOCUMENTS_LIMIT + 2
+    # Every document is counted; the list keeps the first ones by source type and path.
+    assert status.by_source == (("adr", MEMORY_DOCUMENTS_LIMIT + 1), ("glossary", 1))
+    assert len(status.documents) == MEMORY_DOCUMENTS_LIMIT
+    assert status.documents[0] == MemoryDocument(
+        "adr", "ADR 0008 · Repo Map", "accepted", "docs/adr/0008.md", "a" * 64
+    )
+    assert all(item.source_type == "adr" for item in status.documents)

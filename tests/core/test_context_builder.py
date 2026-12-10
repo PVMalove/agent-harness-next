@@ -188,7 +188,7 @@ class ContextBuilderTests(ContextBuilderFixture):
         self.assertIn("pkg/base.py", package.file_hashes)
         self.assertGreater(package.size_bytes, 0)
 
-        self.assertEqual(package.schema_version, 4)
+        self.assertEqual(package.schema_version, 5)
         self.assertEqual(package.token_estimator_version, TOKEN_ESTIMATOR_VERSION)
         self.assertEqual(package.parser, "path-only")
         assert package.parser_provenance is not None
@@ -1117,6 +1117,114 @@ class PolicySliceGuardTests(ContextBuilderFixture):
         self.assertNotIn("pkg/dependency.py", package.file_hashes)
 
 
+def _repo_map_stdout(commit: str, files: list[str], edges: list[tuple[str, str, str, str]]) -> str:
+    """Repo Map CLI stdout of a minimal-shaped map with the given files and edges."""
+    return json.dumps(
+        {
+            "schema_version": 1,
+            "commit": commit,
+            "tier": "full",
+            "parser": "bundle",
+            "degradation_reason": "parser bundle applied",
+            "token_estimator_version": "n/a",
+            "parser_provenance": {
+                "policy_mode": "portable",
+                "policy_sha256": None,
+                "max_file_bytes": 1,
+                "max_files": 1,
+                "timeout_seconds": 1,
+                "max_tokens": 4000,
+            },
+            "files": [{"path": path, "signatures": []} for path in files],
+            "edges": [
+                {"source": source, "target": target, "kind": kind, "confidence": confidence}
+                for source, target, kind, confidence in edges
+            ],
+            "diagnostics": [],
+            "estimated_tokens": 0,
+        }
+    )
+
+
+class MapSelectionTests(ContextBuilderFixture):
+    """Schema version 5: the package keeps the kind of a low-confidence reference in its symbol
+    graph and records which policy-allowed files the task map left out, and why."""
+
+    def _build(self, **kwargs: object) -> ContextPackage:
+        stdout = _repo_map_stdout(
+            self.candidate_commit,
+            ["pkg/base.py", "pkg/consumer.py", "pkg/indirect.py", "pkg/second_hop.py"],
+            [
+                ("pkg/base.py", "pkg/consumer.py", "unique-name-ref", "medium"),
+                ("pkg/base.py", "pkg/indirect.py", "ambiguous-name-ref", "low"),
+                ("pkg/base.py", "pkg/indirect.py", "ambiguous-name-ref", "low"),
+            ],
+        )
+        fake = subprocess.CompletedProcess(args=["repo_map"], returncode=0, stdout=stdout, stderr="")
+        with _patch_repo_map_call(fake):
+            return build_context_package(
+                self.repo, self.base_commit, self.candidate_commit, min_starting_files=1,
+                **kwargs,  # type: ignore[arg-type]
+            )
+
+    def test_a_low_confidence_reference_keeps_its_kind_on_both_ends(self) -> None:
+        package = self._build()
+
+        self.assertEqual(package.schema_version, 5)
+        self.assertEqual(package.symbol_graph["pkg/base.py"]["references"],
+                         ["pkg/consumer.py", "pkg/indirect.py"])
+        self.assertEqual(package.symbol_graph["pkg/base.py"]["ambiguous_references"],
+                         ["pkg/indirect.py"])
+        self.assertEqual(package.symbol_graph["pkg/indirect.py"]["ambiguous_referenced_by"],
+                         ["pkg/base.py"])
+        self.assertNotIn("ambiguous_referenced_by", package.symbol_graph["pkg/consumer.py"])
+        self.assertNotIn("ambiguous_references", package.symbol_graph["pkg/consumer.py"])
+
+    def test_the_package_records_the_files_left_out_with_their_reason(self) -> None:
+        (self.repo / ".harness").mkdir()
+        (self.repo / ".harness" / "orchestration.json").write_text(
+            json.dumps({"repo_map_policy": {"deny_paths": ["docs/**"]}}), encoding="utf-8"
+        )
+
+        package = self._build(symbol_graph_depth=1, memory_max_tokens=700)
+
+        self.assertEqual(
+            package.map_selection,
+            {
+                "policy_allowed": 6,
+                "policy_excluded": 1,
+                "repo_map_files": 4,
+                "included": 3,
+                "budget_excluded": 2,
+                "unreachable": 1,
+                "excluded": [
+                    {"path": "pkg/dependency.py", "reason": "budget"},
+                    {"path": "tests/test_base.py", "reason": "budget"},
+                    {"path": "pkg/second_hop.py", "reason": "no-path"},
+                ],
+                "excluded_truncated": False,
+                "symbol_graph_depth": 1,
+                "memory_max_tokens": 700,
+            },
+        )
+        # A file the policy excludes is counted, never named.
+        self.assertNotIn("docs/adr", json.dumps(package.map_selection))
+
+    def test_the_excluded_list_is_bounded(self) -> None:
+        with patch("harness.context_builder.context_builder.MAP_SELECTION_LIMIT", 2):
+            package = self._build()
+
+        self.assertEqual(
+            package.map_selection["excluded"],
+            [
+                {"path": "docs/adr/0001-base-module.md", "reason": "budget"},
+                {"path": "pkg/dependency.py", "reason": "budget"},
+            ],
+        )
+        self.assertTrue(package.map_selection["excluded_truncated"])
+        self.assertEqual(package.map_selection["budget_excluded"], 3)
+
+
 class DependencyContextUnitTests(unittest.TestCase):
     """Набор модульных тестов для выбора контекста зависимостей (сигнатуры Repo Map или первые 30 строк)."""
 
@@ -1553,7 +1661,7 @@ class MemoryPackageTests(ContextBuilderFixture):
             memory=memory,
         )
         payload = json.loads(package.to_json())
-        self.assertEqual(payload["schema_version"], 4)
+        self.assertEqual(payload["schema_version"], 5)
         self.assertEqual(payload["token_estimator_version"], TOKEN_ESTIMATOR_VERSION)
         self.assertEqual(payload["goal"], "Freeze project memory")
         self.assertEqual(payload["definition_of_done"], ["Preserve ADR cards"])

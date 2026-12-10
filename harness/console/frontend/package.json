@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "build:demo": "tsc --noEmit -p tsconfig.json && vite build --config vite.demo.config.ts",
     "dev": "vite",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p ../../../tests/web/tsconfig.json",
@@ -12,7 +13,9 @@
     "test:e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
+    "@fontsource/inter": "5.3.1",
     "@fontsource/jetbrains-mono": "5.3.0",
+    "@fontsource/plus-jakarta-sans": "5.3.1",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "react-router": "7.18.5"

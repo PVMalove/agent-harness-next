@@ -1,10 +1,12 @@
-/* The blocks of the #board mockup over the snapshot: KPIs, the tracker banner, the filters, five
-   columns with counters of the visible cards and the cards. While a card is dragged the columns
-   show the server's allowed (drop-ok) and refused (drop-no) targets; a refused drop gets its reason. Ticket text is
-   untrusted: React text only. */
+/* The blocks of the v4 #board mockup (docs/rfc/web-console-v4.md R5) over the snapshot: the facts
+   of the page head, the tracker banner, the filters of the bar island, five columns with counters
+   of the visible cards and the cards, or the same cards as a list. While a card is dragged the
+   columns show the server's allowed (ds-bd-drop-ok) and refused (ds-bd-drop-no) targets; a refused
+   drop gets its reason. Ticket text is untrusted: React text only. */
 import { useState } from "react";
 // The Harness mascot (docs/rfc/docs-site.md §5.2), shipped as a local file.
 import mascot from "../assets/mascot.svg";
+import { Switch } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { NoData } from "../steps/ActivityViews";
@@ -19,32 +21,31 @@ import {
   implementationKind,
   implementationLabel,
   priorityLabel,
-  safeUrl,
   trackerReason,
   visible,
 } from "./format";
 import type { BoardFilters } from "./format";
 import { dropClass, moveOf, refusalCaption } from "./statusChange";
 
-/** The board's counts as one quiet line of facts over the filters, not four tiles (#1388): the
-    columns keep the height of the window; what a count forbids is its tooltip. */
-export function BoardKpis({ board }: { board: TaskBoard }) {
+/** The quiet facts beside the title: open tickets, open blockers, tickets in an active batch and
+    the age of the snapshot. What a count forbids is its tooltip. */
+export function BoardFacts({ board }: { board: TaskBoard }) {
   const { t } = useI18n();
   const { kpis } = board;
   return (
-    <div className="home-facts board-facts-line" id="board-kpis">
-      <span>
-        {t("Открыто")} <b>{kpis.open}</b> {t("из {total} задач", { total: kpis.total })}
+    <div className="ds-bd-facts" id="board-kpis">
+      <span title={t("из {total} задач", { total: kpis.total })}>
+        {t("Открыто")} <b>{kpis.open}</b>
       </span>
       <span title={t("нельзя перенести")}>
-        {t("С блокерами")} <b>{kpis.with_open_blockers}</b>
+        {kpis.with_open_blockers > 0 && <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />}
+        {t("Блокеров")} <b>{kpis.with_open_blockers}</b>
       </span>
       <span title={t("нельзя взять в другой batch")}>
-        {t("В активном batch")} <b>{board.ledger === "ok" ? kpis.active_batch : <NoData why={t("Ledger недоступен")} />}</b>
+        {t("В batch")} <b>{board.ledger === "ok" ? kpis.active_batch : <NoData why={t("Ledger недоступен")} />}</b>
       </span>
-      <span>
-        {t("Обновлено")}{" "}
-        <b id="board-age">{ageText(t, board.age_seconds)}</b> {board.stale ? t("трекер недоступен") : t("назад")}
+      <span className="ds-bd-age">
+        {t("Снимок")} <b id="board-age">{ageText(t, board.age_seconds)}</b> {board.stale ? t("трекер недоступен") : t("назад")}
       </span>
     </div>
   );
@@ -53,8 +54,8 @@ export function BoardKpis({ board }: { board: TaskBoard }) {
 export function BoardBanner({ stale, age }: { stale: BoardStale; age: number | null }) {
   const { t } = useI18n();
   return (
-    <div className="board-banner down" role="alert" data-reason={stale.reason}>
-      <Icon name="warning" />
+    <div className="ds-alert ds-alert-err ds-bd-banner" id="board-banner" role="alert" data-reason={stale.reason}>
+      <Icon name="warning" className="ds-bd-ic" />
       <span>
         <b>{t("Трекер недоступен.")}</b> {trackerReason(t, stale.reason)}
         {stale.message ? `: ${stale.message}` : ""}.{" "}
@@ -64,45 +65,93 @@ export function BoardBanner({ stale, age }: { stale: BoardStale; age: number | n
   );
 }
 
-export function BoardToolbar({ filters, onChange }: { filters: BoardFilters; onChange: (next: BoardFilters) => void }) {
+const PRIORITIES: readonly [value: string, label: string][] = [
+  ["priority::p0", "P0"],
+  ["priority::p1", "P1"],
+  ["priority::p2", "P2"],
+];
+
+const filtered = (filters: BoardFilters) => filters.query !== "" || filters.priority !== "all" || filters.free;
+
+/** The filters of the bar island: the search, the priority segments, the «Без блокеров» switch,
+    the count of the shown cards and a reset while a filter is on. */
+export function BoardToolbar({
+  board,
+  filters,
+  onChange,
+}: {
+  board: TaskBoard;
+  filters: BoardFilters;
+  onChange: (next: BoardFilters) => void;
+}) {
   const { t } = useI18n();
+  const shown = board.tickets.filter((card) => visible(card, filters)).length;
   return (
-    <div className="board-toolbar">
-      <label className="board-search">
-        <Icon name="search" />
+    <>
+      <label className="ds-bd-search">
+        <Icon name="search" className="ds-bd-ic" />
         <input
           id="board-search"
           type="search"
           value={filters.query}
-          placeholder={t("Найти задачу")}
+          placeholder={t("Найти задачу…")}
           aria-label={t("Поиск задач")}
           onChange={(event) => onChange({ ...filters, query: event.target.value })}
         />
       </label>
-      <select
-        id="board-priority"
-        aria-label={t("Приоритет")}
-        value={filters.priority}
-        onChange={(event) => onChange({ ...filters, priority: event.target.value })}
-      >
-        <option value="all">{t("Все приоритеты")}</option>
-        <option value="priority::p0">P0</option>
-        <option value="priority::p1">P1</option>
-        <option value="priority::p2">P2</option>
-      </select>
-      <label className="board-free">
-        <input
-          id="board-free"
-          type="checkbox"
-          checked={filters.free}
-          onChange={(event) => onChange({ ...filters, free: event.target.checked })}
-        />{" "}
-        {t("Без блокеров")}
+      <span className="ds-filter ds-bd-prio" role="group" aria-label={t("Приоритет")} id="board-priority">
+        {[["all", t("Все")] as const, ...PRIORITIES].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            data-priority={value}
+            aria-pressed={filters.priority === value}
+            onClick={() => onChange({ ...filters, priority: value })}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+      <label className="ds-bd-switch">
+        <Switch id="board-free" label={t("Без блокеров")} checked={filters.free} onChange={(free) => onChange({ ...filters, free })} />
+        <span aria-hidden="true">{t("Без блокеров")}</span>
       </label>
-      <button className="btn" type="button" id="board-reset" onClick={() => onChange({ query: "", priority: "all", free: false })}>
-        {t("Сбросить")}
-      </button>
-    </div>
+      <span className="ds-chip ds-bd-shown" id="board-count">
+        {t("{shown} из {total}", { shown, total: board.tickets.length })}
+      </span>
+      {filtered(filters) && (
+        <button className="ds-btn ds-btn-sm ds-btn-ghost" type="button" id="board-reset" onClick={() => onChange({ query: "", priority: "all", free: false })}>
+          {t("Сбросить")}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The priority badge of a card or the drawer: a red dot marks P0. */
+export function PriorityBadge({ card }: { card: BoardCard }) {
+  const prio = priorityLabel(card);
+  if (!prio) return null;
+  return (
+    <span className="ds-bd-badge ds-bd-prio-badge" data-priority={prio}>
+      {prio === "P0" && <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />}
+      {prio}
+    </span>
+  );
+}
+
+/** The dispatch of a card's open batch: its role, with a green dot while it works. */
+export function DispatchTag({ card }: { card: BoardCard }) {
+  const { t } = useI18n();
+  if (!card.dispatch) return null;
+  return (
+    <span
+      className="ds-bd-tag ds-bd-dispatch"
+      title={t("batch {batch} · {state}", { batch: card.batch ?? "—", state: card.dispatch_state ?? t("нет данных") })}
+    >
+      <i className={`ds-bd-dot ${card.dispatch_state === "working" ? "ds-bd-dot-ok" : "ds-bd-dot-idle"}`} aria-hidden="true" />
+      {card.dispatch}
+    </span>
   );
 }
 
@@ -116,8 +165,6 @@ function Card({
   onDrag?: (card: BoardCard | null) => void;
 }) {
   const { t } = useI18n();
-  const prio = priorityLabel(card);
-  const link = safeUrl(card.url);
   const what = firstLine(card.what);
   const draggable = onDrag !== undefined;
   const kind = implementationKind(card);
@@ -125,7 +172,8 @@ function Card({
   const [dragging, setDragging] = useState(false);
   return (
     <article
-      className={dragging ? "board-card dragging" : "board-card"}
+      className="ds-bd-card"
+      data-dragging={dragging ? "" : undefined}
       tabIndex={0}
       draggable={draggable}
       data-board-ticket={card.id}
@@ -141,62 +189,59 @@ function Card({
         setDragging(false);
         onDrag?.(null);
       }}
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest("a")) return;
-        onOpen?.(card);
-      }}
+      onClick={() => onOpen?.(card)}
       onKeyDown={(event) => {
         if (event.key !== "Enter") return;
         event.preventDefault();
         onOpen?.(card);
       }}
     >
-      <div className="board-card-meta">
-        <span>{card.id}</span>
-        <span className="board-card-badges">
-          {prio && <em className={`board-prio ${prio.toLowerCase()}`}>{prio}</em>}
+      <div className="ds-bd-card-top">
+        <span className="ds-bd-id">{card.id}</span>
+        <span className="ds-bd-badges">
+          <PriorityBadge card={card} />
           {card.sp !== null && (
-            <em className="board-sp" title={t("Story points")}>
+            <span className="ds-bd-badge" title={t("Story points")}>
               {card.sp} SP
-            </em>
+            </span>
           )}
         </span>
       </div>
-      <h3>{card.title}</h3>
-      <p>{what || t("нет данных")}</p>
-      <div className="board-card-chips">
-        <span className="board-chip command">{card.command}</span>
-        <span className={`board-chip kind ${kind}`} title={t("Тип реализации")}>
-          {implementationLabel(t, kind)}
+      <h3 className="ds-bd-card-title">{card.title}</h3>
+      <p className="ds-bd-what">{what || t("нет данных")}</p>
+      <div className="ds-bd-tags">
+        <span className="ds-bd-tag" data-kind={kind} title={`${card.command} · ${implementationLabel(t, kind)}`}>
+          {kind}
         </span>
-        {card.dispatch && <span className="board-chip role">{t("dispatch: {role}", { role: card.dispatch })}</span>}
-        {!card.closed &&
-          (card.open_blockers > 0 ? (
-            <>
-              <span className="board-chip blocker">{t("блокеров: {count}", { count: card.open_blockers })}</span>
-              {badges.ids.map((id) => (
-                <span className="board-chip blocker-id" key={id} title={t("Открытый блокер")}>
-                  {id}
-                </span>
-              ))}
-              {badges.more > 0 && <span className="board-chip blocker-id">+{badges.more}</span>}
-            </>
-          ) : (
-            <span className="board-chip free">{t("без блокеров")}</span>
-          ))}
-      </div>
-      <div className="board-card-foot">
-        <span>{t("критериев: {count}", { count: card.criteria.length })}</span>
-        {link ? (
-          <a className="board-open" href={link} target="_blank" rel="noopener noreferrer">
-            {t("Открыть")}
-            <Icon name="external" />
-          </a>
-        ) : (
-          <NoData why={t("У задачи нет ссылки в трекере")} />
+        <DispatchTag card={card} />
+        {!card.closed && card.open_blockers > 0 && (
+          <span className="ds-bd-tag ds-bd-blocked" title={t("блокеров: {count}", { count: card.open_blockers })}>
+            <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />
+            {t("блокер {ids}", { ids: [...badges.ids, ...(badges.more > 0 ? [`+${badges.more}`] : [])].join(", ") })}
+          </span>
         )}
       </div>
+      <div className="ds-bd-card-foot">
+        <span>{t("{count} крит.", { count: card.criteria.length })}</span>
+        <span className="ds-bd-open" aria-hidden="true">
+          {t("Открыть →")}
+        </span>
+      </div>
     </article>
+  );
+}
+
+function ColumnHead({ id, count }: { id: BoardColumn; count: string | number }) {
+  const { t } = useI18n();
+  const labels = columnLabels(t);
+  return (
+    <header className="ds-bd-col-head">
+      <div className="ds-bd-col-title">
+        <b className="ds-bd-col-name">{labels[id].name}</b>
+        <small className="ds-bd-col-hint">{labels[id].hint}</small>
+      </div>
+      <span className="ds-chip ds-bd-count">{count}</span>
+    </header>
   );
 }
 
@@ -217,13 +262,9 @@ export function BoardColumns({
   const [dragged, setDragged] = useState<BoardCard | null>(null);
   return (
     <>
-      <div className="board-count" id="board-count">
-        {t("{shown} из {total}", { shown: shown.length, total: board.tickets.length })}
-      </div>
       {/* Where the columns scroll sideways (narrow screens), an index of them with their counters
-          brings one into view; the page itself never scrolls sideways. A div, not <nav>: the old
-          sheet styles every nav element as the side menu. */}
-      <div className="board-jump" role="navigation" aria-label={t("Колонки доски")}>
+          brings one into view; the page itself never scrolls sideways. */}
+      <div className="ds-bd-jump" role="navigation" aria-label={t("Колонки доски")}>
         {BOARD_COLUMNS.map((id) => (
           <button
             key={id}
@@ -233,77 +274,144 @@ export function BoardColumns({
             }
           >
             {labels[id].name}
-            <span className="board-jump-n">{shown.filter((card) => card.column === id).length}</span>
+            <span className="ds-bd-jump-n">{shown.filter((card) => card.column === id).length}</span>
           </button>
         ))}
       </div>
-      <div id="board-columns">
-        <div className="board-columns">
-          {BOARD_COLUMNS.map((id) => {
-            const items = shown.filter((card) => card.column === id);
-            const target = dragged ? dropClass(dragged, id) : "";
-            const move = dragged && target === "drop-no" ? moveOf(dragged, id) : undefined;
-            return (
-              <section
-                className={target ? `board-col ${target}` : "board-col"}
-                data-board-col={id}
-                data-reason={move ? refusalCaption(t, move.reason, move) : undefined}
-                key={id}
-                onDragOver={(event) => {
-                  if (dragged) event.preventDefault();
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const card = dragged;
-                  setDragged(null);
-                  if (card) onMove?.(card, id);
-                }}
-              >
-                <header>
-                  <div>
-                    <b>{labels[id].name}</b>
-                    <small>{labels[id].hint}</small>
-                  </div>
-                  <span className="board-col-count">{items.length}</span>
-                </header>
-                <div className="board-cards">
-                  {items.length ? (
-                    items.map((card) => (
-                      <Card key={card.id} card={card} onOpen={onOpen} onDrag={onMove ? setDragged : undefined} />
-                    ))
-                  ) : (
-                    <div className="board-empty">{t("пусто")}</div>
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+      <div className="ds-bd-cols" id="board-columns">
+        {BOARD_COLUMNS.map((id) => {
+          const items = shown.filter((card) => card.column === id);
+          const target = dragged ? dropClass(dragged, id) : "";
+          const move = dragged && target === "ds-bd-drop-no" ? moveOf(dragged, id) : undefined;
+          return (
+            <section
+              className={target ? `ds-bd-col ${target}` : "ds-bd-col"}
+              data-board-col={id}
+              data-reason={move ? refusalCaption(t, move.reason, move) : undefined}
+              key={id}
+              onDragOver={(event) => {
+                if (dragged) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const card = dragged;
+                setDragged(null);
+                if (card) onMove?.(card, id);
+              }}
+            >
+              <ColumnHead id={id} count={items.length} />
+              <div className="ds-bd-cards" data-scroll="">
+                {items.length ? (
+                  items.map((card) => <Card key={card.id} card={card} onOpen={onOpen} onDrag={onMove ? setDragged : undefined} />)
+                ) : (
+                  <div className="ds-bd-empty">{t("пусто")}</div>
+                )}
+              </div>
+            </section>
+          );
+        })}
       </div>
     </>
   );
 }
 
-/** The five columns without cards: the board's frame drawn at once, before its snapshot. */
-export function BoardFrame() {
+/** The same cards as one table: status, priority and story points, type and role, blockers. */
+export function BoardList({
+  board,
+  filters,
+  onOpen,
+}: {
+  board: TaskBoard;
+  filters: BoardFilters;
+  onOpen: (card: BoardCard) => void;
+}) {
   const { t } = useI18n();
   const labels = columnLabels(t);
+  const shown = board.tickets.filter((card) => visible(card, filters));
   return (
-    <div id="board-columns" data-board-frame="">
-      <div className="board-columns">
-        {BOARD_COLUMNS.map((id) => (
-          <section className="board-col" data-board-col={id} key={id}>
-            <header>
-              <div>
-                <b>{labels[id].name}</b>
-                <small>{labels[id].hint}</small>
-              </div>
-              <span className="board-col-count">—</span>
-            </header>
-            <div className="board-cards" />
-          </section>
-        ))}
+    <section className="ds-panel ds-bd-list" id="board-list" aria-label={t("Список задач")}>
+      <div className="ds-panel-body" data-scroll="">
+        {/* On a phone the panel body grows with the page; the table then scrolls sideways in its own wrapper. */}
+        <div className="ds-table-wrap">
+          <table className="ds-table ds-bd-table">
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">{t("Задача")}</th>
+                <th scope="col">{t("Статус")}</th>
+                <th scope="col">{t("Приоритет / SP")}</th>
+                <th scope="col">{t("Тип / Роль")}</th>
+                <th scope="col">{t("Блокеры")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((card) => {
+                const kind = implementationKind(card);
+                const prio = priorityLabel(card);
+                const badges = blockerBadges(card);
+                return (
+                  <tr key={card.id} data-board-row={card.id} onClick={() => onOpen(card)}>
+                    <td className="ds-bd-id">
+                      <button
+                        type="button"
+                        className="ds-bd-row-open"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(card);
+                        }}
+                      >
+                        {card.id}
+                      </button>
+                    </td>
+                    <td className="ds-table-wrapcell">
+                      <b>{card.title}</b>
+                      <div className="ds-bd-row-what">{firstLine(card.what) || t("нет данных")}</div>
+                    </td>
+                    <td>
+                      <span className="ds-chip">{labels[card.column].name}</span>
+                    </td>
+                    <td className="ds-bd-mono">
+                      {prio === "P0" && <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />} {prio || "—"} ·{" "}
+                      {card.sp === null ? "—" : `${card.sp} SP`}
+                    </td>
+                    <td>
+                      <span className="ds-bd-tag" data-kind={kind} title={card.command}>
+                        {kind}
+                      </span>{" "}
+                      <DispatchTag card={card} />
+                    </td>
+                    <td>
+                      {!card.closed && card.open_blockers > 0 ? (
+                        <span className="ds-bd-tag ds-bd-blocked">
+                          <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />
+                          {[...badges.ids, ...(badges.more > 0 ? [`+${badges.more}`] : [])].join(", ")}
+                        </span>
+                      ) : (
+                        <span className="ds-bd-faint">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {shown.length === 0 && <p className="ds-empty">{t("Нет задач под фильтром")}</p>}
       </div>
+    </section>
+  );
+}
+
+/** The five columns without cards: the board's frame drawn at once, before its snapshot. */
+export function BoardFrame() {
+  return (
+    <div className="ds-bd-cols" id="board-columns" data-board-frame="">
+      {BOARD_COLUMNS.map((id) => (
+        <section className="ds-bd-col" data-board-col={id} key={id}>
+          <ColumnHead id={id} count="—" />
+          <div className="ds-bd-cards" />
+        </section>
+      ))}
     </div>
   );
 }
@@ -319,19 +427,18 @@ export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onR
         ? [t("Снимка доски ещё нет"), t("Доска появится, когда трекер снова ответит.")]
         : [t("На доске нет задач"), t("В выбранной спеке пока нет тикетов. Разбейте спеку через /to-tickets.")];
   return (
-    <section className="panel board-state" data-board-state={kind}>
-      <div className="board-state-icon">
-        <Icon name="board" />
-      </div>
-      <span className="eyebrow">{t("Доска · пусто")}</span>
-      <h2>{title}</h2>
-      <p>{text}</p>
-      <div className="actions">
-        <button className="btn primary" type="button" onClick={onRefresh}>
-          <Icon name="refresh" /> {t("Обновить")}
+    <section className="ds-panel ds-bd-state" data-board-state={kind}>
+      <span className="ds-bd-state-icon" aria-hidden="true">
+        <Icon name="board" className="ds-bd-ic" />
+      </span>
+      <h2 className="ds-bd-state-title">{title}</h2>
+      <p className="ds-bd-state-text">{text}</p>
+      <div className="ds-head-actions">
+        <button className="ds-btn ds-btn-primary" type="button" onClick={onRefresh}>
+          <Icon name="refresh" className="ds-bd-ic" /> {t("Обновить")}
         </button>
-        <a className="btn" href={href("help")}>
-          <Icon name="help" /> {section("Help")}
+        <a className="ds-btn" href={href("help")}>
+          <Icon name="help" className="ds-bd-ic" /> {section("Help")}
         </a>
       </div>
     </section>
@@ -344,11 +451,11 @@ export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onR
 export function BoardUpdating() {
   const { t } = useI18n();
   return (
-    <div className="board-updating" id="board-updating" role="status" aria-live="polite">
-      <span className="board-updating-body">
-        <span className="board-mascot-stage" aria-hidden="true">
-          <span className="board-mascot-shadow" />
-          <img className="board-mascot" src={mascot} alt="" width={48} height={62} />
+    <div className="ds-bd-updating" id="board-updating" role="status" aria-live="polite">
+      <span className="ds-bd-updating-body">
+        <span className="ds-bd-mascot-stage" aria-hidden="true">
+          <span className="ds-bd-mascot-shadow" />
+          <img className="ds-bd-mascot" src={mascot} alt="" width={48} height={62} />
         </span>
         {t("Идёт обновление…")}
       </span>

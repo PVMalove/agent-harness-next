@@ -26,6 +26,28 @@ export interface Candidate {
   current: boolean;
   /** `harness console --web <path>`: the server's own command line. */
   command: string;
+  /** A linked Git worktree: its `.git` is a file. */
+  worktree: boolean;
+  /** The checked-out branch of HEAD; null when detached or unread. */
+  branch: string | null;
+  /** The short commit of HEAD; null when unread. */
+  commit: string | null;
+  /** The installed version of `harness.lock`; "" when not installed or unread. */
+  version: string;
+  /** The tracker type `.harness/project.json` declares; "" when none. */
+  tracker: string;
+  /** The origin remote as `host/project`, without credentials; "" when none. */
+  remote: string;
+}
+
+/** What installing one capability brings, as its resolved install plan lists it
+    (kernel/project_target.py `CapabilityContents`). */
+export interface CapabilityContents {
+  /** The managed files harness.lock tracks. */
+  files: number;
+  skills: number;
+  /** The hook scripts the runtime settings wire; 0 for a capability that seeds no hooks. */
+  hooks: number;
 }
 
 export interface OpenProjectFacts {
@@ -34,6 +56,8 @@ export interface OpenProjectFacts {
   error: string;
   blockers: Record<string, string[]>;
   candidates: Candidate[];
+  /** Per capability; one the package cannot resolve is absent. */
+  contents: Record<string, CapabilityContents>;
 }
 
 export interface UpdateHarnessFacts {
@@ -45,6 +69,13 @@ export interface UpdateHarnessFacts {
   store: StoreFacts | null;
   /** The ledger schema an update migrates the store to; null when unknown. */
   store_target_schema: number | null;
+  /** The lines the update adds and removes in each listed file; a binary file is absent. */
+  diff_stats: Record<string, DiffStat>;
+}
+
+export interface DiffStat {
+  added: number;
+  removed: number;
 }
 
 export interface UpdateDiff {
@@ -86,6 +117,8 @@ export interface WizardParam {
   path: string[];
   label: string;
   type: string;
+  /** The scalar type of the items of a list or of the values of a map; absent or null otherwise. */
+  item_type?: string | null;
   choices: (string | number | boolean)[];
   default: unknown;
   minimum: number | null;
@@ -125,6 +158,36 @@ export interface ConfigurationFacts {
   versions?: ConfigVersion[];
   /** The content of the version a `version` request selected. */
   version?: SelectedVersion;
+  /** The generated `.harness/hook-policy.json` (kernel/configuration_snapshot.py
+      `read_hook_policy`); absent from a server without it. */
+  hook_policy?: HookPolicyFacts;
+  /** Per adapter of the preview: the CLI it starts and whether it is found; absent from a server
+      without it. */
+  adapter_cli?: AdapterCli[];
+}
+
+export interface HookPolicyFacts {
+  path: string;
+  exists: boolean;
+  schema: number | null;
+  profile: string | null;
+  escalations: number;
+  critical_guards: number;
+  /** The hook scripts whose digests the file pins. */
+  hooks: number;
+  /** `hook_policy_sha256` of the file; empty without one. */
+  sha256: string;
+  /** Why the file could not be read; empty otherwise. */
+  error: string;
+}
+
+export interface AdapterCli {
+  path: string;
+  /** The CLI the adapter starts; "" for an adapter run by the harness's own Python, null when
+      unknown. */
+  cli: string | null;
+  /** Whether the CLI is in PATH (or ~/.local/bin); null when there is nothing to look for. */
+  found: boolean | null;
 }
 
 export interface HelpSection {
@@ -146,12 +209,27 @@ const target = exact({
   conflicts: strings,
   found: strings,
 });
+const capabilityContents = exact({ files: count, skills: count, hooks: count });
 const openProject = exact({
   repo: string,
   target: nullable(target),
   error: string,
   blockers: (value) => isObject(value) && Object.values(value).every(strings),
-  candidates: list(exact({ path: string, installed: flag, current: flag, command: string })),
+  candidates: list(
+    exact({
+      path: string,
+      installed: flag,
+      current: flag,
+      command: string,
+      worktree: flag,
+      branch: nullable(string),
+      commit: nullable(string),
+      version: string,
+      tracker: string,
+      remote: string,
+    }),
+  ),
+  contents: (value) => isObject(value) && Object.values(value).every(capabilityContents),
 });
 const storeFacts = exact({
   authority: string,
@@ -162,12 +240,14 @@ const storeFacts = exact({
   reason: string,
   start_command: string,
 });
+const diffStat = exact({ added: count, removed: count });
 const updateHarness = exact({
   state: harnessState,
   package_version: string,
   drift: nullable(isObject),
   store: nullable(storeFacts),
   store_target_schema: nullable(count),
+  diff_stats: (value) => isObject(value) && Object.values(value).every(diffStat),
 });
 const updateDiff = exact({ path: string, text: string });
 const configFile = exact({ exists: flag, digest: string, document: isObject, error: string });
@@ -219,11 +299,11 @@ const wizardFields: Record<string, Check> = {
   minimum: (value) => value === null || typeof value === "number",
   description: string,
 };
-const wizardParam = exact(wizardFields);
-const recommended = exact({
-  ...wizardFields,
-  recommendation: nullable(exact({ value: () => true, reason: string })),
-});
+const withItems: Record<string, Check> = { ...wizardFields, item_type: nullable(string) };
+const withRecommendation = { recommendation: nullable(exact({ value: () => true, reason: string })) };
+/** A parameter as an older server sends it (without item_type or recommendation) or as the current one does. */
+const wizardParam = (value: unknown) =>
+  [wizardFields, withItems, { ...wizardFields, ...withRecommendation }, { ...withItems, ...withRecommendation }].some((schema) => exact(schema)(value));
 const configVersion = exact({
   id: string,
   created_at: string,
@@ -239,15 +319,30 @@ const selectedVersion = exact({
     isObject(value) && Object.entries(value).every(([name, file]) => (CONFIG_NAMES as readonly string[]).includes(name) && configFile(file)),
 });
 
+const hookPolicy = exact({
+  path: string,
+  exists: flag,
+  schema: nullable(count),
+  profile: nullable(string),
+  escalations: count,
+  critical_guards: count,
+  hooks: count,
+  sha256: string,
+  error: string,
+});
+const adapterCli = exact({ path: string, cli: nullable(string), found: nullable(flag) });
+
 /** The facts of a configuration.snapshot reply, or null for any other shape. */
 export function parseConfiguration(value: unknown): ConfigurationFacts | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-  const { wizard, versions, version, ...facts } = value as Record<string, unknown>;
+  const { wizard, versions, version, hook_policy, adapter_cli, ...facts } = value as Record<string, unknown>;
   if (!configuration(facts)) return null;
-  if (wizard !== undefined && wizard !== null && !list((item) => wizardParam(item) || recommended(item))(wizard)) return null;
+  if (wizard !== undefined && wizard !== null && !list(wizardParam)(wizard)) return null;
   if (versions !== undefined && !list(configVersion)(versions)) return null;
   if (version !== undefined && !selectedVersion(version)) return null;
-  const extra = Object.fromEntries(Object.entries({ wizard, versions, version }).filter(([, item]) => item !== undefined));
+  if (hook_policy !== undefined && !hookPolicy(hook_policy)) return null;
+  if (adapter_cli !== undefined && !list(adapterCli)(adapter_cli)) return null;
+  const extra = Object.fromEntries(Object.entries({ wizard, versions, version, hook_policy, adapter_cli }).filter(([, item]) => item !== undefined));
   return { ...facts, ...extra } as unknown as ConfigurationFacts;
 }
 

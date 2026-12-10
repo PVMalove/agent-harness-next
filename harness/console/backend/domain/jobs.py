@@ -36,6 +36,7 @@ COMMAND_SECTIONS = (
     "decisions",
     "recovery",
     "update",
+    "agent-activity",
 )
 
 

@@ -28,6 +28,10 @@ class FakeStore:
 
     def __init__(self, records: Mapping[str, JsonObject]) -> None:
         self.records = dict(records)
+        # The store keeps the immutable plan of every batch under the batch's own id.
+        for path in records:
+            if path.startswith("batches/"):
+                self.records.setdefault(f"plans/{path.partition('/')[2]}", {})
         self.calls: list[tuple[list[str], list[str]]] = []
 
     def __call__(
@@ -167,11 +171,16 @@ def test_the_read_timeout_of_the_caller_reaches_the_runtime_read(
     _store_epoch(tmp_path)
     timeouts: list[float] = []
 
-    def runtime_read(repo: Path, timeout_seconds: float) -> FakeStore:
+    def runtime_read(client: object, timeout_seconds: float) -> FakeStore:
         timeouts.append(timeout_seconds)
         return FakeStore({})
 
     monkeypatch.setattr(reports, "_runtime_read", runtime_read)
+    from contextlib import nullcontext
+
+    from harness.orchestration import runtime_client
+
+    monkeypatch.setattr(runtime_client, "RuntimeClient", lambda repo: nullcontext())
 
     load_ledger_view(tmp_path)
     load_ledger_view(tmp_path, read_timeout=reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS)
@@ -181,6 +190,63 @@ def test_the_read_timeout_of_the_caller_reaches_the_runtime_read(
         reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS,
     ]
     assert reports.INTERACTIVE_STORE_READ_TIMEOUT_SECONDS < reports.STORE_READ_TIMEOUT_SECONDS
+
+
+def test_the_runtime_reads_of_one_view_share_one_kept_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every `state.read` of a view goes through one `RuntimeClient` held open as a context
+    manager (one `hello`), and the view equals the one read through `store_read`."""
+    from types import SimpleNamespace
+
+    from harness.orchestration import runtime_client
+
+    _store_epoch(tmp_path)
+    ids = [f"d-{index:03}" for index in range(reports.STORE_PATH_CHUNK + 1)]
+    records: dict[str, JsonObject] = {"batches/b-1.json": _batch("b-1", *ids)}
+    for dispatch_id in ids:
+        records[f"dispatches/{dispatch_id}.json"] = {
+            "dispatch_id": dispatch_id,
+            "batch_id": "b-1",
+            "role": "qa",
+        }
+        records[f"reports/{dispatch_id}.json"] = {
+            "dispatch_id": dispatch_id,
+            "ticket": "#1183",
+            "role": "qa",
+        }
+    store = FakeStore(records)
+    clients: list[FakeClient] = []
+
+    class FakeClient:
+        def __init__(self, repo: Path) -> None:
+            self.repo, self.open, self.reads = repo, False, 0
+            clients.append(self)
+
+        def __enter__(self) -> FakeClient:
+            self.open = True
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            self.open = False
+
+    def read_state(
+        client: FakeClient, payload: JsonObject, *, operation_id: str, timeout_seconds: float
+    ) -> SimpleNamespace:
+        assert client.open
+        client.reads += 1
+        return SimpleNamespace(records=store(payload["collections"], payload["paths"]))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(runtime_client, "RuntimeClient", FakeClient)
+    monkeypatch.setattr(runtime_client, "read_state", read_state)
+    monkeypatch.setattr(runtime_client, "read_state_pages", read_state)
+
+    view = load_ledger_view(tmp_path)
+
+    [client] = clients
+    assert client.repo == tmp_path and not client.open
+    assert client.reads == len(store.calls) > 2
+    assert view == load_ledger_view(tmp_path, store_read=FakeStore(records))
 
 
 def test_an_unreadable_audit_leaves_the_view_without_audit_timestamps(tmp_path: Path) -> None:

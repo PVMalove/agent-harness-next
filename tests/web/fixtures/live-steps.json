@@ -19,7 +19,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "claude",
+        "commits": 0
       },
       {
         "dispatch_id": "dispatch-dev",
@@ -36,7 +38,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "claude",
+        "commits": 2
       },
       {
         "dispatch_id": "dispatch-rev",
@@ -53,7 +57,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "codex",
+        "commits": 0
       },
       {
         "dispatch_id": "dispatch-qa",
@@ -70,7 +76,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "claude",
+        "commits": null
       },
       {
         "dispatch_id": "dispatch-qa-886",
@@ -87,7 +95,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "claude",
+        "commits": 0
       },
       {
         "dispatch_id": "dispatch-dev-887",
@@ -104,7 +114,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "claude",
+        "commits": 1
       },
       {
         "dispatch_id": "dispatch-rev-888",
@@ -121,7 +133,9 @@
         "silent": false,
         "observation": null,
         "purpose": "work",
-        "execution": null
+        "execution": null,
+        "runtime": "codex",
+        "commits": 0
       }
     ]
   },

@@ -1,6 +1,7 @@
 """The screen snapshot requests of Reports, Orchestration, Recovery, Container route, Diagnostics,
-Harness, the Diagnostics features, Repo Map, «Открыть проект», «Справка», «Обновить Harness» and «Настройка» and the
-`snapshot.page` request that completes them: parsing and the replies."""
+Harness, the Diagnostics features, Repo Map, «Открыть проект», «Справка», «Обновить Harness» and «Настройка», FMEA,
+the skill profiles, the batch commits and the Context Package map, and the `snapshot.page`
+request that completes them: parsing and the replies."""
 
 from __future__ import annotations
 
@@ -8,10 +9,14 @@ import re
 from collections.abc import Awaitable, Callable
 
 from ....kernel.protocol import (
+    BATCH_COMMITS_REQUEST,
+    BRIEF_REQUEST,
     CONFIGURATION_REQUEST,
     CONFIGURATION_VERSION_ID,
+    CONTEXT_MAP_REQUEST,
     DIAGNOSTICS_REQUEST,
     FEATURES_REQUEST,
+    FMEA_REQUEST,
     HARNESS_OVERVIEW_REQUEST,
     HARNESS_REQUEST,
     HELP_REQUEST,
@@ -31,6 +36,7 @@ from ....kernel.protocol import (
     REPORTS_REQUEST,
     ROUTE_REQUEST,
     ROUTE_VIEW_REQUEST,
+    SKILL_PROFILES_REQUEST,
     TASK_BOARD_REQUEST,
     TASK_BOARD_SPECS_REQUEST,
     TIMELINE_REQUEST,
@@ -52,6 +58,8 @@ _ERRORS = {
 _FIELDS: dict[str, frozenset[str]] = {
     REPORTS_REQUEST: frozenset({"force", "online"}),
     REPORT_REQUEST: frozenset({"dispatch_id"}),
+    # Read from the cached ledger like a report body: no `force`.
+    BRIEF_REQUEST: frozenset({"dispatch_id"}),
     TIMELINE_REQUEST: frozenset({"batch_id"}),
     ORCHESTRATION_REQUEST: frozenset({"force"}),
     LOCK_REQUEST: frozenset(),
@@ -80,6 +88,12 @@ _FIELDS: dict[str, frozenset[str]] = {
     # Read only: a pending transaction is reported, never recovered. `version` adds the masked
     # content of one saved version.
     CONFIGURATION_REQUEST: frozenset({"force", "version"}),
+    FMEA_REQUEST: frozenset({"force"}),
+    SKILL_PROFILES_REQUEST: frozenset({"force"}),
+    # Read on every request, never cached: no `force`.
+    BATCH_COMMITS_REQUEST: frozenset({"batch"}),
+    # An empty or absent `dispatch_id` selects the newest Context Package of the batch.
+    CONTEXT_MAP_REQUEST: frozenset({"batch", "dispatch_id"}),
 }
 # The replies that carry whether they came from the cache and how old it is.
 _CACHED_TYPES = frozenset(
@@ -155,6 +169,9 @@ def _call(
     if kind == REPORT_REQUEST:
         dispatch_id = _id(body, "dispatch_id")
         return lambda: screens.report(dispatch_id)
+    if kind == BRIEF_REQUEST:
+        dispatch_id = _id(body, "dispatch_id")
+        return lambda: screens.brief(dispatch_id)
     if kind == TIMELINE_REQUEST:
         batch_id = _id(body, "batch_id")
         return lambda: screens.timeline(batch_id)
@@ -207,6 +224,18 @@ def _call(
     if kind == UPDATE_DIFF_REQUEST:
         path, force = _path(body), _flag(body, "force")
         return lambda: screens.update_diff(path, force=force)
+    if kind == FMEA_REQUEST:
+        force = _flag(body, "force")
+        return lambda: screens.fmea(force=force)
+    if kind == SKILL_PROFILES_REQUEST:
+        force = _flag(body, "force")
+        return lambda: screens.skill_profiles(force=force)
+    if kind == BATCH_COMMITS_REQUEST:
+        batch_id = _id(body, "batch")
+        return lambda: screens.batch_commits(batch_id)
+    if kind == CONTEXT_MAP_REQUEST:
+        batch_id, dispatch_id = _id(body, "batch"), _id(body, "dispatch_id", "")
+        return lambda: screens.context_map(batch_id, dispatch_id)
     if kind == CONFIGURATION_REQUEST:
         force = _flag(body, "force")
         version = body.get("version")

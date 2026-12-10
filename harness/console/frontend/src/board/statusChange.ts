@@ -26,10 +26,10 @@ export const moveOf = (card: BoardCard, to: BoardColumn): BoardMove | undefined 
   card.moves.find((move) => move.to === to);
 
 /** The drop-target class of a column while `card` is dragged: allowed, refused or its own. */
-export function dropClass(card: BoardCard, to: BoardColumn): "drop-ok" | "drop-no" | "" {
+export function dropClass(card: BoardCard, to: BoardColumn): "ds-bd-drop-ok" | "ds-bd-drop-no" | "" {
   const move = moveOf(card, to);
   if (!move || move.reason === "same") return "";
-  return move.allowed ? "drop-ok" : "drop-no";
+  return move.allowed ? "ds-bd-drop-ok" : "ds-bd-drop-no";
 }
 
 export interface RefusalFacts {
