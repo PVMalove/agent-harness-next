@@ -1501,8 +1501,25 @@ mod tests {
         }
     }
 
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
     fn code(result: Result<Value, ErrorBody>) -> ErrorCode {
         result.unwrap_err().code
+    }
+
+    #[test]
+    fn scratch_removes_its_directory_when_dropped() {
+        let repo = Scratch::new("drop");
+        let base = repo.base.clone();
+        assert!(base.is_dir());
+
+        drop(repo);
+
+        assert!(!fs::exists(&base).unwrap(), "{} was left", base.display());
     }
 
     #[test]
