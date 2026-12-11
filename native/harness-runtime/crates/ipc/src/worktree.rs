@@ -476,10 +476,20 @@ fn seed_path(
         }
         return Ok(true);
     }
+    if !meta.is_file() {
+        // Opening a FIFO without a writer would block the runtime.
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", from.display()),
+        )
+        .into());
+    }
     if meta.len() == 0 && meta.permissions().readonly() {
         // An empty read-only file is a sandbox mount mask, not installed content.
         return Ok(false);
     }
+    // The source opens before `to` exists, so an unreadable source leaves nothing behind.
+    let mut source = fs::File::open(from)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -488,8 +498,14 @@ fn seed_path(
         .write(true)
         .create_new(true)
         .open(to)?;
-    std::io::copy(&mut fs::File::open(from)?, &mut file)?;
-    file.set_permissions(meta.permissions())?;
+    let written = std::io::copy(&mut source, &mut file)
+        .and_then(|_| file.set_permissions(meta.permissions()));
+    if let Err(err) = written {
+        // A partial file would pass for a seeded one in every later request.
+        drop(file);
+        let _ = fs::remove_file(to);
+        return Err(err.into());
+    }
     Ok(true)
 }
 
@@ -1711,6 +1727,66 @@ mod tests {
         assert_eq!(error.code, ErrorCode::PolicyDenied, "{}", error.message);
         assert_eq!(error.domain, FailureDomain::Policy);
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    /// A scratch repository that ignores `.claude/hooks/` and has `file` there as `source`.
+    #[cfg(unix)]
+    fn with_hook(name: &str) -> (Scratch, PathBuf) {
+        let repo = Scratch::new(name);
+        fs::write(repo.root.join(".gitignore"), ".claude/hooks/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        fs::create_dir_all(repo.root.join(".claude/hooks")).unwrap();
+        let source = repo.root.join(".claude/hooks/file");
+        (repo, source)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_leaves_no_seeded_file_when_the_source_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (repo, source) = with_hook("seed-unreadable");
+        fs::write(&source, "hook\n").unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(&source).is_ok() {
+            // A superuser reads any file: there is no unreadable source to test.
+            return;
+        }
+        let path = repo.managed("issue-1");
+
+        let error = repo.create(&path, "feature/issue-1", "main").unwrap_err();
+
+        assert_eq!(
+            error.code,
+            ErrorCode::InvariantViolation,
+            "{}",
+            error.message
+        );
+        assert!(
+            path.join(".claude/hooks/file").symlink_metadata().is_err(),
+            "an empty seeded file was left behind"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_refuses_to_seed_a_source_that_is_no_regular_file() {
+        let (repo, source) = with_hook("seed-fifo");
+        let made = Command::new("mkfifo").arg(&source).status().unwrap();
+        assert!(made.success());
+        let path = repo.managed("issue-1");
+
+        // Opening a FIFO without a writer would block the runtime forever.
+        let error = repo.create(&path, "feature/issue-1", "main").unwrap_err();
+
+        assert_eq!(
+            error.code,
+            ErrorCode::InvariantViolation,
+            "{}",
+            error.message
+        );
+        assert!(path.join(".claude/hooks/file").symlink_metadata().is_err());
     }
 
     #[cfg(unix)]
