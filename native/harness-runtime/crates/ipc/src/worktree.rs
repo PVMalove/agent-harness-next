@@ -480,8 +480,15 @@ fn seed_path(
                 Ok(())
             });
         if let Err(err) = filled {
-            // A partly filled directory would pass for a seeded one in every later request.
-            let _ = fs::remove_dir_all(to);
+            // A partly filled directory would pass for a seeded one in every later request. The
+            // requester may have swapped a component of `to` for a link meanwhile, and removal
+            // follows a link in every component but the last, so a linked path is left alone.
+            if matches!(
+                first_link(worktree, &below.join(to.file_name().unwrap_or_default())),
+                Ok(None)
+            ) {
+                let _ = fs::remove_dir_all(to);
+            }
             return Err(err);
         }
         return Ok(true);
@@ -1761,6 +1768,40 @@ mod tests {
         assert_eq!(error.code, ErrorCode::PolicyDenied, "{}", error.message);
         assert_eq!(error.domain, FailureDomain::Policy);
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn seed_rollback_removes_nothing_through_a_component_that_became_a_symbolic_link() {
+        let repo = Scratch::new("seed-rollback-link");
+        let source = repo.base.join("source/a");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("one"), "1\n").unwrap();
+        fs::write(source.join("two"), "2\n").unwrap();
+        let worktree = repo.base.join("worktree");
+        fs::create_dir_all(worktree.join("x")).unwrap();
+        let outside = repo.base.join("outside");
+        fs::create_dir_all(outside.join("a")).unwrap();
+        fs::write(outside.join("a/victim"), "keep\n").unwrap();
+        let swapped = std::cell::Cell::new(false);
+        // The first entry swaps the parent of the destination for a link to `outside` and is
+        // skipped, so the next entry meets the link and the copy rolls back.
+        let skip = |from: &Path| {
+            if from == source || swapped.replace(true) {
+                return false;
+            }
+            fs::rename(worktree.join("x"), worktree.join("x-moved")).unwrap();
+            std::os::unix::fs::symlink(&outside, worktree.join("x")).unwrap();
+            true
+        };
+
+        let result = seed_path(&worktree, &source, &worktree.join("x/a"), &skip);
+
+        assert!(matches!(result, Err(SeedError::Linked(_))), "{result:?}");
+        assert_eq!(
+            fs::read_to_string(outside.join("a/victim")).unwrap(),
+            "keep\n"
+        );
     }
 
     /// A scratch repository that ignores `.claude/hooks/` and has `file` there as `source`.
