@@ -656,6 +656,12 @@ and the batch cannot return to `auto`.
 
 The policy also writes the `no-automatic-route`/`unknown-reason` stop when a read-only stage or publish fails with
 `UnprovenFailureError` (see "Failure domains"): the decision is not written, and the stop evidence keeps `failure`.
+The policy writes the same stop with `sign: read-only-check` instead of `retry` when a code-review report has no
+findings and its only obstacle is a check that did not pass (`fail` or `not_run`): no defect of the diff is proven, so
+a developer retry would fix nothing and must not spend `retry_policy.max_developer_retries`. The evidence lists those
+checks. A human reads their evidence: when the environment caused it (a toolchain, a tool, a timeout), the human fixes
+the environment and repeats the review; when the diff caused it, the human names the cause with
+`batch decide --decision retry --reason-category code`.
 
 The policy writes the `no-automatic-route`/`carried-items-not-closed` stop instead of `retry` when the only obstacle
 of a developer report is the carried items it records `not_closed` with a reason. A retry would not close such an item

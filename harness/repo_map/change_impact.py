@@ -505,10 +505,13 @@ def _ordered(reasons: list[UnknownReason]) -> tuple[UnknownReason, ...]:
 
 @dataclass(frozen=True)
 class RustCrate:
-    """A Cargo package found under `crates/<dir>`: its package name and whether it has `src/lib.rs`."""
+    """A Cargo package found under `crates/<dir>`: its package name and whether it has `src/lib.rs`.
+
+    `toolchain` is the channel its workspace pins in `rust-toolchain(.toml)`, or `None`."""
 
     package: str
     has_lib: bool
+    toolchain: str | None = None
 
 
 @dataclass(frozen=True)
@@ -519,6 +522,7 @@ class CargoTarget:
     package: str
     kind: str
     name: str | None = None
+    toolchain: str | None = None
 
     @property
     def target_id(self) -> str:
@@ -527,8 +531,12 @@ class CargoTarget:
         return "::".join(parts)
 
     def argv(self) -> list[str]:
-        """The `cargo test` command line that runs exactly this target."""
-        argv = ["cargo", "test", "--manifest-path", self.manifest, "-p", self.package]
+        """The `cargo test` command line that runs exactly this target.
+
+        The command runs from the repository root, where rustup does not see the workspace's
+        `rust-toolchain.toml`, so a pinned channel is passed as `+<channel>` (issue #1437)."""
+        pinned = [f"+{self.toolchain}"] if self.toolchain else []
+        argv = ["cargo", *pinned, "test", "--manifest-path", self.manifest, "-p", self.package]
         if self.kind == "test":
             return [*argv, "--test", str(self.name)]
         return [*argv, f"--{self.kind}"]
@@ -595,10 +603,15 @@ def select_ticket_diff_tests(
         manifest = str(PurePosixPath(crate_dir).parent.parent / "Cargo.toml")
         if area == "src":
             target = CargoTarget(
-                manifest, crate.package, "lib" if crate.has_lib else "bins"
+                manifest,
+                crate.package,
+                "lib" if crate.has_lib else "bins",
+                toolchain=crate.toolchain,
             )
         elif (name := _test_target_name(rest)) is not None:
-            target = CargoTarget(manifest, crate.package, "test", name)
+            target = CargoTarget(
+                manifest, crate.package, "test", name, toolchain=crate.toolchain
+            )
         else:
             continue
         targets[target.target_id] = target
@@ -654,13 +667,23 @@ def _selection_of(
         }
     )
     paths = [f"{name}/{leaf}" for name in dirs for leaf in ("Cargo.toml", "src/lib.rs")]
-    contents = blob_contents(repo, commit, [*paths, "pyproject.toml"], timeout)
+    workspaces = {name: _workspace_of(name) for name in dirs}
+    toolchain_files = [
+        _joined(workspace, leaf)
+        for workspace in sorted(set(workspaces.values()))
+        for leaf in TOOLCHAIN_FILES
+    ]
+    contents = blob_contents(
+        repo, commit, [*paths, *toolchain_files, "pyproject.toml"], timeout
+    )
     crates: dict[str, RustCrate] = {}
     for name in dirs:
         package = _package_name(contents.get(f"{name}/Cargo.toml"))
         if package is not None:
             crates[name] = RustCrate(
-                package, contents.get(f"{name}/src/lib.rs") is not None
+                package,
+                contents.get(f"{name}/src/lib.rs") is not None,
+                _pinned_channel(contents, workspaces[name]),
             )
     selection = select_ticket_diff_tests(changed, crates)
     roots = pytest_testpaths(contents.get("pyproject.toml"))
@@ -697,6 +720,47 @@ def under_testpaths(path: str, roots: Sequence[str]) -> bool:
     return any(
         root in ("", ".") or path == root or path.startswith(f"{root}/") for root in roots
     )
+
+
+# rustup's order: the legacy `rust-toolchain` file wins over `rust-toolchain.toml`.
+TOOLCHAIN_FILES = ("rust-toolchain", "rust-toolchain.toml")
+
+
+def _workspace_of(crate_dir: str) -> str:
+    """The workspace directory of `<workspace>/crates/<name>`; `""` is the repository root."""
+    return str(PurePosixPath(crate_dir).parent.parent).removeprefix(".")
+
+
+def _joined(directory: str, leaf: str) -> str:
+    return f"{directory}/{leaf}" if directory else leaf
+
+
+def _pinned_channel(contents: Mapping[str, bytes | None], workspace: str) -> str | None:
+    """The channel a workspace's `rust-toolchain(.toml)` pins, or `None` without one.
+
+    A file at the repository root needs no pin: rustup already reads it there."""
+    if not workspace:
+        return None
+    for leaf in TOOLCHAIN_FILES:
+        data = contents.get(_joined(workspace, leaf))
+        if data is not None:
+            return _toolchain_channel(data)
+    return None
+
+
+def _toolchain_channel(data: bytes) -> str | None:
+    """`toolchain.channel` of a TOML toolchain file, or the single line of a legacy plain file."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    try:
+        toolchain = tomllib.loads(text).get("toolchain")
+    except tomllib.TOMLDecodeError:
+        lines = text.split()
+        return lines[0] if len(lines) == 1 else None
+    channel = toolchain.get("channel") if isinstance(toolchain, dict) else None
+    return channel if isinstance(channel, str) and channel else None
 
 
 def _package_name(manifest: bytes | None) -> str | None:
