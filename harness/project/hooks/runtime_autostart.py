@@ -37,7 +37,9 @@ COORDINATOR = re.compile(r"""(?:^|[\s"'=(;&|])([^\s"';&|()]*\.harness/orchestrat
 OWNER_PART = re.compile(r"[A-Za-z0-9._:-]{1,120}")
 WORKSPACE = PurePosixPath("native/harness-runtime")
 BINARY = "harness-runtime"
-BUILD = "cargo build --release --manifest-path native/harness-runtime/Cargo.toml"
+# Сборка из каталога workspace: rustup выбирает toolchain по текущему каталогу, поэтому
+# `--manifest-path` из корня checkout игнорирует закреплённый `rust-toolchain.toml` (#1441).
+BUILD = "cd native/harness-runtime && cargo build --release"
 
 
 def _payload(text: str) -> Dict[str, object]:
