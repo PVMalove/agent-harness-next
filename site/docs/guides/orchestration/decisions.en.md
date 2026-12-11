@@ -642,7 +642,7 @@ The closed list of stops:
 | `category` | `reason` |
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
-| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated` |
+| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated` |
 | `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
 
 `batch auto-decide` and `batch auto-report` find a stop in this order: integrity, budget, route.
@@ -663,6 +663,14 @@ and would only spend the budget, so the evidence lists the items and the reasons
 `override-warning` with a note, or `retry`. A developer-retry that only records items `not_closed` and creates no
 commit reports an empty `commit_map`. A failed check does not hide this stop when every unsuccessful check is a
 `verification_plan` stage that also failed on its previous run.
+
+The policy writes the `budget-exhausted`/`narrowed-retry-repeated` stop instead of a third `narrowed-retry` in a row.
+The pending report came from a narrowed retry of a report that itself came from a narrowed retry, on the same
+candidate, and repeats that report's own incomplete items and unsuccessful checks with the same evidence (up to
+whitespace and order). The first narrowed retry never stops: it runs fewer items than the full run and may finish
+them. The stop evidence names `previous_dispatch_id`, `candidate_commit`, the repeated `incomplete_items` and `checks`.
+A human removes the cause the evidence names (a tool or environment limit), then decides
+`batch decide --decision retry --narrowed`, or ends the stage with `batch decide --decision block` or `batch abandon`.
 
 The policy writes the `no-automatic-route`/`verification-plan-failure` stop instead of `retry` when a developer retry
 cannot fix the failed `verification_plan` stage. `sign: configuration` means that a `pytest` stage ended with exit
