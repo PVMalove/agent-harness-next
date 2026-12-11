@@ -15,7 +15,7 @@ use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::{NonNull, null, null_mut};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
@@ -407,19 +407,21 @@ fn dacl_of_handle(handle: HANDLE, object_type: SE_OBJECT_TYPE) -> io::Result<Dac
     dacl_of_descriptor(descriptor)
 }
 
-/// An `OVERLAPPED` with its own event. The structure sits in a box, so its address stays fixed
-/// while the kernel may still write to it.
+/// An `OVERLAPPED` with its own event. The structure sits in its own heap allocation, so its
+/// address stays fixed while the kernel may still write to it. The allocation is held as a raw
+/// pointer, not a `Box`: a `Box` claims unique access, while the kernel writes through the address
+/// of a pending operation. Every access goes through that raw pointer.
 struct Overlapped {
-    raw: Box<OVERLAPPED>,
+    raw: NonNull<OVERLAPPED>,
     event: OwnedHandle,
 }
 
-// SAFETY: the box and the event handle are owned by this value alone. The kernel keeps only the
-// address of the box, and `CancelIoEx` and `GetOverlappedResult` work from any thread, so an
-// operation that is still pending (the `ConnectNamedPipe` of a `PipeListener`) may move with the
-// value to another thread; whoever owns the value waits for or cancels the operation before it
-// frees the box (`finish_io`, `PipeListener::drop`). Windows cancels the pending calls of a thread
-// when it exits, so such an operation can end with `ERROR_OPERATION_ABORTED`;
+// SAFETY: the allocation and the event handle are owned by this value alone. The kernel keeps
+// only the address of the allocation, and `CancelIoEx` and `GetOverlappedResult` work from any
+// thread, so an operation that is still pending (the `ConnectNamedPipe` of a `PipeListener`) may
+// move with the value to another thread; whoever owns the value waits for or cancels the operation
+// before it frees the allocation (`finish_io`, `PipeListener::drop`). Windows cancels the pending
+// calls of a thread when it exits, so such an operation can end with `ERROR_OPERATION_ABORTED`;
 // `PipeListener::accept` starts it again.
 unsafe impl Send for Overlapped {}
 
@@ -428,7 +430,7 @@ impl Overlapped {
         // SAFETY: null attributes and name; a manual-reset event that starts unsignalled.
         let event = owned_handle(unsafe { CreateEventW(null(), 1, 0, null()) })?;
         let mut overlapped = Self {
-            raw: Box::new(OVERLAPPED::default()),
+            raw: Box::into_non_null(Box::new(OVERLAPPED::default())),
             event,
         };
         overlapped.reset();
@@ -437,14 +439,17 @@ impl Overlapped {
 
     /// Prepare for the next operation: clear the result fields, keep the event.
     fn reset(&mut self) {
-        *self.raw = OVERLAPPED {
+        let fresh = OVERLAPPED {
             hEvent: self.event.as_raw_handle(),
             ..OVERLAPPED::default()
         };
+        // SAFETY: the pointer is the live allocation of this value, and `reset` runs only between
+        // operations, so the kernel does not write to it now.
+        unsafe { self.raw.as_ptr().write(fresh) };
     }
 
-    fn as_mut_ptr(&mut self) -> *mut OVERLAPPED {
-        &mut *self.raw
+    fn as_ptr(&self) -> *mut OVERLAPPED {
+        self.raw.as_ptr()
     }
 
     /// Wait for the event; `false` means the wait timed out.
@@ -465,9 +470,8 @@ impl Overlapped {
     fn result(&mut self, handle: HANDLE, wait: bool) -> io::Result<usize> {
         let mut transferred = 0_u32;
         // SAFETY: `handle` and this structure belong to one started operation.
-        if unsafe {
-            GetOverlappedResult(handle, self.as_mut_ptr(), &mut transferred, i32::from(wait))
-        } == 0
+        if unsafe { GetOverlappedResult(handle, self.as_ptr(), &mut transferred, i32::from(wait)) }
+            == 0
         {
             return Err(io::Error::last_os_error());
         }
@@ -478,8 +482,18 @@ impl Overlapped {
     fn cancel(&mut self, handle: HANDLE) -> io::Result<usize> {
         // SAFETY: cancels the operation that uses this structure; failure only means that it has
         // already completed, which `result` then reports.
-        unsafe { CancelIoEx(handle, self.as_mut_ptr()) };
+        unsafe { CancelIoEx(handle, self.as_ptr()) };
         self.result(handle, true)
+    }
+}
+
+impl Drop for Overlapped {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from `Box::into_non_null` and is freed only here, once. No
+        // operation is pending on it by now: `finish_io` waits for the end or the cancellation of
+        // every read and write, and `PipeListener::drop` cancels a pending connect before its
+        // fields are dropped.
+        drop(unsafe { Box::from_non_null(self.raw) });
     }
 }
 
@@ -561,14 +575,14 @@ impl Read for PipeConnection {
         let handle = self.handle.as_raw_handle();
         self.overlapped.reset();
         // SAFETY: the buffer outlives the operation, because `finish_io` waits for its end or for
-        // its cancellation before it returns; the overlapped structure is boxed and owned.
+        // its cancellation before it returns; the overlapped structure is owned.
         let started = unsafe {
             ReadFile(
                 handle,
                 buf.as_mut_ptr(),
                 len,
                 null_mut(),
-                self.overlapped.as_mut_ptr(),
+                self.overlapped.as_ptr(),
             )
         };
         match finish_io(handle, &mut self.overlapped, started, self.timeout) {
@@ -602,7 +616,7 @@ impl Write for PipeConnection {
                 buf.as_ptr(),
                 len,
                 null_mut(),
-                self.overlapped.as_mut_ptr(),
+                self.overlapped.as_ptr(),
             )
         };
         finish_io(handle, &mut self.overlapped, started, self.timeout)
@@ -723,9 +737,9 @@ impl PipeListener {
     fn arm(&mut self) -> io::Result<()> {
         loop {
             self.overlapped.reset();
-            // SAFETY: the instance is an open overlapped pipe handle and the structure is boxed.
+            // SAFETY: the instance is an open overlapped pipe handle and the structure is owned.
             let connected = unsafe {
-                ConnectNamedPipe(self.instance.as_raw_handle(), self.overlapped.as_mut_ptr())
+                ConnectNamedPipe(self.instance.as_raw_handle(), self.overlapped.as_ptr())
             } != 0;
             if connected {
                 self.ready = true;
@@ -769,7 +783,7 @@ impl PipeListener {
 impl Drop for PipeListener {
     fn drop(&mut self) {
         if self.pending {
-            // Wait until the kernel no longer writes to the boxed `OVERLAPPED`.
+            // Wait until the kernel no longer writes to the heap-allocated `OVERLAPPED`.
             let _ = self.overlapped.cancel(self.instance.as_raw_handle());
         }
     }
