@@ -470,9 +470,19 @@ fn seed_path(
             fs::create_dir_all(parent)?;
         }
         fs::create_dir(to)?;
-        for entry in fs::read_dir(from)? {
-            let entry = entry?;
-            seed_path(worktree, &entry.path(), &to.join(entry.file_name()), skip)?;
+        let filled = fs::read_dir(from)
+            .map_err(SeedError::from)
+            .and_then(|entries| {
+                for entry in entries {
+                    let entry = entry?;
+                    seed_path(worktree, &entry.path(), &to.join(entry.file_name()), skip)?;
+                }
+                Ok(())
+            });
+        if let Err(err) = filled {
+            // A partly filled directory would pass for a seeded one in every later request.
+            let _ = fs::remove_dir_all(to);
+            return Err(err);
         }
         return Ok(true);
     }
@@ -1783,8 +1793,8 @@ mod tests {
             error.message
         );
         assert!(
-            path.join(".claude/hooks/file").symlink_metadata().is_err(),
-            "an empty seeded file was left behind"
+            path.join(".claude/hooks").symlink_metadata().is_err(),
+            "an empty seeded file or its directory was left behind"
         );
     }
 
@@ -1805,7 +1815,21 @@ mod tests {
             "{}",
             error.message
         );
-        assert!(path.join(".claude/hooks/file").symlink_metadata().is_err());
+        assert!(
+            path.join(".claude/hooks").symlink_metadata().is_err(),
+            "a partly seeded directory was left behind"
+        );
+
+        // Once the source is a regular file, a repeated request seeds it.
+        fs::remove_file(&source).unwrap();
+        fs::write(&source, "hook\n").unwrap();
+        let again = repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        assert_eq!(again["created"], false);
+        assert_eq!(
+            fs::read_to_string(path.join(".claude/hooks/file")).unwrap(),
+            "hook\n"
+        );
     }
 
     #[cfg(unix)]
