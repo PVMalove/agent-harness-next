@@ -952,12 +952,24 @@ fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, ErrorBod
         .stderr(Stdio::piped())
         .spawn()
         .map_err(cannot_start)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // Git reads the whole message before it writes anything, so the write cannot block on a
-        // full output pipe. A write error means Git stopped early; its exit status says why.
-        let _ = stdin.write_all(input);
+    // Git reads the whole message before it writes anything, so the write cannot block on a full
+    // output pipe. A write error means Git stopped early: a failed Git explains itself through its
+    // exit status, but a Git that succeeded never saw the whole input.
+    let written = child
+        .stdin
+        .take()
+        .map_or(Ok(()), |mut stdin| stdin.write_all(input));
+    let output = child.wait_with_output().map_err(cannot_start)?;
+    match written {
+        Err(err) if output.status.success() => Err(ErrorBody::new(
+            ErrorCode::Internal,
+            FailureDomain::Tooling,
+            false,
+            format!("git exited without reading its whole input: {err}"),
+            "repeat the request; if it fails again, check the git installation of the runtime",
+        )),
+        _ => Ok(output),
     }
-    child.wait_with_output().map_err(cannot_start)
 }
 
 /// `worktree.commit`: stage the changes of the worktree at `path` below a managed root, all of
@@ -1415,6 +1427,12 @@ pub(crate) fn merge(state_dir: Option<&Path>, payload: Option<&Value>) -> Result
                     return Err(ErrorBody::malformed(
                         "the merge message is empty",
                         "send a non-empty message, or omit it for Git's message",
+                    ));
+                }
+                if message.len() > MAX_MESSAGE_BYTES {
+                    return Err(ErrorBody::malformed(
+                        format!("the merge message is longer than {MAX_MESSAGE_BYTES} bytes"),
+                        "send a shorter message, or omit it for Git's message",
                     ));
                 }
                 command.arg("-m").arg(message);
@@ -2503,6 +2521,37 @@ mod tests {
         assert_eq!(aborted["in_progress"], false);
         assert_eq!(aborted["head"], head.as_str());
         assert_eq!(git_in(&conflicted, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn merge_refuses_a_message_longer_than_the_limit() {
+        let repo = Scratch::new("merge-long");
+        let path = repo.worktree("issue-1");
+        let head = git_in(&path, &["rev-parse", "HEAD"]);
+        repo.commit("moved");
+
+        let refused = repo.merge_in(&json!({
+            "path": path, "action": "start", "revision": "main",
+            "message": "x".repeat(MAX_MESSAGE_BYTES + 1),
+        }));
+
+        assert_eq!(code(refused), ErrorCode::MalformedRequest);
+        assert_eq!(
+            git_in(&repo.root, &["rev-parse", "refs/heads/feature/issue-1"]),
+            head
+        );
+    }
+
+    #[test]
+    fn run_with_input_fails_when_git_exits_without_reading_its_input() {
+        let scratch = Scratch::new("input");
+        let mut command = guarded(&scratch.root);
+        command.arg("version");
+
+        let error = run_with_input(command, &vec![b'x'; 1 << 20]).unwrap_err();
+
+        assert_eq!(error.domain, FailureDomain::Tooling);
+        assert_eq!(error.code, ErrorCode::Internal);
     }
 
     #[test]
