@@ -520,16 +520,25 @@ fn seed_path(
 }
 
 /// The paths of `relatives` (repository-relative, spelled with `/`) that the main checkout at
-/// `root` ignores, asked in one `git check-ignore`. When Git refuses the batch (a path beyond a
-/// symbolic link fails the whole command), each path is asked alone, so only the refused one is
-/// lost: a Git that cannot answer for a path ignores nothing.
+/// `root` ignores, asked in one `git check-ignore`. Git refuses the whole batch for one path beyond
+/// a symbolic link, so such a path is never asked and counts as not ignored; a Git that cannot
+/// answer ignores nothing.
 fn git_ignored(root: &Path, relatives: &[String]) -> BTreeSet<String> {
-    let mut command = guarded(root);
-    command.args(["check-ignore", "-z", "--stdin"]);
     let input: Vec<u8> = relatives
         .iter()
+        .filter(|relative| {
+            let parent = Path::new(relative.as_str())
+                .parent()
+                .unwrap_or(Path::new(""));
+            matches!(first_link(root, parent), Ok(None))
+        })
         .flat_map(|relative| relative.bytes().chain([0]))
         .collect();
+    if input.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut command = guarded(root);
+    command.args(["check-ignore", "-z", "--stdin"]);
     match run_with_input(command, &input) {
         // Exit code 1: Git ignores none of the paths.
         Ok(output) if matches!(output.status.code(), Some(0 | 1)) => {
@@ -546,10 +555,6 @@ fn git_ignored(root: &Path, relatives: &[String]) -> BTreeSet<String> {
                 })
                 .collect()
         }
-        _ if relatives.len() > 1 => relatives
-            .iter()
-            .flat_map(|relative| git_ignored(root, std::slice::from_ref(relative)))
-            .collect(),
         _ => BTreeSet::new(),
     }
 }
