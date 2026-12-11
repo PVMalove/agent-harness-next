@@ -22,7 +22,7 @@
 //! directory of the main repository, never the gitfile the requester can rewrite, and a change
 //! never lands on the base branch or an `integration/*` branch.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -85,40 +85,27 @@ fn string_fields<'a, const N: usize>(
     payload: Option<&'a Value>,
     fields: [&str; N],
 ) -> Result<[&'a str; N], ErrorBody> {
-    let refuse = |detail: String| {
-        ErrorBody::malformed(
-            detail,
-            format!(
-                "send {operation} a payload object with exactly the string fields {}",
-                fields.join(", ")
-            ),
-        )
-    };
-    let Some(Value::Object(members)) = payload else {
-        return Err(refuse(format!("{operation} needs a payload object")));
-    };
-    if let Some(unknown) = members
-        .keys()
-        .find(|member| !fields.contains(&member.as_str()))
-    {
-        return Err(refuse(format!("unknown payload field {unknown:?}")));
-    }
+    let found = text_fields(operation, payload, &fields)?;
+    required(operation, &found, fields)
+}
+
+/// The values of the fields `names`, each present among `fields` of a payload of `operation`.
+fn required<'a, const N: usize>(
+    operation: &str,
+    fields: &BTreeMap<&'a str, &'a str>,
+    names: [&str; N],
+) -> Result<[&'a str; N], ErrorBody> {
     let mut values = [""; N];
-    for (value, field) in values.iter_mut().zip(fields) {
-        match members.get(field).and_then(Value::as_str) {
-            // A control character never reaches an argument of Git or a line of its output.
-            Some(text) if text.chars().any(char::is_control) => {
-                return Err(refuse(format!(
-                    "the payload field {field:?} holds a control character"
-                )));
-            }
-            Some(text) => *value = text,
-            None => {
-                return Err(refuse(format!(
-                    "the payload field {field:?} must be a string"
-                )));
-            }
-        }
+    for (value, name) in values.iter_mut().zip(names) {
+        *value = fields.get(name).copied().ok_or_else(|| {
+            ErrorBody::malformed(
+                format!("{operation} needs the string field {name:?}"),
+                format!(
+                    "send {operation} a payload object with the string fields {}",
+                    names.join(", ")
+                ),
+            )
+        })?;
     }
     Ok(values)
 }
@@ -163,22 +150,31 @@ fn managed_path(repo: &Repository, raw: &str, roots: &[&str]) -> Result<PathBuf,
     }) else {
         return Err(denied("is not inside a managed worktree root"));
     };
-    let mut walked = repo.root.clone();
+    match first_link(&repo.root, &relative) {
+        Ok(None) => Ok(repo.root.join(relative)),
+        Ok(Some(link)) => Err(denied(&format!(
+            "crosses the symbolic link {}",
+            link.display()
+        ))),
+        Err(err) => Err(denied(&format!("cannot be inspected: {err}"))),
+    }
+}
+
+/// The first existing component of `root.join(relative)` that is a symbolic link; `None` when the
+/// existing part has none. Only `NotFound` ends the walk: any other error is returned.
+fn first_link(root: &Path, relative: &Path) -> std::io::Result<Option<PathBuf>> {
+    let mut walked = root.to_path_buf();
     for component in relative.components() {
         walked.push(component);
         match fs::symlink_metadata(&walked) {
-            Ok(found) if found.file_type().is_symlink() => {
-                return Err(denied(&format!(
-                    "crosses the symbolic link {}",
-                    walked.display()
-                )));
-            }
+            Ok(found) if found.file_type().is_symlink() => return Ok(Some(walked)),
             Ok(_) => {}
             // The rest of the path does not exist yet.
-            Err(_) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+            Err(err) => return Err(err),
         }
     }
-    Ok(repo.root.join(relative))
+    Ok(None)
 }
 
 /// A Git command in the repository. The hooks and the fsmonitor are off, so Git runs no file the
@@ -314,9 +310,9 @@ fn listed(repo: &Repository) -> Result<Vec<Listed>, ErrorBody> {
     Ok(worktrees)
 }
 
-/// The id of the commit `revision` names; `None` when the repository has no such commit.
-fn commit_of(repo: &Repository, revision: &str) -> Result<Option<String>, ErrorBody> {
-    let mut command = git(repo);
+/// The id of the commit `revision` names to the Git `command` (of the repository or of a
+/// worktree); `None` when there is no such commit.
+fn commit_of(mut command: Command, revision: &str) -> Result<Option<String>, ErrorBody> {
     command
         .args(["rev-parse", "--verify", "--quiet"])
         .arg(format!("{revision}^{{commit}}"));
@@ -355,32 +351,35 @@ fn check_branch(repo: &Repository, branch: &str) -> Result<(), ErrorBody> {
     Ok(())
 }
 
-/// The id of the commit the base names. A base never reads as an option.
-fn base_commit(repo: &Repository, base: &str) -> Result<String, ErrorBody> {
-    if base.starts_with('-') {
+/// The id of the commit `revision` names to the Git `command`; `field` names it in errors. A
+/// revision never reads as an option.
+fn named_commit(command: Command, field: &str, revision: &str) -> Result<String, ErrorBody> {
+    if revision.starts_with('-') {
         return Err(ErrorBody::malformed(
-            format!("the base {base:?} starts with `-`"),
-            "name the base as a branch, a tag or a commit id",
+            format!("the {field} {revision:?} starts with `-`"),
+            format!("name the {field} as a branch, a tag or a commit id"),
         ));
     }
-    commit_of(repo, base)?.ok_or_else(|| {
+    commit_of(command, revision)?.ok_or_else(|| {
         ErrorBody::new(
             ErrorCode::NotFound,
             FailureDomain::EnvironmentPreparation,
             false,
-            format!("the base {base:?} names no commit of the repository"),
-            "name an existing branch, tag or commit id as the base, then repeat the request",
+            format!("the {field} {revision:?} names no commit of the repository"),
+            format!(
+                "name an existing branch, tag or commit id as the {field}, then repeat the request"
+            ),
         )
     })
 }
 
-/// Whether `git worktree add` may create `path`: nothing is there, or an empty directory.
-fn vacant(path: &Path) -> bool {
+/// Whether `git worktree add` may create `path`: nothing is there, or an empty directory. Only
+/// `NotFound` reads as nothing; any other error is returned.
+fn vacant(path: &Path) -> std::io::Result<bool> {
     match fs::symlink_metadata(path) {
-        Ok(found) => {
-            found.is_dir() && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
-        }
-        Err(_) => true,
+        Ok(found) => Ok(found.is_dir() && fs::read_dir(path)?.next().is_none()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(err) => Err(err),
     }
 }
 
@@ -404,15 +403,56 @@ const NOT_SEEDED_HARNESS: [&str; 3] = [".venv", ".sandboxes", "__pycache__"];
 /// The subdirectories of `.harness/orchestration` that hold the ledger of the main checkout.
 const NOT_SEEDED_ORCHESTRATION: [&str; 2] = ["state", "state-snapshots"];
 
-/// Copy `from` to `to` (a file, a symbolic link as a link, a directory recursively) unless `to`
-/// already exists: a tracked or earlier seeded path is never overwritten.
-fn seed_path(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::Result<bool> {
-    if skip(from) || to.symlink_metadata().is_ok() {
+/// Why `seed_path` stopped.
+#[derive(Debug)]
+enum SeedError {
+    /// A component of the destination inside the worktree is this symbolic link.
+    Linked(PathBuf),
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for SeedError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+/// Copy `from` to `to` inside `worktree` (a file, a symbolic link as a link, a directory
+/// recursively) unless `to` already exists: a tracked or earlier seeded path is never overwritten.
+/// The requester can write the worktree, so before any write no existing component of `to` below
+/// `worktree` may be a symbolic link, and the last component is created, never followed.
+fn seed_path(
+    worktree: &Path,
+    from: &Path,
+    to: &Path,
+    skip: &dyn Fn(&Path) -> bool,
+) -> Result<bool, SeedError> {
+    let below = to
+        .parent()
+        .and_then(|parent| parent.strip_prefix(worktree).ok())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("{} is not inside {}", to.display(), worktree.display()),
+            )
+        })?;
+    if let Some(link) = first_link(worktree, below)? {
+        return Err(SeedError::Linked(link));
+    }
+    if skip(from) {
         return Ok(false);
+    }
+    match to.symlink_metadata() {
+        Ok(_) => return Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
     }
     let meta = from.symlink_metadata()?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(from)?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
         #[cfg(unix)]
         std::os::unix::fs::symlink(&target, to)?;
         #[cfg(windows)]
@@ -426,33 +466,104 @@ fn seed_path(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
         return Ok(true);
     }
     if meta.is_dir() {
-        fs::create_dir_all(to)?;
-        for entry in fs::read_dir(from)? {
-            let entry = entry?;
-            seed_path(&entry.path(), &to.join(entry.file_name()), skip)?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::create_dir(to)?;
+        let filled = fs::read_dir(from)
+            .map_err(SeedError::from)
+            .and_then(|entries| {
+                for entry in entries {
+                    let entry = entry?;
+                    seed_path(worktree, &entry.path(), &to.join(entry.file_name()), skip)?;
+                }
+                Ok(())
+            });
+        if let Err(err) = filled {
+            // A partly filled directory would pass for a seeded one in every later request. The
+            // requester may have swapped a component of `to` for a link meanwhile, and removal
+            // follows a link in every component but the last, so a linked path is left alone.
+            if matches!(
+                first_link(worktree, &below.join(to.file_name().unwrap_or_default())),
+                Ok(None)
+            ) {
+                let _ = fs::remove_dir_all(to);
+            }
+            return Err(err);
         }
         return Ok(true);
+    }
+    if !meta.is_file() {
+        // Opening a FIFO without a writer would block the runtime.
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", from.display()),
+        )
+        .into());
     }
     if meta.len() == 0 && meta.permissions().readonly() {
         // An empty read-only file is a sandbox mount mask, not installed content.
         return Ok(false);
     }
+    // The source opens before `to` exists, so an unreadable source leaves nothing behind.
+    let mut source = fs::File::open(from)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::copy(from, to)?;
+    // `create_new` refuses a link that appeared at `to` instead of writing through it.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    let written = std::io::copy(&mut source, &mut file)
+        .and_then(|_| file.set_permissions(meta.permissions()));
+    if let Err(err) = written {
+        // A partial file would pass for a seeded one in every later request.
+        drop(file);
+        let _ = fs::remove_file(to);
+        return Err(err.into());
+    }
     Ok(true)
 }
 
-/// Whether the main checkout at `root` ignores `relative`; a Git that cannot answer ignores nothing.
-fn git_ignores(root: &Path, relative: &Path) -> bool {
+/// The paths of `relatives` (repository-relative, spelled with `/`) that the main checkout at
+/// `root` ignores, asked in one `git check-ignore`. Git refuses the whole batch for one path beyond
+/// a symbolic link, so such a path is never asked and counts as not ignored; a Git that cannot
+/// answer ignores nothing.
+fn git_ignored(root: &Path, relatives: &[String]) -> BTreeSet<String> {
+    let input: Vec<u8> = relatives
+        .iter()
+        .filter(|relative| {
+            let parent = Path::new(relative.as_str())
+                .parent()
+                .unwrap_or(Path::new(""));
+            matches!(first_link(root, parent), Ok(None))
+        })
+        .flat_map(|relative| relative.bytes().chain([0]))
+        .collect();
+    if input.is_empty() {
+        return BTreeSet::new();
+    }
     let mut command = guarded(root);
-    command
-        .args(["check-ignore", "-q", "--"])
-        .arg(relative)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    command.status().is_ok_and(|status| status.success())
+    command.args(["check-ignore", "-z", "--stdin"]);
+    match run_with_input(command, &input) {
+        // Exit code 1: Git ignores none of the paths.
+        Ok(output) if matches!(output.status.code(), Some(0 | 1)) => {
+            String::from_utf8_lossy(&output.stdout)
+                .split('\0')
+                .filter(|name| !name.is_empty())
+                // A backslash separates components only on Windows; elsewhere it is part of a name.
+                .map(|name| {
+                    if cfg!(windows) {
+                        name.replace('\\', "/")
+                    } else {
+                        name.to_owned()
+                    }
+                })
+                .collect()
+        }
+        _ => BTreeSet::new(),
+    }
 }
 
 /// Seed `worktree` with the agent runtime installed in the main checkout at `root`; returns the
@@ -471,36 +582,55 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
                 && NOT_SEEDED_ORCHESTRATION.contains(&name))
             || name == "__pycache__"
     };
-    let mut entries: Vec<PathBuf> = SEEDED_CLAUDE
+    let mut entries: Vec<String> = SEEDED_CLAUDE
         .iter()
-        .map(|name| Path::new(".claude").join(name))
+        .map(|name| format!(".claude/{name}"))
         .collect();
-    entries.push(PathBuf::from(".agents"));
+    entries.push(".agents".to_owned());
     if let Ok(listing) = fs::read_dir(&harness) {
         for entry in listing.flatten() {
-            entries.push(Path::new(".harness").join(entry.file_name()));
+            // A name that is not UTF-8 is no installed runtime and cannot be asked of Git.
+            if let Some(name) = entry.file_name().to_str() {
+                entries.push(format!(".harness/{name}"));
+            }
         }
     }
+    entries.retain(|relative| root.join(relative).symlink_metadata().is_ok());
+    // Only a path Git ignores is runtime state of the checkout: seeding anything else would put
+    // untracked files into the worktree that `worktree commit` then stages.
+    let ignored = git_ignored(root, &entries);
     let mut seeded = Vec::new();
     for relative in entries {
-        let from = root.join(&relative);
-        // Only a path Git ignores is runtime state of the checkout: seeding anything else would
-        // put untracked files into the worktree that `worktree commit` then stages.
-        if from.symlink_metadata().is_err() || !git_ignores(root, &relative) {
+        if !ignored.contains(&relative) {
             continue;
         }
-        let copied = seed_path(&from, &worktree.join(&relative), &skip).map_err(|error| {
-            refused(
-                format!(
-                    "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
-                    worktree.display(),
-                    relative.display()
+        let from = root.join(&relative);
+        let copied = seed_path(worktree, &from, &worktree.join(&relative), &skip).map_err(
+            |error| match error {
+                SeedError::Linked(link) => ErrorBody::new(
+                    ErrorCode::PolicyDenied,
+                    FailureDomain::Policy,
+                    false,
+                    format!(
+                        "the worktree {} was created, but seeding its agent runtime from {} would cross the symbolic link {}",
+                        worktree.display(),
+                        relative,
+                        link.display()
+                    ),
+                    "remove the symbolic link from the worktree, then repeat the request",
                 ),
-                "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
-            )
-        })?;
+                SeedError::Io(error) => refused(
+                    format!(
+                        "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
+                        worktree.display(),
+                        relative
+                    ),
+                    "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
+                ),
+            },
+        )?;
         if copied {
-            seeded.push(relative.to_string_lossy().replace('\\', "/"));
+            seeded.push(relative);
         }
     }
     seeded.sort();
@@ -519,7 +649,7 @@ pub(crate) fn create(
     let repo = repository(state_dir)?;
     let path = managed_path(&repo, raw_path, &[SANDBOX_ROOT])?;
     check_branch(&repo, branch)?;
-    let base_sha = base_commit(&repo, base)?;
+    let base_sha = named_commit(git(&repo), "base", base)?;
     let branch_ref = format!("refs/heads/{branch}");
     let answer = |head: &str, created: bool| -> Result<Value, ErrorBody> {
         let seeded = seed_agent_runtime(&repo.root, &path)?;
@@ -543,18 +673,27 @@ pub(crate) fn create(
     {
         return answer(&found.head, false);
     }
-    if !vacant(&path) {
-        return Err(refused(
-            format!(
-                "the path {} exists and is not an empty directory",
-                path.display()
-            ),
-            "name a path that does not exist yet, or empty the directory, then repeat the request",
-        ));
+    match vacant(&path) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(refused(
+                format!(
+                    "the path {} exists and is not an empty directory",
+                    path.display()
+                ),
+                "name a path that does not exist yet, or empty the directory, then repeat the request",
+            ));
+        }
+        Err(err) => {
+            return Err(refused(
+                format!("the path {} cannot be inspected: {err}", path.display()),
+                "make the path readable for the runtime, or name another path, then repeat the request",
+            ));
+        }
     }
     let mut add = git(&repo);
     add.args(["worktree", "add"]);
-    match (commit_of(&repo, &branch_ref)?, holders.next()) {
+    match (commit_of(git(&repo), &branch_ref)?, holders.next()) {
         (None, _) => {
             add.args(["--no-track", "-b", branch])
                 .arg(&path)
@@ -643,15 +782,19 @@ fn registered(repo: &Repository, raw: &str) -> Result<(Checkout, Listed), ErrorB
 /// `<git common dir>/worktrees/<id>` whose `gitdir` file names `<path>/.git`. Only the metadata of
 /// the main repository is read, never the gitfile in the worktree.
 fn admin_dir(repo: &Repository, path: &Path) -> Result<PathBuf, ErrorBody> {
-    let mut command = git(repo);
-    command.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    let common = checked(command, || {
-        format!(
-            "git could not name the git directory of {}",
-            repo.root.display()
+    let common = crate::paths::git_common_dir(&repo.root).map_err(|err| {
+        ErrorBody::new(
+            ErrorCode::InvariantViolation,
+            FailureDomain::EnvironmentPreparation,
+            false,
+            format!(
+                "the git directory of {} cannot be named: {err}",
+                repo.root.display()
+            ),
+            err.remedy(),
         )
     })?;
-    let entries = fs::read_dir(Path::new(&common).join("worktrees"));
+    let entries = fs::read_dir(common.join("worktrees"));
     for entry in entries.into_iter().flatten().flatten() {
         let Ok(text) = fs::read_to_string(entry.path().join("gitdir")) else {
             continue;
@@ -870,12 +1013,30 @@ fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, ErrorBod
         .stderr(Stdio::piped())
         .spawn()
         .map_err(cannot_start)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // Git reads the whole message before it writes anything, so the write cannot block on a
-        // full output pipe. A write error means Git stopped early; its exit status says why.
-        let _ = stdin.write_all(input);
+    // A Git that answers line by line (`check-ignore --stdin`) fills its output pipe while it still
+    // reads, so the input goes from its own thread while this one collects the output. A write
+    // error means Git stopped early: a failed Git explains itself through its exit status, but a
+    // Git that succeeded never saw the whole input.
+    let stdin = child.stdin.take();
+    let (written, output) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.map_or(Ok(()), |mut stdin| stdin.write_all(input)));
+        let output = child.wait_with_output();
+        let written = writer
+            .join()
+            .unwrap_or_else(|_| Err(std::io::Error::other("the input writer panicked")));
+        (written, output)
+    });
+    let output = output.map_err(cannot_start)?;
+    match written {
+        Err(err) if output.status.success() => Err(ErrorBody::new(
+            ErrorCode::Internal,
+            FailureDomain::Tooling,
+            false,
+            format!("git exited without reading its whole input: {err}"),
+            "repeat the request; if it fails again, check the git installation of the runtime",
+        )),
+        _ => Ok(output),
     }
-    child.wait_with_output().map_err(cannot_start)
 }
 
 /// `worktree.commit`: stage the changes of the worktree at `path` below a managed root, all of
@@ -1022,31 +1183,15 @@ fn text_fields<'a>(
     Ok(fields)
 }
 
-/// The fields `path` and `action` of a payload of `operation`.
-fn path_and_action<'a>(
-    operation: &str,
-    fields: &BTreeMap<&'a str, &'a str>,
-) -> Result<(&'a str, &'a str), ErrorBody> {
-    let field = |name: &str| {
-        fields.get(name).copied().ok_or_else(|| {
-            ErrorBody::malformed(
-                format!("{operation} needs the string field {name:?}"),
-                format!("send {operation} a payload object with the fields path and action"),
-            )
-        })
-    };
-    Ok((field("path")?, field("action")?))
-}
-
-/// The fields an action of `operation` takes: each of `needed` is present and no other field
-/// of `optional` beside them.
-fn action_fields<'a, const N: usize>(
+/// Check the fields an action of `operation` takes: each of `needed` is present and no other
+/// field beside `path`, `action` and the fields of `optional`.
+fn action_fields(
     operation: &str,
     action: &str,
-    fields: &BTreeMap<&'a str, &'a str>,
-    needed: [&str; N],
+    fields: &BTreeMap<&str, &str>,
+    needed: &[&str],
     optional: &[&str],
-) -> Result<[&'a str; N], ErrorBody> {
+) -> Result<(), ErrorBody> {
     let refuse = |detail: String| {
         ErrorBody::malformed(
             detail,
@@ -1070,70 +1215,34 @@ fn action_fields<'a, const N: usize>(
             "the action {action:?} takes no field {extra:?}"
         )));
     }
-    let mut values = [""; N];
-    for (value, name) in values.iter_mut().zip(needed) {
-        *value = fields
-            .get(name)
-            .copied()
-            .ok_or_else(|| refuse(format!("the action {action:?} needs the field {name:?}")))?;
+    if let Some(missing) = needed.iter().find(|name| !fields.contains_key(*name)) {
+        return Err(refuse(format!(
+            "the action {action:?} needs the field {missing:?}"
+        )));
     }
-    Ok(values)
+    Ok(())
 }
 
-/// The id of the commit `revision` names in the worktree at `path`; `field` names it in errors.
-/// A revision never reads as an option.
-fn worktree_commit_of(
-    checkout: &Checkout,
-    field: &str,
-    revision: &str,
-) -> Result<String, ErrorBody> {
-    if revision.starts_with('-') {
-        return Err(ErrorBody::malformed(
-            format!("the {field} {revision:?} starts with `-`"),
-            format!("name the {field} as a branch, a tag or a commit id"),
-        ));
-    }
-    let mut command = git_at(checkout);
-    command
-        .args(["rev-parse", "--verify", "--quiet"])
-        .arg(format!("{revision}^{{commit}}"));
-    let output = run(command)?;
-    match output.status.code() {
-        Some(0) => Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
-        Some(1) => Err(ErrorBody::new(
-            ErrorCode::NotFound,
-            FailureDomain::EnvironmentPreparation,
-            false,
-            format!("the {field} {revision:?} names no commit of the repository"),
-            format!(
-                "name an existing branch, tag or commit id as the {field}, then repeat the request"
-            ),
-        )),
-        _ => Err(git_failure(
-            format!("git could not resolve the {field} {revision:?}"),
-            &output,
-        )),
-    }
-}
-
-/// The operation that is stopped in the worktree at `path`, if any.
+/// The operation that is stopped in the worktree at `path`, if any. Its state files are inside
+/// the administrative directory of the worktree, so no Git call names them.
 fn underway(checkout: &Checkout) -> Result<Option<Underway>, ErrorBody> {
-    let path = &checkout.path;
     for (name, kind) in [
         ("rebase-merge", Underway::Rebase),
         ("rebase-apply", Underway::Rebase),
         ("MERGE_HEAD", Underway::Merge),
     ] {
-        let mut command = git_at(checkout);
-        command.args(["rev-parse", "--path-format=absolute", "--git-path", name]);
-        let found = checked(command, || {
-            format!(
-                "git could not name the {name} file of the worktree {}",
-                path.display()
-            )
-        })?;
-        if Path::new(&found).exists() {
-            return Ok(Some(kind));
+        match fs::exists(checkout.git_dir.join(name)) {
+            Ok(true) => return Ok(Some(kind)),
+            Ok(false) => {}
+            Err(err) => {
+                return Err(refused(
+                    format!(
+                        "the {name} file of the worktree {} cannot be inspected: {err}",
+                        checkout.path.display()
+                    ),
+                    "make the git directory of the repository readable for the runtime, then repeat the request",
+                ));
+            }
         }
     }
     Ok(None)
@@ -1250,6 +1359,69 @@ fn stage_all(checkout: &Checkout) -> Result<(), ErrorBody> {
     .map(drop)
 }
 
+/// A Git operation that stops on a conflict, as a request drives it: the payload fields it takes,
+/// the fields of its `start` action and the actions that resume it.
+struct Resumable {
+    operation: &'static str,
+    kind: Underway,
+    fields: &'static [&'static str],
+    start_needed: &'static [&'static str],
+    start_optional: &'static [&'static str],
+    resumes: &'static [&'static str],
+}
+
+/// One request step of `spec` in the worktree its payload names. `start` checks the branch policy
+/// and that nothing is stopped, then `begin` adds the arguments of the start to the Git command; a
+/// resuming action needs the operation stopped, and `continue` first stages the resolutions.
+fn resumable_step(
+    spec: &Resumable,
+    state_dir: Option<&Path>,
+    payload: Option<&Value>,
+    begin: impl FnOnce(&Checkout, &BTreeMap<&str, &str>, &mut Command) -> Result<(), ErrorBody>,
+) -> Result<Value, ErrorBody> {
+    let operation = spec.operation;
+    let fields = text_fields(operation, payload, spec.fields)?;
+    let [raw_path, action] = required(operation, &fields, ["path", "action"])?;
+    let repo = repository(state_dir)?;
+    let (checkout, worktree) = registered(&repo, raw_path)?;
+    let path = &checkout.path;
+    let mut command = resumable(&checkout);
+    command.arg(spec.kind.name());
+    if action == "start" {
+        action_fields(
+            operation,
+            action,
+            &fields,
+            spec.start_needed,
+            spec.start_optional,
+        )?;
+        let branch = checked_out(path, &worktree)?;
+        check_policy(&repo, path, &branch)?;
+        expect_underway(&checkout, spec.kind, true)?;
+        begin(&checkout, &fields, &mut command)?;
+    } else if spec.resumes.contains(&action) {
+        action_fields(operation, action, &fields, &[], &[])?;
+        expect_underway(&checkout, spec.kind, false)?;
+        if action == "continue" {
+            stage_all(&checkout)?;
+        }
+        command.arg(format!("--{action}"));
+    } else {
+        return Err(ErrorBody::malformed(
+            format!("{operation} has no action {action:?}"),
+            format!("send one of the actions start, {}", spec.resumes.join(", ")),
+        ));
+    }
+    let output = run(command)?;
+    step_answer(&checkout, spec.kind, &output, || {
+        format!(
+            "git could not {action} the {} in the worktree {}",
+            spec.kind.name(),
+            path.display()
+        )
+    })
+}
+
 /// `worktree.rebase`: `start` rebases the branch of the worktree at `path`, the commits above
 /// `upstream`, onto `onto`; `continue` stages the resolutions and goes on, `skip` drops the commit
 /// that stopped, and `abort` restores the branch. Autostash and the update of other branches are
@@ -1258,49 +1430,23 @@ pub(crate) fn rebase(
     state_dir: Option<&Path>,
     payload: Option<&Value>,
 ) -> Result<Value, ErrorBody> {
-    const OPERATION: &str = "worktree.rebase";
-    let fields = text_fields(OPERATION, payload, &["path", "action", "onto", "upstream"])?;
-    let (raw_path, action) = path_and_action(OPERATION, &fields)?;
-    let repo = repository(state_dir)?;
-    let (checkout, worktree) = registered(&repo, raw_path)?;
-    let path = &checkout.path;
-    let mut command = resumable(&checkout);
-    command.arg("rebase");
-    match action {
-        "start" => {
-            let [onto, upstream] =
-                action_fields(OPERATION, action, &fields, ["onto", "upstream"], &[])?;
-            let branch = checked_out(path, &worktree)?;
-            check_policy(&repo, path, &branch)?;
-            expect_underway(&checkout, Underway::Rebase, true)?;
-            let onto = worktree_commit_of(&checkout, "onto", onto)?;
-            let upstream = worktree_commit_of(&checkout, "upstream", upstream)?;
-            command
-                .args(["--no-autostash", "--no-update-refs", "--onto"])
-                .arg(onto)
-                .arg(upstream);
-        }
-        "continue" | "skip" | "abort" => {
-            action_fields(OPERATION, action, &fields, [], &[])?;
-            expect_underway(&checkout, Underway::Rebase, false)?;
-            if action == "continue" {
-                stage_all(&checkout)?;
-            }
-            command.arg(format!("--{action}"));
-        }
-        _ => {
-            return Err(ErrorBody::malformed(
-                format!("{OPERATION} has no action {action:?}"),
-                "send one of the actions start, continue, skip and abort",
-            ));
-        }
-    }
-    let output = run(command)?;
-    step_answer(&checkout, Underway::Rebase, &output, || {
-        format!(
-            "git could not {action} the rebase in the worktree {}",
-            path.display()
-        )
+    const SPEC: Resumable = Resumable {
+        operation: "worktree.rebase",
+        kind: Underway::Rebase,
+        fields: &["path", "action", "onto", "upstream"],
+        start_needed: &["onto", "upstream"],
+        start_optional: &[],
+        resumes: &["continue", "skip", "abort"],
+    };
+    resumable_step(&SPEC, state_dir, payload, |checkout, fields, command| {
+        let [onto, upstream] = required(SPEC.operation, fields, ["onto", "upstream"])?;
+        let onto = named_commit(git_at(checkout), "onto", onto)?;
+        let upstream = named_commit(git_at(checkout), "upstream", upstream)?;
+        command
+            .args(["--no-autostash", "--no-update-refs", "--onto"])
+            .arg(onto)
+            .arg(upstream);
+        Ok(())
     })
 }
 
@@ -1308,58 +1454,35 @@ pub(crate) fn rebase(
 /// `path`, with Git's message or with `message`; `continue` stages the resolutions and commits
 /// the merge, and `abort` restores the branch. Autostash is off.
 pub(crate) fn merge(state_dir: Option<&Path>, payload: Option<&Value>) -> Result<Value, ErrorBody> {
-    const OPERATION: &str = "worktree.merge";
-    let fields = text_fields(
-        OPERATION,
-        payload,
-        &["path", "action", "revision", "message"],
-    )?;
-    let (raw_path, action) = path_and_action(OPERATION, &fields)?;
-    let repo = repository(state_dir)?;
-    let (checkout, worktree) = registered(&repo, raw_path)?;
-    let path = &checkout.path;
-    let mut command = resumable(&checkout);
-    command.arg("merge");
-    match action {
-        "start" => {
-            let [revision] = action_fields(OPERATION, action, &fields, ["revision"], &["message"])?;
-            let branch = checked_out(path, &worktree)?;
-            check_policy(&repo, path, &branch)?;
-            expect_underway(&checkout, Underway::Merge, true)?;
-            let revision = worktree_commit_of(&checkout, "revision", revision)?;
-            command.args(["--no-edit", "--no-autostash"]);
-            if let Some(message) = fields.get("message") {
-                if message.trim().is_empty() {
-                    return Err(ErrorBody::malformed(
-                        "the merge message is empty",
-                        "send a non-empty message, or omit it for Git's message",
-                    ));
-                }
-                command.arg("-m").arg(message);
+    const SPEC: Resumable = Resumable {
+        operation: "worktree.merge",
+        kind: Underway::Merge,
+        fields: &["path", "action", "revision", "message"],
+        start_needed: &["revision"],
+        start_optional: &["message"],
+        resumes: &["continue", "abort"],
+    };
+    resumable_step(&SPEC, state_dir, payload, |checkout, fields, command| {
+        let [revision] = required(SPEC.operation, fields, ["revision"])?;
+        let revision = named_commit(git_at(checkout), "revision", revision)?;
+        command.args(["--no-edit", "--no-autostash"]);
+        if let Some(message) = fields.get("message") {
+            if message.trim().is_empty() {
+                return Err(ErrorBody::malformed(
+                    "the merge message is empty",
+                    "send a non-empty message, or omit it for Git's message",
+                ));
             }
-            command.arg(revision);
-        }
-        "continue" | "abort" => {
-            action_fields(OPERATION, action, &fields, [], &[])?;
-            expect_underway(&checkout, Underway::Merge, false)?;
-            if action == "continue" {
-                stage_all(&checkout)?;
+            if message.len() > MAX_MESSAGE_BYTES {
+                return Err(ErrorBody::malformed(
+                    format!("the merge message is longer than {MAX_MESSAGE_BYTES} bytes"),
+                    "send a shorter message, or omit it for Git's message",
+                ));
             }
-            command.arg(format!("--{action}"));
+            command.arg("-m").arg(message);
         }
-        _ => {
-            return Err(ErrorBody::malformed(
-                format!("{OPERATION} has no action {action:?}"),
-                "send one of the actions start, continue and abort",
-            ));
-        }
-    }
-    let output = run(command)?;
-    step_answer(&checkout, Underway::Merge, &output, || {
-        format!(
-            "git could not {action} the merge in the worktree {}",
-            path.display()
-        )
+        command.arg(revision);
+        Ok(())
     })
 }
 
@@ -1501,8 +1624,25 @@ mod tests {
         }
     }
 
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
     fn code(result: Result<Value, ErrorBody>) -> ErrorCode {
         result.unwrap_err().code
+    }
+
+    #[test]
+    fn scratch_removes_its_directory_when_dropped() {
+        let repo = Scratch::new("drop");
+        let base = repo.base.clone();
+        assert!(base.is_dir());
+
+        drop(repo);
+
+        assert!(!fs::exists(&base).unwrap(), "{} was left", base.display());
     }
 
     #[test]
@@ -1554,6 +1694,8 @@ mod tests {
         write(".harness/orchestration/state-snapshots/old.json", "{}\n");
         write(".harness/.venv/bin/python", "binary\n");
         write(".harness/project.json.pre-2-0", "{}\n");
+        // Not ignored: a file the worktree commit would stage, never runtime state.
+        write(".claude/rules/r.md", "rule\n");
         #[cfg(unix)]
         std::os::unix::fs::symlink("../.harness/skills", repo.root.join(".claude/skills")).unwrap();
         let path = repo.managed("issue-1");
@@ -1575,6 +1717,7 @@ mod tests {
             ".harness/orchestration/state-snapshots",
             ".harness/.venv",
             ".harness/project.json.pre-2-0",
+            ".claude/rules",
         ] {
             assert!(
                 path.join(kept_out).symlink_metadata().is_err(),
@@ -1602,6 +1745,204 @@ mod tests {
             fs::read_to_string(path.join(".harness/project.json")).unwrap(),
             "edited\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_refuses_to_seed_through_a_symbolic_link_in_the_worktree() {
+        let repo = Scratch::new("seed-link");
+        fs::write(repo.root.join(".gitignore"), ".claude/hooks/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        fs::create_dir_all(repo.root.join(".claude/hooks")).unwrap();
+        fs::write(repo.root.join(".claude/hooks/x"), "hook\n").unwrap();
+        let path = repo.managed("issue-1");
+        repo.create(&path, "feature/issue-1", "main").unwrap();
+        let outside = repo.base.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::remove_dir_all(path.join(".claude")).unwrap();
+        std::os::unix::fs::symlink(&outside, path.join(".claude")).unwrap();
+
+        let error = repo.create(&path, "feature/issue-1", "main").unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::PolicyDenied, "{}", error.message);
+        assert_eq!(error.domain, FailureDomain::Policy);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn seed_rollback_removes_nothing_through_a_component_that_became_a_symbolic_link() {
+        let repo = Scratch::new("seed-rollback-link");
+        let source = repo.base.join("source/a");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("one"), "1\n").unwrap();
+        fs::write(source.join("two"), "2\n").unwrap();
+        let worktree = repo.base.join("worktree");
+        fs::create_dir_all(worktree.join("x")).unwrap();
+        let outside = repo.base.join("outside");
+        fs::create_dir_all(outside.join("a")).unwrap();
+        fs::write(outside.join("a/victim"), "keep\n").unwrap();
+        let swapped = std::cell::Cell::new(false);
+        // The first entry swaps the parent of the destination for a link to `outside` and is
+        // skipped, so the next entry meets the link and the copy rolls back.
+        let skip = |from: &Path| {
+            if from == source || swapped.replace(true) {
+                return false;
+            }
+            fs::rename(worktree.join("x"), worktree.join("x-moved")).unwrap();
+            std::os::unix::fs::symlink(&outside, worktree.join("x")).unwrap();
+            true
+        };
+
+        let result = seed_path(&worktree, &source, &worktree.join("x/a"), &skip);
+
+        assert!(matches!(result, Err(SeedError::Linked(_))), "{result:?}");
+        assert_eq!(
+            fs::read_to_string(outside.join("a/victim")).unwrap(),
+            "keep\n"
+        );
+    }
+
+    /// A scratch repository that ignores `.claude/hooks/` and has `file` there as `source`.
+    #[cfg(unix)]
+    fn with_hook(name: &str) -> (Scratch, PathBuf) {
+        let repo = Scratch::new(name);
+        fs::write(repo.root.join(".gitignore"), ".claude/hooks/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        fs::create_dir_all(repo.root.join(".claude/hooks")).unwrap();
+        let source = repo.root.join(".claude/hooks/file");
+        (repo, source)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_leaves_no_seeded_file_when_the_source_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (repo, source) = with_hook("seed-unreadable");
+        fs::write(&source, "hook\n").unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(&source).is_ok() {
+            // A superuser reads any file: there is no unreadable source to test.
+            return;
+        }
+        let path = repo.managed("issue-1");
+
+        let error = repo.create(&path, "feature/issue-1", "main").unwrap_err();
+
+        assert_eq!(
+            error.code,
+            ErrorCode::InvariantViolation,
+            "{}",
+            error.message
+        );
+        assert!(
+            path.join(".claude/hooks").symlink_metadata().is_err(),
+            "an empty seeded file or its directory was left behind"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_refuses_to_seed_a_source_that_is_no_regular_file() {
+        let (repo, source) = with_hook("seed-fifo");
+        let made = Command::new("mkfifo").arg(&source).status().unwrap();
+        assert!(made.success());
+        let path = repo.managed("issue-1");
+
+        // Opening a FIFO without a writer would block the runtime forever.
+        let error = repo.create(&path, "feature/issue-1", "main").unwrap_err();
+
+        assert_eq!(
+            error.code,
+            ErrorCode::InvariantViolation,
+            "{}",
+            error.message
+        );
+        assert!(
+            path.join(".claude/hooks").symlink_metadata().is_err(),
+            "a partly seeded directory was left behind"
+        );
+
+        // Once the source is a regular file, a repeated request seeds it.
+        fs::remove_file(&source).unwrap();
+        fs::write(&source, "hook\n").unwrap();
+        let again = repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        assert_eq!(again["created"], false);
+        assert_eq!(
+            fs::read_to_string(path.join(".claude/hooks/file")).unwrap(),
+            "hook\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_seeds_the_other_paths_when_git_refuses_one_beyond_a_symbolic_link() {
+        let repo = Scratch::new("seed-beyond-link");
+        fs::write(repo.root.join(".gitignore"), ".claude/hooks/\n.harness/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        let real = repo.base.join("claude");
+        fs::create_dir_all(real.join("hooks")).unwrap();
+        fs::write(real.join("hooks/x"), "hook\n").unwrap();
+        std::os::unix::fs::symlink(&real, repo.root.join(".claude")).unwrap();
+        fs::create_dir_all(repo.root.join(".harness")).unwrap();
+        fs::write(repo.root.join(".harness/project.json"), "{}\n").unwrap();
+        let path = repo.managed("issue-1");
+
+        repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        assert!(path.join(".harness/project.json").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_seeds_every_ignored_entry_however_many_and_however_named() {
+        let repo = Scratch::new("seed-many");
+        fs::write(repo.root.join(".gitignore"), ".harness/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        let harness = repo.root.join(".harness");
+        fs::create_dir_all(&harness).unwrap();
+        // Far more than a pipe buffer holds, both as Git's input and as its answer.
+        let names: Vec<String> = (0..3000)
+            .map(|n| format!("entry-{n:04}-{}", "x".repeat(40)))
+            .chain([r"back\slash".to_owned()])
+            .collect();
+        for name in &names {
+            fs::write(harness.join(name), "x").unwrap();
+        }
+        let path = repo.managed("issue-1");
+
+        repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        for name in &names {
+            assert!(
+                path.join(".harness").join(name).is_file(),
+                "{name} was not seeded"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_path_and_vacant_fail_closed_on_an_error_other_than_not_found() {
+        let scratch = Scratch::new("fail-closed");
+        let repo = repository(Some(&scratch.state_dir)).unwrap();
+        fs::create_dir_all(scratch.root.join(SANDBOX_ROOT)).unwrap();
+        let file = scratch.managed("file");
+        fs::write(&file, "not a directory").unwrap();
+
+        let below = file.join("issue-1");
+        let error = managed_path(&repo, below.to_str().unwrap(), &[SANDBOX_ROOT]).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::PolicyDenied, "{}", error.message);
+        assert_eq!(error.domain, FailureDomain::Policy);
+        assert!(vacant(&file.join("x")).is_err());
+        assert!(vacant(&scratch.managed("missing")).unwrap());
     }
 
     #[test]
@@ -2363,6 +2704,37 @@ mod tests {
         assert_eq!(aborted["in_progress"], false);
         assert_eq!(aborted["head"], head.as_str());
         assert_eq!(git_in(&conflicted, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn merge_refuses_a_message_longer_than_the_limit() {
+        let repo = Scratch::new("merge-long");
+        let path = repo.worktree("issue-1");
+        let head = git_in(&path, &["rev-parse", "HEAD"]);
+        repo.commit("moved");
+
+        let refused = repo.merge_in(&json!({
+            "path": path, "action": "start", "revision": "main",
+            "message": "x".repeat(MAX_MESSAGE_BYTES + 1),
+        }));
+
+        assert_eq!(code(refused), ErrorCode::MalformedRequest);
+        assert_eq!(
+            git_in(&repo.root, &["rev-parse", "refs/heads/feature/issue-1"]),
+            head
+        );
+    }
+
+    #[test]
+    fn run_with_input_fails_when_git_exits_without_reading_its_input() {
+        let scratch = Scratch::new("input");
+        let mut command = guarded(&scratch.root);
+        command.arg("version");
+
+        let error = run_with_input(command, &vec![b'x'; 1 << 20]).unwrap_err();
+
+        assert_eq!(error.domain, FailureDomain::Tooling);
+        assert_eq!(error.code, ErrorCode::Internal);
     }
 
     #[test]
