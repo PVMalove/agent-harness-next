@@ -17735,6 +17735,78 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
             ["review-finding-1"],
         )
 
+    def test_a_third_review_with_new_findings_stops_instead_of_a_fix_forward(self) -> None:
+        """Issue #1438: each fix-forward review finds a new warning, so the policy stops after
+        two review retries in a row instead of spending the developer budget on a third."""
+        developer = self._auto_developer_brief()
+        self._patch_config(retry_policy={"max_developer_retries": 5})
+        candidate, changed = self._developer_commit("x")
+        self._submit(
+            developer["dispatch_id"],
+            self._developer_report(
+                developer, candidate, changed, risk_triggers=["transactions"]
+            ),
+        )
+        self.assertEqual(self._auto_decide()["next_action"], "risk-assessment")
+        self._assess(self.batch_id, candidate, changed)
+        base = self._batch_record(self.batch_id)["base_commit"]
+        reviews = []
+        for round_ in range(3):
+            review = self._auto_dispatch("code-review", candidate=candidate)
+            reviews.append(review["dispatch_id"])
+            self._start(review["dispatch_id"], checkout=self.worktree)
+            finding = {**self.SPEC_WARNING, "summary": f"new defect {round_}"}
+            self._submit(
+                review["dispatch_id"],
+                self._base_report(
+                    review,
+                    "code-review",
+                    review={
+                        "candidate_commit": candidate,
+                        "scope": review["review_scope"],
+                        **self._axes(("clean", []), ("warning", [finding])),
+                    },
+                ),
+            )
+            if round_ == 2:
+                break
+            decided = self._auto_decide()
+            self.assertEqual(decided.get("route"), "fix-forward", (round_, decided))
+            retry = self._auto_dispatch("developer")
+            self._start(retry["dispatch_id"])
+            candidate = self._commit_file(
+                "services/x.py", f"fix: close defect {round_}", f"FIXED = {round_}\n"
+            )
+            changed = git_utils._changed_files_between(self.repo, base, candidate)
+            self._submit(
+                retry["dispatch_id"],
+                self._developer_report(
+                    retry,
+                    candidate,
+                    changed,
+                    commit_map=self._commit_map([(candidate, retry["commit_plan"][0])]),
+                    risk_triggers=["transactions"],
+                ),
+            )
+            self.assertEqual(self._auto_decide()["next_action"], "risk-assessment")
+            self._assess(self.batch_id, candidate, changed)
+        spent = decisions._developer_retry_count(self._batch_record(self.batch_id))
+
+        result = self._auto_decide()
+
+        self._assert_stopped(result, "budget-exhausted", "review-retry-repeated")
+        stored = self._batch_record(self.batch_id)
+        evidence = stored["auto_stop"]["evidence"]
+        self.assertEqual(
+            [item["dispatch_id"] for item in evidence["reviews"]], reviews
+        )
+        self.assertEqual(
+            [item["findings"][0]["summary"] for item in evidence["reviews"]],
+            ["new defect 0", "new defect 1", "new defect 2"],
+        )
+        self.assertIn("--to architect", evidence["remedy"])
+        self.assertEqual(decisions._developer_retry_count(stored), spent)
+
     @file_ledger_source
     def test_auto_runs_from_batch_create_to_accepted_publish_without_a_human(
         self,

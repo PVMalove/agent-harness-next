@@ -327,6 +327,7 @@
         "attention_policy.max_infrastructure_retries": "The infrastructure retry budget is spent.",
         "tooling-retry-repeated": "A tool blocked the same candidate repeatedly.",
         "narrowed-retry-repeated": "A narrowed retry reported the same incomplete items with the same evidence as the narrowed retry before it on the same candidate; a human removes the cause, then decides retry --narrowed, block or abandon.",
+        "review-retry-repeated": "Code-review retries in a row kept finding new defects; a human reads the findings history, then rewinds to the architect, decides override-warning or retries.",
         "runtime-unavailable": "The selected runtime could not be started.",
         "stale": "A dispatch, a queued retry or decision evidence is stale.",
         "model-mismatch": "The worker runs a model other than the resolved one.",
@@ -349,7 +350,8 @@
           "continuation_policy.max_rate_limit_resumes",
           "attention_policy.max_infrastructure_retries",
           "tooling-retry-repeated",
-          "narrowed-retry-repeated"
+          "narrowed-retry-repeated",
+          "review-retry-repeated"
         ],
         "integrity-failure": [
           "runtime-unavailable",

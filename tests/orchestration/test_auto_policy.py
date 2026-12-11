@@ -1471,6 +1471,90 @@ class AutoNarrowedRetryRepeatTests(unittest.TestCase):
         self.assertIsNone(stop)
 
 
+WARNING = {"severity": "warning", "summary": "the seed races a swapped component", "evidence": "x"}
+FIX_FORWARD = {"route": "fix-forward", "next_action": "developer-retry"}
+
+
+def _reviewed(
+    dispatch_id: str,
+    *,
+    decision: str = "retry",
+    approved_by: str = approval.AUTO_APPROVER,
+    route: str = "fix-forward",
+) -> auto_policy.EarlierReport:
+    """A decided code-review report with one warning finding on each axis."""
+    return auto_policy.EarlierReport(
+        {"dispatch_id": dispatch_id, "role": "code-review", "candidate_commit": "c" * 40},
+        _clean(
+            "code-review",
+            review={"recommendation": "retry", **_axes("warning", [WARNING])},
+        ),
+        {"decision": decision, "approved_by": approved_by, "routing": {"route": route}},
+    )
+
+
+def _developed(dispatch_id: str, role: str = "developer") -> auto_policy.EarlierReport:
+    return auto_policy.EarlierReport(
+        {"dispatch_id": dispatch_id, "role": role, "purpose": "work"},
+        _clean(role),
+        {"decision": "accept", "approved_by": approval.AUTO_APPROVER},
+    )
+
+
+class AutoReviewRetryRepeatTests(unittest.TestCase):
+    """Issue #1438: code-review retries in a row with findings stop for a human."""
+
+    PENDING = {"dispatch_id": "r-3", "role": "code-review", "candidate_commit": "e" * 40}
+
+    def _stop(
+        self, earlier: list[auto_policy.EarlierReport], routing: JsonObject = FIX_FORWARD
+    ) -> auto_policy.Stop | None:
+        report = _clean(
+            "code-review", review={"recommendation": "retry", **_axes("warning", [WARNING])}
+        )
+        return auto_policy.review_repeat_stop(
+            "code-review", routing, report, self.PENDING, earlier
+        )
+
+    def test_a_third_review_with_findings_stops_instead_of_a_fix_forward(self) -> None:
+        stop = self._stop(
+            [_developed("d-2"), _reviewed("r-2"), _developed("d-1"), _reviewed("r-1")]
+        )
+
+        assert stop is not None
+        self.assertEqual(
+            (stop.category, stop.reason), ("budget-exhausted", "review-retry-repeated")
+        )
+        self.assertEqual(
+            [review["dispatch_id"] for review in stop.evidence["reviews"]],
+            ["r-1", "r-2", "r-3"],
+        )
+        self.assertEqual(stop.evidence["reviews"][-1]["findings"], [WARNING, WARNING])
+        self.assertIn("--to architect", stop.evidence["remedy"])
+        self.assertIn("override-warning", stop.evidence["remedy"])
+
+    def test_the_chain_breaks_at_a_settled_review_a_human_or_an_architect(self) -> None:
+        for name, breaker in (
+            ("an accepted review", _reviewed("r-1", decision="accept")),
+            ("a human retry", _reviewed("r-1", approved_by="alice")),
+            ("another route", _reviewed("r-1", route="architect-retry")),
+            ("an architect report", _developed("a-1", role="architect")),
+        ):
+            with self.subTest(case=name):
+                self.assertIsNone(
+                    self._stop([_developed("d-2"), _reviewed("r-2"), breaker])
+                )
+
+    def test_a_second_review_retry_or_another_route_is_no_stop(self) -> None:
+        self.assertIsNone(self._stop([_developed("d-1"), _reviewed("r-1")]))
+        self.assertIsNone(
+            self._stop(
+                [_reviewed("r-2"), _reviewed("r-1")],
+                routing={"route": "tooling-retry"},
+            )
+        )
+
+
 class AutoStopListTests(unittest.TestCase):
     """The closed stop list on ledger facts that need no I/O."""
 

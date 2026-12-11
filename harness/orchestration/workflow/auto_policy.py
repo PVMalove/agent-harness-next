@@ -159,6 +159,15 @@ REVIEW_CHECK_REMEDY = (
     "review with batch decide --decision retry; if the diff caused it, name the cause with "
     "batch decide --decision retry --reason-category code"
 )
+# Code-review retries in a row with findings before the next one stops for a human (issue #1438).
+REVIEW_RETRY_LIMIT = 2
+REVIEW_REPEATED_REMEDY = (
+    "code-review retries in a row keep finding new defects, so another fix-forward may not "
+    "converge: a human reads the findings history; if the findings repeat a residual risk the "
+    "architect accepted or need a design change, rewind with batch rewind --to architect; if the "
+    "remaining risk is acceptable, decide batch decide --decision override-warning; otherwise "
+    "decide batch decide --decision retry for one more fix-forward"
+)
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
     "uncovered, unclosed, open or outside the approved scope"
@@ -205,10 +214,12 @@ class Stop:
 
 @dataclass(frozen=True)
 class EarlierReport:
-    """A report the coordinator already decided, with its brief: what an earlier run showed."""
+    """A report the coordinator already decided, with its brief and the decision on it: what an
+    earlier run showed."""
 
     dispatch: JsonObject
     report: JsonObject
+    decision: JsonObject = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -649,6 +660,70 @@ def narrowed_repeat_stop(
     )
 
 
+def _review_findings(report: JsonObject) -> list[JsonObject]:
+    """The findings of both review axes, standards first."""
+    review = report.get("review")
+    found: list[JsonObject] = []
+    for axis in ("standards", "spec"):
+        evidence = review.get(axis) if isinstance(review, dict) else None
+        findings = evidence.get("findings") if isinstance(evidence, dict) else None
+        found.extend(item for item in findings or [] if isinstance(item, dict))
+    return found
+
+
+def review_repeat_stop(
+    stage: str,
+    routing: JsonObject,
+    report: JsonObject,
+    dispatch: JsonObject,
+    earlier: list[EarlierReport],
+) -> Stop | None:
+    """The stop for a code-review fix-forward that would not converge (no I/O, issue #1438), as
+    ``tooling-retry-repeated`` stops a repeated tooling block.
+
+    The pending code-review routes to fix-forward, and the ``REVIEW_RETRY_LIMIT`` code-reviews
+    before it in the active chain were retried by the policy to fix-forward too. Writer reports
+    between them do not break the run; any other decision on a code-review, a human decision or
+    an architect report does: a human or a new design already looked at the findings.
+    """
+    if stage != "code-review" or routing.get("route") != RecoveryRoute.FIX_FORWARD:
+        return None
+    reviews: list[EarlierReport] = []
+    for item in earlier:
+        if item.report.get("role") == "architect":
+            break
+        if decisions._reporting_stage(item.dispatch, item.report) != "code-review":
+            continue
+        routed = item.decision.get("routing")
+        if (
+            item.decision.get("decision") != "retry"
+            or item.decision.get("approved_by") != approvals.AUTO_APPROVER
+            or not isinstance(routed, dict)
+            or routed.get("route") != RecoveryRoute.FIX_FORWARD
+        ):
+            break
+        reviews.append(item)
+        if len(reviews) == REVIEW_RETRY_LIMIT:
+            break
+    if len(reviews) < REVIEW_RETRY_LIMIT:
+        return None
+    return Stop(
+        "budget-exhausted",
+        "review-retry-repeated",
+        {
+            "reviews": [
+                {
+                    "dispatch_id": item.dispatch.get("dispatch_id"),
+                    "candidate_commit": item.dispatch.get("candidate_commit"),
+                    "findings": _review_findings(item.report),
+                }
+                for item in [*reversed(reviews), EarlierReport(dispatch, report)]
+            ],
+            "remedy": REVIEW_REPEATED_REMEDY,
+        },
+    )
+
+
 def review_check_stop(
     stage: str,
     report: JsonObject,
@@ -753,6 +828,7 @@ def earlier_reports(
                 EarlierReport(
                     _load_dispatch(root, entry["dispatch_id"]),
                     _pending_report(root, batch, entry),
+                    entry["decision"],
                 )
             )
         except CoordinatorError:
@@ -1319,7 +1395,9 @@ def resolve(
         bug_ticket=inputs.bug_ticket,
     )
     if stop is None and routing is not None:
-        stop = narrowed_repeat_stop(stage, routing, report, dispatch, earlier)
+        stop = narrowed_repeat_stop(
+            stage, routing, report, dispatch, earlier
+        ) or review_repeat_stop(stage, routing, report, dispatch, earlier)
     if stop is not None:
         return Resolution(stop=stop)
     return Resolution(fields={**fields, "_auto_routing": routing}, choice=choice)
