@@ -555,4 +555,6 @@ def assess_risk(args: argparse.Namespace) -> JsonObject:
             batch["next_action"] = "code-review" if review else "qa"
         _safe_id(batch["batch_id"], "batch")
         _replace_record(ledger, BatchRecord.from_dict(batch))
-    return risk
+    # ``review_required`` says only that a trigger matched; the handoff is ``next_action``: an
+    # accepted review that covers the candidate leaves it ``qa`` (issue #1438).
+    return {**risk, "next_action": batch["next_action"]}

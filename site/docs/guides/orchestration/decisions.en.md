@@ -642,8 +642,8 @@ The closed list of stops:
 | `category` | `reason` |
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
-| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated` |
-| `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
+| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated`, `review-retry-repeated` |
+| `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure`, `review-late-findings` |
 
 `batch auto-decide` and `batch auto-report` find a stop in this order: integrity, budget, route.
 `runtime-unavailable` means that the runtime failed after the worker started or refused before its start.
@@ -677,6 +677,27 @@ whitespace and order). The first narrowed retry never stops: it runs fewer items
 them. The stop evidence names `previous_dispatch_id`, `candidate_commit`, the repeated `incomplete_items` and `checks`.
 A human removes the cause the evidence names (a tool or environment limit), then decides
 `batch decide --decision retry --narrowed`, or ends the stage with `batch decide --decision block` or `batch abandon`.
+
+The policy writes the `budget-exhausted`/`review-retry-repeated` stop instead of a third code-review `fix-forward` in a
+row. The pending code-review routes to `fix-forward`, and the policy also retried the two code-reviews before it in the
+active chain to `fix-forward`. Each review finds a new defect, so another fix-forward may not converge and would only
+spend `retry_policy.max_developer_retries`. Writer reports between the reviews do not break the run; any other
+decision on a code-review, a human decision or an architect report does. The evidence lists `reviews`: the
+`dispatch_id`, `candidate_commit` and `findings` of each review, oldest first, the pending review last. A human reads
+the findings history: when the findings repeat a residual risk the architect accepted or need a design change, the
+human rewinds with `batch rewind --to architect`; when the remaining risk is acceptable, the human decides
+`batch decide --decision override-warning`; otherwise the human allows one more fix-forward with
+`batch decide --decision retry`.
+
+The policy writes the `no-automatic-route`/`review-late-findings` stop instead of `fix-forward` when a delta-review
+reports only late findings. The review brief is scoped to the fix (`delta_review_scope.mode: delta`), the report's only
+obstacles are its findings, and every finding at or above `auto_retry_min_severity` references a `path:line` (or
+`path:first-last`), none of which touches a line `git diff -U0 <delta_base> <candidate_commit>` changed. Such a finding
+concerns code an earlier review already judged, not a regression of the fix, so a developer retry must not spend the
+budget without a human decision. A finding without a reference, or one that touches a changed line, keeps the
+fix-forward. The evidence names `candidate_commit`, `delta_base`, `delta_commits`, `changed_lines` and the late
+`findings`. A human decides `batch decide --decision retry` to fix them (it spends a developer retry),
+`batch decide --decision override-warning` to accept the risk, or rewinds with `batch rewind --to architect`.
 
 The policy writes the `no-automatic-route`/`verification-plan-failure` stop instead of `retry` when a developer retry
 cannot fix the failed `verification_plan` stage. `sign: configuration` means that a `pytest` stage ended with exit

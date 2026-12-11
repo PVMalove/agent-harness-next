@@ -327,6 +327,7 @@
         "attention_policy.max_infrastructure_retries": "The infrastructure retry budget is spent.",
         "tooling-retry-repeated": "A tool blocked the same candidate repeatedly.",
         "narrowed-retry-repeated": "A narrowed retry reported the same incomplete items with the same evidence as the narrowed retry before it on the same candidate; a human removes the cause, then decides retry --narrowed, block or abandon.",
+        "review-retry-repeated": "Code-review retries in a row kept finding new defects; a human reads the findings history, then rewinds to the architect, decides override-warning or retries.",
         "runtime-unavailable": "The selected runtime could not be started.",
         "stale": "A dispatch, a queued retry or decision evidence is stale.",
         "model-mismatch": "The worker runs a model other than the resolved one.",
@@ -340,7 +341,8 @@
         "supersede-dead-end": "The only remaining route is a supersede, which needs a human.",
         "qa-environment-failure": "The QA gate failed on its environment with no code-defect sign.",
         "carried-items-not-closed": "A developer-retry report marks carried items not_closed with reasons; a retry cannot close them, so a human decides override-warning or retry.",
-        "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it."
+        "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it.",
+        "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect."
       },
       "groups": {
         "budget-exhausted": [
@@ -349,7 +351,8 @@
           "continuation_policy.max_rate_limit_resumes",
           "attention_policy.max_infrastructure_retries",
           "tooling-retry-repeated",
-          "narrowed-retry-repeated"
+          "narrowed-retry-repeated",
+          "review-retry-repeated"
         ],
         "integrity-failure": [
           "runtime-unavailable",
@@ -367,7 +370,8 @@
           "supersede-dead-end",
           "qa-environment-failure",
           "carried-items-not-closed",
-          "verification-plan-failure"
+          "verification-plan-failure",
+          "review-late-findings"
         ]
       }
     },

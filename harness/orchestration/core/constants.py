@@ -848,6 +848,7 @@ AUTO_STOP_REASONS = {
         "attention_policy.max_infrastructure_retries",
         "tooling-retry-repeated",
         "narrowed-retry-repeated",
+        "review-retry-repeated",
     ),
     "integrity-failure": (
         "runtime-unavailable",
@@ -866,6 +867,7 @@ AUTO_STOP_REASONS = {
         "qa-environment-failure",
         "carried-items-not-closed",
         "verification-plan-failure",
+        "review-late-findings",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

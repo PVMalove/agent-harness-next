@@ -251,6 +251,10 @@ Context Package freshness, and, by default, needs its own explicit human approva
 uses an empty or fictitious commit, a changed candidate always needs a new risk assessment before
 review or QA, and `block` or `fail` never start a retry by themselves. `--retry-role developer`
 forces a developer retry where a same-candidate re-run would otherwise be routed.
+The output of `risk assess` names the batch's `next_action` after the assessment. The record's
+`review_required` says only that a trigger matched: when an accepted code-review already covers
+the candidate (after a rebase, the review of its origin), `next_action` is `qa`, and the next
+dispatch follows `next_action`, never `review_required`.
 
 A separate project opt-in, `infrastructure_retry_policy: {"enabled": true}`, permits only a
 confirmed infrastructure retry. It preserves the role, operation, candidate SHA, commands, access,
@@ -584,6 +588,17 @@ The decision table:
    from a narrowed retry of a report that itself came from a narrowed retry, on the same
    candidate, and repeats that report's own incomplete items and unsuccessful checks with the
    same evidence: a third narrowed retry would loop. The first narrowed retry never stops.
+   A code-review fix-forward stops with `review-retry-repeated` instead when the two code-reviews
+   before it in the active chain were retried by the policy to fix-forward too: each review keeps
+   finding a new defect, so another fix-forward may not converge. Writer reports between the
+   reviews do not break the run; any other decision on a code-review, a human decision or an
+   architect report does.
+   A delta-review stops with `review-late-findings` before the table routes it when its findings
+   are the only obstacles and every finding at or above `auto_retry_min_severity` names a
+   `path:line` (or `path:first-last`) reference, none of which touches a line that
+   `git diff -U0 <delta_base> <candidate_commit>` changed: the findings concern code an earlier
+   review already judged, not a regression of the fix. A finding without a reference, or one that
+   touches a changed line, keeps the fix-forward.
 
 The policy never chooses `override-warning`, `accept-conditional`, `block`, `fail` or `abandon`.
 
@@ -604,6 +619,8 @@ detect them in this order: integrity, budget, route.
 | `budget-exhausted` | `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes` | A checkpointed or rate-limited dispatch with a spent budget |
 | `budget-exhausted` | `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated` | Attention `infrastructure-retry-repeated` or `tooling-retry-repeated` |
 | `budget-exhausted` | `narrowed-retry-repeated` | A narrowed retry whose report repeats, on the same candidate, the own incomplete items and unsuccessful checks of the previous narrowed retry's report with the same evidence (up to whitespace and order). The evidence names `previous_dispatch_id`, `candidate_commit`, the repeated `incomplete_items` and `checks`, and the remedy: a human removes the cause the evidence names (a tool or environment limit), then decides `batch decide --decision retry --narrowed`, or ends the stage with `batch decide --decision block` or `batch abandon`. No `retry_policy.max_developer_retries` is spent |
+| `budget-exhausted` | `review-retry-repeated` | A code-review whose route is `fix-forward` after two code-reviews in a row in the active chain that the policy also retried to `fix-forward`, with no human decision, other code-review decision or architect report between them. The evidence lists `reviews` (each `dispatch_id`, `candidate_commit` and `findings`, oldest first, the pending review last) and the remedy: a human reads the findings history, then rewinds with `batch rewind --to architect` when the findings repeat a residual risk the architect accepted or need a design change, decides `batch decide --decision override-warning` when the remaining risk is acceptable, or decides `batch decide --decision retry` for one more fix-forward. No `retry_policy.max_developer_retries` is spent |
+| `no-automatic-route` | `review-late-findings` | A delta-review (`delta_review_scope.mode: delta`) whose only obstacles are its findings, and every finding at or above `auto_retry_min_severity` names `path:line` references outside the candidate lines the delta commits changed (a reference matches a changed file by equal path or path suffix). The evidence names `candidate_commit`, `delta_base`, `delta_commits`, `changed_lines`, the late `findings` and the remedy: a human decides `batch decide --decision retry` to fix them (it spends a developer retry), `batch decide --decision override-warning` to accept the risk, or rewinds with `batch rewind --to architect`. No `retry_policy.max_developer_retries` is spent |
 | `no-automatic-route` | `unknown-reason` | The route has reason category `unknown`, or is a developer-retry whose failure domain is `unknown`, or the coordinator refuses a developer retry because no code defect is proven (the stop keeps the `failure`), or attention `unknown-reason`, or a code-review report without findings whose only obstacle is a check that did not pass (`sign: read-only-check`; the evidence lists the `checks`, and a human fixes the environment and repeats the review, or names the cause with `--reason-category code`); it spends no `retry_policy.max_developer_retries` |
 | `no-automatic-route` | `abandon-dead-end` | The coordinator refuses the retry route, or the batch is `blocked` or `failed` |
 | `no-automatic-route` | `supersede-dead-end` | The batch is `abandoned`; only a human continues with `batch create --supersedes` |

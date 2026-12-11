@@ -198,13 +198,14 @@ pub const AUTO_EVIDENCE_DECISION: [&str; 9] = [
 pub const AUTO_EVIDENCE_CARRY_OVER: [&str; 2] = ["carried_item_ids", "report_sha256"];
 
 /// `AUTO_STOP_REASONS` of the category `budget-exhausted`.
-pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 6] = [
+pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 7] = [
     "retry_policy.max_developer_retries",
     "continuation_policy.max_continuations",
     "continuation_policy.max_rate_limit_resumes",
     "attention_policy.max_infrastructure_retries",
     "tooling-retry-repeated",
     "narrowed-retry-repeated",
+    "review-retry-repeated",
 ];
 
 /// `AUTO_STOP_REASONS` of the category `integrity-failure`.
@@ -220,13 +221,14 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 6] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 7] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
     "qa-environment-failure",
     "carried-items-not-closed",
     "verification-plan-failure",
+    "review-late-findings",
 ];
 
 /// `AUTO_STOP_FIELDS`, sorted.
