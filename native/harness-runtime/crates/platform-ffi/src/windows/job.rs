@@ -52,9 +52,10 @@ use windows_sys::Win32::System::SystemServices::{
     JOB_OBJECT_ASSIGN_PROCESS, JOB_OBJECT_QUERY, JOB_OBJECT_TERMINATE,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, GetProcessId, GetProcessTimes, OpenProcess, OpenThread,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    GetCurrentProcess, GetExitCodeProcess, GetProcessId, GetProcessIdOfThread, GetProcessTimes,
+    OpenProcess, OpenThread, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, ResumeThread,
+    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 use windows_sys::core::BOOL;
 
@@ -448,11 +449,14 @@ impl Process {
     }
 
     /// Resume every thread of the process once and return how many it resumed. A thread that is
-    /// not suspended is left as it is; a thread that ends meanwhile is skipped. The pid cannot be
-    /// reused while this handle is open, so the threads found by it belong to this process.
+    /// not suspended is left as it is; a thread that ends meanwhile is skipped. A thread id from
+    /// the snapshot may be reused by a thread of another process before it is opened, so every
+    /// opened thread is resumed only when it still belongs to this process. The pid cannot be
+    /// reused while this handle is open, so that check is reliable.
     ///
     /// # Errors
-    /// The error of the OS when the threads cannot be listed or a thread cannot be resumed.
+    /// The error of the OS when the threads cannot be listed, or a thread cannot be opened (other
+    /// than one that has ended), checked or resumed.
     pub fn resume(&self) -> io::Result<usize> {
         // SAFETY: plain value arguments; the snapshot handle is checked and owned below.
         let snapshot = owned_handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) })?;
@@ -464,21 +468,50 @@ impl Process {
         // SAFETY: the snapshot handle is open and `entry` carries its size.
         let mut found = unsafe { Thread32First(snapshot.as_raw_handle(), &mut entry) } != 0;
         while found {
-            if entry.th32OwnerProcessID == self.pid {
-                // SAFETY: plain value arguments; the result is checked and owned below.
-                let raw = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-                if let Ok(thread) = owned_handle(raw) {
-                    // SAFETY: the thread handle is open with the suspend and resume right.
-                    if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
-                        return Err(io::Error::last_os_error());
-                    }
-                    resumed += 1;
-                }
+            if entry.th32OwnerProcessID == self.pid && self.resume_thread(entry.th32ThreadID)? {
+                resumed += 1;
             }
             // SAFETY: as for `Thread32First`.
             found = unsafe { Thread32Next(snapshot.as_raw_handle(), &mut entry) } != 0;
         }
+        // The listing ends with `ERROR_NO_MORE_FILES`; any other error means it failed.
+        let err = io::Error::last_os_error();
+        if !is_os_error(&err, &[ERROR_NO_MORE_FILES]) {
+            return Err(err);
+        }
         Ok(resumed)
+    }
+
+    /// Resume the thread `tid` if it still belongs to this process: `false` when it has ended or
+    /// its id now names a thread of another process.
+    fn resume_thread(&self, tid: u32) -> io::Result<bool> {
+        // SAFETY: plain value arguments; the result is checked and owned below.
+        let raw = unsafe {
+            OpenThread(
+                THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+                0,
+                tid,
+            )
+        };
+        let thread = match owned_handle(raw) {
+            Ok(thread) => thread,
+            // The thread has ended since the snapshot.
+            Err(err) if is_os_error(&err, &[ERROR_INVALID_PARAMETER]) => return Ok(false),
+            Err(err) => return Err(err),
+        };
+        // SAFETY: the thread handle is open with the query right.
+        let owner = unsafe { GetProcessIdOfThread(thread.as_raw_handle()) };
+        if owner == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if owner != self.pid {
+            return Ok(false);
+        }
+        // SAFETY: the thread handle is open with the suspend and resume right.
+        if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(true)
     }
 }
 
