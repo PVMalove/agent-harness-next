@@ -13,6 +13,7 @@ use std::ffi::{OsStr, c_void};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::marker::PhantomData;
+use std::mem::offset_of;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
@@ -34,8 +35,8 @@ use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
 };
 use windows_sys::Win32::Security::{
-    DACL_SECURITY_INFORMATION, GetTokenInformation, IsValidSid, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation, IsValidSid, PSECURITY_DESCRIPTOR,
+    PSID, SECURITY_ATTRIBUTES, SID, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -171,15 +172,26 @@ fn token_user_sid(token: BorrowedHandle<'_>) -> io::Result<String> {
     // SAFETY: the call wrote at least a whole `TOKEN_USER` at the start of the aligned buffer.
     let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
     let start = buffer.as_ptr().addr();
+    let end = start + written as usize;
     let address = sid.addr();
-    if sid.is_null() || address < start || address >= start + capacity {
+    // `IsValidSid` reads the fixed SID header, so the header must lie in the written bytes first.
+    if sid.is_null()
+        || address < start
+        || address > end
+        || end - address < offset_of!(SID, SubAuthority)
+    {
         return Err(invalid_token_user());
     }
-    // SAFETY: the SID pointer lies inside the buffer, which the call filled and which lives on.
+    // SAFETY: the SID header lies inside the written part of the buffer, which lives on.
     if unsafe { IsValidSid(sid) } == 0 {
         return Err(invalid_token_user());
     }
-    // SAFETY: `IsValidSid` accepted the SID, and the buffer that holds it outlives the call.
+    // SAFETY: `IsValidSid` accepted the header, so `GetLengthSid` reads only that header.
+    let length = unsafe { GetLengthSid(sid) } as usize;
+    if length > end - address {
+        return Err(invalid_token_user());
+    }
+    // SAFETY: the whole valid SID lies inside the written buffer, which outlives the call.
     unsafe { sid_to_string(sid) }
 }
 
