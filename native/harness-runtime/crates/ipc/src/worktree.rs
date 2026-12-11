@@ -22,7 +22,7 @@
 //! directory of the main repository, never the gitfile the requester can rewrite, and a change
 //! never lands on the base branch or an `integration/*` branch.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -503,15 +503,26 @@ fn seed_path(
     Ok(true)
 }
 
-/// Whether the main checkout at `root` ignores `relative`; a Git that cannot answer ignores nothing.
-fn git_ignores(root: &Path, relative: &Path) -> bool {
+/// The paths of `relatives` (repository-relative, spelled with `/`) that the main checkout at
+/// `root` ignores, asked in one `git check-ignore`; a Git that cannot answer ignores nothing.
+fn git_ignored(root: &Path, relatives: &[String]) -> BTreeSet<String> {
     let mut command = guarded(root);
-    command
-        .args(["check-ignore", "-q", "--"])
-        .arg(relative)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    command.status().is_ok_and(|status| status.success())
+    command.args(["check-ignore", "-z", "--stdin"]);
+    let input: Vec<u8> = relatives
+        .iter()
+        .flat_map(|relative| relative.bytes().chain([0]))
+        .collect();
+    match run_with_input(command, &input) {
+        // Exit code 1: Git ignores none of the paths.
+        Ok(output) if matches!(output.status.code(), Some(0 | 1)) => {
+            String::from_utf8_lossy(&output.stdout)
+                .split('\0')
+                .filter(|name| !name.is_empty())
+                .map(|name| name.replace('\\', "/"))
+                .collect()
+        }
+        _ => BTreeSet::new(),
+    }
 }
 
 /// Seed `worktree` with the agent runtime installed in the main checkout at `root`; returns the
@@ -530,24 +541,29 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
                 && NOT_SEEDED_ORCHESTRATION.contains(&name))
             || name == "__pycache__"
     };
-    let mut entries: Vec<PathBuf> = SEEDED_CLAUDE
+    let mut entries: Vec<String> = SEEDED_CLAUDE
         .iter()
-        .map(|name| Path::new(".claude").join(name))
+        .map(|name| format!(".claude/{name}"))
         .collect();
-    entries.push(PathBuf::from(".agents"));
+    entries.push(".agents".to_owned());
     if let Ok(listing) = fs::read_dir(&harness) {
         for entry in listing.flatten() {
-            entries.push(Path::new(".harness").join(entry.file_name()));
+            // A name that is not UTF-8 is no installed runtime and cannot be asked of Git.
+            if let Some(name) = entry.file_name().to_str() {
+                entries.push(format!(".harness/{name}"));
+            }
         }
     }
+    entries.retain(|relative| root.join(relative).symlink_metadata().is_ok());
+    // Only a path Git ignores is runtime state of the checkout: seeding anything else would put
+    // untracked files into the worktree that `worktree commit` then stages.
+    let ignored = git_ignored(root, &entries);
     let mut seeded = Vec::new();
     for relative in entries {
-        let from = root.join(&relative);
-        // Only a path Git ignores is runtime state of the checkout: seeding anything else would
-        // put untracked files into the worktree that `worktree commit` then stages.
-        if from.symlink_metadata().is_err() || !git_ignores(root, &relative) {
+        if !ignored.contains(&relative) {
             continue;
         }
+        let from = root.join(&relative);
         let copied = seed_path(worktree, &from, &worktree.join(&relative), &skip).map_err(
             |error| match error {
                 SeedError::Linked(link) => ErrorBody::new(
@@ -557,7 +573,7 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
                     format!(
                         "the worktree {} was created, but seeding its agent runtime from {} would cross the symbolic link {}",
                         worktree.display(),
-                        relative.display(),
+                        relative,
                         link.display()
                     ),
                     "remove the symbolic link from the worktree, then repeat the request",
@@ -566,14 +582,14 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
                     format!(
                         "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
                         worktree.display(),
-                        relative.display()
+                        relative
                     ),
                     "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
                 ),
             },
         )?;
         if copied {
-            seeded.push(relative.to_string_lossy().replace('\\', "/"));
+            seeded.push(relative);
         }
     }
     seeded.sort();
@@ -725,15 +741,19 @@ fn registered(repo: &Repository, raw: &str) -> Result<(Checkout, Listed), ErrorB
 /// `<git common dir>/worktrees/<id>` whose `gitdir` file names `<path>/.git`. Only the metadata of
 /// the main repository is read, never the gitfile in the worktree.
 fn admin_dir(repo: &Repository, path: &Path) -> Result<PathBuf, ErrorBody> {
-    let mut command = git(repo);
-    command.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    let common = checked(command, || {
-        format!(
-            "git could not name the git directory of {}",
-            repo.root.display()
+    let common = crate::paths::git_common_dir(&repo.root).map_err(|err| {
+        ErrorBody::new(
+            ErrorCode::InvariantViolation,
+            FailureDomain::EnvironmentPreparation,
+            false,
+            format!(
+                "the git directory of {} cannot be named: {err}",
+                repo.root.display()
+            ),
+            err.remedy(),
         )
     })?;
-    let entries = fs::read_dir(Path::new(&common).join("worktrees"));
+    let entries = fs::read_dir(common.join("worktrees"));
     for entry in entries.into_iter().flatten().flatten() {
         let Ok(text) = fs::read_to_string(entry.path().join("gitdir")) else {
             continue;
@@ -1210,24 +1230,26 @@ fn worktree_commit_of(
     }
 }
 
-/// The operation that is stopped in the worktree at `path`, if any.
+/// The operation that is stopped in the worktree at `path`, if any. Its state files are inside
+/// the administrative directory of the worktree, so no Git call names them.
 fn underway(checkout: &Checkout) -> Result<Option<Underway>, ErrorBody> {
-    let path = &checkout.path;
     for (name, kind) in [
         ("rebase-merge", Underway::Rebase),
         ("rebase-apply", Underway::Rebase),
         ("MERGE_HEAD", Underway::Merge),
     ] {
-        let mut command = git_at(checkout);
-        command.args(["rev-parse", "--path-format=absolute", "--git-path", name]);
-        let found = checked(command, || {
-            format!(
-                "git could not name the {name} file of the worktree {}",
-                path.display()
-            )
-        })?;
-        if Path::new(&found).exists() {
-            return Ok(Some(kind));
+        match fs::exists(checkout.git_dir.join(name)) {
+            Ok(true) => return Ok(Some(kind)),
+            Ok(false) => {}
+            Err(err) => {
+                return Err(refused(
+                    format!(
+                        "the {name} file of the worktree {} cannot be inspected: {err}",
+                        checkout.path.display()
+                    ),
+                    "make the git directory of the repository readable for the runtime, then repeat the request",
+                ));
+            }
         }
     }
     Ok(None)
@@ -1671,6 +1693,8 @@ mod tests {
         write(".harness/orchestration/state-snapshots/old.json", "{}\n");
         write(".harness/.venv/bin/python", "binary\n");
         write(".harness/project.json.pre-2-0", "{}\n");
+        // Not ignored: a file the worktree commit would stage, never runtime state.
+        write(".claude/rules/r.md", "rule\n");
         #[cfg(unix)]
         std::os::unix::fs::symlink("../.harness/skills", repo.root.join(".claude/skills")).unwrap();
         let path = repo.managed("issue-1");
@@ -1692,6 +1716,7 @@ mod tests {
             ".harness/orchestration/state-snapshots",
             ".harness/.venv",
             ".harness/project.json.pre-2-0",
+            ".claude/rules",
         ] {
             assert!(
                 path.join(kept_out).symlink_metadata().is_err(),
