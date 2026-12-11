@@ -577,6 +577,10 @@ The decision table:
    evidence as its previous run, stops with `verification-plan-failure`. A
    blocked report with a critical `context_pressure` record gets `context-pressure`. Otherwise the
    structured report data decides. The route is the `route_preview` of `batch decision-packet`.
+   A narrowed retry stops with `narrowed-retry-repeated` instead when the pending report came
+   from a narrowed retry of a report that itself came from a narrowed retry, on the same
+   candidate, and repeats that report's own incomplete items and unsuccessful checks with the
+   same evidence: a third narrowed retry would loop. The first narrowed retry never stops.
 
 The policy never chooses `override-warning`, `accept-conditional`, `block`, `fail` or `abandon`.
 
@@ -596,6 +600,7 @@ detect them in this order: integrity, budget, route.
 | `budget-exhausted` | `retry_policy.max_developer_retries` | A developer-retry beyond the budget |
 | `budget-exhausted` | `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes` | A checkpointed or rate-limited dispatch with a spent budget |
 | `budget-exhausted` | `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated` | Attention `infrastructure-retry-repeated` or `tooling-retry-repeated` |
+| `budget-exhausted` | `narrowed-retry-repeated` | A narrowed retry whose report repeats, on the same candidate, the own incomplete items and unsuccessful checks of the previous narrowed retry's report with the same evidence (up to whitespace and order). The evidence names `previous_dispatch_id`, `candidate_commit`, the repeated `incomplete_items` and `checks`, and the remedy: a human removes the cause the evidence names (a tool or environment limit), then decides `batch decide --decision retry --narrowed`, or ends the stage with `batch decide --decision block` or `batch abandon`. No `retry_policy.max_developer_retries` is spent |
 | `no-automatic-route` | `unknown-reason` | The route has reason category `unknown`, or is a developer-retry whose failure domain is `unknown`, or the coordinator refuses a developer retry because no code defect is proven (the stop keeps the `failure`), or attention `unknown-reason` |
 | `no-automatic-route` | `abandon-dead-end` | The coordinator refuses the retry route, or the batch is `blocked` or `failed` |
 | `no-automatic-route` | `supersede-dead-end` | The batch is `abandoned`; only a human continues with `batch create --supersedes` |

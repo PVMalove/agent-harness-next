@@ -686,7 +686,7 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 | `category` | `reason` |
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
-| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated` |
+| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated` |
 | `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
 
 `batch auto-decide` и `batch auto-report` ищут остановку в таком порядке: целостность, бюджет,
@@ -710,6 +710,16 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 только отмечает пункты `not_closed` и не делает коммитов, отправляет пустой `commit_map`. Провал
 проверки эту остановку не перекрывает, если каждая непройденная проверка — стадия `verification_plan`,
 которая провалилась и при предыдущем запуске.
+
+Остановку `budget-exhausted`/`narrowed-retry-repeated` политика записывает вместо третьего
+`narrowed-retry` подряд. Условие: отчёт пришёл из narrowed-retry отчёта, который сам пришёл из
+narrowed-retry, на том же кандидате, и повторяет его собственные незакрытые пункты и непройденные
+проверки с тем же свидетельством (с точностью до пробелов и порядка). Первый narrowed-retry не
+останавливается: он прогоняет меньше пунктов, чем полный запуск, и может их закрыть. Evidence
+остановки называет `previous_dispatch_id`, `candidate_commit`, повторившиеся `incomplete_items` и
+`checks`. Человек устраняет причину, которую называет свидетельство (лимит инструмента или
+окружения), и решает `batch decide --decision retry --narrowed`, либо завершает стадию через
+`batch decide --decision block` или `batch abandon`.
 
 Остановку `no-automatic-route`/`verification-plan-failure` политика записывает вместо `retry`, когда
 провал стадии `verification_plan` повтор разработчика не исправит. Признак `sign: configuration`

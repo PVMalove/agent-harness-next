@@ -40,6 +40,7 @@ from harness.orchestration.core.constants import (
     INCOMPLETE_ITEM_TARGET_ROLES,
     TERMINAL_BATCH_STATES,
     FailureDomain,
+    RecoveryRoute,
     ReportCheckResult,
     ReviewRecommendation,
 )
@@ -143,6 +144,13 @@ PLAN_REPEATED_REMEDY = (
     "developer retry would fail the same way: a human reads the evidence; if the stage itself "
     "is wrong, fix verification_plan_policy and plan the batch again with batch abandon and "
     "batch create --supersedes, otherwise decide with batch decide and a --note"
+)
+NARROWED_REPEATED_REMEDY = (
+    "a narrowed retry reported the same incomplete items with the same evidence as the narrowed "
+    "retry before it on the same candidate, so another narrowed retry would loop: a human "
+    "removes the cause the evidence names (a tool or environment limit), then decides with "
+    "batch decide --decision retry --narrowed, or ends the stage with batch decide --decision "
+    "block or batch abandon"
 )
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
@@ -549,6 +557,87 @@ def repeated_stop(
             "stages": _stage_evidence(repeated),
             "previous_dispatch_id": repeated[0]["previous_dispatch_id"],
             "remedy": PLAN_REPEATED_REMEDY,
+        },
+    )
+
+
+def _narrowed_source(dispatch: JsonObject) -> str | None:
+    """The dispatch whose report a narrowed retry brief re-runs; ``None`` for any other brief."""
+    section = dispatch.get("carried_items")
+    items = (
+        section.get(carried_items.INCOMPLETE_ITEM) if isinstance(section, dict) else None
+    )
+    for item in items if isinstance(items, list) else []:
+        source = item.get("source") if isinstance(item, dict) else None
+        if (
+            isinstance(source, dict)
+            and source.get("route") == RecoveryRoute.NARROWED_RETRY
+        ):
+            return str(source.get("dispatch_id"))
+    return None
+
+
+def _narrowed_signature(
+    stage: str, report: JsonObject, dispatch: JsonObject
+) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]:
+    """The report's own incomplete items and unsuccessful checks, up to whitespace and order."""
+    return (
+        sorted(
+            (
+                " ".join(str(item.get("brief_item")).split()),
+                " ".join(str(item.get("reason")).split()),
+            )
+            for item in _own_incomplete(stage, report)
+        ),
+        sorted(
+            (str(row["command"]), str(row["result"]), " ".join(row["evidence"].split()))
+            for row in _unsuccessful_checks(report, dispatch)
+        ),
+    )
+
+
+def narrowed_repeat_stop(
+    stage: str,
+    routing: JsonObject,
+    report: JsonObject,
+    dispatch: JsonObject,
+    earlier: list[EarlierReport],
+) -> Stop | None:
+    """The stop for a narrowed retry that would loop (no I/O, issue #1434), as
+    ``tooling-retry-repeated`` stops a repeated tooling block.
+
+    The pending report comes from a narrowed retry of an earlier report that itself came from a
+    narrowed retry, on the same candidate; it repeats that report's own incomplete items and
+    unsuccessful checks with the same evidence (up to whitespace). The first narrowed retry never
+    stops: it runs fewer items than the full run and may finish them.
+    """
+    if routing.get("route") != RecoveryRoute.NARROWED_RETRY:
+        return None
+    source = _narrowed_source(dispatch)
+    previous = next(
+        (item for item in earlier if item.dispatch.get("dispatch_id") == source), None
+    )
+    if (
+        previous is None
+        or _narrowed_source(previous.dispatch) is None
+        or previous.dispatch.get("candidate_commit") != dispatch.get("candidate_commit")
+    ):
+        return None
+    signature = _narrowed_signature(stage, report, dispatch)
+    if signature != _narrowed_signature(stage, previous.report, previous.dispatch):
+        return None
+    return Stop(
+        "budget-exhausted",
+        "narrowed-retry-repeated",
+        {
+            "previous_dispatch_id": source,
+            "candidate_commit": dispatch.get("candidate_commit"),
+            "incomplete_items": _own_incomplete(stage, report),
+            "checks": [
+                {key: row[key] for key in ("command", "result", "evidence")}
+                for row in _unsuccessful_checks(report, dispatch)
+            ],
+            "remedy": NARROWED_REPEATED_REMEDY,
         },
     )
 
@@ -1070,11 +1159,12 @@ def resolve(
         else []
     )
     auto_retry_min_severity = _auto_retry_min_severity(config, batch)
+    earlier = earlier_reports(root, batch, dispatch)
     held = report_stop(
         stage,
         report,
         dispatch,
-        earlier_reports(root, batch, dispatch),
+        earlier,
         scope_warnings=scope,
         block_bypass=inputs.block_bypass,
         auto_retry_min_severity=auto_retry_min_severity,
@@ -1166,6 +1256,8 @@ def resolve(
         budget_exhausted=decisions._developer_retry_budget_exhausted(config, batch),
         bug_ticket=inputs.bug_ticket,
     )
+    if stop is None and routing is not None:
+        stop = narrowed_repeat_stop(stage, routing, report, dispatch, earlier)
     if stop is not None:
         return Resolution(stop=stop)
     return Resolution(fields={**fields, "_auto_routing": routing}, choice=choice)

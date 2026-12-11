@@ -1088,6 +1088,45 @@ mod tests {
         assert!(!is_scope_path(""));
     }
 
+    fn batch_stopped(category: &str, reason: &str) -> Object {
+        let mut stop = json!({
+            "category": category,
+            "reason": reason,
+            "evidence": {"previous_dispatch_id": "dispatch-1"},
+            "detected_at": "2026-12-11T00:00:00+00:00",
+            "detected_by": "batch auto-decide",
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        let checksum = object_sha256(&stop);
+        stop.insert("record_sha256".to_owned(), Value::from(checksum));
+        json!({ "auto_stop": stop })
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn an_auto_stop_names_a_reason_of_its_category() {
+        assert!(
+            auto_records(&batch_stopped(
+                "budget-exhausted",
+                "narrowed-retry-repeated"
+            ))
+            .is_ok()
+        );
+        assert!(auto_records(&batch_stopped("budget-exhausted", "tooling-retry-repeated")).is_ok());
+        assert!(
+            auto_records(&batch_stopped(
+                "no-automatic-route",
+                "narrowed-retry-repeated"
+            ))
+            .is_err()
+        );
+        assert!(auto_records(&batch_stopped("budget-exhausted", "narrowed-retry")).is_err());
+    }
+
     #[test]
     fn a_coordinator_id_is_a_known_prefix_and_lower_case_hex() {
         assert!(is_safe_id(&json!("batch-0a1b-2c")));

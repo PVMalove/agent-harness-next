@@ -17108,6 +17108,45 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         )
         self.assertEqual(decided["next_action"], "architect")
 
+    def _narrowed_architect_round(self, item: JsonObject) -> JsonObject:
+        """One architect dispatch that reports ``item`` again, then batch auto-decide on it."""
+        architect = self._auto_dispatch("architect")
+        self._start(architect["dispatch_id"])
+        self._submit(
+            architect["dispatch_id"],
+            self._base_report(architect, "architect", incomplete_items=[item]),
+        )
+        return self._auto_decide()
+
+    def test_auto_decide_stops_a_narrowed_retry_that_repeats_its_items(self) -> None:
+        """Issue #1434: two narrowed-retry reports in a row repeat the same incomplete items
+        with the same evidence, so a third narrowed retry would loop; the policy stops."""
+        self._auto_batch()
+        item = {**INCOMPLETE_ITEM, "target_role": "architect"}
+        for _ in range(2):
+            self.assertEqual(
+                self._narrowed_architect_round(item)["route"], "narrowed-retry"
+            )
+        first_retry = self._batch_record(self.batch_id)["dispatches"][-1]["dispatch_id"]
+
+        stopped = self._narrowed_architect_round(item)
+
+        self._assert_stopped(stopped, "budget-exhausted", "narrowed-retry-repeated")
+        evidence = self._batch_record(self.batch_id)["auto_stop"]["evidence"]
+        self.assertEqual(evidence["previous_dispatch_id"], first_retry)
+        self.assertEqual(
+            [entry["brief_item"] for entry in evidence["incomplete_items"]],
+            [item["brief_item"]],
+        )
+        self.assertIn("batch decide", evidence["remedy"])
+
+    def test_auto_decide_keeps_narrowing_when_the_evidence_changes(self) -> None:
+        self._auto_batch()
+        item = {**INCOMPLETE_ITEM, "target_role": "architect"}
+        for reason in ("first reason", "second reason", "third reason"):
+            decided = self._narrowed_architect_round({**item, "reason": reason})
+            self.assertEqual(decided["route"], "narrowed-retry")
+
     def test_auto_decide_reruns_a_review_that_bypassed_a_block(self) -> None:
         developer = self._auto_developer_brief()
         candidate, changed = self._developer_commit("x")
