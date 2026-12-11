@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::mem::{offset_of, size_of};
+use std::mem::offset_of;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, OwnedHandle};
 use std::path::PathBuf;
@@ -63,7 +63,7 @@ pub use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS,
 };
 
-use super::{OwnerOnly, dacl_of_handle, is_os_error, owned_handle, wide};
+use super::{OwnerOnly, dacl_of_handle, dword_size, is_os_error, owned_handle, wide};
 use crate::sddl::Dacl;
 
 /// The result of a Win32 call that returns `BOOL`.
@@ -262,7 +262,7 @@ impl Job {
                 self.raw(),
                 JobObjectBasicAccountingInformation,
                 (&raw mut info).cast(),
-                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                dword_size::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>(),
                 null_mut(),
             )
         })?;
@@ -301,7 +301,7 @@ impl Job {
                 self.raw(),
                 JobObjectExtendedLimitInformation,
                 (&raw mut info).cast(),
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                dword_size::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(),
                 null_mut(),
             )
         })?;
@@ -477,7 +477,7 @@ impl Process {
         // SAFETY: plain value arguments; the snapshot handle is checked and owned below.
         let snapshot = owned_handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) })?;
         let mut entry = THREADENTRY32 {
-            dwSize: size_of::<THREADENTRY32>() as u32,
+            dwSize: dword_size::<THREADENTRY32>(),
             ..THREADENTRY32::default()
         };
         let mut resumed = 0;
@@ -541,7 +541,7 @@ pub fn parent_pids() -> io::Result<HashMap<u32, u32>> {
     // SAFETY: plain value arguments; the snapshot handle is checked and owned below.
     let snapshot = owned_handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) })?;
     let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        dwSize: dword_size::<PROCESSENTRY32W>(),
         ..PROCESSENTRY32W::default()
     };
     let mut parents = HashMap::new();

@@ -69,6 +69,11 @@ impl Drop for LocalMemory {
     }
 }
 
+/// The size of a Win32 structure as the `DWORD` that a call or a size field takes.
+fn dword_size<T>() -> u32 {
+    u32::try_from(size_of::<T>()).expect("a Win32 structure is smaller than 4 GiB")
+}
+
 fn wide(text: &OsStr) -> io::Result<Vec<u16>> {
     let mut units: Vec<u16> = text.encode_wide().collect();
     if units.contains(&0) {
@@ -276,7 +281,7 @@ impl OwnerOnly {
     pub(crate) fn attributes(&self) -> SecurityAttributes<'_> {
         SecurityAttributes {
             raw: SECURITY_ATTRIBUTES {
-                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                nLength: dword_size::<SECURITY_ATTRIBUTES>(),
                 lpSecurityDescriptor: self.descriptor.0,
                 bInheritHandle: 0,
             },
@@ -406,7 +411,7 @@ pub fn dacl_of_path(path: &Path) -> io::Result<Dacl> {
         )
     };
     if status != 0 {
-        return Err(io::Error::from_raw_os_error(status as i32));
+        return Err(io::Error::from_raw_os_error(status.cast_signed()));
     }
     let _free = LocalMemory(descriptor);
     // SAFETY: on success `descriptor` is a valid security descriptor that `_free` keeps alive.
@@ -432,7 +437,7 @@ fn dacl_of_handle(handle: BorrowedHandle<'_>, object_type: SE_OBJECT_TYPE) -> io
         )
     };
     if status != 0 {
-        return Err(io::Error::from_raw_os_error(status as i32));
+        return Err(io::Error::from_raw_os_error(status.cast_signed()));
     }
     let _free = LocalMemory(descriptor);
     // SAFETY: on success `descriptor` is a valid security descriptor that `_free` keeps alive.
@@ -537,7 +542,7 @@ impl Drop for Overlapped {
 
 fn is_os_error(err: &io::Error, codes: &[u32]) -> bool {
     err.raw_os_error()
-        .is_some_and(|raw| codes.iter().any(|&code| raw == code as i32))
+        .is_some_and(|raw| codes.iter().any(|&code| raw == code.cast_signed()))
 }
 
 /// Finish an overlapped `ReadFile` or `WriteFile` whose start returned `started`.

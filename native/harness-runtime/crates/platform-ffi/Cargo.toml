@@ -8,8 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 # ADR 0022, section 1: `unsafe` lives only in this crate, and only in the `windows` module that
-# carries the single `#[allow(unsafe_code)]`. The workspace `forbid` cannot be overridden by an
-# `allow`, so this crate does not inherit it.
+# carries the single `#[expect(unsafe_code)]`. The workspace `forbid` cannot be overridden by an
+# `expect`, so this crate does not inherit it.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
