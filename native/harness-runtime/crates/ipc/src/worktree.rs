@@ -510,7 +510,9 @@ fn seed_path(
 }
 
 /// The paths of `relatives` (repository-relative, spelled with `/`) that the main checkout at
-/// `root` ignores, asked in one `git check-ignore`; a Git that cannot answer ignores nothing.
+/// `root` ignores, asked in one `git check-ignore`. When Git refuses the batch (a path beyond a
+/// symbolic link fails the whole command), each path is asked alone, so only the refused one is
+/// lost: a Git that cannot answer for a path ignores nothing.
 fn git_ignored(root: &Path, relatives: &[String]) -> BTreeSet<String> {
     let mut command = guarded(root);
     command.args(["check-ignore", "-z", "--stdin"]);
@@ -524,9 +526,20 @@ fn git_ignored(root: &Path, relatives: &[String]) -> BTreeSet<String> {
             String::from_utf8_lossy(&output.stdout)
                 .split('\0')
                 .filter(|name| !name.is_empty())
-                .map(|name| name.replace('\\', "/"))
+                // A backslash separates components only on Windows; elsewhere it is part of a name.
+                .map(|name| {
+                    if cfg!(windows) {
+                        name.replace('\\', "/")
+                    } else {
+                        name.to_owned()
+                    }
+                })
                 .collect()
         }
+        _ if relatives.len() > 1 => relatives
+            .iter()
+            .flat_map(|relative| git_ignored(root, std::slice::from_ref(relative)))
+            .collect(),
         _ => BTreeSet::new(),
     }
 }
@@ -978,14 +991,20 @@ fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, ErrorBod
         .stderr(Stdio::piped())
         .spawn()
         .map_err(cannot_start)?;
-    // Git reads the whole message before it writes anything, so the write cannot block on a full
-    // output pipe. A write error means Git stopped early: a failed Git explains itself through its
-    // exit status, but a Git that succeeded never saw the whole input.
-    let written = child
-        .stdin
-        .take()
-        .map_or(Ok(()), |mut stdin| stdin.write_all(input));
-    let output = child.wait_with_output().map_err(cannot_start)?;
+    // A Git that answers line by line (`check-ignore --stdin`) fills its output pipe while it still
+    // reads, so the input goes from its own thread while this one collects the output. A write
+    // error means Git stopped early: a failed Git explains itself through its exit status, but a
+    // Git that succeeded never saw the whole input.
+    let stdin = child.stdin.take();
+    let (written, output) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.map_or(Ok(()), |mut stdin| stdin.write_all(input)));
+        let output = child.wait_with_output();
+        let written = writer
+            .join()
+            .unwrap_or_else(|_| Err(std::io::Error::other("the input writer panicked")));
+        (written, output)
+    });
+    let output = output.map_err(cannot_start)?;
     match written {
         Err(err) if output.status.success() => Err(ErrorBody::new(
             ErrorCode::Internal,
@@ -1787,6 +1806,55 @@ mod tests {
             error.message
         );
         assert!(path.join(".claude/hooks/file").symlink_metadata().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_seeds_the_other_paths_when_git_refuses_one_beyond_a_symbolic_link() {
+        let repo = Scratch::new("seed-beyond-link");
+        fs::write(repo.root.join(".gitignore"), ".claude/hooks/\n.harness/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        let real = repo.base.join("claude");
+        fs::create_dir_all(real.join("hooks")).unwrap();
+        fs::write(real.join("hooks/x"), "hook\n").unwrap();
+        std::os::unix::fs::symlink(&real, repo.root.join(".claude")).unwrap();
+        fs::create_dir_all(repo.root.join(".harness")).unwrap();
+        fs::write(repo.root.join(".harness/project.json"), "{}\n").unwrap();
+        let path = repo.managed("issue-1");
+
+        repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        assert!(path.join(".harness/project.json").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_seeds_every_ignored_entry_however_many_and_however_named() {
+        let repo = Scratch::new("seed-many");
+        fs::write(repo.root.join(".gitignore"), ".harness/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        let harness = repo.root.join(".harness");
+        fs::create_dir_all(&harness).unwrap();
+        // Far more than a pipe buffer holds, both as Git's input and as its answer.
+        let names: Vec<String> = (0..3000)
+            .map(|n| format!("entry-{n:04}-{}", "x".repeat(40)))
+            .chain([r"back\slash".to_owned()])
+            .collect();
+        for name in &names {
+            fs::write(harness.join(name), "x").unwrap();
+        }
+        let path = repo.managed("issue-1");
+
+        repo.create(&path, "feature/issue-1", "main").unwrap();
+
+        for name in &names {
+            assert!(
+                path.join(".harness").join(name).is_file(),
+                "{name} was not seeded"
+            );
+        }
     }
 
     #[cfg(unix)]
