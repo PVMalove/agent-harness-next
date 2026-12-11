@@ -14731,6 +14731,26 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         self.assertEqual(roles.count("code-review"), 1)
         self.assertEqual(decisions._developer_retry_count(assessed), 0)
 
+    def test_the_assessment_of_a_rebased_candidate_names_qa_as_the_next_action(
+        self,
+    ) -> None:
+        """Issue #1438: the triggers still require a review, but the accepted review of the
+        origin covers the rebased copy; the output names the handoff, so a session that reads
+        only ``review_required`` does not dispatch a review the batch does not need."""
+        brief, _, head = self._run_rebaser(conflict=False)
+        self._decide(self.batch_id, "accept")
+        changed = git_utils._changed_files_between(
+            self.repo, brief["rebase_target_commit"], head
+        )
+
+        assessed = self._assess_with(
+            self.batch_id, head, changed, triggers=["transactions"]
+        )
+
+        self.assertTrue(assessed["review_required"])
+        self.assertEqual(assessed["next_action"], "qa")
+        self.assertEqual(self._batch_record(self.batch_id)["next_action"], "qa")
+
     def test_a_rebase_with_resolved_conflicts_goes_to_qa_without_a_new_review(
         self,
     ) -> None:
