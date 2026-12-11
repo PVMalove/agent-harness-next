@@ -241,3 +241,55 @@ def test_an_empty_git_diff_selects_nothing(tmp_path: Path) -> None:
     selection = ticket_diff_selection(repo, head, head)
 
     assert selection.empty and selection.changed == ()
+
+
+def test_a_pinned_workspace_toolchain_is_selected_from_the_repository_root(
+    tmp_path: Path,
+) -> None:
+    """Rustup reads `rust-toolchain.toml` from the current directory, not the manifest's (#1437)."""
+    repo = tmp_path / "repo"
+    _init(repo)
+    _write(
+        repo,
+        {
+            f"{WORKSPACE}/rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n',
+            f"{STATE}/Cargo.toml": '[package]\nname = "state"\n',
+            f"{STATE}/src/lib.rs": "",
+        },
+    )
+    base = _commit(repo, "base")
+    _write(repo, {f"{STATE}/src/lib.rs": "// changed\n"})
+    candidate = _commit(repo, "change")
+
+    (target,) = ticket_diff_selection(repo, base, candidate).cargo_targets
+
+    assert target.argv() == [
+        "cargo",
+        "+1.100.1",
+        "test",
+        "--manifest-path",
+        MANIFEST,
+        "-p",
+        "state",
+        "--lib",
+    ]
+
+
+def test_a_legacy_plain_rust_toolchain_file_pins_the_channel(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    _write(
+        repo,
+        {
+            f"{WORKSPACE}/rust-toolchain": "1.100.1\n",
+            f"{STATE}/Cargo.toml": '[package]\nname = "state"\n',
+            f"{STATE}/tests/x.rs": "",
+        },
+    )
+    base = _commit(repo, "base")
+    _write(repo, {f"{STATE}/tests/x.rs": "// changed\n"})
+    candidate = _commit(repo, "change")
+
+    (target,) = ticket_diff_selection(repo, base, candidate).cargo_targets
+
+    assert target.argv()[:3] == ["cargo", "+1.100.1", "test"]
