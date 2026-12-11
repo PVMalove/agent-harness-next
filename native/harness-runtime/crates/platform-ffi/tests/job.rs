@@ -239,6 +239,7 @@ fn a_held_handle_keeps_the_creation_time_and_the_exit_code_even_259() {
 
     // The exit code equals STILL_ACTIVE; the signalled handle still proves the exit.
     assert_eq!(process.exit_code().unwrap(), Some(259));
+    assert_eq!(process_creation_time(process.pid()).unwrap(), None);
     assert_eq!(process.creation_time().unwrap(), created);
     // While the handle is held, the pid names the same ended process.
     let again = Process::open(process.pid()).unwrap().unwrap();
