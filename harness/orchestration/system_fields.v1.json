@@ -326,6 +326,7 @@
         "continuation_policy.max_rate_limit_resumes": "The rate-limit resume budget is spent.",
         "attention_policy.max_infrastructure_retries": "The infrastructure retry budget is spent.",
         "tooling-retry-repeated": "A tool blocked the same candidate repeatedly.",
+        "narrowed-retry-repeated": "A narrowed retry reported the same incomplete items with the same evidence as the narrowed retry before it on the same candidate; a human removes the cause, then decides retry --narrowed, block or abandon.",
         "runtime-unavailable": "The selected runtime could not be started.",
         "stale": "A dispatch, a queued retry or decision evidence is stale.",
         "model-mismatch": "The worker runs a model other than the resolved one.",
@@ -347,7 +348,8 @@
           "continuation_policy.max_continuations",
           "continuation_policy.max_rate_limit_resumes",
           "attention_policy.max_infrastructure_retries",
-          "tooling-retry-repeated"
+          "tooling-retry-repeated",
+          "narrowed-retry-repeated"
         ],
         "integrity-failure": [
           "runtime-unavailable",

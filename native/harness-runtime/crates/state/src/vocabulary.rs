@@ -198,12 +198,13 @@ pub const AUTO_EVIDENCE_DECISION: [&str; 9] = [
 pub const AUTO_EVIDENCE_CARRY_OVER: [&str; 2] = ["carried_item_ids", "report_sha256"];
 
 /// `AUTO_STOP_REASONS` of the category `budget-exhausted`.
-pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 5] = [
+pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 6] = [
     "retry_policy.max_developer_retries",
     "continuation_policy.max_continuations",
     "continuation_policy.max_rate_limit_resumes",
     "attention_policy.max_infrastructure_retries",
     "tooling-retry-repeated",
+    "narrowed-retry-repeated",
 ];
 
 /// `AUTO_STOP_REASONS` of the category `integrity-failure`.

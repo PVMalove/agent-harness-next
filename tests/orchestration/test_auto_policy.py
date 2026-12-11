@@ -1272,6 +1272,135 @@ class AutoVerificationPlanStopTests(unittest.TestCase):
         )
 
 
+NOT_RUN = "the run exceeded the 600 second foreground command limit (exit 143)"
+
+
+def _narrowed_brief(dispatch_id: str, source: str | None, candidate: str) -> JsonObject:
+    """A verification brief on ``candidate``; with ``source``, a narrowed retry of its report."""
+    brief: JsonObject = {
+        "dispatch_id": dispatch_id,
+        "role": "verification",
+        "purpose": "work",
+        "candidate_commit": candidate,
+    }
+    if source is not None:
+        brief["carried_items"] = {
+            "incomplete-item": [
+                {
+                    "item_id": f"incomplete-item-{source}",
+                    "source": {"dispatch_id": source, "route": "narrowed-retry"},
+                    "summary": "Run make verify",
+                }
+            ]
+        }
+    return brief
+
+
+def _incomplete_report(evidence: str = NOT_RUN) -> JsonObject:
+    return _clean(
+        "verification",
+        checks_run=[
+            {"command": "make verify", "result": "not_run", "evidence": evidence}
+        ],
+        incomplete_items=[
+            {
+                "brief_item": "Run make verify",
+                "reason": "make verify did not finish",
+                "target_role": "verification",
+            }
+        ],
+    )
+
+
+class AutoNarrowedRetryRepeatTests(unittest.TestCase):
+    """Issue #1434: a narrowed retry whose report repeats the previous one stops the path."""
+
+    CANDIDATE = "c" * 40
+    NARROWED = {"route": "narrowed-retry", "next_action": "verification"}
+
+    def _stop(
+        self,
+        report: JsonObject,
+        *,
+        routing: JsonObject | None = None,
+        previous: JsonObject | None = None,
+        candidate: str = CANDIDATE,
+    ) -> auto_policy.Stop | None:
+        """The stop for the report of ``d-3``, a narrowed retry of ``d-2``'s report, which was
+        itself a narrowed retry of ``d-1``'s report."""
+        earlier = [
+            auto_policy.EarlierReport(
+                _narrowed_brief("d-2", "d-1", self.CANDIDATE),
+                previous if previous is not None else _incomplete_report(),
+            ),
+            auto_policy.EarlierReport(
+                _narrowed_brief("d-1", None, self.CANDIDATE), _incomplete_report()
+            ),
+        ]
+        return auto_policy.narrowed_repeat_stop(
+            "verification",
+            routing if routing is not None else self.NARROWED,
+            report,
+            _narrowed_brief("d-3", "d-2", candidate),
+            earlier,
+        )
+
+    def test_a_second_narrowed_report_alike_stops_instead_of_a_third(self) -> None:
+        stop = self._stop(_incomplete_report(f"  {NOT_RUN}\n"))
+
+        assert stop is not None
+        self.assertEqual(
+            (stop.category, stop.reason),
+            ("budget-exhausted", "narrowed-retry-repeated"),
+        )
+        self.assertEqual(stop.evidence["previous_dispatch_id"], "d-2")
+        self.assertEqual(stop.evidence["candidate_commit"], self.CANDIDATE)
+        self.assertEqual(
+            stop.evidence["incomplete_items"],
+            _incomplete_report()["incomplete_items"],
+        )
+        self.assertEqual(
+            [check["evidence"] for check in stop.evidence["checks"]], [f"  {NOT_RUN}\n"]
+        )
+        self.assertIn("batch decide", stop.evidence["remedy"])
+
+    def test_other_evidence_another_candidate_or_route_is_no_stop(self) -> None:
+        other_item = _incomplete_report()
+        other_item["incomplete_items"][0]["reason"] = "the worker ran out of context"
+        for name, kwargs in (
+            ("other check evidence", {"report": _incomplete_report("exit 2")}),
+            ("other item reason", {"report": other_item}),
+            (
+                "another candidate",
+                {"report": _incomplete_report(), "candidate": "d" * 40},
+            ),
+            (
+                "a tooling retry",
+                {
+                    "report": _incomplete_report(),
+                    "routing": {"route": "tooling-retry"},
+                },
+            ),
+        ):
+            with self.subTest(case=name):
+                self.assertIsNone(self._stop(**kwargs))
+
+    def test_the_first_narrowed_retry_is_never_stopped(self) -> None:
+        """The first narrowed run covers fewer items than the full run, so it may finish them."""
+        stop = auto_policy.narrowed_repeat_stop(
+            "verification",
+            self.NARROWED,
+            _incomplete_report(),
+            _narrowed_brief("d-2", "d-1", self.CANDIDATE),
+            [
+                auto_policy.EarlierReport(
+                    _narrowed_brief("d-1", None, self.CANDIDATE), _incomplete_report()
+                )
+            ],
+        )
+        self.assertIsNone(stop)
+
+
 class AutoStopListTests(unittest.TestCase):
     """The closed stop list on ledger facts that need no I/O."""
 

@@ -847,6 +847,7 @@ AUTO_STOP_REASONS = {
         "continuation_policy.max_rate_limit_resumes",
         "attention_policy.max_infrastructure_retries",
         "tooling-retry-repeated",
+        "narrowed-retry-repeated",
     ),
     "integrity-failure": (
         "runtime-unavailable",
