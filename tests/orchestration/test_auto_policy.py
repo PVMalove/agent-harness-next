@@ -1239,6 +1239,76 @@ class AutoVerificationPlanStopTests(unittest.TestCase):
         self.assertEqual(stop.evidence["repeated_stage_failures"], ["tests"])
         self.assertIsNone(self._stop("developer", report, self.RETRY))
 
+    def test_a_review_without_findings_whose_only_obstacle_is_a_check_stops(
+        self,
+    ) -> None:
+        """Issue #1437: a developer retry cannot fix a check the review found no defect for."""
+        for result, recommendation in (
+            ("fail", "accept"),
+            ("not_run", "accept"),
+            ("fail", "retry"),
+        ):
+            with self.subTest(result=result, recommendation=recommendation):
+                report = _clean(
+                    "code-review",
+                    checks_run=[
+                        {
+                            "command": "cargo test -p ipc --lib",
+                            "result": result,
+                            "evidence": "state@0.1.0 requires rustc 1.100.1",
+                        }
+                    ],
+                    review={**_axes("none", []), "recommendation": recommendation},
+                )
+
+                stop = self._stop("code-review", report, self.REVIEW)
+
+                assert stop is not None
+                self.assertEqual(
+                    (stop.category, stop.reason), ("no-automatic-route", "unknown-reason")
+                )
+                self.assertEqual(stop.evidence["sign"], "read-only-check")
+                self.assertEqual(
+                    [check["command"] for check in stop.evidence["checks"]],
+                    ["cargo test -p ipc --lib"],
+                )
+                self.assertIn("--reason-category", stop.evidence["remedy"])
+
+    def test_a_review_with_findings_or_another_obstacle_keeps_the_retry_route(
+        self,
+    ) -> None:
+        failed = [{"command": "cargo test", "result": "fail", "evidence": "x"}]
+        finding = {"severity": "warning", "summary": "bug"}
+        for name, stage, report in (
+            (
+                "finding",
+                "code-review",
+                _clean(
+                    "code-review",
+                    checks_run=failed,
+                    review={**_axes("warning", [finding]), "recommendation": "retry"},
+                ),
+            ),
+            (
+                "blocked",
+                "code-review",
+                _clean(
+                    "code-review",
+                    outcome="blocked",
+                    checks_run=failed,
+                    review={**_axes("none", []), "recommendation": "accept"},
+                ),
+            ),
+            (
+                "no review section",
+                "code-review",
+                _clean("code-review", checks_run=failed),
+            ),
+            ("developer", "developer", _clean("developer", checks_run=failed)),
+        ):
+            with self.subTest(case=name):
+                self.assertIsNone(self._stop(stage, report, self.REVIEW))
+
     def test_earlier_reports_are_the_decided_ones_before_the_dispatch_newest_first(
         self,
     ) -> None:

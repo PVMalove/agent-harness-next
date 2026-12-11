@@ -152,6 +152,13 @@ NARROWED_REPEATED_REMEDY = (
     "batch decide --decision retry --narrowed, or ends the stage with batch decide --decision "
     "block or batch abandon"
 )
+REVIEW_CHECK_REMEDY = (
+    "the code-review found no defect in the diff, and its only obstacle is a check that did not "
+    "pass, so a developer retry has nothing to fix: a human reads the check evidence; if the "
+    "environment caused it (a toolchain, a tool, a timeout), fix the environment and repeat the "
+    "review with batch decide --decision retry; if the diff caused it, name the cause with "
+    "batch decide --decision retry --reason-category code"
+)
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
     "uncovered, unclosed, open or outside the approved scope"
@@ -642,6 +649,52 @@ def narrowed_repeat_stop(
     )
 
 
+def review_check_stop(
+    stage: str,
+    report: JsonObject,
+    dispatch: JsonObject,
+    *,
+    scope_warnings: list[str],
+    block_bypass: bool,
+    auto_retry_min_severity: str = "info",
+) -> Stop | None:
+    """The stop for a code-review report without findings whose only obstacle is a check that
+    did not pass (no I/O, issue #1437): no code defect is proven, so a developer retry that
+    spends the budget would not fix it; a human names the cause."""
+    review = report.get("review")
+    if stage != "code-review" or not isinstance(review, dict):
+        return None
+    axes = [review.get(axis) for axis in ("standards", "spec")]
+    if any(isinstance(axis, dict) and axis.get("findings") for axis in axes):
+        return None
+    obstacles = [
+        item
+        for item in accept_obstacles(
+            stage,
+            report,
+            dispatch,
+            scope_warnings=scope_warnings,
+            block_bypass=block_bypass,
+            auto_retry_min_severity=auto_retry_min_severity,
+        )
+        if item != "the review recommendation is not accept"
+    ]
+    if len(obstacles) != 1 or not obstacles[0].startswith(CHECK_OBSTACLE):
+        return None
+    return Stop(
+        "no-automatic-route",
+        "unknown-reason",
+        {
+            "sign": "read-only-check",
+            "checks": [
+                {key: row[key] for key in ("command", "result", "evidence")}
+                for row in _unsuccessful_checks(report, dispatch)
+            ],
+            "remedy": REVIEW_CHECK_REMEDY,
+        },
+    )
+
+
 def report_stop(
     stage: str,
     report: JsonObject,
@@ -654,7 +707,8 @@ def report_stop(
 ) -> Stop | None:
     """The stop the pending report shows before the table would retry it (no I/O): a plan stage
     configuration failure, then carried items left not_closed, then a plan stage that failed
-    alike on its previous run. ``earlier`` lists the batch's decided reports, newest first."""
+    alike on its previous run, then a code-review without findings that only a check holds.
+    ``earlier`` lists the batch's decided reports, newest first."""
     return (
         configuration_stop(report, dispatch)
         or not_closed_stop(
@@ -670,6 +724,14 @@ def report_stop(
             ],
         )
         or repeated_stop(report, dispatch, earlier)
+        or review_check_stop(
+            stage,
+            report,
+            dispatch,
+            scope_warnings=scope_warnings,
+            block_bypass=block_bypass,
+            auto_retry_min_severity=auto_retry_min_severity,
+        )
     )
 
 

@@ -701,7 +701,13 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 
 Остановку `no-automatic-route`/`unknown-reason` политика записывает и при отказе
 `UnprovenFailureError` от read-only стадии или publish (см. «Домены отказа»). Решение тогда не
-записывается, а evidence остановки сохраняет `failure`.
+записывается, а evidence остановки сохраняет `failure`. Ту же остановку с `sign: read-only-check`
+политика записывает вместо `retry`, когда отчёт code-review не содержит находок и его единственное
+препятствие — непройденная проверка (`fail` или `not_run`): дефект diff не доказан, поэтому повтор
+разработчика ничего не исправит и не должен тратить `retry_policy.max_developer_retries`. Evidence
+перечисляет такие проверки, а человек читает их свидетельство: если причина в окружении (toolchain,
+инструмент, тайм-аут), он исправляет окружение и повторяет review, а если причина в diff, называет её
+через `batch decide --decision retry --reason-category code`.
 
 Остановку `no-automatic-route`/`carried-items-not-closed` политика записывает вместо `retry`, когда
 единственное препятствие отчёта разработчика — переносимые пункты, которые он отметил `not_closed` с

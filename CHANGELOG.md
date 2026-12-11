@@ -21,6 +21,7 @@
 - **[Потолок команды воркера Claude]:** Headless-воркер Claude получает потолок foreground-команды Bash из `execution_policy.qa_command_timeout_seconds` (по умолчанию 3600 с) вместо 600 с по умолчанию, и prompt называет ему допустимый таймаут. Поэтому `make verify` и другие проверки дольше 10 минут больше не обрываются с exit 143 у воркера `verification`. (#1427)
 - **[Стоп повторного narrowed-retry]:** `batch auto-decide` больше не назначает narrowed-retry по кругу: если отчёт повторного narrowed-retry на том же кандидате повторяет незакрытые пункты и свидетельство предыдущего, политика записывает стоп `budget-exhausted`/`narrowed-retry-repeated` с remedy для человека. (#1434)
 - **[Закреплённый toolchain cargo]:** Команда `cargo test` из плана проверки запускает toolchain, который workspace закрепил в `rust-toolchain.toml` или `rust-toolchain`, через `cargo +<channel>`. Поэтому проверка из корня репозитория больше не падает с `requires rustc <версия>` на машине, где toolchain по умолчанию другой. (#1437)
+- **[Стоп review без находок]:** `batch auto-decide` больше не отправляет отчёт code-review без находок в бюджетный developer-retry, если его единственное препятствие — непройденная проверка: политика записывает стоп `no-automatic-route`/`unknown-reason` с `sign: read-only-check`, и человек решает, исправить окружение или назвать дефект diff. (#1437)
 
 ## [2.2.0] - 2026-12-09
 

@@ -574,7 +574,10 @@ The decision table:
    not close. A failed check does not hide that stop when every unsuccessful check is a
    `verification_plan` stage that also failed on its previous run. Before this table, a report
    whose `verification_plan` stage failed on its frozen configuration, or failed with the same
-   evidence as its previous run, stops with `verification-plan-failure`. A
+   evidence as its previous run, stops with `verification-plan-failure`, and a code-review report
+   without findings whose only obstacle is a check that did not pass stops with `unknown-reason`
+   (`sign: read-only-check`): no defect of the diff is proven, so a developer retry would fix
+   nothing. A
    blocked report with a critical `context_pressure` record gets `context-pressure`. Otherwise the
    structured report data decides. The route is the `route_preview` of `batch decision-packet`.
    A narrowed retry stops with `narrowed-retry-repeated` instead when the pending report came
@@ -601,7 +604,7 @@ detect them in this order: integrity, budget, route.
 | `budget-exhausted` | `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes` | A checkpointed or rate-limited dispatch with a spent budget |
 | `budget-exhausted` | `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated` | Attention `infrastructure-retry-repeated` or `tooling-retry-repeated` |
 | `budget-exhausted` | `narrowed-retry-repeated` | A narrowed retry whose report repeats, on the same candidate, the own incomplete items and unsuccessful checks of the previous narrowed retry's report with the same evidence (up to whitespace and order). The evidence names `previous_dispatch_id`, `candidate_commit`, the repeated `incomplete_items` and `checks`, and the remedy: a human removes the cause the evidence names (a tool or environment limit), then decides `batch decide --decision retry --narrowed`, or ends the stage with `batch decide --decision block` or `batch abandon`. No `retry_policy.max_developer_retries` is spent |
-| `no-automatic-route` | `unknown-reason` | The route has reason category `unknown`, or is a developer-retry whose failure domain is `unknown`, or the coordinator refuses a developer retry because no code defect is proven (the stop keeps the `failure`), or attention `unknown-reason` |
+| `no-automatic-route` | `unknown-reason` | The route has reason category `unknown`, or is a developer-retry whose failure domain is `unknown`, or the coordinator refuses a developer retry because no code defect is proven (the stop keeps the `failure`), or attention `unknown-reason`, or a code-review report without findings whose only obstacle is a check that did not pass (`sign: read-only-check`; the evidence lists the `checks`, and a human fixes the environment and repeats the review, or names the cause with `--reason-category code`); it spends no `retry_policy.max_developer_retries` |
 | `no-automatic-route` | `abandon-dead-end` | The coordinator refuses the retry route, or the batch is `blocked` or `failed` |
 | `no-automatic-route` | `supersede-dead-end` | The batch is `abandoned`; only a human continues with `batch create --supersedes` |
 | `no-automatic-route` | `carried-items-not-closed` | A developer report whose only obstacle is the carried items it records `not_closed` with a reason; the evidence lists the items and the reasons, and a human decides `override-warning` with a note, or `retry`; the evidence adds `repeated_stage_failures` when the report's failed checks are `verification_plan` stages that also failed on their previous run |
