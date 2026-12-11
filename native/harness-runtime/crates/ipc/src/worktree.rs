@@ -85,40 +85,27 @@ fn string_fields<'a, const N: usize>(
     payload: Option<&'a Value>,
     fields: [&str; N],
 ) -> Result<[&'a str; N], ErrorBody> {
-    let refuse = |detail: String| {
-        ErrorBody::malformed(
-            detail,
-            format!(
-                "send {operation} a payload object with exactly the string fields {}",
-                fields.join(", ")
-            ),
-        )
-    };
-    let Some(Value::Object(members)) = payload else {
-        return Err(refuse(format!("{operation} needs a payload object")));
-    };
-    if let Some(unknown) = members
-        .keys()
-        .find(|member| !fields.contains(&member.as_str()))
-    {
-        return Err(refuse(format!("unknown payload field {unknown:?}")));
-    }
+    let found = text_fields(operation, payload, &fields)?;
+    required(operation, &found, fields)
+}
+
+/// The values of the fields `names`, each present among `fields` of a payload of `operation`.
+fn required<'a, const N: usize>(
+    operation: &str,
+    fields: &BTreeMap<&'a str, &'a str>,
+    names: [&str; N],
+) -> Result<[&'a str; N], ErrorBody> {
     let mut values = [""; N];
-    for (value, field) in values.iter_mut().zip(fields) {
-        match members.get(field).and_then(Value::as_str) {
-            // A control character never reaches an argument of Git or a line of its output.
-            Some(text) if text.chars().any(char::is_control) => {
-                return Err(refuse(format!(
-                    "the payload field {field:?} holds a control character"
-                )));
-            }
-            Some(text) => *value = text,
-            None => {
-                return Err(refuse(format!(
-                    "the payload field {field:?} must be a string"
-                )));
-            }
-        }
+    for (value, name) in values.iter_mut().zip(names) {
+        *value = fields.get(name).copied().ok_or_else(|| {
+            ErrorBody::malformed(
+                format!("{operation} needs the string field {name:?}"),
+                format!(
+                    "send {operation} a payload object with the string fields {}",
+                    names.join(", ")
+                ),
+            )
+        })?;
     }
     Ok(values)
 }
@@ -323,9 +310,9 @@ fn listed(repo: &Repository) -> Result<Vec<Listed>, ErrorBody> {
     Ok(worktrees)
 }
 
-/// The id of the commit `revision` names; `None` when the repository has no such commit.
-fn commit_of(repo: &Repository, revision: &str) -> Result<Option<String>, ErrorBody> {
-    let mut command = git(repo);
+/// The id of the commit `revision` names to the Git `command` (of the repository or of a
+/// worktree); `None` when there is no such commit.
+fn commit_of(mut command: Command, revision: &str) -> Result<Option<String>, ErrorBody> {
     command
         .args(["rev-parse", "--verify", "--quiet"])
         .arg(format!("{revision}^{{commit}}"));
@@ -364,21 +351,24 @@ fn check_branch(repo: &Repository, branch: &str) -> Result<(), ErrorBody> {
     Ok(())
 }
 
-/// The id of the commit the base names. A base never reads as an option.
-fn base_commit(repo: &Repository, base: &str) -> Result<String, ErrorBody> {
-    if base.starts_with('-') {
+/// The id of the commit `revision` names to the Git `command`; `field` names it in errors. A
+/// revision never reads as an option.
+fn named_commit(command: Command, field: &str, revision: &str) -> Result<String, ErrorBody> {
+    if revision.starts_with('-') {
         return Err(ErrorBody::malformed(
-            format!("the base {base:?} starts with `-`"),
-            "name the base as a branch, a tag or a commit id",
+            format!("the {field} {revision:?} starts with `-`"),
+            format!("name the {field} as a branch, a tag or a commit id"),
         ));
     }
-    commit_of(repo, base)?.ok_or_else(|| {
+    commit_of(command, revision)?.ok_or_else(|| {
         ErrorBody::new(
             ErrorCode::NotFound,
             FailureDomain::EnvironmentPreparation,
             false,
-            format!("the base {base:?} names no commit of the repository"),
-            "name an existing branch, tag or commit id as the base, then repeat the request",
+            format!("the {field} {revision:?} names no commit of the repository"),
+            format!(
+                "name an existing branch, tag or commit id as the {field}, then repeat the request"
+            ),
         )
     })
 }
@@ -608,7 +598,7 @@ pub(crate) fn create(
     let repo = repository(state_dir)?;
     let path = managed_path(&repo, raw_path, &[SANDBOX_ROOT])?;
     check_branch(&repo, branch)?;
-    let base_sha = base_commit(&repo, base)?;
+    let base_sha = named_commit(git(&repo), "base", base)?;
     let branch_ref = format!("refs/heads/{branch}");
     let answer = |head: &str, created: bool| -> Result<Value, ErrorBody> {
         let seeded = seed_agent_runtime(&repo.root, &path)?;
@@ -652,7 +642,7 @@ pub(crate) fn create(
     }
     let mut add = git(&repo);
     add.args(["worktree", "add"]);
-    match (commit_of(&repo, &branch_ref)?, holders.next()) {
+    match (commit_of(git(&repo), &branch_ref)?, holders.next()) {
         (None, _) => {
             add.args(["--no-track", "-b", branch])
                 .arg(&path)
@@ -1136,31 +1126,15 @@ fn text_fields<'a>(
     Ok(fields)
 }
 
-/// The fields `path` and `action` of a payload of `operation`.
-fn path_and_action<'a>(
-    operation: &str,
-    fields: &BTreeMap<&'a str, &'a str>,
-) -> Result<(&'a str, &'a str), ErrorBody> {
-    let field = |name: &str| {
-        fields.get(name).copied().ok_or_else(|| {
-            ErrorBody::malformed(
-                format!("{operation} needs the string field {name:?}"),
-                format!("send {operation} a payload object with the fields path and action"),
-            )
-        })
-    };
-    Ok((field("path")?, field("action")?))
-}
-
-/// The fields an action of `operation` takes: each of `needed` is present and no other field
-/// of `optional` beside them.
-fn action_fields<'a, const N: usize>(
+/// Check the fields an action of `operation` takes: each of `needed` is present and no other
+/// field beside `path`, `action` and the fields of `optional`.
+fn action_fields(
     operation: &str,
     action: &str,
-    fields: &BTreeMap<&'a str, &'a str>,
-    needed: [&str; N],
+    fields: &BTreeMap<&str, &str>,
+    needed: &[&str],
     optional: &[&str],
-) -> Result<[&'a str; N], ErrorBody> {
+) -> Result<(), ErrorBody> {
     let refuse = |detail: String| {
         ErrorBody::malformed(
             detail,
@@ -1184,50 +1158,12 @@ fn action_fields<'a, const N: usize>(
             "the action {action:?} takes no field {extra:?}"
         )));
     }
-    let mut values = [""; N];
-    for (value, name) in values.iter_mut().zip(needed) {
-        *value = fields
-            .get(name)
-            .copied()
-            .ok_or_else(|| refuse(format!("the action {action:?} needs the field {name:?}")))?;
+    if let Some(missing) = needed.iter().find(|name| !fields.contains_key(*name)) {
+        return Err(refuse(format!(
+            "the action {action:?} needs the field {missing:?}"
+        )));
     }
-    Ok(values)
-}
-
-/// The id of the commit `revision` names in the worktree at `path`; `field` names it in errors.
-/// A revision never reads as an option.
-fn worktree_commit_of(
-    checkout: &Checkout,
-    field: &str,
-    revision: &str,
-) -> Result<String, ErrorBody> {
-    if revision.starts_with('-') {
-        return Err(ErrorBody::malformed(
-            format!("the {field} {revision:?} starts with `-`"),
-            format!("name the {field} as a branch, a tag or a commit id"),
-        ));
-    }
-    let mut command = git_at(checkout);
-    command
-        .args(["rev-parse", "--verify", "--quiet"])
-        .arg(format!("{revision}^{{commit}}"));
-    let output = run(command)?;
-    match output.status.code() {
-        Some(0) => Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
-        Some(1) => Err(ErrorBody::new(
-            ErrorCode::NotFound,
-            FailureDomain::EnvironmentPreparation,
-            false,
-            format!("the {field} {revision:?} names no commit of the repository"),
-            format!(
-                "name an existing branch, tag or commit id as the {field}, then repeat the request"
-            ),
-        )),
-        _ => Err(git_failure(
-            format!("git could not resolve the {field} {revision:?}"),
-            &output,
-        )),
-    }
+    Ok(())
 }
 
 /// The operation that is stopped in the worktree at `path`, if any. Its state files are inside
@@ -1366,6 +1302,69 @@ fn stage_all(checkout: &Checkout) -> Result<(), ErrorBody> {
     .map(drop)
 }
 
+/// A Git operation that stops on a conflict, as a request drives it: the payload fields it takes,
+/// the fields of its `start` action and the actions that resume it.
+struct Resumable {
+    operation: &'static str,
+    kind: Underway,
+    fields: &'static [&'static str],
+    start_needed: &'static [&'static str],
+    start_optional: &'static [&'static str],
+    resumes: &'static [&'static str],
+}
+
+/// One request step of `spec` in the worktree its payload names. `start` checks the branch policy
+/// and that nothing is stopped, then `begin` adds the arguments of the start to the Git command; a
+/// resuming action needs the operation stopped, and `continue` first stages the resolutions.
+fn resumable_step(
+    spec: &Resumable,
+    state_dir: Option<&Path>,
+    payload: Option<&Value>,
+    begin: impl FnOnce(&Checkout, &BTreeMap<&str, &str>, &mut Command) -> Result<(), ErrorBody>,
+) -> Result<Value, ErrorBody> {
+    let operation = spec.operation;
+    let fields = text_fields(operation, payload, spec.fields)?;
+    let [raw_path, action] = required(operation, &fields, ["path", "action"])?;
+    let repo = repository(state_dir)?;
+    let (checkout, worktree) = registered(&repo, raw_path)?;
+    let path = &checkout.path;
+    let mut command = resumable(&checkout);
+    command.arg(spec.kind.name());
+    if action == "start" {
+        action_fields(
+            operation,
+            action,
+            &fields,
+            spec.start_needed,
+            spec.start_optional,
+        )?;
+        let branch = checked_out(path, &worktree)?;
+        check_policy(&repo, path, &branch)?;
+        expect_underway(&checkout, spec.kind, true)?;
+        begin(&checkout, &fields, &mut command)?;
+    } else if spec.resumes.contains(&action) {
+        action_fields(operation, action, &fields, &[], &[])?;
+        expect_underway(&checkout, spec.kind, false)?;
+        if action == "continue" {
+            stage_all(&checkout)?;
+        }
+        command.arg(format!("--{action}"));
+    } else {
+        return Err(ErrorBody::malformed(
+            format!("{operation} has no action {action:?}"),
+            format!("send one of the actions start, {}", spec.resumes.join(", ")),
+        ));
+    }
+    let output = run(command)?;
+    step_answer(&checkout, spec.kind, &output, || {
+        format!(
+            "git could not {action} the {} in the worktree {}",
+            spec.kind.name(),
+            path.display()
+        )
+    })
+}
+
 /// `worktree.rebase`: `start` rebases the branch of the worktree at `path`, the commits above
 /// `upstream`, onto `onto`; `continue` stages the resolutions and goes on, `skip` drops the commit
 /// that stopped, and `abort` restores the branch. Autostash and the update of other branches are
@@ -1374,49 +1373,23 @@ pub(crate) fn rebase(
     state_dir: Option<&Path>,
     payload: Option<&Value>,
 ) -> Result<Value, ErrorBody> {
-    const OPERATION: &str = "worktree.rebase";
-    let fields = text_fields(OPERATION, payload, &["path", "action", "onto", "upstream"])?;
-    let (raw_path, action) = path_and_action(OPERATION, &fields)?;
-    let repo = repository(state_dir)?;
-    let (checkout, worktree) = registered(&repo, raw_path)?;
-    let path = &checkout.path;
-    let mut command = resumable(&checkout);
-    command.arg("rebase");
-    match action {
-        "start" => {
-            let [onto, upstream] =
-                action_fields(OPERATION, action, &fields, ["onto", "upstream"], &[])?;
-            let branch = checked_out(path, &worktree)?;
-            check_policy(&repo, path, &branch)?;
-            expect_underway(&checkout, Underway::Rebase, true)?;
-            let onto = worktree_commit_of(&checkout, "onto", onto)?;
-            let upstream = worktree_commit_of(&checkout, "upstream", upstream)?;
-            command
-                .args(["--no-autostash", "--no-update-refs", "--onto"])
-                .arg(onto)
-                .arg(upstream);
-        }
-        "continue" | "skip" | "abort" => {
-            action_fields(OPERATION, action, &fields, [], &[])?;
-            expect_underway(&checkout, Underway::Rebase, false)?;
-            if action == "continue" {
-                stage_all(&checkout)?;
-            }
-            command.arg(format!("--{action}"));
-        }
-        _ => {
-            return Err(ErrorBody::malformed(
-                format!("{OPERATION} has no action {action:?}"),
-                "send one of the actions start, continue, skip and abort",
-            ));
-        }
-    }
-    let output = run(command)?;
-    step_answer(&checkout, Underway::Rebase, &output, || {
-        format!(
-            "git could not {action} the rebase in the worktree {}",
-            path.display()
-        )
+    const SPEC: Resumable = Resumable {
+        operation: "worktree.rebase",
+        kind: Underway::Rebase,
+        fields: &["path", "action", "onto", "upstream"],
+        start_needed: &["onto", "upstream"],
+        start_optional: &[],
+        resumes: &["continue", "skip", "abort"],
+    };
+    resumable_step(&SPEC, state_dir, payload, |checkout, fields, command| {
+        let [onto, upstream] = required(SPEC.operation, fields, ["onto", "upstream"])?;
+        let onto = named_commit(git_at(checkout), "onto", onto)?;
+        let upstream = named_commit(git_at(checkout), "upstream", upstream)?;
+        command
+            .args(["--no-autostash", "--no-update-refs", "--onto"])
+            .arg(onto)
+            .arg(upstream);
+        Ok(())
     })
 }
 
@@ -1424,64 +1397,35 @@ pub(crate) fn rebase(
 /// `path`, with Git's message or with `message`; `continue` stages the resolutions and commits
 /// the merge, and `abort` restores the branch. Autostash is off.
 pub(crate) fn merge(state_dir: Option<&Path>, payload: Option<&Value>) -> Result<Value, ErrorBody> {
-    const OPERATION: &str = "worktree.merge";
-    let fields = text_fields(
-        OPERATION,
-        payload,
-        &["path", "action", "revision", "message"],
-    )?;
-    let (raw_path, action) = path_and_action(OPERATION, &fields)?;
-    let repo = repository(state_dir)?;
-    let (checkout, worktree) = registered(&repo, raw_path)?;
-    let path = &checkout.path;
-    let mut command = resumable(&checkout);
-    command.arg("merge");
-    match action {
-        "start" => {
-            let [revision] = action_fields(OPERATION, action, &fields, ["revision"], &["message"])?;
-            let branch = checked_out(path, &worktree)?;
-            check_policy(&repo, path, &branch)?;
-            expect_underway(&checkout, Underway::Merge, true)?;
-            let revision = worktree_commit_of(&checkout, "revision", revision)?;
-            command.args(["--no-edit", "--no-autostash"]);
-            if let Some(message) = fields.get("message") {
-                if message.trim().is_empty() {
-                    return Err(ErrorBody::malformed(
-                        "the merge message is empty",
-                        "send a non-empty message, or omit it for Git's message",
-                    ));
-                }
-                if message.len() > MAX_MESSAGE_BYTES {
-                    return Err(ErrorBody::malformed(
-                        format!("the merge message is longer than {MAX_MESSAGE_BYTES} bytes"),
-                        "send a shorter message, or omit it for Git's message",
-                    ));
-                }
-                command.arg("-m").arg(message);
+    const SPEC: Resumable = Resumable {
+        operation: "worktree.merge",
+        kind: Underway::Merge,
+        fields: &["path", "action", "revision", "message"],
+        start_needed: &["revision"],
+        start_optional: &["message"],
+        resumes: &["continue", "abort"],
+    };
+    resumable_step(&SPEC, state_dir, payload, |checkout, fields, command| {
+        let [revision] = required(SPEC.operation, fields, ["revision"])?;
+        let revision = named_commit(git_at(checkout), "revision", revision)?;
+        command.args(["--no-edit", "--no-autostash"]);
+        if let Some(message) = fields.get("message") {
+            if message.trim().is_empty() {
+                return Err(ErrorBody::malformed(
+                    "the merge message is empty",
+                    "send a non-empty message, or omit it for Git's message",
+                ));
             }
-            command.arg(revision);
-        }
-        "continue" | "abort" => {
-            action_fields(OPERATION, action, &fields, [], &[])?;
-            expect_underway(&checkout, Underway::Merge, false)?;
-            if action == "continue" {
-                stage_all(&checkout)?;
+            if message.len() > MAX_MESSAGE_BYTES {
+                return Err(ErrorBody::malformed(
+                    format!("the merge message is longer than {MAX_MESSAGE_BYTES} bytes"),
+                    "send a shorter message, or omit it for Git's message",
+                ));
             }
-            command.arg(format!("--{action}"));
+            command.arg("-m").arg(message);
         }
-        _ => {
-            return Err(ErrorBody::malformed(
-                format!("{OPERATION} has no action {action:?}"),
-                "send one of the actions start, continue and abort",
-            ));
-        }
-    }
-    let output = run(command)?;
-    step_answer(&checkout, Underway::Merge, &output, || {
-        format!(
-            "git could not {action} the merge in the worktree {}",
-            path.display()
-        )
+        command.arg(revision);
+        Ok(())
     })
 }
 
