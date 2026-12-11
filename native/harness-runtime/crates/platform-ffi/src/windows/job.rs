@@ -113,7 +113,7 @@ impl Job {
         unsafe { SetLastError(0) };
         // SAFETY: `attributes` points into `owner` and `wide_name` is NUL-terminated; both outlive
         // the call.
-        let raw = unsafe { CreateJobObjectW(&attributes, wide_name.as_ptr()) };
+        let raw = unsafe { CreateJobObjectW(attributes.as_ptr(), wide_name.as_ptr()) };
         let existed = is_os_error(&io::Error::last_os_error(), &[ERROR_ALREADY_EXISTS]);
         let handle = owned_handle(raw)?;
         if existed {
@@ -297,7 +297,7 @@ impl Job {
     /// # Errors
     /// The error of the OS, such as a handle without `READ_CONTROL`.
     pub fn dacl(&self) -> io::Result<Dacl> {
-        dacl_of_handle(self.raw(), SE_KERNEL_OBJECT)
+        dacl_of_handle(self.handle.as_handle(), SE_KERNEL_OBJECT)
     }
 }
 
