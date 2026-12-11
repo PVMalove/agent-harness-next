@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INSUFFICIENT_BUFFER,
     ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY,
-    ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE,
-    INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE,
+    HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
@@ -856,10 +856,16 @@ pub fn connect_client(name: &str, timeout: Duration) -> io::Result<PipeConnectio
                 if left.is_zero() {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
-                let wait_ms = u32::try_from(left.as_millis()).map_or(u32::MAX - 1, |ms| ms.max(1));
+                // `u32::MAX` is `NMPWAIT_WAIT_FOREVER`, so the wait stays below it.
+                let wait_ms = u32::try_from(left.as_millis())
+                    .map_or(u32::MAX - 1, |ms| ms.clamp(1, u32::MAX - 1));
                 // SAFETY: `wide_name` is NUL-terminated and outlives the call.
                 if unsafe { WaitNamedPipeW(wide_name.as_ptr(), wait_ms) } == 0 {
-                    return Err(io::Error::last_os_error());
+                    let err = io::Error::last_os_error();
+                    if is_os_error(&err, &[ERROR_SEM_TIMEOUT]) {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    return Err(err);
                 }
             }
             Err(err) => return Err(err),
