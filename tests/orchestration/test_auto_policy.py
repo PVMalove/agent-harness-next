@@ -1555,6 +1555,84 @@ class AutoReviewRetryRepeatTests(unittest.TestCase):
         )
 
 
+def _located(evidence: str, severity: str = "warning") -> JsonObject:
+    return {"severity": severity, "summary": "a defect", "evidence": evidence}
+
+
+class AutoLateReviewFindingTests(unittest.TestCase):
+    """Issue #1438: a delta-review whose findings point only outside the fix is no fix-forward."""
+
+    DELTA: JsonObject = {
+        "dispatch_id": "r-2",
+        "role": "code-review",
+        "candidate_commit": "e" * 40,
+        "delta_review_scope": {
+            "mode": "delta",
+            "delta_base": "d" * 40,
+            "delta_commits": ["e" * 40],
+        },
+    }
+    # The fix changed lines 40-45 of src/seed.rs and nothing else.
+    CHANGED = {"crates/ipc/src/seed.rs": [(40, 45)]}
+
+    def _stop(
+        self,
+        findings: list[JsonObject],
+        *,
+        dispatch: JsonObject | None = None,
+        changed: dict[str, list[tuple[int, int]]] | None = CHANGED,
+        **report: object,
+    ) -> auto_policy.Stop | None:
+        review = {"recommendation": "retry", **_axes("warning", [])}
+        review["standards"]["findings"] = findings
+        return auto_policy.late_review_stop(
+            "code-review",
+            _clean("code-review", review=review, **report),
+            dispatch if dispatch is not None else self.DELTA,
+            changed,
+            scope_warnings=[],
+            block_bypass=False,
+            auto_retry_min_severity="warning",
+        )
+
+    def test_findings_only_outside_the_fix_stop_for_a_human(self) -> None:
+        late = _located("seed.rs:468-477: the created directory is not removed; seed.rs:710")
+        stop = self._stop([late, _located("seed.rs:41", severity="info")])
+
+        assert stop is not None
+        self.assertEqual(
+            (stop.category, stop.reason), ("no-automatic-route", "review-late-findings")
+        )
+        self.assertEqual(stop.evidence["findings"], [late])
+        self.assertEqual(stop.evidence["delta_base"], "d" * 40)
+        self.assertEqual(stop.evidence["candidate_commit"], "e" * 40)
+        self.assertEqual(stop.evidence["changed_lines"], {"crates/ipc/src/seed.rs": [[40, 45]]})
+        self.assertIn("batch decide --decision retry", stop.evidence["remedy"])
+
+    def test_a_finding_in_the_fix_or_without_a_location_keeps_the_fix_forward(self) -> None:
+        late = _located("crates/ipc/src/seed.rs:100")
+        for name, findings in (
+            ("a regression of the fix", [late, _located("seed.rs:44: a new race")]),
+            ("a range overlapping the fix", [_located("src/seed.rs:30-40")]),
+            ("no location", [late, _located("the seeding races a swapped component")]),
+        ):
+            with self.subTest(case=name):
+                self.assertIsNone(self._stop(findings))
+
+    def test_a_full_review_another_obstacle_or_no_diff_is_no_stop(self) -> None:
+        late = [_located("seed.rs:100")]
+        scope = {**self.DELTA["delta_review_scope"], "mode": "full"}
+        full = {**self.DELTA, "delta_review_scope": scope}
+        for name, kwargs in (
+            ("a full review", {"dispatch": full}),
+            ("no delta review", {"dispatch": {"dispatch_id": "r-2", "role": "code-review"}}),
+            ("an unknown diff", {"changed": None}),
+            ("a blocker", {"blockers": {"status": "present", "details": "x"}}),
+        ):
+            with self.subTest(case=name):
+                self.assertIsNone(self._stop(late, **kwargs))
+
+
 class AutoStopListTests(unittest.TestCase):
     """The closed stop list on ledger facts that need no I/O."""
 

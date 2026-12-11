@@ -867,6 +867,7 @@ AUTO_STOP_REASONS = {
         "qa-environment-failure",
         "carried-items-not-closed",
         "verification-plan-failure",
+        "review-late-findings",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

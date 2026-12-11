@@ -634,3 +634,12 @@ detection = "`main()` of `harness/orchestration/coordinator_cli.py` reads `<repo
 recovery = "cd back to the main checkout, the directory that holds the .git directory; read worktree files only by absolute path (rg <pattern> <abs worktree>, git -C <abs worktree>, cargo --manifest-path <abs Cargo.toml>), then repeat the command with --repo ."
 test = "tests/fmea/test_coordinator_repo_recovery.py::test_coordinator_repo_is_linked_worktree_recovers_from_the_main_checkout"
 residual_risk = "commands other than coordinator.py (git, rg, tests) still run in the worktree after a stray cd; only the next coordinator command detects the move."
+
+[[failure_mode]]
+id = "3bd2e19c-11ff-4382-be61-2d1b0adb7311"
+title = "review-retry-no-convergence"
+mode = "Under `approval_policy: auto`, `batch auto-decide` routes every code-review with a warning finding into fix-forward; each fix brings a new defect of the same class, or the delta-review reports a defect in code the fix did not change, so the batch spends the developer retry budget without reaching QA."
+detection = "`review_repeat_stop` in `harness/orchestration/workflow/auto_policy.py` sees a code-review fix-forward after two code-reviews in a row that the policy also retried to fix-forward and records the `budget-exhausted`/`review-retry-repeated` stop; `late_review_stop` sees a delta-review whose findings at or above the retry threshold all name `path:line` references outside the lines the fix-forward changed and records the `no-automatic-route`/`review-late-findings` stop. Both stops carry `fmea` = this id."
+recovery = "show batch auto-report to a human; the human reads the findings history, then rewinds with batch rewind --to architect, accepts the remaining risk with batch decide --decision override-warning, or decides batch decide --decision retry for one more fix-forward; a human decision restarts the count"
+test = "tests/fmea/test_review_retry_recovery.py::test_review_retry_no_convergence_recovers_after_a_human_decision"
+residual_risk = "a genuine sequence of independent defects in the fixes also stops for a human decision; a late finding whose text names no `path:line`, or names a changed line, keeps the fix-forward and spends a developer retry until the repeat stop."

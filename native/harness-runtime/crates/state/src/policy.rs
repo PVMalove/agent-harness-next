@@ -1118,6 +1118,7 @@ mod tests {
         );
         assert!(auto_records(&batch_stopped("budget-exhausted", "tooling-retry-repeated")).is_ok());
         assert!(auto_records(&batch_stopped("budget-exhausted", "review-retry-repeated")).is_ok());
+        assert!(auto_records(&batch_stopped("no-automatic-route", "review-late-findings")).is_ok());
         assert!(
             auto_records(&batch_stopped(
                 "no-automatic-route",
