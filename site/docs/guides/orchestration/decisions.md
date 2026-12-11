@@ -686,7 +686,7 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 | `category` | `reason` |
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
-| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated` |
+| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated`, `review-retry-repeated` |
 | `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
 
 `batch auto-decide` и `batch auto-report` ищут остановку в таком порядке: целостность, бюджет,
@@ -726,6 +726,19 @@ narrowed-retry, на том же кандидате, и повторяет ег�
 `checks`. Человек устраняет причину, которую называет свидетельство (лимит инструмента или
 окружения), и решает `batch decide --decision retry --narrowed`, либо завершает стадию через
 `batch decide --decision block` или `batch abandon`.
+
+Остановку `budget-exhausted`/`review-retry-repeated` политика записывает вместо третьего `fix-forward`
+подряд после code-review. Условие: маршрут ожидающего отчёта code-review — `fix-forward`, и два
+предыдущих code-review активной цепочки политика тоже отправила в `fix-forward`. Каждый review
+находит новый дефект, поэтому ещё один fix-forward может не сойтись и только потратит
+`retry_policy.max_developer_retries`. Отчёты разработчика между review цепочку не прерывают, а иное
+решение по code-review, решение человека или отчёт архитектора прерывают. Evidence перечисляет
+`reviews` — `dispatch_id`, `candidate_commit` и `findings` каждого review от старого к новому,
+ожидающий review последним. Человек читает историю находок: если находки повторяют остаточный риск,
+принятый архитектором, или требуют пересмотра дизайна, он возвращает batch через
+`batch rewind --to architect`; если оставшийся риск приемлем, решает
+`batch decide --decision override-warning`; иначе разрешает ещё один fix-forward через
+`batch decide --decision retry`.
 
 Остановку `no-automatic-route`/`verification-plan-failure` политика записывает вместо `retry`, когда
 провал стадии `verification_plan` повтор разработчика не исправит. Признак `sign: configuration`

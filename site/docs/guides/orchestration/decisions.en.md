@@ -642,7 +642,7 @@ The closed list of stops:
 | `category` | `reason` |
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
-| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated` |
+| `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated`, `review-retry-repeated` |
 | `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
 
 `batch auto-decide` and `batch auto-report` find a stop in this order: integrity, budget, route.
@@ -677,6 +677,17 @@ whitespace and order). The first narrowed retry never stops: it runs fewer items
 them. The stop evidence names `previous_dispatch_id`, `candidate_commit`, the repeated `incomplete_items` and `checks`.
 A human removes the cause the evidence names (a tool or environment limit), then decides
 `batch decide --decision retry --narrowed`, or ends the stage with `batch decide --decision block` or `batch abandon`.
+
+The policy writes the `budget-exhausted`/`review-retry-repeated` stop instead of a third code-review `fix-forward` in a
+row. The pending code-review routes to `fix-forward`, and the policy also retried the two code-reviews before it in the
+active chain to `fix-forward`. Each review finds a new defect, so another fix-forward may not converge and would only
+spend `retry_policy.max_developer_retries`. Writer reports between the reviews do not break the run; any other
+decision on a code-review, a human decision or an architect report does. The evidence lists `reviews`: the
+`dispatch_id`, `candidate_commit` and `findings` of each review, oldest first, the pending review last. A human reads
+the findings history: when the findings repeat a residual risk the architect accepted or need a design change, the
+human rewinds with `batch rewind --to architect`; when the remaining risk is acceptable, the human decides
+`batch decide --decision override-warning`; otherwise the human allows one more fix-forward with
+`batch decide --decision retry`.
 
 The policy writes the `no-automatic-route`/`verification-plan-failure` stop instead of `retry` when a developer retry
 cannot fix the failed `verification_plan` stage. `sign: configuration` means that a `pytest` stage ended with exit
