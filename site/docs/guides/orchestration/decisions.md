@@ -687,7 +687,7 @@ python .harness/orchestration/coordinator.py --repo . batch auto-decide --batch 
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
 | `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated`, `review-retry-repeated` |
-| `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
+| `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure`, `review-late-findings` |
 
 `batch auto-decide` и `batch auto-report` ищут остановку в таком порядке: целостность, бюджет,
 маршрут. Coordinator пишет остановку один раз в `batch.auto_stop` вместе с итоговым отчётом.
@@ -739,6 +739,19 @@ narrowed-retry, на том же кандидате, и повторяет ег�
 `batch rewind --to architect`; если оставшийся риск приемлем, решает
 `batch decide --decision override-warning`; иначе разрешает ещё один fix-forward через
 `batch decide --decision retry`.
+
+Остановку `no-automatic-route`/`review-late-findings` политика записывает вместо `fix-forward`, когда
+delta-review сообщает только поздние находки. Условие: бриф review ограничен дельтой исправления
+(`delta_review_scope.mode: delta`), единственные препятствия отчёта — его находки, и каждая находка не
+ниже `auto_retry_min_severity` ссылается на `путь:строка` (или `путь:первая-последняя`), но ни одна
+ссылка не попадает в строки, которые изменил `git diff -U0 <delta_base> <candidate_commit>`. Такая
+находка относится к коду, который уже судил прежний review, а не к регрессии исправления, поэтому
+повтор разработчика не должен тратить бюджет без решения человека. Находка без ссылки или со ссылкой на
+изменённую строку оставляет `fix-forward`. Evidence называет `candidate_commit`, `delta_base`,
+`delta_commits`, `changed_lines` и поздние `findings`. Человек решает
+`batch decide --decision retry`, чтобы исправить их (это тратит developer retry),
+`batch decide --decision override-warning`, чтобы принять риск, или возвращает batch через
+`batch rewind --to architect`.
 
 Остановку `no-automatic-route`/`verification-plan-failure` политика записывает вместо `retry`, когда
 провал стадии `verification_plan` повтор разработчика не исправит. Признак `sign: configuration`

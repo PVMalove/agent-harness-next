@@ -643,7 +643,7 @@ The closed list of stops:
 | --- | --- |
 | `integrity-failure` | `runtime-unavailable`, `stale`, `model-mismatch`, `worktree-mismatch`, `harness-snapshot-changed`, `deterministic-gate-failed`, `ledger-validation-failed`, `operational-hold` |
 | `budget-exhausted` | `retry_policy.max_developer_retries`, `continuation_policy.max_continuations`, `continuation_policy.max_rate_limit_resumes`, `attention_policy.max_infrastructure_retries`, `tooling-retry-repeated`, `narrowed-retry-repeated`, `review-retry-repeated` |
-| `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure` |
+| `no-automatic-route` | `unknown-reason`, `abandon-dead-end`, `supersede-dead-end`, `qa-environment-failure`, `carried-items-not-closed`, `verification-plan-failure`, `review-late-findings` |
 
 `batch auto-decide` and `batch auto-report` find a stop in this order: integrity, budget, route.
 `runtime-unavailable` means that the runtime failed after the worker started or refused before its start.
@@ -688,6 +688,16 @@ the findings history: when the findings repeat a residual risk the architect acc
 human rewinds with `batch rewind --to architect`; when the remaining risk is acceptable, the human decides
 `batch decide --decision override-warning`; otherwise the human allows one more fix-forward with
 `batch decide --decision retry`.
+
+The policy writes the `no-automatic-route`/`review-late-findings` stop instead of `fix-forward` when a delta-review
+reports only late findings. The review brief is scoped to the fix (`delta_review_scope.mode: delta`), the report's only
+obstacles are its findings, and every finding at or above `auto_retry_min_severity` references a `path:line` (or
+`path:first-last`), none of which touches a line `git diff -U0 <delta_base> <candidate_commit>` changed. Such a finding
+concerns code an earlier review already judged, not a regression of the fix, so a developer retry must not spend the
+budget without a human decision. A finding without a reference, or one that touches a changed line, keeps the
+fix-forward. The evidence names `candidate_commit`, `delta_base`, `delta_commits`, `changed_lines` and the late
+`findings`. A human decides `batch decide --decision retry` to fix them (it spends a developer retry),
+`batch decide --decision override-warning` to accept the risk, or rewinds with `batch rewind --to architect`.
 
 The policy writes the `no-automatic-route`/`verification-plan-failure` stop instead of `retry` when a developer retry
 cannot fix the failed `verification_plan` stage. `sign: configuration` means that a `pytest` stage ended with exit
