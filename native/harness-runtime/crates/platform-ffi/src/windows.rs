@@ -12,17 +12,19 @@ pub use job::{
 use std::ffi::{OsStr, c_void};
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::marker::PhantomData;
+use std::mem::offset_of;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::{NonNull, null, null_mut};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INSUFFICIENT_BUFFER,
     ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY,
-    ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, FILETIME, GENERIC_READ, GENERIC_WRITE, HANDLE,
-    INVALID_HANDLE_VALUE, LocalFree, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE,
+    HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
@@ -33,8 +35,8 @@ use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
 };
 use windows_sys::Win32::Security::{
-    DACL_SECURITY_INFORMATION, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation, IsValidSid, PSECURITY_DESCRIPTOR,
+    PSID, SECURITY_ATTRIBUTES, SID, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -48,8 +50,8 @@ use windows_sys::Win32::System::Pipes::{
     WaitNamedPipeW,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
-    OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
+    CreateEventW, GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken,
+    PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
 };
 use windows_sys::core::PWSTR;
 
@@ -66,6 +68,11 @@ impl Drop for LocalMemory {
             unsafe { LocalFree(self.0) };
         }
     }
+}
+
+/// The size of a Win32 structure as the `DWORD` that a call or a size field takes.
+fn dword_size<T>() -> u32 {
+    u32::try_from(size_of::<T>()).expect("a Win32 structure is smaller than 4 GiB")
 }
 
 fn wide(text: &OsStr) -> io::Result<Vec<u16>> {
@@ -103,10 +110,13 @@ unsafe fn string_from_wide(text: *const u16) -> String {
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) })
 }
 
-fn sid_to_string(sid: PSID) -> io::Result<String> {
+/// The string form (`S-1-...`) of a SID.
+///
+/// # Safety
+/// `sid` must point to a valid SID that stays valid for the call.
+unsafe fn sid_to_string(sid: PSID) -> io::Result<String> {
     let mut text: PWSTR = null_mut();
-    // SAFETY: `sid` points to a valid SID owned by the caller; `text` receives a `LocalAlloc`
-    // buffer on success.
+    // SAFETY: the caller guarantees a valid SID; `text` receives a `LocalAlloc` buffer on success.
     if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -115,99 +125,114 @@ fn sid_to_string(sid: PSID) -> io::Result<String> {
     Ok(unsafe { string_from_wide(text) })
 }
 
-fn token_user_sid(token: HANDLE) -> io::Result<String> {
+fn invalid_token_user() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "the token returned a malformed TOKEN_USER",
+    )
+}
+
+fn token_user_sid(token: BorrowedHandle<'_>) -> io::Result<String> {
     let mut needed = 0_u32;
     // SAFETY: a size query with a null buffer; `needed` is a valid out pointer.
-    unsafe { GetTokenInformation(token, TokenUser, null_mut(), 0, &mut needed) };
-    if needed == 0 {
-        return Err(io::Error::last_os_error());
+    let sized = unsafe {
+        GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut needed)
+    };
+    if sized != 0 {
+        // A size query with an empty buffer cannot succeed.
+        return Err(invalid_token_user());
+    }
+    let err = io::Error::last_os_error();
+    if !is_os_error(&err, &[ERROR_INSUFFICIENT_BUFFER]) {
+        return Err(err);
+    }
+    if (needed as usize) < size_of::<TOKEN_USER>() {
+        return Err(invalid_token_user());
     }
     // A `u64` buffer is aligned for `TOKEN_USER`.
     let mut buffer = vec![0_u64; (needed as usize).div_ceil(8)];
+    let capacity = buffer.len() * size_of::<u64>();
+    let mut written = 0_u32;
     // SAFETY: the buffer holds at least `needed` bytes and `token` has `TOKEN_QUERY` access.
     if unsafe {
         GetTokenInformation(
-            token,
+            token.as_raw_handle(),
             TokenUser,
             buffer.as_mut_ptr().cast(),
             needed,
-            &mut needed,
+            &mut written,
         )
     } == 0
     {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: the call filled the aligned buffer with a `TOKEN_USER`; its SID points into the buffer.
+    if (written as usize) < size_of::<TOKEN_USER>() || written as usize > capacity {
+        return Err(invalid_token_user());
+    }
+    // SAFETY: the call wrote at least a whole `TOKEN_USER` at the start of the aligned buffer.
     let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
-    sid_to_string(sid)
+    let start = buffer.as_ptr().addr();
+    let end = start + written as usize;
+    let address = sid.addr();
+    // `IsValidSid` reads the fixed SID header, so the header must lie in the written bytes first.
+    if sid.is_null()
+        || address < start
+        || address > end
+        || end - address < offset_of!(SID, SubAuthority)
+    {
+        return Err(invalid_token_user());
+    }
+    // SAFETY: the SID header lies inside the written part of the buffer, which lives on.
+    if unsafe { IsValidSid(sid) } == 0 {
+        return Err(invalid_token_user());
+    }
+    // SAFETY: `IsValidSid` accepted the header, so `GetLengthSid` reads only that header.
+    let length = unsafe { GetLengthSid(sid) } as usize;
+    if length > end - address {
+        return Err(invalid_token_user());
+    }
+    // SAFETY: the whole valid SID lies inside the written buffer, which outlives the call.
+    unsafe { sid_to_string(sid) }
 }
 
-fn process_token_user_sid(process: HANDLE) -> io::Result<String> {
+fn process_token_user_sid(process: BorrowedHandle<'_>) -> io::Result<String> {
     let mut token: HANDLE = null_mut();
     // SAFETY: `process` is a valid process handle and `token` is a valid out pointer.
-    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
+    if unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let token = owned_handle(token)?;
-    token_user_sid(token.as_raw_handle())
+    token_user_sid(token.as_handle())
 }
 
 /// The user SID (`S-1-5-21-...`) of the current process.
 pub fn current_user_sid() -> io::Result<String> {
-    // SAFETY: `GetCurrentProcess` returns a pseudo handle that is always valid and never closed.
-    process_token_user_sid(unsafe { GetCurrentProcess() })
+    // SAFETY: `GetCurrentProcess` returns a pseudo handle that is always valid and never closed,
+    // and `BorrowedHandle` accepts that value.
+    let process = unsafe { BorrowedHandle::borrow_raw(GetCurrentProcess()) };
+    process_token_user_sid(process)
 }
 
 /// The user SID of the process `pid`. A process that cannot be opened is an error.
 pub fn process_user_sid(pid: u32) -> io::Result<String> {
     // SAFETY: plain value arguments; the result is checked and owned below.
     let process = owned_handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })?;
-    process_token_user_sid(process.as_raw_handle())
+    process_token_user_sid(process.as_handle())
 }
 
 /// The creation time of the running process `pid` (a `FILETIME`: 100 ns intervals since 1601),
 /// or `None` when no process has that pid or it has exited. A process that cannot be opened for
-/// another reason, such as one of another user, is an error.
+/// another reason, such as one of another user, is an error. The wait on the process handle
+/// decides whether it has exited, so a process that exited with code 259 (`STILL_ACTIVE`) is not
+/// taken for a running one.
 pub fn process_creation_time(pid: u32) -> io::Result<Option<u64>> {
-    // SAFETY: plain value arguments; the result is checked and owned below.
-    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if raw.is_null() {
-        let err = io::Error::last_os_error();
-        return match err.raw_os_error() {
-            Some(code) if code == ERROR_INVALID_PARAMETER as i32 => Ok(None),
-            _ => Err(err),
-        };
-    }
-    let process = owned_handle(raw)?;
-    let mut exit_code = 0_u32;
-    // SAFETY: `process` is a valid handle with query access; `exit_code` is a valid out pointer.
-    if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut exit_code) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if exit_code != STILL_ACTIVE as u32 {
+    let Some(process) = Process::open(pid)? else {
+        return Ok(None);
+    };
+    if process.exit_code()?.is_some() {
         return Ok(None);
     }
-    let empty = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let (mut created, mut exited, mut kernel, mut user) = (empty, empty, empty, empty);
-    // SAFETY: `process` is a valid handle with query access; the four out pointers are valid.
-    if unsafe {
-        GetProcessTimes(
-            process.as_raw_handle(),
-            &mut created,
-            &mut exited,
-            &mut kernel,
-            &mut user,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(Some(
-        (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
-    ))
+    process.creation_time().map(Some)
 }
 
 /// A security descriptor whose only entry grants full access to one user, with no inheritance:
@@ -263,13 +288,30 @@ impl OwnerOnly {
         })
     }
 
-    /// Security attributes that point into this descriptor; valid while `self` lives.
-    pub(crate) fn attributes(&self) -> SECURITY_ATTRIBUTES {
-        SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: self.descriptor.0,
-            bInheritHandle: 0,
+    /// Security attributes that point into this descriptor; they borrow `self`, so they cannot
+    /// outlive it.
+    pub(crate) fn attributes(&self) -> SecurityAttributes<'_> {
+        SecurityAttributes {
+            raw: SECURITY_ATTRIBUTES {
+                nLength: dword_size::<SECURITY_ATTRIBUTES>(),
+                lpSecurityDescriptor: self.descriptor.0,
+                bInheritHandle: 0,
+            },
+            _owner: PhantomData,
         }
+    }
+}
+
+/// `SECURITY_ATTRIBUTES` that point into the descriptor of an [`OwnerOnly`] and borrow it.
+pub(crate) struct SecurityAttributes<'a> {
+    raw: SECURITY_ATTRIBUTES,
+    _owner: PhantomData<&'a OwnerOnly>,
+}
+
+impl SecurityAttributes<'_> {
+    /// The pointer that a Win32 call takes; valid while `self` lives.
+    pub(crate) fn as_ptr(&self) -> *const SECURITY_ATTRIBUTES {
+        &raw const self.raw
     }
 }
 
@@ -284,7 +326,7 @@ pub fn create_private_file(path: &Path, sid: &str) -> io::Result<File> {
             name.as_ptr(),
             FILE_GENERIC_WRITE,
             FILE_SHARE_READ,
-            &attributes,
+            attributes.as_ptr(),
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL,
             null_mut(),
@@ -315,9 +357,13 @@ pub fn random_bytes(buffer: &mut [u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn dacl_of_descriptor(descriptor: PSECURITY_DESCRIPTOR) -> io::Result<Dacl> {
+/// The DACL of a security descriptor, with every trustee as a SID string.
+///
+/// # Safety
+/// `descriptor` must point to a valid security descriptor that stays valid for the call.
+unsafe fn dacl_of_descriptor(descriptor: PSECURITY_DESCRIPTOR) -> io::Result<Dacl> {
     let mut text: PWSTR = null_mut();
-    // SAFETY: `descriptor` is a valid security descriptor; `text` is a valid out pointer.
+    // SAFETY: the caller guarantees a valid descriptor; `text` is a valid out pointer.
     if unsafe {
         ConvertSecurityDescriptorToStringSecurityDescriptorW(
             descriptor,
@@ -354,7 +400,8 @@ fn trustee_sid(trustee: &str) -> io::Result<String> {
         return Err(io::Error::last_os_error());
     }
     let _free = LocalMemory(sid);
-    sid_to_string(sid)
+    // SAFETY: on success `sid` is a valid SID that `_free` keeps alive.
+    unsafe { sid_to_string(sid) }
 }
 
 /// The DACL of a file or directory. Tests read it back to prove that a file is private.
@@ -376,21 +423,22 @@ pub fn dacl_of_path(path: &Path) -> io::Result<Dacl> {
         )
     };
     if status != 0 {
-        return Err(io::Error::from_raw_os_error(status as i32));
+        return Err(io::Error::from_raw_os_error(status.cast_signed()));
     }
     let _free = LocalMemory(descriptor);
-    dacl_of_descriptor(descriptor)
+    // SAFETY: on success `descriptor` is a valid security descriptor that `_free` keeps alive.
+    unsafe { dacl_of_descriptor(descriptor) }
 }
 
 /// The DACL of the object behind an open handle: `SE_FILE_OBJECT` for a file or a pipe,
 /// `SE_KERNEL_OBJECT` for a job object.
-fn dacl_of_handle(handle: HANDLE, object_type: SE_OBJECT_TYPE) -> io::Result<Dacl> {
+fn dacl_of_handle(handle: BorrowedHandle<'_>, object_type: SE_OBJECT_TYPE) -> io::Result<Dacl> {
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     // SAFETY: `handle` is a valid open handle; only the DACL and the descriptor are requested, and
     // the unused out pointers are null as the API allows.
     let status = unsafe {
         GetSecurityInfo(
-            handle,
+            handle.as_raw_handle(),
             object_type,
             DACL_SECURITY_INFORMATION,
             null_mut(),
@@ -401,25 +449,28 @@ fn dacl_of_handle(handle: HANDLE, object_type: SE_OBJECT_TYPE) -> io::Result<Dac
         )
     };
     if status != 0 {
-        return Err(io::Error::from_raw_os_error(status as i32));
+        return Err(io::Error::from_raw_os_error(status.cast_signed()));
     }
     let _free = LocalMemory(descriptor);
-    dacl_of_descriptor(descriptor)
+    // SAFETY: on success `descriptor` is a valid security descriptor that `_free` keeps alive.
+    unsafe { dacl_of_descriptor(descriptor) }
 }
 
-/// An `OVERLAPPED` with its own event. The structure sits in a box, so its address stays fixed
-/// while the kernel may still write to it.
+/// An `OVERLAPPED` with its own event. The structure sits in its own heap allocation, so its
+/// address stays fixed while the kernel may still write to it. The allocation is held as a raw
+/// pointer, not a `Box`: a `Box` claims unique access, while the kernel writes through the address
+/// of a pending operation. Every access goes through that raw pointer.
 struct Overlapped {
-    raw: Box<OVERLAPPED>,
+    raw: NonNull<OVERLAPPED>,
     event: OwnedHandle,
 }
 
-// SAFETY: the box and the event handle are owned by this value alone. The kernel keeps only the
-// address of the box, and `CancelIoEx` and `GetOverlappedResult` work from any thread, so an
-// operation that is still pending (the `ConnectNamedPipe` of a `PipeListener`) may move with the
-// value to another thread; whoever owns the value waits for or cancels the operation before it
-// frees the box (`finish_io`, `PipeListener::drop`). Windows cancels the pending calls of a thread
-// when it exits, so such an operation can end with `ERROR_OPERATION_ABORTED`;
+// SAFETY: the allocation and the event handle are owned by this value alone. The kernel keeps
+// only the address of the allocation, and `CancelIoEx` and `GetOverlappedResult` work from any
+// thread, so an operation that is still pending (the `ConnectNamedPipe` of a `PipeListener`) may
+// move with the value to another thread; whoever owns the value waits for or cancels the operation
+// before it frees the allocation (`finish_io`, `PipeListener::drop`). Windows cancels the pending
+// calls of a thread when it exits, so such an operation can end with `ERROR_OPERATION_ABORTED`;
 // `PipeListener::accept` starts it again.
 unsafe impl Send for Overlapped {}
 
@@ -428,7 +479,7 @@ impl Overlapped {
         // SAFETY: null attributes and name; a manual-reset event that starts unsignalled.
         let event = owned_handle(unsafe { CreateEventW(null(), 1, 0, null()) })?;
         let mut overlapped = Self {
-            raw: Box::new(OVERLAPPED::default()),
+            raw: Box::into_non_null(Box::new(OVERLAPPED::default())),
             event,
         };
         overlapped.reset();
@@ -437,14 +488,17 @@ impl Overlapped {
 
     /// Prepare for the next operation: clear the result fields, keep the event.
     fn reset(&mut self) {
-        *self.raw = OVERLAPPED {
+        let fresh = OVERLAPPED {
             hEvent: self.event.as_raw_handle(),
             ..OVERLAPPED::default()
         };
+        // SAFETY: the pointer is the live allocation of this value, and `reset` runs only between
+        // operations, so the kernel does not write to it now.
+        unsafe { self.raw.as_ptr().write(fresh) };
     }
 
-    fn as_mut_ptr(&mut self) -> *mut OVERLAPPED {
-        &mut *self.raw
+    fn as_ptr(&self) -> *mut OVERLAPPED {
+        self.raw.as_ptr()
     }
 
     /// Wait for the event; `false` means the wait timed out.
@@ -462,11 +516,16 @@ impl Overlapped {
 
     /// The outcome of the operation started on `handle`. With `wait` it blocks until the
     /// operation has ended, which is what makes the buffers safe to release after a cancel.
-    fn result(&mut self, handle: HANDLE, wait: bool) -> io::Result<usize> {
+    fn result(&mut self, handle: BorrowedHandle<'_>, wait: bool) -> io::Result<usize> {
         let mut transferred = 0_u32;
         // SAFETY: `handle` and this structure belong to one started operation.
         if unsafe {
-            GetOverlappedResult(handle, self.as_mut_ptr(), &mut transferred, i32::from(wait))
+            GetOverlappedResult(
+                handle.as_raw_handle(),
+                self.as_ptr(),
+                &mut transferred,
+                i32::from(wait),
+            )
         } == 0
         {
             return Err(io::Error::last_os_error());
@@ -475,22 +534,32 @@ impl Overlapped {
     }
 
     /// Cancel the pending operation and wait until the kernel is done with its buffers.
-    fn cancel(&mut self, handle: HANDLE) -> io::Result<usize> {
+    fn cancel(&mut self, handle: BorrowedHandle<'_>) -> io::Result<usize> {
         // SAFETY: cancels the operation that uses this structure; failure only means that it has
         // already completed, which `result` then reports.
-        unsafe { CancelIoEx(handle, self.as_mut_ptr()) };
+        unsafe { CancelIoEx(handle.as_raw_handle(), self.as_ptr()) };
         self.result(handle, true)
+    }
+}
+
+impl Drop for Overlapped {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from `Box::into_non_null` and is freed only here, once. No
+        // operation is pending on it by now: `finish_io` waits for the end or the cancellation of
+        // every read and write, and `PipeListener::drop` cancels a pending connect before its
+        // fields are dropped.
+        drop(unsafe { Box::from_non_null(self.raw) });
     }
 }
 
 fn is_os_error(err: &io::Error, codes: &[u32]) -> bool {
     err.raw_os_error()
-        .is_some_and(|raw| codes.iter().any(|&code| raw == code as i32))
+        .is_some_and(|raw| codes.iter().any(|&code| raw == code.cast_signed()))
 }
 
 /// Finish an overlapped `ReadFile` or `WriteFile` whose start returned `started`.
 fn finish_io(
-    handle: HANDLE,
+    handle: BorrowedHandle<'_>,
     overlapped: &mut Overlapped,
     started: i32,
     timeout: Option<Duration>,
@@ -558,17 +627,17 @@ impl PipeConnection {
 impl Read for PipeConnection {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
-        let handle = self.handle.as_raw_handle();
+        let handle = self.handle.as_handle();
         self.overlapped.reset();
         // SAFETY: the buffer outlives the operation, because `finish_io` waits for its end or for
-        // its cancellation before it returns; the overlapped structure is boxed and owned.
+        // its cancellation before it returns; the overlapped structure is owned.
         let started = unsafe {
             ReadFile(
-                handle,
+                handle.as_raw_handle(),
                 buf.as_mut_ptr(),
                 len,
                 null_mut(),
-                self.overlapped.as_mut_ptr(),
+                self.overlapped.as_ptr(),
             )
         };
         match finish_io(handle, &mut self.overlapped, started, self.timeout) {
@@ -593,16 +662,16 @@ impl Read for PipeConnection {
 impl Write for PipeConnection {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
-        let handle = self.handle.as_raw_handle();
+        let handle = self.handle.as_handle();
         self.overlapped.reset();
         // SAFETY: as for `read`; `finish_io` ends or cancels the write before the buffer is freed.
         let started = unsafe {
             WriteFile(
-                handle,
+                handle.as_raw_handle(),
                 buf.as_ptr(),
                 len,
                 null_mut(),
-                self.overlapped.as_mut_ptr(),
+                self.overlapped.as_ptr(),
             )
         };
         finish_io(handle, &mut self.overlapped, started, self.timeout)
@@ -633,7 +702,7 @@ fn create_instance(name: &[u16], owner: &OwnerOnly, first: bool) -> io::Result<O
             PIPE_BUFFER_BYTES,
             PIPE_BUFFER_BYTES,
             0,
-            &attributes,
+            attributes.as_ptr(),
         )
     };
     owned_handle(handle)
@@ -683,7 +752,7 @@ impl PipeListener {
 
     /// The DACL of the pipe, read back from the open instance.
     pub fn dacl(&self) -> io::Result<Dacl> {
-        dacl_of_handle(self.instance.as_raw_handle(), SE_FILE_OBJECT)
+        dacl_of_handle(self.instance.as_handle(), SE_FILE_OBJECT)
     }
 
     /// Wait up to `timeout` for a client. `None` means that none came, so a caller can look at
@@ -697,7 +766,7 @@ impl PipeListener {
                 return Ok(None);
             }
             self.pending = false;
-            match self.overlapped.result(self.instance.as_raw_handle(), false) {
+            match self.overlapped.result(self.instance.as_handle(), false) {
                 Ok(_) => self.ready = true,
                 // The thread that started the wait has exited and Windows cancelled its call. The
                 // instance still listens, so wait again from this thread.
@@ -723,9 +792,9 @@ impl PipeListener {
     fn arm(&mut self) -> io::Result<()> {
         loop {
             self.overlapped.reset();
-            // SAFETY: the instance is an open overlapped pipe handle and the structure is boxed.
+            // SAFETY: the instance is an open overlapped pipe handle and the structure is owned.
             let connected = unsafe {
-                ConnectNamedPipe(self.instance.as_raw_handle(), self.overlapped.as_mut_ptr())
+                ConnectNamedPipe(self.instance.as_raw_handle(), self.overlapped.as_ptr())
             } != 0;
             if connected {
                 self.ready = true;
@@ -769,8 +838,8 @@ impl PipeListener {
 impl Drop for PipeListener {
     fn drop(&mut self) {
         if self.pending {
-            // Wait until the kernel no longer writes to the boxed `OVERLAPPED`.
-            let _ = self.overlapped.cancel(self.instance.as_raw_handle());
+            // Wait until the kernel no longer writes to the heap-allocated `OVERLAPPED`.
+            let _ = self.overlapped.cancel(self.instance.as_handle());
         }
     }
 }
@@ -804,10 +873,16 @@ pub fn connect_client(name: &str, timeout: Duration) -> io::Result<PipeConnectio
                 if left.is_zero() {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
-                let wait_ms = u32::try_from(left.as_millis()).map_or(u32::MAX - 1, |ms| ms.max(1));
+                // `u32::MAX` is `NMPWAIT_WAIT_FOREVER`, so the wait stays below it.
+                let wait_ms = u32::try_from(left.as_millis())
+                    .map_or(u32::MAX - 1, |ms| ms.clamp(1, u32::MAX - 1));
                 // SAFETY: `wide_name` is NUL-terminated and outlives the call.
                 if unsafe { WaitNamedPipeW(wide_name.as_ptr(), wait_ms) } == 0 {
-                    return Err(io::Error::last_os_error());
+                    let err = io::Error::last_os_error();
+                    if is_os_error(&err, &[ERROR_SEM_TIMEOUT]) {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    return Err(err);
                 }
             }
             Err(err) => return Err(err),
@@ -824,7 +899,8 @@ mod tests {
         // Windows prints the SID `S-1-5-18` as the alias `SY`.
         let owner = OwnerOnly::for_user_sid("S-1-5-18").unwrap();
 
-        let dacl = dacl_of_descriptor(owner.descriptor.0).unwrap();
+        // SAFETY: `owner` holds a valid security descriptor and outlives the call.
+        let dacl = unsafe { dacl_of_descriptor(owner.descriptor.0) }.unwrap();
 
         assert_eq!(dacl.aces.len(), 1, "{dacl:?}");
         assert_eq!(dacl.aces[0].trustee, "S-1-5-18");
@@ -846,7 +922,7 @@ mod tests {
         );
         let err = listener
             .overlapped
-            .result(listener.instance.as_raw_handle(), false)
+            .result(listener.instance.as_handle(), false)
             .unwrap_err();
         assert!(is_os_error(&err, &[ERROR_OPERATION_ABORTED]), "{err}");
     }

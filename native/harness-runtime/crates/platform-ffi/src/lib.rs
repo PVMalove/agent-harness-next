@@ -18,7 +18,10 @@
 pub mod sddl;
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "ADR 0022 §1: the one isolated Windows FFI module"
+)]
 mod windows;
 
 #[cfg(windows)]

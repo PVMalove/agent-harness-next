@@ -167,7 +167,7 @@ fn a_client_that_finds_no_listening_instance_gives_up_at_its_timeout() {
 
     let second = connect_client(&pipe, SHORT);
 
-    assert!(second.is_err());
+    assert_eq!(second.err().unwrap().kind(), ErrorKind::TimedOut);
     assert!(started.elapsed() < LONG, "{:?}", started.elapsed());
 }
 
