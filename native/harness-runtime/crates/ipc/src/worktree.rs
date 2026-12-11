@@ -163,22 +163,31 @@ fn managed_path(repo: &Repository, raw: &str, roots: &[&str]) -> Result<PathBuf,
     }) else {
         return Err(denied("is not inside a managed worktree root"));
     };
-    let mut walked = repo.root.clone();
+    match first_link(&repo.root, &relative) {
+        Ok(None) => Ok(repo.root.join(relative)),
+        Ok(Some(link)) => Err(denied(&format!(
+            "crosses the symbolic link {}",
+            link.display()
+        ))),
+        Err(err) => Err(denied(&format!("cannot be inspected: {err}"))),
+    }
+}
+
+/// The first existing component of `root.join(relative)` that is a symbolic link; `None` when the
+/// existing part has none. Only `NotFound` ends the walk: any other error is returned.
+fn first_link(root: &Path, relative: &Path) -> std::io::Result<Option<PathBuf>> {
+    let mut walked = root.to_path_buf();
     for component in relative.components() {
         walked.push(component);
         match fs::symlink_metadata(&walked) {
-            Ok(found) if found.file_type().is_symlink() => {
-                return Err(denied(&format!(
-                    "crosses the symbolic link {}",
-                    walked.display()
-                )));
-            }
+            Ok(found) if found.file_type().is_symlink() => return Ok(Some(walked)),
             Ok(_) => {}
             // The rest of the path does not exist yet.
-            Err(_) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+            Err(err) => return Err(err),
         }
     }
-    Ok(repo.root.join(relative))
+    Ok(None)
 }
 
 /// A Git command in the repository. The hooks and the fsmonitor are off, so Git runs no file the
@@ -374,13 +383,13 @@ fn base_commit(repo: &Repository, base: &str) -> Result<String, ErrorBody> {
     })
 }
 
-/// Whether `git worktree add` may create `path`: nothing is there, or an empty directory.
-fn vacant(path: &Path) -> bool {
+/// Whether `git worktree add` may create `path`: nothing is there, or an empty directory. Only
+/// `NotFound` reads as nothing; any other error is returned.
+fn vacant(path: &Path) -> std::io::Result<bool> {
     match fs::symlink_metadata(path) {
-        Ok(found) => {
-            found.is_dir() && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
-        }
-        Err(_) => true,
+        Ok(found) => Ok(found.is_dir() && fs::read_dir(path)?.next().is_none()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(err) => Err(err),
     }
 }
 
@@ -404,15 +413,56 @@ const NOT_SEEDED_HARNESS: [&str; 3] = [".venv", ".sandboxes", "__pycache__"];
 /// The subdirectories of `.harness/orchestration` that hold the ledger of the main checkout.
 const NOT_SEEDED_ORCHESTRATION: [&str; 2] = ["state", "state-snapshots"];
 
-/// Copy `from` to `to` (a file, a symbolic link as a link, a directory recursively) unless `to`
-/// already exists: a tracked or earlier seeded path is never overwritten.
-fn seed_path(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::Result<bool> {
-    if skip(from) || to.symlink_metadata().is_ok() {
+/// Why `seed_path` stopped.
+#[derive(Debug)]
+enum SeedError {
+    /// A component of the destination inside the worktree is this symbolic link.
+    Linked(PathBuf),
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for SeedError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+/// Copy `from` to `to` inside `worktree` (a file, a symbolic link as a link, a directory
+/// recursively) unless `to` already exists: a tracked or earlier seeded path is never overwritten.
+/// The requester can write the worktree, so before any write no existing component of `to` below
+/// `worktree` may be a symbolic link, and the last component is created, never followed.
+fn seed_path(
+    worktree: &Path,
+    from: &Path,
+    to: &Path,
+    skip: &dyn Fn(&Path) -> bool,
+) -> Result<bool, SeedError> {
+    let below = to
+        .parent()
+        .and_then(|parent| parent.strip_prefix(worktree).ok())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("{} is not inside {}", to.display(), worktree.display()),
+            )
+        })?;
+    if let Some(link) = first_link(worktree, below)? {
+        return Err(SeedError::Linked(link));
+    }
+    if skip(from) {
         return Ok(false);
+    }
+    match to.symlink_metadata() {
+        Ok(_) => return Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
     }
     let meta = from.symlink_metadata()?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(from)?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
         #[cfg(unix)]
         std::os::unix::fs::symlink(&target, to)?;
         #[cfg(windows)]
@@ -426,10 +476,13 @@ fn seed_path(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
         return Ok(true);
     }
     if meta.is_dir() {
-        fs::create_dir_all(to)?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::create_dir(to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
-            seed_path(&entry.path(), &to.join(entry.file_name()), skip)?;
+            seed_path(worktree, &entry.path(), &to.join(entry.file_name()), skip)?;
         }
         return Ok(true);
     }
@@ -440,7 +493,13 @@ fn seed_path(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> std::io::R
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::copy(from, to)?;
+    // `create_new` refuses a link that appeared at `to` instead of writing through it.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    std::io::copy(&mut fs::File::open(from)?, &mut file)?;
+    file.set_permissions(meta.permissions())?;
     Ok(true)
 }
 
@@ -489,16 +548,30 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
         if from.symlink_metadata().is_err() || !git_ignores(root, &relative) {
             continue;
         }
-        let copied = seed_path(&from, &worktree.join(&relative), &skip).map_err(|error| {
-            refused(
-                format!(
-                    "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
-                    worktree.display(),
-                    relative.display()
+        let copied = seed_path(worktree, &from, &worktree.join(&relative), &skip).map_err(
+            |error| match error {
+                SeedError::Linked(link) => ErrorBody::new(
+                    ErrorCode::PolicyDenied,
+                    FailureDomain::Policy,
+                    false,
+                    format!(
+                        "the worktree {} was created, but seeding its agent runtime from {} would cross the symbolic link {}",
+                        worktree.display(),
+                        relative.display(),
+                        link.display()
+                    ),
+                    "remove the symbolic link from the worktree, then repeat the request",
                 ),
-                "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
-            )
-        })?;
+                SeedError::Io(error) => refused(
+                    format!(
+                        "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
+                        worktree.display(),
+                        relative.display()
+                    ),
+                    "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
+                ),
+            },
+        )?;
         if copied {
             seeded.push(relative.to_string_lossy().replace('\\', "/"));
         }
@@ -543,14 +616,23 @@ pub(crate) fn create(
     {
         return answer(&found.head, false);
     }
-    if !vacant(&path) {
-        return Err(refused(
-            format!(
-                "the path {} exists and is not an empty directory",
-                path.display()
-            ),
-            "name a path that does not exist yet, or empty the directory, then repeat the request",
-        ));
+    match vacant(&path) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(refused(
+                format!(
+                    "the path {} exists and is not an empty directory",
+                    path.display()
+                ),
+                "name a path that does not exist yet, or empty the directory, then repeat the request",
+            ));
+        }
+        Err(err) => {
+            return Err(refused(
+                format!("the path {} cannot be inspected: {err}", path.display()),
+                "make the path readable for the runtime, or name another path, then repeat the request",
+            ));
+        }
     }
     let mut add = git(&repo);
     add.args(["worktree", "add"]);
@@ -1619,6 +1701,47 @@ mod tests {
             fs::read_to_string(path.join(".harness/project.json")).unwrap(),
             "edited\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_refuses_to_seed_through_a_symbolic_link_in_the_worktree() {
+        let repo = Scratch::new("seed-link");
+        fs::write(repo.root.join(".gitignore"), ".claude/hooks/\n").unwrap();
+        git_in(&repo.root, &["add", ".gitignore"]);
+        git_in(&repo.root, &["commit", "--quiet", "-m", "ignore"]);
+        fs::create_dir_all(repo.root.join(".claude/hooks")).unwrap();
+        fs::write(repo.root.join(".claude/hooks/x"), "hook\n").unwrap();
+        let path = repo.managed("issue-1");
+        repo.create(&path, "feature/issue-1", "main").unwrap();
+        let outside = repo.base.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::remove_dir_all(path.join(".claude")).unwrap();
+        std::os::unix::fs::symlink(&outside, path.join(".claude")).unwrap();
+
+        let error = repo.create(&path, "feature/issue-1", "main").unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::PolicyDenied, "{}", error.message);
+        assert_eq!(error.domain, FailureDomain::Policy);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_path_and_vacant_fail_closed_on_an_error_other_than_not_found() {
+        let scratch = Scratch::new("fail-closed");
+        let repo = repository(Some(&scratch.state_dir)).unwrap();
+        fs::create_dir_all(scratch.root.join(SANDBOX_ROOT)).unwrap();
+        let file = scratch.managed("file");
+        fs::write(&file, "not a directory").unwrap();
+
+        let below = file.join("issue-1");
+        let error = managed_path(&repo, below.to_str().unwrap(), &[SANDBOX_ROOT]).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::PolicyDenied, "{}", error.message);
+        assert_eq!(error.domain, FailureDomain::Policy);
+        assert!(vacant(&file.join("x")).is_err());
+        assert!(vacant(&scratch.managed("missing")).unwrap());
     }
 
     #[test]
