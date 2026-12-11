@@ -74,6 +74,22 @@ fn check(result: BOOL) -> io::Result<()> {
     Ok(())
 }
 
+fn too_many_processes() -> io::Error {
+    io::Error::other("the job lists too many processes")
+}
+
+/// The byte size of a `JOBOBJECT_BASIC_PROCESS_ID_LIST` buffer of `header` `usize` words before
+/// the list and room for `capacity` pids, refused when it does not fit a `u32`.
+fn list_bytes(header: usize, capacity: usize) -> io::Result<u32> {
+    let words = header
+        .checked_add(capacity)
+        .ok_or_else(too_many_processes)?;
+    let bytes = words
+        .checked_mul(size_of::<usize>())
+        .ok_or_else(too_many_processes)?;
+    u32::try_from(bytes).map_err(|_| too_many_processes())
+}
+
 /// What an opened job object handle may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobAccess {
@@ -194,10 +210,10 @@ impl Job {
             offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
         let mut capacity = 64_usize;
         loop {
+            // The size is checked before the buffer is allocated.
+            let bytes = list_bytes(header, capacity)?;
             // A `usize` buffer is aligned for the structure, whose list holds `usize` entries.
             let mut buffer = vec![0_usize; header + capacity];
-            let bytes = u32::try_from(buffer.len() * size_of::<usize>())
-                .map_err(|_| io::Error::other("the job lists too many processes"))?;
             // SAFETY: the buffer is aligned for the structure and holds `bytes` bytes; the length
             // out pointer may be null.
             let listed = unsafe {
@@ -212,7 +228,7 @@ impl Job {
             if listed == 0 {
                 let err = io::Error::last_os_error();
                 if is_os_error(&err, &[ERROR_MORE_DATA]) {
-                    capacity *= 2;
+                    capacity = capacity.checked_mul(2).ok_or_else(too_many_processes)?;
                     continue;
                 }
                 return Err(err);
@@ -224,7 +240,7 @@ impl Job {
                 list.NumberOfProcessIdsInList as usize,
             );
             if assigned > count && assigned > capacity {
-                capacity = assigned + 8;
+                capacity = assigned.checked_add(8).ok_or_else(too_many_processes)?;
                 continue;
             }
             return Ok(buffer[header..header + count.min(capacity)]
@@ -599,4 +615,22 @@ pub fn send_ctrl_break(member: &Process, group: u32) -> io::Result<()> {
     // SAFETY: no arguments.
     unsafe { FreeConsole() };
     sent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_list_too_large_for_a_dword_is_refused_before_allocation() {
+        let header =
+            offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
+
+        assert!(list_bytes(header, usize::MAX).is_err());
+        assert!(list_bytes(header, usize::MAX / size_of::<usize>()).is_err());
+        assert_eq!(
+            list_bytes(header, 64).unwrap() as usize,
+            (header + 64) * size_of::<usize>()
+        );
+    }
 }
