@@ -475,8 +475,17 @@ write-zone, отменить proof или снять risk-gate переноси�
 _Avoid_: project override правил роли, runtime policy вместо manifest.
 
 **Skill discovery roots**:
-`.agents/skills` для Codex и `.claude/skills` для Claude Code — ссылки на один установленный
-snapshot `.harness/skills`. `REGISTRY.md` индексирует этот набор для проверки и навигации.
+`.agents/skills` для Codex и Gemini CLI, `.claude/skills` для Claude Code — ссылки на один
+установленный snapshot `.harness/skills` (вручную созданная `.gemini/skills` также учитывается при
+переключении профилей и проверке публикации). `REGISTRY.md` индексирует этот набор для проверки и
+навигации.
+
+**Драйвер hooks runtime** (`RuntimeHookDriver`):
+Декларативное описание протокола hooks конкретного runtime (`claude`, `codex`, `gemini`): имена
+событий и инструментов, нормализация входного payload, формат ответа и матрица поддерживаемых пар
+`(событие, инструмент)`. Единый источник для упаковщика, `harness health` и конверта hooks; не
+задаёт политику блокировок и не заменяет каталог hooks.
+_Avoid_: адаптер worker (это транспорт запуска роли), мост hooks, частная ветка `if runtime`.
 
 **Implement (default pipeline)**:
 `/implement` по умолчанию — не одна сессия, а coordinator-driven конвейер: `architect` →
