@@ -306,7 +306,12 @@ def read_hook_policy(repo: Path) -> dict[str, object]:
 
 # The CLI each shipped runtime adapter starts, by the adapter's file stem; "" marks an adapter the
 # harness runs with its own Python (no CLI of its own). An adapter not listed here has no known CLI.
-ADAPTER_CLI = {"claude_worker": "claude", "codex_worker": "codex", "worker_write_probe": ""}
+ADAPTER_CLI = {
+    "claude_worker": "claude",
+    "codex_worker": "codex",
+    "gemini_worker": "gemini",
+    "worker_write_probe": "",
+}
 
 
 def adapter_cli(
