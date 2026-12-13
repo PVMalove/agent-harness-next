@@ -1112,7 +1112,7 @@ def _install_hook_config(
     except JSON_READ_ERRORS:
         final = None
     if isinstance(final, dict):
-        wired, total, missing = critical_wiring(final, adapter.support)
+        wired, total, missing = critical_wiring(final, adapter.support, runtime=adapter.runtime)
         gaps = f"; missing: {', '.join(missing)}" if missing else ""
         print(f"hooks check: {adapter.config}: critical wired {wired}/{total}{gaps}")
     record_integration(

@@ -14,8 +14,11 @@ from harness.json_types import JsonObject
 FRONTMATTER_INVOCATION = "disable-model-invocation"
 CODEX_INVOCATION = "policy.allow_implicit_invocation"
 CODEX_HOOKS = ".codex/hooks.json"
+GEMINI_SETTINGS = ".gemini/settings.json"
 ISOLATION_VERIFIED = "verified"
 ISOLATION_NOT_GUARANTEED = "not_guaranteed"
+
+EventTool = tuple[str, str]
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,11 @@ CANONICAL_EVENTS = {
     "session_end": "SessionEnd",
     "stop": "Stop",
 }
+GEMINI_EVENTS = {
+    "session_start": "SessionStart",
+    "session_end": "SessionEnd",
+    "stop": "AfterAgent",
+}
 NATIVE_ADAPTERS = (
     NativeAdapter(
         "claude",
@@ -111,6 +119,14 @@ NATIVE_ADAPTERS = (
         start_context=StartContext("AGENTS.md", expand_imports=False, agents_dir=None),
     ),
     NativeAdapter(
+        "gemini",
+        GEMINI_SETTINGS,
+        ".agents/skills",
+        FRONTMATTER_INVOCATION,
+        GEMINI_EVENTS,
+        guard_config=GEMINI_SETTINGS,
+    ),
+    NativeAdapter(
         "cursor",
         ".cursor/hooks.json",
         ".agents/skills",
@@ -122,3 +138,131 @@ NATIVE_ADAPTERS = (
 
 
 NATIVE_ADAPTER_BY_RUNTIME = {adapter.runtime: adapter for adapter in NATIVE_ADAPTERS}
+
+
+@dataclass(frozen=True)
+class RuntimeHookDriver:
+    """Declarative hook driver for a coding runtime (ADR 0051)."""
+
+    runtime: str
+    config: str
+    template: str
+    integration_id: str
+    verify: str
+    support: frozenset[EventTool]
+    canonical_to_native: tuple[tuple[EventTool, EventTool], ...] = ()
+    flat_hooks: bool = False
+
+    def native_event_tool(self, event: str, tool: str) -> EventTool:
+        for canonical, native in self.canonical_to_native:
+            if canonical == (event, tool):
+                return native
+        return (event, tool)
+
+    def canonical_event_tool(self, event: str, tool: str) -> EventTool:
+        for canonical, native in self.canonical_to_native:
+            if native == (event, tool):
+                return canonical
+        return (event, tool)
+
+    def hook_entry(self, command: str) -> JsonObject:
+        if self.flat_hooks:
+            return {"command": command}
+        return {"hooks": [{"type": "command", "command": command}]}
+
+    def parse_commands(self, entry: object) -> set[str]:
+        if not isinstance(entry, dict):
+            return set()
+        handlers = [entry] if self.flat_hooks else entry.get("hooks", [])
+        if not isinstance(handlers, list):
+            return set()
+        return {
+            handler["command"]
+            for handler in handlers
+            if isinstance(handler, dict) and isinstance(handler.get("command"), str)
+        }
+
+
+GEMINI_CANONICAL_TO_NATIVE: tuple[tuple[EventTool, EventTool], ...] = (
+    (("PreToolUse", "Bash"), ("BeforeTool", "run_shell_command")),
+    (("PreToolUse", "Write"), ("BeforeTool", "write_file")),
+    (("PreToolUse", "Edit"), ("BeforeTool", "replace")),
+    (("PreToolUse", "Skill"), ("BeforeTool", "activate_skill")),
+    (("Stop", "*"), ("AfterAgent", "*")),
+)
+
+GEMINI_SUPPORT: frozenset[EventTool] = frozenset(
+    {
+        ("PreToolUse", "Bash"),
+        ("PreToolUse", "Write"),
+        ("PreToolUse", "Edit"),
+        ("PreToolUse", "Skill"),
+        ("Stop", "*"),
+    }
+)
+
+CODEX_HOOK_SUPPORT: frozenset[EventTool] = frozenset(
+    {
+        ("PreToolUse", "Bash"),
+        ("PreToolUse", "apply_patch"),
+        ("Stop", "*"),
+        ("SubagentStop", "*"),
+    }
+)
+
+CLAUDE_HOOK_SUPPORT: frozenset[EventTool] = frozenset(
+    {
+        ("PreToolUse", "Bash"),
+        ("PreToolUse", "Write"),
+        ("PreToolUse", "Edit"),
+        ("PreToolUse", "MultiEdit"),
+        ("PreToolUse", "NotebookEdit"),
+        ("PreToolUse", "EnterWorktree"),
+        ("PreToolUse", "Skill"),
+        ("PostToolUse", "Bash"),
+        ("Stop", "*"),
+        ("SubagentStop", "*"),
+    }
+)
+
+RUNTIME_HOOK_DRIVERS: tuple[RuntimeHookDriver, ...] = (
+    RuntimeHookDriver(
+        runtime="claude",
+        config=NATIVE_ADAPTER_BY_RUNTIME["claude"].guard_path(),
+        template="settings.local.json.tmpl",
+        integration_id="engineering-suite-hooks",
+        verify=(
+            "Open a fresh Claude Code session and confirm a guarded action "
+            "(e.g. a direct commit to the base branch) is blocked by the wired hooks."
+        ),
+        support=CLAUDE_HOOK_SUPPORT,
+    ),
+    RuntimeHookDriver(
+        runtime="codex",
+        config=NATIVE_ADAPTER_BY_RUNTIME["codex"].guard_path(),
+        template="codex-hooks.json.tmpl",
+        integration_id="engineering-suite-codex-hooks",
+        verify=(
+            "Trust the project hooks layer in the second coding runtime, open a fresh session "
+            "and confirm a guarded action (e.g. a direct commit to the base branch) is blocked."
+        ),
+        support=CODEX_HOOK_SUPPORT,
+    ),
+    RuntimeHookDriver(
+        runtime="gemini",
+        config=NATIVE_ADAPTER_BY_RUNTIME["gemini"].guard_path(),
+        template="gemini-settings.json.tmpl",
+        integration_id="engineering-suite-gemini-hooks",
+        verify=(
+            "Trust the project folder in ~/.gemini/trustedFolders.json (TRUST_FOLDER), open a "
+            "fresh Gemini CLI session and confirm a guarded action (e.g. a direct commit to "
+            "the base branch) is blocked."
+        ),
+        support=GEMINI_SUPPORT,
+        canonical_to_native=GEMINI_CANONICAL_TO_NATIVE,
+    ),
+)
+
+RUNTIME_HOOK_DRIVER_BY_RUNTIME: dict[str, RuntimeHookDriver] = {
+    driver.runtime: driver for driver in RUNTIME_HOOK_DRIVERS
+}
