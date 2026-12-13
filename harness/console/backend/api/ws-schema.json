@@ -179,7 +179,8 @@
         "provider": {
           "enum": [
             "codex",
-            "claude"
+            "claude",
+            "gemini"
           ],
           "title": "Provider",
           "type": "string"
@@ -364,7 +365,8 @@
         "provider": {
           "enum": [
             "codex",
-            "claude"
+            "claude",
+            "gemini"
           ],
           "title": "Provider",
           "type": "string"

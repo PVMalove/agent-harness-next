@@ -4,8 +4,8 @@
    connection. The server bounds an ask by 90 s, so its request waits 100 s here instead of the
    ordinary 30 s. Advice is a hint: the page puts an accepted value into the draft only. */
 
-export type AdvisorProvider = "codex" | "claude";
-export const ADVISOR_PROVIDERS: readonly AdvisorProvider[] = ["codex", "claude"];
+export type AdvisorProvider = "codex" | "claude" | "gemini";
+export const ADVISOR_PROVIDERS: readonly AdvisorProvider[] = ["codex", "claude", "gemini"];
 /** The client wait of an advisor.ask: the server's 90 s bound plus a margin. */
 export const ADVICE_TIMEOUT_MS = 100_000;
 

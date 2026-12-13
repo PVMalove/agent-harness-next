@@ -15,6 +15,7 @@ import { leafOf, shown } from "./model";
 const PROVIDERS: readonly (readonly [AdvisorProvider, string, string])[] = [
   ["codex", "Codex", "Codex CLI"],
   ["claude", "Claude", "Claude CLI"],
+  ["gemini", "Gemini", "Gemini CLI"],
 ];
 const CAUSES: Readonly<Record<FallbackCause, string>> = {
   refused: "CLI отказал в подсказке",

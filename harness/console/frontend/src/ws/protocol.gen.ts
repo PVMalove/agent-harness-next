@@ -42,7 +42,7 @@ export type Path1 =
   | [string, string, string, string, string, string]
   | [string, string, string, string, string, string, string]
   | [string, string, string, string, string, string, string, string];
-export type Provider = "codex" | "claude";
+export type Provider = "codex" | "claude" | "gemini";
 export type Type1 = "advisor.ask";
 export type Cancelled = boolean;
 export type Id2 = string | number | null;
@@ -63,7 +63,7 @@ export type VersionSupported = boolean | null;
 export type Type4 = "advisor.check";
 export type V2 = 1;
 export type Id5 = string | number | null;
-export type Provider2 = "codex" | "claude";
+export type Provider2 = "codex" | "claude" | "gemini";
 export type Type5 = "advisor.check";
 export type Cause = "refused" | "invalid" | "timeout" | "cancelled";
 export type Id6 = string | number | null;
