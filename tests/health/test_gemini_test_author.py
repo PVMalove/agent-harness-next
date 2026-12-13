@@ -1,0 +1,232 @@
+"""Unit tests for isolated gemini_test_author.py and test_author registration (#1448)."""
+
+from __future__ import annotations
+
+import json
+import stat
+import subprocess
+import textwrap
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from harness.health import gemini_test_author, isolated_runner, test_author
+
+
+def _init_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / "tests").mkdir()
+    (repo / "tests/test_sample.py").write_text("def test_one():\n    assert True\n", encoding="utf-8")
+    (repo / ".harness").mkdir()
+    (repo / ".harness/project.json").write_text(
+        json.dumps(
+            {
+                "language": "ru",
+                "base_branch": "master",
+                "branch_pattern": "^feature/issue-[0-9]+-.+",
+                "qa_gate_commands": ["pytest -q"],
+                "test_paths": ["tests/**"],
+                "test_runner": {"command": ["python3", "-m", "pytest", "{test_id}"]},
+                "test_author": {
+                    "runtime": "gemini",
+                    "model": "gemini-3-pro-preview",
+                    "effort": "medium",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+    return repo
+
+
+def _valid_brief(repo: Path) -> dict[str, object]:
+    return {
+        "worktree": str(repo),
+        "access": "write",
+        "allowed_tools": ["Read", "Edit", "Bash", "Agent(test-author)"],
+        "write_paths": ["tests/**"],
+        "allowed_paths": ["tests/**"],
+        "coordinator_approval": {
+            "approved_by": "dev",
+            "approved_at": "2026-12-13T10:00:00Z",
+        },
+    }
+
+
+def _make_fake_gemini(tmp_path: Path, payload: object) -> Path:
+    script = tmp_path / "fake-gemini"
+    raw = json.dumps(payload)
+    script.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env python3
+            import sys
+            assert "--policy" in sys.argv
+            assert "--yolo" not in sys.argv
+            sys.stdout.write({raw!r})
+            """
+        ),
+        encoding="utf-8",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    return script
+
+
+def test_select_author_and_adapter_for_gemini() -> None:
+    selection = test_author.select_author(
+        {
+            "test_author": {
+                "runtime": "gemini",
+                "model": "gemini-3-pro-preview",
+                "effort": "medium",
+            }
+        }
+    )
+    assert selection["runtime"] == "gemini"
+    assert test_author.adapter_for(selection) == ".harness/health/gemini_test_author.py"
+
+
+def test_preflight_refusal_reasons(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    brief = _valid_brief(repo)
+
+    with mock.patch("shutil.which", return_value=None):
+        with pytest.raises(gemini_test_author.GeminiRefused, match="runtime_unavailable"):
+            gemini_test_author.preflight(repo, brief)
+
+    with mock.patch("shutil.which", return_value="/usr/bin/gemini"):
+        with pytest.raises(gemini_test_author.GeminiRefused, match="checkout_mismatch"):
+            gemini_test_author.preflight(repo, {**brief, "worktree": str(tmp_path / "other")})
+
+        with pytest.raises(gemini_test_author.GeminiRefused, match="test_author_config_invalid"):
+            gemini_test_author.preflight(repo, {**brief, "coordinator_approval": {}})
+
+        with mock.patch.object(isolated_runner, "probe", return_value="no bwrap"):
+            with pytest.raises(gemini_test_author.GeminiRefused, match="isolation_unavailable"):
+                gemini_test_author.preflight(repo, brief)
+
+        with mock.patch.object(isolated_runner, "probe", return_value=None):
+            gemini_test_author.preflight(repo, brief)
+
+
+def test_run_applies_valid_proposal_and_invokes_isolated_runner(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _init_repo(tmp_path)
+    brief = _valid_brief(repo)
+    before = (repo / "tests/test_sample.py").read_text(encoding="utf-8")
+    after = before + "\ndef test_two():\n    assert 1 == 2\n"
+    proposal = {
+        "path": "tests/test_sample.py",
+        "before": before,
+        "after": after,
+        "test_id": "tests/test_sample.py::test_two",
+    }
+    fake_gemini = _make_fake_gemini(tmp_path, {"response": json.dumps(proposal)})
+
+    fake_outcome = isolated_runner.Outcome(
+        test_id="tests/test_sample.py::test_two",
+        result="fail",
+        reason="test_failed",
+        exit_code=1,
+    )
+    with mock.patch.object(isolated_runner, "run_test", return_value=fake_outcome) as run_test:
+        code = gemini_test_author.run(
+            repo,
+            str(fake_gemini),
+            {"runtime": "gemini", "model": "gemini-3-pro-preview", "effort": "medium"},
+            "Add test_two",
+            brief=brief,
+        )
+    assert code == 0
+    assert (repo / "tests/test_sample.py").read_text(encoding="utf-8") == after
+    run_test.assert_called_once_with(
+        repo, "tests/test_sample.py::test_two", readonly_tests=True
+    )
+    assert '"result":"fail"' in capsys.readouterr().out.replace(" ", "")
+
+
+def test_negative_proposals_are_rejected_before_writing_worktree(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    brief = _valid_brief(repo)
+    original = (repo / "tests/test_sample.py").read_text(encoding="utf-8")
+
+    # (b) Outside test_paths
+    with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):
+        gemini_test_author._patch(
+            repo,
+            {
+                "path": "src/app.py",
+                "before": "",
+                "after": "x = 1\n",
+                "test_id": "src/app.py::test_x",
+            },
+            brief,
+        )
+
+    # (b2) Outside brief.allowed_paths
+    with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):
+        gemini_test_author._patch(
+            repo,
+            {
+                "path": "tests/test_sample.py",
+                "before": original,
+                "after": original + "# x\n",
+                "test_id": "tests/test_sample.py::test_one",
+            },
+            {**brief, "allowed_paths": ["tests/unit/**"]},
+        )
+
+    # (c) Symlink inside test_paths
+    outside = tmp_path / "escape.py"
+    outside.write_text("x = 1\n", encoding="utf-8")
+    link = repo / "tests/test_link.py"
+    link.symlink_to(outside)
+    with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):
+        gemini_test_author._patch(
+            repo,
+            {
+                "path": "tests/test_link.py",
+                "before": "x = 1\n",
+                "after": "x = 2\n",
+                "test_id": "tests/test_link.py::test_x",
+            },
+            brief,
+        )
+
+    # (d) Stale before
+    with pytest.raises(gemini_test_author.GeminiRefused, match="test_proposal_stale"):
+        gemini_test_author._patch(
+            repo,
+            {
+                "path": "tests/test_sample.py",
+                "before": "outdated content\n",
+                "after": "new content\n",
+                "test_id": "tests/test_sample.py::test_one",
+            },
+            brief,
+        )
+
+    # (e) Exceeds LIMIT
+    huge = "a" * (gemini_test_author.LIMIT + 10) + "\n"
+    with pytest.raises(gemini_test_author.GeminiRefused, match="test_proposal_invalid"):
+        gemini_test_author._patch(
+            repo,
+            {
+                "path": "tests/test_sample.py",
+                "before": original,
+                "after": huge,
+                "test_id": "tests/test_sample.py::test_one",
+            },
+            brief,
+        )
+
+    # Worktree untouched.
+    assert (repo / "tests/test_sample.py").read_text(encoding="utf-8") == original
