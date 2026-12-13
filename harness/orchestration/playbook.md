@@ -1239,7 +1239,8 @@ authoritative over that skill. When the skill is missing, both commands refuse b
 change, and the brief stays unchanged: install or update `engineering-suite` and repeat the command.
 
 The `backend-orchestration` capability installs standalone stdlib adapters at
-`.harness/adapters/claude_worker.py` and `.harness/adapters/codex_worker.py` through `harness init`
+`.harness/adapters/claude_worker.py`, `.harness/adapters/codex_worker.py` and
+`.harness/adapters/gemini_worker.py` through `harness init`
 or `harness adopt`. If that capability is already selected, use the ordinary managed lifecycle:
 
 ```bash
@@ -1260,9 +1261,15 @@ For a Codex dispatch, use:
 python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/codex_worker.py
 ```
 
+For a Gemini CLI dispatch, use:
+
+```bash
+python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/gemini_worker.py
+```
+
 Python adapters are invoked through the coordinator's Python interpreter, so executable mode is
-not required. Both expose `dispatch --help`, `--repo`, `--brief`, `--dry-run` and
-`--extra-prompt-file`; binary overrides are `--claude-bin` and `--codex-bin`. A retry prompt file
+not required. All three expose `dispatch --help`, `--repo`, `--brief`, `--dry-run` and
+`--extra-prompt-file`; binary overrides are `--claude-bin`, `--codex-bin` and `--gemini-bin`. A retry prompt file
 can be passed with `--adapter-arg=--extra-prompt-file --adapter-arg=/absolute/path/to/retry.txt`.
 
 A brief with an `execution` section is launched by the runtime: the adapter becomes the leader of a

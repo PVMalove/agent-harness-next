@@ -299,8 +299,8 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "An outdated or missing adapter starts the worker other than the runtime expects, and the dispatch gets blocked.",
     ),
     "orchestration.worker_binaries": (
-        "Runtime запускает worker в окружении serve; без claude или codex в его PATH внешний worker не стартует.",
-        "The runtime starts workers in the serve environment; without claude or codex on its PATH an external worker does not start.",
+        "Runtime запускает worker в окружении serve; без claude, codex или gemini в его PATH внешний worker не стартует.",
+        "The runtime starts workers in the serve environment; without claude, codex or gemini on its PATH an external worker does not start.",
     ),
     "orchestration.rebaser_route": (
         "Без доступной роли rebaser сдвинутую базу переносит developer-retry rebase-fix-forward, а кандидат снова проходит code-review.",
