@@ -257,6 +257,8 @@ def parse_response(raw: str, field: ConfigurationStep) -> Advice:
             data = data["structured_output"]
         elif isinstance(data, dict) and isinstance(data.get("result"), str):
             data = _json_object(data["result"])
+        elif isinstance(data, dict) and isinstance(data.get("response"), str):
+            data = _json_object(data["response"])
     except (ValueError, RecursionError):
         raise _reject("ответ не в формате JSON") from None
     if not isinstance(data, dict):
@@ -431,11 +433,100 @@ def _ask_claude(executable: str, cwd: Path, prompt: str, cancel: Event) -> str:
     return _run(argv, cwd, prompt, cancel, 90)
 
 
+_GEMINI_DENIED_TOOLS = (
+    "run_shell_command",
+    "write_file",
+    "replace",
+    "read_file",
+    "list_directory",
+    "grep_search",
+    "search_file_content",
+    "glob",
+    "web_fetch",
+    "google_web_search",
+    "save_memory",
+    "activate_skill",
+)
+_GEMINI_ADVISOR_POLICY = "\n".join(
+    [
+        "# Read-only no-tools policy for Harness Console Advisor",
+        *[
+            f'\n[[rule]]\ntoolName = {json.dumps(tool)}\ndecision = "deny"\npriority = 900'
+            for tool in _GEMINI_DENIED_TOOLS
+        ],
+        "",
+    ]
+)
+
+
+def _supports_gemini(executable: str, cwd: Path, cancel: Event) -> None:
+    help_text = _run([executable, "--help"], cwd, "", cancel, 5)
+    _missing(
+        help_text,
+        ("--policy", "--output-format"),
+        "Gemini CLI",
+    )
+
+
+def _authorize_gemini(executable: str, cwd: Path, cancel: Event) -> None:
+    del executable, cwd, cancel
+    if any(
+        os.environ.get(var, "").strip()
+        for var in (
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "GOOGLE_GENAI_USE_VERTEXAI",
+            "GOOGLE_GENAI_USE_GCA",
+        )
+    ):
+        return
+    home_root = os.environ.get("GEMINI_CLI_HOME")
+    gemini_dir = (
+        Path(home_root).expanduser() / ".gemini"
+        if home_root
+        else Path.home() / ".gemini"
+    )
+    if (gemini_dir / "oauth_creds.json").is_file() or (
+        gemini_dir / "google_accounts.json"
+    ).is_file():
+        return
+    settings_path = gemini_dir / "settings.json"
+    if settings_path.is_file():
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            settings = None
+        if isinstance(settings, dict):
+            security = settings.get("security")
+            auth = security.get("auth") if isinstance(security, dict) else None
+            selected = auth.get("selectedType") if isinstance(auth, dict) else None
+            if isinstance(selected, str) and selected.strip():
+                return
+    raise CliUnauthorized("Нет действующей авторизации Gemini CLI." + FALLBACK)
+
+
+def _ask_gemini(executable: str, cwd: Path, prompt: str, cancel: Event) -> str:
+    policy = cwd / "advisor-readonly.toml"
+    policy.write_text(_GEMINI_ADVISOR_POLICY, encoding="utf-8")
+    argv = [
+        executable,
+        "-p",
+        "",
+        "--policy",
+        str(policy),
+        "--output-format",
+        "json",
+        "--skip-trust",
+    ]
+    return _run(argv, cwd, prompt, cancel, 90)
+
+
 PROVIDERS = {
     "codex": Provider("Codex CLI", _supports_codex, _authorize_codex, _ask_codex),
     "claude": Provider(
         "Claude Code CLI", _supports_claude, _authorize_claude, _ask_claude
     ),
+    "gemini": Provider("Gemini CLI", _supports_gemini, _authorize_gemini, _ask_gemini),
 }
 
 

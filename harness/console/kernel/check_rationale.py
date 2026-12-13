@@ -182,6 +182,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Без файлового sandbox и разрешения на локальные Unix-сокеты Claude не достучится до runtime харнесса.",
         "Without the filesystem sandbox and local Unix socket permission Claude cannot reach the harness runtime.",
     ),
+    "environment.gemini_sandbox": (
+        "Без включённой песочницы в ~/.gemini/settings.json инструменты Gemini CLI работают без изоляции.",
+        "Without sandboxing enabled in ~/.gemini/settings.json Gemini CLI tools run without isolation.",
+    ),
     "environment.codex_uv_cache": (
         "Если sandbox Codex не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
         "If the Codex sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
@@ -189,6 +193,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
     "environment.claude_uv_cache": (
         "Если sandbox Claude Code не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
         "If the Claude Code sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+    ),
+    "environment.gemini_uv_cache": (
+        "Если sandbox Gemini CLI не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
+        "If the Gemini CLI sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
     ),
     "environment.long_paths": (
         "Без длинных путей Windows не открывает файлы глубже 260 символов, и checkout или тесты падают.",
@@ -360,8 +368,10 @@ TITLES: dict[str, tuple[str, str]] = {
     "environment.git_config": ("Запись в .git/config", "Writing .git/config"),
     "environment.codex_sandbox": ("Песочница Codex", "Codex sandbox"),
     "environment.claude_sandbox": ("Песочница Claude Code", "Claude Code sandbox"),
+    "environment.gemini_sandbox": ("Песочница Gemini CLI", "Gemini CLI sandbox"),
     "environment.codex_uv_cache": ("Кэш uv для Codex", "uv cache for Codex"),
     "environment.claude_uv_cache": ("Кэш uv для Claude Code", "uv cache for Claude Code"),
+    "environment.gemini_uv_cache": ("Кэш uv для Gemini CLI", "uv cache for Gemini CLI"),
     "environment.long_paths": ("Длинные пути", "Long paths"),
     "environment.path_length": ("Длина путей", "Path length"),
     "environment.pytest_temp": ("Временный каталог pytest", "pytest temporary directory"),
