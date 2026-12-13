@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 import textwrap
 from pathlib import Path
 from threading import Event
@@ -23,23 +24,27 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _make_fake_gemini_cli(tmp_path: Path, response_json: dict[str, object]) -> Path:
-    script = tmp_path / "gemini"
     raw = json.dumps({"response": json.dumps(response_json)})
-    script.write_text(
-        textwrap.dedent(
-            f"""\
-            #!/usr/bin/env python3
-            import sys
-            if "--help" in sys.argv:
-                print("Usage: gemini [options]\\n  -p, --prompt\\n  --policy <file>\\n  --output-format <fmt>")
-                raise SystemExit(0)
-            assert "--policy" in sys.argv
-            assert "--output-format" in sys.argv
-            sys.stdout.write({raw!r})
-            """
-        ),
-        encoding="utf-8",
+    body = textwrap.dedent(
+        f"""\
+        #!/usr/bin/env python3
+        import sys
+        if "--help" in sys.argv:
+            print("Usage: gemini [options]\\n  -p, --prompt\\n  --policy <file>\\n  --output-format <fmt>")
+            raise SystemExit(0)
+        assert "--policy" in sys.argv
+        assert "--output-format" in sys.argv
+        sys.stdout.write({raw!r})
+        """
     )
+    if os.name == "nt":
+        script_py = tmp_path / "gemini.py"
+        script_py.write_text(body, encoding="utf-8")
+        wrapper = tmp_path / "gemini.cmd"
+        wrapper.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        return wrapper
+    script = tmp_path / "gemini"
+    script.write_text(body, encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return script
 

@@ -131,7 +131,7 @@ def test_skill_session_handles_manual_gemini_skills_and_publication_blocks_chang
 
     # 2. Untracked, non-ignored .gemini/skills -> refused with remedy.
     (main / ".gemini").mkdir(exist_ok=True)
-    (main / ".gemini/skills").symlink_to("../.harness/skills")
+    (main / ".gemini/skills").symlink_to("../.harness/skills", target_is_directory=True)
     with pytest.raises(skill_session.SkillSessionError, match="neither tracks nor ignores"):
         skill_session.apply(main, main, brief)
 
@@ -145,7 +145,7 @@ def test_skill_session_handles_manual_gemini_skills_and_publication_blocks_chang
         (main / ".gemini/skills").resolve()
     )
     skill_session.restore(state2)
-    assert str((main / ".gemini/skills").readlink()) == "../.harness/skills"
+    assert Path((main / ".gemini/skills").readlink()).as_posix() == "../.harness/skills"
 
     # 4. Tracked .gemini/skills -> switched, restored, and publication blocks commits touching it.
     (main / ".gitignore").write_text("/.agents/skills\n/.claude/skills\n", encoding="utf-8")
@@ -163,7 +163,7 @@ def test_skill_session_handles_manual_gemini_skills_and_publication_blocks_chang
 
     # Commit altering .gemini/skills must be blocked by publication._require_untouched_discovery_links.
     (main / ".gemini/skills").unlink()
-    (main / ".gemini/skills").symlink_to("../other")
+    (main / ".gemini/skills").symlink_to("../other", target_is_directory=True)
     subprocess.run(["git", "add", ".gemini/skills"], cwd=main, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "change gemini link"], cwd=main, check=True)
     head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=main, text=True).strip()

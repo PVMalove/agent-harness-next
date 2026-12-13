@@ -68,14 +68,15 @@ def _run_envelope(
     extra_env: dict[str, str],
 ) -> subprocess.CompletedProcess[bytes]:
     env = {**os.environ, **extra_env}
+    bash = shutil.which("bash") or "bash"
     return subprocess.run(
         [
             sys.executable,
             str(repo / ".claude/hooks/hook_response.py"),
             "run",
             hook_id,
-            "bash",
-            str(repo / ".claude/hooks" / script),
+            bash,
+            (repo / ".claude/hooks" / script).as_posix(),
         ],
         input=payload,
         capture_output=True,

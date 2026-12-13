@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import textwrap
 import threading
 import time
@@ -139,9 +140,15 @@ def _setup_repo_and_brief(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, o
     brief_path = repo / ".harness/.sandboxes/scratch/brief-1451.json"
     brief_path.write_text(json.dumps(brief), encoding="utf-8")
 
-    fake_bin = tmp_path / "fake-gemini"
-    fake_bin.write_text(FAKE_OBSERVABLE_ACP, encoding="utf-8")
-    fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IXUSR)
+    if os.name == "nt":
+        script_py = tmp_path / "fake-gemini.py"
+        script_py.write_text(FAKE_OBSERVABLE_ACP, encoding="utf-8")
+        fake_bin = tmp_path / "fake-gemini.cmd"
+        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+    else:
+        fake_bin = tmp_path / "fake-gemini"
+        fake_bin.write_text(FAKE_OBSERVABLE_ACP, encoding="utf-8")
+        fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IXUSR)
     return repo, brief_path, staging, brief, fake_bin
 
 

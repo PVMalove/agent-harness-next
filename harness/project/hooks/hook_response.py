@@ -57,7 +57,10 @@ try:
     else:
         # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
         # The flag is restored so that later imports of the process keep their own setting.
-        import hook_drivers
+        try:
+            import hook_drivers
+        except ImportError:  # установка или изолированный тест без hook_drivers.py
+            hook_drivers = None  # type: ignore[assignment]
         try:
             import hook_fmea
         except ImportError:  # установка до hook_fmea.py: вердикт без fmea, решение то же
@@ -66,6 +69,56 @@ try:
         HOOK_FMEA = dict(hook_fmea.HOOK_FMEA)
 finally:
     sys.dont_write_bytecode = _write_bytecode_flag
+
+
+def _detect_runtime(event: object) -> str:
+    if hook_drivers is not None:
+        return hook_drivers.detect_runtime(event)
+    fields = event if isinstance(event, dict) else {}
+    if "turn_id" in fields or fields.get("tool_name") == "apply_patch":
+        return "codex"
+    if os.environ.get("CLAUDE_PROJECT_DIR"):
+        return "claude"
+    if "model" in fields:
+        return "codex"
+    return "unknown"
+
+
+def _supports_ask(runtime: str) -> bool:
+    if hook_drivers is not None:
+        return hook_drivers.supports_ask(runtime)
+    return runtime == "claude" and bool(os.environ.get("CLAUDE_PROJECT_DIR"))
+
+
+def _normalize_payload(runtime: str, payload: bytes) -> Tuple[bytes, bool]:
+    if hook_drivers is not None:
+        return hook_drivers.normalize_payload(runtime, payload)
+    return payload, True
+
+
+def _render_output(
+    runtime: str, stdout: bytes, stderr: bytes, response: Dict[str, object]
+) -> Tuple[bytes, bytes, int]:
+    if hook_drivers is not None:
+        return hook_drivers.render_output(runtime, stdout, stderr, response)
+    stdout_out = stdout
+    if response["decision"] == "ask":
+        stdout_out = json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "ask",
+                    "permissionDecisionReason": response["remedy"],
+                }
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+    line = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+    if stderr and not stderr.endswith(b"\n"):
+        stderr += b"\n"
+    decision = response["decision"]
+    assert isinstance(decision, str)
+    return stdout_out, stderr + line.encode("utf-8") + b"\n", EXIT_CODES[decision]
 
 # hook_id -> (reason_code блокировки, критичность); ``ok`` — hook не блокирует по замыслу.
 # Значения зарегистрированы в systemFields.v1 (hook.id, hook.reason_code);
@@ -302,8 +355,8 @@ def decide(
     if code == 0:
         return build_response(hook_id, profile, "allow", REASON_OK)
     if code == ASK_EXIT_CODE and named and named.group(1) in ASK_REASONS.get(hook_id, ()):
-        active_runtime = hook_drivers.detect_runtime(None) if runtime is None else runtime
-        decision = "ask" if hook_drivers.supports_ask(active_runtime) else "block"
+        active_runtime = _detect_runtime(None) if runtime is None else runtime
+        decision = "ask" if _supports_ask(active_runtime) else "block"
         return build_response(hook_id, profile, decision, named.group(1), remedy, evidence)
     if code == 2 and block_reason != REASON_OK:
         fmea: Optional[str] = None
@@ -408,7 +461,7 @@ def observation_root() -> Path:
 
 def observed_runtime(event: object) -> str:
     """Which runtime ran the hook, by its documented signals; never by tool input."""
-    return hook_drivers.detect_runtime(event)
+    return _detect_runtime(event)
 
 
 def _open_fmea(path: Path) -> List[str]:
@@ -543,7 +596,7 @@ def emit(
         except (ValueError, RecursionError):
             parsed = None
         active_runtime = observed_runtime(parsed)
-    stdout_out, stderr_out, exit_code = hook_drivers.render_output(
+    stdout_out, stderr_out, exit_code = _render_output(
         active_runtime, stdout, stderr, response
     )
     if stdout_out:
@@ -582,7 +635,7 @@ def main(argv: List[str]) -> int:
                 body_executed=False,
                 runtime=runtime,
             )
-        inner_payload, parse_ok = hook_drivers.normalize_payload(runtime, payload)
+        inner_payload, parse_ok = _normalize_payload(runtime, payload)
         if not parse_ok:
             decision = "block" if critical else "warn"
             response = build_response(

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 from unittest import mock
@@ -61,20 +63,24 @@ def _valid_brief(repo: Path) -> dict[str, object]:
 
 
 def _make_fake_gemini(tmp_path: Path, payload: object) -> Path:
-    script = tmp_path / "fake-gemini"
     raw = json.dumps(payload)
-    script.write_text(
-        textwrap.dedent(
-            f"""\
-            #!/usr/bin/env python3
-            import sys
-            assert "--policy" in sys.argv
-            assert "--yolo" not in sys.argv
-            sys.stdout.write({raw!r})
-            """
-        ),
-        encoding="utf-8",
+    body = textwrap.dedent(
+        f"""\
+        #!/usr/bin/env python3
+        import sys
+        assert "--policy" in sys.argv
+        assert "--yolo" not in sys.argv
+        sys.stdout.write({raw!r})
+        """
     )
+    if os.name == "nt":
+        script_py = tmp_path / "fake-gemini.py"
+        script_py.write_text(body, encoding="utf-8")
+        wrapper = tmp_path / "fake-gemini.cmd"
+        wrapper.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        return wrapper
+    script = tmp_path / "fake-gemini"
+    script.write_text(body, encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return script
 

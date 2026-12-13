@@ -2173,6 +2173,14 @@
       "en": "A .harness/.venv that differs from uv.lock runs tests on other dependency versions than CI.",
       "ru": ".harness/.venv, не совпадающий с uv.lock, даёт тесты на других версиях зависимостей, чем в CI."
     },
+    "environment.gemini_sandbox": {
+      "en": "Without sandboxing enabled in ~/.gemini/settings.json Gemini CLI tools run without isolation.",
+      "ru": "Без включённой песочницы в ~/.gemini/settings.json инструменты Gemini CLI работают без изоляции."
+    },
+    "environment.gemini_uv_cache": {
+      "en": "If the Gemini CLI sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+      "ru": "Если sandbox Gemini CLI не может писать в кэш uv, установка зависимостей и QA внутри него падают."
+    },
     "environment.git": {
       "en": "Branches, worktrees and integrity checks rely on git; without a suitable version the workflow does not work.",
       "ru": "Ветки, worktree и проверки целостности опираются на git; без нужной версии рабочий процесс не работает."
@@ -2374,8 +2382,8 @@
       "ru": "Незавершённые batch держат ветки и worktree; список показывает, что ещё ждёт решения."
     },
     "orchestration.worker_binaries": {
-      "en": "The runtime starts workers in the serve environment; without claude or codex on its PATH an external worker does not start.",
-      "ru": "Runtime запускает worker в окружении serve; без claude или codex в его PATH внешний worker не стартует."
+      "en": "The runtime starts workers in the serve environment; without claude, codex or gemini on its PATH an external worker does not start.",
+      "ru": "Runtime запускает worker в окружении serve; без claude, codex или gemini в его PATH внешний worker не стартует."
     },
     "repo_map.tier": {
       "en": "Dispatches get their context from the Repo Map; an incomplete map gives roles a wrong picture of the code.",
@@ -2775,6 +2783,14 @@
     "environment.dev_env": {
       "en": "Development environment",
       "ru": "Окружение разработки"
+    },
+    "environment.gemini_sandbox": {
+      "en": "Gemini CLI sandbox",
+      "ru": "Песочница Gemini CLI"
+    },
+    "environment.gemini_uv_cache": {
+      "en": "uv cache for Gemini CLI",
+      "ru": "Кэш uv для Gemini CLI"
     },
     "environment.git": {
       "en": "Git binary",

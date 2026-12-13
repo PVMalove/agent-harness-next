@@ -328,9 +328,15 @@ def _make_fixture(
         brief["execution"] = {"kind": "process", "id": "exec-1"}
     brief_path.write_text(json.dumps(brief), encoding="utf-8")
 
-    fake_bin = tmp_path / "fake-gemini"
-    fake_bin.write_text(FAKE_ACP_SCRIPT, encoding="utf-8")
-    fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IXUSR)
+    if os.name == "nt":
+        script_py = tmp_path / "fake-gemini.py"
+        script_py.write_text(FAKE_ACP_SCRIPT, encoding="utf-8")
+        fake_bin = tmp_path / "fake-gemini.cmd"
+        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+    else:
+        fake_bin = tmp_path / "fake-gemini"
+        fake_bin.write_text(FAKE_ACP_SCRIPT, encoding="utf-8")
+        fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IXUSR)
     return repo, worktree, brief_path, staging, fake_bin
 
 
