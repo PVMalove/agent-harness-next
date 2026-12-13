@@ -1105,10 +1105,13 @@ work is planned and approved as a new dispatch.
 
 ## Observable external workers
 
-Select the shipped example explicitly: `--adapter .harness/orchestration/adapters/claude_code.py`.
-It is a runtime adapter with `dispatch --help`; the `claude` or `codex` executable itself is not
-an adapter. This example targets Claude Code. `--adapter-arg=--runtime-executable=<path>` selects
-its Claude Code executable. Help validation must confirm the stream/session/manual-permission
+Select the shipped example explicitly: `--adapter .harness/orchestration/adapters/claude_code.py`
+for Claude Code or `--adapter .harness/orchestration/adapters/gemini.py` for Gemini CLI (ACP with
+interactive `session/request_permission` staged through `control/pending` and `control/responses`,
+using `--visibility=console` from the console or explicit `--visibility=background` standalone).
+It is a runtime adapter with `dispatch --help`; the `claude`, `codex` or `gemini` executable itself is not
+an adapter. `--adapter-arg=--runtime-executable=<path>` selects
+its runtime executable. Help validation must confirm the required streaming/ACP/permission
 options before launch; another runtime needs its own compatible adapter.
 
 Send from the Harness console to mount the selected worker view before launch. Standalone use
