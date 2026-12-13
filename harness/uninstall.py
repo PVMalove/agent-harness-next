@@ -33,8 +33,15 @@ PROJECT_TEMPLATE_DIR = PACKAGE / "project"
 CONFIRM_WORD = "UNINSTALL"
 BACKUP_DIR = ".harness-uninstall-backup"
 HARNESS_DIR = ".harness"
-# `init` writes CLAUDE.md with exactly this text when the project has none.
+# `init` writes CLAUDE.md and GEMINI.md with exactly these texts when the project has none.
 CLAUDE_MD_SEED = "# Claude Code\n\n@AGENTS.md\n"
+GEMINI_MD_SEED = (
+    "# Gemini CLI\n\n"
+    "@AGENTS.md\n\n"
+    "Runtime rules are in `.claude/rules/*.md`. Gemini CLI does not load that directory\n"
+    "automatically: at the start of every session, read each file in\n"
+    "[.claude/rules/](.claude/rules/) and follow it as a mandatory rule.\n"
+)
 # Lines `init`/`adopt` append to the root .gitignore; the CLI imports them from here.
 GITIGNORE_LINES = ("/docs/tasks/", "/.harness/.sandboxes/")
 # Template folders `init`/`adopt` seed, in seeding order: (folder in harness/project, target in
@@ -87,6 +94,7 @@ _PRUNE_DIRS = (
     ".claude/agents",
     ".claude",
     ".codex",
+    ".gemini",
     ".agents",
     LEGACY_INSTRUCTIONS_DIR,
     "docs",
@@ -133,6 +141,7 @@ def seed_templates() -> dict[str, bytes | None]:
     for adapter in ADAPTERS:
         seeds[adapter.config] = (PROJECT_TEMPLATE_DIR / adapter.template).read_bytes()
     seeds["CLAUDE.md"] = CLAUDE_MD_SEED.encode("utf-8")
+    seeds["GEMINI.md"] = GEMINI_MD_SEED.encode("utf-8")
     seeds["AGENTS.md"] = None
     return seeds
 

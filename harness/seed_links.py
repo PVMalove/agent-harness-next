@@ -48,6 +48,8 @@ def propose_contract_links(repo: Path, templates: Path) -> list[dict[str, str]]:
     A diff rewrites links to moved paths and adds the Codex pointer to `.claude/rules/` when
     AGENTS.md lacks it. Entry points: AGENTS.md, CLAUDE.md and the installed seed agents."""
     entries = [repo / "AGENTS.md", repo / "CLAUDE.md"]
+    if (repo / "GEMINI.md").is_file():
+        entries.append(repo / "GEMINI.md")
     entries.extend(
         repo / ".claude/agents" / template.name
         for template in sorted((templates / "agents").glob("*.md"))
@@ -63,8 +65,12 @@ def propose_contract_links(repo: Path, templates: Path) -> list[dict[str, str]]:
                 "Links point to moved paths: docs/agents/ is now .harness/instructions/, "
                 "Technical English is now .claude/rules/technical-english.md."
             )
-        # AGENTS.md is the Codex entry point; Codex does not load .claude/rules/ itself.
-        if path.name == "AGENTS.md" and path.parent == repo and not agents_rules_pointer(original):
+        # AGENTS.md and GEMINI.md are entry points whose runtimes do not load .claude/rules/ itself.
+        if (
+            path.name in ("AGENTS.md", "GEMINI.md")
+            and path.parent == repo
+            and not agents_rules_pointer(original)
+        ):
             adapted += (
                 ""
                 if not adapted or adapted.endswith("\n\n")
@@ -72,7 +78,10 @@ def propose_contract_links(repo: Path, templates: Path) -> list[dict[str, str]]:
                 if adapted.endswith("\n")
                 else "\n\n"
             ) + RULES_POINTER
-            reasons.append("No Codex read pointer to the runtime rules in .claude/rules/ was found.")
+            runtime_label = "Codex" if path.name == "AGENTS.md" else "Gemini CLI"
+            reasons.append(
+                f"No {runtime_label} read pointer to the runtime rules in .claude/rules/ was found."
+            )
         if not reasons:
             continue
         relative = path.relative_to(repo).as_posix()

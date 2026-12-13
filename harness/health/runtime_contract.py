@@ -125,6 +125,11 @@ NATIVE_ADAPTERS = (
         FRONTMATTER_INVOCATION,
         GEMINI_EVENTS,
         guard_config=GEMINI_SETTINGS,
+        # Подтверждено в #1445 (Gemini CLI 0.73.0): disable-model-invocation не скрывает метаданные,
+        # но linked worktree видит только локальный .agents/skills (H4 опровергнута).
+        invocation_hides_metadata=False,
+        profile_isolation=ProfileIsolation(ISOLATION_VERIFIED),
+        start_context=StartContext("GEMINI.md", expand_imports=True, agents_dir=".gemini/agents"),
     ),
     NativeAdapter(
         "cursor",
