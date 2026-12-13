@@ -72,6 +72,19 @@ def render_terminal(report: JsonObject) -> str:
     else:
         lines.append(f"  Codex: {codex.get('reason', MISSING)}")
 
+    gemini = report.get("gemini")
+    if isinstance(gemini, dict):
+        if gemini.get("status") == "ok":
+            for model, bucket in sorted(
+                gemini["models"].items(), key=lambda kv: -kv[1]["output_tokens"]
+            ):
+                lines.append(
+                    f"  Gemini {model}: вход {_compact(bucket['input_tokens'])}, "
+                    f"выход {_compact(bucket['output_tokens'])}, ходов {bucket['turns']} (оценка)"
+                )
+        else:
+            lines.append(f"  Gemini: {gemini.get('reason', MISSING)}")
+
     comparison = report.get("comparison")
     if isinstance(comparison, dict):
         baseline = comparison.get("baseline", {})

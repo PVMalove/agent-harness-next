@@ -1197,6 +1197,155 @@ def codex_usage(
     }
 
 
+# --------------------------------------------------------------------------------- gemini usage
+
+
+def _gemini_projects_map(sessions_root: Path) -> dict[str, str]:
+    """Read optional ``projects.json`` mapping ``short_id -> repo_path`` under ``~/.gemini``."""
+    candidates = [sessions_root / "projects.json", sessions_root.parent / "projects.json"]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        mapping: dict[str, str] = {}
+        projects = raw.get("projects")
+        source = projects if isinstance(projects, dict) else raw
+        for key, value in source.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                continue
+            if os.sep in key or (os.altsep and os.altsep in key):
+                mapping[value] = key
+            else:
+                mapping[key] = value
+        return mapping
+    return {}
+
+
+def _gemini_dir_matches_repo(
+    project_dir: Path,
+    repo: Path,
+    projects_map: dict[str, str],
+    cwd_cache: dict[tuple[str, str], bool],
+) -> bool:
+    marker = project_dir / ".project_root"
+    if marker.is_file():
+        try:
+            recorded = marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            recorded = ""
+        if recorded and _same_path(recorded, repo, cwd_cache):
+            return True
+    mapped = projects_map.get(project_dir.name)
+    if mapped and _same_path(mapped, repo, cwd_cache):
+        return True
+    return False
+
+
+def gemini_usage(
+    sessions_root: Path | None,
+    repo: Path,
+    window: tuple[datetime | None, datetime | None],
+) -> JsonObject:
+    """Оценить расход токенов Gemini CLI по логам сессий ``~/.gemini/`` в окне репозитория.
+
+    Сессии пишутся как append-only JSONL в ``~/.gemini/tmp/<project_short_id>/chats/session-*.jsonl``
+    (ADR 0050). Повторяющиеся записи ``type == "gemini"`` с одинаковым ``id`` дедуплицируются по
+    последней полной записи; патчи ``{"$set": ...}`` игнорируются.
+    """
+    if sessions_root is None or not sessions_root.is_dir():
+        return {"status": MISSING, "reason": "на этой машине нет сессий Gemini"}
+    start, end = window
+    if start is None or end is None:
+        return {
+            "status": MISSING,
+            "reason": "нет окна активности, к которому можно отнести работу Gemini",
+        }
+    scan_root = sessions_root / "tmp" if (sessions_root / "tmp").is_dir() else sessions_root
+    projects_map = _gemini_projects_map(sessions_root)
+    cwd_cache: dict[tuple[str, str], bool] = {}
+
+    models: JsonObject = {}
+    sessions: set[str] = set()
+    turns = 0
+
+    for transcript in sorted(scan_root.rglob("session-*.jsonl")):
+        project_dir = transcript.parent.parent if transcript.parent.name == "chats" else transcript.parent
+        dir_matches = _gemini_dir_matches_repo(project_dir, repo, projects_map, cwd_cache)
+        in_repo = dir_matches
+        by_id: dict[str, tuple[str, JsonObject]] = {}
+        fallback_seq = 0
+        for record in _read_jsonl(transcript):
+            if "$set" in record:
+                continue
+            cwd = record.get("cwd") or record.get("projectRoot")
+            if cwd and _same_path(cwd, repo, cwd_cache):
+                in_repo = True
+            if record.get("type") != "gemini":
+                continue
+            moment = _moment(record.get("timestamp"))
+            if moment is None or not (start <= moment <= end):
+                continue
+            tokens = record.get("tokens")
+            if not isinstance(tokens, dict):
+                continue
+            if not (is_count(tokens.get("input")) and is_count(tokens.get("output"))):
+                continue
+            model = record.get("model")
+            model_name = model.strip() if isinstance(model, str) and model.strip() else "unknown"
+            rec_id = record.get("id")
+            if isinstance(rec_id, str) and rec_id:
+                key = rec_id
+            else:
+                fallback_seq += 1
+                key = f"anon-{fallback_seq}"
+            by_id[key] = (model_name, tokens)
+        if not in_repo or not by_id:
+            continue
+        sessions.add(str(transcript))
+        for model_name, tokens in by_id.values():
+            turns += 1
+            bucket = models.setdefault(
+                model_name,
+                {
+                    "input_tokens": 0,
+                    "cached_input_tokens": 0,
+                    "output_tokens": 0,
+                    "thoughts_tokens": 0,
+                    "tool_tokens": 0,
+                    "turns": 0,
+                },
+            )
+            bucket["turns"] += 1
+            bucket["input_tokens"] += _int(tokens.get("input"))
+            bucket["cached_input_tokens"] += _int(tokens.get("cached"))
+            bucket["output_tokens"] += _int(tokens.get("output"))
+            bucket["thoughts_tokens"] += _int(tokens.get("thoughts"))
+            bucket["tool_tokens"] += _int(tokens.get("tool"))
+
+    if not turns:
+        return {
+            "status": MISSING,
+            "reason": "нет ходов Gemini по этому репозиторию внутри окна",
+        }
+    return {
+        "status": "ok",
+        "attribution": "estimated",
+        "attribution_note": (
+            "В логах Gemini CLI нет ветки: сюда попадает работа по этому репозиторию внутри окна "
+            "активности эпика, включая посторонние задачи того же периода."
+        ),
+        "models": models,
+        "turns": turns,
+        "sessions": len(sessions),
+        "window": {"from": start.isoformat(), "to": end.isoformat()},
+    }
+
+
 # --------------------------------------------------------------------------- orchestration ledger
 
 
@@ -1649,11 +1798,14 @@ def build_report(args: argparse.Namespace) -> JsonObject:
         Path(args.codex_sessions) if args.codex_sessions else home / ".codex/sessions"
     )
     codex = codex_usage(codex_root, repo, window)
+    gemini_arg = getattr(args, "gemini_sessions", None)
+    gemini_root = Path(gemini_arg) if gemini_arg else home / ".gemini"
+    gemini = gemini_usage(gemini_root, repo, window)
 
     rates_path = (
         Path(args.rates) if args.rates else repo / ".harness/reporting/rates.json"
     )
-    cost = estimate_cost(claude, codex, load_rates(rates_path))
+    cost = estimate_cost(claude, codex, load_rates(rates_path), gemini)
 
     if scope.get("offline"):
         prs = []
@@ -1672,6 +1824,7 @@ def build_report(args: argparse.Namespace) -> JsonObject:
         and volume["totals"]["insertions"] == 0
         and claude.get("status") != "ok"
         and codex.get("status") != "ok"
+        and gemini.get("status") != "ok"
     ):
         raise StatsError(
             f"epic #{args.epic}: no pull request, branch or session recorded for it or its sub-issues",
@@ -1700,6 +1853,7 @@ def build_report(args: argparse.Namespace) -> JsonObject:
         "tickets_total": len(tickets),
         "claude": claude,
         "codex": codex,
+        "gemini": gemini,
         "cache": cache_split(claude),
         "cost": cost,
         "volume": volume,
@@ -1780,6 +1934,7 @@ def main() -> int:
         help="explicit transcript directory; repeatable when a project has more than one",
     )
     parser.add_argument("--codex-sessions", help="explicit Codex sessions directory")
+    parser.add_argument("--gemini-sessions", help="explicit Gemini sessions directory")
     parser.add_argument(
         "--baseline", help="versioned baseline JSON saved by --save-baseline"
     )
