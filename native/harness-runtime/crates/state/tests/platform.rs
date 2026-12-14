@@ -65,6 +65,19 @@ fn the_owner_record_is_locked_while_the_lock_is_held_and_released_cleanly() {
 }
 
 #[test]
+fn another_reader_reads_the_owner_record_while_the_lock_is_held() {
+    let state = tempdir("lock-read");
+    let lock = acquire(&state, OPERATION).unwrap();
+    let owner = state.join(LOCK_DIRECTORY).join(LOCK_OWNER);
+
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(&owner).unwrap()).unwrap();
+
+    assert_eq!(record["pid"], std::process::id());
+    assert_eq!(record["operation"], OPERATION);
+    lock.release().unwrap();
+}
+
+#[test]
 fn the_epoch_waits_for_a_store_that_another_connection_holds_for_a_moment() {
     let repo = Repo::new("platform-epoch");
     state::migrate::run(&repo.root, &common::approval()).unwrap();

@@ -2,9 +2,9 @@
 //!
 //! The protocol is the one of the Python ledger (`LifecycleLedger.lock`): a directory
 //! `.coordinator.lock` is created, and whoever creates its `owner.json` exclusively holds the lock.
-//! The owner record names the operation (`runtime-cutover` or `runtime-rollback`). On Unix the
-//! process also keeps an exclusive `flock` on `owner.json` for the whole operation, so the kernel
-//! drops it when the process dies.
+//! The owner record names the operation (`runtime-cutover` or `runtime-rollback`). The process
+//! also keeps a shared lock on `owner.json` for the whole operation, so the kernel drops it when
+//! the process dies; other processes can still read the record, but not lock it exclusively.
 //!
 //! A live owner is never removed. A lock is judged by the verdicts of `coordinator.py ledger
 //! release-lock` (`_release_verdict`): `owner-dead` (same host, PID namespace and boot, and a pid
@@ -46,7 +46,7 @@ const BUSY_REMEDY: &str = "repeat the command once the other operation finishes;
 pub struct LegacyLock {
     lock_dir: PathBuf,
     owner: PathBuf,
-    /// The file that carries the `flock`; closing it drops the lock.
+    /// The file that carries the shared lock; closing it drops the lock.
     _held: File,
 }
 
@@ -334,7 +334,9 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
     let recorded = held
         .write_all(record.to_string().as_bytes())
         .and_then(|()| held.sync_all());
-    let recorded = recorded.and_then(|()| held.try_lock().map_err(io::Error::from));
+    // A shared lock: Windows locks are mandatory, and an exclusive one would keep every other
+    // process from reading the owner record, so `observe` would judge a live owner as unknown.
+    let recorded = recorded.and_then(|()| held.try_lock_shared().map_err(io::Error::from));
     if let Err(err) = recorded {
         let _ = fs::remove_file(&owner);
         let _ = fs::remove_dir(&lock_dir);

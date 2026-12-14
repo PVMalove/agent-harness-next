@@ -4,7 +4,7 @@
 //!
 //! 1. The approval, checked first as the rollback checks its own (`approval::check`), then the
 //!    preconditions: nothing that the import would have to guess, and nothing running.
-//! 2. The legacy lock, with `owner.json` and a held `flock`.
+//! 2. The legacy lock, with `owner.json` and a held shared lock.
 //! 3. A snapshot of the state directory, flushed to disk.
 //! 4. The import into `state/runtime.db.importing`.
 //! 5. The parity check, in Rust, and a check that the state did not change since the snapshot.
