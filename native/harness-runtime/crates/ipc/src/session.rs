@@ -451,11 +451,11 @@ fn runtime_attach(shared: &Shared, request: &Request) -> Reply {
     };
     let identity =
         owner_pid.and_then(|pid| state::identity::observe(pid, &state::identity::observer()));
-    shared
+    let attached = shared
         .lifetime
         .attach(key, identity, std::time::Instant::now());
     let mut result = shared.lifetime.describe(&busy(shared));
-    result["attached"] = json!(!shared.lifetime.is_exiting());
+    result["attached"] = json!(attached);
     Reply {
         response: Response::ok(id, result),
         close: false,
