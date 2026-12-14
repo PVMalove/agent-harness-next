@@ -27,7 +27,7 @@ use crate::authority::{Authority, Epoch, IMPORTING_NAME, epoch};
 use crate::error::{Error, Result};
 use crate::hooks;
 use crate::import::manifest_of;
-use crate::legacy::{RECORD_DIRECTORIES, read_pointer};
+use crate::legacy::read_pointer;
 use crate::lock::{self, LegacyLock};
 use crate::migrate::{STATE_REL, commit, refuse_a_rolled_back_store, remove_store_leftovers};
 use crate::platform;
@@ -70,10 +70,7 @@ fn preconditions(state: &Path) -> Result<()> {
             MIGRATE_REMEDY,
         ));
     }
-    if RECORD_DIRECTORIES
-        .iter()
-        .any(|directory| state.join(directory).exists())
-    {
+    if crate::legacy::has_record_directory(state)? {
         return Err(Error::refused(
             ErrorCode::ProtocolUnsupported,
             "the state directory holds records of the file ledger",

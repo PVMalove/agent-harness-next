@@ -40,6 +40,21 @@ pub const RECORD_DIRECTORIES: [&str; 11] = [
     "audit",
 ];
 
+/// Whether `state` holds a record directory of the file ledger directly, as a layout older than
+/// the pointer left it.
+///
+/// # Errors
+/// A refusal naming the directory that cannot be checked: nothing proves it absent.
+pub fn has_record_directory(state: &std::path::Path) -> crate::error::Result<bool> {
+    for directory in RECORD_DIRECTORIES {
+        let path = state.join(directory);
+        if std::fs::exists(&path).map_err(|err| crate::error::Error::unreadable(&path, &err))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// A regular file with its bytes. `path` uses `/` and is relative to the directory the owner names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegacyFile {
