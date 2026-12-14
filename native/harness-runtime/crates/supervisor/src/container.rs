@@ -87,11 +87,13 @@ pub(crate) struct Checked {
     pub missing_env: Vec<String>,
 }
 
-fn image_blocker(observation: &ops::Observation) -> Option<&ops::Blocker> {
+/// Every image of the plan the engine does not have.
+fn image_blockers(observation: &ops::Observation) -> Vec<&ops::Blocker> {
     observation
         .blockers
         .iter()
-        .find(|blocker| blocker.refusal == Refusal::MissingImage)
+        .filter(|blocker| blocker.refusal == Refusal::MissingImage)
+        .collect()
 }
 
 impl Supervisor {
@@ -283,11 +285,17 @@ impl Supervisor {
                 )
             })
             .collect();
-        if !changed.is_empty() || image_blocker(&observation).is_some() {
+        let missing = image_blockers(&observation);
+        if !changed.is_empty() || !missing.is_empty() {
+            let reasons: Vec<&str> = changed
+                .iter()
+                .map(String::as_str)
+                .chain(missing.iter().map(|blocker| blocker.reason.as_str()))
+                .collect();
             return Err(error(
                 ErrorCode::ApprovalMismatch,
                 FailureDomain::Policy,
-                changed.join("; "),
+                reasons.join("; "),
                 CHANGED_IMAGE_REMEDY,
             ));
         }
@@ -768,7 +776,8 @@ impl Supervisor {
                 facts,
                 ..Change::default()
             },
-        )
+        )?;
+        Ok(())
     }
 
     /// An intent without a receipt: a runtime died during the launch. A running worker that

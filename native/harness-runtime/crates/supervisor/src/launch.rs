@@ -726,19 +726,22 @@ impl Supervisor {
     }
 
     /// One transition of a row this thread holds the mutex of, from the state it was read in.
+    /// Returns whether the transition was committed: `false` when the row was no longer in that
+    /// state.
     pub(crate) fn move_to(
         connection: &mut Connection,
         execution: &Execution,
         to: ExecutionState,
         change: Change,
-    ) -> Result<(), ErrorBody> {
+    ) -> Result<bool, ErrorBody> {
         let tx = executions::begin(connection)?;
         let current = executions::load(&tx, &execution.id)?;
-        if let Some(current) = current.filter(|current| current.state == execution.state) {
-            executions::transition(&tx, &current, to, change, &iso_now())?;
-            sql(tx.commit())?;
-        }
-        Ok(())
+        let Some(current) = current.filter(|current| current.state == execution.state) else {
+            return Ok(false);
+        };
+        executions::transition(&tx, &current, to, change, &iso_now())?;
+        sql(tx.commit())?;
+        Ok(true)
     }
 
     /// Reconcile one execution whose mutex this thread holds, and return it as stored after.
@@ -837,7 +840,7 @@ impl Supervisor {
         if let Some(fields) = observation.as_object_mut() {
             fields.insert("observed_at".to_owned(), json!(iso_now()));
         }
-        Self::move_to(
+        let committed = Self::move_to(
             connection,
             execution,
             to,
@@ -847,7 +850,13 @@ impl Supervisor {
                 facts: observed.facts,
                 ..Change::default()
             },
-        )
+        )?;
+        // What the platform held of the leader goes only with the recorded end of the row: an
+        // end that was not recorded leaves the exit code to the next observation.
+        if committed && is_terminal(to) {
+            os::release_leader(self, &execution.id);
+        }
+        Ok(())
     }
 
     /// `execution.observe`: reconcile the execution of the dispatch of the payload, then answer

@@ -1151,3 +1151,28 @@ fn a_worker_whose_stopping_record_is_refused_is_never_stopped_and_the_row_is_unk
         repo.engine.calls()
     );
 }
+
+#[test]
+fn a_missing_image_the_approval_pinned_none_of_is_refused_with_its_reason() {
+    let repo = Repo::new("missing-image", 3600);
+    repo.rewrite_brief(|brief| {
+        brief["runtime_images"]["worker"] = Value::Null;
+        common::bind_approval(brief);
+    });
+    repo.engine.answer(
+        &[
+            "podman", "image", "inspect", "--format", "{{.Id}}", WORKER_TAG,
+        ],
+        Answer::failure("Error: no such image"),
+    );
+    let supervisor = repo.supervisor(Vec::new());
+
+    let refused = repo.launch(&supervisor).unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::ApprovalMismatch, "{refused:?}");
+    assert!(
+        refused.message.contains(WORKER_TAG) && refused.message.contains("not present"),
+        "{refused:?}"
+    );
+    assert!(repo.execution().is_none());
+}
