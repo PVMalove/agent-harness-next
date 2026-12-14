@@ -52,6 +52,74 @@ def test_context_package_budget_exceeded_recovers_with_a_fitting_limit(
 
 
 @pytest.mark.fmea
+def test_context_package_precedent_cards_unbounded_recovers_with_bounded_cards(
+    tmp_path: Path,
+) -> None:
+    summary = "Решение по base: " + ("подробное описание контракта модуля " * 10)
+    base_files = dict(BASE)
+    for idx in range(1, 7):
+        base_files[f"docs/adr/000{idx}-base-{idx}.md"] = f"# Решение {idx}\n\n{summary}\n"
+    repo, base, candidate = _two_commit_repo(tmp_path, base_files, CANDIDATE)
+
+    without_cards = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        include_precedent_cards=False,
+        max_package_tokens=None,
+    )
+    budget = without_cards.estimated_tokens + 50
+
+    with pytest.raises(ContextPackageError) as caught:
+        build_context_package(
+            repo,
+            base,
+            candidate,
+            min_starting_files=1,
+            max_precedent_cards=None,
+            precedent_cards_max_tokens=None,
+            trim_precedent_cards=False,
+            max_package_tokens=budget,
+        )
+    _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED)
+    for marker in ("diff=", "starting_files=", "precedent_cards=", "6 cards", "memory="):
+        assert marker in caught.value.message
+
+    recovered_via_memory = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        include_precedent_cards=False,
+        max_package_tokens=budget,
+    )
+    assert recovered_via_memory.precedent_cards == []
+
+    recovered_via_cap = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        max_precedent_cards=0,
+        max_package_tokens=budget,
+    )
+    assert recovered_via_cap.precedent_cards == []
+
+
+def test_context_package_budget_exceeded_keeps_fmea_and_breakdown_when_code_dominates(
+    tmp_path: Path,
+) -> None:
+    repo, base, candidate = _two_commit_repo(tmp_path, BASE, CANDIDATE)
+
+    with pytest.raises(ContextPackageError) as caught:
+        build_context_package(repo, base, candidate, min_starting_files=1, max_package_tokens=1)
+    _assert_fmea(caught.value, FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED)
+    for marker in ("diff=", "starting_files=", "precedent_cards=0 (0 cards)", "memory="):
+        assert marker in caught.value.message
+
+
+@pytest.mark.fmea
 def test_context_package_starting_files_short_recovers_with_a_lower_minimum(
     tmp_path: Path,
 ) -> None:
