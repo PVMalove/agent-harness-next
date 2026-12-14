@@ -1373,3 +1373,66 @@ fn a_batch_with_a_live_execution_stays_and_its_refusal_is_logged_while_the_other
         "{journal}"
     );
 }
+
+/// A client that sends requests and never reads the answers fills the socket buffer; the write
+/// timeout drops it and releases its connection while the client still holds its end open, and the
+/// runtime keeps serving other clients.
+#[test]
+fn a_client_that_never_reads_is_dropped_by_the_write_timeout() {
+    let fixture = Fixture::new("hung");
+    let server = fixture
+        .bind()
+        .unwrap()
+        .with_io_timeout(Duration::from_millis(200));
+    let lifetime = Arc::clone(server.lifetime());
+    let runtime = Running::start(server);
+    let mut hung = greeted(&runtime, &fixture);
+    let body = encode(&request("status", None)).unwrap();
+    // The writer keeps its end of the connection until the runtime closes the other one.
+    let writer = thread::spawn(move || {
+        while write_frame(&mut hung, &body).is_ok() {}
+        hung
+    });
+
+    assert!(
+        eventually(|| lifetime.open_connections() == 0),
+        "the hung connection stays open"
+    );
+    let mut other = greeted(&runtime, &fixture);
+    assert_eq!(
+        exchange(&mut other, &request("status", None)).status,
+        Status::Ok
+    );
+    drop(writer.join().unwrap());
+}
+
+/// A connection over `max_connections` gets a retryable `store_busy` and is closed; the server
+/// does not panic and serves a new client once a connection is free.
+#[test]
+fn a_connection_over_the_limit_is_refused_as_store_busy() {
+    let fixture = Fixture::new("limit");
+    let server = fixture.bind().unwrap().with_max_connections(1);
+    let lifetime = Arc::clone(server.lifetime());
+    let runtime = Running::start(server);
+    let holder = greeted(&runtime, &fixture);
+
+    let mut over = runtime.connect();
+    let refused: Response = decode(&read_frame(&mut over).unwrap()).unwrap();
+
+    let error = refused.error.unwrap();
+    assert_eq!(error.code, ErrorCode::StoreBusy);
+    assert!(error.retryable);
+    assert_eq!(error.facts["reason"], "connection_limit");
+    assert_eq!(error.facts["max_connections"], 1);
+    assert!(
+        read_frame(&mut over).is_err(),
+        "the refused connection closes"
+    );
+    drop(holder);
+    assert!(eventually(|| lifetime.open_connections() == 0));
+    let mut next = greeted(&runtime, &fixture);
+    assert_eq!(
+        exchange(&mut next, &request("status", None)).status,
+        Status::Ok
+    );
+}

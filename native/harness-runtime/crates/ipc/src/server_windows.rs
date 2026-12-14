@@ -9,7 +9,6 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use platform_ffi::{
@@ -17,11 +16,12 @@ use platform_ffi::{
 };
 use state::mutex::lock_unpoisoned;
 
+use crate::lifetime::Lifetime;
 use crate::paths::RuntimePaths;
 use crate::peer::{PeerId, same_user};
 use crate::server::{
-    ACCEPT_POLL, IDLE_TIMEOUT, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
-    serve_connection, take_lock,
+    ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context, serve_connection,
+    spawn_connection, take_lock,
 };
 use crate::session::Shared;
 use crate::token::generate_token;
@@ -35,8 +35,10 @@ pub struct Server {
     shutdown: Arc<AtomicBool>,
     /// How often the accept loop purges the batches marked `deleting` (ADR 0048).
     purge_interval: Duration,
-    /// The journal of the background purge.
+    /// The journal of the background purge and of the refused connection threads.
     log: ServeLog,
+    /// The timeout and the number of the connections.
+    limits: Limits,
     /// Holds the exclusive lock of this repository's runtime until the server is dropped.
     _lock: File,
 }
@@ -87,7 +89,7 @@ impl Server {
             state_dir,
             snapshots: Arc::default(),
             // A Windows runtime is started by hand (ADR 0031): it never stops by itself.
-            lifetime: Arc::new(crate::lifetime::Lifetime::manual()),
+            lifetime: Arc::new(Lifetime::manual()),
         });
         Ok(Self {
             listener: Mutex::new(listener),
@@ -96,6 +98,7 @@ impl Server {
             shutdown: Arc::default(),
             purge_interval: PURGE_INTERVAL,
             log: ServeLog::stderr(),
+            limits: Limits::default(),
             _lock: lock,
         })
     }
@@ -114,8 +117,27 @@ impl Server {
         self
     }
 
+    /// Close a connection that sends nothing, or reads no answer, for `timeout` instead of 30 s.
+    #[must_use]
+    pub fn with_io_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.io_timeout = timeout;
+        self
+    }
+
+    /// Serve at most `max` connections at once instead of 64.
+    #[must_use]
+    pub fn with_max_connections(mut self, max: usize) -> Self {
+        self.limits.max_connections = max;
+        self
+    }
+
     pub fn paths(&self) -> &RuntimePaths {
         &self.paths
+    }
+
+    /// The owners and the open connections of this runtime (ADR 0031).
+    pub fn lifetime(&self) -> &Arc<Lifetime> {
+        &self.shared.lifetime
     }
 
     /// The process supervisor of this server's executions (ADR 0022).
@@ -141,14 +163,20 @@ impl Server {
         );
         while !stop.load(Ordering::Relaxed) && !self.shutdown.load(Ordering::Relaxed) {
             let accepted = lock_unpoisoned(&self.listener).accept(ACCEPT_POLL)?;
-            if let Some(connection) = accepted {
-                let shared = Arc::clone(&self.shared);
-                let shutdown = Arc::clone(&self.shutdown);
+            if let Some(mut connection) = accepted {
+                // The timeout bounds both the reads and the writes of the pipe.
+                connection.set_timeout(Some(self.limits.io_timeout));
                 let expected = expected.clone();
-                thread::spawn(move || {
-                    // A broken connection ends its own thread, never the server.
-                    let _ = serve_pipe(connection, &expected, &shared, &shutdown);
-                });
+                spawn_connection(
+                    connection,
+                    &self.limits,
+                    &self.shared,
+                    &self.shutdown,
+                    &self.log,
+                    move |connection, shared, shutdown| {
+                        serve_pipe(connection, &expected, shared, shutdown)
+                    },
+                );
             } else {
                 purge.tick(Instant::now());
             }
@@ -188,7 +216,6 @@ fn serve_pipe(
     shared: &Shared,
     shutdown: &AtomicBool,
 ) -> Result<(), contracts::FrameError> {
-    connection.set_timeout(Some(IDLE_TIMEOUT));
     let pid = connection.client_process_id().ok().filter(|pid| *pid > 0);
     let permitted = pid
         .ok_or_else(|| std::io::Error::other("no client process id"))

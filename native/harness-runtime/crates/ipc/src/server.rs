@@ -8,8 +8,9 @@ use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use contracts::{
@@ -21,8 +22,27 @@ use crate::session::{Session, Shared};
 
 /// How long the accept loop waits between checks of the stop flag.
 pub(crate) const ACCEPT_POLL: Duration = Duration::from_millis(25);
-/// A connection that sends nothing for this long is closed.
+/// A connection that sends nothing, or reads no answer, for this long is closed.
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most connections a runtime serves at once; one more gets a retryable `store_busy`.
+pub(crate) const MAX_CONNECTIONS: usize = 64;
+
+/// The bounds of the connections of one server.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    /// The read and the write timeout of every connection.
+    pub(crate) io_timeout: Duration,
+    pub(crate) max_connections: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            io_timeout: IDLE_TIMEOUT,
+            max_connections: MAX_CONNECTIONS,
+        }
+    }
+}
 
 /// Why the server refused to start. `harness-runtime serve` exits with code 2 for each.
 #[derive(Debug)]
@@ -390,6 +410,60 @@ pub(crate) fn refusal(
     remedy: &str,
 ) -> Response {
     Response::error("", ErrorBody::new(code, domain, false, message, remedy))
+}
+
+/// The refusal of a connection over `max_connections`. `store_busy` is retryable, so the client
+/// repeats the command instead of starting another runtime.
+fn connection_limit(max_connections: usize) -> Response {
+    Response::error(
+        "",
+        ErrorBody::new(
+            ErrorCode::StoreBusy,
+            FailureDomain::Infrastructure,
+            true,
+            "the runtime serves the most connections it accepts",
+            "repeat the command",
+        )
+        .with_fact("reason", "connection_limit")
+        .with_fact("max_connections", max_connections),
+    )
+}
+
+/// Serve an accepted, prepared connection on its own thread, counted by the lifetime until the
+/// thread ends. The accept thread alone counts up, so the check of the limit and the count never
+/// race. A connection over the limit gets `store_busy` and is closed; a thread the system refuses
+/// to start is journaled and its connection closed, and the accept loop goes on.
+pub(crate) fn spawn_connection<S, F>(
+    mut stream: S,
+    limits: &Limits,
+    shared: &Arc<Shared>,
+    shutdown: &Arc<AtomicBool>,
+    log: &ServeLog,
+    serve: F,
+) where
+    S: Read + Write + Send + 'static,
+    F: FnOnce(S, &Shared, &AtomicBool) -> Result<(), FrameError> + Send + 'static,
+{
+    if shared.lifetime.open_connections() >= limits.max_connections {
+        // A fresh socket takes the short frame without blocking; the write timeout bounds it.
+        let _ = send(&mut stream, &connection_limit(limits.max_connections));
+        return;
+    }
+    let counted = shared.lifetime.connection();
+    let shared = Arc::clone(shared);
+    let shutdown = Arc::clone(shutdown);
+    let started = thread::Builder::new()
+        .name("ipc-connection".to_owned())
+        .spawn(move || {
+            let _counted = counted;
+            // A broken connection ends its own thread, never the server.
+            let _ = serve(stream, &shared, &shutdown);
+        });
+    if let Err(err) = started {
+        log.line(&format!(
+            "harness-runtime: cannot start a connection thread: {err}"
+        ));
+    }
 }
 
 /// Serve one connection of any byte stream. A peer that is not `permitted` gets
