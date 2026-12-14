@@ -9,6 +9,7 @@ mod common;
 
 use std::fs;
 use std::ops::Deref;
+use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -974,4 +975,87 @@ fn container_remove_refuses_an_object_of_a_live_execution() {
 
     assert_eq!(refused["failed"].as_array().unwrap().len(), 1, "{refused}");
     assert!(!repo.engine.calls().iter().any(|argv| argv[1] == "rm"));
+}
+
+/// A runtime that dies at its first engine command `verb`.
+struct DiesAt {
+    scripted: Arc<Scripted>,
+    verb: &'static str,
+    armed: AtomicBool,
+}
+
+impl Engine for DiesAt {
+    fn kind(&self) -> Kind {
+        self.scripted.kind()
+    }
+
+    fn run(&self, argv: &[String], timeout: Duration) -> Answer {
+        if argv.get(1).map(String::as_str) == Some(self.verb) {
+            assert!(
+                !self.armed.swap(false, Ordering::SeqCst),
+                "the runtime dies at {}",
+                self.verb
+            );
+        }
+        self.scripted.run(argv, timeout)
+    }
+}
+
+/// The value of a variable cargo sets for every test process.
+fn cargo_variable(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("cargo sets {name} for a test"))
+}
+
+#[test]
+fn an_unfinished_launch_saves_the_logs_of_its_ended_worker_redacted_and_private() {
+    let repo = Repo::new("unfinished-logs", 3600);
+    // The shorter value lies inside the longer one and is listed first: replaced in list order,
+    // the rest of the longer value would stay in the log.
+    let names = ["CARGO_PKG_NAME", "CARGO_MANIFEST_DIR"];
+    repo.rewrite_brief(|brief| {
+        brief["runtime_access"]["environment"] = json!(names);
+        common::bind_approval(brief);
+    });
+    let [short, long] = names.map(cargo_variable);
+    assert!(long.contains(&short), "{long} holds {short}");
+    let dying = Arc::new(DiesAt {
+        scripted: Arc::clone(&repo.engine),
+        verb: "start",
+        armed: AtomicBool::new(true),
+    });
+    let crashing = repo.supervisor_on(Vec::new(), dying as Arc<dyn Engine>);
+    let died = catch_unwind(AssertUnwindSafe(|| repo.launch(&crashing)));
+    assert!(died.is_err(), "the runtime died before the receipt");
+    let execution = repo.execution().unwrap();
+    assert_eq!(execution.state, ExecutionState::Launching);
+    assert_eq!(execution.container_id, None);
+    repo.exited_worker(&execution.id);
+    repo.engine.attach(
+        &["podman", "logs"],
+        Run::finish(format!("dir {long}/x name {short}\n"), "", 0),
+    );
+
+    let restarted = repo.supervisor(Vec::new());
+    let lost = repo.wait_for(&restarted, ExecutionState::Lost);
+
+    let logs = repo.state().join("executions").join(&lost.id);
+    let stdout = fs::read_to_string(logs.join("stdout.log")).unwrap();
+    assert_eq!(
+        stdout,
+        "dir [redacted:CARGO_MANIFEST_DIR]/x name [redacted:CARGO_PKG_NAME]\n"
+    );
+    for name in ["stdout.log", "stderr.log"] {
+        let mode = fs::metadata(logs.join(name)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+    }
+    let names: Vec<String> = fs::read_dir(&logs)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.ends_with(".partial") || name.ends_with(".streaming")),
+        "{names:?}"
+    );
 }

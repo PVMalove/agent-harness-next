@@ -874,10 +874,20 @@ fn staging(path: &Path) -> PathBuf {
     PathBuf::from(staged)
 }
 
+/// A new or truncated staging file that only its owner can read: the stream may hold values the
+/// caller redacts before the file replaces its target.
+fn private_file(path: &Path) -> io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 /// Run `<engine> logs` with its streams straight in the two staging files and wait for it.
 fn stream_logs(engine: &dyn Engine, id: &str, staged: &[PathBuf; 2]) -> io::Result<()> {
-    let out = File::create(&staged[0])?;
-    let err = File::create(&staged[1])?;
+    let out = private_file(&staged[0])?;
+    let err = private_file(&staged[1])?;
     let argv = strings(&[engine.kind().as_str(), "logs", id]);
     let mut attached = engine.spawn(&argv, out, err).map_err(io::Error::other)?;
     let started = Instant::now();
