@@ -3,6 +3,7 @@
 //! SID of the client process with the runtime's own (ADR 0021, section 2). A lock file in the
 //! runtime directory makes the start of two runtimes for one repository exclusive.
 
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
@@ -40,6 +41,16 @@ pub struct Server {
     _lock: File,
 }
 
+/// `PipeListener` has no `Debug`; the token in `shared` is redacted.
+impl fmt::Debug for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Server")
+            .field("paths", &self.paths)
+            .field("shared", &self.shared)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Server {
     /// Take the lock, write the private token, then create the pipe. The lock holder is the only
     /// runtime of the repository, so it alone touches the token file.
@@ -59,7 +70,7 @@ impl Server {
         let sid =
             current_user_sid().map_err(io_context("cannot read the SID of the current user"))?;
         let token = generate_token().map_err(io_context("cannot read the random source"))?;
-        write_token(&paths.token, &token, &sid)?;
+        write_token(&paths.token, token.expose(), &sid)?;
         let pipe = paths.socket.to_string_lossy().into_owned();
         let listener = PipeListener::bind(&pipe, &sid).map_err(|err| {
             if err.kind() == io::ErrorKind::AddrInUse {

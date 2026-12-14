@@ -1,7 +1,36 @@
 //! The capability token: 256 random bits, hex-encoded, written to a file only the user can access
 //! (`0600`; on Windows a DACL for the user alone) at start.
 
+use std::fmt;
+use std::hint::black_box;
 use std::io;
+
+/// The token of a runtime. Its `Debug` never shows the value, and it has no `Display`: only the
+/// writer of the token file reads it through [`SecretToken::expose`].
+#[derive(Clone)]
+pub struct SecretToken(String);
+
+impl SecretToken {
+    pub const fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    /// The value itself, for the token file only.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether `candidate` is this token, compared without stopping at the first different byte.
+    pub fn matches(&self, candidate: &str) -> bool {
+        tokens_equal(candidate.as_bytes(), self.0.as_bytes())
+    }
+}
+
+impl fmt::Debug for SecretToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SecretToken(<redacted>)")
+    }
+}
 
 /// Fill `bytes` from the operating system's random source: `/dev/urandom`, or `BCryptGenRandom`
 /// on Windows.
@@ -19,20 +48,23 @@ fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
 }
 
 /// A fresh token from the operating system's random source.
-pub fn generate_token() -> io::Result<String> {
+pub fn generate_token() -> io::Result<SecretToken> {
     let mut bytes = [0_u8; 32];
     fill_random(&mut bytes)?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(SecretToken::new(
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+    ))
 }
 
-/// Compare two tokens without stopping at the first different byte.
+/// Compare two tokens without stopping at the first different byte. The length is public (64), so
+/// it is compared first; `black_box` keeps the optimizer from ending the byte loop early.
 pub fn tokens_equal(left: &[u8], right: &[u8]) -> bool {
     left.len() == right.len()
-        && left
-            .iter()
-            .zip(right)
-            .fold(0_u8, |difference, (a, b)| difference | (a ^ b))
-            == 0
+        && black_box(
+            left.iter()
+                .zip(right)
+                .fold(0_u8, |difference, (a, b)| black_box(difference | (a ^ b))),
+        ) == 0
 }
 
 #[cfg(test)]
@@ -42,6 +74,7 @@ mod tests {
     #[test]
     fn a_token_is_256_bits_of_lower_case_hex_and_never_repeats() {
         let first = generate_token().unwrap();
+        let first = first.expose();
 
         assert_eq!(first.len(), 64);
         assert!(
@@ -49,7 +82,7 @@ mod tests {
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         );
-        assert_ne!(first, generate_token().unwrap());
+        assert_ne!(first, generate_token().unwrap().expose());
     }
 
     #[test]
@@ -57,5 +90,28 @@ mod tests {
         assert!(tokens_equal(b"abc", b"abc"));
         assert!(!tokens_equal(b"abc", b"abd"));
         assert!(!tokens_equal(b"abc", b"abcd"));
+    }
+
+    #[test]
+    fn a_secret_token_hides_its_value_from_debug() {
+        let value = "f".repeat(64);
+        let token = SecretToken::new(value.clone());
+
+        let shown = format!("{token:?}");
+
+        assert_eq!(shown, "SecretToken(<redacted>)");
+        assert!(!shown.contains(&value));
+        assert_eq!(token.expose(), value);
+    }
+
+    #[test]
+    fn a_secret_token_matches_only_the_same_value() {
+        let token = SecretToken::new("abcd".to_owned());
+
+        assert!(token.matches("abcd"));
+        assert!(!token.matches("abce"));
+        assert!(!token.matches("abc"));
+        assert!(!token.matches("abcde"));
+        assert!(!token.matches(""));
     }
 }

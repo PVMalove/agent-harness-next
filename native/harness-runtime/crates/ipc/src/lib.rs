@@ -40,4 +40,4 @@ pub use server_unix::Server;
 #[cfg(windows)]
 pub use server_windows::Server;
 pub use session::{Reply, Session, Shared};
-pub use token::{generate_token, tokens_equal};
+pub use token::{SecretToken, generate_token, tokens_equal};

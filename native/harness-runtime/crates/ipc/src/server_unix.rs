@@ -72,7 +72,7 @@ impl Server {
         let lock = take_lock(&paths)?;
         remove_stale_socket(&paths.socket)?;
         let token = generate_token().map_err(io_context("cannot read the random source"))?;
-        write_token(&paths.token, &token)?;
+        write_token(&paths.token, token.expose())?;
         let listener = UnixListener::bind(&paths.socket).map_err(io_context(format!(
             "cannot bind {}",
             paths.socket.display()

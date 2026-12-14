@@ -14,12 +14,12 @@ use contracts::{
 use serde_json::{Value, json};
 
 use crate::paths::{canonical, git_common_dir, repo_id};
-use crate::token::tokens_equal;
+use crate::token::SecretToken;
 
 /// What every session of one server shares.
 #[derive(Clone, Debug)]
 pub struct Shared {
-    pub token: String,
+    pub token: SecretToken,
     pub repo_id: String,
     pub server_version: String,
     /// The state directory whose runtime store this runtime serves once the store is the
@@ -299,7 +299,7 @@ impl Session {
             Ok(hello) => hello,
             Err(err) => return malformed(id, &err.to_string()),
         };
-        if !tokens_equal(hello.token.as_bytes(), shared.token.as_bytes()) {
+        if !shared.token.matches(&hello.token) {
             return failure(
                 id,
                 ErrorBody::new(
@@ -874,7 +874,7 @@ mod tests {
     fn shared_for(root: &Path) -> Shared {
         let id = repo_id(&git_common_dir(root).unwrap());
         Shared {
-            token: "secret".to_owned(),
+            token: SecretToken::new("secret".to_owned()),
             repo_id: id,
             server_version: "9.9.9".to_owned(),
             state_dir: None,
@@ -939,6 +939,16 @@ mod tests {
         assert_eq!(result["server_version"], "9.9.9");
         assert_eq!(result["store_id"], Value::Null);
         assert!(!reply.close);
+    }
+
+    #[test]
+    fn the_debug_form_of_shared_never_shows_the_token() {
+        let (shared, _) = setup();
+
+        let shown = format!("{shared:?}");
+
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("SecretToken(<redacted>)"), "{shown}");
     }
 
     #[test]

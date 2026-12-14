@@ -267,6 +267,19 @@ fn the_pipe_is_named_after_the_repository() {
 }
 
 #[test]
+fn the_debug_form_of_a_server_never_shows_its_token() {
+    let fixture = Fixture::new("debug");
+    let server = fixture.bind().unwrap();
+    let token = fs::read_to_string(&server.paths().token).unwrap();
+
+    let shown = format!("{server:?}");
+
+    assert_eq!(token.len(), 64);
+    assert!(!shown.contains(&token), "{shown}");
+    assert!(shown.contains("SecretToken(<redacted>)"), "{shown}");
+}
+
+#[test]
 fn hello_with_the_token_then_status() {
     let fixture = Fixture::new("hello");
     let runtime = Running::start(fixture.bind().unwrap());
