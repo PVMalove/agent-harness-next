@@ -115,6 +115,26 @@ pub fn sync_dir(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Flush the file at `path` to disk. The handle has write access: Windows refuses to flush the
+/// buffers of a handle opened only for reading.
+pub fn sync_file(path: &Path) -> io::Result<()> {
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+/// Remove the file at `path`, read-only or not: Windows refuses to delete a read-only file.
+pub fn remove_file_writable(path: &Path) -> io::Result<()> {
+    let mut permissions = fs::metadata(path)?.permissions();
+    if permissions.readonly() {
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "the file is removed right after; no other process sees it writable"
+        )]
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    fs::remove_file(path)
+}
+
 /// Write `bytes` to a new file at `path` and flush it to disk.
 pub fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::OpenOptions::new()

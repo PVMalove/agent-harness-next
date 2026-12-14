@@ -220,7 +220,6 @@ fn remove_dead(state: &Path, lock_dir: &Path, operation: &str) -> Result<()> {
         .append(true)
         .create(true)
         .open(state.join(LOCK_RELEASE_GUARD))?;
-    #[cfg(unix)]
     if guard.try_lock().is_err() {
         return Err(busy("another release of the ledger lock is in progress"));
     }
@@ -335,7 +334,6 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
     let recorded = held
         .write_all(record.to_string().as_bytes())
         .and_then(|()| held.sync_all());
-    #[cfg(unix)]
     let recorded = recorded.and_then(|()| held.try_lock().map_err(io::Error::from));
     if let Err(err) = recorded {
         let _ = fs::remove_file(&owner);
@@ -356,7 +354,15 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
 impl LegacyLock {
     /// Release the lock: remove the owner record and the directory.
     pub fn release(self) -> io::Result<()> {
-        fs::remove_file(&self.owner)?;
-        fs::remove_dir(&self.lock_dir)
+        let Self {
+            lock_dir,
+            owner,
+            _held,
+        } = self;
+        // Close the locked file first: Windows only marks an open file for deletion, and the
+        // directory would not be empty yet.
+        drop(_held);
+        fs::remove_file(&owner)?;
+        fs::remove_dir(&lock_dir)
     }
 }

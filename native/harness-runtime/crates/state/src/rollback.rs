@@ -414,7 +414,8 @@ fn discard_unfinished_archive(state: &Path, store_id: &str, bytes: &[u8]) -> Res
     match fs::read(&path) {
         Ok(existing) if existing == bytes => Ok(()),
         Ok(_) => {
-            fs::remove_file(&path)?;
+            // `archive::install` left it read-only.
+            platform::remove_file_writable(&path)?;
             Ok(())
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),

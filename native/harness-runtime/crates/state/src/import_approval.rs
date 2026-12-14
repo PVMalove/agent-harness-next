@@ -119,7 +119,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
     fs::create_dir(&directory)?;
     for name in [STORE_NAME, authority::AUTHORITY_NAME, "ledger.json"] {
         fs::copy(state.join(name), directory.join(name))?;
-        fs::File::open(directory.join(name))?.sync_all()?;
+        platform::sync_file(&directory.join(name))?;
     }
     platform::sync_dir(&directory)?;
     platform::sync_dir(&parent)?;
@@ -220,7 +220,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
         }
     }
     schema::seal(prepared)?;
-    fs::File::open(&staged)?.sync_all()?;
+    platform::sync_file(&staged)?;
     platform::sync_dir(&directory)?;
     let after_sha = file_sha(&staged)?;
     // Refuse any unexpected change between the verified snapshot and publication.

@@ -228,11 +228,7 @@ pub(crate) fn commit(state: &Path, generation: &str, authority: &Authority) -> R
             )));
         }
     }
-    // Write access: on Windows a flush needs it.
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&importing)?
-        .sync_all()?;
+    platform::sync_file(&importing)?;
     fs::rename(&importing, state.join(STORE_NAME))?;
     platform::sync_dir(state)?;
     hooks::reach("renamed")?;
