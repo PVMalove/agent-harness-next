@@ -88,7 +88,17 @@ impl fmt::Display for StartError {
     }
 }
 
-impl std::error::Error for StartError {}
+impl std::error::Error for StartError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Paths(err) => Some(err),
+            Self::Io { source, .. } => Some(source),
+            Self::AlreadyRunning(_) | Self::ForeignDirectory(_) | Self::UnsafeDirectory { .. } => {
+                None
+            }
+        }
+    }
+}
 
 impl StartError {
     /// The protocol error code that the first `REMEDY:` line of `harness-runtime serve` shows.
@@ -622,6 +632,24 @@ mod tests {
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text, "ready\nlease_held\nserved\n");
+    }
+
+    #[test]
+    fn a_start_error_names_its_cause_without_changing_its_text() {
+        use std::error::Error;
+
+        let io = io_context("cannot lock /l")(io::Error::from(io::ErrorKind::WouldBlock));
+        let paths = StartError::from(PathError::NoRuntimeDirectory);
+        let running = StartError::AlreadyRunning(PathBuf::from("/s"));
+
+        assert!(io.source().is_some());
+        assert_eq!(io.to_string(), "cannot lock /l: operation would block");
+        assert_eq!(
+            paths.source().map(ToString::to_string),
+            Some(PathError::NoRuntimeDirectory.to_string())
+        );
+        assert_eq!(paths.to_string(), PathError::NoRuntimeDirectory.to_string());
+        assert!(running.source().is_none());
     }
 
     #[test]

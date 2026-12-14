@@ -72,7 +72,16 @@ impl fmt::Display for PathError {
     }
 }
 
-impl std::error::Error for PathError {}
+impl std::error::Error for PathError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::NotARepository(_) | Self::SocketPathTooLong { .. } | Self::NoRuntimeDirectory => {
+                None
+            }
+        }
+    }
+}
 
 impl PathError {
     /// The protocol error code that the first `REMEDY:` line of `harness-runtime serve` shows.
@@ -314,6 +323,25 @@ pub fn resolve_paths(repo_root: &Path, env: &Environment) -> Result<RuntimePaths
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_io_path_error_names_its_cause_and_the_others_have_none() {
+        use std::error::Error;
+
+        let io = PathError::Io {
+            path: PathBuf::from("/x"),
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        };
+
+        assert!(io.source().is_some());
+        assert_eq!(io.to_string(), "cannot read /x: permission denied");
+        assert!(PathError::NoRuntimeDirectory.source().is_none());
+        assert!(
+            PathError::NotARepository(PathBuf::from("/x"))
+                .source()
+                .is_none()
+        );
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("hr-paths-{name}-{}", std::process::id()));
