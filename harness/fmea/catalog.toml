@@ -643,3 +643,12 @@ detection = "`build_context_package` in `harness/context_builder/context_builder
 recovery = "enable project memory for adr sources (which disables heuristic precedent_cards) or lower max_precedent_cards / precedent_cards_max_tokens in context_package_policy (0 disables cards), then retry"
 test = "tests/fmea/test_package_budget_recovery.py::test_context_package_precedent_cards_unbounded_recovers_with_bounded_cards"
 residual_risk = "disabling or capping heuristic precedent_cards without a fresh ADR memory index can omit relevant ADRs from the starting brief; roles can still read docs/adr/ on demand."
+
+[[failure_mode]]
+id = "c58581ef-2d7e-40de-a7d8-496df7d3d444"
+title = "gemini-acp-startup-timeout"
+mode = "`gemini_worker.py` timed out waiting for Gemini CLI ACP `initialize` or `session/new` handshake, typically because `~/.gemini/settings.json` enables `tools.sandbox=true` and Gemini CLI stalls pulling or relaunching a missing sandbox image."
+detection = "`AcpClient.receive` in `harness/adapters/gemini_worker.py` raises `AcpTimeoutError` during `initialize` or `session/new` and prints `FMEA: c58581ef-2d7e-40de-a7d8-496df7d3d444 (gemini-acp-startup-timeout)` with the RPC method name and child `stderr` tail."
+recovery = "pass --sandbox=false (or set tools.sandbox=false in ~/.gemini/settings.json / pull the Gemini sandbox image), verify Gemini CLI authentication (GEMINI_API_KEY or gemini OAuth login), and retry the dispatch"
+test = "tests/fmea/test_gemini_acp_startup_timeout_recovery.py::test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled"
+residual_risk = "slow cold starts or network stalls during Gemini CLI initialization can still exceed STARTUP_CHECK_SECONDS even with --sandbox=false."

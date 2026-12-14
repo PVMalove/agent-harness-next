@@ -349,7 +349,7 @@ class RuntimeQaPolicy:
                     "result": "pass" if code == 0 else "fail",
                     "evidence": f"exit {code}"
                     + (f"; {domain} ending" if domain else "")
-                    + f"; {concise_evidence(combined)}",
+                    + f"; {concise_evidence(combined, failed=code != 0)}",
                 }
             )
             junit = record.get("junit")

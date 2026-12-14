@@ -119,6 +119,50 @@ def test_context_package_budget_exceeded_keeps_fmea_and_breakdown_when_code_domi
         assert marker in caught.value.message
 
 
+@pytest.mark.parametrize(
+    "fmea",
+    [
+        FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
+        FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED,
+    ],
+)
+def test_persist_context_package_preserves_builder_fmea_in_coordinator_error(
+    tmp_path: Path, fmea: FmeaId
+) -> None:
+    from unittest.mock import patch
+
+    from harness.orchestration.core.utils import CoordinatorError
+    from harness.orchestration.ledger.lifecycle import LifecycleLedger
+    from harness.orchestration.workflow.context_package import _persist_context_package
+
+    repo, base, candidate = _two_commit_repo(tmp_path, BASE, CANDIDATE)
+    root = repo / ".harness/orchestration/state"
+    ledger = LifecycleLedger(root)
+    batch = {
+        "batch_id": "batch-fmea-test",
+        "base_commit": base,
+        "goal": "test fmea propagation",
+        "definition_of_done": ["done"],
+        "context_packages": [],
+    }
+    with patch(
+        "harness.orchestration.workflow.context_package.build_context_package",
+        side_effect=ContextPackageError("simulated overflow", fmea=fmea),
+    ):
+        with pytest.raises(CoordinatorError) as caught:
+            _persist_context_package(
+                repo,
+                root,
+                ledger,
+                batch,
+                role="shared",
+                snapshot=candidate,
+                inclusion_reason="test",
+                min_starting_files=1,
+            )
+    _assert_fmea(caught.value, fmea)
+
+
 @pytest.mark.fmea
 def test_context_package_starting_files_short_recovers_with_a_lower_minimum(
     tmp_path: Path,

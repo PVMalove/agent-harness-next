@@ -55,6 +55,15 @@ STARTUP_CHECK_SECONDS = 15
 WRITE_PROBE_TIMEOUT_SECONDS = 45
 POST_READY_CHECK_SECONDS = 3
 STDERR_TAIL_LINES = 40
+GEMINI_ACP_STARTUP_TIMEOUT_FMEA = (
+    "c58581ef-2d7e-40de-a7d8-496df7d3d444",
+    "gemini-acp-startup-timeout",
+)
+GEMINI_ACP_STARTUP_TIMEOUT_REMEDY = (
+    "pass --sandbox=false (or set tools.sandbox=false in ~/.gemini/settings.json / "
+    "pull the Gemini sandbox image), verify Gemini CLI authentication (GEMINI_API_KEY "
+    "or gemini OAuth login), and retry the dispatch"
+)
 
 # Tools that already let a role write files; a role with none of them is read-only.
 HARNESS_WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
@@ -420,11 +429,13 @@ def worker_command(
     binary: str = "gemini",
     *,
     include_directories: list[Path] | None = None,
+    sandbox: bool = False,
 ) -> list[str]:
     """Build the ``gemini --acp`` command; never passes ``--yolo`` or ``--approval-mode yolo``."""
     command = [
         binary,
         "--acp",
+        f"--sandbox={'true' if sandbox else 'false'}",
         "-m",
         brief["resolved_model"],
         "--policy",
@@ -653,6 +664,25 @@ def _forward_stderr(
         sys.stderr.flush()
 
 
+class AcpTimeoutError(ValueError):
+    """ACP JSON-RPC call exceeded its timeout, preserving method name and child stderr tail."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        method: str,
+        timeout: float | None,
+        stderr_tail: str = "",
+        startup: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.method = method
+        self.timeout = timeout
+        self.stderr_tail = stderr_tail
+        self.startup = startup
+
+
 class AcpClient:
     """Stdlib NDJSON JSON-RPC 2.0 client for ``gemini --acp``."""
 
@@ -690,11 +720,30 @@ class AcpClient:
         self.process.stdin.write(json.dumps(message) + "\n")
         self.process.stdin.flush()
 
-    def receive(self, timeout: float | None = None) -> dict[str, object]:
+    def receive(
+        self,
+        timeout: float | None = None,
+        *,
+        method: str | None = None,
+        original_timeout: float | None = None,
+    ) -> dict[str, object]:
         try:
             line = self.messages.get(timeout=timeout)
         except queue.Empty as exc:
-            raise ValueError("native ACP runtime timed out") from exc
+            detail = worker_write_probe.safe_detail("".join(list(self.stderr_tail)))
+            shown_timeout = original_timeout if original_timeout is not None else timeout
+            label = method or "rpc"
+            elapsed = f" after {shown_timeout:g}s" if shown_timeout is not None else ""
+            message = f"native ACP runtime timed out waiting for {label}{elapsed}"
+            if detail:
+                message = f"{message}; stderr: {detail}"
+            raise AcpTimeoutError(
+                message,
+                method=label,
+                timeout=shown_timeout,
+                stderr_tail=detail,
+                startup=label in {"initialize", "session/new"},
+            ) from exc
         if line is None:
             code = self.process.wait(timeout=2)
             self._stderr_thread.join(timeout=1)
@@ -732,7 +781,7 @@ class AcpClient:
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
             remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-            message = self.receive(remaining)
+            message = self.receive(remaining, method=method, original_timeout=timeout)
             if "method" in message and "id" in message:
                 response_result = on_request(message) if on_request is not None else None
                 if response_result is not None:
@@ -1046,9 +1095,25 @@ def serve_turn(
         subprocess.SubprocessError,
     ) as exc:
         safe_error = worker_write_probe.safe_detail(str(exc)) or "worker failed"
+        is_startup_timeout = isinstance(exc, AcpTimeoutError) and exc.startup
         if receipt is not None and not receipt.exists():
-            write_receipt(receipt, {"ready": False, "error": safe_error})
+            receipt_payload: dict[str, object] = {"ready": False, "error": safe_error}
+            if is_startup_timeout:
+                receipt_payload["fmea"] = GEMINI_ACP_STARTUP_TIMEOUT_FMEA[0]
+            write_receipt(receipt, receipt_payload)
         print(f"gemini worker failed: {safe_error}", file=sys.stderr, flush=True)
+        if is_startup_timeout:
+            print(
+                f"REMEDY: {GEMINI_ACP_STARTUP_TIMEOUT_REMEDY}",
+                file=sys.stderr,
+                flush=True,
+            )
+            print(
+                f"FMEA: {GEMINI_ACP_STARTUP_TIMEOUT_FMEA[0]} "
+                f"({GEMINI_ACP_STARTUP_TIMEOUT_FMEA[1]})",
+                file=sys.stderr,
+                flush=True,
+            )
         return exit_status(exc.code) if isinstance(exc, WorkerExited) else 1
     finally:
         if client is not None:

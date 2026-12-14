@@ -741,6 +741,8 @@ DEFAULT_CONTEXT_PACKAGE_POLICY = {
     "min_starting_files": 5,
     "max_starting_files": 10,
     "section_index_min_tokens": 20_000,
+    "max_precedent_cards": 5,
+    "precedent_cards_max_tokens": 10_000,
 }
 DEFAULT_EXECUTION_POLICY = {
     "worker_startup_timeout_seconds": 120,
@@ -783,6 +785,8 @@ DEFAULT_ATTENTION_POLICY = {
 ZERO_ALLOWED_POLICY_FIELDS = {
     ("retry_policy", "max_developer_retries"),
     ("attention_policy", "max_infrastructure_retries"),
+    ("context_package_policy", "max_precedent_cards"),
+    ("context_package_policy", "precedent_cards_max_tokens"),
 }
 APPROVAL_CLOCK_SKEW_SECONDS = 300
 # `approval_policy: auto` (issue #643): every approval the policy gives is one hashed, append-only

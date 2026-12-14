@@ -600,12 +600,61 @@ def sanitise(text: str) -> str:
     return text
 
 
-def concise_evidence(text: str) -> str:
+_CARGO_FAILED_RE: re.Pattern[str] = re.compile(r"^test\s+(\S+)\s+\.\.\.\s+FAILED$")
+_PYTEST_FAILED_RE: re.Pattern[str] = re.compile(r"^(?:FAILED|ERROR)\s+(\S+)")
+_DIAGNOSTIC_FAILURE_RE: re.Pattern[str] = re.compile(
+    r"(?:panicked at|assertion\b.*failed|AssertionError|error\[E\d+\]:|^error:|^E\s{2,}|test result:\s*FAILED)"
+)
+_FAILED_EVIDENCE_LIMIT = 600
+
+
+def concise_evidence(text: str, *, failed: bool = False) -> str:
     """Сформировать краткую строку свидетельств из вывода команды."""
     lines: list[str] = [
         line.strip() for line in sanitise(text).splitlines() if line.strip()
     ]
-    return lines[0][:240] if lines else "no output"
+    if not lines:
+        return "no output"
+    if not failed:
+        return lines[0][:240]
+
+    failed_tests: list[str] = []
+    diagnostics: list[str] = []
+    seen_tests: set[str] = set()
+    seen_diag: set[str] = set()
+    for line in lines:
+        cargo_match = _CARGO_FAILED_RE.match(line)
+        if cargo_match:
+            name = cargo_match.group(1)
+            if name not in seen_tests:
+                seen_tests.add(name)
+                failed_tests.append(name)
+            continue
+        pytest_match = _PYTEST_FAILED_RE.match(line)
+        if pytest_match:
+            nodeid = pytest_match.group(1)
+            if nodeid not in seen_tests:
+                seen_tests.add(nodeid)
+                failed_tests.append(nodeid)
+            continue
+        if _DIAGNOSTIC_FAILURE_RE.search(line) and line not in seen_diag:
+            seen_diag.add(line)
+            diagnostics.append(line)
+
+    parts: list[str] = []
+    if failed_tests:
+        shown = ", ".join(failed_tests[:6])
+        if len(failed_tests) > 6:
+            shown = f"{shown} (+{len(failed_tests) - 6} more)"
+        parts.append(f"failed: {shown}")
+    if diagnostics:
+        parts.append(" | ".join(diagnostics[:3]))
+    if not parts:
+        parts.append(" | ".join(lines[-4:]))
+    summary = "; ".join(parts)
+    if len(summary) <= _FAILED_EVIDENCE_LIMIT:
+        return summary
+    return summary[: _FAILED_EVIDENCE_LIMIT - 3] + "..."
 
 
 @contextmanager
@@ -732,7 +781,10 @@ def _execute_commands(
             {
                 "command": approved_text,
                 "result": "pass" if result.returncode == 0 else "fail",
-                "evidence": f"exit {result.returncode}; {concise_evidence(combined)}",
+                "evidence": (
+                    f"exit {result.returncode}; "
+                    f"{concise_evidence(combined, failed=result.returncode != 0)}"
+                ),
             }
         )
         if stage is not None:

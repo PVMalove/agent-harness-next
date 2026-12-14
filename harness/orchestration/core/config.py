@@ -268,8 +268,8 @@ def _numeric_policy(
     """Resolve a small project policy after config validation, retaining safe defaults.
 
     This second guard makes direct coordinator use safe even if a caller bypasses ``harness
-    health``.  ``retry_policy.max_developer_retries`` alone permits zero to explicitly disable
-    retries; all other policy values are positive.
+    health``. Fields listed in ``ZERO_ALLOWED_POLICY_FIELDS`` permit zero to explicitly disable
+    the feature or retries; all other policy values are positive.
     """
     resolved = dict(defaults)
     configured = config.get(key)

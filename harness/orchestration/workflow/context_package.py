@@ -207,6 +207,12 @@ def _persist_context_package(
         ".harness/orchestration/roles/common.md",
         ".harness/orchestration/contract.py",
     ]
+    memory_covers_adr = (
+        mode != "bypass"
+        and memory_policy is not None
+        and memory_policy.active
+        and "adr" in memory_policy.source_types
+    )
     try:
         built = build_context_package(
             repo,
@@ -221,6 +227,9 @@ def _persist_context_package(
             seed_paths=seed_files,
             required_paths=required,
             section_index_min_tokens=policy["section_index_min_tokens"],
+            include_precedent_cards=not memory_covers_adr,
+            max_precedent_cards=policy["max_precedent_cards"],
+            precedent_cards_max_tokens=policy["precedent_cards_max_tokens"],
             goal=goal,
             definition_of_done=dod,
             memory=memory,
@@ -230,6 +239,8 @@ def _persist_context_package(
             else 1000,
         )
     except ContextPackageError as exc:
+        if exc.fmea is not None:
+            raise CoordinatorError(exc.message, fmea=exc.fmea) from exc
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
     package = {
         "context_package_id": f"context-package-{uuid.uuid4()}",

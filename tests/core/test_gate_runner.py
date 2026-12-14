@@ -1366,3 +1366,36 @@ def test_run_gate_hands_one_gate_group_to_the_policy_executor(tmp_path: Path) ->
         ("gate", "always", True)
     ]
     assert [check["result"] for check in result.checks] == ["fail"]
+
+
+def test_concise_evidence_extracts_cargo_and_pytest_failure_details() -> None:
+    from harness.gate_runner.gate_runner import concise_evidence
+
+    cargo_output = (
+        "running 5 tests\n"
+        "test starts_cleanly ... ok\n"
+        "test stop_restart_with_long_tmpdir ... FAILED\n"
+        "test second_failure ... FAILED\n"
+        "failures:\n"
+        "thread 'stop_restart_with_long_tmpdir' panicked at crates/harness-runtime/tests/stop_restart.rs:74:33:\n"
+        "assertion failed: no readiness line\n"
+        "test result: FAILED. 3 passed; 2 failed\n"
+    )
+    cargo_ev = concise_evidence(cargo_output, failed=True)
+    assert "stop_restart_with_long_tmpdir" in cargo_ev
+    assert "second_failure" in cargo_ev
+    assert "panicked at" in cargo_ev
+    assert not cargo_ev.startswith("running 5 tests")
+
+    pytest_output = (
+        "collecting ... collected 3 items\n"
+        "tests/core/test_x.py::test_a PASSED\n"
+        "FAILED tests/core/test_x.py::test_b - AssertionError: expected 1 == 2\n"
+        "AssertionError: expected 1 == 2\n"
+    )
+    pytest_ev = concise_evidence(pytest_output, failed=True)
+    assert "tests/core/test_x.py::test_b" in pytest_ev
+    assert "AssertionError" in pytest_ev
+
+    # Passing checks keep first-line concise behavior.
+    assert concise_evidence(cargo_output, failed=False) == "running 5 tests"
