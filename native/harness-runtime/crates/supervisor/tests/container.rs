@@ -1059,3 +1059,23 @@ fn an_unfinished_launch_saves_the_logs_of_its_ended_worker_redacted_and_private(
         "{names:?}"
     );
 }
+
+#[test]
+fn container_remove_refuses_an_id_that_looks_like_a_flag_without_asking_the_engine() {
+    let repo = Repo::new("remove-flag", 3600);
+    let supervisor = repo.supervisor(Vec::new());
+    two_repositories(&repo, "exited");
+    repo.engine.clear();
+
+    let refused = supervisor
+        .container_remove(&repo.request(
+            "container.remove",
+            "remove-flag".to_owned(),
+            json!({"objects": [{"engine": "podman", "id": WORKER_ID},
+                               {"engine": "podman", "id": "--help"}]}),
+        ))
+        .unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::MalformedRequest, "{refused:?}");
+    assert!(repo.engine.calls().is_empty(), "{:?}", repo.engine.calls());
+}

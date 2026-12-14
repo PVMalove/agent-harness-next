@@ -20,7 +20,7 @@ fn strings(parts: &[&str]) -> Vec<String> {
 }
 
 /// Whether an object id would reach the engine CLI as an option instead of an id.
-fn flag_like(id: &str) -> bool {
+pub fn flag_like(id: &str) -> bool {
     id.starts_with('-')
 }
 
