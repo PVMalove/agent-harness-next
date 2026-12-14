@@ -738,7 +738,7 @@ def qa_log(args: argparse.Namespace, ops: QaWorkflowOps) -> JsonObject:
                 f"QA dispatch {args.dispatch} has no recorded report yet",
                 remedy="run 'qa run --dispatch <id>' first, then read its log with 'qa log'",
             )
-        report = _read_object(Path(report_ref), "QA completion report")
+        report = _read_object(_records_root(ledger) / report_ref, "QA completion report")
         checksum = _extract_qa_artifact_sha(report)
         if checksum is None:
             raise CoordinatorError(
