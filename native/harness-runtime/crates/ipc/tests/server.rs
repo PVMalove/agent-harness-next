@@ -27,6 +27,9 @@ mod qa_store;
 #[path = "support/runtime_dir.rs"]
 mod runtime_dir;
 use runtime_dir::RuntimeDir;
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::{TempDir, scratch};
 
 /// The client end of the transport under test.
 #[cfg(unix)]
@@ -61,12 +64,14 @@ struct Fixture {
     root: PathBuf,
     xdg: PathBuf,
     _runtime_dir: RuntimeDir,
+    /// Removes the repository even when the test fails.
+    _base: TempDir,
 }
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let base = std::env::temp_dir().join(format!("hr-ipc-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+        // Not `hr-ipc-<name>-<pid>-<n>`: the runtime directory below takes that name.
+        let base = scratch(&format!("hr-ipc-{name}-repo"));
         let root = base.join("repo");
         fs::create_dir_all(root.join(".git")).unwrap();
         // A short private directory: the socket path must fit the limit under a long TMPDIR too.
@@ -75,6 +80,7 @@ impl Fixture {
             root: fs::canonicalize(root).unwrap(),
             xdg: runtime_dir.path().to_path_buf(),
             _runtime_dir: runtime_dir,
+            _base: base,
         }
     }
 
@@ -1087,6 +1093,10 @@ fn a_malformed_owner_is_refused() {
     );
 }
 
+/// How often a test runtime asks whether it is still needed.
+#[cfg(unix)]
+const TEST_LIFETIME_CHECK: Duration = Duration::from_millis(20);
+
 /// An owned runtime stops its accept loop and removes its socket once its last owner released
 /// and no connection is open; while a connection is open it keeps serving.
 #[cfg(unix)]
@@ -1096,8 +1106,11 @@ fn an_owned_runtime_stops_after_its_last_owner_released_and_the_last_connection_
     let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
     let lifetime = ipc::Lifetime::owned(ipc::DEFAULT_OWNER_TTL);
     lifetime.attach("s", None, std::time::Instant::now());
-    let mut runtime =
-        Running::start(Server::bind_with_lifetime(paths.clone(), None, lifetime).unwrap());
+    let mut runtime = Running::start(
+        Server::bind_with_lifetime(paths.clone(), None, lifetime)
+            .unwrap()
+            .with_lifetime_check(TEST_LIFETIME_CHECK),
+    );
     let mut stream = greeted(&runtime, &fixture);
 
     let released = exchange(
@@ -1105,7 +1118,7 @@ fn an_owned_runtime_stops_after_its_last_owner_released_and_the_last_connection_
         &request("runtime.release", Some(json!({"key": "s"}))),
     );
     assert_eq!(released.result.unwrap()["owned"], true);
-    thread::sleep(Duration::from_millis(1500));
+    thread::sleep(TEST_LIFETIME_CHECK * 10);
     assert!(
         paths.socket.exists(),
         "an open connection keeps the runtime"
@@ -1113,11 +1126,10 @@ fn an_owned_runtime_stops_after_its_last_owner_released_and_the_last_connection_
     drop(stream);
 
     let thread = runtime.thread.take().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while !thread.is_finished() && std::time::Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(50));
-    }
-    assert!(thread.is_finished(), "the owned runtime did not stop");
+    assert!(
+        eventually(|| thread.is_finished()),
+        "the owned runtime did not stop"
+    );
     thread.join().unwrap();
     assert!(!paths.socket.exists());
 }
@@ -1136,7 +1148,8 @@ fn an_owned_runtime_keeps_serving_while_the_store_is_busy() {
             Some(state_dir.clone()),
             ipc::Lifetime::owned(ipc::DEFAULT_OWNER_TTL),
         )
-        .unwrap(),
+        .unwrap()
+        .with_lifetime_check(TEST_LIFETIME_CHECK),
     );
     let mut stream = greeted(&runtime, &fixture);
     let acquired = exchange(
@@ -1159,7 +1172,7 @@ fn an_owned_runtime_keeps_serving_while_the_store_is_busy() {
         &request("runtime.release", Some(json!({"key": "s"}))),
     );
     drop(stream);
-    thread::sleep(Duration::from_millis(2500));
+    thread::sleep(TEST_LIFETIME_CHECK * 10);
 
     assert!(
         attached.result.unwrap()["busy"]

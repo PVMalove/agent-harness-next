@@ -38,6 +38,8 @@ pub struct Server {
     log: ServeLog,
     /// The timeout and the number of the connections.
     limits: Limits,
+    /// How often the accept loop asks whether an owned runtime is still needed.
+    lifetime_check: Duration,
     /// Holds the exclusive lock of this repository's runtime until the server is dropped.
     _lock: File,
     /// A shared lock on the runtime directory: `systemd-tmpfiles` never ages a directory that a
@@ -101,6 +103,7 @@ impl Server {
             purge_interval: PURGE_INTERVAL,
             log: ServeLog::stderr(),
             limits: Limits::default(),
+            lifetime_check: LIFETIME_CHECK,
             _lock: lock,
             _directory: directory,
         })
@@ -124,6 +127,13 @@ impl Server {
     #[must_use]
     pub fn with_io_timeout(mut self, timeout: Duration) -> Self {
         self.limits.io_timeout = timeout;
+        self
+    }
+
+    /// Ask whether an owned runtime is still needed every `interval` instead of once a second.
+    #[must_use]
+    pub fn with_lifetime_check(mut self, interval: Duration) -> Self {
+        self.lifetime_check = interval;
         self
     }
 
@@ -186,7 +196,7 @@ impl Server {
                     }
                 }
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    if checked.elapsed() >= LIFETIME_CHECK {
+                    if checked.elapsed() >= self.lifetime_check {
                         checked = Instant::now();
                         if self.no_longer_needed(checked) {
                             let _ = fs::remove_file(&self.paths.socket);
@@ -297,11 +307,9 @@ mod tests {
 
     use super::*;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("hr-dir-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    fn scratch(name: &str) -> crate::test_scratch::TempDir {
+        let dir = crate::test_scratch::scratch(&format!("hr-dir-{name}"));
+        fs::set_permissions(&*dir, fs::Permissions::from_mode(0o700)).unwrap();
         dir
     }
 
@@ -317,7 +325,6 @@ mod tests {
         secure_directory(&dir, own_uid()).unwrap();
 
         assert_eq!(mode(&dir), 0o700);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -331,7 +338,6 @@ mod tests {
 
         assert!(matches!(outcome, Err(StartError::ForeignDirectory(_))));
         assert_eq!(mode(&dir), 0o700);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -349,7 +355,6 @@ mod tests {
         assert_eq!(refused.code(), contracts::ErrorCode::UnauthorizedPeer);
         assert!(refused.remedy().contains("chmod 700"));
         assert_eq!(mode(&dir), 0o755);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -367,14 +372,13 @@ mod tests {
             matches!(&outcome, Err(StartError::UnsafeDirectory { reason, .. }) if reason.contains("symbolic link")),
             "{outcome:?}"
         );
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn a_parent_that_others_may_write_needs_the_sticky_bit() {
         let base = scratch("parent");
         let dir = base.join("harness");
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        fs::set_permissions(&*base, fs::Permissions::from_mode(0o777)).unwrap();
 
         let outcome = secure_directory(&dir, own_uid());
 
@@ -382,9 +386,8 @@ mod tests {
             matches!(&outcome, Err(StartError::UnsafeDirectory { reason, .. }) if reason.contains("sticky")),
             "{outcome:?}"
         );
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o1777)).unwrap();
+        fs::set_permissions(&*base, fs::Permissions::from_mode(0o1777)).unwrap();
         secure_directory(&dir, own_uid()).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
-        let _ = fs::remove_dir_all(&base);
+        fs::set_permissions(&*base, fs::Permissions::from_mode(0o700)).unwrap();
     }
 }

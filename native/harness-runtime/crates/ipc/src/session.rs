@@ -810,23 +810,21 @@ fn malformed(operation_id: &str, detail: &str) -> Reply {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use contracts::Status;
 
     use super::*;
+    use crate::test_scratch::TempDir;
 
     const NOW: u64 = 1_000;
 
-    /// A scratch directory with a `.git` directory: the root of a repository.
-    fn scratch_repository(name: &str) -> PathBuf {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let base =
-            std::env::temp_dir().join(format!("hr-session-{name}-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+    /// A scratch directory with a `.git` directory: the root of a repository, removed with the
+    /// returned guard.
+    fn scratch_repository(name: &str) -> (TempDir, PathBuf) {
+        let base = crate::test_scratch::scratch(&format!("hr-session-{name}"));
         fs::create_dir_all(base.join("repo/.git")).unwrap();
-        canonical(&base.join("repo")).unwrap()
+        let root = canonical(&base.join("repo")).unwrap();
+        (base, root)
     }
 
     fn shared_for(root: &Path) -> Shared {
@@ -842,10 +840,11 @@ mod tests {
         }
     }
 
-    /// A server state and the root of the repository it serves, the root a client says in `hello`.
-    fn setup() -> (Shared, PathBuf) {
-        let root = scratch_repository("shared");
-        (shared_for(&root), root)
+    /// A server state, the root of the repository it serves, the root a client says in `hello`,
+    /// and the guard that removes the repository.
+    fn setup() -> (Shared, PathBuf, TempDir) {
+        let (base, root) = scratch_repository("shared");
+        (shared_for(&root), root, base)
     }
 
     fn hello_body(client_root: &Path, token: &str, min: u32, max: u32) -> Vec<u8> {
@@ -888,7 +887,7 @@ mod tests {
 
     #[test]
     fn hello_with_the_token_negotiates_the_version_and_names_the_server() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "secret", 1, 1), NOW);
 
@@ -901,7 +900,7 @@ mod tests {
 
     #[test]
     fn the_debug_form_of_shared_never_shows_the_token() {
-        let (shared, _) = setup();
+        let (shared, _, _dir) = setup();
 
         let shown = format!("{shared:?}");
 
@@ -911,7 +910,7 @@ mod tests {
 
     #[test]
     fn a_wrong_token_is_unauthorized_and_closes_the_connection() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "guess", 1, 1), NOW);
 
@@ -921,7 +920,7 @@ mod tests {
 
     #[test]
     fn an_incompatible_major_is_protocol_unsupported_with_both_versions() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "secret", 2, 2), NOW);
 
@@ -934,8 +933,8 @@ mod tests {
 
     #[test]
     fn hello_for_another_repository_is_refused() {
-        let (shared, _) = setup();
-        let other = scratch_repository("other");
+        let (shared, _, _dir) = setup();
+        let (_other_dir, other) = scratch_repository("other");
 
         let reply = Session::new().handle(&shared, &hello_body(&other, "secret", 1, 1), NOW);
 
@@ -944,7 +943,7 @@ mod tests {
 
     #[test]
     fn hello_from_a_path_that_is_no_repository_is_refused() {
-        let (shared, _) = setup();
+        let (shared, _, _dir) = setup();
 
         let reply = Session::new().handle(
             &shared,
@@ -957,7 +956,7 @@ mod tests {
 
     #[test]
     fn hello_from_a_linked_worktree_is_the_same_repository() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let git_dir = root.join(".git/worktrees/linked");
         fs::create_dir_all(&git_dir).unwrap();
         fs::write(git_dir.join("commondir"), "../..\n").unwrap();
@@ -984,7 +983,7 @@ mod tests {
 
     #[test]
     fn an_authenticated_status_request_is_served() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "status", NOW + 1), NOW);
@@ -996,7 +995,7 @@ mod tests {
 
     #[test]
     fn status_answers_the_search_path_of_the_serve_environment() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "status", NOW + 1), NOW);
@@ -1020,7 +1019,7 @@ mod tests {
 
     #[test]
     fn an_authenticated_shutdown_answers_the_pid_and_requests_the_stop() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
         assert!(!session.stop_requested());
 
@@ -1036,7 +1035,7 @@ mod tests {
 
     #[test]
     fn hello_lists_shutdown_among_the_features() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "secret", 1, 1), NOW);
 
@@ -1049,7 +1048,7 @@ mod tests {
 
     #[test]
     fn an_unknown_operation_is_named() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "launch", NOW + 1), NOW);
@@ -1060,7 +1059,7 @@ mod tests {
 
     #[test]
     fn every_operation_hello_can_list_is_dispatched() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         // A state directory makes the supervisor serve its operations; without a payload or a
         // store every operation answers its own refusal, never `unknown_operation`.
         shared.state_dir = Some(root.join(".harness/orchestration/state"));
@@ -1090,7 +1089,7 @@ mod tests {
 
     #[test]
     fn a_capability_feature_is_no_operation() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(".harness/orchestration/state"));
         let mut session = authenticated(&shared, &root);
 
@@ -1115,7 +1114,7 @@ mod tests {
 
     #[test]
     fn another_major_after_hello_is_protocol_unsupported() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(2, "status", NOW + 1), NOW);
@@ -1125,7 +1124,7 @@ mod tests {
 
     #[test]
     fn an_unknown_request_field_is_malformed_and_keeps_the_operation_id() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
         let body = serde_json::to_vec(&json!({
             "protocol_version": {"major": 1, "minor": 0},
@@ -1153,7 +1152,7 @@ mod tests {
 
     #[test]
     fn a_passed_request_deadline_is_deadline_exceeded() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "status", NOW - 1), NOW);
@@ -1185,9 +1184,9 @@ mod tests {
     }
 
     /// A runtime that serves the state directory of a repository whose state was cut over to the
-    /// store: the fixture state of the Python 1.x ledger, migrated.
-    fn serving_a_store() -> (Shared, PathBuf, String) {
-        let root = scratch_repository("store");
+    /// store: the fixture state of the Python 1.x ledger, migrated; the guard removes it.
+    fn serving_a_store() -> (Shared, PathBuf, String, TempDir) {
+        let (dir, root) = scratch_repository("store");
         let state_dir = root.join(".harness/orchestration/state");
         let fixture =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../state/tests/fixtures/legacy_v3");
@@ -1209,7 +1208,7 @@ mod tests {
         let outcome = state::migrate::run(&root, &approval).unwrap();
         let mut shared = shared_for(&root);
         shared.state_dir = Some(state_dir);
-        (shared, root, outcome.authority.store_id)
+        (shared, root, outcome.authority.store_id, dir)
     }
 
     fn copy_tree(from: &Path, to: &Path) {
@@ -1227,7 +1226,7 @@ mod tests {
 
     #[test]
     fn a_runtime_that_serves_no_state_does_not_know_state_read() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &read_body(json!({}), None), NOW);
@@ -1237,7 +1236,7 @@ mod tests {
 
     #[test]
     fn before_the_cutover_hello_names_no_store_and_state_read_is_not_found() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(".harness/orchestration/state"));
         let mut session = Session::new();
 
@@ -1259,7 +1258,7 @@ mod tests {
 
     #[test]
     fn after_the_cutover_hello_names_the_store_and_state_read_answers_records_and_the_revision() {
-        let (shared, root, store_id) = serving_a_store();
+        let (shared, root, store_id, _dir) = serving_a_store();
         let mut session = Session::new();
 
         let hello = session.handle(&shared, &hello_body(&root, "secret", 1, 1), NOW);
@@ -1304,7 +1303,7 @@ mod tests {
 
     #[test]
     fn a_stale_revision_is_a_retryable_revision_conflict() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &read_body(json!({}), Some(9)), NOW);
@@ -1326,7 +1325,7 @@ mod tests {
 
     #[test]
     fn a_runtime_that_serves_no_state_does_not_know_state_write() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &write_body("w", json!([])), NOW);
@@ -1336,7 +1335,7 @@ mod tests {
 
     #[test]
     fn state_write_commits_and_answers_the_revisions_and_the_audit_revision() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
         let mutation = json!([{
             "op": "create",
@@ -1368,7 +1367,7 @@ mod tests {
 
     #[test]
     fn state_validate_answers_the_mode_and_refuses_a_payload_it_does_not_define() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let ordinary = session.handle(&shared, &validate_body(json!({})), NOW);
@@ -1388,7 +1387,7 @@ mod tests {
 
     #[test]
     fn a_refused_state_write_answers_the_typed_error_of_the_store() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(
@@ -1442,7 +1441,7 @@ mod tests {
 
     #[test]
     fn the_worktree_operations_are_routed_to_their_own_refusals() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 8);
         let outside = json!({"path": root.join("elsewhere")});
@@ -1462,7 +1461,7 @@ mod tests {
 
     #[test]
     fn a_worktree_operation_of_a_runtime_that_serves_no_state_is_an_invariant_violation() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated_at(&shared, &root, 8);
         let payload = json!({"path": root.join(".harness/.sandboxes/worktrees/issue-1")});
 
@@ -1477,7 +1476,7 @@ mod tests {
 
     #[test]
     fn a_worktree_operation_from_an_older_protocol_minor_is_protocol_unsupported() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 7);
 
@@ -1493,7 +1492,7 @@ mod tests {
 
     #[test]
     fn a_worktree_change_from_protocol_minor_8_is_protocol_unsupported() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 8);
 
@@ -1509,7 +1508,7 @@ mod tests {
 
     #[test]
     fn a_worktree_commit_is_routed_to_its_own_refusals() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 9);
         let outside = json!({"path": root.join("elsewhere"), "message": "feat: x"});
@@ -1533,7 +1532,7 @@ mod tests {
 
     #[test]
     fn an_unknown_payload_field_of_state_read_is_malformed() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &read_body(json!({"surprise": true}), None), NOW);

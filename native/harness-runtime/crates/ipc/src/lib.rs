@@ -22,6 +22,9 @@ mod session;
 #[cfg(all(test, unix))]
 #[path = "../tests/support/runtime_dir.rs"]
 mod test_runtime_dir;
+#[cfg(test)]
+#[path = "../tests/support/scratch.rs"]
+mod test_scratch;
 mod token;
 mod worktree;
 
