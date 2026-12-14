@@ -38,8 +38,10 @@ FAKE_OBSERVABLE_ACP = textwrap.dedent(
 
     def save():
         if trace_path:
-            with open(trace_path, "w", encoding="utf-8") as fh:
+            tmp_trace = f"{trace_path}.{os.getpid()}.tmp"
+            with open(tmp_trace, "w", encoding="utf-8") as fh:
                 json.dump(trace, fh)
+            os.replace(tmp_trace, trace_path)
 
     def send(obj):
         sys.stdout.write(json.dumps(obj) + "\\n")
