@@ -204,6 +204,7 @@ pub(crate) fn take_lock(paths: &RuntimePaths) -> Result<File, StartError> {
 /// `StartError::AlreadyRunning` when a runtime serves the repository; `StartError::Io` when the
 /// runtime directory or the lock file cannot be created; `StartError::ForeignDirectory` or
 /// `StartError::UnsafeDirectory` for a runtime directory that is not private to this user.
+#[must_use = "the instance lock is released when the returned file is dropped"]
 pub fn hold_instance_lock(paths: &RuntimePaths) -> Result<File, StartError> {
     secure_directory(&paths.dir, crate::paths::process_uid())?;
     take_lock(paths)

@@ -203,6 +203,7 @@ fn judge(identity: &Identity) -> Verdict {
 
 /// Counts one open connection of a [`Lifetime`].
 #[derive(Debug)]
+#[must_use = "the connection is counted only while the guard lives"]
 pub struct ConnectionGuard(std::sync::Arc<Lifetime>);
 
 impl Drop for ConnectionGuard {
