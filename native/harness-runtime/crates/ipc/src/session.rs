@@ -210,20 +210,17 @@ impl Session {
             return unknown_operation(&request);
         }
         match request.operation.as_str() {
-            "status" => Reply {
-                response: Response::ok(
-                    &request.operation_id,
-                    json!({
-                        "state": "serving",
-                        "pid": std::process::id(),
-                        "repo_id": shared.repo_id,
-                        // The PATH the workers this runtime spawns resolve their binaries on.
-                        "search_path": std::env::var_os("PATH")
-                            .map(|v| v.to_string_lossy().into_owned()),
-                    }),
-                ),
-                close: false,
-            },
+            "status" => ok(
+                &request.operation_id,
+                json!({
+                    "state": "serving",
+                    "pid": std::process::id(),
+                    "repo_id": shared.repo_id,
+                    // The PATH the workers this runtime spawns resolve their binaries on.
+                    "search_path": std::env::var_os("PATH")
+                        .map(|v| v.to_string_lossy().into_owned()),
+                }),
+            ),
             // The same stop as SIGTERM (`harness-runtime stop`): the connection closes after the
             // answer, and the executions outlive the runtime.
             "shutdown" => {
@@ -358,10 +355,7 @@ impl Session {
             store_id,
             features,
         };
-        Reply {
-            response: Response::ok(id, json!(result)),
-            close: false,
-        }
+        ok(id, json!(result))
     }
 }
 
@@ -456,10 +450,7 @@ fn runtime_attach(shared: &Shared, request: &Request) -> Reply {
         .attach(key, identity, std::time::Instant::now());
     let mut result = shared.lifetime.describe(&busy(shared));
     result["attached"] = json!(attached);
-    Reply {
-        response: Response::ok(id, result),
-        close: false,
-    }
+    ok(id, result)
 }
 
 /// `runtime.release`: remove the owner `key`. It never stops the runtime by itself: the accept
@@ -473,19 +464,13 @@ fn runtime_release(shared: &Shared, request: &Request) -> Reply {
     let released = shared.lifetime.release(key);
     let mut result = shared.lifetime.describe(&busy(shared));
     result["released"] = json!(released);
-    Reply {
-        response: Response::ok(id, result),
-        close: false,
-    }
+    ok(id, result)
 }
 
 /// The reply of an execution operation (ADR 0022).
 fn answer(request: &Request, outcome: Result<Value, ErrorBody>) -> Reply {
     match outcome {
-        Ok(result) => Reply {
-            response: Response::ok(&request.operation_id, result),
-            close: false,
-        },
+        Ok(result) => ok(&request.operation_id, result),
         Err(error) => failure(&request.operation_id, error, false),
     }
 }
@@ -506,15 +491,33 @@ const _: () = assert!(PAGE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
 /// The `protocol_unsupported` refusal of a `state.read` payload field that needs the protocol
 /// minor `required`.
 fn newer_read_field(id: &str, field: &str, negotiated_minor: u32, required: u32) -> Reply {
+    newer_minor(
+        id,
+        &format!("the {field} of state.read"),
+        "read again",
+        negotiated_minor,
+        required,
+    )
+}
+
+/// The `protocol_unsupported` refusal of `subject`, which needs the protocol minor `required`; the
+/// remedy ends with `retry`.
+fn newer_minor(
+    id: &str,
+    subject: &str,
+    retry: &str,
+    negotiated_minor: u32,
+    required: u32,
+) -> Reply {
     failure(
         id,
         ErrorBody::new(
             ErrorCode::ProtocolUnsupported,
             FailureDomain::Tooling,
             false,
-            format!("the {field} of state.read needs a newer protocol minor"),
+            format!("{subject} needs a newer protocol minor"),
             format!(
-                "update harness or harness-runtime so that both speak protocol 1.{required}, then read again"
+                "update harness or harness-runtime so that both speak protocol 1.{required}, then {retry}"
             ),
         )
         .with_fact("negotiated_minor", negotiated_minor)
@@ -540,17 +543,7 @@ fn state_read(shared: &Shared, request: &Request, negotiated_minor: u32) -> Repl
         return newer_read_field(id, "page", negotiated_minor, PAGE_SINCE_MINOR);
     }
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match shared.snapshots.read(
         state_dir,
@@ -672,23 +665,10 @@ fn read_refusal(id: &str, error: state::read::ReadError) -> Reply {
 fn qa_lane_inspect(shared: &Shared, request: &Request) -> Reply {
     let id = &request.operation_id;
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::lease::inspect(state_dir) {
-        Ok(answer) => Reply {
-            response: Response::ok(id, answer),
-            close: false,
-        },
+        Ok(answer) => ok(id, answer),
         Err(error) => read_refusal(id, error),
     }
 }
@@ -699,23 +679,10 @@ fn qa_lane_inspect(shared: &Shared, request: &Request) -> Reply {
 fn qa_evidence_verify(shared: &Shared, request: &Request) -> Reply {
     let id = &request.operation_id;
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::qa_evidence::verify(state_dir, request.payload.as_ref()) {
-        Ok(answer) => Reply {
-            response: Response::ok(id, answer),
-            close: false,
-        },
+        Ok(answer) => ok(id, answer),
         Err(error) => read_refusal(id, error),
     }
 }
@@ -724,17 +691,7 @@ fn qa_evidence_verify(shared: &Shared, request: &Request) -> Reply {
 fn state_write(shared: &Shared, request: &Request, peer_pid: Option<u32>) -> Reply {
     let id = &request.operation_id;
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::write::write_for(state_dir, request, peer_pid) {
         Ok(written) => {
@@ -764,23 +721,10 @@ fn state_validate(shared: &Shared, request: &Request) -> Reply {
         Some(_) => return malformed(id, "the payload is {\"full\": <bool>} or none"),
     };
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::validate::validate(state_dir, full) {
-        Ok(result) => Reply {
-            response: Response::ok(id, result),
-            close: false,
-        },
+        Ok(result) => ok(id, result),
         Err(error) => failure(id, error, false),
     }
 }
@@ -808,21 +752,12 @@ fn worktree_operation(
     serve: fn(Option<&Path>, Option<&Value>) -> Result<Value, ErrorBody>,
 ) -> Reply {
     if negotiated_minor < since {
-        return failure(
+        return newer_minor(
             &request.operation_id,
-            ErrorBody::new(
-                ErrorCode::ProtocolUnsupported,
-                FailureDomain::Tooling,
-                false,
-                format!(
-                    "the operation {} needs a newer protocol minor",
-                    request.operation
-                ),
-                format!("update harness or harness-runtime so that both speak protocol 1.{since}, then send the request again"),
-            )
-            .with_fact("negotiated_minor", negotiated_minor)
-            .with_fact("required_minor", since),
-            false,
+            &format!("the operation {}", request.operation),
+            "send the request again",
+            negotiated_minor,
+            since,
         );
     }
     answer(
@@ -838,6 +773,29 @@ fn serves_repository(shared: &Shared, client_root: &str) -> bool {
     canonical(Path::new(client_root))
         .and_then(|root| git_common_dir(&root).map_err(std::io::Error::other))
         .is_ok_and(|common| repo_id(&common) == shared.repo_id)
+}
+
+/// The `ok` answer `result`; the connection stays open.
+fn ok(id: &str, result: Value) -> Reply {
+    Reply {
+        response: Response::ok(id, result),
+        close: false,
+    }
+}
+
+/// The refusal of a store operation by a runtime that serves no state.
+fn no_state(id: &str) -> Reply {
+    failure(
+        id,
+        ErrorBody::new(
+            ErrorCode::NotFound,
+            FailureDomain::Policy,
+            false,
+            "this runtime serves no state",
+            "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
+        ),
+        false,
+    )
 }
 
 fn malformed(operation_id: &str, detail: &str) -> Reply {

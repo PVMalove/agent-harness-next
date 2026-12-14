@@ -18,8 +18,8 @@ use crate::lifetime::Lifetime;
 use crate::paths::RuntimePaths;
 use crate::peer::{PeerId, own_uid, peer_pid, peer_uid, same_user};
 use crate::server::{
-    ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context, secure_directory,
-    serve_connection, spawn_connection, take_lock,
+    ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
+    remove_if_present, secure_directory, serve_connection, spawn_connection, take_lock,
 };
 use crate::session::Shared;
 use crate::token::generate_token;
@@ -240,27 +240,12 @@ fn hold_directory(dir: &Path) -> Result<File, StartError> {
 
 /// With the lock held, a socket file in the way is left by a runtime that died.
 fn remove_stale_socket(socket: &Path) -> Result<(), StartError> {
-    match fs::remove_file(socket) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(io_context(format!(
-            "cannot remove the stale socket {}",
-            socket.display()
-        ))(err)),
-    }
+    remove_if_present(socket, "cannot remove the stale socket")
 }
 
 /// Write the token to a new file that is `0600` from its creation.
 fn write_token(path: &Path, token: &str) -> Result<(), StartError> {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => {
-            return Err(io_context(format!("cannot replace {}", path.display()))(
-                err,
-            ));
-        }
-    }
+    remove_if_present(path, "cannot replace")?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)

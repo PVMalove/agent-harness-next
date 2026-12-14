@@ -20,8 +20,8 @@ use crate::lifetime::Lifetime;
 use crate::paths::RuntimePaths;
 use crate::peer::{PeerId, same_user};
 use crate::server::{
-    ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context, serve_connection,
-    spawn_connection, take_lock,
+    ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
+    remove_if_present, serve_connection, spawn_connection, take_lock,
 };
 use crate::session::Shared;
 use crate::token::generate_token;
@@ -193,15 +193,7 @@ impl Drop for Server {
 
 /// Write the token to a new file that only the user can access from its creation.
 fn write_token(path: &Path, token: &str, sid: &str) -> Result<(), StartError> {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => {
-            return Err(io_context(format!("cannot replace {}", path.display()))(
-                err,
-            ));
-        }
-    }
+    remove_if_present(path, "cannot replace")?;
     let mut file = create_private_file(path, sid)
         .map_err(io_context(format!("cannot create {}", path.display())))?;
     file.write_all(token.as_bytes())

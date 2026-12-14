@@ -135,6 +135,16 @@ impl From<PathError> for StartError {
 
 const FOREIGN_REMEDY: &str = "remove the runtime directory, or set XDG_RUNTIME_DIR to a private directory of this user, then repeat the command";
 
+/// Remove the file at `path` when it exists; `failed` starts the message of a refusal, such as
+/// `cannot replace`.
+pub(crate) fn remove_if_present(path: &Path, failed: &str) -> Result<(), StartError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(io_context(format!("{failed} {}", path.display()))(err)),
+    }
+}
+
 pub(crate) fn io_context(context: impl Into<String>) -> impl FnOnce(io::Error) -> StartError {
     let context = context.into();
     move |source| StartError::Io { context, source }
