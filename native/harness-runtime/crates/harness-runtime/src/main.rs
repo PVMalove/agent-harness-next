@@ -61,16 +61,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use contracts::{ErrorBody, ErrorCode, Response, Status};
-use ipc::{Environment, RuntimePaths, Server, StartError, resolve_paths};
+use contracts::{ErrorBody, ErrorCode};
+use ipc::{Client, ClientError, Environment, RuntimePaths, Server, StartError, resolve_paths};
 use serde_json::json;
 
 const EXIT_FAILED: u8 = 1;
 const EXIT_REFUSED: u8 = 2;
 /// How long `stop` waits for a runtime to answer or to let the instance lock go.
 const STOP_WAIT: Duration = Duration::from_secs(30);
-/// How long one IPC exchange of `stop` may take.
-const IPC_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often `stop` looks at the instance lock again.
 const LOCK_POLL: Duration = Duration::from_millis(25);
 const USAGE: &str = "usage: harness-runtime serve [--repo <path>] [--owner-session <key> \
@@ -526,49 +524,6 @@ enum Stopped {
     Stopped(u64),
 }
 
-/// The client end of the runtime's IPC.
-#[cfg(unix)]
-fn connect(paths: &RuntimePaths) -> std::io::Result<std::os::unix::net::UnixStream> {
-    let stream = std::os::unix::net::UnixStream::connect(&paths.socket)?;
-    stream.set_read_timeout(Some(IPC_TIMEOUT))?;
-    stream.set_write_timeout(Some(IPC_TIMEOUT))?;
-    Ok(stream)
-}
-
-/// The client end of the runtime's IPC: the `socket` of a Windows runtime is its pipe name.
-#[cfg(windows)]
-fn connect(paths: &RuntimePaths) -> std::io::Result<platform_ffi::PipeConnection> {
-    let name = paths
-        .socket
-        .to_str()
-        .ok_or_else(|| std::io::Error::other("the pipe name is not UTF-8"))?;
-    let mut pipe = platform_ffi::connect_client(name, IPC_TIMEOUT)?;
-    pipe.set_timeout(Some(IPC_TIMEOUT));
-    Ok(pipe)
-}
-
-/// One request and its response over `stream`.
-fn exchange(
-    stream: &mut (impl std::io::Read + Write),
-    operation: &str,
-    payload: Option<serde_json::Value>,
-) -> Result<Response, String> {
-    let deadline = state::time::now_millis() + u64::try_from(IPC_TIMEOUT.as_millis()).unwrap_or(0);
-    let mut request = json!({
-        "protocol_version": contracts::PROTOCOL_VERSION,
-        "operation_id": format!("{operation}-{}", std::process::id()),
-        "operation": operation,
-        "request_deadline": deadline,
-    });
-    if let Some(payload) = payload {
-        request["payload"] = payload;
-    }
-    let body = contracts::encode(&request).map_err(|err| err.to_string())?;
-    contracts::write_frame(stream, &body).map_err(|err| err.to_string())?;
-    let answer = contracts::read_frame(stream).map_err(|err| err.to_string())?;
-    contracts::decode(&answer).map_err(|err| err.to_string())
-}
-
 /// A refusal the runtime answered, with its own code and remedy.
 fn refused_by_runtime(error: &ErrorBody) -> Failure {
     Failure::Refused(Report::new(error.code, &error.message, &error.remedy))
@@ -584,23 +539,21 @@ fn unavailable(detail: impl std::fmt::Display) -> Failure {
     ))
 }
 
-/// The result of a successful answer, or the failure the answer stands for. A runtime that does
-/// not know `shutdown` predates `harness-runtime stop`: only a signal stops it.
-fn answer(response: Result<Response, String>) -> Result<serde_json::Value, Failure> {
-    let response = response.map_err(unavailable)?;
-    match (response.status, response.result, response.error) {
-        (Status::Ok, result, _) => Ok(result.unwrap_or_default()),
-        (_, _, Some(error)) if error.code == ErrorCode::UnknownOperation => {
-            Err(Failure::Refused(Report::new(
+/// The failure a client error stands for. A runtime that does not know `shutdown` predates
+/// `harness-runtime stop`: only a signal stops it.
+fn client_failure(error: ClientError) -> Failure {
+    match error {
+        ClientError::Refused(error) if error.code == ErrorCode::UnknownOperation => {
+            Failure::Refused(Report::new(
                 error.code,
                 "the runtime of this repository is older than `harness-runtime stop` and does \
                  not serve shutdown",
                 "stop the process of `harness-runtime serve` with SIGTERM (Ctrl+Break on \
                  Windows) once, then start the runtime again",
-            )))
+            ))
         }
-        (_, _, Some(error)) => Err(refused_by_runtime(&error)),
-        (_, _, None) => Err(unavailable("an error without a body")),
+        ClientError::Refused(error) => refused_by_runtime(&error),
+        ClientError::NotRunning(reason) | ClientError::Failed(reason) => unavailable(reason),
     }
 }
 
@@ -615,31 +568,21 @@ fn stop(args: &Args) -> Result<Stopped, Failure> {
     let deadline = Instant::now() + STOP_WAIT;
     // A runtime that is starting or stopping holds the lock without its socket or its token: a
     // repeated stop waits for either the lock to go or the runtime to answer.
-    let (token, mut stream) = loop {
+    let mut client = loop {
         match ipc::hold_instance_lock(&paths) {
             Ok(_free) => return Ok(Stopped::NotRunning),
             Err(StartError::AlreadyRunning(_)) => {}
             Err(err) => return Err(refused(err)),
         }
-        let found =
-            std::fs::read_to_string(&paths.token).and_then(|token| Ok((token, connect(&paths)?)));
-        match found {
-            Ok(found) => break found,
-            Err(err) if Instant::now() >= deadline => return Err(unavailable(err)),
-            Err(_) => std::thread::sleep(LOCK_POLL),
+        match Client::connect(&paths, &repo) {
+            Ok(client) => break client,
+            Err(ClientError::NotRunning(_)) if Instant::now() < deadline => {
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(err) => return Err(client_failure(err)),
         }
     };
-    let hello = json!({
-        "protocol": {
-            "min": {"major": contracts::PROTOCOL_VERSION.major, "minor": 0},
-            "max": contracts::PROTOCOL_VERSION,
-        },
-        "client_version": env!("CARGO_PKG_VERSION"),
-        "repo_root": repo,
-        "token": token.trim(),
-    });
-    answer(exchange(&mut stream, "hello", Some(hello)))?;
-    let pid = answer(exchange(&mut stream, "shutdown", None))?["pid"]
+    let pid = client.call("shutdown", None).map_err(client_failure)?["pid"]
         .as_u64()
         .ok_or_else(|| unavailable("the answer to shutdown names no pid"))?;
     wait_until_free(&paths)?;
