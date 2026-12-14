@@ -227,7 +227,12 @@ def _adaptive_continuation_policy(config: JsonObject) -> JsonObject:
     """Adaptive-policy thresholds for a planned-trigger continuation. Project-configurable per
     AC5; an absent or partially-specified `adaptive_continuation_policy` falls back to the
     documented defaults field by field, the same tolerance `_default_config` gives every other
-    zero-configuration project."""
+    zero-configuration project.
+
+    When `context_package_policy.max_tokens` is explicitly configured above `context_limit`
+    (bounded by `context_window_tokens - reserved_prompt_tokens`), the effective `context_limit`
+    follows `max_tokens` so dispatch admission, brief budget, `context_warn_ratio`, and context
+    pressure warnings stay aligned with the built Context Package (#1486)."""
     policy = config.get("adaptive_continuation_policy")
     resolved = dict(DEFAULT_ADAPTIVE_CONTINUATION_POLICY)
     if isinstance(policy, dict):
@@ -244,6 +249,36 @@ def _adaptive_continuation_policy(config: JsonObject) -> JsonObject:
             and 0 < ratio <= 1
         ):
             resolved["context_warn_ratio"] = ratio
+    package_cfg = config.get("context_package_policy")
+    if isinstance(package_cfg, dict):
+        explicit_max = package_cfg.get("max_tokens")
+        if (
+            isinstance(explicit_max, int)
+            and not isinstance(explicit_max, bool)
+            and explicit_max >= 1
+        ):
+            window = package_cfg.get(
+                "context_window_tokens",
+                DEFAULT_CONTEXT_PACKAGE_POLICY["context_window_tokens"],
+            )
+            reserve = package_cfg.get(
+                "reserved_prompt_tokens",
+                DEFAULT_CONTEXT_PACKAGE_POLICY["reserved_prompt_tokens"],
+            )
+            available = (
+                window - reserve
+                if isinstance(window, int)
+                and not isinstance(window, bool)
+                and isinstance(reserve, int)
+                and not isinstance(reserve, bool)
+                and window > reserve
+                else None
+            )
+            ceiling = (
+                min(explicit_max, available) if available is not None else explicit_max
+            )
+            if ceiling > resolved["context_limit"]:
+                resolved["context_limit"] = ceiling
     return resolved
 
 

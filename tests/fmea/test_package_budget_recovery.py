@@ -209,3 +209,77 @@ def test_repo_map_budget_exceeded_recovers_with_a_fitting_limit(
     _assert_fmea(caught.value, FmeaId.REPO_MAP_BUDGET_EXCEEDED)
 
     assert build_map(repo, commit, fitting[0], [], fitting[1])
+
+
+@pytest.mark.fmea
+def test_context_package_exceeds_role_budget_recovers_with_fitting_policy(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    import sys
+
+    from harness.orchestration import coordinator
+    from tests.orchestration import test_coordinator as coordinator_tests
+
+    fixture = coordinator_tests.CoordinatorLedgerMigrationTests()
+    fixture.setUp()
+    try:
+        fixture._configure_project(adaptive_continuation_policy={"context_limit": 1})
+        batch = fixture._create_batch()
+        batch_id = batch["batch_id"]
+        fixture._approve_batch(batch_id)
+
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "coordinator.py",
+                "--repo",
+                str(fixture.repo),
+                "--state-dir",
+                str(fixture.state_dir),
+                "dispatch",
+                "propose",
+                "--batch",
+                batch_id,
+                "--role",
+                "architect",
+                "--runtime",
+                "claude",
+                "--model",
+                "sonnet",
+                "--effort",
+                "high",
+            ],
+        )
+        assert coordinator.main() == 2
+        captured = capsys.readouterr()
+        entry = find_entry(FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET)
+        assert entry is not None
+        assert (
+            f"FMEA: {FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET.value} ({entry.title})"
+            in captured.err
+        )
+        assert "context_limit=1" in captured.err
+        assert "max_tokens=200000" in captured.err
+        assert entry.recovery in captured.err
+
+        # Owner raises context_package_policy.max_tokens (within window headroom);
+        # retrying `dispatch propose` on the same batch succeeds with the effective role budget.
+        fixture._configure_project(
+            context_package_policy={
+                "max_tokens": 200_000,
+                "context_window_tokens": 250_000,
+                "reserved_prompt_tokens": 20_000,
+            },
+            adaptive_continuation_policy={"context_limit": 1},
+        )
+        assert coordinator.main() == 0
+        recovered = capsys.readouterr()
+        assert "WARN:" in recovered.err
+        payload = json.loads(recovered.out)
+        assert payload["transition_digest"]
+        created = fixture._create_architect_dispatch(batch_id)
+        assert created["brief"]["context_budget"] == 200_000
+    finally:
+        fixture.tearDown()
