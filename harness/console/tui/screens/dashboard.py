@@ -474,6 +474,7 @@ class DashboardScreen(ConsoleShell):
         self._data: DashboardData | None = None
         self._online = False
         self._banner: brand.BannerInfo | None = None
+        self._stop_events: Callable[[], None] | None = None
         self._sections: dict[str, Callable[[], Screen[None]]] = {
             "Diagnostics": self._diagnostics,
             "Harness": self._harness,
@@ -494,6 +495,55 @@ class DashboardScreen(ConsoleShell):
     def on_mount(self) -> None:
         super().on_mount()
         self._refresh_titles()
+        self._subscribe_events()
+
+    def _subscribe_events(self) -> None:
+        subscribe = getattr(self._home_client, "subscribe_orchestration", None)
+        if not callable(subscribe):
+            return
+
+        def on_events(events: list[dict[str, object]]) -> None:
+            if not events:
+                return
+            call_from_worker(self, self._refresh_live)
+
+        self._stop_events = subscribe(on_events)
+
+    def _refresh_live(self) -> None:
+        """Silently refresh Home snapshot and active sessions after an orchestration event."""
+        if not self.is_mounted:
+            return
+        repo, online = self.repo, self._online
+
+        def work() -> None:
+            try:
+                snapshot = self._home_client.home(force=False, online=online)
+                stages = self._home_sessions()
+            except Exception:
+                return
+
+            async def apply() -> None:
+                if not self.is_mounted or self.repo != repo:
+                    return
+                self._apply(snapshot, online=online)
+                await self._replace_sessions(stages)
+
+            call_from_worker(self, apply)
+
+        self.run_worker(work, thread=True, exclusive=True, group="dashboard-live")
+
+    async def _replace_sessions(self, stages: list[reports.StageEntry]) -> None:
+        card = self.query_one("#home-sessions-card", SectionCard)
+        card.set_note(str(len(stages)))
+        list_view = self.query_one("#home-sessions", ListView)
+        await list_view.clear()
+        for stage in stages:
+            await list_view.append(
+                ListItem(
+                    Static(self._session_row(stage), classes="no-i18n"),
+                    name=stage.dispatch_id,
+                )
+            )
 
     def on_resize(self, event: events.Resize) -> None:
         super().on_resize(event)
@@ -873,6 +923,10 @@ class DashboardScreen(ConsoleShell):
 
     def on_unmount(self) -> None:
         """Отменяет фоновые воркеры при размонтировании экрана."""
+        stop = self._stop_events
+        self._stop_events = None
+        if stop is not None:
+            stop()
         self._title_generation += 1
         self.workers.cancel_node(self)
 

@@ -412,6 +412,11 @@ def compose(
     # hand in stand-ins for the services.
     if isinstance(jobs, JobService) and isinstance(screens, ScreenService):
         jobs.on_finished(screens.job_finished)
+    if isinstance(events, OrchestrationEvents):
+        if isinstance(screens, ScreenService):
+            events.on_events(screens.orchestration_changed)
+        if isinstance(snapshots, SnapshotService):
+            events.on_events(snapshots.invalidate)
     return Composition(
         snapshots,
         jobs,

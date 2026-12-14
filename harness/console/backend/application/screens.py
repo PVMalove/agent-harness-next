@@ -232,6 +232,12 @@ class ScreenService:
         self._skill_profiles: _Source[dict[str, object]] = _Source(ttl, clock)
         self._pages = TextPages()
 
+    def orchestration_changed(self) -> None:
+        """Drop orchestration-backed caches when the event poller records transitions."""
+        self._ledger.drop()
+        self._history.drop()
+        self._fmea.drop()
+
     async def _paged(
         self, payload: object, cached: bool = False, age: float = 0.0
     ) -> Paged:
