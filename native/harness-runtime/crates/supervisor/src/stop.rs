@@ -63,6 +63,12 @@ const KILL_PROOF_SECONDS: i64 = 30;
 const RECORD_ATTEMPTS: u32 = 120;
 const RECORD_RETRY: Duration = Duration::from_millis(500);
 
+/// The time `seconds` after the time `at`, both in microseconds; a far time saturates instead of
+/// wrapping around.
+fn after_seconds(at: i64, seconds: i64) -> i64 {
+    at.saturating_add(seconds.saturating_mul(1_000_000))
+}
+
 /// Whether the RFC 3339 time `deadline` has passed. A deadline that cannot be read never passes.
 pub(crate) fn past(deadline: &str) -> bool {
     parse_rfc3339(deadline).is_some_and(|deadline| now_micros() >= deadline)
@@ -88,8 +94,33 @@ pub(crate) enum Seen {
 /// Whether the leader lives, or a member of its group outlives it: looked at right before a
 /// signal, because an adopted leader may have ended since reconcile saw it and the number of an
 /// empty group may be reused.
-fn still_there(leader: &mut Leader<'_>, group: &Group) -> bool {
-    matches!(leader.look(), Seen::Alive) || matches!(group.members_alive(), Ok(true))
+///
+/// # Errors
+/// Why the group cannot be observed: the stop cannot prove its outcome then.
+fn still_there(leader: &mut Leader<'_>, group: &Group) -> Result<bool, String> {
+    if matches!(leader.look(), Seen::Alive) {
+        return Ok(true);
+    }
+    group.members_alive()
+}
+
+/// What a watcher does once its child is gone with its exit, by what the group of the child shows.
+#[derive(Debug, PartialEq, Eq)]
+enum Reaped {
+    /// No member is left: the exit is the execution's.
+    Exit,
+    /// A member outlives the leader: the execution runs on until it ends or the deadline stops it.
+    Outlived,
+    /// The group cannot be observed: nothing proves the end, and the lease stays held.
+    Unproven(String),
+}
+
+fn reaped(members: Result<bool, String>) -> Reaped {
+    match members {
+        Ok(false) => Reaped::Exit,
+        Ok(true) => Reaped::Outlived,
+        Err(reason) => Reaped::Unproven(reason),
+    }
 }
 
 /// The size and SHA-256 of one log, read in blocks: a large log never sits in memory whole.
@@ -159,6 +190,7 @@ impl Supervisor {
     /// delays the evidence for a bounded time; a refusal for good leaves the row `unknown` from
     /// `from` with the lease held, and the stderr of the runtime names the cause. Reconcile
     /// observes the execution again afterwards.
+    #[must_use]
     pub(crate) fn record(
         &self,
         id: &str,
@@ -211,57 +243,82 @@ impl Supervisor {
 
     /// Wait for a child of this runtime on its own thread: its exit, or its deadline.
     pub(crate) fn watch(self: &Arc<Self>, execution: &Execution, child: os::Launched) {
-        guard(&self.inner.watched).insert(execution.id.clone());
-        let supervisor = Arc::clone(self);
-        let execution = execution.clone();
-        thread::spawn(move || {
-            supervisor.wait_for(&execution, child);
-            guard(&supervisor.inner.watched).remove(&execution.id);
+        let watched = execution.clone();
+        // The receipt of a new child is the first look at its id: no other thread watches it.
+        let _spawned = self.spawn_watched(execution.id.clone(), move |supervisor| {
+            supervisor.wait_for(&watched, child);
         });
     }
 
     fn wait_for(&self, execution: &Execution, mut child: os::Launched) {
         let id = &execution.id;
         let group = Group::of(self, execution);
-        let outlived = || {
-            group
-                .as_ref()
-                .is_ok_and(|group| matches!(group.members_alive(), Ok(true)))
-        };
         loop {
-            let seen = Leader::Child(&mut child).look();
-            match seen {
-                Seen::Gone(Some(status)) if !outlived() => {
-                    let exit = json!({
-                        "exit_code": status.code(),
-                        "signal": status.signal(),
-                        "source": status.source(),
-                        "stopped_by": null,
-                        "ended_at": iso_now(),
-                        "logs": logs(&self.log_paths(id)),
-                    });
-                    let change = Change {
-                        exit: Some(exit),
-                        facts: json!({"source": status.source()}),
-                        ..Change::default()
-                    };
-                    self.record(id, ExecutionState::Running, ExecutionState::Exited, &change);
-                    return;
+            match Leader::Child(&mut child).look() {
+                Seen::Gone(Some(status)) => {
+                    let members = group
+                        .as_ref()
+                        .map_err(Clone::clone)
+                        .and_then(Group::members_alive);
+                    match reaped(members) {
+                        Reaped::Exit => {
+                            let exit = json!({
+                                "exit_code": status.code(),
+                                "signal": status.signal(),
+                                "source": status.source(),
+                                "stopped_by": null,
+                                "ended_at": iso_now(),
+                                "logs": logs(&self.log_paths(id)),
+                            });
+                            let change = Change {
+                                exit: Some(exit),
+                                facts: json!({"source": status.source()}),
+                                ..Change::default()
+                            };
+                            // A refused exit leaves the row as `record` says: nothing is left to do.
+                            let _recorded = self.record(
+                                id,
+                                ExecutionState::Running,
+                                ExecutionState::Exited,
+                                &change,
+                            );
+                            return;
+                        }
+                        // Nothing proves the end of the group: the lease stays held, and reconcile
+                        // observes the identity from now on.
+                        Reaped::Unproven(reason) => {
+                            let change = Change {
+                                facts: json!({"observation_error": reason}),
+                                ..Change::default()
+                            };
+                            let _recorded = self.record(
+                                id,
+                                ExecutionState::Running,
+                                ExecutionState::Unknown,
+                                &change,
+                            );
+                            os::reap(child);
+                            return;
+                        }
+                        Reaped::Outlived => {}
+                    }
                 }
                 // The exit is lost: reconcile observes the identity from now on.
                 Seen::Unproven(_) => {
                     os::reap(child);
                     return;
                 }
-                // The leader runs, or a member of its group outlives it: both end at the deadline.
-                // A stop that ended without the proof of the exit leaves the child to `reap`.
-                _ if past(&execution.execution_deadline) => {
-                    if self.stop(execution, Leader::Child(&mut child)) {
-                        os::reap(child);
-                        return;
-                    }
+                Seen::Gone(None) | Seen::Alive => {}
+            }
+            // The leader runs, or a member of its group outlives it: both end at the deadline. A
+            // stop that ended without the proof of the exit leaves the child to `reap`.
+            if past(&execution.execution_deadline) {
+                if self.stop(execution, Leader::Child(&mut child)) {
+                    os::reap(child);
+                    return;
                 }
-                _ => thread::sleep(POLL),
+            } else {
+                thread::sleep(POLL);
             }
         }
     }
@@ -272,20 +329,16 @@ impl Supervisor {
         if execution.identity.is_none() || execution.pgid.is_none() {
             return;
         }
-        if !guard(&self.inner.watched).insert(execution.id.clone()) {
-            return;
-        }
-        let supervisor = Arc::clone(self);
-        let execution = execution.clone();
-        thread::spawn(move || {
-            if let Some(leader) = Leader::adopted(&supervisor, &execution) {
-                if execution.state == ExecutionState::Stopping {
-                    supervisor.resume(&execution, leader);
+        let stopped = execution.clone();
+        // A thread that watches the execution already stops it: nothing more to start.
+        let _spawned = self.spawn_watched(execution.id.clone(), move |supervisor| {
+            if let Some(leader) = Leader::adopted(supervisor, &stopped) {
+                if stopped.state == ExecutionState::Stopping {
+                    supervisor.resume(&stopped, leader);
                 } else {
-                    supervisor.stop(&execution, leader);
+                    supervisor.stop(&stopped, leader);
                 }
             }
-            guard(&supervisor.inner.watched).remove(&execution.id);
         });
     }
 
@@ -300,8 +353,13 @@ impl Supervisor {
                 return true;
             }
         };
-        if !still_there(&mut leader, &group) {
-            return false;
+        match still_there(&mut leader, &group) {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(reason) => {
+                self.unproven(id, ExecutionState::Running, &reason);
+                return true;
+            }
         }
         // The first step goes out before the row records it: the row never claims a signal that
         // was not sent, and a runtime that dies between the two leaves the row `running` past its
@@ -382,15 +440,17 @@ impl Supervisor {
         // The first step again while the grace runs: harmless after the first one, and it
         // reaches a group that a stop recorded before its signal (by an earlier runtime) never
         // got.
-        if now_micros() < plan.term_at + plan.grace_seconds * 1_000_000
-            && still_there(&mut leader, &group)
-        {
-            match group.term() {
-                Ok(term) => plan.term.extend(term),
-                Err(reason) => {
-                    self.unproven(id, ExecutionState::Stopping, &reason);
-                    return;
+        if now_micros() < after_seconds(plan.term_at, plan.grace_seconds) {
+            let there = still_there(&mut leader, &group).and_then(|there| {
+                if there {
+                    group.term().map(|term| plan.term.extend(term))
+                } else {
+                    Ok(())
                 }
+            });
+            if let Err(reason) = there {
+                self.unproven(id, ExecutionState::Stopping, &reason);
+                return;
             }
         }
         self.conclude(id, &group, leader, &plan);
@@ -430,7 +490,7 @@ impl Supervisor {
                 }
             }
             let now = now_micros();
-            if kill_sent_at.is_none() && now >= plan.term_at + plan.grace_seconds * 1_000_000 {
+            if kill_sent_at.is_none() && now >= after_seconds(plan.term_at, plan.grace_seconds) {
                 if let Err(reason) = group.kill() {
                     self.unproven(id, ExecutionState::Stopping, &reason);
                     return;
@@ -438,7 +498,7 @@ impl Supervisor {
                 kill_sent_at = Some(iso_now());
                 kill_at = now;
             }
-            if kill_sent_at.is_some() && now >= kill_at + KILL_PROOF_SECONDS * 1_000_000 {
+            if kill_sent_at.is_some() && now >= after_seconds(kill_at, KILL_PROOF_SECONDS) {
                 self.unproven(id, ExecutionState::Stopping, os::OUTLIVED_KILL);
                 return;
             }
@@ -479,6 +539,29 @@ impl Supervisor {
             facts: json!({"stopped_by": "deadline", "unproven": reason}),
             ..Change::default()
         };
-        self.record(id, from, ExecutionState::Unknown, &change);
+        // A refused `unknown` is only reported on stderr: no other record is left to try.
+        let _recorded = self.record(id, from, ExecutionState::Unknown, &change);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reaped, reaped};
+
+    #[test]
+    fn a_far_time_saturates() {
+        assert_eq!(super::after_seconds(1, 2), 2_000_001);
+        assert_eq!(super::after_seconds(1, i64::MAX), i64::MAX);
+        assert_eq!(super::after_seconds(i64::MAX, 1), i64::MAX);
+    }
+
+    #[test]
+    fn a_gone_leader_ends_its_execution_only_when_its_group_is_proven_empty() {
+        assert_eq!(reaped(Ok(false)), Reaped::Exit);
+        assert_eq!(reaped(Ok(true)), Reaped::Outlived);
+        assert_eq!(
+            reaped(Err("the process group cannot be observed".to_owned())),
+            Reaped::Unproven("the process group cannot be observed".to_owned())
+        );
     }
 }

@@ -137,6 +137,11 @@ impl Supervisor {
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty())
                 .ok_or_else(|| malformed("every object names its id"))?;
+            if ops::flag_like(id) {
+                return Err(malformed(&format!(
+                    "the object id {id:?} looks like an option of the engine CLI"
+                )));
+            }
             wanted.push((
                 kind_of(item.get("engine").unwrap_or(&Value::Null))?,
                 id.to_owned(),

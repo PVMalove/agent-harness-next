@@ -8,72 +8,41 @@
 mod common;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::ops::Deref;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use contracts::{ExecutionState, PROTOCOL_VERSION, Request};
-use rusqlite::Connection;
+use common::TestRepo;
+use contracts::ExecutionState;
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use serde_json::{Value, json};
-use state::canonical::{canonical_json, object_sha256, sha256_hex};
-use state::executions::{self, Execution};
+use state::executions::Execution;
 use supervisor::Supervisor;
 
 const DISPATCH: &str = "dispatch-11111111-0000-4000-8000-000000000001";
-const FIXTURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../state/tests/fixtures/legacy_v3"
-);
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
 
 /// A repository cut over to the store, whose developer dispatch is dispatched with `script` as
 /// its launch spec and `timeout` and `grace` as its pinned limits; the leftover process groups
 /// are killed at the end.
 struct Repo {
-    root: PathBuf,
+    repo: TestRepo,
     groups: Vec<i64>,
+}
+
+impl Deref for Repo {
+    type Target = TestRepo;
+
+    fn deref(&self) -> &TestRepo {
+        &self.repo
+    }
 }
 
 impl Repo {
     fn new(name: &str, script: &str, timeout: i64, grace: i64) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("hr-supervisor-stop-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let state = root.join(".harness/orchestration/state");
-        copy_tree(Path::new(FIXTURE), &state);
-        let generation = state.join("generations/generation-7a4a6d6e");
-        fs::remove_file(generation.join("qa-lane/lease.json")).unwrap();
-        fs::remove_file(generation.join("qa-lane/queue/00000000000000000001-dispatch.json"))
-            .unwrap();
-        state::migrate::run(&root, &common::approval()).unwrap();
-        let repo = Self {
-            root,
-            groups: Vec::new(),
-        };
-        let connection = repo.store();
-        let body = |table: &str| -> serde_json::Map<String, Value> {
-            let text: String = connection
-                .query_row(
-                    &format!("SELECT body_json FROM {table} WHERE id = ?1"),
-                    [DISPATCH],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            serde_json::from_str(&text).unwrap()
-        };
-        let mut brief = body("dispatch");
+        let repo = TestRepo::cut_over("hr-supervisor-stop", name);
+        let (mut brief, mut status) = repo.records(DISPATCH);
         brief.insert("resolved_transport".to_owned(), json!("external"));
         brief.insert(
             "execution".to_owned(),
@@ -81,64 +50,27 @@ impl Repo {
                    "stop_grace_seconds": grace, "poll_interval_seconds": 1}),
         );
         common::pin_hook_policy(&mut brief, &Value::Null);
-        let mut status = body("dispatch_status");
         status.insert(
             "launch".to_owned(),
             json!({"argv": ["sh", "-c", script], "cwd": "/"}),
         );
-        connection
-            .execute(
-                "UPDATE dispatch SET body_json = ?2 WHERE id = ?1",
-                [DISPATCH, &Value::Object(brief).to_string()],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "UPDATE dispatch_status SET state = 'dispatched', body_json = ?2 WHERE id = ?1",
-                [DISPATCH, &Value::Object(status).to_string()],
-            )
-            .unwrap();
-        repo
-    }
-
-    fn state(&self) -> PathBuf {
-        self.root.join(".harness/orchestration/state")
-    }
-
-    fn store(&self) -> Connection {
-        Connection::open(self.state().join("runtime.db")).unwrap()
+        repo.write_records(DISPATCH, brief, status, "dispatched");
+        Self {
+            repo,
+            groups: Vec::new(),
+        }
     }
 
     fn execution(&self) -> Execution {
-        executions::of_dispatch(&self.store(), DISPATCH)
-            .unwrap()
-            .unwrap()
+        self.repo.execution(DISPATCH).unwrap()
     }
 
     fn launch(&mut self, supervisor: &Arc<Supervisor>) -> Value {
-        let (brief, _) = executions::dispatch_records(&self.store(), DISPATCH)
-            .unwrap()
-            .unwrap();
-        let operation_id =
-            sha256_hex(canonical_json(&json!([DISPATCH, object_sha256(&brief), 1])).as_bytes());
-        let deadline = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis()
-            + 30_000;
-        let request = Request {
-            protocol_version: PROTOCOL_VERSION,
-            operation_id,
-            operation: "execution.launch".to_owned(),
-            request_deadline: u64::try_from(deadline).unwrap(),
-            batch_id: None,
-            dispatch_id: None,
-            candidate_sha: None,
-            plan_digest: None,
-            expected_revision: None,
-            fencing_token: None,
-            payload: Some(json!({"dispatch_id": DISPATCH})),
-        };
+        let request = common::request(
+            "execution.launch",
+            self.operation_id(DISPATCH, 1),
+            json!({"dispatch_id": DISPATCH}),
+        );
         let receipt = supervisor.launch(&request).unwrap();
         self.groups.push(receipt["pgid"].as_i64().unwrap());
         receipt
@@ -146,37 +78,39 @@ impl Repo {
 
     /// Wait until the execution is in `state`, and return it.
     fn wait_for(&self, state: ExecutionState, seconds: u64) -> Execution {
-        let until = Instant::now() + Duration::from_secs(seconds);
-        loop {
-            let execution = self.execution();
-            if execution.state == state || Instant::now() > until {
-                assert_eq!(execution.state, state, "{execution:?}");
-                return execution;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let mut execution = self.execution();
+        common::wait_until(
+            &format!("the execution is {state:?}"),
+            Duration::from_secs(seconds),
+            || {
+                execution = self.execution();
+                execution.state == state
+            },
+        );
+        execution
     }
 }
 
 impl Drop for Repo {
     fn drop(&mut self) {
         for group in &self.groups {
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", "--", &format!("-{group}")])
-                .stderr(std::process::Stdio::null())
-                .status();
+            let _ = killpg(group_of(*group), Signal::SIGKILL);
         }
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
+/// The process group `pgid`, signalled by the system call: a clean room may have no `kill`
+/// program, only the builtin of a shell.
+fn group_of(pgid: i64) -> Pid {
+    Pid::from_raw(i32::try_from(pgid).unwrap())
+}
+
 fn group_alive(pgid: i64) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", "--", &format!("-{pgid}")])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success()
+    match killpg(group_of(pgid), None) {
+        Ok(()) | Err(Errno::EPERM) => true,
+        Err(Errno::ESRCH) => false,
+        Err(err) => panic!("the process group {pgid} cannot be observed: {err}"),
+    }
 }
 
 fn audit_actions(repo: &Repo) -> Vec<String> {
@@ -284,6 +218,17 @@ fn holds(pid: i64, start_time: &str) -> bool {
         .is_some_and(|(_, _, started)| started == start_time)
 }
 
+/// Whether `pid` is a process that runs: neither gone nor a zombie.
+fn runs(pid: i64) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|line| {
+            let (_, after) = line.rsplit_once(')')?;
+            after.split_whitespace().next().map(|state| state != "Z")
+        })
+        .unwrap_or(false)
+}
+
 #[test]
 fn a_stopping_record_refused_for_good_leaves_the_execution_unknown_and_reaps_the_child() {
     let mut repo = Repo::new("stopping-refused", "sleep 30", 1, 10);
@@ -316,24 +261,17 @@ fn a_stopping_record_refused_for_good_leaves_the_execution_unknown_and_reaps_the
     let details: Value = serde_json::from_str(&details).unwrap();
     assert_eq!(details["facts"]["unrecorded"], "stopping");
     // The runtime reaps its own child: no zombie of the leader is left.
-    let until = Instant::now() + Duration::from_secs(10);
-    while holds(pid, &start_time) && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(
-        !holds(pid, &start_time),
-        "the leader {pid} was never reaped"
+    common::wait_until(
+        &format!("the leader {pid} is reaped"),
+        Duration::from_secs(10),
+        || !holds(pid, &start_time),
     );
-    let until = Instant::now() + Duration::from_secs(20);
-    let lost = loop {
+    let mut lost = repo.execution();
+    common::wait_until("the execution is lost", Duration::from_secs(20), || {
         supervisor.reconcile_all();
-        let execution = repo.execution();
-        if execution.state == ExecutionState::Lost || Instant::now() > until {
-            break execution;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    assert_eq!(lost.state, ExecutionState::Lost, "{lost:?}");
+        lost = repo.execution();
+        lost.state == ExecutionState::Lost
+    });
     assert!(lost.lease_released_at.is_some());
     assert_eq!(
         audit_actions(&repo),
@@ -354,7 +292,12 @@ fn a_group_that_outlives_its_leader_keeps_the_lease_until_the_deadline_stops_it(
     let receipt = repo.launch(&supervisor);
     let pgid = receipt["pgid"].as_i64().unwrap();
 
-    std::thread::sleep(Duration::from_millis(1_000));
+    // The leader exits at once: wait until it is reaped or a zombie, not for a fixed time.
+    common::wait_until(
+        &format!("the leader {pgid} ends"),
+        Duration::from_secs(10),
+        || !runs(pgid),
+    );
     let running = repo.execution();
     assert_eq!(running.state, ExecutionState::Running);
     assert_eq!(running.lease_released_at, None);
@@ -365,4 +308,24 @@ fn a_group_that_outlives_its_leader_keeps_the_lease_until_the_deadline_stops_it(
     assert_eq!(exit["stopped_by"], "deadline");
     assert!(exited.lease_released_at.is_some());
     assert!(!group_alive(pgid));
+}
+
+#[test]
+fn the_longest_timeout_and_grace_neither_panic_nor_wrap_around() {
+    // The longest timeout: the deadline never passes, and the natural exit is recorded.
+    let mut repo = Repo::new("max-timeout", "exit 3", i64::MAX, i64::MAX);
+    let supervisor = Arc::new(Supervisor::new(Some(repo.state())));
+    repo.launch(&supervisor);
+    let exited = repo.wait_for(ExecutionState::Exited, 10);
+    assert_eq!(exited.exit.unwrap()["exit_code"], 3);
+
+    // The longest grace: SIGTERM ends the group, and no SIGKILL is ever due.
+    let mut repo = Repo::new("max-grace", "sleep 30", 1, i64::MAX);
+    let supervisor = Arc::new(Supervisor::new(Some(repo.state())));
+    repo.launch(&supervisor);
+    let exited = repo.wait_for(ExecutionState::Exited, 10);
+    let exit = exited.exit.unwrap();
+    assert_eq!(exit["signal"], 15);
+    assert_eq!(exit["kill_sent_at"], Value::Null);
+    assert!(exited.lease_released_at.is_some());
 }

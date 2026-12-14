@@ -19,10 +19,10 @@
 //! thread of this runtime holds, after a restart, is stopped and removed by its labels and `lost`
 //! with the records of the commands that ran: it is never resumed.
 
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 
 use contracts::{ErrorBody, ErrorCode, ExecutionState, FailureDomain, Request};
@@ -38,9 +38,10 @@ use state::canonical::{canonical_json, object_sha256, sha256_hex};
 use state::executions::{self, Change, Execution, KIND_QA, NewExecution, is_terminal};
 use state::time::{iso_from_micros, iso_now, now_micros};
 
-use crate::container::{Checked, host_user, protected_inputs};
+use crate::container::{Checked, host_user, protected_inputs, removal_json};
 use crate::launch::{
-    acquire, guard, injected, log_directory, owner, replay, sql, store_busy, stored_operation,
+    acquire, commit_operation, fail_operation, guard, injected, log_directory, owner, sql,
+    store_busy,
 };
 use crate::{Supervisor, hook_policy};
 
@@ -287,13 +288,16 @@ impl Supervisor {
                 shared.display()
             )));
         }
-        let state = self
-            .state()?
-            .canonicalize()
-            .unwrap_or_else(|_| PathBuf::new());
+        // An unresolved state directory is refused: an empty path would pass every check below.
+        let state = canonical(self.state()?, "state directory of the runtime")?;
         if state.starts_with(&run_root) {
             return Err(denied(
                 "the run root holds the state directory of the runtime",
+            ));
+        }
+        if run_root.starts_with(&state) {
+            return Err(denied(
+                "the run root lies inside the state directory of the runtime",
             ));
         }
         let protected = policy::protected_paths(&protected_inputs(
@@ -364,18 +368,8 @@ impl Supervisor {
                 )
             })?;
         let digest = state::write::request_digest(request);
-        if let Some(stored) = stored_operation(connection, &request.operation_id)? {
-            if let Some(answer) = replay(stored, &digest, &request.operation_id) {
-                return Ok(FoundQa::Stored(answer));
-            }
-            if let Some(execution) = executions::load(connection, &request.operation_id)? {
-                self.settle_qa(connection, &execution)?;
-            }
-            let answer = stored_operation(connection, &request.operation_id)?
-                .and_then(|stored| replay(stored, &digest, &request.operation_id));
-            return Ok(FoundQa::Stored(answer.unwrap_or_else(|| {
-                Err(store_busy("the QA run is not settled yet"))
-            })));
+        if let Some(answer) = self.repeat(connection, &request.operation_id, &digest)? {
+            return Ok(FoundQa::Stored(answer));
         }
         if status.get("state").and_then(Value::as_str) != Some("working") {
             return Err(denied(format!(
@@ -574,7 +568,6 @@ impl Supervisor {
         };
         let receipt = self.qa_receipt(&mut connection, &execution, &sidecar)?;
         let stop = Arc::new(AtomicBool::new(false));
-        guard(&self.inner.watched).insert(id.clone());
         guard(&self.inner.qa_stops).insert(id.clone(), Arc::clone(&stop));
         let job = RunJob {
             execution: executions::load(&connection, &id)?.unwrap_or(execution),
@@ -592,11 +585,12 @@ impl Supervisor {
             limits: admitted.limits,
             stop,
         };
-        let supervisor = Arc::clone(self);
-        thread::spawn(move || {
+        // The intent of a new operation is the first look at its id: no other thread watches it.
+        let _spawned = self.spawn_watched(id.clone(), move |supervisor| {
+            let _unstop = DropGuard::new((Arc::clone(supervisor), id), |(supervisor, id)| {
+                guard(&supervisor.inner.qa_stops).remove(&id);
+            });
             supervisor.drive_qa(&job, &engine);
-            guard(&supervisor.inner.qa_stops).remove(&job.execution.id);
-            guard(&supervisor.inner.watched).remove(&job.execution.id);
         });
         Ok(receipt)
     }
@@ -612,9 +606,11 @@ impl Supervisor {
     ) -> Result<Execution, ErrorBody> {
         let at = iso_now();
         let commands = i64::try_from(qa.plan.commands().count()).unwrap_or(i64::MAX);
-        let per_command = admitted.limits.command_timeout_seconds
-            + admitted.limits.stop_grace_seconds
-            + COMMAND_MARGIN_SECONDS;
+        let per_command = admitted
+            .limits
+            .command_timeout_seconds
+            .saturating_add(admitted.limits.stop_grace_seconds)
+            .saturating_add(COMMAND_MARGIN_SECONDS);
         let deadline = iso_from_micros(
             now_micros().saturating_add(
                 commands
@@ -686,11 +682,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'committed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![current.id, receipt.to_string(), at],
-        ))?;
+        commit_operation(&tx, &current.id, &receipt, &at)?;
         sql(tx.commit())?;
         Ok(receipt)
     }
@@ -810,19 +802,21 @@ impl Supervisor {
                     "name the dispatch and the attempt of a QA run the runtime started",
                 )
             })?;
-        if !is_terminal(execution.state) {
-            if execution.state == ExecutionState::Running {
+        let stoppable = !is_terminal(execution.state)
+            && (execution.state != ExecutionState::Running || {
                 let change = Change {
                     facts: json!({"stopped_by": "command", "requested_at": iso_now()}),
                     ..Change::default()
                 };
+                // A stop the store did not record stops nothing: the answer is the row as it is.
                 self.record(
                     &execution.id,
                     ExecutionState::Running,
                     ExecutionState::Stopping,
                     &change,
-                );
-            }
+                )
+            });
+        if stoppable {
             let flag = guard(&self.inner.qa_stops).get(&execution.id).cloned();
             match flag {
                 Some(flag) => flag.store(true, Ordering::SeqCst),
@@ -891,14 +885,7 @@ impl Supervisor {
         if let Some(err) = unreadable {
             reason.push_str(&format!("; the command records are unreadable: {err}"));
         }
-        let teardown = json!({
-            "removed": removal.removed,
-            "missing": removal.missing,
-            "failed": removal.failed.iter()
-                .map(|(object, reason)| json!({"object": object, "reason": reason}))
-                .collect::<Vec<_>>(),
-            "complete": removal.failed.is_empty(),
-        });
+        let teardown = removal_json(&removal);
         let exit = json!({
             "commands": commands,
             "stopped_by": null,
@@ -934,15 +921,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'failed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![
-                current.id,
-                serde_json::to_string(&error).unwrap_or_default(),
-                at
-            ],
-        ))?;
+        fail_operation(&tx, &current.id, &error, &at)?;
         sql(tx.commit())
     }
 }

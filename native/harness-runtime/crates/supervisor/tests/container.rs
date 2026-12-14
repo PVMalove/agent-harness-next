@@ -8,48 +8,27 @@
 mod common;
 
 use std::fs;
+use std::ops::Deref;
+use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use contracts::{ErrorCode, ExecutionState, FailureDomain, PROTOCOL_VERSION, Request};
+use common::TestRepo;
+use contracts::{ErrorCode, ExecutionState, FailureDomain, Request};
 use engine::{Answer, Engine, Kind, Run, Scripted};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
-use state::canonical::{canonical_json, compact_sha256, object_sha256, sha256_hex};
+use state::canonical::{canonical_json, compact_sha256, sha256_hex};
 use state::executions::{self, Execution};
 use supervisor::Supervisor;
 
 const DISPATCH: &str = "dispatch-11111111-0000-4000-8000-000000000001";
-const FIXTURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../state/tests/fixtures/legacy_v3"
-);
 const WORKER_TAG: &str = "harness-worker:local";
 const WORKER_PIN: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const WORKER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn podman_info() -> String {
-    json!({"host": {"hostname": "podman-host", "serviceIsRemote": false,
-                    "security": {"rootless": true, "selinuxEnabled": true}},
-           "version": {"Version": "5.4.0"}})
-    .to_string()
-}
 
 fn inspected(status: &str, execution: &str, repository: &Path) -> Answer {
     Answer::success(
@@ -64,29 +43,28 @@ fn inspected(status: &str, execution: &str, repository: &Path) -> Answer {
 }
 
 struct Repo {
-    root: PathBuf,
+    repo: TestRepo,
     git_common: PathBuf,
     engine: Arc<Scripted>,
 }
 
+impl Deref for Repo {
+    type Target = TestRepo;
+
+    fn deref(&self) -> &TestRepo {
+        &self.repo
+    }
+}
+
 impl Repo {
     fn new(name: &str, timeout: i64) -> Self {
-        let root = std::env::temp_dir().join(format!("hr-container-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let state = root.join(".harness/orchestration/state");
-        copy_tree(Path::new(FIXTURE), &state);
-        let generation = state.join("generations/generation-7a4a6d6e");
-        fs::remove_file(generation.join("qa-lane/lease.json")).unwrap();
-        fs::remove_file(generation.join("qa-lane/queue/00000000000000000001-dispatch.json"))
-            .unwrap();
-        state::migrate::run(&root, &common::approval()).unwrap();
-        let root = root.canonicalize().unwrap();
+        let repo = TestRepo::cut_over("hr-container", name).canonical();
+        let root = repo.root.clone();
         for dir in [".git", "worktree", ".harness/.sandboxes/artifacts"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
         let git_common = root.join(".git");
-        let base = root.clone();
-        let path = move |rel: &str| base.join(rel).to_str().unwrap().to_owned();
+        let path = move |rel: &str| root.join(rel).to_str().unwrap().to_owned();
         let plan = json!({
             "mode": "sandbox", "network": {"hosts": []}, "runtime_extension": "docker",
             "container": {"engine": "podman", "worker_image": WORKER_TAG},
@@ -98,24 +76,7 @@ impl Repo {
             ],
             "plan_digest": "d".repeat(64),
         });
-        let engine = Arc::new(Scripted::new(Kind::Podman));
-        let repo = Self {
-            root,
-            git_common,
-            engine,
-        };
-        let connection = repo.store();
-        let body = |table: &str| -> Map<String, Value> {
-            let text: String = connection
-                .query_row(
-                    &format!("SELECT body_json FROM {table} WHERE id = ?1"),
-                    [DISPATCH],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            serde_json::from_str(&text).unwrap()
-        };
-        let mut brief = body("dispatch");
+        let (mut brief, mut status) = repo.records(DISPATCH);
         brief.insert("resolved_transport".to_owned(), json!("external"));
         brief.insert(
             "execution".to_owned(),
@@ -128,28 +89,15 @@ impl Repo {
             json!({"worker": WORKER_PIN, "proxy": null}),
         );
         common::pin_hook_policy(&mut brief, &pinned_policy());
-        let mut status = body("dispatch_status");
         status.insert(
             "launch".to_owned(),
             json!({"argv": ["/work/adapter.sh", "dispatch"], "cwd": path("worktree")}),
         );
-        for (table, record, state) in [
-            ("dispatch", brief, None),
-            ("dispatch_status", status, Some("dispatched")),
-        ] {
-            connection
-                .execute(
-                    &format!(
-                        "UPDATE {table} SET body_json = ?2{} WHERE id = ?1",
-                        state.map_or(String::new(), |s| format!(", state = '{s}'"))
-                    ),
-                    [DISPATCH, &Value::Object(record).to_string()],
-                )
-                .unwrap();
-        }
+        repo.write_records(DISPATCH, brief, status, "dispatched");
+        let engine = Arc::new(Scripted::new(Kind::Podman));
         let bin = "podman";
-        repo.engine
-            .answer(&[bin, "info"], Answer::success(podman_info()))
+        engine
+            .answer(&[bin, "info"], Answer::success(common::podman_info(true)))
             .answer(
                 &[bin, "image", "inspect", "--format", "{{.Id}}", WORKER_TAG],
                 Answer::success(WORKER_PIN.trim_start_matches("sha256:")),
@@ -161,15 +109,11 @@ impl Repo {
                 &[bin, "logs"],
                 Run::finish("worker out\n", "worker err\n", 0),
             );
-        repo
-    }
-
-    fn state(&self) -> PathBuf {
-        self.root.join(".harness/orchestration/state")
-    }
-
-    fn store(&self) -> Connection {
-        Connection::open(self.state().join("runtime.db")).unwrap()
+        Self {
+            repo,
+            git_common,
+            engine,
+        }
     }
 
     fn supervisor(&self, runtime: Vec<PathBuf>) -> Arc<Supervisor> {
@@ -220,31 +164,11 @@ impl Repo {
     }
 
     fn operation_id(&self) -> String {
-        let (brief, _) = executions::dispatch_records(&self.store(), DISPATCH)
-            .unwrap()
-            .unwrap();
-        sha256_hex(canonical_json(&json!([DISPATCH, object_sha256(&brief), 1])).as_bytes())
+        self.repo.operation_id(DISPATCH, 1)
     }
 
     fn request(&self, operation: &str, operation_id: String, payload: Value) -> Request {
-        let deadline = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis()
-            + 30_000;
-        Request {
-            protocol_version: PROTOCOL_VERSION,
-            operation_id,
-            operation: operation.to_owned(),
-            request_deadline: u64::try_from(deadline).unwrap(),
-            batch_id: None,
-            dispatch_id: None,
-            candidate_sha: None,
-            plan_digest: None,
-            expected_revision: None,
-            fencing_token: None,
-            payload: Some(payload),
-        }
+        common::request(operation, operation_id, payload)
     }
 
     fn launch(&self, supervisor: &Arc<Supervisor>) -> Result<Value, contracts::ErrorBody> {
@@ -256,28 +180,12 @@ impl Repo {
     }
 
     fn execution(&self) -> Option<Execution> {
-        executions::of_dispatch(&self.store(), DISPATCH).unwrap()
+        self.repo.execution(DISPATCH)
     }
 
     /// Replace the stored brief of the dispatch by `change` of it.
     fn rewrite_brief(&self, change: impl FnOnce(&mut Map<String, Value>)) {
-        let connection = self.store();
-        let (mut brief, _) = executions::dispatch_records(&connection, DISPATCH)
-            .unwrap()
-            .unwrap();
-        change(&mut brief);
-        connection
-            .execute(
-                "UPDATE dispatch SET body_json = ?2 WHERE id = ?1",
-                [DISPATCH, &Value::Object(brief).to_string()],
-            )
-            .unwrap();
-    }
-
-    fn operations(&self) -> i64 {
-        self.store()
-            .query_row("SELECT COUNT(*) FROM operations", [], |row| row.get(0))
-            .unwrap()
+        self.repo.rewrite_brief(DISPATCH, change);
     }
 
     /// A launch refused with `approval_mismatch` of `binding` that wrote nothing and asked no
@@ -316,12 +224,6 @@ impl Repo {
             assert_eq!(argv[0], "podman", "{argv:?}");
             assert!(!argv.iter().any(|part| part == "volume"), "{argv:?}");
         }
-    }
-}
-
-impl Drop for Repo {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -1073,4 +975,204 @@ fn container_remove_refuses_an_object_of_a_live_execution() {
 
     assert_eq!(refused["failed"].as_array().unwrap().len(), 1, "{refused}");
     assert!(!repo.engine.calls().iter().any(|argv| argv[1] == "rm"));
+}
+
+/// A runtime that dies at its first engine command `verb`.
+struct DiesAt {
+    scripted: Arc<Scripted>,
+    verb: &'static str,
+    armed: AtomicBool,
+}
+
+impl Engine for DiesAt {
+    fn kind(&self) -> Kind {
+        self.scripted.kind()
+    }
+
+    fn run(&self, argv: &[String], timeout: Duration) -> Answer {
+        if argv.get(1).map(String::as_str) == Some(self.verb) {
+            assert!(
+                !self.armed.swap(false, Ordering::SeqCst),
+                "the runtime dies at {}",
+                self.verb
+            );
+        }
+        self.scripted.run(argv, timeout)
+    }
+}
+
+/// The value of a variable cargo sets for every test process.
+fn cargo_variable(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("cargo sets {name} for a test"))
+}
+
+#[test]
+fn an_unfinished_launch_saves_the_logs_of_its_ended_worker_redacted_and_private() {
+    let repo = Repo::new("unfinished-logs", 3600);
+    // The shorter value lies inside the longer one and is listed first: replaced in list order,
+    // the rest of the longer value would stay in the log.
+    let names = ["CARGO_PKG_NAME", "CARGO_MANIFEST_DIR"];
+    repo.rewrite_brief(|brief| {
+        brief["runtime_access"]["environment"] = json!(names);
+        common::bind_approval(brief);
+    });
+    let [short, long] = names.map(cargo_variable);
+    assert!(long.contains(&short), "{long} holds {short}");
+    let dying = Arc::new(DiesAt {
+        scripted: Arc::clone(&repo.engine),
+        verb: "start",
+        armed: AtomicBool::new(true),
+    });
+    let crashing = repo.supervisor_on(Vec::new(), dying as Arc<dyn Engine>);
+    let died = catch_unwind(AssertUnwindSafe(|| repo.launch(&crashing)));
+    assert!(died.is_err(), "the runtime died before the receipt");
+    let execution = repo.execution().unwrap();
+    assert_eq!(execution.state, ExecutionState::Launching);
+    assert_eq!(execution.container_id, None);
+    repo.exited_worker(&execution.id);
+    repo.engine.attach(
+        &["podman", "logs"],
+        Run::finish(format!("dir {long}/x name {short}\n"), "", 0),
+    );
+
+    let restarted = repo.supervisor(Vec::new());
+    let lost = repo.wait_for(&restarted, ExecutionState::Lost);
+
+    let logs = repo.state().join("executions").join(&lost.id);
+    let stdout = fs::read_to_string(logs.join("stdout.log")).unwrap();
+    assert_eq!(
+        stdout,
+        "dir [redacted:CARGO_MANIFEST_DIR]/x name [redacted:CARGO_PKG_NAME]\n"
+    );
+    for name in ["stdout.log", "stderr.log"] {
+        let mode = fs::metadata(logs.join(name)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+    }
+    let names: Vec<String> = fs::read_dir(&logs)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.ends_with(".partial") || name.ends_with(".streaming")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn container_remove_refuses_an_id_that_looks_like_a_flag_without_asking_the_engine() {
+    let repo = Repo::new("remove-flag", 3600);
+    let supervisor = repo.supervisor(Vec::new());
+    two_repositories(&repo, "exited");
+    repo.engine.clear();
+
+    let refused = supervisor
+        .container_remove(&repo.request(
+            "container.remove",
+            "remove-flag".to_owned(),
+            json!({"objects": [{"engine": "podman", "id": WORKER_ID},
+                               {"engine": "podman", "id": "--help"}]}),
+        ))
+        .unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::MalformedRequest, "{refused:?}");
+    assert!(repo.engine.calls().is_empty(), "{:?}", repo.engine.calls());
+}
+
+/// The store refuses every `stopping` record for good.
+fn refuse_stopping(repo: &Repo) {
+    repo.store()
+        .execute_batch(
+            "CREATE TRIGGER refuse_stopping BEFORE UPDATE OF state ON executions
+             WHEN NEW.state = 'stopping' BEGIN SELECT RAISE(ABORT, 'the stop is refused'); END;",
+        )
+        .unwrap();
+}
+
+/// Whether the engine got a `stop` or a `kill` within half a second.
+fn stopped_or_killed(engine: &Scripted) -> bool {
+    let until = Instant::now() + Duration::from_millis(500);
+    loop {
+        if engine
+            .calls()
+            .iter()
+            .any(|argv| ["stop", "kill"].contains(&argv[1].as_str()))
+        {
+            return true;
+        }
+        if Instant::now() > until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_worker_whose_stopping_record_is_refused_is_never_stopped_and_the_row_is_unknown() {
+    let repo = Repo::new("stopping-refused", 3600);
+    let supervisor = repo.supervisor(Vec::new());
+    repo.launch(&supervisor).unwrap();
+    let id = repo.execution().unwrap().id;
+    repo.engine
+        .answer(
+            &["podman", "container", "inspect", "--format"],
+            inspected("running", &id, &repo.git_common),
+        )
+        .answer(&["podman", "stop"], Answer::success(WORKER_ID))
+        .answer(&["podman", "kill"], Answer::success(WORKER_ID));
+    repo.store()
+        .execute(
+            "UPDATE executions SET execution_deadline = '2000-01-01T00:00:00+00:00' WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
+    refuse_stopping(&repo);
+    repo.engine.clear();
+
+    supervisor.reconcile_all();
+
+    common::wait_until("the execution is unknown", Duration::from_secs(20), || {
+        repo.execution().unwrap().state == ExecutionState::Unknown
+    });
+    let details: String = repo
+        .store()
+        .query_row(
+            "SELECT details_json FROM audit WHERE action = 'execution-unknown'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let details: Value = serde_json::from_str(&details).unwrap();
+    assert_eq!(details["facts"]["unrecorded"], "stopping");
+    assert!(
+        !stopped_or_killed(&repo.engine),
+        "{:?}",
+        repo.engine.calls()
+    );
+}
+
+#[test]
+fn a_missing_image_the_approval_pinned_none_of_is_refused_with_its_reason() {
+    let repo = Repo::new("missing-image", 3600);
+    repo.rewrite_brief(|brief| {
+        brief["runtime_images"]["worker"] = Value::Null;
+        common::bind_approval(brief);
+    });
+    repo.engine.answer(
+        &[
+            "podman", "image", "inspect", "--format", "{{.Id}}", WORKER_TAG,
+        ],
+        Answer::failure("Error: no such image"),
+    );
+    let supervisor = repo.supervisor(Vec::new());
+
+    let refused = repo.launch(&supervisor).unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::ApprovalMismatch, "{refused:?}");
+    assert!(
+        refused.message.contains(WORKER_TAG) && refused.message.contains("not present"),
+        "{refused:?}"
+    );
+    assert!(repo.execution().is_none());
 }
