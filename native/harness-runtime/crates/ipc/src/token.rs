@@ -51,9 +51,18 @@ fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
 pub fn generate_token() -> io::Result<SecretToken> {
     let mut bytes = [0_u8; 32];
     fill_random(&mut bytes)?;
-    Ok(SecretToken::new(
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
-    ))
+    Ok(SecretToken::new(lower_hex(&bytes)))
+}
+
+/// Lower-case hex of `bytes`, in one allocation of the exact size.
+pub(crate) fn lower_hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    text
 }
 
 /// Compare two tokens without stopping at the first different byte. The length is public (64), so
@@ -90,6 +99,15 @@ mod tests {
         assert!(tokens_equal(b"abc", b"abc"));
         assert!(!tokens_equal(b"abc", b"abd"));
         assert!(!tokens_equal(b"abc", b"abcd"));
+    }
+
+    #[test]
+    fn lower_hex_matches_the_two_digit_format_of_every_byte() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        let reference: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+
+        assert_eq!(lower_hex(&bytes), reference);
+        assert_eq!(lower_hex(&[]), "");
     }
 
     #[test]

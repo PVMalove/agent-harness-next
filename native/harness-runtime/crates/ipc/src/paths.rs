@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 use contracts::ErrorCode;
 use sha2::{Digest, Sha256};
 
+use crate::token::lower_hex;
+
 /// A Unix socket path longer than this does not fit `sockaddr_un` on every platform.
 pub const MAX_SOCKET_PATH_BYTES: usize = 100;
 
@@ -190,10 +192,7 @@ fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
 /// The first 16 hex digits of the SHA-256 of the path's bytes.
 pub fn repo_id(common_git_dir: &Path) -> String {
     let digest = Sha256::digest(path_bytes(common_git_dir));
-    digest[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    lower_hex(&digest[..8])
 }
 
 /// The IPC endpoint: a Unix socket file in the runtime directory, whose path must fit
