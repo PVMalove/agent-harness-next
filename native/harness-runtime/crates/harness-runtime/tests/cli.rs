@@ -983,6 +983,80 @@ mod autostart {
     }
 
     #[test]
+    fn a_foreign_lease_held_written_during_a_refused_start_does_not_change_its_report() {
+        use std::io::Write;
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+
+        let (repo, store) = cut_over("ensure-foreign");
+        rusqlite::Connection::open(&store)
+            .unwrap()
+            .pragma_update(None, "user_version", state::schema::SCHEMA_VERSION + 1)
+            .unwrap();
+        let mut setup = Setup::new("ensure-foreign", repo);
+        let paths =
+            ipc::resolve_paths(&setup.repo.0, &ipc::Environment::with_xdg(setup.xdg.path()))
+                .unwrap();
+        let (_, mut file) = ipc::open_serve_log(&paths).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let done = Arc::clone(&done);
+            thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    file.write_all(b"ERROR: foreign\nREMEDY: [lease_held] foreign\n")
+                        .unwrap();
+                    thread::sleep(Duration::from_millis(2));
+                }
+            })
+        };
+        let began = Instant::now();
+
+        let (refused, code) = setup.run(&["ensure", "--session", "s"]);
+        done.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+
+        assert_eq!(
+            (refused["status"].as_str(), code),
+            (Some("refused"), 2),
+            "{refused}"
+        );
+        assert!(
+            refused["remedy"]
+                .as_str()
+                .unwrap()
+                .starts_with("[protocol_unsupported] "),
+            "{refused}"
+        );
+        assert!(
+            !refused["error"].as_str().unwrap().contains("foreign"),
+            "{refused}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(30), "{refused}");
+    }
+
+    #[test]
+    fn ensure_in_an_unsafe_runtime_directory_prints_its_code_and_exact_remedy() {
+        let (repo, xdg, refused) = unsafe_runtime_dir("ensure-unsafe");
+        let setup = Setup {
+            repo,
+            xdg,
+            pids: Vec::new(),
+        };
+
+        let output = setup
+            .command(&["ensure", "--session", "s"])
+            .output()
+            .unwrap();
+
+        let (code, remedy) = refusal(&output);
+        assert_eq!(code, 2, "{:?}", stderr_lines(&output));
+        assert_eq!(
+            remedy,
+            format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
+        );
+    }
+
+    #[test]
     fn attach_only_never_starts_a_runtime() {
         let mut setup = Setup::new("ensure-attach", Scratch::repo("ensure-attach"));
 

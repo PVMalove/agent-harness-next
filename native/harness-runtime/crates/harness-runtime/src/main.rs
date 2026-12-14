@@ -401,12 +401,11 @@ fn owner_command(command: AutostartCmd, args: impl IntoIterator<Item = OsString>
         )
         .print(EXIT_FAILED);
     }
-    if outcome.exit != autostart::EXIT_OK && outcome.exit != autostart::EXIT_NOT_RUNNING {
-        let text = |key: &str| outcome.answer[key].as_str().unwrap_or("").to_owned();
-        eprintln!("ERROR: {}", text("error"));
-        eprintln!("REMEDY: {}", text("remedy"));
-    }
-    ExitCode::from(outcome.exit)
+    outcome
+        .report
+        .map_or(ExitCode::from(outcome.exit), |report| {
+            report.print(outcome.exit)
+        })
 }
 
 /// `ensure` and `release` serve the autostart hook of Claude Code on Unix only (ADR 0031,
@@ -458,11 +457,13 @@ impl Report {
         )
     }
 
-    /// Print the `ERROR:` line and its `REMEDY:` line, and give back the exit code.
+    /// Print the `ERROR:` line and its `REMEDY:` line, and give back the exit code. Both lines go
+    /// out in one write: the stderr of an autostarted runtime is the shared journal, and a line of
+    /// another writer never falls between them.
     fn print(&self, exit: u8) -> ExitCode {
         let (error, remedy) = self.lines();
-        eprintln!("{error}");
-        eprintln!("{remedy}");
+        // A closed standard error leaves nothing to report the failure to.
+        let _ = io::stderr().write_all(format!("{error}\n{remedy}\n").as_bytes());
         ExitCode::from(exit)
     }
 }
