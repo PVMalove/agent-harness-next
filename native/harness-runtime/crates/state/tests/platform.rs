@@ -78,6 +78,22 @@ fn another_reader_reads_the_owner_record_while_the_lock_is_held() {
 }
 
 #[test]
+fn another_reader_shares_the_owner_record_lock_while_the_lock_is_held() {
+    // Unlike a plain read, a shared lock conflicts with an exclusive one on every platform, so
+    // this test catches an exclusive owner lock on Linux too, not only under Windows CI.
+    let state = tempdir("lock-shared");
+    let lock = acquire(&state, OPERATION).unwrap();
+    let owner = state.join(LOCK_DIRECTORY).join(LOCK_OWNER);
+
+    let reader = fs::File::open(&owner).unwrap();
+    let shared = reader.try_lock_shared();
+
+    assert!(shared.is_ok(), "{shared:?}");
+    drop(reader);
+    lock.release().unwrap();
+}
+
+#[test]
 fn the_epoch_waits_for_a_store_that_another_connection_holds_for_a_moment() {
     let repo = Repo::new("platform-epoch");
     state::migrate::run(&repo.root, &common::approval()).unwrap();
