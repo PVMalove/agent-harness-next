@@ -53,7 +53,7 @@
 mod autostart;
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -82,9 +82,9 @@ const USAGE: &str = "usage: harness-runtime serve [--repo <path>] [--owner-sessi
     harness-runtime repair-import-approval [--check] [--repo <path>] \
     --approved-by <human> --approved-at <time> --reason <text>";
 
-/// What the command line asked for.
+/// What the first word of the command line asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Command {
+enum CliCommand {
     Serve,
     Stop,
     Restart,
@@ -92,12 +92,40 @@ enum Command {
     Init,
     Rollback,
     RepairImportApproval,
+    CtrlBreak,
+    Autostart(AutostartCmd),
+}
+
+/// The two commands of the autostart hook (ADR 0031, section 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AutostartCmd {
+    Ensure,
+    Release,
+}
+
+impl CliCommand {
+    /// The command a first word names, or `None` for a word that names none.
+    fn from_word(word: &OsStr) -> Option<Self> {
+        Some(match word.to_str()? {
+            "serve" => Self::Serve,
+            "stop" => Self::Stop,
+            "restart" => Self::Restart,
+            "migrate" => Self::Migrate,
+            "init" => Self::Init,
+            "rollback" => Self::Rollback,
+            "repair-import-approval" => Self::RepairImportApproval,
+            "ctrl-break" => Self::CtrlBreak,
+            "ensure" => Self::Autostart(AutostartCmd::Ensure),
+            "release" => Self::Autostart(AutostartCmd::Release),
+            _ => return None,
+        })
+    }
 }
 
 /// The command and the repository it works on.
 #[derive(Debug, PartialEq, Eq)]
 struct Args {
-    command: Command,
+    command: CliCommand,
     repo: PathBuf,
     /// The approval of `migrate` and `rollback`; a missing flag leaves its field blank, and the
     /// command itself refuses a blank field.
@@ -116,27 +144,27 @@ struct Owner {
     ttl_seconds: Option<u64>,
 }
 
-fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+/// Parse the flags of `command`, one of the commands that take a repository.
+fn parse_args(
+    command: CliCommand,
+    args: impl IntoIterator<Item = OsString>,
+) -> Result<Args, String> {
+    if matches!(command, CliCommand::CtrlBreak | CliCommand::Autostart(_)) {
+        return Err(USAGE.to_owned());
+    }
     let mut args = args.into_iter();
-    let command = match args.next().as_deref().and_then(|word| word.to_str()) {
-        Some("serve") => Command::Serve,
-        Some("stop") => Command::Stop,
-        Some("restart") => Command::Restart,
-        Some("migrate") => Command::Migrate,
-        Some("init") => Command::Init,
-        Some("rollback") => Command::Rollback,
-        Some("repair-import-approval") => Command::RepairImportApproval,
-        _ => return Err(USAGE.to_owned()),
-    };
     let mut repo = None;
     let mut to_legacy = false;
     let mut check = false;
     let mut approval = state::approval::Approval::default();
     let mut owner = Owner::default();
     while let Some(flag) = args.next() {
-        let rollback = command == Command::Rollback;
-        let approved = !matches!(command, Command::Serve | Command::Stop | Command::Restart);
-        let owned = cfg!(unix) && command == Command::Serve;
+        let rollback = command == CliCommand::Rollback;
+        let approved = !matches!(
+            command,
+            CliCommand::Serve | CliCommand::Stop | CliCommand::Restart
+        );
+        let owned = cfg!(unix) && command == CliCommand::Serve;
         let field = match flag.to_str() {
             Some("--repo") => None,
             Some(name @ ("--owner-session" | "--owner-pid" | "--owner-ttl-seconds")) if owned => {
@@ -148,7 +176,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
                 continue;
             }
             Some("--check")
-                if matches!(command, Command::RepairImportApproval | Command::Migrate) =>
+                if matches!(
+                    command,
+                    CliCommand::RepairImportApproval | CliCommand::Migrate
+                ) =>
             {
                 check = true;
                 continue;
@@ -165,7 +196,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
         let what = if field.is_none() { "a path" } else { "a value" };
         let value = args
             .next()
-            .ok_or_else(|| format!("{} needs {what}; {USAGE}", flag.to_string_lossy()))?;
+            .ok_or_else(|| format!("{} needs {what}; {USAGE}", flag.display()))?;
         match field {
             None => repo = Some(PathBuf::from(value)),
             Some(field) => {
@@ -180,7 +211,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             "--owner-pid and --owner-ttl-seconds need --owner-session; {USAGE}"
         ));
     }
-    if command == Command::Rollback && !to_legacy {
+    if command == CliCommand::Rollback && !to_legacy {
         return Err(format!("rollback needs --to-legacy; {USAGE}"));
     }
     let repo = match repo {
@@ -275,12 +306,7 @@ fn parse_ctrl_break(args: impl IntoIterator<Item = OsString>) -> Result<CtrlBrea
         let value = args
             .next()
             .and_then(|value| value.into_string().ok())
-            .ok_or_else(|| {
-                format!(
-                    "{} needs a value; {CTRL_BREAK_USAGE}",
-                    flag.to_string_lossy()
-                )
-            })?;
+            .ok_or_else(|| format!("{} needs a value; {CTRL_BREAK_USAGE}", flag.display()))?;
         *field = Some(value);
     }
     let number = |value: Option<String>, name: &str| {
@@ -338,8 +364,8 @@ fn ctrl_break(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 /// `ensure` or `release` (ADR 0031, section 4): one JSON line on stdout, and on a failure the
 /// `ERROR:` and `REMEDY:` lines on stderr.
 #[cfg(unix)]
-fn owner_command(ensure: bool, args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let args = match autostart::parse(args, ensure) {
+fn owner_command(command: AutostartCmd, args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args = match autostart::parse(args, command) {
         Ok(args) => args,
         Err(message) => {
             return Report::new(
@@ -350,10 +376,9 @@ fn owner_command(ensure: bool, args: impl IntoIterator<Item = OsString>) -> Exit
             .print(EXIT_REFUSED);
         }
     };
-    let outcome = if ensure {
-        autostart::ensure(&args)
-    } else {
-        autostart::release(&args)
+    let outcome = match command {
+        AutostartCmd::Ensure => autostart::ensure(&args),
+        AutostartCmd::Release => autostart::release(&args),
     };
     println!("{}", outcome.answer);
     if outcome.exit != autostart::EXIT_OK && outcome.exit != autostart::EXIT_NOT_RUNNING {
@@ -367,8 +392,11 @@ fn owner_command(ensure: bool, args: impl IntoIterator<Item = OsString>) -> Exit
 /// `ensure` and `release` serve the autostart hook of Claude Code on Unix only (ADR 0031,
 /// section 6).
 #[cfg(not(unix))]
-fn owner_command(ensure: bool, _args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let command = if ensure { "ensure" } else { "release" };
+fn owner_command(command: AutostartCmd, _args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let command = match command {
+        AutostartCmd::Ensure => "ensure",
+        AutostartCmd::Release => "release",
+    };
     Report::new(
         ErrorCode::MalformedRequest,
         format!("harness-runtime {command} serves only Unix; {USAGE}"),
@@ -792,15 +820,14 @@ fn rollback(args: &Args) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let mut words = env::args_os().skip(1).peekable();
-    if words.peek().and_then(|word| word.to_str()) == Some("ctrl-break") {
-        return ctrl_break(words.skip(1));
-    }
-    if let Some(command @ ("ensure" | "release")) = words.peek().and_then(|word| word.to_str()) {
-        let ensure = command == "ensure";
-        return owner_command(ensure, words.skip(1));
-    }
-    let args = match parse_args(words) {
+    let mut words = env::args_os().skip(1);
+    let parsed = match words.next().as_deref().and_then(CliCommand::from_word) {
+        Some(CliCommand::CtrlBreak) => return ctrl_break(words),
+        Some(CliCommand::Autostart(command)) => return owner_command(command, words),
+        Some(command) => parse_args(command, words),
+        None => Err(USAGE.to_owned()),
+    };
+    let args = match parsed {
         Ok(args) => args,
         Err(message) => {
             return Report::new(
@@ -814,19 +841,19 @@ fn main() -> ExitCode {
         }
     };
     match args.command {
-        Command::Stop => {
+        CliCommand::Stop => {
             return stop(&args).map_or_else(|failure| failure.print(), |s| print_stopped(&s));
         }
-        Command::Restart => {
+        CliCommand::Restart => {
             if let Err(failure) = stop(&args) {
                 return failure.print();
             }
         }
-        Command::Migrate => return migrate(&args),
-        Command::Init => return init(&args),
-        Command::Rollback => return rollback(&args),
-        Command::RepairImportApproval => return repair_import_approval(&args),
-        Command::Serve => {}
+        CliCommand::Migrate => return migrate(&args),
+        CliCommand::Init => return init(&args),
+        CliCommand::Rollback => return rollback(&args),
+        CliCommand::RepairImportApproval => return repair_import_approval(&args),
+        CliCommand::Serve | CliCommand::CtrlBreak | CliCommand::Autostart(_) => {}
     }
     serve(&args).map_or_else(|failure| failure.print(), |()| ExitCode::SUCCESS)
 }
@@ -836,7 +863,13 @@ mod tests {
     use super::*;
 
     fn parse(words: &[&str]) -> Result<Args, String> {
-        parse_args(words.iter().map(OsString::from))
+        let mut words = words.iter().map(OsString::from);
+        let command = words
+            .next()
+            .as_deref()
+            .and_then(CliCommand::from_word)
+            .ok_or_else(|| USAGE.to_owned())?;
+        parse_args(command, words)
     }
 
     #[test]
@@ -851,7 +884,7 @@ mod tests {
     fn migrate_takes_the_repository_from_the_flag() {
         let args = parse(&["migrate", "--repo", "/r"]).unwrap();
 
-        assert_eq!(args.command, Command::Migrate);
+        assert_eq!(args.command, CliCommand::Migrate);
         assert_eq!(args.repo, PathBuf::from("/r"));
     }
 
@@ -870,7 +903,7 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(args.command, Command::Migrate);
+        assert_eq!(args.command, CliCommand::Migrate);
         assert_eq!(args.repo, PathBuf::from("/r"));
         assert_eq!(args.approval.approved_by, "human:a");
         assert_eq!(args.approval.approved_at, "2026-10-27T10:00:00+00:00");
@@ -892,7 +925,7 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(args.command, Command::Init);
+        assert_eq!(args.command, CliCommand::Init);
         assert_eq!(args.repo, PathBuf::from("/r"));
         assert_eq!(args.approval.approved_by, "human:a");
         assert_eq!(args.approval.reason, "new project");
@@ -914,7 +947,7 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(args.command, Command::Rollback);
+        assert_eq!(args.command, CliCommand::Rollback);
         assert_eq!(args.repo, PathBuf::from("/r"));
         assert_eq!(args.approval.approved_by, "human:a");
         assert_eq!(args.approval.approved_at, "2026-10-27T10:00:00+00:00");
@@ -925,7 +958,7 @@ mod tests {
     fn stop_and_restart_take_only_the_repository() {
         assert_eq!(
             parse(&["stop", "--repo", "/r"]).unwrap().command,
-            Command::Stop
+            CliCommand::Stop
         );
         assert_eq!(
             parse(&["restart", "--repo", "/r"]).unwrap().repo,

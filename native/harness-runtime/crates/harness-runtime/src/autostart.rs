@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use ipc::{Client, ClientError, Environment, RuntimePaths, resolve_paths};
 use serde_json::{Value, json};
 
+use crate::AutostartCmd;
+
 /// How long `ensure` waits for a runtime it started to answer.
 const READY_TIMEOUT: Duration = Duration::from_secs(40);
 /// How often `ensure` looks at the runtime while it waits.
@@ -60,8 +62,12 @@ fn positive<T: std::str::FromStr + PartialOrd + Default>(
         .ok_or_else(|| format!("{flag} needs a positive number; {USAGE}"))
 }
 
-/// Parse the flags of `ensure` (`ensure` true) or `release`.
-pub fn parse(args: impl IntoIterator<Item = OsString>, ensure: bool) -> Result<Args, String> {
+/// Parse the flags of `ensure` or `release`.
+pub fn parse(
+    args: impl IntoIterator<Item = OsString>,
+    command: AutostartCmd,
+) -> Result<Args, String> {
+    let ensure = command == AutostartCmd::Ensure;
     let mut parsed = Args::default();
     let mut repo = None;
     let mut session = None;
@@ -242,7 +248,7 @@ pub fn ensure(args: &Args) -> Outcome {
         match attach(&paths, &root, args) {
             Ok(answer) if answer["exiting"] == true => {
                 // The runtime decided to stop: wait until its socket is gone, then start one.
-                while paths.socket.exists() && Instant::now() < deadline {
+                while fs::exists(&paths.socket).unwrap_or(false) && Instant::now() < deadline {
                     thread::sleep(POLL);
                 }
             }
@@ -378,7 +384,7 @@ mod tests {
                 "9",
                 "--attach-only",
             ]),
-            true,
+            AutostartCmd::Ensure,
         )
         .unwrap();
 
@@ -391,14 +397,21 @@ mod tests {
 
     #[test]
     fn release_takes_only_the_repository_and_the_owner() {
-        let args = parse(words(&["--repo", "/r", "--session", "s1"]), false).unwrap();
+        let args = parse(
+            words(&["--repo", "/r", "--session", "s1"]),
+            AutostartCmd::Release,
+        )
+        .unwrap();
 
         assert_eq!(args.key(), "s1");
         for refused in [
             &["--repo", "/r", "--session", "s1", "--attach-only"][..],
             &["--repo", "/r", "--session", "s1", "--owner-pid", "1"],
         ] {
-            assert!(parse(words(refused), false).is_err(), "{refused:?}");
+            assert!(
+                parse(words(refused), AutostartCmd::Release).is_err(),
+                "{refused:?}"
+            );
         }
     }
 
@@ -421,7 +434,10 @@ mod tests {
             &["--repo", "/r", "--session"],
             &["--repo", "/r", "--session", "s", "--signal"],
         ] {
-            assert!(parse(words(refused), true).is_err(), "{refused:?}");
+            assert!(
+                parse(words(refused), AutostartCmd::Ensure).is_err(),
+                "{refused:?}"
+            );
         }
     }
 
