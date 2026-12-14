@@ -252,10 +252,16 @@ impl Journal {
     }
 }
 
-/// The journal of the runtime directory opened, or the refusal of that directory.
+/// The journal of the runtime directory opened, or the refusal of that directory with
+/// `exit_code` `EXIT_REFUSED`, as `refused` always carried it (ADR 0031, section 4).
 fn open_journal(paths: &RuntimePaths) -> Result<(PathBuf, File), Outcome> {
-    ipc::open_serve_log(paths)
-        .map_err(|err| refused_to_start(Report::new(err.code(), &err, err.remedy()), None, None))
+    ipc::open_serve_log(paths).map_err(|err| {
+        refused_to_start(
+            Report::new(err.code(), &err, err.remedy()),
+            Some(i32::from(EXIT_REFUSED)),
+            None,
+        )
+    })
 }
 
 /// An error of the runtime directory or of the process start.

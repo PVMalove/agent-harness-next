@@ -1061,6 +1061,11 @@ mod autostart {
             remedy,
             format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
         );
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            (answer["status"].as_str(), answer["exit_code"].as_i64()),
+            (Some("refused"), Some(2))
+        );
     }
 
     #[test]
