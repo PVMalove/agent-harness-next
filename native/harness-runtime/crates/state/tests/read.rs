@@ -717,3 +717,84 @@ mod page {
         }
     }
 }
+
+fn store_of(repo: &Repo) -> rusqlite::Connection {
+    rusqlite::Connection::open(repo.state().join("runtime.db")).unwrap()
+}
+
+fn refused_as_store(result: Result<state::read::Answer, ReadError>) -> String {
+    match result {
+        Err(ReadError::Store {
+            message,
+            busy: false,
+        }) => message,
+        Err(other) => panic!("not a store error: {other:?}"),
+        Ok(answer) => panic!("answered {} records", answer.records.len()),
+    }
+}
+
+#[test]
+fn corrupt_details_of_the_audit_chain_are_refused_loudly() {
+    let (repo, _) = migrated("corrupt-chain");
+    // The checkpoint covers the record, so only the projection of the chain reads it again.
+    store_of(&repo)
+        .execute_batch(
+            "INSERT OR REPLACE INTO audit_checkpoint (id, seq, chain_sha256)
+                 SELECT 1, seq, chain_sha256 FROM audit WHERE seq = 1;
+             UPDATE audit SET details_json = '{not json' WHERE seq = 1;",
+        )
+        .unwrap();
+
+    let message = refused_as_store(read(
+        &repo.state(),
+        Some(&json!({"paths": ["audit/audit-chain-000000000001.json"]})),
+        None,
+    ));
+
+    assert!(message.contains("seq 1"), "{message}");
+}
+
+#[test]
+fn a_legacy_audit_record_that_is_not_an_object_is_refused_loudly() {
+    let (repo, _) = migrated("corrupt-legacy-audit");
+    let answer = read(
+        &repo.state(),
+        Some(&json!({"collections": ["audit"]})),
+        None,
+    )
+    .unwrap();
+    let relative = answer
+        .records
+        .keys()
+        .find(|path| !path.starts_with("audit/audit-chain-"))
+        .unwrap()
+        .clone();
+    let connection = store_of(&repo);
+    let path: String = connection
+        .query_row(
+            "SELECT path FROM legacy_audit WHERE path LIKE '%/' || ?1",
+            [&relative],
+            |row| row.get(0),
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE legacy_audit SET bytes = CAST('[1]' AS BLOB) WHERE path = ?1",
+            [&path],
+        )
+        .unwrap();
+
+    let collection = refused_as_store(read(
+        &repo.state(),
+        Some(&json!({"collections": ["audit"]})),
+        None,
+    ));
+    let named = refused_as_store(read(
+        &repo.state(),
+        Some(&json!({"paths": [relative]})),
+        None,
+    ));
+
+    assert!(collection.contains(&path), "{collection}");
+    assert!(named.contains(&path), "{named}");
+}

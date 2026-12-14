@@ -201,7 +201,13 @@ pub fn load(connection: &Connection) -> rusqlite::Result<Option<Lane>> {
                     fencing_token: row.get(1)?,
                     body: match serde_json::from_str::<Value>(&body) {
                         Ok(Value::Object(body)) => body,
-                        _ => Map::new(),
+                        _ => {
+                            return Err(rusqlite::Error::FromSqlConversionFailure(
+                                2,
+                                rusqlite::types::Type::Text,
+                                "the body of the QA lane is not a JSON object".into(),
+                            ));
+                        }
                     },
                     held,
                 })

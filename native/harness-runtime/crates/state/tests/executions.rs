@@ -413,3 +413,19 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     // The upgraded store takes an execution like a new one.
     launching(&old);
 }
+
+#[test]
+fn a_corrupt_json_column_of_an_execution_is_refused_loudly() {
+    let connection = store("corrupt");
+    launching(&connection);
+    connection
+        .execute(
+            "UPDATE executions SET receipt_json = '{not json' WHERE id = 'op'",
+            [],
+        )
+        .unwrap();
+
+    let error = executions::load(&connection, "op").unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
+}

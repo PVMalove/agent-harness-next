@@ -294,7 +294,7 @@ pub fn archive(connection: &Connection) -> Result<Vec<u8>> {
         name: "MANIFEST.json".to_owned(),
         bytes: canonical_json(&json!({"members": manifest})).into_bytes(),
     });
-    Ok(archive::ustar(&found))
+    archive::ustar(&found)
 }
 
 /// Install the archive `bytes` of the store `store_id` as `state/runtime-export/<store_id>.tar`.

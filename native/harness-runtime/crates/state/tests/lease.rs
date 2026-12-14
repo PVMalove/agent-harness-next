@@ -429,3 +429,20 @@ mod processes {
         assert_eq!(token(&lane.acquire("d2", None).unwrap()), 2);
     }
 }
+
+#[test]
+fn a_lane_body_that_is_not_an_object_is_refused_loudly() {
+    let repo = cut_over("corrupt-lane");
+    Lane::of(&repo).acquire("d1", None).unwrap();
+    let connection = Connection::open(repo.state().join("runtime.db")).unwrap();
+    connection
+        .execute("UPDATE qa_lane SET body_json = '[]' WHERE id = 1", [])
+        .unwrap();
+
+    let error = state::lease::load(&connection).unwrap_err();
+
+    assert!(
+        matches!(error, rusqlite::Error::FromSqlConversionFailure(..)),
+        "{error}"
+    );
+}

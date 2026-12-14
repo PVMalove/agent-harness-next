@@ -176,10 +176,10 @@ impl Spec {
         let id: String = row.get(0)?;
         let body: String = row.get(self.typed.len() + 1)?;
         let Ok(Value::Object(mut record)) = serde_json::from_str::<Value>(&body) else {
-            return Err(rusqlite::Error::InvalidColumnType(
+            return Err(rusqlite::Error::FromSqlConversionFailure(
                 self.typed.len() + 1,
-                "body_json".to_owned(),
                 rusqlite::types::Type::Text,
+                format!("the body_json of {} {id} is not a JSON object", self.table).into(),
             ));
         };
         for (index, (name, column)) in self.typed.iter().enumerate() {
@@ -254,6 +254,28 @@ mod tests {
         assert_eq!(params[3], Sql::Null);
         assert_eq!(params[4], Sql::Null);
         assert_eq!(round_trip(&BATCH, record.clone()), record);
+    }
+
+    #[test]
+    fn a_body_that_is_not_an_object_is_refused_with_the_id_of_its_row() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("PRAGMA foreign_keys = OFF;")
+            .unwrap();
+        connection.execute_batch(crate::schema::SCHEMA).unwrap();
+        connection
+            .execute("INSERT INTO plan (id, body_json) VALUES ('p-1', '[1]')", [])
+            .unwrap();
+
+        let error = connection
+            .query_row(&PLAN.select_sql(), [], |row| PLAN.join(row))
+            .unwrap_err();
+
+        assert!(
+            matches!(error, rusqlite::Error::FromSqlConversionFailure(..)),
+            "{error}"
+        );
+        assert!(error.to_string().contains("p-1"), "{error}");
     }
 
     #[test]

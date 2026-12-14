@@ -141,7 +141,7 @@ fn the_archive_bytes_are_the_same_on_a_repeat() {
     let second = export::archive(&connection).unwrap();
 
     assert_eq!(first, second);
-    let names = state::archive::names(&first);
+    let names = state::archive::names(&first).unwrap();
     assert_eq!(
         names,
         [

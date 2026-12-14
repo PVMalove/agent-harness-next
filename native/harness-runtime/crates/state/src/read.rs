@@ -159,6 +159,17 @@ pub(crate) fn valid_path(path: &str) -> bool {
         && !path.split('/').any(|part| part.is_empty() || part == "..")
 }
 
+/// The legacy audit record stored at `path`: the import kept only JSON objects there.
+fn legacy_audit(path: &str, text: &str) -> Result<Map<String, Value>, ReadError> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(record)) => Ok(record),
+        _ => Err(ReadError::Store {
+            message: format!("the legacy audit record {path} is not a JSON object"),
+            busy: false,
+        }),
+    }
+}
+
 fn parse(body: &str) -> Result<Map<String, Value>, ReadError> {
     match serde_json::from_str::<Value>(body) {
         Ok(Value::Object(record)) => Ok(record),
@@ -369,10 +380,11 @@ fn chain_rows(
         record.insert("audit_id".to_owned(), Value::String(chain_name(seq)));
         record.insert("at".to_owned(), Value::String(row.get(1)?));
         record.insert("action".to_owned(), Value::String(row.get(2)?));
-        record.insert(
-            "details".to_owned(),
-            serde_json::from_str(&details).unwrap_or(Value::Null),
-        );
+        let details = serde_json::from_str(&details).map_err(|err| ReadError::Store {
+            message: format!("the details of the audit record seq {seq} are not JSON: {err}"),
+            busy: false,
+        })?;
+        record.insert("details".to_owned(), details);
         record.insert("record_sha256".to_owned(), Value::String(row.get(4)?));
         found.add(format!("audit/{}.json", chain_name(seq)), record, None);
     }
@@ -399,10 +411,8 @@ fn collection(
             "SELECT path, CAST(bytes AS TEXT) FROM legacy_audit ORDER BY path",
             None,
             |path, text, _| {
-                if let Some(relative) = path.strip_prefix(&prefix)
-                    && let Ok(Value::Object(record)) = serde_json::from_str::<Value>(&text)
-                {
-                    found.add(relative.to_owned(), record, None);
+                if let Some(relative) = path.strip_prefix(&prefix) {
+                    found.add(relative.to_owned(), legacy_audit(&path, &text)?, None);
                 }
                 Ok(())
             },
@@ -502,10 +512,8 @@ fn one_path(
                     |row| row.get(0),
                 )
                 .optional()?;
-            if let Some(text) = text
-                && let Ok(Value::Object(record)) = serde_json::from_str::<Value>(&text)
-            {
-                found.add(path.to_owned(), record, None);
+            if let Some(text) = text {
+                found.add(path.to_owned(), legacy_audit(&stored, &text)?, None);
             }
             return Ok(());
         }
