@@ -55,6 +55,7 @@ mod autostart;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -449,12 +450,36 @@ impl Report {
         }
     }
 
+    /// The `ERROR:` line and its `REMEDY:` line.
+    fn lines(&self) -> (String, String) {
+        (
+            format!("ERROR: {}", self.message),
+            format!("REMEDY: [{}] {}", self.code.as_str(), self.remedy),
+        )
+    }
+
     /// Print the `ERROR:` line and its `REMEDY:` line, and give back the exit code.
     fn print(&self, exit: u8) -> ExitCode {
-        eprintln!("ERROR: {}", self.message);
-        eprintln!("REMEDY: [{}] {}", self.code.as_str(), self.remedy);
+        let (error, remedy) = self.lines();
+        eprintln!("{error}");
+        eprintln!("{remedy}");
         ExitCode::from(exit)
     }
+}
+
+/// The instance lock of `serve`, held by an offline command (`rollback`,
+/// `repair-import-approval`) so that no runtime serves the store while it runs. A running
+/// runtime gets a remedy that names `command`; any other refusal keeps its own remedy.
+fn hold_offline_lock(paths: &RuntimePaths, command: &str) -> Result<File, Report> {
+    ipc::hold_instance_lock(paths).map_err(|err| {
+        let remedy = match err {
+            StartError::AlreadyRunning(_) => format!(
+                "stop `harness-runtime serve` of this repository first, then repeat {command}"
+            ),
+            _ => err.remedy().to_owned(),
+        };
+        Report::new(err.code(), &err, remedy)
+    })
 }
 
 /// Why a command ended with an error: it was refused before it changed anything (`serve` never
@@ -709,20 +734,17 @@ fn init(args: &Args) -> ExitCode {
 
 /// A compatibility repair is offline and requires the same exclusion as rollback.
 fn repair_import_approval(args: &Args) -> ExitCode {
-    let result =
-        (|| {
-            if args.check {
-                return state::import_approval::check(&args.repo);
-            }
-            state::approval::check(&args.approval, "import approval repair")?;
-            let paths = resolve_paths(&args.repo, &Environment::of_process())
-                .map_err(|err| state::Error::refused(err.code(), err.to_string(), err.remedy()))?;
-            let _instance = ipc::hold_instance_lock(&paths).map_err(|err| {
-            state::Error::refused(err.code(), err.to_string(),
-                "stop harness-runtime serve of this repository, then repeat repair-import-approval")
-        })?;
-            state::import_approval::run(&args.repo, &args.approval)
-        })();
+    let result = (|| {
+        if args.check {
+            return state::import_approval::check(&args.repo);
+        }
+        state::approval::check(&args.approval, "import approval repair")?;
+        let paths = resolve_paths(&args.repo, &Environment::of_process())
+            .map_err(|err| state::Error::refused(err.code(), err.to_string(), err.remedy()))?;
+        let _instance = hold_offline_lock(&paths, "repair-import-approval")
+            .map_err(|report| state::Error::refused(report.code, report.message, report.remedy))?;
+        state::import_approval::run(&args.repo, &args.approval)
+    })();
     match result {
         Ok(value) => match write_stdout_line(value) {
             Ok(()) => ExitCode::SUCCESS,
@@ -763,16 +785,9 @@ fn rollback(args: &Args) -> ExitCode {
         Err(err) => return refuse(err.code(), err.to_string(), err.remedy()),
     };
     // The instance lock of `serve`: no runtime serves the store while the rollback exports it.
-    let _instance = match ipc::hold_instance_lock(&paths) {
+    let _instance = match hold_offline_lock(&paths, "the rollback") {
         Ok(lock) => lock,
-        Err(err @ StartError::AlreadyRunning(_)) => {
-            return refuse(
-                err.code(),
-                err.to_string(),
-                "stop `harness-runtime serve` of this repository first, then repeat the rollback",
-            );
-        }
-        Err(err) => return refuse(err.code(), err.to_string(), err.remedy()),
+        Err(report) => return report.print(EXIT_REFUSED),
     };
     match state::rollback::run(&args.repo, &args.approval) {
         Ok(outcome) => match write_stdout_line(outcome.to_json()) {
@@ -939,6 +954,19 @@ mod tests {
             parse(&["stop", "--approved-by", "human:a"])
                 .unwrap_err()
                 .contains("unknown argument")
+        );
+    }
+
+    #[test]
+    fn a_report_puts_its_code_first_in_the_remedy_line() {
+        let report = Report::new(ErrorCode::DeadlineExceeded, "too late", "repeat it");
+
+        assert_eq!(
+            report.lines(),
+            (
+                "ERROR: too late".to_owned(),
+                "REMEDY: [deadline_exceeded] repeat it".to_owned()
+            )
         );
     }
 

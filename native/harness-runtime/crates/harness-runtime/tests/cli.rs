@@ -1079,6 +1079,52 @@ fn migrate_check(repo: &Scratch) -> Output {
     run(&["migrate", "--check", "--repo", repo.0.to_str().unwrap()])
 }
 
+/// A repository and a runtime directory created `0750` beforehand, which `serve` refuses, with
+/// the refusal of the instance lock.
+#[cfg(unix)]
+fn unsafe_runtime_dir(name: &str) -> (Scratch, RuntimeDir, ipc::StartError) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Scratch::repo(name);
+    let runtime_dir = RuntimeDir::new(&format!("{name}-xdg"));
+    let paths =
+        ipc::resolve_paths(&repo.0, &ipc::Environment::with_xdg(runtime_dir.path())).unwrap();
+    fs::create_dir_all(&paths.dir).unwrap();
+    fs::set_permissions(&paths.dir, fs::Permissions::from_mode(0o750)).unwrap();
+    let refused = ipc::hold_instance_lock(&paths).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::UnauthorizedPeer, "{refused}");
+    (repo, runtime_dir, refused)
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_import_approval_keeps_the_remedy_of_an_unsafe_runtime_directory() {
+    let (repo, runtime_dir, refused) = unsafe_runtime_dir("repair-unsafe");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_harness-runtime"))
+        .args([
+            "repair-import-approval",
+            "--repo",
+            repo.0.to_str().unwrap(),
+            "--approved-by",
+            "human:operator",
+            "--approved-at",
+            "2026-10-27T10:00:00+00:00",
+            "--reason",
+            "repair",
+        ])
+        .env("XDG_RUNTIME_DIR", runtime_dir.path())
+        .output()
+        .unwrap();
+
+    let (code, remedy) = refusal(&output);
+    assert_eq!(code, 2, "{:?}", stderr_lines(&output));
+    assert_eq!(
+        remedy,
+        format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
+    );
+}
+
 /// A pipe whose read end is already closed: a write to it fails with `EPIPE`.
 fn closed_stdout() -> std::io::PipeWriter {
     let (reader, writer) = std::io::pipe().unwrap();
