@@ -63,6 +63,7 @@ PUBLISH_PUSH_TIMEOUT_SECONDS = 600
 # The discovery links the worker adapter switches (harness/adapters/skill_session.py). The adapters
 # live outside the hashed runtime package, so the runtime repeats the literal.
 DISCOVERY_LINKS = (".agents/skills", ".claude/skills")
+OPTIONAL_DISCOVERY_LINKS = (".gemini/skills",)
 
 
 def _record_publish_pair(
@@ -199,7 +200,7 @@ def _require_release_boundaries(
 def _require_untouched_discovery_links(
     repo: Path, batch: JsonObject, candidate: str
 ) -> None:
-    """No batch commit may change `.claude/skills` or `.agents/skills` (ADR 0044 §4).
+    """No batch commit may change `.claude/skills`, `.agents/skills` or `.gemini/skills` (ADR 0044 §4).
 
     The adapter hides its switched links behind `skip-worktree`; this is the last line of defence
     when the flag was cleared or a link was changed around the adapter. Every commit is read, so a
@@ -208,7 +209,10 @@ def _require_untouched_discovery_links(
         changed = [
             path
             for path in _commit_changed_files(repo, commit)
-            if any(path == link or path.startswith(link + "/") for link in DISCOVERY_LINKS)
+            if any(
+                path == link or path.startswith(link + "/")
+                for link in (*DISCOVERY_LINKS, *OPTIONAL_DISCOVERY_LINKS)
+            )
         ]
         if changed:
             raise CoordinatorError(

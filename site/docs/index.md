@@ -46,7 +46,7 @@ hide:
 
         <div class="ah-step-panel" id="ah-panel-install" role="tabpanel" aria-labelledby="ah-tab-install" tabindex="0">
           <div class="ah-install-lines" id="ah-install-lines">
-            <div class="ah-install-line"><span class="ah-prompt">$</span><code id="ah-install-global">python3 bin/install-global.py --target-home "$HOME" --runtime claude --runtime codex</code></div>
+            <div class="ah-install-line"><span class="ah-prompt">$</span><code id="ah-install-global">python3 bin/install-global.py --target-home "$HOME" --runtime claude --runtime codex --runtime gemini</code></div>
             <div class="ah-install-line"><span class="ah-prompt">$</span><code id="ah-install-capability">python3 harness/bin/harness.py init . --capability engineering-suite</code></div>
           </div>
           <p class="ah-step-note">Сначала глобальный слой, затем подключение harness к проекту.</p>
@@ -110,7 +110,7 @@ hide:
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m8 10 2 2-2 2M13 14h4"></path></svg></span>
-    <div><div class="k">Runtimes</div><div class="v"><em>Claude Code</em> · <em>Codex</em></div><div class="s">hooks и skills нативно</div></div>
+    <div><div class="k">Runtimes</div><div class="v"><em>Claude Code</em> · <em>Codex</em> · <em>Gemini CLI</em></div><div class="s">hooks и skills нативно</div></div>
   </div>
   <div class="ah-spec">
     <span class="ah-spec-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></span>

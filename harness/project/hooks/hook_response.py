@@ -49,21 +49,76 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 # reason_code -> (GUID, title, recovery) проанализированных режимов отказа каталога FMEA.
 HOOK_FMEA: Dict[str, Tuple[str, str, str]] = {}
+_write_bytecode_flag = sys.dont_write_bytecode
+sys.dont_write_bytecode = True
 try:
     if TYPE_CHECKING:
-        from harness.project.hooks import hook_fmea
+        from harness.project.hooks import hook_drivers, hook_fmea
     else:
         # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
         # The flag is restored so that later imports of the process keep their own setting.
-        _write_bytecode_flag = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
+        try:
+            import hook_drivers
+        except ImportError:  # установка или изолированный тест без hook_drivers.py
+            hook_drivers = None  # type: ignore[assignment]
         try:
             import hook_fmea
-        finally:
-            sys.dont_write_bytecode = _write_bytecode_flag
-    HOOK_FMEA = dict(hook_fmea.HOOK_FMEA)
-except ImportError:  # установка до hook_fmea.py: вердикт без fmea, решение то же
-    pass
+        except ImportError:  # установка до hook_fmea.py: вердикт без fmea, решение то же
+            hook_fmea = None  # type: ignore[assignment]
+    if hook_fmea is not None:
+        HOOK_FMEA = dict(hook_fmea.HOOK_FMEA)
+finally:
+    sys.dont_write_bytecode = _write_bytecode_flag
+
+
+def _detect_runtime(event: object) -> str:
+    if hook_drivers is not None:
+        return hook_drivers.detect_runtime(event)
+    fields = event if isinstance(event, dict) else {}
+    if "turn_id" in fields or fields.get("tool_name") == "apply_patch":
+        return "codex"
+    if os.environ.get("CLAUDE_PROJECT_DIR"):
+        return "claude"
+    if "model" in fields:
+        return "codex"
+    return "unknown"
+
+
+def _supports_ask(runtime: str) -> bool:
+    if hook_drivers is not None:
+        return hook_drivers.supports_ask(runtime)
+    return runtime == "claude" and bool(os.environ.get("CLAUDE_PROJECT_DIR"))
+
+
+def _normalize_payload(runtime: str, payload: bytes) -> Tuple[bytes, bool]:
+    if hook_drivers is not None:
+        return hook_drivers.normalize_payload(runtime, payload)
+    return payload, True
+
+
+def _render_output(
+    runtime: str, stdout: bytes, stderr: bytes, response: Dict[str, object]
+) -> Tuple[bytes, bytes, int]:
+    if hook_drivers is not None:
+        return hook_drivers.render_output(runtime, stdout, stderr, response)
+    stdout_out = stdout
+    if response["decision"] == "ask":
+        stdout_out = json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "ask",
+                    "permissionDecisionReason": response["remedy"],
+                }
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+    line = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+    if stderr and not stderr.endswith(b"\n"):
+        stderr += b"\n"
+    decision = response["decision"]
+    assert isinstance(decision, str)
+    return stdout_out, stderr + line.encode("utf-8") + b"\n", EXIT_CODES[decision]
 
 # hook_id -> (reason_code блокировки, критичность); ``ok`` — hook не блокирует по замыслу.
 # Значения зарегистрированы в systemFields.v1 (hook.id, hook.reason_code);
@@ -281,7 +336,12 @@ def decide_advisory(
 
 
 def decide(
-    hook_id: str, profile: str, code: Optional[int], stderr: str
+    hook_id: str,
+    profile: str,
+    code: Optional[int],
+    stderr: str,
+    *,
+    runtime: Optional[str] = None,
 ) -> Dict[str, object]:
     """Вердикт по коду возврата исходного сценария (``None`` — сценарий не запустился)."""
     if hook_id in ADVISORY_HOOKS:
@@ -295,7 +355,8 @@ def decide(
     if code == 0:
         return build_response(hook_id, profile, "allow", REASON_OK)
     if code == ASK_EXIT_CODE and named and named.group(1) in ASK_REASONS.get(hook_id, ()):
-        decision = "ask" if os.environ.get("CLAUDE_PROJECT_DIR") else "block"
+        active_runtime = _detect_runtime(None) if runtime is None else runtime
+        decision = "ask" if _supports_ask(active_runtime) else "block"
         return build_response(hook_id, profile, decision, named.group(1), remedy, evidence)
     if code == 2 and block_reason != REASON_OK:
         fmea: Optional[str] = None
@@ -350,10 +411,33 @@ def run_inner(
 FMEA_JOURNAL = ".harness/.sandboxes/logs/fmea-triggers.jsonl"
 FMEA_JOURNAL_BYTES = 256 * 1024
 OBSERVED_EVENTS = frozenset(
-    ("PreToolUse", "PostToolUse", "Stop", "SubagentStop", "EnterWorktree", "SessionStart")
+    (
+        "PreToolUse",
+        "PostToolUse",
+        "Stop",
+        "SubagentStop",
+        "EnterWorktree",
+        "SessionStart",
+        "SessionEnd",
+        "BeforeTool",
+        "AfterTool",
+        "AfterAgent",
+    )
 )
 OBSERVED_TOOLS = frozenset(
-    ("Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "Skill", "apply_patch")
+    (
+        "Bash",
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+        "Skill",
+        "apply_patch",
+        "run_shell_command",
+        "write_file",
+        "replace",
+        "activate_skill",
+    )
 )
 
 
@@ -377,15 +461,7 @@ def observation_root() -> Path:
 
 def observed_runtime(event: object) -> str:
     """Which runtime ran the hook, by its documented signals; never by tool input."""
-    fields = event if isinstance(event, dict) else {}
-    # `turn_id` and `model` are Codex extensions of the hook payload; `apply_patch` is its tool.
-    if "turn_id" in fields or fields.get("tool_name") == "apply_patch":
-        return "codex"
-    if os.environ.get("CLAUDE_PROJECT_DIR"):
-        return "claude"
-    if "model" in fields:
-        return "codex"
-    return "unknown"
+    return _detect_runtime(event)
 
 
 def _open_fmea(path: Path) -> List[str]:
@@ -503,34 +579,32 @@ def observe(response: Dict[str, object], body_executed: bool, payload: bytes) ->
 
 
 def emit(
-    stdout: bytes, stderr: bytes, response: Dict[str, object], *,
-    payload: bytes = b"", body_executed: bool = True,
+    stdout: bytes,
+    stderr: bytes,
+    response: Dict[str, object],
+    *,
+    payload: bytes = b"",
+    body_executed: bool = True,
+    runtime: Optional[str] = None,
 ) -> int:
     """Передать вывод исходного сценария и вердикт; вернуть код возврата по decision."""
     observe(response, body_executed, payload)
-    if response["decision"] == "ask":
-        # PreToolUse в Claude Code: человеку задают вопрос, причина показывается вместе с запросом.
-        stdout = json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "ask",
-                    "permissionDecisionReason": response["remedy"],
-                }
-            },
-            ensure_ascii=False,
-        ).encode("utf-8")
-    if stdout:
-        sys.stdout.buffer.write(stdout)
+    active_runtime = runtime
+    if active_runtime is None:
+        try:
+            parsed = json.loads(payload) if payload else None
+        except (ValueError, RecursionError):
+            parsed = None
+        active_runtime = observed_runtime(parsed)
+    stdout_out, stderr_out, exit_code = _render_output(
+        active_runtime, stdout, stderr, response
+    )
+    if stdout_out:
+        sys.stdout.buffer.write(stdout_out)
         sys.stdout.buffer.flush()
-    line = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
-    if stderr and not stderr.endswith(b"\n"):
-        stderr += b"\n"
-    sys.stderr.buffer.write(stderr + line.encode("utf-8") + b"\n")
+    sys.stderr.buffer.write(stderr_out)
     sys.stderr.buffer.flush()
-    decision = response["decision"]
-    assert isinstance(decision, str)
-    return EXIT_CODES[decision]
+    return exit_code
 
 
 def main(argv: List[str]) -> int:
@@ -545,20 +619,50 @@ def main(argv: List[str]) -> int:
     critical = HOOKS[hook_id][1]
     try:
         payload = sys.stdin.buffer.read()
+        try:
+            raw_event = json.loads(payload) if payload else None
+        except (ValueError, RecursionError):
+            raw_event = None
+        runtime = observed_runtime(raw_event)
         profile = read_profile(project_root())
         advisory = hook_id in ADVISORY_HOOKS
         if profile not in ACTIVE_PROFILES.get(hook_id, PROFILES):
             return emit(
-                b"", b"", build_response(hook_id, profile, "allow", REASON_OK),
-                payload=payload, body_executed=False,
+                b"",
+                b"",
+                build_response(hook_id, profile, "allow", REASON_OK),
+                payload=payload,
+                body_executed=False,
+                runtime=runtime,
+            )
+        inner_payload, parse_ok = _normalize_payload(runtime, payload)
+        if not parse_ok:
+            decision = "block" if critical else "warn"
+            response = build_response(
+                hook_id,
+                profile,
+                decision,
+                REASON_INTERNAL_ERROR,
+                "неразбираемый payload hook",
+                f".claude/hooks/{hook_id}.sh",
+            )
+            return emit(
+                b"",
+                b"",
+                response,
+                payload=payload,
+                body_executed=False,
+                runtime=runtime,
             )
         default = ADVISORY_TIMEOUT_SECONDS if advisory else INNER_TIMEOUT_SECONDS
         timeout = TIMEOUTS.get(hook_id, default)
-        code, out, err = run_inner(argv[2:], payload, timeout)
-        response = decide(hook_id, profile, code, err.decode("utf-8", "replace"))
+        code, out, err = run_inner(argv[2:], inner_payload, timeout)
+        response = decide(
+            hook_id, profile, code, err.decode("utf-8", "replace"), runtime=runtime
+        )
         if advisory and response["reason_code"] == REASON_INTERNAL_ERROR:
             out = b""  # частичный вывод тела сломал бы протокол runtime
-        return emit(out, err, response, payload=payload)
+        return emit(out, err, response, payload=payload, runtime=runtime)
     except Exception as exc:  # критичный hook не должен открывать проход при сбое
         print(f"hook_response.py: внутренняя ошибка: {exc}", file=sys.stderr)
         return 2 if critical else 0

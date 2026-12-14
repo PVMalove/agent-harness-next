@@ -7,6 +7,7 @@ Claude Code и Codex находят скиллы проекта по ссылк�
 | --- | --- | --- |
 | Claude Code | `.claude/skills` → `.harness/skills` | `~/.claude/skills/start-project`, `~/.claude/skills/integrate-project` |
 | Codex | `.agents/skills` → `.harness/skills` | `~/.agents/skills/start-project`, `~/.agents/skills/integrate-project` |
+| Gemini CLI | `.agents/skills` → `.harness/skills` (без создания `.gemini/skills`) | `~/.agents/skills/start-project`, `~/.agents/skills/integrate-project` (`~/.gemini/GEMINI.md`) |
 
 `harness init`, `adopt` и `update` создают или проверяют проектные ссылки и записывают
 `.harness/skills/REGISTRY.md` с именами, путями и описаниями установленного набора.
@@ -20,14 +21,17 @@ Runtime не загружает полный текст скилла в кажд
 владеет проект, записаны в `.harness/integrations.json`: путь, SHA-256, runtime-цель и проверка
 активации. Значения секретов там не хранятся.
 
-Правила проекта из `.claude/rules/` два runtime получают по-разному. Claude Code загружает их
-автоматически. Codex этот каталог не читает и правил по путям не поддерживает: раздел Runtime в
-`AGENTS.md` требует в начале каждой сессии прочитать каждый файл `.claude/rules/`. Для Codex это
-явное чтение по указателю, а не автоматическая загрузка или enforcement (ADR 0039).
+Правила проекта из `.claude/rules/` runtime получают по-разному. Claude Code загружает их
+автоматически. Codex и Gemini CLI этот каталог не читают и правил по путям не поддерживают:
+`AGENTS.md` (для Codex) и `GEMINI.md` (для Gemini CLI, с `@AGENTS.md`) требуют в начале каждой
+сессии прочитать каждый файл `.claude/rules/`. Это явное чтение по указателю, а не автоматическая
+загрузка или enforcement (ADR 0039).
 
 Hooks проекта подключаются не через ссылки на `.harness/skills/`. `harness init`, `adopt` и `update`
-дописывают управляемые записи в `.claude/settings.local.json` для Claude Code и в `.codex/hooks.json`
-для Codex. Записи пользователя они не трогают.
+дописывают управляемые записи в `.claude/settings.local.json` для Claude Code, в `.codex/hooks.json`
+для Codex и в `.gemini/settings.json` (`BeforeTool`/`AfterAgent`, без `AfterTool`) для Gemini CLI.
+Записи пользователя они не трогают. Проектные hooks Gemini CLI срабатывают только после добавления
+каталога проекта в `~/.gemini/trustedFolders.json` со статусом `TRUST_FOLDER` (ADR 0051).
 
 В Codex подключены:
 
@@ -88,7 +92,7 @@ worker»). Профиль и здесь не ограничивает досту
 
 Внешний worker с `transport: external` получает профиль своей роли из brief: `dispatch create`
 закрепляет в нём снимок `skill_profile` с SHA-256 каждого `SKILL.md`. Перед запуском adapter worker-а
-(`claude_worker.py` или `codex_worker.py`) сверяет SHA-256 `SKILL.md` в main checkout со снимком.
+(`claude_worker.py`, `codex_worker.py` или `gemini_worker.py`) сверяет SHA-256 `SKILL.md` в main checkout со снимком.
 Если скилл изменился после approval, adapter отказывает в запуске и советует заново предложить
 dispatch (`coordinator.py dispatch propose`), поэтому worker не получает набор, который человек не
 одобрял.
@@ -106,8 +110,10 @@ linked worktree Claude Code находит набор main checkout через G
 То же происходит, когда runtime останавливает worker сигналом SIGTERM, например по дедлайну.
 Если adapter убит или упал, ссылки по `state.json` восстанавливают
 `dispatch cancel --runtime-stopped` и recovery (`batch resume-stop`, `batch rewind`).
-`dispatch publish` отказывает, если хотя бы один коммит batch меняет `.claude/skills` или
-`.agents/skills`, и советует восстановить ссылку и пересобрать коммит.
+`dispatch publish` отказывает, если хотя бы один коммит batch меняет `.claude/skills`,
+`.agents/skills` или `.gemini/skills`, и советует восстановить ссылку и пересобрать коммит. Если
+проект создал `.gemini/skills` вручную, `skill_session.py` так же переключает и восстанавливает её
+в worktree (не создавая при отсутствии).
 
 В двух случаях adapter профиль не применяет: worker видит весь набор, а причина выводится в stderr.
 Brief с `rebase_target_commit` (rebaser и developer-retry по маршруту `rebase-fix-forward`)

@@ -30,6 +30,7 @@ from ..hook_settings import (
 )
 from ..model import CheckResult, Fix, Status
 from ..process import run_tool
+from ..runtime_contract import RUNTIME_HOOK_DRIVER_BY_RUNTIME
 from ..test_author import ADAPTERS as AUTHOR_ADAPTERS
 from ..test_author import (
     PREFLIGHT_REASONS,
@@ -850,7 +851,7 @@ def _runtime_parts(
         fails.append(f"{adapter.config} не читается как JSON-объект")
         return
 
-    wired, total, missing = critical_wiring(document, adapter.support)
+    wired, total, missing = critical_wiring(document, adapter.support, runtime=adapter.runtime)
     notes.append(f"{adapter.runtime}: критических hooks подключено {wired}/{total}")
     for spec in HOOK_CATALOG:
         if spec.wiring == "agent":
@@ -860,7 +861,9 @@ def _runtime_parts(
                 fails.append(problem)
             continue
         tools = supported_tools(spec, adapter.support, adapter.runtime)
-        if not tools or all(is_wired(document, spec, tool) for tool in tools):
+        if not tools or all(
+            is_wired(document, spec, tool, runtime=adapter.runtime) for tool in tools
+        ):
             continue
         if spec.critical:
             fails.append(
@@ -1142,8 +1145,22 @@ def describe_hook(repo: Path, hook_id: str) -> JsonObject:
             else:
                 config_state = "available"
             managed = set(recorded_managed_entries(repo, adapter.integration_id) or ())
+            driver = RUNTIME_HOOK_DRIVER_BY_RUNTIME.get(adapter.runtime)
             for event, matcher, digest in configured:
-                tools = [tool for tool in declared.get(event, ()) if matcher_covers(matcher, tool)]
+                tools = [
+                    tool
+                    for canonical_event, declared_tools in declared.items()
+                    for tool in declared_tools
+                    if (
+                        (
+                            native := driver.native_event_tool(canonical_event, tool)
+                            if driver is not None
+                            else (canonical_event, tool)
+                        )
+                        and native[0] == event
+                        and matcher_covers(matcher, native[1])
+                    )
+                ]
                 if (
                     adapter.runtime == "codex"
                     and (event, "apply_patch") in (adapter.support or ())

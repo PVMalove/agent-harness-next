@@ -422,7 +422,13 @@ def test_an_invalid_dispatch_id_is_refused(main: Path) -> None:
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER_FILES = ("claude_worker.py", "codex_worker.py", "worker_write_probe.py", "skill_session.py")
+ADAPTER_FILES = (
+    "claude_worker.py",
+    "codex_worker.py",
+    "gemini_worker.py",
+    "worker_write_probe.py",
+    "skill_session.py",
+)
 ISOLATED_RUN = """\
 import json, runpy, sys
 path = sys.argv[1]

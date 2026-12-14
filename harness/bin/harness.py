@@ -62,6 +62,7 @@ from harness.worktree_venv import WorktreeVenvError, link_worktree_venv
 from harness.source_checkout import SourceCheckoutError, update_source_checkout
 from harness.uninstall import (
     CLAUDE_MD_SEED,
+    GEMINI_MD_SEED,
     CONFIRM_WORD,
     GITIGNORE_LINES as RUNTIME_GITIGNORE_LINES,
     LEGACY_INSTRUCTIONS_DIR,
@@ -1112,7 +1113,7 @@ def _install_hook_config(
     except JSON_READ_ERRORS:
         final = None
     if isinstance(final, dict):
-        wired, total, missing = critical_wiring(final, adapter.support)
+        wired, total, missing = critical_wiring(final, adapter.support, runtime=adapter.runtime)
         gaps = f"; missing: {', '.join(missing)}" if missing else ""
         print(f"hooks check: {adapter.config}: critical wired {wired}/{total}{gaps}")
     record_integration(
@@ -1390,6 +1391,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     claude = repo / "CLAUDE.md"
     if not claude.exists():
         claude.write_text(CLAUDE_MD_SEED, encoding="utf-8", newline="\n")
+
+    gemini = repo / "GEMINI.md"
+    if not gemini.exists():
+        gemini.write_text(GEMINI_MD_SEED, encoding="utf-8", newline="\n")
 
     written = write_snapshot(repo, selected, force=False, explicit=explicit)
     profiles = skill_profiles.build(

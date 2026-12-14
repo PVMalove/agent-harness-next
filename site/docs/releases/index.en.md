@@ -11,6 +11,24 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.2.1 — 14 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.1">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: full Google Gemini CLI support as a third runtime alongside Claude Code and Codex. Includes the ACP external worker adapter and observable orchestration adapter, native hooks via `.gemini/settings.json`, protected `test-author`, session token and cost tracking in `delivery-stats`, the Gemini provider in the web console advisor, sandbox health checks, `GEMINI.md`, and `--runtime gemini` in the global installer.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[External Gemini CLI worker (ACP)]:** Added the standalone `harness/adapters/gemini_worker.py` adapter to run workers in Google Gemini CLI over ACP with model, `cwd`, native write probe, permission filtering, and tool policy enforcement, plus `runtime: "gemini"` support in `.harness/orchestration.json` schema and health checks. (#1444, #1446)
+    - **[Gemini CLI hook drivers]:** Extracted the `RuntimeHookDriver` contract (`harness/project/hooks/hook_drivers.py`), updated the `hook_response.py` envelope, and added `gemini-settings.json.tmpl` to wire managed hooks into `.gemini/settings.json` with `harness health` checks. (#1444, #1447)
+    - **[Protected Gemini CLI test-author]:** Added the isolated `harness/health/gemini_test_author.py` adapter and `test_author.runtime: "gemini"` support with a read-only policy, pre-write patch validation, and execution through `isolated_runner`. (#1444, #1448)
+    - **[Gemini delivery stats and cost]:** Added Gemini session parsing (`--gemini-sessions`) to `delivery_stats`, generalized `estimate_cost()` with example rates in `rates.example.json`, and updated terminal and HTML reports. (#1444, #1449)
+    - **[Configuration advisor and Gemini environment checks]:** Added the `gemini` provider to the web console AI advisor and added `environment.gemini_sandbox` and `environment.gemini_uv_cache` checks to `harness health`. (#1444, #1450)
+    - **[Observable Gemini ACP adapter]:** Added `harness/orchestration/adapters/gemini.py` for streaming step and event observation of Gemini CLI orchestration sessions. (#1444, #1451)
+    - **[Packager, GEMINI.md, and global installer]:** Added `NativeAdapter("gemini")` for `harness context-budget`, the `GEMINI.md` seed file, `.gemini/skills` profile handling, and `--runtime gemini` in `bin/install-global.py`. (#1444, #1452)
+
 ## v2.2.0 — 9 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 10 · Changed: 3 · Fixed: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Open on GitHub</a></p>

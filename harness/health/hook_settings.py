@@ -20,7 +20,13 @@ from typing import Literal
 
 from harness.json_types import JsonObject
 
-from .runtime_contract import NATIVE_ADAPTER_BY_RUNTIME
+from .runtime_contract import (
+    CODEX_HOOK_SUPPORT,
+    GEMINI_SUPPORT as GEMINI_HOOK_SUPPORT,
+    RUNTIME_HOOK_DRIVER_BY_RUNTIME,
+    RUNTIME_HOOK_DRIVERS,
+    EventTool,
+)
 
 
 def entry_digest(event: str, matcher: str, handler: JsonObject) -> str:
@@ -322,7 +328,7 @@ class HookSpec:
     out_of_hook: str | None = None
     wiring: Literal["settings", "agent"] = "settings"
     apply_patch: bool = False
-    runtimes: tuple[str, ...] = ("claude", "codex")
+    runtimes: tuple[str, ...] = ("claude", "codex", "gemini")
 
 
 # Инструменты первого runtime, которые второй runtime присылает одним `apply_patch`.
@@ -484,11 +490,12 @@ HOOK_CATALOG: tuple[HookSpec, ...] = (
     ),
 )
 
-EventTool = tuple[str, str]
 # События и инструменты, которые доставляет runtime: все строки каталога.
 CLAUDE_SUPPORT: frozenset[EventTool] = frozenset(
     (spec.event, tool) for spec in HOOK_CATALOG for tool in spec.tools
 )
+CODEX_SUPPORT: frozenset[EventTool] = CODEX_HOOK_SUPPORT
+GEMINI_SUPPORT: frozenset[EventTool] = GEMINI_HOOK_SUPPORT
 
 
 @dataclass(frozen=True)
@@ -507,60 +514,16 @@ class RuntimeAdapter:
     support: frozenset[EventTool] | None
 
 
-# Второй runtime: формат подтверждён официальной документацией hooks
-# (https://developers.openai.com/codex/hooks, 2026-10-22). Файл `<repo>/.codex/hooks.json` той же
-# формы `{"hooks": {<событие>: [{matcher, hooks: [handler]}]}}`; stdin shell-инструмента `Bash`
-# содержит `tool_name`, `tool_input.command`, `cwd`; код 2 блокирует. Правки файлов приходят как
-# `tool_name: "apply_patch"` с сырым телом патча в `tool_input.command` и без `file_path`
-# (исходники runtime, 2026-11-03: core/src/tools/handlers/apply_patch.rs — pre_tool_use_payload;
-# core/src/tools/hook_names.rs — matcher-алиасы Write и Edit; hooks/src/events/pre_tool_use.rs —
-# в stdin каноническое имя apply_patch). Shell-вызов `apply_patch <<'EOF'` приходит как Bash
-# (unified_exec/exec_command.rs, registry.rs). Поэтому Write и Edit доставляются только hooks с
-# адаптером `apply_patch_payload.py` (`HookSpec.apply_patch`): их группа `apply_patch|Write|Edit`;
-# остальные hooks на Write и Edit не подключаются. События EnterWorktree и Skill в runtime
-# нет. Проектные hooks работают только после доверия слою `.codex/` и каждому hook по хэшу.
-# `mark-qa-gate-passed` на `PostToolUse` не подключается: runtime вызывает `PostToolUse` и после
-# команды Bash с ненулевым кодом выхода, а в payload нет поля с кодом выхода. Hook записал бы
-# маркер `.claude/.qa-gate/passed` для упавшего QA-прогона, и `require-qa-gate` разрешил бы PR.
-# События Stop и SubagentStop подтверждены тем же источником (страница hooks, 2026-10-27): payload
-# несёт `session_id`, `hook_event_name`, `stop_hook_active`, а SubagentStop — ещё `agent_id`; при коде 0
-# stdout принимает только JSON или пустую строку. Журнал касаний `targeted-check-reminder`
-# заполняется через ту же группу `apply_patch|Write|Edit`, что и остальные ChangeImpact hooks.
-# Shell-вызов `apply_patch <<'EOF'` разбирает только `protect-hook-policy` на Bash: hooks
-# ChangeImpact на Bash не подключены, и такой патч их обходит (ограничение адаптера).
-CODEX_SUPPORT: frozenset[EventTool] = frozenset(
-    {
-        ("PreToolUse", "Bash"),
-        ("PreToolUse", "apply_patch"),
-        ("Stop", "*"),
-        ("SubagentStop", "*"),
-    }
-)
-
-
-ADAPTERS: tuple[RuntimeAdapter, ...] = (
+ADAPTERS: tuple[RuntimeAdapter, ...] = tuple(
     RuntimeAdapter(
-        runtime="claude",
-        config=NATIVE_ADAPTER_BY_RUNTIME["claude"].guard_path(),
-        template="settings.local.json.tmpl",
-        integration_id="engineering-suite-hooks",
-        verify=(
-            "Open a fresh Claude Code session and confirm a guarded action "
-            "(e.g. a direct commit to the base branch) is blocked by the wired hooks."
-        ),
-        support=CLAUDE_SUPPORT,
-    ),
-    RuntimeAdapter(
-        runtime="codex",
-        config=NATIVE_ADAPTER_BY_RUNTIME["codex"].guard_path(),
-        template="codex-hooks.json.tmpl",
-        integration_id="engineering-suite-codex-hooks",
-        verify=(
-            "Trust the project hooks layer in the second coding runtime, open a fresh session "
-            "and confirm a guarded action (e.g. a direct commit to the base branch) is blocked."
-        ),
-        support=CODEX_SUPPORT,
-    ),
+        runtime=driver.runtime,
+        config=driver.config,
+        template=driver.template,
+        integration_id=driver.integration_id,
+        verify=driver.verify,
+        support=CLAUDE_SUPPORT if driver.runtime == "claude" else driver.support,
+    )
+    for driver in RUNTIME_HOOK_DRIVERS
 )
 
 
@@ -574,15 +537,25 @@ def matcher_covers(matcher: str, tool: str) -> bool:
         return False
 
 
-def is_wired(document: JsonObject, spec: HookSpec, tool: str) -> bool:
+def is_wired(
+    document: JsonObject,
+    spec: HookSpec,
+    tool: str,
+    runtime: str | None = None,
+) -> bool:
     """Подключён ли скрипт `spec` на событии для инструмента `tool` в документе настроек."""
     groups = _groups(document)
     if isinstance(groups, str):
         return False
+    expected_event, expected_tool = (spec.event, tool)
+    if runtime is not None and runtime in RUNTIME_HOOK_DRIVER_BY_RUNTIME:
+        expected_event, expected_tool = RUNTIME_HOOK_DRIVER_BY_RUNTIME[
+            runtime
+        ].native_event_tool(spec.event, tool)
     return any(
-        matcher_covers(matcher, tool) and script_name(handler) == spec.script
+        matcher_covers(matcher, expected_tool) and script_name(handler) == spec.script
         for event, matcher, handler in _triples(groups)
-        if event == spec.event
+        if event == expected_event
     )
 
 
@@ -620,7 +593,9 @@ def supported_tools(
 
 
 def critical_wiring(
-    document: JsonObject, support: frozenset[EventTool] | None
+    document: JsonObject,
+    support: frozenset[EventTool] | None,
+    runtime: str | None = None,
 ) -> tuple[int, int, tuple[str, ...]]:
     """(подключено, всего, id неподключённых) среди критических hooks файла настроек.
 
@@ -632,11 +607,11 @@ def critical_wiring(
         for spec in HOOK_CATALOG
         if spec.critical
         and spec.wiring == "settings"
-        and (tools := supported_tools(spec, support))
+        and (tools := supported_tools(spec, support, runtime))
     ]
     missing = tuple(
         spec.hook_id
         for spec, tools in specs
-        if not all(is_wired(document, spec, tool) for tool in tools)
+        if not all(is_wired(document, spec, tool, runtime=runtime) for tool in tools)
     )
     return len(specs) - len(missing), len(specs), missing

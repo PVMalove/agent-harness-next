@@ -474,9 +474,9 @@ provenance отдельно. `fail` и `not_run` остаются как ест�
 
 ## Необязательный внешний adapter {#5-adapter}
 
-Capability `backend-orchestration` поставляет два стандартных адаптера:
-`.harness/adapters/claude_worker.py` для Claude Code и `.harness/adapters/codex_worker.py` для
-Codex. Их устанавливают `harness init` и `adopt`, а обычный `harness update <repo>` восстанавливает
+Capability `backend-orchestration` поставляет три стандартных адаптера:
+`.harness/adapters/claude_worker.py` для Claude Code, `.harness/adapters/codex_worker.py` для
+Codex и `.harness/adapters/gemini_worker.py` для Gemini CLI. Их устанавливают `harness init` и `adopt`, а обычный `harness update <repo>` восстанавливает
 отсутствующие файлы и обновляет управляемые версии. В настройках консоли есть состояния, просмотр
 плана и явное подтверждение. Текущий состав capability сохраняется.
 
@@ -486,7 +486,7 @@ Codex. Их устанавливают `harness init` и `adopt`, а обычн�
 python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/claude_worker.py
 ```
 
-Для Codex замените путь адаптера на `/path/to/project/.harness/adapters/codex_worker.py`.
+Для Codex замените путь адаптера на `/path/to/project/.harness/adapters/codex_worker.py`, для Gemini CLI — на `/path/to/project/.harness/adapters/gemini_worker.py`.
 Coordinator запускает `.py` своим Python в checkout worker. Модель и effort адаптер берёт из
 неизменяемого brief.
 
@@ -507,7 +507,7 @@ worker, dispatch переходит в `blocked` с `worker-exited-without-repor
 Оба адаптера отклоняют `qa`, `purpose: publish`, другой transport и отсутствующий `allowed_tools`.
 Если отсоединённый worker вышел рано, даже с кодом `0`, адаптер возвращает ошибку запуска и конец
 лога. `harness health` сверяет установленные адаптеры с версией харнесса (`orchestration.adapters`)
-и ищет `claude` и `codex` в PATH окружения `harness-runtime serve`
+и ищет `claude`, `codex` и `gemini` в PATH окружения `harness-runtime serve`
 (`orchestration.worker_binaries`): runtime запускает worker в этом окружении, а не в окружении
 coordinator. Проверка `orchestration.rebaser_route` показывает, доступна ли роль rebaser: без
 настройки (zero-config), по назначению проекта (`assignment_plans.rebaser`), не установлена или не
