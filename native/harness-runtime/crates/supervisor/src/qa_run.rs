@@ -287,13 +287,16 @@ impl Supervisor {
                 shared.display()
             )));
         }
-        let state = self
-            .state()?
-            .canonicalize()
-            .unwrap_or_else(|_| PathBuf::new());
+        // An unresolved state directory is refused: an empty path would pass every check below.
+        let state = canonical(self.state()?, "state directory of the runtime")?;
         if state.starts_with(&run_root) {
             return Err(denied(
                 "the run root holds the state directory of the runtime",
+            ));
+        }
+        if run_root.starts_with(&state) {
+            return Err(denied(
+                "the run root lies inside the state directory of the runtime",
             ));
         }
         let protected = policy::protected_paths(&protected_inputs(

@@ -754,3 +754,37 @@ fn each_run_builds_in_its_own_run_root_and_only_downloads_reach_the_cache() {
         "two runs never share a build directory"
     );
 }
+
+#[test]
+fn a_run_root_inside_the_state_directory_is_refused_without_a_write() {
+    let repo = Repo::new("state-run-root", &[]);
+    let supervisor = repo.supervisor();
+    let run_root = repo.state().join("executions/x");
+    for dir in ["checkout", "tmp"] {
+        fs::create_dir_all(run_root.join(dir)).unwrap();
+    }
+    let text = |path: PathBuf| json!(path.to_str().unwrap());
+    let mut payload = repo.payload(&gate(&[("gate-1", "make lint")]));
+    payload["run_root"] = text(run_root.clone());
+    payload["workdir"] = text(run_root.join("checkout"));
+    payload["tmpdir"] = text(run_root.join("tmp"));
+    let before = repo.stored_operations();
+
+    let refused = supervisor
+        .qa_run(&repo.request("qa.run", repo.operation_id(1), payload))
+        .unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::PolicyDenied, "{refused:?}");
+    assert!(refused.message.contains("state directory"), "{refused:?}");
+    assert_eq!(repo.stored_operations(), before, "nothing was written");
+    assert!(repo.execution().is_none());
+    assert!(
+        !repo
+            .engine
+            .calls()
+            .iter()
+            .any(|argv| ["create", "run", "network"].contains(&argv[1].as_str())),
+        "{:?}",
+        repo.engine.calls()
+    );
+}
