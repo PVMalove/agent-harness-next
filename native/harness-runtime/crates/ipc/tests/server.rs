@@ -1436,3 +1436,32 @@ fn a_connection_over_the_limit_is_refused_as_store_busy() {
         Status::Ok
     );
 }
+
+/// The crate's own client says `hello` with the token file and calls an operation, on Unix and
+/// Windows alike.
+#[test]
+fn the_crate_client_says_hello_and_calls_status() {
+    let fixture = Fixture::new("client");
+    let server = fixture.bind().unwrap();
+    let paths = server.paths().clone();
+    let _runtime = Running::start(server);
+
+    let mut client = ipc::Client::connect(&paths, &fixture.root).unwrap();
+
+    assert!(client.serves("status"));
+    assert_eq!(client.call("status", None).unwrap()["state"], "serving");
+}
+
+/// Without a runtime the crate's client answers `NotRunning`, a standard error.
+#[test]
+fn the_crate_client_reports_a_missing_runtime_as_not_running() {
+    let fixture = Fixture::new("client-absent");
+    let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
+
+    let err = ipc::Client::connect(&paths, &fixture.root).unwrap_err();
+
+    assert!(matches!(err, ipc::ClientError::NotRunning(_)), "{err}");
+    let err: &dyn std::error::Error = &err;
+    assert!(err.to_string().starts_with("no runtime answers"), "{err}");
+    assert!(err.source().is_none());
+}

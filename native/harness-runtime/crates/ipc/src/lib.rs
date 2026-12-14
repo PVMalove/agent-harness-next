@@ -9,7 +9,6 @@
 //! `0700` runtime directory with a `SO_PEERCRED` peer check, or on Windows a named pipe with a
 //! DACL for the current user and a client SID check, and a capability token on both.
 
-#[cfg(unix)]
 mod client;
 mod lifetime;
 mod paths;
@@ -26,7 +25,6 @@ mod test_runtime_dir;
 mod token;
 mod worktree;
 
-#[cfg(unix)]
 pub use client::{Client, ClientError};
 pub use lifetime::{DEFAULT_OWNER_TTL, Lifetime, MAX_KEY_LEN, valid_key};
 pub use paths::{
