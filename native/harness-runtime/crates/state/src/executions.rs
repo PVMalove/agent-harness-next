@@ -26,7 +26,7 @@ use crate::canonical::{canonical_json, sha256_hex};
 use crate::identity::{Identity, Verdict};
 use crate::schema;
 use crate::store_error::invariant;
-use crate::write::{failure, sqlite};
+use crate::write::{failure, sqlite, store_busy};
 
 /// The directory of the audit path `executions/<id>.json` that names a deleted execution row.
 pub const EXECUTIONS_DIRECTORY: &str = "executions";
@@ -307,8 +307,17 @@ fn record(
         "to": to.as_str(),
         "facts": facts,
     });
-    let seq = audit::append(tx, at, &format!("execution-{}", to.as_str()), &details)
-        .map_err(|err| invariant(format!("the audit record cannot be written: {err}")))?;
+    let seq =
+        audit::append(tx, at, &format!("execution-{}", to.as_str()), &details).map_err(|err| {
+            match err {
+                crate::Error::Refused {
+                    code: ErrorCode::StoreBusy,
+                    message,
+                    ..
+                } => store_busy(&message),
+                other => invariant(format!("the audit record cannot be written: {other}")),
+            }
+        })?;
     let chain: String = sqlite(tx.query_row(
         "SELECT chain_sha256 FROM audit WHERE seq = ?1",
         [seq],
@@ -477,6 +486,11 @@ pub fn connect(state: &Path) -> Result<Connection, ErrorBody> {
     sqlite(connection.busy_timeout(Duration::from_secs(5)))?;
     sqlite(connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;"))?;
     schema::upgrade(&mut connection).map_err(|err| match err {
+        crate::Error::Refused {
+            code: ErrorCode::StoreBusy,
+            message,
+            ..
+        } => store_busy(&message),
         crate::Error::Refused {
             code,
             message,

@@ -156,7 +156,7 @@ fn revision_conflict(path: &str, expected: i64, actual: i64) -> ErrorBody {
     .with_fact("actual_revision", actual)
 }
 
-fn store_busy(detail: &str) -> ErrorBody {
+pub(crate) fn store_busy(detail: &str) -> ErrorBody {
     failure(
         ErrorCode::StoreBusy,
         FailureDomain::Infrastructure,
@@ -274,6 +274,11 @@ fn from_sqlite(err: &rusqlite::Error) -> ErrorBody {
 
 fn from_state(err: &Error) -> ErrorBody {
     match err {
+        Error::Refused {
+            code: ErrorCode::StoreBusy,
+            message,
+            ..
+        } => store_busy(message),
         Error::Refused {
             code,
             message,
@@ -1649,4 +1654,32 @@ fn not_attached(reason: &str) -> ErrorBody {
         format!("the runtime store is not the authority of this repository: {reason}"),
         "run `harness-runtime migrate --repo <repo>`, or use the installation that matches the state",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_store_busy_refusal_of_the_state_stays_retryable() {
+        let busy = from_state(&Error::refused(ErrorCode::StoreBusy, "locked", "repeat"));
+        let refused = from_state(&Error::refused(
+            ErrorCode::ProtocolUnsupported,
+            "newer",
+            "update",
+        ));
+
+        assert_eq!(
+            (busy.code, busy.domain, busy.retryable),
+            (ErrorCode::StoreBusy, FailureDomain::Infrastructure, true)
+        );
+        assert_eq!(
+            (refused.code, refused.domain, refused.retryable),
+            (
+                ErrorCode::ProtocolUnsupported,
+                FailureDomain::Tooling,
+                false
+            )
+        );
+    }
 }
