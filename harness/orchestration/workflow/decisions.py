@@ -25,7 +25,10 @@ from harness.orchestration.core.config import (
     _worker_attestation_required,
 )
 from harness.orchestration.core.check_results import check_counts_as_success
-from harness.orchestration.core.report_evidence import evidence_is_none
+from harness.orchestration.core.report_evidence import (
+    deferred_environment_criteria,
+    evidence_is_none,
+)
 from harness.orchestration.core.constants import (
     BATCH_WRITER_ROLES,
     batch_writer_role,
@@ -1677,23 +1680,34 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         "a review blocker requires a new developer retry",
                         remedy="start a new developer retry dispatch to address the review blocker, or abandon (with --reason) this batch",
                     )
-            elif warned or gap:
+            elif warned or gap or deferred_environment_criteria(report):
+                deferred_env = bool(deferred_environment_criteria(report))
                 if args.decision == "accept" and warned:
                     raise CoordinatorError(
                         "a review warning requires override-warning or retry",
                         remedy="pass --decision override-warning (with --note) or retry for a review warning",
                     )
-                if args.decision == "accept":
+                if args.decision == "accept" and gap:
                     raise CoordinatorError(
                         f"the review did not close carried items {gap}, so the report is not clean",
                         remedy="retry the developer, or pass --decision override-warning with a "
                         "--note explaining why the omitted, unverified or open items may be accepted",
+                    )
+                if args.decision == "accept" and deferred_env:
+                    raise CoordinatorError(
+                        "spec review has criteria deferred to an unavailable environment, so the report is not clean",
+                        remedy="pass --decision override-warning with a --note naming the deferred environment evidence, or retry",
                     )
                 if args.decision == "override-warning" and gap and (_blank_note(args)):
                     raise CoordinatorError(
                         "overriding carried items the review did not close requires a recorded note",
                         remedy="pass --note (other than 'none') explaining why the carried items "
                         "the review did not close may be accepted",
+                    )
+                if args.decision == "override-warning" and deferred_env and (_blank_note(args)):
+                    raise CoordinatorError(
+                        "overriding deferred environment criteria requires a recorded note",
+                        remedy="pass --note (other than 'none') naming the deferred environment evidence",
                     )
                 if args.decision == "override-warning" and not _non_empty(args.note):
                     raise CoordinatorError(
