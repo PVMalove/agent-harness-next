@@ -9,7 +9,6 @@
 //! `0700` runtime directory with a `SO_PEERCRED` peer check, or on Windows a named pipe with a
 //! DACL for the current user and a client SID check, and a capability token on both.
 
-#[cfg(unix)]
 mod client;
 mod lifetime;
 mod paths;
@@ -23,10 +22,12 @@ mod session;
 #[cfg(all(test, unix))]
 #[path = "../tests/support/runtime_dir.rs"]
 mod test_runtime_dir;
+#[cfg(test)]
+#[path = "../tests/support/scratch.rs"]
+mod test_scratch;
 mod token;
 mod worktree;
 
-#[cfg(unix)]
 pub use client::{Client, ClientError};
 pub use lifetime::{DEFAULT_OWNER_TTL, Lifetime, MAX_KEY_LEN, valid_key};
 pub use paths::{
@@ -40,4 +41,4 @@ pub use server_unix::Server;
 #[cfg(windows)]
 pub use server_windows::Server;
 pub use session::{Reply, Session, Shared};
-pub use token::{generate_token, tokens_equal};
+pub use token::{SecretToken, generate_token, tokens_equal};
