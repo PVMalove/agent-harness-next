@@ -220,9 +220,8 @@ def run(
     patch, test_id = _patch(repo, answer, brief)
     applied = subprocess.run(
         ["git", "apply", "--no-index", "-"],
-        input=patch,
+        input=patch.encode("utf-8"),
         cwd=repo,
-        text=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         timeout=10,
