@@ -63,6 +63,12 @@ const KILL_PROOF_SECONDS: i64 = 30;
 const RECORD_ATTEMPTS: u32 = 120;
 const RECORD_RETRY: Duration = Duration::from_millis(500);
 
+/// The time `seconds` after the time `at`, both in microseconds; a far time saturates instead of
+/// wrapping around.
+fn after_seconds(at: i64, seconds: i64) -> i64 {
+    at.saturating_add(seconds.saturating_mul(1_000_000))
+}
+
 /// Whether the RFC 3339 time `deadline` has passed. A deadline that cannot be read never passes.
 pub(crate) fn past(deadline: &str) -> bool {
     parse_rfc3339(deadline).is_some_and(|deadline| now_micros() >= deadline)
@@ -237,12 +243,10 @@ impl Supervisor {
 
     /// Wait for a child of this runtime on its own thread: its exit, or its deadline.
     pub(crate) fn watch(self: &Arc<Self>, execution: &Execution, child: os::Launched) {
-        guard(&self.inner.watched).insert(execution.id.clone());
-        let supervisor = Arc::clone(self);
-        let execution = execution.clone();
-        thread::spawn(move || {
-            supervisor.wait_for(&execution, child);
-            guard(&supervisor.inner.watched).remove(&execution.id);
+        let watched = execution.clone();
+        // The receipt of a new child is the first look at its id: no other thread watches it.
+        let _spawned = self.spawn_watched(execution.id.clone(), move |supervisor| {
+            supervisor.wait_for(&watched, child);
         });
     }
 
@@ -325,20 +329,16 @@ impl Supervisor {
         if execution.identity.is_none() || execution.pgid.is_none() {
             return;
         }
-        if !guard(&self.inner.watched).insert(execution.id.clone()) {
-            return;
-        }
-        let supervisor = Arc::clone(self);
-        let execution = execution.clone();
-        thread::spawn(move || {
-            if let Some(leader) = Leader::adopted(&supervisor, &execution) {
-                if execution.state == ExecutionState::Stopping {
-                    supervisor.resume(&execution, leader);
+        let stopped = execution.clone();
+        // A thread that watches the execution already stops it: nothing more to start.
+        let _spawned = self.spawn_watched(execution.id.clone(), move |supervisor| {
+            if let Some(leader) = Leader::adopted(supervisor, &stopped) {
+                if stopped.state == ExecutionState::Stopping {
+                    supervisor.resume(&stopped, leader);
                 } else {
-                    supervisor.stop(&execution, leader);
+                    supervisor.stop(&stopped, leader);
                 }
             }
-            guard(&supervisor.inner.watched).remove(&execution.id);
         });
     }
 
@@ -440,7 +440,7 @@ impl Supervisor {
         // The first step again while the grace runs: harmless after the first one, and it
         // reaches a group that a stop recorded before its signal (by an earlier runtime) never
         // got.
-        if now_micros() < plan.term_at + plan.grace_seconds * 1_000_000 {
+        if now_micros() < after_seconds(plan.term_at, plan.grace_seconds) {
             let there = still_there(&mut leader, &group).and_then(|there| {
                 if there {
                     group.term().map(|term| plan.term.extend(term))
@@ -490,7 +490,7 @@ impl Supervisor {
                 }
             }
             let now = now_micros();
-            if kill_sent_at.is_none() && now >= plan.term_at + plan.grace_seconds * 1_000_000 {
+            if kill_sent_at.is_none() && now >= after_seconds(plan.term_at, plan.grace_seconds) {
                 if let Err(reason) = group.kill() {
                     self.unproven(id, ExecutionState::Stopping, &reason);
                     return;
@@ -498,7 +498,7 @@ impl Supervisor {
                 kill_sent_at = Some(iso_now());
                 kill_at = now;
             }
-            if kill_sent_at.is_some() && now >= kill_at + KILL_PROOF_SECONDS * 1_000_000 {
+            if kill_sent_at.is_some() && now >= after_seconds(kill_at, KILL_PROOF_SECONDS) {
                 self.unproven(id, ExecutionState::Stopping, os::OUTLIVED_KILL);
                 return;
             }
@@ -547,6 +547,13 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::{Reaped, reaped};
+
+    #[test]
+    fn a_far_time_saturates() {
+        assert_eq!(super::after_seconds(1, 2), 2_000_001);
+        assert_eq!(super::after_seconds(1, i64::MAX), i64::MAX);
+        assert_eq!(super::after_seconds(i64::MAX, 1), i64::MAX);
+    }
 
     #[test]
     fn a_gone_leader_ends_its_execution_only_when_its_group_is_proven_empty() {

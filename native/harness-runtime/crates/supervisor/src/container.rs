@@ -33,7 +33,7 @@ use state::executions::{self, Change, Execution, KIND_CONTAINER, allowed};
 use state::time::iso_now;
 
 use crate::Supervisor;
-use crate::launch::{guard, sql};
+use crate::launch::sql;
 
 /// How long a stop waits for the engine to report a killed worker gone: 30 seconds.
 const KILL_PROOF_POLLS: u32 = 300;
@@ -847,14 +847,10 @@ impl Supervisor {
         engine: Arc<dyn Engine>,
         worker: String,
     ) {
-        if !guard(&self.inner.watched).insert(execution.id.clone()) {
-            return;
-        }
-        let supervisor = Arc::clone(self);
-        let execution = execution.clone();
-        thread::spawn(move || {
-            supervisor.drive_stop(&execution, engine.as_ref(), &worker);
-            guard(&supervisor.inner.watched).remove(&execution.id);
+        let stopped = execution.clone();
+        // A thread that watches the execution already stops it: nothing more to start.
+        let _spawned = self.spawn_watched(execution.id.clone(), move |supervisor| {
+            supervisor.drive_stop(&stopped, engine.as_ref(), &worker);
         });
     }
 

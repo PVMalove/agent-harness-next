@@ -828,3 +828,21 @@ fn qa_stop_whose_stopping_record_is_refused_does_not_stop_the_command() {
     stop("stop-again");
     repo.wait_for(&supervisor, ExecutionState::Exited);
 }
+
+#[test]
+fn the_longest_command_timeout_and_grace_neither_panic_nor_wrap_around() {
+    let repo = Repo::new("max-limits", &[]);
+    repo.rewrite_brief(|brief| {
+        brief["qa_execution"]["command_timeout_seconds"] = json!(i64::MAX);
+        brief["qa_execution"]["stop_grace_seconds"] = json!(i64::MAX);
+        brief["qa_execution"]["poll_interval_seconds"] = json!(i64::MAX);
+    });
+    let supervisor = repo.supervisor();
+    repo.attach("gate-1", Run::finish("lint ok\n", "", 0));
+
+    repo.run(&supervisor, &gate(&[("gate-1", "make lint")]))
+        .unwrap();
+
+    let exited = repo.wait_for(&supervisor, ExecutionState::Exited);
+    assert_eq!(exited.exit.unwrap()["commands"][0]["exit_code"], 0);
+}

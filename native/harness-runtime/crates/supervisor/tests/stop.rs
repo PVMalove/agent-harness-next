@@ -304,3 +304,23 @@ fn a_group_that_outlives_its_leader_keeps_the_lease_until_the_deadline_stops_it(
     assert!(exited.lease_released_at.is_some());
     assert!(!group_alive(pgid));
 }
+
+#[test]
+fn the_longest_timeout_and_grace_neither_panic_nor_wrap_around() {
+    // The longest timeout: the deadline never passes, and the natural exit is recorded.
+    let mut repo = Repo::new("max-timeout", "exit 3", i64::MAX, i64::MAX);
+    let supervisor = Arc::new(Supervisor::new(Some(repo.state())));
+    repo.launch(&supervisor);
+    let exited = repo.wait_for(ExecutionState::Exited, 10);
+    assert_eq!(exited.exit.unwrap()["exit_code"], 3);
+
+    // The longest grace: SIGTERM ends the group, and no SIGKILL is ever due.
+    let mut repo = Repo::new("max-grace", "sleep 30", 1, i64::MAX);
+    let supervisor = Arc::new(Supervisor::new(Some(repo.state())));
+    repo.launch(&supervisor);
+    let exited = repo.wait_for(ExecutionState::Exited, 10);
+    let exit = exited.exit.unwrap();
+    assert_eq!(exit["signal"], 15);
+    assert_eq!(exit["kill_sent_at"], Value::Null);
+    assert!(exited.lease_released_at.is_some());
+}

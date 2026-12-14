@@ -14,9 +14,10 @@
 //! `execution.launch:respond` (in the IPC server: the receipt is committed, the answer dropped).
 
 use std::collections::{HashMap, HashSet};
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -64,7 +65,9 @@ const DEFAULT_POLL_SECONDS: i64 = 1;
 /// What the supervisor holds in memory.
 #[derive(Debug, Default)]
 pub(crate) struct Inner {
-    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// The mutex of each operation id while a thread holds it; an entry no thread holds is
+    /// dropped at the next look-up, so the map does not grow with every id.
+    locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     /// Children spawned by this runtime whose receipt is not written yet.
     children: Mutex<HashMap<String, os::Launched>>,
     /// Executions a thread of this runtime waits for or stops; reconcile leaves them to it.
@@ -82,6 +85,16 @@ pub(crate) use state::mutex::lock_unpoisoned as guard;
 
 fn now_ms() -> u64 {
     state::time::now_millis()
+}
+
+/// When the periodic reconcile after the one at `now` (milliseconds) is due: `interval` seconds,
+/// at least one, later; a far interval saturates instead of wrapping around.
+fn next_reconcile(now: u64, interval: i64) -> u64 {
+    now.saturating_add(
+        u64::try_from(interval.max(1))
+            .unwrap_or(1)
+            .saturating_mul(1_000),
+    )
 }
 
 pub(crate) fn sql<T>(result: rusqlite::Result<T>) -> Result<T, ErrorBody> {
@@ -313,8 +326,16 @@ impl Supervisor {
         })
     }
 
+    /// The mutex of the operation `id`: the one a thread holds now, or a new one.
     pub(crate) fn lock_of(&self, id: &str) -> Arc<Mutex<()>> {
-        Arc::clone(guard(&self.inner.locks).entry(id.to_owned()).or_default())
+        let mut locks = guard(&self.inner.locks);
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(id).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(Mutex::new(()));
+        locks.insert(id.to_owned(), Arc::downgrade(&lock));
+        lock
     }
 
     pub(crate) fn logs(&self, id: &str) -> Result<(PathBuf, PathBuf), ErrorBody> {
@@ -324,6 +345,27 @@ impl Supervisor {
 
     pub(crate) fn is_watched(&self, id: &str) -> bool {
         guard(&self.inner.watched).contains(id)
+    }
+
+    /// Run `work` for the execution `id` on a thread of its own while `id` is watched, so
+    /// reconcile leaves the execution to it. The id is unwatched when the work ends, a panic
+    /// included. Returns `false`, and starts nothing, when a thread watches `id` already.
+    pub(crate) fn spawn_watched(
+        self: &Arc<Self>,
+        id: String,
+        work: impl FnOnce(&Arc<Self>) + Send + 'static,
+    ) -> bool {
+        if !guard(&self.inner.watched).insert(id.clone()) {
+            return false;
+        }
+        let supervisor = Arc::clone(self);
+        thread::spawn(move || {
+            let _unwatch = DropGuard::new((Arc::clone(&supervisor), id), |(supervisor, id)| {
+                guard(&supervisor.inner.watched).remove(&id);
+            });
+            work(&supervisor);
+        });
+        true
     }
 
     /// `execution.launch`: launch the execution of the dispatch of the payload once.
@@ -499,7 +541,9 @@ impl Supervisor {
     ) -> Result<Execution, ErrorBody> {
         let request = admitted.request;
         let at = iso_now();
-        let deadline = iso_from_micros(now_micros() + admitted.limits.timeout_seconds * 1_000_000);
+        let deadline = iso_from_micros(
+            now_micros().saturating_add(admitted.limits.timeout_seconds.saturating_mul(1_000_000)),
+        );
         let tx = executions::begin(connection)?;
         hooks::reach_once("execution.launch:in-transaction").map_err(|err| injected(&err))?;
         sql(tx.execute(
@@ -867,7 +911,7 @@ impl Supervisor {
         thread::spawn(move || {
             let mut interval = DEFAULT_POLL_SECONDS;
             while !stop.load(Ordering::Relaxed) {
-                let until = now_ms() + u64::try_from(interval.max(1)).unwrap_or(1) * 1_000;
+                let until = next_reconcile(now_ms(), interval);
                 while now_ms() < until && !stop.load(Ordering::Relaxed) {
                     thread::sleep(Duration::from_millis(50));
                 }
@@ -908,5 +952,60 @@ pub(crate) fn acquire(lock: &Mutex<()>, deadline_ms: u64) -> Result<MutexGuard<'
                 thread::sleep(Duration::from_millis(20));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn a_panic_of_the_work_of_a_watched_execution_unwatches_it() {
+        let supervisor = Arc::new(Supervisor::new(None));
+
+        assert!(supervisor.spawn_watched("panics".to_owned(), |_| panic!("the work fails")));
+
+        let until = Instant::now() + Duration::from_secs(10);
+        while supervisor.is_watched("panics") {
+            assert!(
+                Instant::now() < until,
+                "the id stays watched after the panic"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        // A new watcher can take the execution over.
+        assert!(supervisor.spawn_watched("panics".to_owned(), |_| {}));
+    }
+
+    #[test]
+    fn an_id_already_watched_starts_no_second_watcher() {
+        let supervisor = Arc::new(Supervisor::new(None));
+        guard(&supervisor.inner.watched).insert("held".to_owned());
+
+        assert!(!supervisor.spawn_watched("held".to_owned(), |_| panic!("never runs")));
+        assert!(supervisor.is_watched("held"));
+    }
+
+    #[test]
+    fn every_holder_of_an_operation_gets_one_mutex_and_no_entry_outlives_them() {
+        let supervisor = Supervisor::new(None);
+
+        let first = supervisor.lock_of("operation");
+        let second = supervisor.lock_of("operation");
+
+        assert!(Arc::ptr_eq(&first, &second));
+        drop((first, second));
+        let _other = supervisor.lock_of("other");
+        let ids: Vec<String> = guard(&supervisor.inner.locks).keys().cloned().collect();
+        assert_eq!(ids, ["other"]);
+    }
+
+    #[test]
+    fn a_far_reconcile_interval_saturates() {
+        assert_eq!(next_reconcile(1_000, 2), 3_000);
+        assert_eq!(next_reconcile(1_000, 0), 2_000);
+        assert_eq!(next_reconcile(1_000, i64::MAX), u64::MAX);
     }
 }

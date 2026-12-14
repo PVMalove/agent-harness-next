@@ -19,10 +19,10 @@
 //! thread of this runtime holds, after a restart, is stopped and removed by its labels and `lost`
 //! with the records of the commands that ran: it is never resumed.
 
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 
 use contracts::{ErrorBody, ErrorCode, ExecutionState, FailureDomain, Request};
@@ -577,7 +577,6 @@ impl Supervisor {
         };
         let receipt = self.qa_receipt(&mut connection, &execution, &sidecar)?;
         let stop = Arc::new(AtomicBool::new(false));
-        guard(&self.inner.watched).insert(id.clone());
         guard(&self.inner.qa_stops).insert(id.clone(), Arc::clone(&stop));
         let job = RunJob {
             execution: executions::load(&connection, &id)?.unwrap_or(execution),
@@ -595,11 +594,12 @@ impl Supervisor {
             limits: admitted.limits,
             stop,
         };
-        let supervisor = Arc::clone(self);
-        thread::spawn(move || {
+        // The intent of a new operation is the first look at its id: no other thread watches it.
+        let _spawned = self.spawn_watched(id.clone(), move |supervisor| {
+            let _unstop = DropGuard::new((Arc::clone(supervisor), id), |(supervisor, id)| {
+                guard(&supervisor.inner.qa_stops).remove(&id);
+            });
             supervisor.drive_qa(&job, &engine);
-            guard(&supervisor.inner.qa_stops).remove(&job.execution.id);
-            guard(&supervisor.inner.watched).remove(&job.execution.id);
         });
         Ok(receipt)
     }
@@ -615,9 +615,11 @@ impl Supervisor {
     ) -> Result<Execution, ErrorBody> {
         let at = iso_now();
         let commands = i64::try_from(qa.plan.commands().count()).unwrap_or(i64::MAX);
-        let per_command = admitted.limits.command_timeout_seconds
-            + admitted.limits.stop_grace_seconds
-            + COMMAND_MARGIN_SECONDS;
+        let per_command = admitted
+            .limits
+            .command_timeout_seconds
+            .saturating_add(admitted.limits.stop_grace_seconds)
+            .saturating_add(COMMAND_MARGIN_SECONDS);
         let deadline = iso_from_micros(
             now_micros().saturating_add(
                 commands
