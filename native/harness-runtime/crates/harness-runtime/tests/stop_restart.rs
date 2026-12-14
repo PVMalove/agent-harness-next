@@ -9,7 +9,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use ipc::MAX_SOCKET_PATH_BYTES;
 use serde_json::{Value, json};
+
+#[path = "../../ipc/tests/support/runtime_dir.rs"]
+mod runtime_dir;
+use runtime_dir::RuntimeDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_harness-runtime");
 
@@ -17,7 +23,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_harness-runtime");
 struct Fixture {
     base: PathBuf,
     repo: PathBuf,
-    runtime_dir: PathBuf,
+    /// Under `TMPDIR` unless the socket path there exceeds the limit (the QA container).
+    runtime_dir: RuntimeDir,
 }
 
 impl Fixture {
@@ -27,20 +34,10 @@ impl Fixture {
         let base = std::env::temp_dir().join(format!("hr-stop-{name}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("repo/.git")).unwrap();
-        fs::create_dir_all(base.join("run")).unwrap();
-        // Private whatever the umask: a runtime directory refuses a parent others may write.
-        #[cfg(unix)]
-        for dir in [&base, &base.join("run")] {
-            fs::set_permissions(
-                dir,
-                <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-            )
-            .unwrap();
-        }
         let base = fs::canonicalize(base).unwrap();
         Self {
             repo: base.join("repo"),
-            runtime_dir: base.join("run"),
+            runtime_dir: RuntimeDir::new(&format!("stop-{name}-xdg")),
             base,
         }
     }
@@ -51,7 +48,7 @@ impl Fixture {
             .args(words)
             .arg("--repo")
             .arg(&self.repo)
-            .env("XDG_RUNTIME_DIR", &self.runtime_dir);
+            .env("XDG_RUNTIME_DIR", self.runtime_dir.path());
         command
     }
 
@@ -127,8 +124,11 @@ impl Drop for Serving {
 impl Fixture {
     /// The shared client of the runtime, connected and past `hello` with the runtime token.
     fn client(&self) -> ipc::Client {
-        let paths =
-            ipc::resolve_paths(&self.repo, &ipc::Environment::with_xdg(&self.runtime_dir)).unwrap();
+        let paths = ipc::resolve_paths(
+            &self.repo,
+            &ipc::Environment::with_xdg(self.runtime_dir.path()),
+        )
+        .unwrap();
         ipc::Client::connect(&paths, &self.repo).unwrap()
     }
 }
@@ -212,7 +212,7 @@ fn stop_takes_a_repository_relative_to_its_working_directory() {
     let output = Command::new(BIN)
         .args(["stop", "--repo", "repo"])
         .current_dir(&fixture.base)
-        .env("XDG_RUNTIME_DIR", &fixture.runtime_dir)
+        .env("XDG_RUNTIME_DIR", fixture.runtime_dir.path())
         .output()
         .unwrap();
 
