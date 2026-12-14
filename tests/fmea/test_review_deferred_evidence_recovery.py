@@ -80,7 +80,10 @@ def auto_review_ready() -> Iterator[tuple[coordinator_tests.CoordinatorRetryRout
         fixture._auto_dispatch("code-review", candidate=candidate)
         yield fixture, batch_id, candidate
     finally:
-        fixture.tearDown()
+        try:
+            fixture.tearDown()
+        finally:
+            fixture.doCleanups()
 
 
 def _pending_review_brief(
