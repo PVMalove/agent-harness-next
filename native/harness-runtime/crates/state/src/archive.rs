@@ -158,10 +158,7 @@ pub fn install(path: &Path, bytes: &[u8]) -> Result<()> {
         Err(err) => return Err(err.into()),
     }
     fs::create_dir_all(parent)?;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().display();
     let temporary = parent.join(format!(".{name}.{}.tmp", platform::random_hex()?));
     let written = platform::write_durable(&temporary, bytes)
         .and_then(|()| make_read_only(&temporary))

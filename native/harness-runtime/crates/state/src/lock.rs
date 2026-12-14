@@ -315,7 +315,7 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
     if let Some(boot) = environment.boot_id {
         record["boot_id"] = Value::String(boot);
     }
-    let created = OpenOptions::new().write(true).create_new(true).open(&owner);
+    let created = File::create_new(&owner);
     let mut held = match created {
         Ok(file) => file,
         Err(err) => {
