@@ -1140,11 +1140,17 @@ mod tests {
     fn a_pathological_glob_is_matched_in_polynomial_time() {
         let pattern = format!("{}b", "a*".repeat(20));
         let text = "a".repeat(60);
-        let started = std::time::Instant::now();
 
-        assert!(!matches(&text, &pattern));
-
-        let spent = started.elapsed();
+        // The fastest of several runs: a preempted run on a loaded runner cannot fail the bound,
+        // while an exponential matcher exceeds it on every run.
+        let spent = (0..5)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                assert!(!matches(&text, &pattern));
+                started.elapsed()
+            })
+            .min()
+            .unwrap();
         assert!(spent < std::time::Duration::from_millis(1), "{spent:?}");
     }
 
