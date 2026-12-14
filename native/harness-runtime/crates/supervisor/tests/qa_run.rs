@@ -7,23 +7,19 @@
 mod common;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::ops::Deref;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use contracts::{ErrorCode, ExecutionState, FailureDomain, PROTOCOL_VERSION, Request};
+use common::TestRepo;
+use contracts::{ErrorCode, ExecutionState, FailureDomain, Request};
 use engine::{Answer, Engine, Kind, Run, Scripted};
-use rusqlite::Connection;
 use serde_json::{Map, Value, json};
-use state::canonical::{canonical_json, object_sha256, sha256_hex};
-use state::executions::{self, Execution};
+use state::executions::Execution;
 use supervisor::Supervisor;
 
 const DISPATCH: &str = "dispatch-22222222-0000-4000-8000-000000000002";
-const FIXTURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../state/tests/fixtures/legacy_v3"
-);
 const WORKER_TAG: &str = "harness-worker:local";
 const PROXY_TAG: &str = "harness-proxy:local";
 const WORKER_PIN: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -31,30 +27,18 @@ const PROXY_PIN: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const PROXY_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const NET_ID: &str = "89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn podman_info() -> String {
-    json!({"host": {"hostname": "podman-host", "serviceIsRemote": false,
-                    "security": {"rootless": true, "selinuxEnabled": false}},
-           "version": {"Version": "5.4.0"}})
-    .to_string()
-}
-
 struct Repo {
-    root: PathBuf,
+    repo: TestRepo,
     git_common: PathBuf,
     engine: Arc<Scripted>,
+}
+
+impl Deref for Repo {
+    type Target = TestRepo;
+
+    fn deref(&self) -> &TestRepo {
+        &self.repo
+    }
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -63,16 +47,8 @@ fn strings(parts: &[&str]) -> Vec<String> {
 
 impl Repo {
     fn new(name: &str, hosts: &[&str]) -> Self {
-        let root = std::env::temp_dir().join(format!("hr-qa-run-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let state = root.join(".harness/orchestration/state");
-        copy_tree(Path::new(FIXTURE), &state);
-        let generation = state.join("generations/generation-7a4a6d6e");
-        fs::remove_file(generation.join("qa-lane/lease.json")).unwrap();
-        fs::remove_file(generation.join("qa-lane/queue/00000000000000000001-dispatch.json"))
-            .unwrap();
-        state::migrate::run(&root, &common::approval()).unwrap();
-        let root = root.canonicalize().unwrap();
+        let repo = TestRepo::cut_over("hr-qa-run", name).canonical();
+        let root = repo.root.clone();
         for dir in [
             ".git",
             "worktree",
@@ -102,15 +78,8 @@ impl Repo {
             ],
             "plan_digest": "d".repeat(64),
         });
-        let engine = Arc::new(Scripted::new(Kind::Podman));
-        let repo = Self {
-            root,
-            git_common,
-            engine,
-        };
-        let connection = repo.store();
         // The QA lane is held by the dispatch, with the fencing token 7.
-        connection
+        repo.store()
             .execute(
                 "INSERT INTO qa_lane (id, revision, fencing_token, body_json, owner_kind, owner_id,
                      acquired_at, expires_at, heartbeat_at, host, pid, start_time)
@@ -123,17 +92,7 @@ impl Repo {
                 [DISPATCH],
             )
             .unwrap();
-        let body = |table: &str| -> Map<String, Value> {
-            let text: String = connection
-                .query_row(
-                    &format!("SELECT body_json FROM {table} WHERE id = ?1"),
-                    [DISPATCH],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            serde_json::from_str(&text).unwrap()
-        };
-        let mut brief = body("dispatch");
+        let (mut brief, mut status) = repo.records(DISPATCH);
         brief.insert("role".to_owned(), json!("qa"));
         brief.insert(
             "verification_commands".to_owned(),
@@ -155,24 +114,14 @@ impl Repo {
             json!({"worker": WORKER_PIN, "proxy": if hosts.is_empty() { Value::Null } else { json!(PROXY_PIN) }}),
         );
         common::pin_hook_policy(&mut brief, &json!({"profile": "standard"}));
-        let mut status = body("dispatch_status");
         status.insert("attempt".to_owned(), json!(1));
-        for (table, record, state) in [
-            ("dispatch", brief, None),
-            ("dispatch_status", status, Some("working")),
-        ] {
-            connection
-                .execute(
-                    &format!(
-                        "UPDATE {table} SET body_json = ?2{} WHERE id = ?1",
-                        state.map_or(String::new(), |s| format!(", state = '{s}'"))
-                    ),
-                    [DISPATCH, &Value::Object(record).to_string()],
-                )
-                .unwrap();
-        }
-        repo.engine
-            .answer(&["podman", "info"], Answer::success(podman_info()))
+        repo.write_records(DISPATCH, brief, status, "working");
+        let engine = Arc::new(Scripted::new(Kind::Podman));
+        engine
+            .answer(
+                &["podman", "info"],
+                Answer::success(common::podman_info(false)),
+            )
             .answer(
                 &[
                     "podman", "image", "inspect", "--format", "{{.Id}}", WORKER_TAG,
@@ -195,19 +144,15 @@ impl Repo {
             .answer(&["podman", "network", "rm"], Answer::success(""))
             .answer(&["podman", "ps"], Answer::success(""))
             .answer(&["podman", "network", "ls"], Answer::success(""));
-        repo
+        Self {
+            repo,
+            git_common,
+            engine,
+        }
     }
 
     fn path(&self, rel: &str) -> String {
         self.root.join(rel).to_str().unwrap().to_owned()
-    }
-
-    fn state(&self) -> PathBuf {
-        self.root.join(".harness/orchestration/state")
-    }
-
-    fn store(&self) -> Connection {
-        Connection::open(self.state().join("runtime.db")).unwrap()
     }
 
     fn supervisor(&self) -> Arc<Supervisor> {
@@ -223,10 +168,7 @@ impl Repo {
     }
 
     fn operation_id(&self, attempt: i64) -> String {
-        let (brief, _) = executions::dispatch_records(&self.store(), DISPATCH)
-            .unwrap()
-            .unwrap();
-        sha256_hex(canonical_json(&json!([DISPATCH, object_sha256(&brief), attempt])).as_bytes())
+        self.repo.operation_id(DISPATCH, attempt)
     }
 
     fn token(&self) -> String {
@@ -241,24 +183,9 @@ impl Repo {
     }
 
     fn request(&self, operation: &str, operation_id: String, payload: Value) -> Request {
-        let deadline = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis()
-            + 30_000;
-        Request {
-            protocol_version: PROTOCOL_VERSION,
-            operation_id,
-            operation: operation.to_owned(),
-            request_deadline: u64::try_from(deadline).unwrap(),
-            batch_id: None,
-            dispatch_id: None,
-            candidate_sha: None,
-            plan_digest: None,
-            expected_revision: None,
-            fencing_token: Some(self.token()),
-            payload: Some(payload),
-        }
+        let mut request = common::request(operation, operation_id, payload);
+        request.fencing_token = Some(self.token());
+        request
     }
 
     fn payload(&self, groups: &Value) -> Value {
@@ -281,7 +208,7 @@ impl Repo {
     }
 
     fn execution(&self) -> Option<Execution> {
-        executions::of_dispatch(&self.store(), DISPATCH).unwrap()
+        self.repo.execution(DISPATCH)
     }
 
     fn wait_for(&self, supervisor: &Arc<Supervisor>, state: ExecutionState) -> Execution {
@@ -316,9 +243,7 @@ impl Repo {
     }
 
     fn stored_operations(&self) -> i64 {
-        self.store()
-            .query_row("SELECT COUNT(*) FROM operations", [], |row| row.get(0))
-            .unwrap()
+        self.operations()
     }
 
     /// The QA lane row as the store holds it.
@@ -342,23 +267,7 @@ impl Repo {
 
     /// Replace the stored brief of the dispatch by `change` of it.
     fn rewrite_brief(&self, change: impl FnOnce(&mut Map<String, Value>)) {
-        let connection = self.store();
-        let (mut brief, _) = executions::dispatch_records(&connection, DISPATCH)
-            .unwrap()
-            .unwrap();
-        change(&mut brief);
-        connection
-            .execute(
-                "UPDATE dispatch SET body_json = ?2 WHERE id = ?1",
-                [DISPATCH, &Value::Object(brief).to_string()],
-            )
-            .unwrap();
-    }
-}
-
-impl Drop for Repo {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        self.repo.rewrite_brief(DISPATCH, change);
     }
 }
 
