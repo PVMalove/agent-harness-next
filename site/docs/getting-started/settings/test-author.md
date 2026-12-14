@@ -48,7 +48,7 @@ harness health --fix
 | `test_runner.database.test_ids` | Обязательный непустой массив уникальных непустых строк, это селекторы `fnmatchcase`. БД запускается только для теста, который совпал с селектором. |
 | `test_runner.database.command` | Обязательный непустой argv без `{test_id}` и NUL. Запускает отдельный сервер БД в foreground внутри песочницы. |
 | `test_runner.database.ready_command` | Обязательный непустой argv без `{test_id}` и NUL. Проверяет, что сервер готов. Shell-подстановки в argv нет. |
-| `test_author.runtime` | Обязателен в short-профиле: ID по `[A-Za-z0-9][A-Za-z0-9_-]*`. Защищённые адаптеры доступны для `claude` и `codex`. Для остальных ID автор возвращает `runtime_unsupported`. |
+| `test_author.runtime` | Обязателен в short-профиле: ID по `[A-Za-z0-9][A-Za-z0-9_-]*`. Защищённые адаптеры доступны для `claude`, `codex` и `gemini`. Для остальных ID автор возвращает `runtime_unsupported`. |
 | `test_author.model` | Обязателен: ID модели или alias в CLI по `[A-Za-z0-9][A-Za-z0-9._:-]*`, без пробелов. Модели по умолчанию нет. |
 | `test_author.effort` | Обязателен: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` или `ultra`. Значение, которое принимает схема, выбранный CLI может не поддерживать. Значения по умолчанию нет. |
 

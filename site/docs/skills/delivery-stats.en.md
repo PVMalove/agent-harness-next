@@ -55,7 +55,7 @@ python .harness/reporting/delivery_stats.py --repo . --epic <current-epic> \
 5. **Report the summary** in this session: tickets closed, code volume, tokens by model, cache split, the cost when rates are available, and the path to the HTML.
 6. **Carry the caveats through, do not smooth them over.** They are the point of the report:
     - Claude Code work is attributed **exactly** — every transcript record carries its branch.
-    - Codex work is attributed **approximately** — its logs carry no branch, only a working directory and a timestamp, so its totals cover this repository inside the epic's activity window and can include unrelated work from the same period. Always say `оценка` when quoting it.
+    - Codex and Gemini CLI work is attributed **approximately** — their logs carry no branch, only a working directory and a timestamp (for Gemini you can also pass `--gemini-sessions`), so their totals cover this repository inside the epic's activity window and can include unrelated work from the same period. Always say `оценка` when quoting it.
     - Anything the tool could not source reads `нет данных`. Repeat it as missing data; never round it to zero and never fill it from memory.
     - An ADR counts as added only when the commit that first added the file belongs to one of the epic's pull requests, so a squash-merged pull request undercounts. Mention it only if the developer asks why a number looks low.
 7. **Offer to attach the report.** The dashboard is a local file; posting it to the epic is the developer's decision, not an automatic step.
