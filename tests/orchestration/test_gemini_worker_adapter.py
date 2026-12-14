@@ -395,6 +395,7 @@ def test_dry_run_emits_policy_and_command_without_yolo(tmp_path: Path) -> None:
     payload = json.loads(out)
     command = payload["command"]
     assert "--acp" in command
+    assert "--sandbox=false" in command
     assert "--policy" in command
     assert "--yolo" not in command
     assert "--approval-mode" not in command
