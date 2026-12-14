@@ -164,6 +164,7 @@ dependencies = [
  "contracts",
  "ctrlc",
  "ipc",
+ "nix",
  "platform-ffi",
  "rusqlite",
  "serde_json",
