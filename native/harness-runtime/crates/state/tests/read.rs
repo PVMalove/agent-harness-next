@@ -528,6 +528,69 @@ mod snapshots {
     }
 
     #[test]
+    fn concurrent_opens_never_hold_more_snapshots_than_the_limit() {
+        let (repo, _) = migrated("snapshot-race");
+        let state = repo.state();
+        let registry = Registry::with_limits(Duration::from_secs(60), Duration::from_secs(60), 2);
+        let threads = 16;
+        let start = std::sync::Barrier::new(threads);
+
+        let opened = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        registry.read(&state, Some(&json!({"snapshot": "open"})), None)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .filter(Result::is_ok)
+                .count()
+        });
+
+        assert!(
+            opened <= 2,
+            "{opened} snapshots were opened over the limit 2"
+        );
+        assert!(registry.len() <= 2, "{} entries", registry.len());
+    }
+
+    /// The test hook that fails `state.read:in-snapshot` is process-wide, so the scenario runs in
+    /// a child process of this test binary that alone has the variable.
+    #[test]
+    fn an_open_that_fails_after_its_snapshot_leaves_no_entry() {
+        const STEP: &str = "state.read:in-snapshot";
+        if std::env::var("HARNESS_RUNTIME_TEST_FAIL_AT").as_deref() != Ok(STEP) {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "snapshots::an_open_that_fails_after_its_snapshot_leaves_no_entry",
+                    "--test-threads=1",
+                ])
+                .env("HARNESS_RUNTIME_TEST_FAIL_AT", STEP)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let (repo, _) = migrated("snapshot-hook");
+        let state = repo.state();
+        let registry = Registry::default();
+
+        let error = registry
+            .read(&state, Some(&json!({"snapshot": "open"})), None)
+            .unwrap_err();
+
+        assert!(matches!(error, ReadError::Store { .. }), "{error:?}");
+        assert_eq!(registry.len(), 0);
+        open(&registry, &state);
+        assert_eq!(registry.len(), 1);
+    }
+
+    #[test]
     fn a_read_without_a_snapshot_keeps_the_global_revision_check() {
         let (repo, _) = migrated("snapshot-compat");
         let state = repo.state();
