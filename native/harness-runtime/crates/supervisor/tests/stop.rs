@@ -14,6 +14,9 @@ use std::time::Duration;
 
 use common::TestRepo;
 use contracts::ExecutionState;
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use serde_json::{Value, json};
 use state::executions::Execution;
 use supervisor::Supervisor;
@@ -91,21 +94,23 @@ impl Repo {
 impl Drop for Repo {
     fn drop(&mut self) {
         for group in &self.groups {
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", "--", &format!("-{group}")])
-                .stderr(std::process::Stdio::null())
-                .status();
+            let _ = killpg(group_of(*group), Signal::SIGKILL);
         }
     }
 }
 
+/// The process group `pgid`, signalled by the system call: a clean room may have no `kill`
+/// program, only the builtin of a shell.
+fn group_of(pgid: i64) -> Pid {
+    Pid::from_raw(i32::try_from(pgid).unwrap())
+}
+
 fn group_alive(pgid: i64) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", "--", &format!("-{pgid}")])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success()
+    match killpg(group_of(pgid), None) {
+        Ok(()) | Err(Errno::EPERM) => true,
+        Err(Errno::ESRCH) => false,
+        Err(err) => panic!("the process group {pgid} cannot be observed: {err}"),
+    }
 }
 
 fn audit_actions(repo: &Repo) -> Vec<String> {
