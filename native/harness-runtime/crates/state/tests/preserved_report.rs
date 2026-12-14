@@ -248,3 +248,21 @@ fn migrate_refuses_a_resume_policy_other_than_auto() {
     assert!(error.to_string().contains("resume policy"), "{error}");
     assert_eq!(repo.tree(), before);
 }
+
+#[test]
+fn migrate_refuses_a_recovery_approver_that_is_a_policy_with_a_leading_blank() {
+    let repo = blocked_rewind();
+    edit_batch(&repo, |batch| {
+        batch["recovery_events"][0]["approved_by"] = json!(" policy:auto");
+    });
+    let before = repo.tree();
+
+    let error = migrate::run(&repo.root, &common::approval()).unwrap_err();
+
+    assert_eq!(error.exit_code(), 2);
+    assert!(
+        error.to_string().contains("invalid recovery approver"),
+        "{error}"
+    );
+    assert_eq!(repo.tree(), before);
+}

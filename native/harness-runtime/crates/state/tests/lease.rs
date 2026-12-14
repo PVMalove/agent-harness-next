@@ -446,3 +446,14 @@ fn a_lane_body_that_is_not_an_object_is_refused_loudly() {
         "{error}"
     );
 }
+
+#[test]
+fn a_policy_approver_with_a_leading_blank_cannot_clear_a_lease() {
+    let repo = cut_over("blank-policy");
+    let lane = Lane::of(&repo);
+    let held = lane.acquire("d1", None).unwrap();
+
+    let error = lane.clear("d1", token(&held), " policy:auto").unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::PolicyDenied, "{error:?}");
+}

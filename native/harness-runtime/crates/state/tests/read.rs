@@ -861,3 +861,14 @@ fn a_legacy_audit_record_that_is_not_an_object_is_refused_loudly() {
     assert!(collection.contains(&path), "{collection}");
     assert!(named.contains(&path), "{named}");
 }
+
+#[test]
+fn a_path_that_leaves_the_store_or_names_a_drive_is_malformed() {
+    let (repo, _) = migrated("bad-paths");
+
+    for bad in ["../x.json", "/abs.json", "./x.json", "C:foo.json"] {
+        let error = read(&repo.state(), Some(&json!({"paths": [bad]})), None).unwrap_err();
+
+        assert!(matches!(error, ReadError::Malformed(_)), "{bad}: {error:?}");
+    }
+}

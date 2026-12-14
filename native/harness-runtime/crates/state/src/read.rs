@@ -152,11 +152,20 @@ fn names(payload: &Value, key: &str) -> Result<Vec<String>, ReadError> {
     }
 }
 
+/// A relative path of plain names joined by `/`: no empty, `.` or `..` part, no root, no `\\` and
+/// no `:`, so it names the same file under its root on every platform (no drive, no NTFS stream).
 pub(crate) fn valid_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !path.contains('\\')
-        && !path.split('/').any(|part| part.is_empty() || part == "..")
+    !path.is_empty() && !path.contains(['\\', ':']) && path.split('/').all(valid_name)
+}
+
+/// One plain file name: exactly one normal component of a path, and nothing else.
+pub(crate) fn valid_name(name: &str) -> bool {
+    let mut parts = std::path::Path::new(name).components();
+    !name.contains(['/', '\\', ':'])
+        && matches!(
+            (parts.next(), parts.next()),
+            (Some(std::path::Component::Normal(part)), None) if part == name
+        )
 }
 
 /// The legacy audit record stored at `path`: the import kept only JSON objects there.
@@ -902,6 +911,24 @@ pub fn read(
     let answer = snapshot.answer(&wanted);
     snapshot.close();
     answer
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::valid_path;
+
+    #[test]
+    fn a_record_path_is_relative_and_made_of_plain_names_only() {
+        for bad in [
+            "", ".", "..", "../x", "/abs", "./x", "a/./b", "a/../b", "a//b", "a/", "C:foo",
+            "a/b:c", "a\\b",
+        ] {
+            assert!(!valid_path(bad), "{bad:?}");
+        }
+        for good in ["a", "batches/b.json", "qa-artifacts/x.log", "a/.hidden"] {
+            assert!(valid_path(good), "{good:?}");
+        }
+    }
 }
 
 #[cfg(test)]

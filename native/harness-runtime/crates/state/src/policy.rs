@@ -180,24 +180,82 @@ fn has_audit(audits: &[&Object], batch_id: &str, decision: &Value) -> bool {
     })
 }
 
-/// Python's `fnmatch.fnmatchcase`: `*` and `?` match any character, `/` included.
-fn fnmatch(text: &[char], pattern: &[char]) -> bool {
-    let Some((&head, rest)) = pattern.split_first() else {
-        return text.is_empty();
-    };
-    match head {
-        '*' => (0..=text.len()).any(|skip| fnmatch(&text[skip..], rest)),
-        '?' => !text.is_empty() && fnmatch(&text[1..], rest),
-        '[' => match class_end(pattern) {
-            Some(end) => {
-                !text.is_empty()
-                    && in_class(text[0], &pattern[1..end])
-                    && fnmatch(&text[1..], &pattern[end + 1..])
-            }
-            None => text.first() == Some(&'[') && fnmatch(&text[1..], rest),
-        },
-        literal => text.first() == Some(&literal) && fnmatch(&text[1..], rest),
+/// One element of a glob: `*`, or a pattern that matches exactly one character.
+enum Token<'a> {
+    Star,
+    Any,
+    /// The characters between `[` and its `]`.
+    Class(&'a [char]),
+    Literal(char),
+}
+
+impl Token<'_> {
+    fn matches(&self, character: char) -> bool {
+        match self {
+            Self::Star | Self::Any => true,
+            Self::Class(class) => in_class(character, class),
+            Self::Literal(literal) => *literal == character,
+        }
     }
+}
+
+/// The tokens of `pattern`; a `[` without its `]` is a literal, as in Python.
+fn tokens(pattern: &[char]) -> Vec<Token<'_>> {
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < pattern.len() {
+        match pattern[index] {
+            '*' => {
+                if !matches!(found.last(), Some(Token::Star)) {
+                    found.push(Token::Star);
+                }
+            }
+            '?' => found.push(Token::Any),
+            '[' => {
+                if let Some(end) = class_end(&pattern[index..]) {
+                    found.push(Token::Class(&pattern[index + 1..index + end]));
+                    index += end + 1;
+                    continue;
+                }
+                found.push(Token::Literal('['));
+            }
+            literal => found.push(Token::Literal(literal)),
+        }
+        index += 1;
+    }
+    found
+}
+
+/// Python's `fnmatch.fnmatchcase`: `*` and `?` match any character, `/` included. The match
+/// keeps only the last `*` to fall back to, so it takes O(n·m) steps and no recursion.
+fn fnmatch(text: &[char], pattern: &[char]) -> bool {
+    let tokens = tokens(pattern);
+    let (mut at, mut token) = (0, 0);
+    // The token after the last `*`, and the first character that `*` has not consumed yet.
+    let mut fallback: Option<(usize, usize)> = None;
+    while at < text.len() {
+        match tokens.get(token) {
+            Some(Token::Star) => {
+                fallback = Some((token + 1, at));
+                token += 1;
+            }
+            Some(one) if one.matches(text[at]) => {
+                at += 1;
+                token += 1;
+            }
+            _ => match fallback {
+                Some((after_star, consumed)) => {
+                    fallback = Some((after_star, consumed + 1));
+                    token = after_star;
+                    at = consumed + 1;
+                }
+                None => return false,
+            },
+        }
+    }
+    tokens[token..]
+        .iter()
+        .all(|rest| matches!(rest, Token::Star))
 }
 
 /// The index of the `]` that closes the class that starts `pattern`.
@@ -447,7 +505,7 @@ fn recovery_events(records: &Records<'_>, batch: &Object) -> Check {
             || (!policy
                 && approver
                     .as_str()
-                    .is_some_and(|name| name.starts_with("policy:")))
+                    .is_some_and(crate::approval::is_policy_actor))
         {
             return fail("invalid recovery approver");
         }
@@ -1076,6 +1134,30 @@ mod tests {
         assert!(matches("a/[", "a/["));
         assert!(!matches("A/b", "a/b"));
         assert!(matches("", "*"));
+    }
+
+    #[test]
+    fn a_pathological_glob_is_matched_in_polynomial_time() {
+        let pattern = format!("{}b", "a*".repeat(20));
+        let text = "a".repeat(60);
+        let started = std::time::Instant::now();
+
+        assert!(!matches(&text, &pattern));
+
+        let spent = started.elapsed();
+        assert!(spent < std::time::Duration::from_millis(1), "{spent:?}");
+    }
+
+    #[test]
+    fn a_glob_keeps_its_classes_and_stars_after_the_rewrite() {
+        assert!(matches("abcbxd", "a*b?d"));
+        assert!(!matches("abcbd", "a*b?d"));
+        assert!(matches("a[b", "a[b"));
+        assert!(matches("a[b]c", "a[[]b]c"));
+        assert!(!matches("ab", "a*c"));
+        assert!(matches("abc", "***"));
+        assert!(matches("x-y", "x[a-]y"));
+        assert!(!matches("", "?"));
     }
 
     #[test]

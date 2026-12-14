@@ -492,7 +492,9 @@ pub(crate) fn apply(
                         .and_then(|decision| decision.get("approved_by"))
                         .and_then(Value::as_str)
                         .unwrap_or_default();
-                    if approved_by.trim().is_empty() || approved_by.starts_with("policy:") {
+                    if approved_by.trim().is_empty()
+                        || crate::approval::is_policy_actor(approved_by)
+                    {
                         return Err(failure(
                             ErrorCode::PolicyDenied,
                             FailureDomain::Policy,
