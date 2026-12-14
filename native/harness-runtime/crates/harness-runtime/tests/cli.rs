@@ -870,10 +870,14 @@ mod autostart {
             "a queued QA run must keep the runtime"
         );
 
+        // One transaction: the runtime sees the queued QA run or the working dispatch, never an
+        // idle store between the two statements that it could stop on.
         connection
             .execute_batch(&format!(
-                "DELETE FROM qa_queue;
-                 UPDATE dispatch_status SET state = 'working' WHERE id = '{dispatch}';"
+                "BEGIN IMMEDIATE;
+                 DELETE FROM qa_queue;
+                 UPDATE dispatch_status SET state = 'working' WHERE id = '{dispatch}';
+                 COMMIT;"
             ))
             .unwrap();
         assert!(
