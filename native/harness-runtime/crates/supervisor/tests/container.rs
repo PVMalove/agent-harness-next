@@ -1079,3 +1079,75 @@ fn container_remove_refuses_an_id_that_looks_like_a_flag_without_asking_the_engi
     assert_eq!(refused.code, ErrorCode::MalformedRequest, "{refused:?}");
     assert!(repo.engine.calls().is_empty(), "{:?}", repo.engine.calls());
 }
+
+/// The store refuses every `stopping` record for good.
+fn refuse_stopping(repo: &Repo) {
+    repo.store()
+        .execute_batch(
+            "CREATE TRIGGER refuse_stopping BEFORE UPDATE OF state ON executions
+             WHEN NEW.state = 'stopping' BEGIN SELECT RAISE(ABORT, 'the stop is refused'); END;",
+        )
+        .unwrap();
+}
+
+/// Whether the engine got a `stop` or a `kill` within half a second.
+fn stopped_or_killed(engine: &Scripted) -> bool {
+    let until = Instant::now() + Duration::from_millis(500);
+    loop {
+        if engine
+            .calls()
+            .iter()
+            .any(|argv| ["stop", "kill"].contains(&argv[1].as_str()))
+        {
+            return true;
+        }
+        if Instant::now() > until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_worker_whose_stopping_record_is_refused_is_never_stopped_and_the_row_is_unknown() {
+    let repo = Repo::new("stopping-refused", 3600);
+    let supervisor = repo.supervisor(Vec::new());
+    repo.launch(&supervisor).unwrap();
+    let id = repo.execution().unwrap().id;
+    repo.engine
+        .answer(
+            &["podman", "container", "inspect", "--format"],
+            inspected("running", &id, &repo.git_common),
+        )
+        .answer(&["podman", "stop"], Answer::success(WORKER_ID))
+        .answer(&["podman", "kill"], Answer::success(WORKER_ID));
+    repo.store()
+        .execute(
+            "UPDATE executions SET execution_deadline = '2000-01-01T00:00:00+00:00' WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
+    refuse_stopping(&repo);
+    repo.engine.clear();
+
+    supervisor.reconcile_all();
+
+    common::wait_until("the execution is unknown", Duration::from_secs(20), || {
+        repo.execution().unwrap().state == ExecutionState::Unknown
+    });
+    let details: String = repo
+        .store()
+        .query_row(
+            "SELECT details_json FROM audit WHERE action = 'execution-unknown'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let details: Value = serde_json::from_str(&details).unwrap();
+    assert_eq!(details["facts"]["unrecorded"], "stopping");
+    assert!(
+        !stopped_or_killed(&repo.engine),
+        "{:?}",
+        repo.engine.calls()
+    );
+}

@@ -788,3 +788,43 @@ fn a_run_root_inside_the_state_directory_is_refused_without_a_write() {
         repo.engine.calls()
     );
 }
+
+#[test]
+fn qa_stop_whose_stopping_record_is_refused_does_not_stop_the_command() {
+    let repo = Repo::new("stop-refused", &[]);
+    let supervisor = repo.supervisor();
+    repo.attach("gate-1", Run::until_stopped("half\n", ""));
+    repo.run(&supervisor, &gate(&[("gate-1", "make test")]))
+        .unwrap();
+    common::wait_until("the command runs", Duration::from_secs(10), || {
+        !repo.runs().is_empty()
+    });
+    repo.store()
+        .execute_batch(
+            "CREATE TRIGGER refuse_stopping BEFORE UPDATE OF state ON executions
+             WHEN NEW.state = 'stopping' BEGIN SELECT RAISE(ABORT, 'the stop is refused'); END;",
+        )
+        .unwrap();
+    let stop = |name: &str| {
+        supervisor
+            .qa_stop(&repo.request(
+                "qa.stop",
+                name.to_owned(),
+                json!({"dispatch_id": DISPATCH, "attempt": 1}),
+            ))
+            .unwrap()
+    };
+
+    let answered = stop("stop-refused");
+
+    assert_eq!(answered["execution"]["state"], "unknown", "{answered}");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        !repo.engine.calls().iter().any(|argv| argv[1] == "stop"),
+        "{:?}",
+        repo.engine.calls()
+    );
+    // The unknown run still stops on request, so no command outlives the test.
+    stop("stop-again");
+    repo.wait_for(&supervisor, ExecutionState::Exited);
+}

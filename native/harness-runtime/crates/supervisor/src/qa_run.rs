@@ -813,19 +813,21 @@ impl Supervisor {
                     "name the dispatch and the attempt of a QA run the runtime started",
                 )
             })?;
-        if !is_terminal(execution.state) {
-            if execution.state == ExecutionState::Running {
+        let stoppable = !is_terminal(execution.state)
+            && (execution.state != ExecutionState::Running || {
                 let change = Change {
                     facts: json!({"stopped_by": "command", "requested_at": iso_now()}),
                     ..Change::default()
                 };
+                // A stop the store did not record stops nothing: the answer is the row as it is.
                 self.record(
                     &execution.id,
                     ExecutionState::Running,
                     ExecutionState::Stopping,
                     &change,
-                );
-            }
+                )
+            });
+        if stoppable {
             let flag = guard(&self.inner.qa_stops).get(&execution.id).cloned();
             match flag {
                 Some(flag) => flag.store(true, Ordering::SeqCst),

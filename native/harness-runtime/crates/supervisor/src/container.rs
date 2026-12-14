@@ -866,7 +866,10 @@ impl Supervisor {
                 facts: json!({"stopped_by": "deadline", "term_sent_at": iso_now()}),
                 ..Change::default()
             };
-            self.record(id, from, ExecutionState::Stopping, &begun);
+            // A stop the store did not record sends nothing: `record` left the row as it says.
+            if !self.record(id, from, ExecutionState::Stopping, &begun) {
+                return;
+            }
             from = ExecutionState::Stopping;
         }
         let grace = Duration::from_secs(u64::try_from(execution.stop_grace_seconds).unwrap_or(0));
@@ -905,7 +908,8 @@ impl Supervisor {
                 facts: json!({"reason": "the stop of the worker cannot be proven", "stop": stop_detail}),
                 ..Change::default()
             };
-            self.record(id, from, ExecutionState::Unknown, &change);
+            // A refused `unknown` is only reported on stderr: no other record is left to try.
+            let _recorded = self.record(id, from, ExecutionState::Unknown, &change);
         }
     }
 }
