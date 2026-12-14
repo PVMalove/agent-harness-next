@@ -1092,6 +1092,31 @@ mod autostart {
     }
 
     #[test]
+    fn a_refused_ensure_with_a_closed_stdout_keeps_its_own_report() {
+        let (repo, xdg, refused) = unsafe_runtime_dir("ensure-unsafe-epipe");
+        let setup = Setup {
+            repo,
+            xdg,
+            pids: Vec::new(),
+        };
+
+        let output = setup
+            .command(&["ensure", "--session", "s"])
+            .stdout(closed_stdout())
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        let (code, remedy) = refusal(&output);
+        assert_eq!(code, 2, "{stderr}");
+        assert_eq!(
+            remedy,
+            format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
+        );
+    }
+
+    #[test]
     fn two_concurrent_ensures_leave_one_runtime_with_both_owners() {
         let mut setup = Setup::new("ensure-race", Scratch::repo("ensure-race"));
         let commands: Vec<_> = ["s1", "s2"]

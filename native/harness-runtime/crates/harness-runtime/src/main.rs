@@ -405,7 +405,11 @@ fn owner_command(command: AutostartCmd, args: impl IntoIterator<Item = OsString>
         AutostartCmd::Ensure => autostart::ensure(&args),
         AutostartCmd::Release => autostart::release(&args),
     };
-    if let Err(err) = write_stdout_line(&outcome.answer) {
+    // A failure keeps its own report and exit code when the answer cannot be written: it says
+    // more than the closed standard output does.
+    if let Err(err) = write_stdout_line(&outcome.answer)
+        && outcome.report.is_none()
+    {
         return Report::new(
             ErrorCode::Internal,
             format!("the answer of {} cannot be written: {err}", command.word()),
