@@ -4,7 +4,7 @@
 //!
 //! 1. The approval, checked first as the rollback checks its own (`approval::check`), then the
 //!    preconditions: nothing that the import would have to guess, and nothing running.
-//! 2. The legacy lock, with `owner.json` and a held `flock`.
+//! 2. The legacy lock, with `owner.json` and a held shared lock.
 //! 3. A snapshot of the state directory, flushed to disk.
 //! 4. The import into `state/runtime.db.importing`.
 //! 5. The parity check, in Rust, and a check that the state did not change since the snapshot.
@@ -31,9 +31,7 @@ use crate::canonical::{canonical_json, sha256_hex};
 use crate::error::{Error, Result};
 use crate::hooks;
 use crate::import::{Imported, import};
-use crate::legacy::{
-    LEGACY_VERSION, LegacyState, POINTER_NAME, RECORD_DIRECTORIES, parse_object, read_pointer,
-};
+use crate::legacy::{LEGACY_VERSION, LegacyState, POINTER_NAME, parse_object, read_pointer};
 use crate::lock::{self, LegacyLock};
 use crate::parity;
 use crate::platform;
@@ -80,9 +78,7 @@ fn refused(code: ErrorCode, message: impl Into<String>, remedy: impl Into<String
 /// Step 1: whether the state directory can be migrated, and the state it holds.
 fn preconditions(state: &Path) -> Result<LegacyState> {
     let Some(pointer) = read_pointer(state)? else {
-        let records = RECORD_DIRECTORIES
-            .iter()
-            .any(|directory| state.join(directory).exists());
+        let records = crate::legacy::has_record_directory(state)?;
         return Err(if records {
             refused(
                 ErrorCode::ProtocolUnsupported,
@@ -222,17 +218,13 @@ fn legacy_matches_snapshot(legacy: &LegacyState, snapshot: &Snapshot) -> Result<
 pub(crate) fn commit(state: &Path, generation: &str, authority: &Authority) -> Result<()> {
     let importing = state.join(IMPORTING_NAME);
     for sidecar in ["-wal", "-shm", "-journal"] {
-        if state.join(format!("{IMPORTING_NAME}{sidecar}")).exists() {
+        if fs::exists(state.join(format!("{IMPORTING_NAME}{sidecar}")))? {
             return Err(Error::Interrupted(format!(
                 "the store has a {sidecar} file next to it; renaming it would lose rows"
             )));
         }
     }
-    // Write access: on Windows a flush needs it.
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&importing)?
-        .sync_all()?;
+    platform::sync_file(&importing)?;
     fs::rename(&importing, state.join(STORE_NAME))?;
     platform::sync_dir(state)?;
     hooks::reach("renamed")?;

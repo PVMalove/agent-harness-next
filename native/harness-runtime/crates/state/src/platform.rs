@@ -115,12 +115,29 @@ pub fn sync_dir(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Flush the file at `path` to disk. The handle has write access: Windows refuses to flush the
+/// buffers of a handle opened only for reading.
+pub fn sync_file(path: &Path) -> io::Result<()> {
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+/// Remove the file at `path`, read-only or not: Windows refuses to delete a read-only file.
+pub fn remove_file_writable(path: &Path) -> io::Result<()> {
+    let mut permissions = fs::metadata(path)?.permissions();
+    if permissions.readonly() {
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "the file is removed right after; no other process sees it writable"
+        )]
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    fs::remove_file(path)
+}
+
 /// Write `bytes` to a new file at `path` and flush it to disk.
 pub fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
+    let mut file = fs::File::create_new(path)?;
     file.write_all(bytes)?;
     file.sync_all()
 }
@@ -128,10 +145,7 @@ pub fn write_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Replace `path` with `bytes` atomically: a temporary file next to it, flushed, then renamed.
 pub fn replace_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().display();
     let temporary = parent.join(format!(".{name}.{}.tmp", random_hex()?));
     let written = write_durable(&temporary, bytes).and_then(|()| fs::rename(&temporary, path));
     if written.is_err() {

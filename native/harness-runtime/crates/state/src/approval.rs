@@ -43,7 +43,7 @@ pub fn check(approval: &Approval, operation: &str) -> Result<()> {
             ));
         }
     }
-    if approval.approved_by.trim_start().starts_with("policy:") {
+    if is_policy_actor(&approval.approved_by) {
         return Err(refused(
             ErrorCode::PolicyDenied,
             format!(
@@ -71,4 +71,23 @@ pub fn check(approval: &Approval, operation: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Whether `name` is a `policy:` actor rather than a human. Leading blanks do not hide the prefix.
+pub fn is_policy_actor(name: &str) -> bool {
+    name.trim_start().starts_with("policy:")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_policy_actor;
+
+    #[test]
+    fn a_policy_actor_is_named_by_its_prefix_after_leading_blanks() {
+        assert!(is_policy_actor("policy:auto"));
+        assert!(is_policy_actor(" policy:auto"));
+        assert!(is_policy_actor("\tpolicy:manual"));
+        assert!(!is_policy_actor("operator"));
+        assert!(!is_policy_actor("human:policy:auto"));
+    }
 }

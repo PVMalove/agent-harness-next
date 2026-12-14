@@ -119,7 +119,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
     fs::create_dir(&directory)?;
     for name in [STORE_NAME, authority::AUTHORITY_NAME, "ledger.json"] {
         fs::copy(state.join(name), directory.join(name))?;
-        fs::File::open(directory.join(name))?.sync_all()?;
+        platform::sync_file(&directory.join(name))?;
     }
     platform::sync_dir(&directory)?;
     platform::sync_dir(&parent)?;
@@ -220,7 +220,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
         }
     }
     schema::seal(prepared)?;
-    fs::File::open(&staged)?.sync_all()?;
+    platform::sync_file(&staged)?;
     platform::sync_dir(&directory)?;
     let after_sha = file_sha(&staged)?;
     // Refuse any unexpected change between the verified snapshot and publication.
@@ -440,4 +440,44 @@ pub(crate) fn absent(record: &Value) -> bool {
             .iter()
             .all(|key| !record.contains_key(*key))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::Broken;
+    use crate::store_error::{REPEAT_OR_RESTORE_REMEDY, VALIDATE_AND_RESTORE_REMEDY};
+
+    /// Baseline: the exact refusal each kind of broken check becomes before the repair writes.
+    #[test]
+    fn a_broken_check_becomes_the_refusal_of_its_kind() {
+        let refusal = |check: &'static str| match broken(Broken::new(Some(3), check, "d")) {
+            Error::Refused { code, remedy, .. } => (code, remedy),
+            other => panic!("{check}: {other:?}"),
+        };
+
+        let (code, remedy) = refusal("store_busy");
+        assert_eq!(code, ErrorCode::StoreBusy);
+        assert_eq!(remedy, "repeat the command");
+        assert_eq!(
+            refusal("store"),
+            (ErrorCode::Internal, REPEAT_OR_RESTORE_REMEDY.to_owned())
+        );
+        assert_eq!(
+            refusal("audit_chain"),
+            (
+                ErrorCode::InvariantViolation,
+                VALIDATE_AND_RESTORE_REMEDY.to_owned()
+            )
+        );
+        assert_eq!(
+            refusal("import_approval_missing").0,
+            ErrorCode::ApprovalMismatch
+        );
+        assert_eq!(
+            broken(Broken::new(None, "audit_chain", "d")).exit_code(),
+            2,
+            "nothing is written before the check"
+        );
+    }
 }

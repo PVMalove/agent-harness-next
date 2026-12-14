@@ -201,7 +201,13 @@ pub fn load(connection: &Connection) -> rusqlite::Result<Option<Lane>> {
                     fencing_token: row.get(1)?,
                     body: match serde_json::from_str::<Value>(&body) {
                         Ok(Value::Object(body)) => body,
-                        _ => Map::new(),
+                        _ => {
+                            return Err(rusqlite::Error::FromSqlConversionFailure(
+                                2,
+                                rusqlite::types::Type::Text,
+                                "the body of the QA lane is not a JSON object".into(),
+                            ));
+                        }
                     },
                     held,
                 })
@@ -486,7 +492,9 @@ pub(crate) fn apply(
                         .and_then(|decision| decision.get("approved_by"))
                         .and_then(Value::as_str)
                         .unwrap_or_default();
-                    if approved_by.trim().is_empty() || approved_by.starts_with("policy:") {
+                    if approved_by.trim().is_empty()
+                        || crate::approval::is_policy_actor(approved_by)
+                    {
                         return Err(failure(
                             ErrorCode::PolicyDenied,
                             FailureDomain::Policy,

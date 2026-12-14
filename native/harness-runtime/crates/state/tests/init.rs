@@ -238,3 +238,19 @@ fn a_rollback_after_init_exports_an_empty_generation() {
     assert_eq!(pointer["version"], 3);
     assert!(matches!(epoch(&repo.state()), Epoch::FileLedger));
 }
+
+/// A record directory that cannot be checked (a symbolic link to itself) is no proof that it is
+/// absent: init refuses instead of creating a store next to it.
+#[cfg(unix)]
+#[test]
+fn init_refuses_when_a_record_directory_cannot_be_checked() {
+    let repo = Empty::new("unreadable-records");
+    fs::create_dir_all(repo.state()).unwrap();
+    std::os::unix::fs::symlink("batches", repo.state().join("batches")).unwrap();
+
+    let result = run(&repo.root, &common::approval());
+
+    assert_eq!(code(&result), 2, "{result:?}");
+    assert!(result.unwrap_err().to_string().contains("batches"));
+    assert!(!fs::exists(repo.state().join("runtime.db")).unwrap());
+}

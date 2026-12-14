@@ -648,3 +648,50 @@ fn a_store_that_cannot_be_read_is_busy_or_internal_never_a_broken_chain() {
     assert_eq!(corrupt.code, ErrorCode::Internal);
     assert_eq!(corrupt.domain, FailureDomain::Infrastructure);
 }
+
+/// A store file of the current schema and a second connection that holds `BEGIN EXCLUSIVE` on it.
+fn locked_store(name: &str, version: i64) -> (Connection, Connection) {
+    let directory =
+        std::env::temp_dir().join(format!("hr-audit-busy-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("runtime.db");
+    let created = state::schema::create(&path).unwrap();
+    created
+        .pragma_update(None, "user_version", version)
+        .unwrap();
+    drop(created);
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let waiter = Connection::open(&path).unwrap();
+    waiter
+        .busy_timeout(std::time::Duration::from_millis(10))
+        .unwrap();
+    (holder, waiter)
+}
+
+#[test]
+fn an_append_that_meets_a_held_lock_is_a_retryable_store_busy() {
+    let (_holder, waiter) = locked_store("append", state::schema::SCHEMA_VERSION);
+
+    let error = state::audit::append(
+        &waiter,
+        "2026-10-01T00:00:00+00:00",
+        "legacy-import",
+        &json!({}),
+    )
+    .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::StoreBusy, "{error}");
+    assert_eq!(error.exit_code(), 2);
+}
+
+#[test]
+fn an_upgrade_that_meets_a_held_lock_is_a_retryable_store_busy() {
+    let (_holder, mut waiter) = locked_store("upgrade", 7);
+
+    let error = state::schema::upgrade(&mut waiter).unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::StoreBusy, "{error}");
+    assert_eq!(error.exit_code(), 2);
+}

@@ -26,7 +26,7 @@ use crate::canonical::{canonical_json, sha256_hex};
 use crate::identity::{Identity, Verdict};
 use crate::schema;
 use crate::store_error::invariant;
-use crate::write::{failure, sqlite};
+use crate::write::{failure, sqlite, store_busy};
 
 /// The directory of the audit path `executions/<id>.json` that names a deleted execution row.
 pub const EXECUTIONS_DIRECTORY: &str = "executions";
@@ -111,8 +111,19 @@ pub const KIND_CONTAINER: &str = "container";
 /// The kind of one attempt of a QA run: a container per command (ADR 0022, section 3).
 pub const KIND_QA: &str = "qa";
 
-fn json_column(text: Option<String>) -> Option<Value> {
-    text.and_then(|text| serde_json::from_str(&text).ok())
+/// The JSON of column `index`; text that is not JSON is a corrupt row, never an absent value.
+fn json_column(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Value>> {
+    row.get::<_, Option<String>>(index)?
+        .map(|text| {
+            serde_json::from_str(&text).map_err(|err| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    index,
+                    rusqlite::types::Type::Text,
+                    Box::new(err),
+                )
+            })
+        })
+        .transpose()
 }
 
 impl Execution {
@@ -146,16 +157,16 @@ impl Execution {
             kind: row.get(22)?,
             engine: row.get(23)?,
             container_id: row.get(24)?,
-            launch: json_column(row.get(5)?).unwrap_or(Value::Null),
+            launch: json_column(row, 5)?.unwrap_or(Value::Null),
             execution_deadline: row.get(6)?,
             stop_grace_seconds: row.get(7)?,
             poll_interval_seconds: row.get(8)?,
             identity,
             pgid: row.get(14)?,
-            receipt: json_column(row.get(15)?),
-            exit: json_column(row.get(16)?),
-            observation: json_column(row.get(17)?),
-            lease_owner: json_column(row.get(18)?).unwrap_or(Value::Null),
+            receipt: json_column(row, 15)?,
+            exit: json_column(row, 16)?,
+            observation: json_column(row, 17)?,
+            lease_owner: json_column(row, 18)?.unwrap_or(Value::Null),
             lease_released_at: row.get(19)?,
             created_at: row.get(20)?,
             updated_at: row.get(21)?,
@@ -307,8 +318,17 @@ fn record(
         "to": to.as_str(),
         "facts": facts,
     });
-    let seq = audit::append(tx, at, &format!("execution-{}", to.as_str()), &details)
-        .map_err(|err| invariant(format!("the audit record cannot be written: {err}")))?;
+    let seq =
+        audit::append(tx, at, &format!("execution-{}", to.as_str()), &details).map_err(|err| {
+            match err {
+                crate::Error::Refused {
+                    code: ErrorCode::StoreBusy,
+                    message,
+                    ..
+                } => store_busy(&message),
+                other => invariant(format!("the audit record cannot be written: {other}")),
+            }
+        })?;
     let chain: String = sqlite(tx.query_row(
         "SELECT chain_sha256 FROM audit WHERE seq = ?1",
         [seq],
@@ -477,6 +497,11 @@ pub fn connect(state: &Path) -> Result<Connection, ErrorBody> {
     sqlite(connection.busy_timeout(Duration::from_secs(5)))?;
     sqlite(connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;"))?;
     schema::upgrade(&mut connection).map_err(|err| match err {
+        crate::Error::Refused {
+            code: ErrorCode::StoreBusy,
+            message,
+            ..
+        } => store_busy(&message),
         crate::Error::Refused {
             code,
             message,

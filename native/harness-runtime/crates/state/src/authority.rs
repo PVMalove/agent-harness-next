@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::approval::Approval;
@@ -96,14 +96,14 @@ pub fn read(state: &Path) -> io::Result<Option<(String, Authority)>> {
     Ok(Some(authority))
 }
 
-fn meta(connection: &Connection, key: &str) -> Option<String> {
+fn meta(connection: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     connection
         .query_row(
             "SELECT value FROM store_meta WHERE key = ?1",
             [key],
             |row| row.get(0),
         )
-        .ok()
+        .optional()
 }
 
 /// The epoch of the state directory at `state`.
@@ -111,7 +111,7 @@ pub fn epoch(state: &Path) -> Epoch {
     let pointer = match read_pointer(state) {
         Ok(Some(pointer)) => pointer,
         Ok(None) => return Epoch::FileLedger,
-        Err(_) => return Epoch::FileLedger,
+        Err(err) => return Epoch::Inconsistent(format!("ledger.json is unreadable: {err}")),
     };
     if pointer.version != STORE_VERSION {
         return Epoch::FileLedger;
@@ -134,8 +134,18 @@ pub fn epoch(state: &Path) -> Epoch {
         Ok(connection) => connection,
         Err(err) => return Epoch::Inconsistent(format!("runtime.db cannot be opened: {err}")),
     };
-    if meta(&connection, "store_id").as_deref() != Some(record.store_id.as_str())
-        || meta(&connection, "manifest_sha256").as_deref() != Some(record.manifest_sha256.as_str())
+    // Another connection may hold the store for a moment; a lock is no disagreement.
+    if let Err(err) = connection.busy_timeout(std::time::Duration::from_secs(5)) {
+        return Epoch::Inconsistent(format!("runtime.db cannot be read: {err}"));
+    }
+    let both = meta(&connection, "store_id")
+        .and_then(|store_id| Ok((store_id, meta(&connection, "manifest_sha256")?)));
+    let (store_id, manifest) = match both {
+        Ok(both) => both,
+        Err(err) => return Epoch::Inconsistent(format!("runtime.db cannot be read: {err}")),
+    };
+    if store_id.as_deref() != Some(record.store_id.as_str())
+        || manifest.as_deref() != Some(record.manifest_sha256.as_str())
     {
         return inconsistent(
             "the store_id or manifest_sha256 of runtime.db differs from AUTHORITY.json",
