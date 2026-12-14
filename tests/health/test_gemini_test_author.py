@@ -23,7 +23,9 @@ def _init_repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
     (repo / "tests").mkdir()
-    (repo / "tests/test_sample.py").write_text("def test_one():\n    assert True\n", encoding="utf-8")
+    (repo / "tests/test_sample.py").write_text(
+        "def test_one():\n    assert True\n", encoding="utf-8", newline="\n"
+    )
     (repo / ".harness").mkdir()
     (repo / ".harness/project.json").write_text(
         json.dumps(
@@ -192,7 +194,7 @@ def test_negative_proposals_are_rejected_before_writing_worktree(tmp_path: Path)
 
     # (c) Symlink inside test_paths
     outside = tmp_path / "escape.py"
-    outside.write_text("x = 1\n", encoding="utf-8")
+    outside.write_text("x = 1\n", encoding="utf-8", newline="\n")
     link = repo / "tests/test_link.py"
     link.symlink_to(outside)
     with pytest.raises(gemini_test_author.GeminiRefused, match="write_outside_test_paths"):

@@ -45,6 +45,7 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
     #!/usr/bin/env python3
     import json
     import os
+    import shlex
     import subprocess
     import sys
     import time
@@ -161,7 +162,11 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
                     },
                 )
                 if outcome == "proceed_once":
-                    proc = subprocess.run(probe_cmd, shell=True, capture_output=True, text=True)
+                    proc = subprocess.run(
+                        shlex.split(probe_cmd, posix=True),
+                        capture_output=True,
+                        text=True,
+                    )
                     send({
                         "jsonrpc": "2.0",
                         "method": "session/update",
