@@ -17,42 +17,35 @@ mod imp {
         peer_uid == own_uid
     }
 
-    /// The uid of the process that connected: `SO_PEERCRED`.
+    /// The uid and pid of the process that connected.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Credentials {
+        /// The uid of the client process.
+        pub uid: PeerId,
+        /// The pid of the client process, as numbered in the PID namespace of the runtime;
+        /// `None` when the kernel reports none (0 for a process the runtime cannot see).
+        pub pid: Option<u32>,
+    }
+
+    /// The credentials of the process that connected, from one `SO_PEERCRED` read.
     #[cfg(target_os = "linux")]
-    pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    pub fn peer_credentials(stream: &UnixStream) -> io::Result<Credentials> {
         use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 
-        getsockopt(stream, PeerCredentials)
-            .map(|credentials| credentials.uid())
-            .map_err(io::Error::from)
+        let raw = getsockopt(stream, PeerCredentials).map_err(io::Error::from)?;
+        Ok(Credentials {
+            uid: raw.uid(),
+            pid: u32::try_from(raw.pid()).ok().filter(|pid| *pid > 0),
+        })
     }
 
     /// Peer credentials are implemented for Linux only; elsewhere every peer is refused.
     #[cfg(not(target_os = "linux"))]
-    pub fn peer_uid(_stream: &UnixStream) -> io::Result<u32> {
+    pub fn peer_credentials(_stream: &UnixStream) -> io::Result<Credentials> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "peer credentials are implemented for Linux only",
         ))
-    }
-
-    /// The pid of the process that connected (`SO_PEERCRED`), as numbered in the PID namespace
-    /// of the runtime; `None` when the kernel reports none (0 for a process the runtime cannot
-    /// see).
-    #[cfg(target_os = "linux")]
-    pub fn peer_pid(stream: &UnixStream) -> Option<u32> {
-        use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
-
-        getsockopt(stream, PeerCredentials)
-            .ok()
-            .and_then(|credentials| u32::try_from(credentials.pid()).ok())
-            .filter(|pid| *pid > 0)
-    }
-
-    /// Peer credentials are implemented for Linux only.
-    #[cfg(not(target_os = "linux"))]
-    pub fn peer_pid(_stream: &UnixStream) -> Option<u32> {
-        None
     }
 
     /// The uid of the runtime itself.
@@ -69,6 +62,16 @@ mod imp {
             assert!(same_user(1001, 1001));
             assert!(!same_user(1002, 1001));
             assert!(!same_user(0, 1001));
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn socketpair_reports_own_credentials() -> io::Result<()> {
+            let (stream, _other) = UnixStream::pair()?;
+            let credentials = peer_credentials(&stream)?;
+            assert_eq!(credentials.uid, own_uid());
+            assert_eq!(credentials.pid, Some(std::process::id()));
+            Ok(())
         }
     }
 }

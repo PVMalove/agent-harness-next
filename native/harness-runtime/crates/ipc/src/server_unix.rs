@@ -16,7 +16,7 @@ use contracts::FrameError;
 
 use crate::lifetime::Lifetime;
 use crate::paths::RuntimePaths;
-use crate::peer::{PeerId, own_uid, peer_pid, peer_uid, same_user};
+use crate::peer::{PeerId, own_uid, peer_credentials, same_user};
 use crate::server::{
     ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
     remove_if_present, secure_directory, serve_connection, spawn_connection, take_lock,
@@ -281,8 +281,11 @@ fn serve_unix_stream(
     shared: &Shared,
     shutdown: &AtomicBool,
 ) -> Result<(), FrameError> {
-    let permitted = peer_uid(&stream).is_ok_and(|uid| same_user(uid, own));
-    let pid = peer_pid(&stream);
+    let credentials = peer_credentials(&stream);
+    let permitted = credentials
+        .as_ref()
+        .is_ok_and(|credentials| same_user(credentials.uid, own));
+    let pid = credentials.ok().and_then(|credentials| credentials.pid);
     serve_connection(&mut stream, permitted, pid, shared, shutdown)
 }
 
