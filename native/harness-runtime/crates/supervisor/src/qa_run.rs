@@ -38,9 +38,10 @@ use state::canonical::{canonical_json, object_sha256, sha256_hex};
 use state::executions::{self, Change, Execution, KIND_QA, NewExecution, is_terminal};
 use state::time::{iso_from_micros, iso_now, now_micros};
 
-use crate::container::{Checked, host_user, protected_inputs};
+use crate::container::{Checked, host_user, protected_inputs, removal_json};
 use crate::launch::{
-    acquire, guard, injected, log_directory, owner, replay, sql, store_busy, stored_operation,
+    acquire, commit_operation, fail_operation, guard, injected, log_directory, owner, sql,
+    store_busy,
 };
 use crate::{Supervisor, hook_policy};
 
@@ -367,18 +368,8 @@ impl Supervisor {
                 )
             })?;
         let digest = state::write::request_digest(request);
-        if let Some(stored) = stored_operation(connection, &request.operation_id)? {
-            if let Some(answer) = replay(stored, &digest, &request.operation_id) {
-                return Ok(FoundQa::Stored(answer));
-            }
-            if let Some(execution) = executions::load(connection, &request.operation_id)? {
-                self.settle_qa(connection, &execution)?;
-            }
-            let answer = stored_operation(connection, &request.operation_id)?
-                .and_then(|stored| replay(stored, &digest, &request.operation_id));
-            return Ok(FoundQa::Stored(answer.unwrap_or_else(|| {
-                Err(store_busy("the QA run is not settled yet"))
-            })));
+        if let Some(answer) = self.repeat(connection, &request.operation_id, &digest)? {
+            return Ok(FoundQa::Stored(answer));
         }
         if status.get("state").and_then(Value::as_str) != Some("working") {
             return Err(denied(format!(
@@ -691,11 +682,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'committed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![current.id, receipt.to_string(), at],
-        ))?;
+        commit_operation(&tx, &current.id, &receipt, &at)?;
         sql(tx.commit())?;
         Ok(receipt)
     }
@@ -898,14 +885,7 @@ impl Supervisor {
         if let Some(err) = unreadable {
             reason.push_str(&format!("; the command records are unreadable: {err}"));
         }
-        let teardown = json!({
-            "removed": removal.removed,
-            "missing": removal.missing,
-            "failed": removal.failed.iter()
-                .map(|(object, reason)| json!({"object": object, "reason": reason}))
-                .collect::<Vec<_>>(),
-            "complete": removal.failed.is_empty(),
-        });
+        let teardown = removal_json(&removal);
         let exit = json!({
             "commands": commands,
             "stopped_by": null,
@@ -941,15 +921,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'failed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![
-                current.id,
-                serde_json::to_string(&error).unwrap_or_default(),
-                at
-            ],
-        ))?;
+        fail_operation(&tx, &current.id, &error, &at)?;
         sql(tx.commit())
     }
 }

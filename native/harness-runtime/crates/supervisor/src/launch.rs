@@ -272,6 +272,64 @@ fn admit(
     Ok(limits)
 }
 
+/// Commit the intent of the operation `id` with its `result`, in the transaction `tx`.
+pub(crate) fn commit_operation(
+    tx: &Connection,
+    id: &str,
+    result: &Value,
+    at: &str,
+) -> Result<(), ErrorBody> {
+    close_operation(tx, id, "committed", &result.to_string(), at)
+}
+
+/// Fail the intent of the operation `id` with `error`, in the transaction `tx`.
+pub(crate) fn fail_operation(
+    tx: &Connection,
+    id: &str,
+    error: &ErrorBody,
+    at: &str,
+) -> Result<(), ErrorBody> {
+    let body = serde_json::to_string(error).unwrap_or_default();
+    close_operation(tx, id, "failed", &body, at)
+}
+
+fn close_operation(
+    tx: &Connection,
+    id: &str,
+    state: &str,
+    result: &str,
+    at: &str,
+) -> Result<(), ErrorBody> {
+    sql(tx.execute(
+        "UPDATE operations SET state = ?2, result_json = ?3, completed_at = ?4
+         WHERE operation_id = ?1 AND state = 'intent'",
+        rusqlite::params![id, state, result, at],
+    ))?;
+    Ok(())
+}
+
+/// The words of the `argv` array of a launch spec; an item that is no text is left out.
+pub(crate) fn argv_of(spec: &Value) -> Vec<String> {
+    spec["argv"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The mutex of an execution when no other thread holds it; a poisoned one is taken over.
+pub(crate) fn try_hold(lock: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    match lock.try_lock() {
+        Ok(held) => Some(held),
+        Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
 /// The stored row of an operation: its digest, state and result.
 pub(crate) fn stored_operation(
     connection: &Connection,
@@ -506,8 +564,8 @@ impl Supervisor {
     }
 
     /// The answer to a repeat of the stored operation `id`, after reconcile settled an intent
-    /// that no launch of this runtime holds; `None` for an operation never stored.
-    fn repeat(
+    /// that no launch or QA run of this runtime holds; `None` for an operation never stored.
+    pub(crate) fn repeat(
         self: &Arc<Self>,
         connection: &mut Connection,
         id: &str,
@@ -526,7 +584,7 @@ impl Supervisor {
         let answer =
             stored_operation(connection, id)?.and_then(|stored| replay(stored, digest, id));
         Ok(Some(answer.unwrap_or_else(|| {
-            Err(store_busy("the launch is not settled yet"))
+            Err(store_busy("the operation is not settled yet"))
         })))
     }
 
@@ -585,15 +643,7 @@ impl Supervisor {
         admitted: &Admitted<'_>,
     ) -> Result<os::Launched, ErrorBody> {
         let (stdout, stderr) = self.logs(&execution.id)?;
-        let argv: Vec<String> = admitted.spec["argv"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let argv = argv_of(&admitted.spec);
         let cwd = PathBuf::from(admitted.spec["cwd"].as_str().unwrap_or_default());
         let spawned = log_directory(stdout.parent().unwrap_or(self.state()?)).and_then(|()| {
             os::spawn(
@@ -678,11 +728,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'committed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![current.id, receipt.to_string(), at],
-        ))?;
+        commit_operation(&tx, &current.id, &receipt, &at)?;
         sql(tx.commit())?;
         let child = guard(&self.inner.children).remove(&current.id);
         if let Some(child) = child {
@@ -716,12 +762,7 @@ impl Supervisor {
                 &at,
             )?;
         }
-        let body = serde_json::to_string(error).unwrap_or_default();
-        sql(tx.execute(
-            "UPDATE operations SET state = 'failed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![current.id, body, at],
-        ))?;
+        fail_operation(&tx, &current.id, error, &at)?;
         sql(tx.commit())
     }
 
@@ -893,10 +934,8 @@ impl Supervisor {
         let mut interval = None;
         for row in rows {
             let lock = self.lock_of(&row.id);
-            let _held = match lock.try_lock() {
-                Ok(held) => held,
-                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                Err(TryLockError::WouldBlock) => continue,
+            let Some(_held) = try_hold(&lock) else {
+                continue;
             };
             let Ok(Some(current)) = executions::load(&connection, &row.id) else {
                 continue;

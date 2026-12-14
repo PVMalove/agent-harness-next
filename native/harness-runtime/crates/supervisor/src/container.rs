@@ -16,7 +16,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, TryLockError};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -33,7 +33,7 @@ use state::executions::{self, Change, Execution, KIND_CONTAINER, allowed};
 use state::time::iso_now;
 
 use crate::Supervisor;
-use crate::launch::sql;
+use crate::launch::{argv_of, commit_operation, sql, try_hold};
 
 /// How long a stop waits for the engine to report a killed worker gone: 30 seconds.
 const KILL_PROOF_POLLS: u32 = 300;
@@ -352,15 +352,7 @@ impl Supervisor {
             operation: execution.id.clone(),
             execution: execution.id.clone(),
         };
-        let command: Vec<String> = execution.launch["argv"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|i| i.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let command = argv_of(&execution.launch);
         let worker_image_id = observation.worker_image_id.clone().unwrap_or_default();
         let spec = Spec {
             plan: &checked.plan,
@@ -442,11 +434,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'committed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![current.id, receipt.to_string(), at],
-        ))?;
+        commit_operation(&tx, &current.id, &receipt, &at)?;
         sql(tx.commit())?;
         Ok(receipt)
     }
@@ -532,17 +520,7 @@ impl Supervisor {
                     "error": "the engine did not list the objects of the execution",
                 })
             },
-            |objects| {
-                let removal = ops::remove(engine, &objects);
-                json!({
-                    "removed": removal.removed,
-                    "missing": removal.missing,
-                    "failed": removal.failed.iter()
-                        .map(|(object, reason)| json!({"object": object, "reason": reason}))
-                        .collect::<Vec<_>>(),
-                    "complete": removal.failed.is_empty(),
-                })
-            },
+            |objects| removal_json(&ops::remove(engine, &objects)),
         )
     }
 
@@ -604,10 +582,8 @@ impl Supervisor {
                 continue;
             }
             let lock = self.lock_of(&id);
-            let _held = match lock.try_lock() {
-                Ok(held) => held,
-                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                Err(TryLockError::WouldBlock) => continue,
+            let Some(_held) = try_hold(&lock) else {
+                continue;
             };
             let Ok(Some(execution)) = executions::load(connection, &id) else {
                 continue;
@@ -917,6 +893,19 @@ impl Supervisor {
             let _recorded = self.record(id, from, ExecutionState::Unknown, &change);
         }
     }
+}
+
+/// The record of a removal: what went, what was absent already, what failed with its reason, and
+/// whether it is complete.
+pub(crate) fn removal_json(removal: &ops::Removal) -> Value {
+    json!({
+        "removed": removal.removed,
+        "missing": removal.missing,
+        "failed": removal.failed.iter()
+            .map(|(object, reason)| json!({"object": object, "reason": reason}))
+            .collect::<Vec<_>>(),
+        "complete": removal.failed.is_empty(),
+    })
 }
 
 /// The shortest value the saved logs replace: a shorter one would rewrite ordinary words.
