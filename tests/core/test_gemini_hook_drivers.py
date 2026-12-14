@@ -122,6 +122,12 @@ def test_gemini_allowed_call_returns_zero_valid_json_no_pycache_and_observes_gem
     assert obs["tool"] == "run_shell_command"
     assert obs["decision"] == "allow"
 
+    from harness.health.checks.hooks import last_hook_observation
+
+    loaded = last_hook_observation(repo, "block-pr-merge")
+    assert loaded is not None
+    assert loaded["runtime"] == "gemini"
+
 
 def test_gemini_blocked_critical_hook_returns_exit_2_with_verdict_in_stderr(
     tmp_path: Path,

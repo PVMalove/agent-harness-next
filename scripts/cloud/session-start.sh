@@ -15,8 +15,9 @@ venv_bin="$repo/.harness/.venv/bin"
 marker="$HOME/.harness-setup-ok"
 
 python_bin=""
-for candidate in python3.13 python3.12; do
-  if command -v "$candidate" >/dev/null 2>&1; then
+for candidate in python3.13 python3.12 python3; do
+  if command -v "$candidate" >/dev/null 2>&1 &&
+    "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
     python_bin="$candidate"
     break
   fi

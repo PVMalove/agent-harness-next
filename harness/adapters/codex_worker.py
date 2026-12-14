@@ -14,11 +14,10 @@ writes `harness-event` JSON lines to stdout and returns the app-server's exit st
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import os
 import queue
-import shlex
-import signal
 import stat
 import subprocess
 import sys
@@ -26,16 +25,22 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
-if __name__ == "__main__":
+if TYPE_CHECKING:
+    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
+elif __name__ == "__main__":
     sys.dont_write_bytecode = True
     # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import skill_session  # type: ignore[import-not-found]
+    import worker_common  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
+    from worker_common import Brief, Liveness as Liveness, WorkerExited
 else:
-    from harness.adapters import skill_session, worker_write_probe
+    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
 
 STARTUP_CHECK_SECONDS = 10
 # serve_turn makes this many app-server requests, each bounded by STARTUP_CHECK_SECONDS, before
@@ -55,25 +60,13 @@ SHARED_ARTIFACT_DIRS = (
 NON_TOOL_ITEMS = frozenset({"agentMessage", "userMessage", "reasoning"})
 
 
-class Liveness(TypedDict):
-    heartbeat_every_seconds: int
+DEVELOPER_SKILL_RELATIVE = worker_common.DEVELOPER_SKILL_RELATIVE
+DEVELOPER_SKILL_INSTRUCTION = worker_common.DEVELOPER_SKILL_INSTRUCTION
+CONTRACT_ROLES_RELATIVE = worker_common.CONTRACT_ROLES_RELATIVE
+CONTRACT_RULES_RELATIVE = worker_common.CONTRACT_RULES_RELATIVE
+CONTRACT_INSTRUCTION = worker_common.CONTRACT_INSTRUCTION
 
-
-class Brief(TypedDict):
-    """The brief fields the adapter reads; the coordinator owns the full contract."""
-
-    dispatch_id: str
-    role: str
-    resolved_model: str
-    resolved_effort: NotRequired[str | None]
-    allowed_tools: list[str]
-    report_staging_path: str
-    context_package_id: str
-    liveness: Liveness
-    resolved_transport: str
-    purpose: str
-    access: str
-    execution: NotRequired[dict[str, object]]
+PROMPT = worker_common.HOST_START + worker_common.WORK + worker_common.HOST_END
 
 
 class Job(TypedDict):
@@ -86,119 +79,18 @@ class Job(TypedDict):
     skill_session: NotRequired[str]
 
 
-class WorkerExited(ValueError):
-    """The app-server ended before the turn completed; `code` is its exit code."""
-
-    def __init__(self, code: int, detail: str = "") -> None:
-        super().__init__(
-            f"native runtime exited with {code}" + (f": {detail}" if detail else "")
-        )
-        self.code = code
-
-
-# The developer skill line of a developer prompt (#1161). The adapter is stdlib-only and installed
-# outside the hashed orchestration package, so it repeats the literal of
-# harness/orchestration/core/developer_skill.py; a parity test keeps both equal.
-DEVELOPER_SKILL_RELATIVE = ".harness/skills/developer/SKILL.md"
-DEVELOPER_SKILL_INSTRUCTION = (
-    "Developer skill: read the installed developer skill {path} before implementation and apply "
-    "its scope, test-first and evidence discipline. The immutable brief and the developer role "
-    "contract stay authoritative for assignment, scope, commits and the completion report; the "
-    "skill grants no path, tool or approval. If the file is missing or unreadable, stop before "
-    "any edit with outcome blocked and name the path in blockers."
-)
-
-# The contract reads of every worker prompt (#1249). The adapter is stdlib-only and installed outside
-# the hashed orchestration package, so it repeats the literal of
-# harness/orchestration/core/worker_contract.py; a parity test keeps both equal.
-CONTRACT_ROLES_RELATIVE = ".harness/orchestration/roles"
-CONTRACT_RULES_RELATIVE = ".claude/rules"
-CONTRACT_INSTRUCTION = (
-    "Contracts: before task work, read the common role contract {roles}/common.md and your role "
-    "contract {roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
-    "and Russian report text by {rules}/technical-russian.md."
-)
-
-
-PROMPT = """\
-You are the {role} worker for dispatch {dispatch_id}.
-Brief: {brief}
-Report staging path: {staging}
-Coordinator CLI: {cli}
-Expected worker checkout: {worktree}
-Expected startup SHA: {sha}
-Before task work, run git rev-parse --show-toplevel, git branch --show-current and git rev-parse HEAD
-in your runtime's current directory. Compare the top-level path and HEAD with the expected values
-above, and the branch with the brief. Stop on any mismatch; do not reset Git history or claim
-another checkout as your actual directory. Confirm your active model and the probed Git top-level:
-{cli} dispatch self-report --dispatch {dispatch_id} --model "<actual active model>" --worktree "<probed Git top-level>"
-Proceed only after a successful self-report; escalate a mismatch or unavailable model identity.
-Immediately after self-report and at least every {heartbeat} seconds while working, run:
-{cli} dispatch heartbeat --dispatch {dispatch_id}
-Allowed tools: {allowed_tools}. Follow the brief tool allowlist throughout the task.
-Context Package {package}: start from its summary in the brief. Read only the indicated
-start_line-end_line ranges needed for the task.
-For more, read one section of the pinned package:
-{cli} context-package show --dispatch {dispatch_id} --section <section>
-(for example related_tests, precedent_cards, memory or goal).
-Work within the brief; escalate a blocker for anything the brief and the package leave out.
-Before your final reply, write the completion report JSON to the exact report staging path using
-the common and role-specific report contract, with report_language: ru.
-Use exact English enums: outcome = completed | blocked | failed; checks_run[].result = pass | fail | not_run.
-Set blockers and risks (also in every review axis) to {{"status": "none", "details": ""}} when absent,
-or {{"status": "present", "details": "<Russian description>"}} when present. A none status requires empty
-details; present requires a non-empty description. Put other explanations in output. Strings, translated
-statuses, passed and not-run are invalid; no aliases or old report formats are accepted.
-Then run:
-{cli} report submit --compact --file "{staging}"
-Confirm the ledger receipt in one line. Relay any blocked transition or required next action.
-If submission returns ledger_busy, retry after its interval. If submission otherwise fails before
-recording, return the command and error as a blocker; keep the report file.
-If the result includes completion, relay it to the coordinator for report complete; the report is
-already recorded, so submit it only once. Chat text alone does not complete the dispatch.
-"""
-
-
 def build_prompt(
     brief: Brief, brief_path: Path, repo: Path, worktree: Path, sha: str
 ) -> str:
-    cli = " ".join(
-        shlex.quote(part)
-        for part in (
-            sys.executable,
-            str(repo / ".harness" / "orchestration" / "coordinator.py"),
-            "--repo",
-            str(repo),
-        )
+    return worker_common.build_worker_prompt(
+        brief,
+        brief_path,
+        repo,
+        worktree,
+        sha,
+        container=False,
+        include_foreground_rule=False,
     )
-    prompt = PROMPT.format(
-        role=brief["role"],
-        dispatch_id=brief["dispatch_id"],
-        brief=brief_path,
-        staging=brief["report_staging_path"],
-        cli=cli,
-        worktree=worktree,
-        sha=sha,
-        heartbeat=brief["liveness"]["heartbeat_every_seconds"],
-        package=brief["context_package_id"],
-        allowed_tools=", ".join(brief["allowed_tools"]),
-    )
-    prompt += (
-        CONTRACT_INSTRUCTION.format(
-            roles=(repo / CONTRACT_ROLES_RELATIVE).resolve(),
-            rules=(repo / CONTRACT_RULES_RELATIVE).resolve(),
-            role=brief["role"],
-        )
-        + "\n"
-    )
-    if brief["role"] == "developer":
-        prompt += (
-            DEVELOPER_SKILL_INSTRUCTION.format(
-                path=(repo / DEVELOPER_SKILL_RELATIVE).resolve()
-            )
-            + "\n"
-        )
-    return prompt
 
 
 def git_commit_permissions(worktree: Path) -> dict[str, str]:
@@ -307,18 +199,21 @@ class AppServer:
             encoding="utf-8",
         )
         self.messages: queue.Queue[str | None] = queue.Queue()
-        self.notifications: list[dict[str, object]] = []
+        self.notifications: collections.deque[dict[str, object]] = collections.deque()
         self.sequence = 0
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
-        assert self.process.stdout is not None
+        if self.process.stdout is None:
+            self.messages.put(None)
+            return
         for line in self.process.stdout:
             self.messages.put(line)
         self.messages.put(None)
 
     def send(self, message: dict[str, object]) -> None:
-        assert self.process.stdin is not None
+        if self.process.stdin is None:
+            raise OSError("app-server stdin pipe is not open")
         self.process.stdin.write(json.dumps(message) + "\n")
         self.process.stdin.flush()
 
@@ -405,16 +300,10 @@ def run_worker(args: argparse.Namespace) -> int:
         return code if code or restored else 1
 
 
-def emit_event(event: dict[str, str]) -> None:
-    """One allowlisted event line for the runtime's run log; never raw app-server JSON."""
-    print(json.dumps({"type": "harness-event", **event}), flush=True)
-
-
-def exit_status(code: int) -> int:
-    """A failed worker's status: its code, 128 + signal, or 1 for a clean early exit."""
-    if code < 0:
-        return 128 - code
-    return code or 1
+emit_event = worker_common.emit_event
+exit_status = worker_common.exit_status
+log_path = worker_common.log_path
+write_receipt = worker_common.write_receipt
 
 
 def serve_turn(
@@ -490,15 +379,12 @@ def serve_turn(
                 "input": [{"type": "text", "text": prompt}],
             },
         )
-        if receipt is not None:
-            receipt.write_text(
-                json.dumps({"ready": True, "evidence": evidence}), encoding="utf-8"
-            )
+        write_receipt(receipt, {"ready": True, "evidence": evidence})
         if emit is not None:
             emit({"kind": "system", "text": "Runtime session connected"})
         while True:
             message = (
-                server.notifications.pop(0)
+                server.notifications.popleft()
                 if server.notifications
                 else server.receive()
             )
@@ -555,24 +441,14 @@ def serve_turn(
         TypeError,
         subprocess.SubprocessError,
     ) as exc:
+        safe_error = worker_common.safe_error_detail(exc, "worker failed")
         if receipt is not None and not receipt.exists():
-            receipt.write_text(
-                json.dumps({"ready": False, "error": str(exc)}), encoding="utf-8"
-            )
-        print(f"codex worker failed: {exc}", file=sys.stderr, flush=True)
+            write_receipt(receipt, {"ready": False, "error": safe_error})
+        print(f"codex worker failed: {safe_error}", file=sys.stderr, flush=True)
         return exit_status(exc.code) if isinstance(exc, WorkerExited) else 1
     finally:
         if server is not None:
             server.close()
-
-
-def log_path(brief: Brief) -> Path:
-    """The worker's stdout+stderr log; console observation reads it by the same rule."""
-    return (
-        Path(brief["report_staging_path"]).parent.parent
-        / "worker-logs"
-        / f"{brief['dispatch_id']}.log"
-    )
 
 
 def required_sandbox_dirs(role: str) -> frozenset[str]:
@@ -660,30 +536,7 @@ def start(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     brief_path = Path(args.brief).resolve()
     brief = cast(Brief, json.loads(brief_path.read_text(encoding="utf-8")))
-    if brief.get("role") == "qa":
-        raise ValueError("role qa requires the coordinator QA runner")
-    if brief.get("purpose") == "publish":
-        raise ValueError("purpose publish requires the coordinator publish boundary")
-    if brief.get("resolved_transport") != "external":
-        raise ValueError("resolved_transport must be external")
-    allowed = brief.get("allowed_tools")
-    if (
-        not isinstance(allowed, list)
-        or not allowed
-        or any(not isinstance(tool, str) or not tool.strip() for tool in allowed)
-    ):
-        raise ValueError("allowed_tools must be a non-empty list of tool names")
-    if (
-        not isinstance(brief.get("resolved_model"), str)
-        or not brief["resolved_model"].strip()
-    ):
-        raise ValueError("resolved_model must be a non-empty string")
-    staging = Path(brief["report_staging_path"])
-    incoming = repo / ".harness/.sandboxes/scratch/inbox"
-    if not staging.is_absolute() or staging.parent.resolve() != incoming.resolve():
-        raise ValueError(
-            "report_staging_path must be in the incoming reports directory"
-        )
+    staging = worker_common.validate_external_brief(brief, repo)
     worktree = Path.cwd().resolve()
     sha = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
@@ -759,56 +612,18 @@ def start(args: argparse.Namespace) -> int:
 
 def start_detached(brief: Brief, log: Path, worktree: Path, job: Job) -> int:
     """Start the detached worker and return after its native readiness."""
-    log.parent.mkdir(parents=True, exist_ok=True)
-    receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
-    receipt.unlink(missing_ok=True)
-    with log.open("ab") as sink:
-        process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "_run"],
-            cwd=worktree,
-            stdin=subprocess.PIPE,
-            stdout=sink,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    assert process.stdin is not None
-    try:
-        process.stdin.write(
-            json.dumps({**job, "receipt": str(receipt)}).encode("utf-8")
-        )
-        process.stdin.close()
-    except BrokenPipeError:
-        process.wait(timeout=STARTUP_CHECK_SECONDS)
-    deadline = time.monotonic() + READINESS_REQUESTS * STARTUP_CHECK_SECONDS + 2
-    while time.monotonic() < deadline:
-        if receipt.exists():
-            try:
-                result = json.loads(receipt.read_text(encoding="utf-8"))
-            except ValueError:
-                time.sleep(0.02)
-                continue
-            if result.get("ready") is True:
-                # The window opens at the verdict, however long the readiness requests took.
-                try:
-                    process.wait(timeout=POST_READY_CHECK_SECONDS)
-                except subprocess.TimeoutExpired:
-                    return 0
-                break
-            process.wait(timeout=3)
-            print(result.get("error", "worker startup failed"), file=sys.stderr)
-            return 1
-        if process.poll() is not None:
-            break
-        time.sleep(0.02)
-    if process.poll() is None:
-        if sys.platform != "win32":
-            os.killpg(process.pid, signal.SIGTERM)
-        else:
-            process.terminate()
-        process.wait(timeout=3)
-    tail = log.read_text(encoding="utf-8", errors="replace")[-500:]
-    print(f"codex worker failed before native readiness: {tail}", file=sys.stderr)
-    return 1
+    return worker_common.start_detached_worker(
+        adapter_script=Path(__file__),
+        label="codex worker",
+        brief=brief,
+        log=log,
+        worktree=worktree,
+        job=job,
+        startup_timeout=STARTUP_CHECK_SECONDS,
+        readiness_timeout=READINESS_REQUESTS * STARTUP_CHECK_SECONDS + 2,
+        post_ready_timeout=POST_READY_CHECK_SECONDS,
+        popen=subprocess.Popen,
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -848,7 +663,8 @@ def main(argv: list[str]) -> int:
         TypeError,
         subprocess.SubprocessError,
     ) as exc:
-        print(f"codex worker could not start: {exc}", file=sys.stderr)
+        safe_error = worker_common.safe_error_detail(exc, "unknown error")
+        print(f"codex worker could not start: {safe_error}", file=sys.stderr)
         return 1
 
 

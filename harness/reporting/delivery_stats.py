@@ -1759,6 +1759,46 @@ def cache_split(claude: JsonObject) -> str | JsonObject:
     }
 
 
+def _activity_window(
+    repo: Path,
+    base: str,
+    claude: JsonObject,
+    prs: list[JsonObject],
+    branches: set[str],
+) -> tuple[datetime | None, datetime | None]:
+    """Определить окно активности эпика: по сессиям Claude, иначе по PR и коммитам веток."""
+    start = _moment(claude.get("first_activity"))
+    end = _moment(claude.get("last_activity"))
+    if start is not None and end is not None:
+        return start, end
+    moments: list[datetime] = []
+    for pr in prs:
+        for field in (
+            "createdAt",
+            "mergedAt",
+            "updatedAt",
+            "created_at",
+            "merged_at",
+            "updated_at",
+        ):
+            moment = _moment(pr.get(field))
+            if moment is not None:
+                moments.append(moment)
+    for branch in sorted(branches):
+        code, out, _ = _run(
+            ["git", "-C", str(repo), "log", "--format=%cI", f"{base}..{branch}"]
+        )
+        if code != 0 or not out:
+            continue
+        for line in out.splitlines():
+            moment = _moment(line.strip())
+            if moment is not None:
+                moments.append(moment)
+    if not moments:
+        return start, end
+    return min(moments), max(moments)
+
+
 def build_report(args: argparse.Namespace) -> JsonObject:
     """Собрать полный отчёт о статистике поставки по переданным параметрам запуска CLI."""
     repo = Path(args.repo).resolve()
@@ -1784,16 +1824,26 @@ def build_report(args: argparse.Namespace) -> JsonObject:
         scope = resolve_scope(repo, args.epic)
     numbers = scope["numbers"]
 
+    if scope.get("offline"):
+        prs = []
+    elif gitlab is not None:
+        prs = gitlab_merge_requests(repo, gitlab, numbers)
+    else:
+        prs = pull_requests(repo, numbers)
+    local = {
+        name
+        for name in _local_issue_branches(repo)
+        if ticket_of_branch(name) in numbers
+    }
+
     home = Path(args.home).expanduser() if args.home else Path.home()
     if args.claude_projects:
         project_dirs = [Path(item) for item in args.claude_projects]
     else:
         project_dirs = claude_project_dirs(home, repo)
     claude = claude_usage(project_dirs, numbers)
-    window = (
-        _moment(claude.get("first_activity")),
-        _moment(claude.get("last_activity")),
-    )
+    all_branches = local | set(claude.get("branches") or [])
+    window = _activity_window(repo, base, claude, prs, all_branches)
     codex_root = (
         Path(args.codex_sessions) if args.codex_sessions else home / ".codex/sessions"
     )
@@ -1807,18 +1857,7 @@ def build_report(args: argparse.Namespace) -> JsonObject:
     )
     cost = estimate_cost(claude, codex, load_rates(rates_path), gemini)
 
-    if scope.get("offline"):
-        prs = []
-    elif gitlab is not None:
-        prs = gitlab_merge_requests(repo, gitlab, numbers)
-    else:
-        prs = pull_requests(repo, numbers)
-    local = {
-        name
-        for name in _local_issue_branches(repo)
-        if ticket_of_branch(name) in numbers
-    }
-    volume = git_volume(repo, prs, local | set(claude.get("branches") or []), base)
+    volume = git_volume(repo, prs, all_branches, base)
     if (
         not prs
         and volume["totals"]["insertions"] == 0

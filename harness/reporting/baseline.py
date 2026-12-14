@@ -18,18 +18,21 @@ from harness.reporting.common import (
 
 
 def _cache_tokens(
-    models: JsonObject, write_field: str, read_field: str
+    models: JsonObject, write_field: str | None, read_field: str
 ) -> JsonObject | None:
-    """Подсчитать токены записи/чтения кэша по правилу общего ввода: только если у всех моделей есть оба поля."""
+    """Подсчитать токены записи/чтения кэша по правилу общего ввода: только если у всех моделей есть требуемые поля."""
+    required = (read_field,) if write_field is None else (write_field, read_field)
     if not models or any(
         not isinstance(bucket, dict)
-        or any(not is_count(bucket.get(field)) for field in (write_field, read_field))
+        or any(not is_count(bucket.get(field)) for field in required)
         for bucket in models.values()
     ):
         return None
     return {
-        "cache_write_tokens": sum(
-            _int(bucket.get(write_field)) for bucket in models.values()
+        "cache_write_tokens": (
+            MISSING
+            if write_field is None
+            else sum(_int(bucket.get(write_field)) for bucket in models.values())
         ),
         "cache_read_tokens": sum(
             _int(bucket.get(read_field)) for bucket in models.values()
@@ -41,7 +44,7 @@ def _provider_snapshot(
     usage: JsonObject,
     input_fields: tuple[str, ...],
     *,
-    cache_fields: tuple[str, str] | None = None,
+    cache_fields: tuple[str | None, str] | None = None,
 ) -> JsonObject:
     """Сформировать сопоставимый снимок телеметрии провайдера из отчёта, не заполняя отсутствующие данные нулями."""
     if usage.get("status") != "ok":
@@ -80,23 +83,31 @@ def _provider_snapshot(
 def baseline_snapshot(report: JsonObject) -> JsonObject:
     """Создать компактный версионированный контракт baseline для последующего сравнения отчётов."""
     epic = report["epic"]
+    providers: JsonObject = {
+        "claude": _provider_snapshot(
+            report["claude"],
+            CLAUDE_FIELDS[:3],
+            cache_fields=("cache_creation_input_tokens", "cache_read_input_tokens"),
+        ),
+        "codex": _provider_snapshot(
+            report["codex"],
+            ("input_tokens",),
+            cache_fields=("cache_write_input_tokens", "cached_input_tokens"),
+        ),
+    }
+    gemini = report.get("gemini")
+    if isinstance(gemini, dict):
+        providers["gemini"] = _provider_snapshot(
+            gemini,
+            ("input_tokens",),
+            cache_fields=(None, "cached_input_tokens"),
+        )
     return {
         "schema_version": BASELINE_SCHEMA_VERSION,
         "generated_at": report["generated_at"],
         "repository": report["repository"],
         "epic": {"number": epic.get("number"), "title": epic.get("title", MISSING)},
-        "providers": {
-            "claude": _provider_snapshot(
-                report["claude"],
-                CLAUDE_FIELDS[:3],
-                cache_fields=("cache_creation_input_tokens", "cache_read_input_tokens"),
-            ),
-            "codex": _provider_snapshot(
-                report["codex"],
-                ("input_tokens",),
-                cache_fields=("cache_write_input_tokens", "cached_input_tokens"),
-            ),
-        },
+        "providers": providers,
     }
 
 
@@ -129,7 +140,9 @@ def load_baseline(path: Path) -> JsonObject:
             f"baseline не содержит providers и epic: {path}",
             fmea=FmeaId.STATS_BASELINE_OUTDATED,
         )
-    for provider in ("claude", "codex"):
+    required_providers = ("claude", "codex")
+    optional_providers = ("gemini",)
+    for provider in required_providers:
         telemetry = value["providers"].get(provider)
         if not isinstance(telemetry, dict):
             raise StatsError(
@@ -139,6 +152,21 @@ def load_baseline(path: Path) -> JsonObject:
         if telemetry.get("status") == "ok" and any(
             not is_count(telemetry.get(field))
             for field in ("input_tokens", "output_tokens", "total_tokens")
+        ):
+            raise StatsError(
+                f"baseline содержит неполную telemetry {provider}: {path}",
+                fmea=FmeaId.STATS_BASELINE_OUTDATED,
+            )
+    for provider in optional_providers:
+        if provider not in value["providers"]:
+            continue
+        telemetry = value["providers"][provider]
+        if not isinstance(telemetry, dict) or (
+            telemetry.get("status") == "ok"
+            and any(
+                not is_count(telemetry.get(field))
+                for field in ("input_tokens", "output_tokens", "total_tokens")
+            )
         ):
             raise StatsError(
                 f"baseline содержит неполную telemetry {provider}: {path}",
@@ -188,15 +216,19 @@ def _provider_delta(baseline: object, current: object) -> str | JsonObject:
 
 def compare_baseline(baseline: JsonObject, current: JsonObject) -> JsonObject:
     """Сравнить подтверждённую телеметрию снимков, сохранив атрибуцию данных каждой из сторон."""
-    providers = ("claude", "codex")
+    base_providers = baseline.get("providers", {})
+    curr_providers = current.get("providers", {})
+    providers: list[str] = ["claude", "codex"]
+    if "gemini" in base_providers or "gemini" in curr_providers:
+        providers.append("gemini")
     return {
         "baseline": baseline,
         "current": current,
         "delta": {
             "providers": {
                 provider: _provider_delta(
-                    baseline.get("providers", {}).get(provider),
-                    current.get("providers", {}).get(provider),
+                    base_providers.get(provider),
+                    curr_providers.get(provider),
                 )
                 for provider in providers
             }

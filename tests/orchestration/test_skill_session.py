@@ -426,6 +426,7 @@ ADAPTER_FILES = (
     "claude_worker.py",
     "codex_worker.py",
     "gemini_worker.py",
+    "worker_common.py",
     "worker_write_probe.py",
     "skill_session.py",
 )

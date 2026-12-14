@@ -310,6 +310,7 @@ ADAPTER_CLI = {
     "claude_worker": "claude",
     "codex_worker": "codex",
     "gemini_worker": "gemini",
+    "worker_common": "",
     "worker_write_probe": "",
 }
 

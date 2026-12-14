@@ -18,6 +18,40 @@ from harness.diagnostics import Diagnostic
 
 PACKAGE = Path(__file__).resolve().parent  # holds the shipped schemas and templates
 
+SUPPORTED_SCHEMA_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "$ref",
+        "additionalItems",
+        "additionalProperties",
+        "allOf",
+        "anyOf",
+        "const",
+        "contains",
+        "else",
+        "enum",
+        "exclusiveMinimum",
+        "format",
+        "if",
+        "items",
+        "maxItems",
+        "maxLength",
+        "maxProperties",
+        "maximum",
+        "minItems",
+        "minLength",
+        "minProperties",
+        "minimum",
+        "not",
+        "pattern",
+        "properties",
+        "propertyNames",
+        "required",
+        "then",
+        "type",
+        "uniqueItems",
+    }
+)
+
 
 def _same(left: object, right: object) -> bool:
     return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(
@@ -68,6 +102,8 @@ def _check(
                     "minimum",
                     "maximum",
                     "minLength",
+                    "minItems",
+                    "maxItems",
                     "pattern",
                     "required",
                 )
@@ -187,6 +223,13 @@ def _check(
     elif isinstance(value, list):
         if len(value) < node.get("minItems", 0):
             problems.append(issue("недостаточно элементов списка"))
+        if "maxItems" in node and len(value) > node["maxItems"]:
+            problems.append(issue("слишком много элементов списка"))
+        if "contains" in node and not any(
+            not check(item, node["contains"], f"{path}[{index}]", (*parts, index))
+            for index, item in enumerate(value)
+        ):
+            problems.append(issue("список не содержит обязательного элемента"))
         if node.get("uniqueItems") and len(
             {json.dumps(v, sort_keys=True, allow_nan=False) for v in value}
         ) != len(value):

@@ -30,7 +30,7 @@ from ..hook_settings import (
 )
 from ..model import CheckResult, Fix, Status
 from ..process import run_tool
-from ..runtime_contract import RUNTIME_HOOK_DRIVER_BY_RUNTIME
+from ..runtime_contract import OBSERVED_HOOK_RUNTIMES, RUNTIME_HOOK_DRIVER_BY_RUNTIME
 from ..test_author import ADAPTERS as AUTHOR_ADAPTERS
 from ..test_author import (
     PREFLIGHT_REASONS,
@@ -1053,7 +1053,7 @@ def _envelope_part(
     )
 
 
-OBSERVED_RUNTIMES = ("claude", "codex", "unknown")
+OBSERVED_RUNTIMES = OBSERVED_HOOK_RUNTIMES
 
 
 def last_hook_observation(repo: Path, hook_id: str) -> JsonObject | None:
