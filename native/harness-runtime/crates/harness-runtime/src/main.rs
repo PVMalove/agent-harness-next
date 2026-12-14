@@ -54,7 +54,8 @@ mod autostart;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::Write;
+use std::fmt::Display;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -99,6 +100,16 @@ enum CliCommand {
 enum AutostartCmd {
     Ensure,
     Release,
+}
+
+impl AutostartCmd {
+    /// The word of the command line that names the command.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Ensure => "ensure",
+            Self::Release => "release",
+        }
+    }
 }
 
 impl CliCommand {
@@ -378,7 +389,17 @@ fn owner_command(command: AutostartCmd, args: impl IntoIterator<Item = OsString>
         AutostartCmd::Ensure => autostart::ensure(&args),
         AutostartCmd::Release => autostart::release(&args),
     };
-    println!("{}", outcome.answer);
+    if let Err(err) = write_stdout_line(&outcome.answer) {
+        return Report::new(
+            ErrorCode::Internal,
+            format!("the answer of {} cannot be written: {err}", command.word()),
+            format!(
+                "keep the standard output open, then repeat {}",
+                command.word()
+            ),
+        )
+        .print(EXIT_FAILED);
+    }
     if outcome.exit != autostart::EXIT_OK && outcome.exit != autostart::EXIT_NOT_RUNNING {
         let text = |key: &str| outcome.answer[key].as_str().unwrap_or("").to_owned();
         eprintln!("ERROR: {}", text("error"));
@@ -391,16 +412,23 @@ fn owner_command(command: AutostartCmd, args: impl IntoIterator<Item = OsString>
 /// section 6).
 #[cfg(not(unix))]
 fn owner_command(command: AutostartCmd, _args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let command = match command {
-        AutostartCmd::Ensure => "ensure",
-        AutostartCmd::Release => "release",
-    };
     Report::new(
         ErrorCode::MalformedRequest,
-        format!("harness-runtime {command} serves only Unix; {USAGE}"),
+        format!(
+            "harness-runtime {} serves only Unix; {USAGE}",
+            command.word()
+        ),
         "start `harness-runtime serve --repo <repo>` by hand outside the agent sandbox",
     )
     .print(EXIT_REFUSED)
+}
+
+/// Write one line to the standard output and flush it. A closed standard output gives an error
+/// (`EPIPE`, since Rust ignores SIGPIPE), never the panic of `println!`.
+fn write_stdout_line(line: impl Display) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{line}")?;
+    stdout.flush()
 }
 
 /// What an error line and its `REMEDY:` line say. The remedy line starts with the protocol error
@@ -485,17 +513,13 @@ fn serve(args: &Args) -> Result<(), Failure> {
         "token_file": server.paths().token,
         "repo_id": server.paths().repo_id,
     });
-    let mut stdout = std::io::stdout().lock();
-    writeln!(stdout, "{ready}")
-        .and_then(|()| stdout.flush())
-        .map_err(|err| {
-            Failure::Refused(Report::new(
-                ErrorCode::Internal,
-                format!("cannot report readiness: {err}"),
-                "keep the standard output of the runtime open, then repeat the command",
-            ))
-        })?;
-    drop(stdout);
+    write_stdout_line(ready).map_err(|err| {
+        Failure::Refused(Report::new(
+            ErrorCode::Internal,
+            format!("cannot report readiness: {err}"),
+            "keep the standard output of the runtime open, then repeat the command",
+        ))
+    })?;
     let served = server.serve_until(&stop);
     // The periodic reconcile ends with the accept loop, also when a `shutdown` or the lifetime of
     // an owned runtime ended it without the signal.
@@ -620,8 +644,7 @@ fn print_stopped(stopped: &Stopped) -> ExitCode {
         Stopped::NotRunning => json!({"status": "not_running"}),
         Stopped::Stopped(pid) => json!({"status": "stopped", "pid": pid}),
     };
-    let mut stdout = std::io::stdout().lock();
-    match writeln!(stdout, "{line}").and_then(|()| stdout.flush()) {
+    match write_stdout_line(line) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => Report::new(
             ErrorCode::Internal,
@@ -636,29 +659,32 @@ fn print_stopped(stopped: &Stopped) -> ExitCode {
 fn migrate(args: &Args) -> ExitCode {
     if args.check {
         return match state::migrate::check(&args.repo) {
-            Ok(answer) => {
-                println!("{answer}");
-                ExitCode::SUCCESS
-            }
+            Ok(answer) => match write_stdout_line(answer) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => Report::new(
+                    ErrorCode::Internal,
+                    format!("the check is done but its result cannot be written: {err}"),
+                    "keep the standard output open, then repeat \
+                     `harness-runtime migrate --check --repo <repo>`: the check writes nothing",
+                )
+                .print(EXIT_FAILED),
+            },
             Err(error) => {
                 Report::new(error.code(), &error, error.remedy()).print(error.exit_code())
             }
         };
     }
     match state::migrate::run(&args.repo, &args.approval) {
-        Ok(outcome) => {
-            let mut stdout = std::io::stdout().lock();
-            match writeln!(stdout, "{}", outcome.to_json()).and_then(|()| stdout.flush()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => Report::new(
-                    ErrorCode::Internal,
-                    format!("the migration is done but its result cannot be written: {err}"),
-                    "repeat `harness-runtime migrate --repo <repo>`: a repeat after the commit \
+        Ok(outcome) => match write_stdout_line(outcome.to_json()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!("the migration is done but its result cannot be written: {err}"),
+                "repeat `harness-runtime migrate --repo <repo>`: a repeat after the commit \
                      point answers already_cut_over",
-                )
-                .print(EXIT_FAILED),
-            }
-        }
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => Report::new(error.code(), &error, error.remedy()).print(error.exit_code()),
     }
 }
@@ -667,19 +693,16 @@ fn migrate(args: &Args) -> ExitCode {
 /// JSON line.
 fn init(args: &Args) -> ExitCode {
     match state::init::run(&args.repo, &args.approval) {
-        Ok(outcome) => {
-            let mut stdout = std::io::stdout().lock();
-            match writeln!(stdout, "{}", outcome.to_json()).and_then(|()| stdout.flush()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => Report::new(
-                    ErrorCode::Internal,
-                    format!("the store is created but the result cannot be written: {err}"),
-                    "repeat `harness-runtime init --repo <repo>`: a repeat after the commit \
+        Ok(outcome) => match write_stdout_line(outcome.to_json()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!("the store is created but the result cannot be written: {err}"),
+                "repeat `harness-runtime init --repo <repo>`: a repeat after the commit \
                      point answers already_initialized",
-                )
-                .print(EXIT_FAILED),
-            }
-        }
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => Report::new(error.code(), &error, error.remedy()).print(error.exit_code()),
     }
 }
@@ -701,10 +724,18 @@ fn repair_import_approval(args: &Args) -> ExitCode {
             state::import_approval::run(&args.repo, &args.approval)
         })();
     match result {
-        Ok(value) => {
-            println!("{value}");
-            ExitCode::SUCCESS
-        }
+        Ok(value) => match write_stdout_line(value) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!(
+                    "the import approval repair is done but its result cannot be written: {err}"
+                ),
+                "keep the standard output open, then repeat \
+                 `harness-runtime repair-import-approval --check --repo <repo>` to see the state",
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => {
             let remedy = match &error {
                 state::Error::Refused { remedy, .. } => remedy.as_str(),
@@ -744,19 +775,16 @@ fn rollback(args: &Args) -> ExitCode {
         Err(err) => return refuse(err.code(), err.to_string(), err.remedy()),
     };
     match state::rollback::run(&args.repo, &args.approval) {
-        Ok(outcome) => {
-            let mut stdout = std::io::stdout().lock();
-            match writeln!(stdout, "{}", outcome.to_json()).and_then(|()| stdout.flush()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => Report::new(
-                    ErrorCode::Internal,
-                    format!("the rollback is done but its result cannot be written: {err}"),
-                    "repeat the rollback: a repeat after the commit point answers \
+        Ok(outcome) => match write_stdout_line(outcome.to_json()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!("the rollback is done but its result cannot be written: {err}"),
+                "repeat the rollback: a repeat after the commit point answers \
                      already_rolled_back",
-                )
-                .print(EXIT_FAILED),
-            }
-        }
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => Report::new(error.code(), &error, state::rollback::remedy(&error))
             .print(error.exit_code()),
     }

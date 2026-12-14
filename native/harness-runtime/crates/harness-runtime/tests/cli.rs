@@ -993,6 +993,19 @@ mod autostart {
     }
 
     #[test]
+    fn ensure_with_a_closed_stdout_fails_without_a_panic() {
+        let setup = Setup::new("ensure-epipe", Scratch::repo("ensure-epipe"));
+
+        let output = setup
+            .command(&["ensure", "--session", "s", "--attach-only"])
+            .stdout(closed_stdout())
+            .output()
+            .unwrap();
+
+        assert_fails_without_a_panic(&output);
+    }
+
+    #[test]
     fn two_concurrent_ensures_leave_one_runtime_with_both_owners() {
         let mut setup = Setup::new("ensure-race", Scratch::repo("ensure-race"));
         let commands: Vec<_> = ["s1", "s2"]
@@ -1064,6 +1077,41 @@ fn tree_bytes(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 
 fn migrate_check(repo: &Scratch) -> Output {
     run(&["migrate", "--check", "--repo", repo.0.to_str().unwrap()])
+}
+
+/// A pipe whose read end is already closed: a write to it fails with `EPIPE`.
+fn closed_stdout() -> std::io::PipeWriter {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer
+}
+
+/// The failure of a command whose standard output is closed.
+fn assert_fails_without_a_panic(output: &Output) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(
+        stderr_lines(output)
+            .iter()
+            .any(|line| line.starts_with("REMEDY: [internal] ")),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn migrate_check_with_a_closed_stdout_fails_without_a_panic() {
+    let repo = Scratch::repo_with_ledger("check-epipe").without_qa_lane_entries();
+    let runtime_dir = RuntimeDir::new("epipe-xdg");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_harness-runtime"))
+        .args(["migrate", "--check", "--repo", repo.0.to_str().unwrap()])
+        .env("XDG_RUNTIME_DIR", runtime_dir.path())
+        .stdout(closed_stdout())
+        .output()
+        .unwrap();
+
+    assert_fails_without_a_panic(&output);
 }
 
 #[test]
