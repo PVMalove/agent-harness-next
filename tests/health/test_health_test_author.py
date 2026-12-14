@@ -12,7 +12,9 @@ from harness.health import registry
 from harness.health.checks import hooks
 from harness.health.context import HealthContext
 from harness.health.model import CheckResult
+from harness.health.process import run_tool as real_run_tool
 from harness.health.report_json import to_json
+from harness.health.test_author import AuthorUnavailable
 from tests.test_author.test_preflight import _linked_worktree, _project, _runner
 
 CONDITION_IDS = [
@@ -189,6 +191,77 @@ def test_health_uses_the_codex_preflight_without_claude_trust(
     assert hooks.check_test_author_guard(context).status == "skipped"
     assert hooks.check_test_author_probe(context).status == "skipped"
     assert calls == [project.resolve()]
+
+
+def test_health_uses_the_gemini_preflight_without_claude_trust_or_bash(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = project / ".harness/project.json"
+    config = json.loads(path.read_text())
+    config["test_author"] = {
+        "runtime": "gemini",
+        "model": "gemini-3-pro-preview",
+        "effort": "medium",
+    }
+    path.write_text(json.dumps(config))
+    calls: list[Path] = []
+
+    def checked(repo: Path, selection: dict[str, object], *, planned: bool) -> None:
+        assert selection["runtime"] == "gemini" and planned
+        calls.append(repo)
+
+    def unexpected_trust_read(repo: Path) -> None:
+        pytest.fail("Gemini diagnostics must not look up Claude trust")
+
+    def unexpected_shell_call(
+        command: list[str], *args: object, **kwargs: object
+    ) -> object:
+        if command and command[0] == "git":
+            return real_run_tool(command, *args, **kwargs)  # type: ignore[arg-type]
+        pytest.fail(f"Gemini diagnostics must not run external adapter via {command!r}")
+
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "other"))
+    monkeypatch.setattr(hooks, "preflight_author", checked)
+    monkeypatch.setattr(hooks, "_trusted_by", unexpected_trust_read)
+    monkeypatch.setattr(hooks, "run_tool", unexpected_shell_call)
+    context = HealthContext(repo=project, lock={}, online=False)
+
+    assert hooks.check_test_author(context).status == "ok"
+    assert hooks.check_test_author_root(context).status == "ok"
+    trust = hooks.check_test_author_trust(context)
+    guard = hooks.check_test_author_guard(context)
+    probe = hooks.check_test_author_probe(context)
+    assert trust.status == "skipped" and "Gemini" in trust.message
+    assert guard.status == "skipped" and "Gemini" in guard.message
+    assert probe.status == "skipped" and "Gemini" in probe.message
+    assert calls == [project.resolve()]
+
+
+def test_health_reports_gemini_preflight_refusal_without_running_bash(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = project / ".harness/project.json"
+    config = json.loads(path.read_text())
+    config["test_author"] = {
+        "runtime": "gemini",
+        "model": "gemini-3-pro-preview",
+        "effort": "medium",
+    }
+    path.write_text(json.dumps(config))
+
+    def refused(repo: Path, selection: dict[str, object], *, planned: bool) -> None:
+        assert selection["runtime"] == "gemini" and planned
+        raise AuthorUnavailable("isolation_unavailable")
+
+    def unexpected_shell_call(*args: object, **kwargs: object) -> None:
+        pytest.fail("Gemini diagnostics must not execute the Python adapter via bash")
+
+    monkeypatch.setattr(hooks, "preflight_author", refused)
+    monkeypatch.setattr(hooks, "run_tool", unexpected_shell_call)
+    result = hooks.check_test_author(HealthContext(repo=project, lock={}, online=False))
+
+    assert result.status == "warn"
+    assert "preflight: isolation_unavailable" in result.message
 
 
 def test_health_scopes_preflight_to_this_checkout_and_names_the_in_process_launcher(

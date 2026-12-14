@@ -352,11 +352,18 @@ def fix_test_author_config(context: HealthContext, result: CheckResult) -> str |
     return f"в {PROJECT_JSON_SOURCE} добавлен {_block(plan)} из плана developer"
 
 
-def _codex_author_selected(repo: Path) -> bool:
+ISOLATED_AUTHOR_RUNTIMES: dict[str, str] = {
+    "codex": "Codex",
+    "gemini": "Gemini",
+}
+
+
+def _isolated_author_label(repo: Path) -> str | None:
     try:
-        return read_author(repo, planned=True)["runtime"] == "codex"
+        runtime = read_author(repo, planned=True)["runtime"]
     except AuthorUnavailable:
-        return False
+        return None
+    return ISOLATED_AUTHOR_RUNTIMES.get(str(runtime))
 
 
 def check_test_author_root(context: HealthContext) -> CheckResult:
@@ -391,7 +398,7 @@ def check_test_author_root(context: HealthContext) -> CheckResult:
             ),
         )
     variable = os.environ.get("CLAUDE_PROJECT_DIR")
-    if variable and not _codex_author_selected(repo):
+    if variable and _isolated_author_label(repo) is None:
         named = Path(variable).resolve()
         if named != root:
             return _line(
@@ -413,8 +420,12 @@ def check_test_author_trust(context: HealthContext) -> CheckResult:
     if skipped is not None:
         return skipped
     repo = context.repo.resolve()
-    if _codex_author_selected(repo):
-        return _line(TRUST_ID, "skipped", "Для тест-автора Codex доверие Claude Code не применяется")
+    if (label := _isolated_author_label(repo)) is not None:
+        return _line(
+            TRUST_ID,
+            "skipped",
+            f"Для тест-автора {label} доверие Claude Code не применяется",
+        )
     trusted = _trusted_by(repo)
     if trusted == repo:
         return _line(TRUST_ID, "ok", f"Доверие Claude Code: {repo}")
@@ -442,8 +453,8 @@ def check_test_author_guard(context: HealthContext) -> CheckResult:
     if skipped is not None:
         return skipped
     repo = context.repo.resolve()
-    if _codex_author_selected(repo):
-        return _line(GUARD_ID, "skipped", "Границы правки проверяет адаптер Codex")
+    if (label := _isolated_author_label(repo)) is not None:
+        return _line(GUARD_ID, "skipped", f"Границы правки проверяет адаптер {label}")
     agent, guard = repo / TEST_AUTHOR_AGENT, repo / GUARD_REL
     if agent.is_symlink() or not agent.is_file():
         return _line(
@@ -518,8 +529,12 @@ def check_test_author_probe(context: HealthContext) -> CheckResult:
     if skipped is not None:
         return skipped
     repo = context.repo.resolve()
-    if _codex_author_selected(repo):
-        return _line(PROBE_ID, "skipped", "Проба изоляции Codex выполняется в hooks.test_author")
+    if (label := _isolated_author_label(repo)) is not None:
+        return _line(
+            PROBE_ID,
+            "skipped",
+            f"Проба изоляции {label} выполняется в hooks.test_author",
+        )
     runner = repo / RUNNER_REL
     if not runner.is_file() or not os.access(runner, os.X_OK):
         return _line(
@@ -615,7 +630,7 @@ def _test_author_readiness(
         preflight = adapter_for(selection)
     except AuthorUnavailable as exc:
         return exc.reason, "warn", selection
-    if selection["runtime"] == "codex":
+    if selection["runtime"] in ISOLATED_AUTHOR_RUNTIMES:
         try:
             preflight_author(repo, selection, planned=True)
         except AuthorUnavailable as exc:
