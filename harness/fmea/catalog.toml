@@ -634,3 +634,12 @@ detection = "`main()` of `harness/orchestration/coordinator_cli.py` reads `<repo
 recovery = "cd back to the main checkout, the directory that holds the .git directory; read worktree files only by absolute path (rg <pattern> <abs worktree>, git -C <abs worktree>, cargo --manifest-path <abs Cargo.toml>), then repeat the command with --repo ."
 test = "tests/fmea/test_coordinator_repo_recovery.py::test_coordinator_repo_is_linked_worktree_recovers_from_the_main_checkout"
 residual_risk = "commands other than coordinator.py (git, rg, tests) still run in the worktree after a stray cd; only the next coordinator command detects the move."
+
+[[failure_mode]]
+id = "19179492-fc75-4fb5-ae75-733de8fe4eb7"
+title = "context-package-precedent-cards-unbounded"
+mode = "The Context Package exceeds `max_package_tokens` and ADR `precedent_cards` dominate the token estimate (largest section or over half of the package budget); the dispatch brief cannot be built."
+detection = "`build_context_package` in `harness/context_builder/context_builder.py` computes the per-section token breakdown (`diff`, `starting_files`, `precedent_cards`, `memory`) on a `max_package_tokens` overflow and raises `ContextPackageError` with `fmea=FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED` when non-empty `precedent_cards` dominate."
+recovery = "enable project memory for adr sources (which disables heuristic precedent_cards) or lower max_precedent_cards / precedent_cards_max_tokens in context_package_policy (0 disables cards), then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_precedent_cards_unbounded_recovers_with_bounded_cards"
+residual_risk = "disabling or capping heuristic precedent_cards without a fresh ADR memory index can omit relevant ADRs from the starting brief; roles can still read docs/adr/ on demand."
