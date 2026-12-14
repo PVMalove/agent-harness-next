@@ -669,6 +669,11 @@ mod autostart {
 
     use super::*;
 
+    /// The debug hook of `serve` that sets how often an owned runtime asks whether it is still
+    /// needed, and the interval the tests set.
+    const LIFETIME_CHECK_VAR: &str = "HARNESS_RUNTIME_TEST_LIFETIME_CHECK_MS";
+    const LIFETIME_CHECK_MS: u64 = 100;
+
     /// A repository, its private runtime directory and the runtimes a test started.
     struct Setup {
         repo: Scratch,
@@ -692,7 +697,8 @@ mod autostart {
                 .arg("--repo")
                 .arg(&self.repo.0)
                 .args(&words[1..])
-                .env("XDG_RUNTIME_DIR", self.xdg.path());
+                .env("XDG_RUNTIME_DIR", self.xdg.path())
+                .env(LIFETIME_CHECK_VAR, LIFETIME_CHECK_MS.to_string());
             command
         }
 
@@ -722,6 +728,7 @@ mod autostart {
             let mut child = Command::new(env!("CARGO_BIN_EXE_harness-runtime"))
                 .args(["serve", "--repo", self.repo.0.to_str().unwrap()])
                 .env("XDG_RUNTIME_DIR", self.xdg.path())
+                .env(LIFETIME_CHECK_VAR, LIFETIME_CHECK_MS.to_string())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
@@ -746,9 +753,9 @@ mod autostart {
             false
         }
 
-        /// Whether the runtime still serves after it had the time to decide.
+        /// Whether the runtime still serves after it had the time to decide five times.
         fn keeps_serving(&self) -> bool {
-            thread::sleep(Duration::from_millis(2500));
+            thread::sleep(Duration::from_millis(5 * LIFETIME_CHECK_MS));
             self.socket().exists()
         }
     }

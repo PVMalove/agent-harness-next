@@ -290,6 +290,21 @@ fn lifetime_of(owner: &Owner) -> ipc::Lifetime {
     lifetime
 }
 
+/// A debug build asks whether an owned runtime is still needed every
+/// `HARNESS_RUNTIME_TEST_LIFETIME_CHECK_MS` milliseconds, so that the tests of an owned runtime
+/// need not wait for the default interval. A release build never reads the variable.
+#[cfg(unix)]
+fn with_test_lifetime_check(server: Server) -> Server {
+    #[cfg(debug_assertions)]
+    if let Ok(ms) = env::var("HARNESS_RUNTIME_TEST_LIFETIME_CHECK_MS")
+        && let Ok(ms) = ms.parse::<u64>()
+        && ms > 0
+    {
+        return server.with_lifetime_check(Duration::from_millis(ms));
+    }
+    server
+}
+
 /// What the ctrl-break helper is asked to do.
 #[derive(Debug, PartialEq, Eq)]
 struct CtrlBreakArgs {
@@ -526,6 +541,8 @@ fn serve(args: &Args) -> Result<(), Failure> {
     let bound = Server::bind_serving(paths, Some(state_dir.clone()));
     let server =
         bound.map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
+    #[cfg(unix)]
+    let server = with_test_lifetime_check(server);
     state::import_approval::ensure_no_pending(&state_dir)
         .and_then(|()| state::schema::upgrade_store(&state_dir))
         .map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
