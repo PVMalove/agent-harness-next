@@ -172,7 +172,8 @@ fn a_store_of_version_five_keeps_its_container_executions_at_the_current_schema(
     let mut old = create(&path).unwrap();
     old.execute_batch(
         "DROP TRIGGER executions_transition; DROP TRIGGER executions_terminal;
-         DROP TABLE executions; DROP INDEX dispatch_batch_id; PRAGMA user_version = 5;",
+         DROP TABLE executions; DROP INDEX dispatch_batch_id; DROP INDEX record_collection;
+         PRAGMA user_version = 5;",
     )
     .unwrap();
     old.execute_batch(EXECUTIONS_V5).unwrap();

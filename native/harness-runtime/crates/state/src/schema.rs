@@ -508,10 +508,7 @@ pub fn upgrade(connection: &mut Connection) -> Result<bool> {
         transaction.execute_batch("CREATE INDEX dispatch_batch_id ON dispatch (batch_id);")?;
     }
     if from < 8 {
-        // `IF NOT EXISTS`: a store rebuilt down to an older version may keep the index.
-        transaction.execute_batch(
-            "CREATE INDEX IF NOT EXISTS record_collection ON record (collection);",
-        )?;
+        transaction.execute_batch("CREATE INDEX record_collection ON record (collection);")?;
     }
     audit::append(
         &transaction,

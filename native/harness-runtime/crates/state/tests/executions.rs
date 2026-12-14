@@ -369,6 +369,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
          DROP TRIGGER executions_terminal;
          DROP TABLE executions;
          DROP INDEX dispatch_batch_id;
+         DROP INDEX record_collection;
          PRAGMA user_version = 3;
          INSERT INTO batch (id, state, body_json) VALUES ('b', 'active', '{\"a\":1}');
          INSERT INTO dispatch (id, batch_id, state, body_json) VALUES ('d', 'b', 'working', '{}');
