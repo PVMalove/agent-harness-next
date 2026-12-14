@@ -7,10 +7,15 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use contracts::{Response, Status, decode, encode, read_frame, write_frame};
+#[cfg(unix)]
+use ipc::MAX_SOCKET_PATH_BYTES;
 use serde_json::{Value, json};
+
+#[path = "../../ipc/tests/support/runtime_dir.rs"]
+mod runtime_dir;
+use runtime_dir::RuntimeDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_harness-runtime");
 
@@ -18,7 +23,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_harness-runtime");
 struct Fixture {
     base: PathBuf,
     repo: PathBuf,
-    runtime_dir: PathBuf,
+    /// Under `TMPDIR` unless the socket path there exceeds the limit (the QA container).
+    runtime_dir: RuntimeDir,
 }
 
 impl Fixture {
@@ -28,20 +34,10 @@ impl Fixture {
         let base = std::env::temp_dir().join(format!("hr-stop-{name}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("repo/.git")).unwrap();
-        fs::create_dir_all(base.join("run")).unwrap();
-        // Private whatever the umask: a runtime directory refuses a parent others may write.
-        #[cfg(unix)]
-        for dir in [&base, &base.join("run")] {
-            fs::set_permissions(
-                dir,
-                <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-            )
-            .unwrap();
-        }
         let base = fs::canonicalize(base).unwrap();
         Self {
             repo: base.join("repo"),
-            runtime_dir: base.join("run"),
+            runtime_dir: RuntimeDir::new(&format!("stop-{name}-xdg")),
             base,
         }
     }
@@ -52,7 +48,7 @@ impl Fixture {
             .args(words)
             .arg("--repo")
             .arg(&self.repo)
-            .env("XDG_RUNTIME_DIR", &self.runtime_dir);
+            .env("XDG_RUNTIME_DIR", self.runtime_dir.path());
         command
     }
 
@@ -94,6 +90,8 @@ struct Serving {
     child: Child,
     /// Kept open: a runtime whose standard output closed would fail its next write.
     _stdout: BufReader<ChildStdout>,
+    /// Only a Unix socket is a file whose removal a test can see.
+    #[cfg_attr(not(unix), allow(dead_code))]
     socket: PathBuf,
     token_file: PathBuf,
 }
@@ -123,50 +121,16 @@ impl Drop for Serving {
     }
 }
 
-#[cfg(unix)]
-type Client = std::os::unix::net::UnixStream;
-#[cfg(windows)]
-type Client = platform_ffi::PipeConnection;
-
-#[cfg(unix)]
-fn connect(serving: &Serving) -> Client {
-    let stream = std::os::unix::net::UnixStream::connect(&serving.socket).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
+impl Fixture {
+    /// The shared client of the runtime, connected and past `hello` with the runtime token.
+    fn client(&self) -> ipc::Client {
+        let paths = ipc::resolve_paths(
+            &self.repo,
+            &ipc::Environment::with_xdg(self.runtime_dir.path()),
+        )
         .unwrap();
-    stream
-}
-
-#[cfg(windows)]
-fn connect(serving: &Serving) -> Client {
-    let timeout = Duration::from_secs(10);
-    let mut pipe = platform_ffi::connect_client(serving.socket.to_str().unwrap(), timeout).unwrap();
-    pipe.set_timeout(Some(timeout));
-    pipe
-}
-
-fn hello(fixture: &Fixture, token: &str) -> Value {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis();
-    json!({
-        "protocol_version": {"major": 1, "minor": 0},
-        "operation_id": "hello-1",
-        "operation": "hello",
-        "request_deadline": u64::try_from(now).unwrap() + 10_000,
-        "payload": {
-            "protocol": {"min": {"major": 1, "minor": 0}, "max": {"major": 1, "minor": 0}},
-            "client_version": "test",
-            "repo_root": fixture.repo,
-            "token": token,
-        },
-    })
-}
-
-fn exchange(stream: &mut Client, body: &Value) -> Response {
-    write_frame(stream, &encode(body).unwrap()).unwrap();
-    decode(&read_frame(stream).unwrap()).unwrap()
+        ipc::Client::connect(&paths, &self.repo).unwrap()
+    }
 }
 
 /// The one JSON line a successful command prints.
@@ -214,11 +178,7 @@ fn restart_replaces_a_runtime_that_has_a_live_client() {
     let fixture = Fixture::new("restart");
     let mut old = fixture.start("serve");
     let old_token = old.token();
-    let mut client = connect(&old);
-    assert_eq!(
-        exchange(&mut client, &hello(&fixture, &old_token)).status,
-        Status::Ok
-    );
+    let mut client = fixture.client();
 
     let mut new = fixture.start("restart");
 
@@ -227,16 +187,12 @@ fn restart_replaces_a_runtime_that_has_a_live_client() {
         .expect("the old runtime still runs");
     assert_eq!(status.code(), Some(0));
     assert!(
-        read_frame(&mut client).is_err(),
+        client.call("status", None).is_err(),
         "the old connection is still open"
     );
     let new_token = new.token();
     assert_ne!(new_token, old_token);
-    let mut fresh = connect(&new);
-    assert_eq!(
-        exchange(&mut fresh, &hello(&fixture, &new_token)).status,
-        Status::Ok
-    );
+    let fresh = fixture.client();
     drop(fresh);
     assert_eq!(
         json_line(&fixture.run(&["stop"])),
@@ -256,7 +212,7 @@ fn stop_takes_a_repository_relative_to_its_working_directory() {
     let output = Command::new(BIN)
         .args(["stop", "--repo", "repo"])
         .current_dir(&fixture.base)
-        .env("XDG_RUNTIME_DIR", &fixture.runtime_dir)
+        .env("XDG_RUNTIME_DIR", fixture.runtime_dir.path())
         .output()
         .unwrap();
 

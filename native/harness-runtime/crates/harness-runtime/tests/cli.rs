@@ -669,6 +669,11 @@ mod autostart {
 
     use super::*;
 
+    /// The debug hook of `serve` that sets how often an owned runtime asks whether it is still
+    /// needed, and the interval the tests set.
+    const LIFETIME_CHECK_VAR: &str = "HARNESS_RUNTIME_TEST_LIFETIME_CHECK_MS";
+    const LIFETIME_CHECK_MS: u64 = 100;
+
     /// A repository, its private runtime directory and the runtimes a test started.
     struct Setup {
         repo: Scratch,
@@ -692,7 +697,8 @@ mod autostart {
                 .arg("--repo")
                 .arg(&self.repo.0)
                 .args(&words[1..])
-                .env("XDG_RUNTIME_DIR", self.xdg.path());
+                .env("XDG_RUNTIME_DIR", self.xdg.path())
+                .env(LIFETIME_CHECK_VAR, LIFETIME_CHECK_MS.to_string());
             command
         }
 
@@ -722,6 +728,7 @@ mod autostart {
             let mut child = Command::new(env!("CARGO_BIN_EXE_harness-runtime"))
                 .args(["serve", "--repo", self.repo.0.to_str().unwrap()])
                 .env("XDG_RUNTIME_DIR", self.xdg.path())
+                .env(LIFETIME_CHECK_VAR, LIFETIME_CHECK_MS.to_string())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
@@ -746,9 +753,9 @@ mod autostart {
             false
         }
 
-        /// Whether the runtime still serves after it had the time to decide.
+        /// Whether the runtime still serves after it had the time to decide five times.
         fn keeps_serving(&self) -> bool {
-            thread::sleep(Duration::from_millis(2500));
+            thread::sleep(Duration::from_millis(5 * LIFETIME_CHECK_MS));
             self.socket().exists()
         }
     }
@@ -863,10 +870,14 @@ mod autostart {
             "a queued QA run must keep the runtime"
         );
 
+        // One transaction: the runtime sees the queued QA run or the working dispatch, never an
+        // idle store between the two statements that it could stop on.
         connection
             .execute_batch(&format!(
-                "DELETE FROM qa_queue;
-                 UPDATE dispatch_status SET state = 'working' WHERE id = '{dispatch}';"
+                "BEGIN IMMEDIATE;
+                 DELETE FROM qa_queue;
+                 UPDATE dispatch_status SET state = 'working' WHERE id = '{dispatch}';
+                 COMMIT;"
             ))
             .unwrap();
         assert!(
@@ -983,6 +994,85 @@ mod autostart {
     }
 
     #[test]
+    fn a_foreign_lease_held_written_during_a_refused_start_does_not_change_its_report() {
+        use std::io::Write;
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+
+        let (repo, store) = cut_over("ensure-foreign");
+        rusqlite::Connection::open(&store)
+            .unwrap()
+            .pragma_update(None, "user_version", state::schema::SCHEMA_VERSION + 1)
+            .unwrap();
+        let mut setup = Setup::new("ensure-foreign", repo);
+        let paths =
+            ipc::resolve_paths(&setup.repo.0, &ipc::Environment::with_xdg(setup.xdg.path()))
+                .unwrap();
+        let (_, mut file) = ipc::open_serve_log(&paths).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let done = Arc::clone(&done);
+            thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    file.write_all(b"ERROR: foreign\nREMEDY: [lease_held] foreign\n")
+                        .unwrap();
+                    thread::sleep(Duration::from_millis(2));
+                }
+            })
+        };
+        let began = Instant::now();
+
+        let (refused, code) = setup.run(&["ensure", "--session", "s"]);
+        done.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+
+        assert_eq!(
+            (refused["status"].as_str(), code),
+            (Some("refused"), 2),
+            "{refused}"
+        );
+        assert!(
+            refused["remedy"]
+                .as_str()
+                .unwrap()
+                .starts_with("[protocol_unsupported] "),
+            "{refused}"
+        );
+        assert!(
+            !refused["error"].as_str().unwrap().contains("foreign"),
+            "{refused}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(30), "{refused}");
+    }
+
+    #[test]
+    fn ensure_in_an_unsafe_runtime_directory_prints_its_code_and_exact_remedy() {
+        let (repo, xdg, refused) = unsafe_runtime_dir("ensure-unsafe");
+        let setup = Setup {
+            repo,
+            xdg,
+            pids: Vec::new(),
+        };
+
+        let output = setup
+            .command(&["ensure", "--session", "s"])
+            .output()
+            .unwrap();
+
+        let (code, remedy) = refusal(&output);
+        assert_eq!(code, 2, "{:?}", stderr_lines(&output));
+        assert_eq!(
+            remedy,
+            format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
+        );
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            (answer["status"].as_str(), answer["exit_code"].as_i64()),
+            (Some("refused"), Some(2))
+        );
+    }
+
+    #[test]
     fn attach_only_never_starts_a_runtime() {
         let mut setup = Setup::new("ensure-attach", Scratch::repo("ensure-attach"));
 
@@ -990,6 +1080,44 @@ mod autostart {
 
         assert_eq!((answer["status"].as_str(), code), (Some("not_running"), 3));
         assert!(!setup.socket().exists());
+    }
+
+    #[test]
+    fn ensure_with_a_closed_stdout_fails_without_a_panic() {
+        let setup = Setup::new("ensure-epipe", Scratch::repo("ensure-epipe"));
+
+        let output = setup
+            .command(&["ensure", "--session", "s", "--attach-only"])
+            .stdout(closed_stdout())
+            .output()
+            .unwrap();
+
+        assert_fails_without_a_panic(&output);
+    }
+
+    #[test]
+    fn a_refused_ensure_with_a_closed_stdout_keeps_its_own_report() {
+        let (repo, xdg, refused) = unsafe_runtime_dir("ensure-unsafe-epipe");
+        let setup = Setup {
+            repo,
+            xdg,
+            pids: Vec::new(),
+        };
+
+        let output = setup
+            .command(&["ensure", "--session", "s"])
+            .stdout(closed_stdout())
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        let (code, remedy) = refusal(&output);
+        assert_eq!(code, 2, "{stderr}");
+        assert_eq!(
+            remedy,
+            format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
+        );
     }
 
     #[test]
@@ -1064,6 +1192,87 @@ fn tree_bytes(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 
 fn migrate_check(repo: &Scratch) -> Output {
     run(&["migrate", "--check", "--repo", repo.0.to_str().unwrap()])
+}
+
+/// A repository and a runtime directory created `0750` beforehand, which `serve` refuses, with
+/// the refusal of the instance lock.
+#[cfg(unix)]
+fn unsafe_runtime_dir(name: &str) -> (Scratch, RuntimeDir, ipc::StartError) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Scratch::repo(name);
+    let runtime_dir = RuntimeDir::new(&format!("{name}-xdg"));
+    let paths =
+        ipc::resolve_paths(&repo.0, &ipc::Environment::with_xdg(runtime_dir.path())).unwrap();
+    fs::create_dir_all(&paths.dir).unwrap();
+    fs::set_permissions(&paths.dir, fs::Permissions::from_mode(0o750)).unwrap();
+    let refused = ipc::hold_instance_lock(&paths).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::UnauthorizedPeer, "{refused}");
+    (repo, runtime_dir, refused)
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_import_approval_keeps_the_remedy_of_an_unsafe_runtime_directory() {
+    let (repo, runtime_dir, refused) = unsafe_runtime_dir("repair-unsafe");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_harness-runtime"))
+        .args([
+            "repair-import-approval",
+            "--repo",
+            repo.0.to_str().unwrap(),
+            "--approved-by",
+            "human:operator",
+            "--approved-at",
+            "2026-10-27T10:00:00+00:00",
+            "--reason",
+            "repair",
+        ])
+        .env("XDG_RUNTIME_DIR", runtime_dir.path())
+        .output()
+        .unwrap();
+
+    let (code, remedy) = refusal(&output);
+    assert_eq!(code, 2, "{:?}", stderr_lines(&output));
+    assert_eq!(
+        remedy,
+        format!("REMEDY: [unauthorized_peer] {}", refused.remedy())
+    );
+}
+
+/// A pipe whose read end is already closed: a write to it fails with `EPIPE`.
+fn closed_stdout() -> std::io::PipeWriter {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer
+}
+
+/// The failure of a command whose standard output is closed.
+fn assert_fails_without_a_panic(output: &Output) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(
+        stderr_lines(output)
+            .iter()
+            .any(|line| line.starts_with("REMEDY: [internal] ")),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn migrate_check_with_a_closed_stdout_fails_without_a_panic() {
+    let repo = Scratch::repo_with_ledger("check-epipe").without_qa_lane_entries();
+    let runtime_dir = RuntimeDir::new("epipe-xdg");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_harness-runtime"))
+        .args(["migrate", "--check", "--repo", repo.0.to_str().unwrap()])
+        .env("XDG_RUNTIME_DIR", runtime_dir.path())
+        .stdout(closed_stdout())
+        .output()
+        .unwrap();
+
+    assert_fails_without_a_panic(&output);
 }
 
 #[test]

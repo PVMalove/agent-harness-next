@@ -18,8 +18,8 @@ serde_json.workspace = true
 state.workspace = true
 supervisor.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-platform-ffi.workspace = true
-
 [dev-dependencies]
 rusqlite.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+platform-ffi.workspace = true

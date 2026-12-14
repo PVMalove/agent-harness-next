@@ -53,24 +53,24 @@
 mod autostart;
 
 use std::env;
-use std::ffi::OsString;
-use std::io::Write;
+use std::ffi::{OsStr, OsString};
+use std::fmt::Display;
+use std::fs::File;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use contracts::{ErrorBody, ErrorCode, Response, Status};
-use ipc::{Environment, RuntimePaths, Server, StartError, resolve_paths};
+use contracts::{ErrorBody, ErrorCode};
+use ipc::{Client, ClientError, Environment, RuntimePaths, Server, StartError, resolve_paths};
 use serde_json::json;
 
 const EXIT_FAILED: u8 = 1;
 const EXIT_REFUSED: u8 = 2;
 /// How long `stop` waits for a runtime to answer or to let the instance lock go.
 const STOP_WAIT: Duration = Duration::from_secs(30);
-/// How long one IPC exchange of `stop` may take.
-const IPC_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often `stop` looks at the instance lock again.
 const LOCK_POLL: Duration = Duration::from_millis(25);
 const USAGE: &str = "usage: harness-runtime serve [--repo <path>] [--owner-session <key> \
@@ -82,9 +82,9 @@ const USAGE: &str = "usage: harness-runtime serve [--repo <path>] [--owner-sessi
     harness-runtime repair-import-approval [--check] [--repo <path>] \
     --approved-by <human> --approved-at <time> --reason <text>";
 
-/// What the command line asked for.
+/// What the first word of the command line asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Command {
+enum CliCommand {
     Serve,
     Stop,
     Restart,
@@ -92,12 +92,50 @@ enum Command {
     Init,
     Rollback,
     RepairImportApproval,
+    CtrlBreak,
+    Autostart(AutostartCmd),
+}
+
+/// The two commands of the autostart hook (ADR 0031, section 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AutostartCmd {
+    Ensure,
+    Release,
+}
+
+impl AutostartCmd {
+    /// The word of the command line that names the command.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Ensure => "ensure",
+            Self::Release => "release",
+        }
+    }
+}
+
+impl CliCommand {
+    /// The command a first word names, or `None` for a word that names none.
+    fn from_word(word: &OsStr) -> Option<Self> {
+        Some(match word.to_str()? {
+            "serve" => Self::Serve,
+            "stop" => Self::Stop,
+            "restart" => Self::Restart,
+            "migrate" => Self::Migrate,
+            "init" => Self::Init,
+            "rollback" => Self::Rollback,
+            "repair-import-approval" => Self::RepairImportApproval,
+            "ctrl-break" => Self::CtrlBreak,
+            "ensure" => Self::Autostart(AutostartCmd::Ensure),
+            "release" => Self::Autostart(AutostartCmd::Release),
+            _ => return None,
+        })
+    }
 }
 
 /// The command and the repository it works on.
 #[derive(Debug, PartialEq, Eq)]
 struct Args {
-    command: Command,
+    command: CliCommand,
     repo: PathBuf,
     /// The approval of `migrate` and `rollback`; a missing flag leaves its field blank, and the
     /// command itself refuses a blank field.
@@ -116,27 +154,27 @@ struct Owner {
     ttl_seconds: Option<u64>,
 }
 
-fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+/// Parse the flags of `command`, one of the commands that take a repository.
+fn parse_args(
+    command: CliCommand,
+    args: impl IntoIterator<Item = OsString>,
+) -> Result<Args, String> {
+    if matches!(command, CliCommand::CtrlBreak | CliCommand::Autostart(_)) {
+        return Err(USAGE.to_owned());
+    }
     let mut args = args.into_iter();
-    let command = match args.next().as_deref().and_then(|word| word.to_str()) {
-        Some("serve") => Command::Serve,
-        Some("stop") => Command::Stop,
-        Some("restart") => Command::Restart,
-        Some("migrate") => Command::Migrate,
-        Some("init") => Command::Init,
-        Some("rollback") => Command::Rollback,
-        Some("repair-import-approval") => Command::RepairImportApproval,
-        _ => return Err(USAGE.to_owned()),
-    };
     let mut repo = None;
     let mut to_legacy = false;
     let mut check = false;
     let mut approval = state::approval::Approval::default();
     let mut owner = Owner::default();
     while let Some(flag) = args.next() {
-        let rollback = command == Command::Rollback;
-        let approved = !matches!(command, Command::Serve | Command::Stop | Command::Restart);
-        let owned = cfg!(unix) && command == Command::Serve;
+        let rollback = command == CliCommand::Rollback;
+        let approved = !matches!(
+            command,
+            CliCommand::Serve | CliCommand::Stop | CliCommand::Restart
+        );
+        let owned = cfg!(unix) && command == CliCommand::Serve;
         let field = match flag.to_str() {
             Some("--repo") => None,
             Some(name @ ("--owner-session" | "--owner-pid" | "--owner-ttl-seconds")) if owned => {
@@ -148,7 +186,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
                 continue;
             }
             Some("--check")
-                if matches!(command, Command::RepairImportApproval | Command::Migrate) =>
+                if matches!(
+                    command,
+                    CliCommand::RepairImportApproval | CliCommand::Migrate
+                ) =>
             {
                 check = true;
                 continue;
@@ -165,7 +206,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
         let what = if field.is_none() { "a path" } else { "a value" };
         let value = args
             .next()
-            .ok_or_else(|| format!("{} needs {what}; {USAGE}", flag.to_string_lossy()))?;
+            .ok_or_else(|| format!("{} needs {what}; {USAGE}", flag.display()))?;
         match field {
             None => repo = Some(PathBuf::from(value)),
             Some(field) => {
@@ -180,7 +221,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
             "--owner-pid and --owner-ttl-seconds need --owner-session; {USAGE}"
         ));
     }
-    if command == Command::Rollback && !to_legacy {
+    if command == CliCommand::Rollback && !to_legacy {
         return Err(format!("rollback needs --to-legacy; {USAGE}"));
     }
     let repo = match repo {
@@ -249,6 +290,21 @@ fn lifetime_of(owner: &Owner) -> ipc::Lifetime {
     lifetime
 }
 
+/// A debug build asks whether an owned runtime is still needed every
+/// `HARNESS_RUNTIME_TEST_LIFETIME_CHECK_MS` milliseconds, so that the tests of an owned runtime
+/// need not wait for the default interval. A release build never reads the variable.
+#[cfg(unix)]
+fn with_test_lifetime_check(server: Server) -> Server {
+    #[cfg(debug_assertions)]
+    if let Ok(ms) = env::var("HARNESS_RUNTIME_TEST_LIFETIME_CHECK_MS")
+        && let Ok(ms) = ms.parse::<u64>()
+        && ms > 0
+    {
+        return server.with_lifetime_check(Duration::from_millis(ms));
+    }
+    server
+}
+
 /// What the ctrl-break helper is asked to do.
 #[derive(Debug, PartialEq, Eq)]
 struct CtrlBreakArgs {
@@ -275,12 +331,7 @@ fn parse_ctrl_break(args: impl IntoIterator<Item = OsString>) -> Result<CtrlBrea
         let value = args
             .next()
             .and_then(|value| value.into_string().ok())
-            .ok_or_else(|| {
-                format!(
-                    "{} needs a value; {CTRL_BREAK_USAGE}",
-                    flag.to_string_lossy()
-                )
-            })?;
+            .ok_or_else(|| format!("{} needs a value; {CTRL_BREAK_USAGE}", flag.display()))?;
         *field = Some(value);
     }
     let number = |value: Option<String>, name: &str| {
@@ -338,8 +389,8 @@ fn ctrl_break(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 /// `ensure` or `release` (ADR 0031, section 4): one JSON line on stdout, and on a failure the
 /// `ERROR:` and `REMEDY:` lines on stderr.
 #[cfg(unix)]
-fn owner_command(ensure: bool, args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let args = match autostart::parse(args, ensure) {
+fn owner_command(command: AutostartCmd, args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args = match autostart::parse(args, command) {
         Ok(args) => args,
         Err(message) => {
             return Report::new(
@@ -350,31 +401,53 @@ fn owner_command(ensure: bool, args: impl IntoIterator<Item = OsString>) -> Exit
             .print(EXIT_REFUSED);
         }
     };
-    let outcome = if ensure {
-        autostart::ensure(&args)
-    } else {
-        autostart::release(&args)
+    let outcome = match command {
+        AutostartCmd::Ensure => autostart::ensure(&args),
+        AutostartCmd::Release => autostart::release(&args),
     };
-    println!("{}", outcome.answer);
-    if outcome.exit != autostart::EXIT_OK && outcome.exit != autostart::EXIT_NOT_RUNNING {
-        let text = |key: &str| outcome.answer[key].as_str().unwrap_or("").to_owned();
-        eprintln!("ERROR: {}", text("error"));
-        eprintln!("REMEDY: {}", text("remedy"));
+    // A failure keeps its own report and exit code when the answer cannot be written: it says
+    // more than the closed standard output does.
+    if let Err(err) = write_stdout_line(&outcome.answer)
+        && outcome.report.is_none()
+    {
+        return Report::new(
+            ErrorCode::Internal,
+            format!("the answer of {} cannot be written: {err}", command.word()),
+            format!(
+                "keep the standard output open, then repeat {}",
+                command.word()
+            ),
+        )
+        .print(EXIT_FAILED);
     }
-    ExitCode::from(outcome.exit)
+    outcome
+        .report
+        .map_or(ExitCode::from(outcome.exit), |report| {
+            report.print(outcome.exit)
+        })
 }
 
 /// `ensure` and `release` serve the autostart hook of Claude Code on Unix only (ADR 0031,
 /// section 6).
 #[cfg(not(unix))]
-fn owner_command(ensure: bool, _args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let command = if ensure { "ensure" } else { "release" };
+fn owner_command(command: AutostartCmd, _args: impl IntoIterator<Item = OsString>) -> ExitCode {
     Report::new(
         ErrorCode::MalformedRequest,
-        format!("harness-runtime {command} serves only Unix; {USAGE}"),
+        format!(
+            "harness-runtime {} serves only Unix; {USAGE}",
+            command.word()
+        ),
         "start `harness-runtime serve --repo <repo>` by hand outside the agent sandbox",
     )
     .print(EXIT_REFUSED)
+}
+
+/// Write one line to the standard output and flush it. A closed standard output gives an error
+/// (`EPIPE`, since Rust ignores SIGPIPE), never the panic of `println!`.
+fn write_stdout_line(line: impl Display) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{line}")?;
+    stdout.flush()
 }
 
 /// What an error line and its `REMEDY:` line say. The remedy line starts with the protocol error
@@ -395,12 +468,38 @@ impl Report {
         }
     }
 
-    /// Print the `ERROR:` line and its `REMEDY:` line, and give back the exit code.
+    /// The `ERROR:` line and its `REMEDY:` line.
+    fn lines(&self) -> (String, String) {
+        (
+            format!("ERROR: {}", self.message),
+            format!("REMEDY: [{}] {}", self.code.as_str(), self.remedy),
+        )
+    }
+
+    /// Print the `ERROR:` line and its `REMEDY:` line, and give back the exit code. Both lines go
+    /// out in one write: the stderr of an autostarted runtime is the shared journal, and a line of
+    /// another writer never falls between them.
     fn print(&self, exit: u8) -> ExitCode {
-        eprintln!("ERROR: {}", self.message);
-        eprintln!("REMEDY: [{}] {}", self.code.as_str(), self.remedy);
+        let (error, remedy) = self.lines();
+        // A closed standard error leaves nothing to report the failure to.
+        let _ = io::stderr().write_all(format!("{error}\n{remedy}\n").as_bytes());
         ExitCode::from(exit)
     }
+}
+
+/// The instance lock of `serve`, held by an offline command (`rollback`,
+/// `repair-import-approval`) so that no runtime serves the store while it runs. A running
+/// runtime gets a remedy that names `command`; any other refusal keeps its own remedy.
+fn hold_offline_lock(paths: &RuntimePaths, command: &str) -> Result<File, Report> {
+    ipc::hold_instance_lock(paths).map_err(|err| {
+        let remedy = match err {
+            StartError::AlreadyRunning(_) => format!(
+                "stop `harness-runtime serve` of this repository first, then repeat {command}"
+            ),
+            _ => err.remedy().to_owned(),
+        };
+        Report::new(err.code(), &err, remedy)
+    })
 }
 
 /// Why a command ended with an error: it was refused before it changed anything (`serve` never
@@ -446,6 +545,8 @@ fn serve(args: &Args) -> Result<(), Failure> {
     let bound = Server::bind_serving(paths, Some(state_dir.clone()));
     let server =
         bound.map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
+    #[cfg(unix)]
+    let server = with_test_lifetime_check(server);
     state::import_approval::ensure_no_pending(&state_dir)
         .and_then(|()| state::schema::upgrade_store(&state_dir))
         .map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
@@ -459,17 +560,13 @@ fn serve(args: &Args) -> Result<(), Failure> {
         "token_file": server.paths().token,
         "repo_id": server.paths().repo_id,
     });
-    let mut stdout = std::io::stdout().lock();
-    writeln!(stdout, "{ready}")
-        .and_then(|()| stdout.flush())
-        .map_err(|err| {
-            Failure::Refused(Report::new(
-                ErrorCode::Internal,
-                format!("cannot report readiness: {err}"),
-                "keep the standard output of the runtime open, then repeat the command",
-            ))
-        })?;
-    drop(stdout);
+    write_stdout_line(ready).map_err(|err| {
+        Failure::Refused(Report::new(
+            ErrorCode::Internal,
+            format!("cannot report readiness: {err}"),
+            "keep the standard output of the runtime open, then repeat the command",
+        ))
+    })?;
     let served = server.serve_until(&stop);
     // The periodic reconcile ends with the accept loop, also when a `shutdown` or the lifetime of
     // an owned runtime ended it without the signal.
@@ -498,49 +595,6 @@ enum Stopped {
     Stopped(u64),
 }
 
-/// The client end of the runtime's IPC.
-#[cfg(unix)]
-fn connect(paths: &RuntimePaths) -> std::io::Result<std::os::unix::net::UnixStream> {
-    let stream = std::os::unix::net::UnixStream::connect(&paths.socket)?;
-    stream.set_read_timeout(Some(IPC_TIMEOUT))?;
-    stream.set_write_timeout(Some(IPC_TIMEOUT))?;
-    Ok(stream)
-}
-
-/// The client end of the runtime's IPC: the `socket` of a Windows runtime is its pipe name.
-#[cfg(windows)]
-fn connect(paths: &RuntimePaths) -> std::io::Result<platform_ffi::PipeConnection> {
-    let name = paths
-        .socket
-        .to_str()
-        .ok_or_else(|| std::io::Error::other("the pipe name is not UTF-8"))?;
-    let mut pipe = platform_ffi::connect_client(name, IPC_TIMEOUT)?;
-    pipe.set_timeout(Some(IPC_TIMEOUT));
-    Ok(pipe)
-}
-
-/// One request and its response over `stream`.
-fn exchange(
-    stream: &mut (impl std::io::Read + Write),
-    operation: &str,
-    payload: Option<serde_json::Value>,
-) -> Result<Response, String> {
-    let deadline = state::time::now_millis() + u64::try_from(IPC_TIMEOUT.as_millis()).unwrap_or(0);
-    let mut request = json!({
-        "protocol_version": contracts::PROTOCOL_VERSION,
-        "operation_id": format!("{operation}-{}", std::process::id()),
-        "operation": operation,
-        "request_deadline": deadline,
-    });
-    if let Some(payload) = payload {
-        request["payload"] = payload;
-    }
-    let body = contracts::encode(&request).map_err(|err| err.to_string())?;
-    contracts::write_frame(stream, &body).map_err(|err| err.to_string())?;
-    let answer = contracts::read_frame(stream).map_err(|err| err.to_string())?;
-    contracts::decode(&answer).map_err(|err| err.to_string())
-}
-
 /// A refusal the runtime answered, with its own code and remedy.
 fn refused_by_runtime(error: &ErrorBody) -> Failure {
     Failure::Refused(Report::new(error.code, &error.message, &error.remedy))
@@ -556,23 +610,21 @@ fn unavailable(detail: impl std::fmt::Display) -> Failure {
     ))
 }
 
-/// The result of a successful answer, or the failure the answer stands for. A runtime that does
-/// not know `shutdown` predates `harness-runtime stop`: only a signal stops it.
-fn answer(response: Result<Response, String>) -> Result<serde_json::Value, Failure> {
-    let response = response.map_err(unavailable)?;
-    match (response.status, response.result, response.error) {
-        (Status::Ok, result, _) => Ok(result.unwrap_or_default()),
-        (_, _, Some(error)) if error.code == ErrorCode::UnknownOperation => {
-            Err(Failure::Refused(Report::new(
+/// The failure a client error stands for. A runtime that does not know `shutdown` predates
+/// `harness-runtime stop`: only a signal stops it.
+fn client_failure(error: ClientError) -> Failure {
+    match error {
+        ClientError::Refused(error) if error.code == ErrorCode::UnknownOperation => {
+            Failure::Refused(Report::new(
                 error.code,
                 "the runtime of this repository is older than `harness-runtime stop` and does \
                  not serve shutdown",
                 "stop the process of `harness-runtime serve` with SIGTERM (Ctrl+Break on \
                  Windows) once, then start the runtime again",
-            )))
+            ))
         }
-        (_, _, Some(error)) => Err(refused_by_runtime(&error)),
-        (_, _, None) => Err(unavailable("an error without a body")),
+        ClientError::Refused(error) => refused_by_runtime(&error),
+        ClientError::NotRunning(reason) | ClientError::Failed(reason) => unavailable(reason),
     }
 }
 
@@ -587,31 +639,21 @@ fn stop(args: &Args) -> Result<Stopped, Failure> {
     let deadline = Instant::now() + STOP_WAIT;
     // A runtime that is starting or stopping holds the lock without its socket or its token: a
     // repeated stop waits for either the lock to go or the runtime to answer.
-    let (token, mut stream) = loop {
+    let mut client = loop {
         match ipc::hold_instance_lock(&paths) {
             Ok(_free) => return Ok(Stopped::NotRunning),
             Err(StartError::AlreadyRunning(_)) => {}
             Err(err) => return Err(refused(err)),
         }
-        let found =
-            std::fs::read_to_string(&paths.token).and_then(|token| Ok((token, connect(&paths)?)));
-        match found {
-            Ok(found) => break found,
-            Err(err) if Instant::now() >= deadline => return Err(unavailable(err)),
-            Err(_) => std::thread::sleep(LOCK_POLL),
+        match Client::connect(&paths, &repo) {
+            Ok(client) => break client,
+            Err(ClientError::NotRunning(_)) if Instant::now() < deadline => {
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(err) => return Err(client_failure(err)),
         }
     };
-    let hello = json!({
-        "protocol": {
-            "min": {"major": contracts::PROTOCOL_VERSION.major, "minor": 0},
-            "max": contracts::PROTOCOL_VERSION,
-        },
-        "client_version": env!("CARGO_PKG_VERSION"),
-        "repo_root": repo,
-        "token": token.trim(),
-    });
-    answer(exchange(&mut stream, "hello", Some(hello)))?;
-    let pid = answer(exchange(&mut stream, "shutdown", None))?["pid"]
+    let pid = client.call("shutdown", None).map_err(client_failure)?["pid"]
         .as_u64()
         .ok_or_else(|| unavailable("the answer to shutdown names no pid"))?;
     wait_until_free(&paths)?;
@@ -649,8 +691,7 @@ fn print_stopped(stopped: &Stopped) -> ExitCode {
         Stopped::NotRunning => json!({"status": "not_running"}),
         Stopped::Stopped(pid) => json!({"status": "stopped", "pid": pid}),
     };
-    let mut stdout = std::io::stdout().lock();
-    match writeln!(stdout, "{line}").and_then(|()| stdout.flush()) {
+    match write_stdout_line(line) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => Report::new(
             ErrorCode::Internal,
@@ -665,29 +706,32 @@ fn print_stopped(stopped: &Stopped) -> ExitCode {
 fn migrate(args: &Args) -> ExitCode {
     if args.check {
         return match state::migrate::check(&args.repo) {
-            Ok(answer) => {
-                println!("{answer}");
-                ExitCode::SUCCESS
-            }
+            Ok(answer) => match write_stdout_line(answer) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => Report::new(
+                    ErrorCode::Internal,
+                    format!("the check is done but its result cannot be written: {err}"),
+                    "keep the standard output open, then repeat \
+                     `harness-runtime migrate --check --repo <repo>`: the check writes nothing",
+                )
+                .print(EXIT_FAILED),
+            },
             Err(error) => {
                 Report::new(error.code(), &error, error.remedy()).print(error.exit_code())
             }
         };
     }
     match state::migrate::run(&args.repo, &args.approval) {
-        Ok(outcome) => {
-            let mut stdout = std::io::stdout().lock();
-            match writeln!(stdout, "{}", outcome.to_json()).and_then(|()| stdout.flush()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => Report::new(
-                    ErrorCode::Internal,
-                    format!("the migration is done but its result cannot be written: {err}"),
-                    "repeat `harness-runtime migrate --repo <repo>`: a repeat after the commit \
+        Ok(outcome) => match write_stdout_line(outcome.to_json()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!("the migration is done but its result cannot be written: {err}"),
+                "repeat `harness-runtime migrate --repo <repo>`: a repeat after the commit \
                      point answers already_cut_over",
-                )
-                .print(EXIT_FAILED),
-            }
-        }
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => Report::new(error.code(), &error, error.remedy()).print(error.exit_code()),
     }
 }
@@ -696,44 +740,46 @@ fn migrate(args: &Args) -> ExitCode {
 /// JSON line.
 fn init(args: &Args) -> ExitCode {
     match state::init::run(&args.repo, &args.approval) {
-        Ok(outcome) => {
-            let mut stdout = std::io::stdout().lock();
-            match writeln!(stdout, "{}", outcome.to_json()).and_then(|()| stdout.flush()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => Report::new(
-                    ErrorCode::Internal,
-                    format!("the store is created but the result cannot be written: {err}"),
-                    "repeat `harness-runtime init --repo <repo>`: a repeat after the commit \
+        Ok(outcome) => match write_stdout_line(outcome.to_json()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!("the store is created but the result cannot be written: {err}"),
+                "repeat `harness-runtime init --repo <repo>`: a repeat after the commit \
                      point answers already_initialized",
-                )
-                .print(EXIT_FAILED),
-            }
-        }
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => Report::new(error.code(), &error, error.remedy()).print(error.exit_code()),
     }
 }
 
 /// A compatibility repair is offline and requires the same exclusion as rollback.
 fn repair_import_approval(args: &Args) -> ExitCode {
-    let result =
-        (|| {
-            if args.check {
-                return state::import_approval::check(&args.repo);
-            }
-            state::approval::check(&args.approval, "import approval repair")?;
-            let paths = resolve_paths(&args.repo, &Environment::of_process())
-                .map_err(|err| state::Error::refused(err.code(), err.to_string(), err.remedy()))?;
-            let _instance = ipc::hold_instance_lock(&paths).map_err(|err| {
-            state::Error::refused(err.code(), err.to_string(),
-                "stop harness-runtime serve of this repository, then repeat repair-import-approval")
-        })?;
-            state::import_approval::run(&args.repo, &args.approval)
-        })();
-    match result {
-        Ok(value) => {
-            println!("{value}");
-            ExitCode::SUCCESS
+    let result = (|| {
+        if args.check {
+            return state::import_approval::check(&args.repo);
         }
+        state::approval::check(&args.approval, "import approval repair")?;
+        let paths = resolve_paths(&args.repo, &Environment::of_process())
+            .map_err(|err| state::Error::refused(err.code(), err.to_string(), err.remedy()))?;
+        let _instance = hold_offline_lock(&paths, "repair-import-approval")
+            .map_err(|report| state::Error::refused(report.code, report.message, report.remedy))?;
+        state::import_approval::run(&args.repo, &args.approval)
+    })();
+    match result {
+        Ok(value) => match write_stdout_line(value) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!(
+                    "the import approval repair is done but its result cannot be written: {err}"
+                ),
+                "keep the standard output open, then repeat \
+                 `harness-runtime repair-import-approval --check --repo <repo>` to see the state",
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => {
             let remedy = match &error {
                 state::Error::Refused { remedy, .. } => remedy.as_str(),
@@ -761,46 +807,35 @@ fn rollback(args: &Args) -> ExitCode {
         Err(err) => return refuse(err.code(), err.to_string(), err.remedy()),
     };
     // The instance lock of `serve`: no runtime serves the store while the rollback exports it.
-    let _instance = match ipc::hold_instance_lock(&paths) {
+    let _instance = match hold_offline_lock(&paths, "the rollback") {
         Ok(lock) => lock,
-        Err(err @ StartError::AlreadyRunning(_)) => {
-            return refuse(
-                err.code(),
-                err.to_string(),
-                "stop `harness-runtime serve` of this repository first, then repeat the rollback",
-            );
-        }
-        Err(err) => return refuse(err.code(), err.to_string(), err.remedy()),
+        Err(report) => return report.print(EXIT_REFUSED),
     };
     match state::rollback::run(&args.repo, &args.approval) {
-        Ok(outcome) => {
-            let mut stdout = std::io::stdout().lock();
-            match writeln!(stdout, "{}", outcome.to_json()).and_then(|()| stdout.flush()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => Report::new(
-                    ErrorCode::Internal,
-                    format!("the rollback is done but its result cannot be written: {err}"),
-                    "repeat the rollback: a repeat after the commit point answers \
+        Ok(outcome) => match write_stdout_line(outcome.to_json()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => Report::new(
+                ErrorCode::Internal,
+                format!("the rollback is done but its result cannot be written: {err}"),
+                "repeat the rollback: a repeat after the commit point answers \
                      already_rolled_back",
-                )
-                .print(EXIT_FAILED),
-            }
-        }
+            )
+            .print(EXIT_FAILED),
+        },
         Err(error) => Report::new(error.code(), &error, state::rollback::remedy(&error))
             .print(error.exit_code()),
     }
 }
 
 fn main() -> ExitCode {
-    let mut words = env::args_os().skip(1).peekable();
-    if words.peek().and_then(|word| word.to_str()) == Some("ctrl-break") {
-        return ctrl_break(words.skip(1));
-    }
-    if let Some(command @ ("ensure" | "release")) = words.peek().and_then(|word| word.to_str()) {
-        let ensure = command == "ensure";
-        return owner_command(ensure, words.skip(1));
-    }
-    let args = match parse_args(words) {
+    let mut words = env::args_os().skip(1);
+    let parsed = match words.next().as_deref().and_then(CliCommand::from_word) {
+        Some(CliCommand::CtrlBreak) => return ctrl_break(words),
+        Some(CliCommand::Autostart(command)) => return owner_command(command, words),
+        Some(command) => parse_args(command, words),
+        None => Err(USAGE.to_owned()),
+    };
+    let args = match parsed {
         Ok(args) => args,
         Err(message) => {
             return Report::new(
@@ -814,19 +849,19 @@ fn main() -> ExitCode {
         }
     };
     match args.command {
-        Command::Stop => {
+        CliCommand::Stop => {
             return stop(&args).map_or_else(|failure| failure.print(), |s| print_stopped(&s));
         }
-        Command::Restart => {
+        CliCommand::Restart => {
             if let Err(failure) = stop(&args) {
                 return failure.print();
             }
         }
-        Command::Migrate => return migrate(&args),
-        Command::Init => return init(&args),
-        Command::Rollback => return rollback(&args),
-        Command::RepairImportApproval => return repair_import_approval(&args),
-        Command::Serve => {}
+        CliCommand::Migrate => return migrate(&args),
+        CliCommand::Init => return init(&args),
+        CliCommand::Rollback => return rollback(&args),
+        CliCommand::RepairImportApproval => return repair_import_approval(&args),
+        CliCommand::Serve | CliCommand::CtrlBreak | CliCommand::Autostart(_) => {}
     }
     serve(&args).map_or_else(|failure| failure.print(), |()| ExitCode::SUCCESS)
 }
@@ -836,7 +871,13 @@ mod tests {
     use super::*;
 
     fn parse(words: &[&str]) -> Result<Args, String> {
-        parse_args(words.iter().map(OsString::from))
+        let mut words = words.iter().map(OsString::from);
+        let command = words
+            .next()
+            .as_deref()
+            .and_then(CliCommand::from_word)
+            .ok_or_else(|| USAGE.to_owned())?;
+        parse_args(command, words)
     }
 
     #[test]
@@ -851,7 +892,7 @@ mod tests {
     fn migrate_takes_the_repository_from_the_flag() {
         let args = parse(&["migrate", "--repo", "/r"]).unwrap();
 
-        assert_eq!(args.command, Command::Migrate);
+        assert_eq!(args.command, CliCommand::Migrate);
         assert_eq!(args.repo, PathBuf::from("/r"));
     }
 
@@ -870,7 +911,7 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(args.command, Command::Migrate);
+        assert_eq!(args.command, CliCommand::Migrate);
         assert_eq!(args.repo, PathBuf::from("/r"));
         assert_eq!(args.approval.approved_by, "human:a");
         assert_eq!(args.approval.approved_at, "2026-10-27T10:00:00+00:00");
@@ -892,7 +933,7 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(args.command, Command::Init);
+        assert_eq!(args.command, CliCommand::Init);
         assert_eq!(args.repo, PathBuf::from("/r"));
         assert_eq!(args.approval.approved_by, "human:a");
         assert_eq!(args.approval.reason, "new project");
@@ -914,7 +955,7 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(args.command, Command::Rollback);
+        assert_eq!(args.command, CliCommand::Rollback);
         assert_eq!(args.repo, PathBuf::from("/r"));
         assert_eq!(args.approval.approved_by, "human:a");
         assert_eq!(args.approval.approved_at, "2026-10-27T10:00:00+00:00");
@@ -925,7 +966,7 @@ mod tests {
     fn stop_and_restart_take_only_the_repository() {
         assert_eq!(
             parse(&["stop", "--repo", "/r"]).unwrap().command,
-            Command::Stop
+            CliCommand::Stop
         );
         assert_eq!(
             parse(&["restart", "--repo", "/r"]).unwrap().repo,
@@ -935,6 +976,19 @@ mod tests {
             parse(&["stop", "--approved-by", "human:a"])
                 .unwrap_err()
                 .contains("unknown argument")
+        );
+    }
+
+    #[test]
+    fn a_report_puts_its_code_first_in_the_remedy_line() {
+        let report = Report::new(ErrorCode::DeadlineExceeded, "too late", "repeat it");
+
+        assert_eq!(
+            report.lines(),
+            (
+                "ERROR: too late".to_owned(),
+                "REMEDY: [deadline_exceeded] repeat it".to_owned()
+            )
         );
     }
 
