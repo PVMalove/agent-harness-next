@@ -509,6 +509,25 @@ fn one_path(
             }
             return Ok(());
         }
+        ["qa-artifacts", name] if name.ends_with(".log") => {
+            let row: Option<(Vec<u8>, String)> = connection
+                .query_row(
+                    "SELECT bytes, sha256 FROM artifact WHERE path = ?1",
+                    [path],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            if let Some((bytes, sha256)) = row {
+                let mut map = serde_json::Map::new();
+                map.insert(
+                    "content".to_owned(),
+                    Value::String(String::from_utf8_lossy(&bytes).into_owned()),
+                );
+                map.insert("sha256".to_owned(), Value::String(sha256));
+                found.add(path.to_owned(), map, None);
+            }
+            return Ok(());
+        }
         _ => {}
     }
     table_rows(

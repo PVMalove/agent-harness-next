@@ -621,7 +621,8 @@ def _retry_handoff(
             developer_report = _pending_report(root, batch, item)
             commit_plan = developer_brief.get("commit_plan")
             break
-    review = _pending_report(root, batch, retried).get("review")
+    retried_report = _pending_report(root, batch, retried)
+    review = retried_report.get("review")
     findings = [
         {"axis": axis, **finding}
         for axis in ("standards", "spec")
@@ -629,22 +630,62 @@ def _retry_handoff(
         for finding in review[axis].get("findings", [])
     ]
     routing = retried["decision"].get("routing") or {}
+    retry_decision: JsonObject = {
+        "dispatch_id": retried["dispatch_id"],
+        "role": retried.get("role"),
+        "route": routing.get("route"),
+        "reason_category": routing.get("reason_category"),
+        "rationale": routing.get("rationale"),
+        "note": retried["decision"].get("note"),
+        "findings": findings,
+    }
+    if not isinstance(review, dict):
+        failed_checks = [
+            {
+                "command": check.get("command"),
+                "result": check.get("result"),
+                "evidence": check.get("evidence"),
+            }
+            for check in retried_report.get("checks_run", [])
+            if isinstance(check, dict) and check.get("result") == "fail"
+        ]
+        if failed_checks:
+            retry_decision["failed_checks"] = failed_checks
+        blockers = retried_report.get("blockers")
+        if isinstance(blockers, dict) and blockers.get("status") == "present":
+            details = blockers.get("details")
+            if isinstance(details, str) and details.strip():
+                retry_decision["blockers_details"] = details.strip()
+        artifact = _retry_artifact_reference(retried, retried_report)
+        if artifact is not None:
+            retry_decision["artifact"] = artifact
     return {
         "context_package_id": package["context_package_id"]
         if package
         else CHECKPOINT_NO_CONTEXT_PACKAGE,
         "commit_plan": commit_plan,
         "developer_report": developer_report,
-        "retry_decision": {
-            "dispatch_id": retried["dispatch_id"],
-            "role": retried.get("role"),
-            "route": routing.get("route"),
-            "reason_category": routing.get("reason_category"),
-            "rationale": routing.get("rationale"),
-            "note": retried["decision"].get("note"),
-            "findings": findings,
-        },
+        "retry_decision": retry_decision,
     }
+
+
+def _retry_artifact_reference(
+    entry: JsonObject, report: JsonObject
+) -> str | None:
+    """Return the qa-artifacts/<sha>.log reference of a retried non-review stage, if any."""
+    direct = entry.get("artifact")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    output = report.get("output")
+    if not isinstance(output, str):
+        return None
+    match = re.search(r"(qa-artifacts/[0-9a-f]{64}\.log)", output)
+    if match:
+        return match.group(1)
+    sha_match = re.search(r"sha256:([0-9a-f]{64})", output)
+    if sha_match:
+        return f"qa-artifacts/{sha_match.group(1)}.log"
+    return None
 
 
 def _current_developer_candidate(

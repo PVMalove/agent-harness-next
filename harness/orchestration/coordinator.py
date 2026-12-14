@@ -212,6 +212,7 @@ from harness.orchestration.workflow.qa_integration import (
     clear_qa_lease as clear_qa_lease,
 )
 from harness.orchestration.workflow.qa_integration import qa_evidence as qa_evidence
+from harness.orchestration.workflow.qa_integration import qa_log as qa_log
 from harness.orchestration.workflow.qa_integration import qa_status as qa_status
 from harness.orchestration.workflow.qa_integration import run_qa as run_qa
 from harness.orchestration.workflow.reports import (
