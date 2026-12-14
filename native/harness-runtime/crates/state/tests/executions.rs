@@ -389,7 +389,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (7, 7));
+    assert_eq!((SCHEMA_VERSION, version), (8, 8));
     let body: String = old
         .query_row("SELECT body_json FROM batch WHERE id = 'b'", [], |row| {
             row.get(0)

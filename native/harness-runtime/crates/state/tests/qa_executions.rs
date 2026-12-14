@@ -199,7 +199,7 @@ fn a_store_of_version_five_keeps_its_container_executions_at_the_current_schema(
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (7, 7));
+    assert_eq!((SCHEMA_VERSION, version), (8, 8));
     let kept = executions::load(&old, "op").unwrap().expect("kept");
     assert_eq!(
         (
