@@ -25,6 +25,7 @@ from ..errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 from .core.constants import (
     AUTO_RETRY_SEVERITIES,
     DEFAULT_CONTEXT_PACKAGE_POLICY,
+    ZERO_ALLOWED_POLICY_FIELDS,
     DEFAULT_CONTINUATION_POLICY,
     DEFAULT_EXECUTION_POLICY,
     DEFAULT_PREFLIGHT_POLICY,
@@ -942,9 +943,10 @@ def _policy_problem(
         if field not in value:
             continue
         item = value[field]
-        if isinstance(item, bool) or not isinstance(item, int) or item < minimum:
+        field_min = 0 if (key, field) in ZERO_ALLOWED_POLICY_FIELDS else minimum
+        if isinstance(item, bool) or not isinstance(item, int) or item < field_min:
             qualifier = (
-                "a non-negative integer" if minimum == 0 else "a positive integer"
+                "a non-negative integer" if field_min == 0 else "a positive integer"
             )
             problems.append(f"orchestration {key}.{field} must be {qualifier}")
     for field in booleans or set():
