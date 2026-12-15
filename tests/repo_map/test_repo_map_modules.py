@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests._support.git import run_git as _git
 from tests.repo_map._parser_bundle_fixtures import build_bundle_dir, write_worker_script
 
 from harness.health.checks import files as files_check
@@ -22,11 +23,6 @@ from harness.repo_map.graph import GRAMMAR_FAMILIES, Diagnostic, EdgeRecord
 # The worker imports `tree_sitter*` for type checking only and is checked by the separate bundle mypy
 # run; importing it by name keeps the main mypy run from following it.
 worker = importlib.import_module("harness.repo_map.tree_sitter_worker")
-
-
-def _git(repo: Path, *args: str) -> str:
-    """Выполнить команду git в указанном репозитории и вернуть вывод."""
-    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
 def _reference_selection(

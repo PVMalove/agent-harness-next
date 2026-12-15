@@ -1,12 +1,10 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { App } from "../../harness/console/frontend/src/App";
-import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import FACTS from "./fixtures/repo-map.json";
 import TASK from "./fixtures/context-map.json";
 import REPORTS from "./fixtures/reports.json";
-import { FakeSocket, ManualClock, snapshotReply, jobReply, screenPage } from "./fake-socket";
+import { FakeSocket, snapshotReply, jobReply, screenPage } from "./fake-socket";
+import { renderAppRoute } from "./render-route";
 
 const answered = new Set<unknown>();
 beforeEach(() => { FakeSocket.reset(); answered.clear(); });
@@ -28,13 +26,7 @@ const LEDGER = {
 };
 
 function open() {
-  window.location.hash = "#/repo-map";
-  const clock = new ManualClock();
-  const client = createConsoleClient({ url: "ws://127.0.0.1:1/ws", WebSocket: FakeSocket,
-    timers: clock, probeHealth: async () => false });
-  render(<LanguageProvider><App client={client} /></LanguageProvider>);
-  const socket = FakeSocket.last;
-  act(() => socket.open());
+  const { socket, clock } = renderAppRoute("#/repo-map");
   act(() => socket.reply(snapshotReply(socket.request("home.snapshot").id)));
   catalog(socket);
   return { socket, clock };

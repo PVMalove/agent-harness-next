@@ -1,15 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { App } from "../../harness/console/frontend/src/App";
-import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import {
   AGENT_STEP,
   CANCEL_REASON,
   CODEX_STEP,
   FakeSocket,
-  ManualClock,
   jobReply,
   ORCHESTRATION_STEP,
   ROSTER,
@@ -17,26 +13,14 @@ import {
   screenPage,
   stepsReply,
 } from "./fake-socket";
+import { renderAppRoute } from "./render-route";
 import COMMITS from "./fixtures/batch-commits.json";
 import MAP from "./fixtures/context-map.json";
 import TIMELINE from "./fixtures/reports-timeline.json";
 import ORCH from "./fixtures/orch-snapshot.json";
 
 function renderActivity(dispatches: unknown = ROSTER, query = "") {
-  window.location.hash = `#/agent-activity${query}`;
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:1/ws",
-    WebSocket: FakeSocket,
-    timers: new ManualClock(),
-    probeHealth: async () => false,
-  });
-  render(
-    <LanguageProvider>
-      <App client={client} />
-    </LanguageProvider>,
-  );
-  const socket = FakeSocket.last;
-  act(() => socket.open());
+  const { socket } = renderAppRoute(`#/agent-activity${query}`);
   const id = socket.request("steps.subscribe").id;
   act(() => socket.reply(rosterReply(id, true, dispatches)));
   act(() => socket.reply(stepsReply(id, [ORCHESTRATION_STEP, AGENT_STEP, CODEX_STEP])));

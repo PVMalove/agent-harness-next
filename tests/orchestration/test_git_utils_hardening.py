@@ -10,24 +10,12 @@ import pytest
 
 from harness.orchestration.core import git_utils
 from harness.orchestration.core.utils import CoordinatorError
-
-
-def _run(repo: Path, *arguments: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *arguments],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+from tests._support.git import init_configured_repo, run_git as _run
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    path = tmp_path / "repo"
-    path.mkdir()
-    _run(path, "init", "-q")
-    _run(path, "config", "user.name", "Test")
-    _run(path, "config", "user.email", "test@example.invalid")
+    path = init_configured_repo(tmp_path / "repo", name="Test", email="test@example.invalid")
     _run(path, "commit", "-q", "--allow-empty", "-m", "base")
     return path
 

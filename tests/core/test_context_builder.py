@@ -39,6 +39,7 @@ from harness.context_builder.context_builder import (
 from harness.errors import HarnessError
 from harness.fmea.ids import FmeaId
 from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
+from tests._support.git import run_git, write_files
 
 MODULE_ROOT = Path(__file__).resolve().parents[2] / "harness" / "context_builder"
 BUNDLE_ENV = "HARNESS_PARSER_BUNDLE_DIR"
@@ -46,25 +47,17 @@ BUNDLE_ENV = "HARNESS_PARSER_BUNDLE_DIR"
 
 def _run(*args: str, cwd: Path) -> None:
     """Выполнить команду git в указанной рабочей директории."""
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+    run_git(cwd, *args)
 
 
 def _write(repo: Path, path: str, content: str) -> None:
     """Записать текстовый файл по указанному относительному пути в репозитории."""
-    file_path = repo / path
-    file_path.parent.mkdir(parents=True, exist_ok=True)
-    file_path.write_text(content, encoding="utf-8")
+    write_files(repo, {path: content})
 
 
 def _head(repo: Path) -> str:
     """Получить хэш текущего HEAD-коммита репозитория."""
-    return subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    return run_git(repo, "rev-parse", "HEAD")
 
 
 class ContextBuilderFixture(unittest.TestCase):
