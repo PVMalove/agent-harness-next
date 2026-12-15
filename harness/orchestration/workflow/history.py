@@ -92,7 +92,6 @@ from harness.orchestration.core.utils import (
     JsonObject,
     _canonical,
     _non_empty,
-    _read_object,
     _safe_id,
 )
 from harness.orchestration.core.workspace import (
@@ -102,6 +101,7 @@ from harness.orchestration.core.workspace import (
 from harness.orchestration.core import state_view
 from harness.orchestration.ledger import JsonValue
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _load_checkpoint,
     _load_context_package,
     _load_dispatch,
@@ -1092,7 +1092,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
 
     startup.validate(root, batch)
     _validate_operational_batch_fields(batch)
-    plan = _read_object(
+    plan = read_state_record(
+        root,
         _records_root(root)
         / "plans"
         / f"{_safe_id(batch.get('batch_id'), 'batch')}.json",
@@ -1181,7 +1182,7 @@ def _batches_for_ticket_branch(
         )
     matches = []
     for path in state_view.glob(batches_dir, "*.json"):
-        batch = _read_object(path, "batch record")
+        batch = read_state_record(root, path, "batch record")
         if batch.get("ticket") == ticket and batch.get("branch") == branch:
             _validate_batch_integrity(root, batch)
             matches.append(batch)
@@ -1246,7 +1247,9 @@ def _pending_report(root: Path, batch: JsonObject, entry: JsonObject) -> JsonObj
             remedy="the reported dispatch has no completion report on disk -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
-    report = _read_object(_records_root(root) / report_path, "completion report")
+    report = read_state_record(
+        root, _records_root(root) / report_path, "completion report"
+    )
     expected = entry.get("report_sha256")
     actual = hashlib.sha256(_canonical(report).encode("utf-8")).hexdigest()
     if not isinstance(expected, str) or expected != actual:

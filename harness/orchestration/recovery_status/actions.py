@@ -9,7 +9,7 @@ from typing import cast
 from harness.configuration import Bundle, bundle_diff
 from harness.configuration_store import ConfigurationStore, json_bytes
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
-from harness.orchestration.ledger.ledger_ops import read_state, store_is_authority
+from harness.orchestration.ledger.ledger_ops import open_state_repository, read_state
 from harness.orchestration.ledger.lifecycle import LifecycleLedger
 from harness.orchestration.operational_hold import FILE_EPOCH_REMEDY
 from harness.orchestration.recovery_status.batch_state import lifecycle_view
@@ -25,11 +25,10 @@ from harness.orchestration.recovery_status.survey import Survey
 
 
 def _require_store_epoch(root: Path) -> None:
-    if not store_is_authority(root):
-        raise CoordinatorError(
-            "recovery runs on the runtime store; this repository is in the file-ledger epoch",
-            remedy=FILE_EPOCH_REMEDY,
-        )
+    open_state_repository(root).require_runtime(
+        "recovery runs on the runtime store; this repository is in the file-ledger epoch",
+        remedy=FILE_EPOCH_REMEDY,
+    )
 
 
 def status(

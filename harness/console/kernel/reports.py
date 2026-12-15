@@ -32,8 +32,8 @@ from ...orchestration.ledger.lifecycle import (
     JsonObject,
     JsonValue,
     LifecycleLedger,
-    store_is_authority,
 )
+from ...orchestration.ledger.repository import open_state_repository
 from .duration import compact_duration
 from .export import MarkdownDocument, MarkdownSection
 from .home_snapshot import _bool, _fields, _int, _list, _optional, _str
@@ -371,7 +371,7 @@ def load_ledger_view(
     to ``state.read``, so the view then has no QA runs. ``read_timeout`` bounds each runtime
     read; a caller on the UI thread passes ``INTERACTIVE_STORE_READ_TIMEOUT_SECONDS``."""
     state = repo / STATE_REL
-    if store_is_authority(state):
+    if open_state_repository(state).is_runtime_store:
         try:
             if store_read is not None:
                 records = _store_records(store_read)

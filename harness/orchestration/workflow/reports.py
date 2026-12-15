@@ -98,6 +98,7 @@ from harness.orchestration.core.workspace import (
     _reject_non_english,
 )
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _ledger_lock,
     _load_batch,
     _load_dispatch,
@@ -2324,7 +2325,7 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
             )
         if entry and entry.get("report") and (report_relay is not None or compact):
             recorded_path = _records_root(root) / entry["report"]
-            recorded = _read_object(recorded_path, "recorded report")
+            recorded = read_state_record(root, recorded_path, "recorded report")
             prior_relay = entry.get("report_relay") or {}
             if recorded != report or (
                 report_relay is not None

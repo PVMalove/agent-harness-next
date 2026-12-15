@@ -29,11 +29,11 @@ from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
     _non_empty,
-    _read_object,
     _repo,
 )
 from harness.orchestration.core.workspace import _validate_branch
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _ledger_lock,
     _load_batch,
     _load_dispatch,
@@ -140,7 +140,7 @@ def _plan_requirements(root: Path, ticket: str) -> list[str] | None:
     """The definition of done of the newest plan recorded for ``ticket``, if any."""
     directory = _records_root(root) / "plans"
     plans = [
-        _read_object(path, "batch plan")
+        read_state_record(root, path, "batch plan")
         for path in state_view.glob(directory, "*.json")
     ]
     plans = [item for item in plans if item.get("ticket") == ticket]

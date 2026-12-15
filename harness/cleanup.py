@@ -33,7 +33,7 @@ from harness.orchestration.core.constants import (
     DispatchState,
 )
 from harness.orchestration.core.state_view import read_with_batches
-from harness.orchestration.ledger.lifecycle import store_is_authority
+from harness.orchestration.ledger.repository import open_state_repository
 from harness.orchestration.runtime_client import (
     RuntimeClient,
     RuntimeClientError,
@@ -255,7 +255,7 @@ def _remove_registered_worktree(checkout: Path, root: Path, path: Path) -> None:
     `.git/worktrees` is read-only (#1180). A runtime that does not serve the operation, and the
     file-ledger epoch, leave the removal to the local git.
     """
-    if store_is_authority(root / "orchestration" / "state"):
+    if open_state_repository(root / "orchestration" / "state").capabilities.uses_runtime_worktree_ops:
         try:
             RuntimeClient(checkout).call(
                 "worktree.remove",
@@ -405,7 +405,7 @@ def _read_batches(root: Path) -> dict[str, JsonObject] | _Unread:
     state = root / "orchestration" / "state"
     if not state.exists():
         return {}
-    if store_is_authority(state):
+    if open_state_repository(state).is_runtime_store:
 
         def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
             return read_state(

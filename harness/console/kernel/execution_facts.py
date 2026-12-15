@@ -6,12 +6,11 @@ ledger, and stderr lines are redacted before they reach a screen."""
 from __future__ import annotations
 
 import json
-import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
 from harness.orchestration.core.constants import STATE_REL
-from harness.orchestration.ledger.lifecycle import store_is_authority
+from harness.orchestration.ledger.repository import open_state_repository
 
 from .execution_view import MAX_STDERR_LINES, ExecutionSummary, execution_summary
 
@@ -77,20 +76,9 @@ def teardown_record(executions: Path, execution: Mapping[str, object]) -> Mappin
 def observe_execution(repo: Path, dispatch_id: str) -> ExecutionSummary | None:
     """What the runtime observes now of the execution of ``dispatch_id``; None on the file
     ledger, for a dispatch without one, or when the runtime does not answer in time."""
-    from harness.orchestration.runtime_client import RuntimeClient, RuntimeClientError
-
-    if not store_is_authority(repo / STATE_REL):
-        return None
-    try:
-        reply = RuntimeClient(repo).call(
-            "execution.observe",
-            operation_id=f"console.execution-{uuid.uuid4().hex}",
-            payload={"dispatch_id": dispatch_id},
-            timeout_seconds=OBSERVE_SECONDS,
-        )
-    except RuntimeClientError:
-        return None
-    execution = reply.result.get("execution")
+    execution = open_state_repository(repo / STATE_REL).observe_execution(
+        repo, dispatch_id, timeout_seconds=OBSERVE_SECONDS
+    )
     if not isinstance(execution, Mapping):
         return None
     executions = _executions(repo)

@@ -79,3 +79,12 @@ from harness.orchestration.ledger.lifecycle import (
 from harness.orchestration.ledger.lifecycle import (
     RiskAssessmentRecord as RiskAssessmentRecord,
 )
+from harness.orchestration.ledger.repository import (
+    FileStateRepository as FileStateRepository,
+    RuntimeStateRepository as RuntimeStateRepository,
+    StateRepository as StateRepository,
+    StorageCapabilities as StorageCapabilities,
+    UnitOfWork as UnitOfWork,
+    open_state_repository as open_state_repository,
+    read_state_record as read_state_record,
+)

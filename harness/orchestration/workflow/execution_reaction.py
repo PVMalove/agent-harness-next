@@ -40,7 +40,7 @@ from harness.orchestration.ledger.ledger_ops import (
     _load_dispatch,
     _load_dispatch_status,
     _replace_record,
-    store_is_authority,
+    open_state_repository,
 )
 from harness.orchestration.ledger.lifecycle import (
     BatchRecord,
@@ -62,7 +62,10 @@ STDERR_TAIL_BYTES = 64 * 1024
 
 def supervised(root: Path, dispatch: JsonObject) -> bool:
     """Whether the runtime supervises the execution of ``dispatch``."""
-    return bool(dispatch.get("execution")) and store_is_authority(root)
+    return (
+        bool(dispatch.get("execution"))
+        and open_state_repository(root).capabilities.supports_runtime_supervision
+    )
 
 
 def observe(repo: Path, root: Path, dispatch_id: str) -> JsonObject | None:

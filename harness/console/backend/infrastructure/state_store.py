@@ -9,7 +9,7 @@ from typing import Protocol
 
 from harness.json_types import JsonObject
 from harness.orchestration.core.constants import STATE_REL
-from harness.orchestration.ledger.lifecycle import LifecycleLedger, store_is_authority
+from harness.orchestration.ledger.repository import open_state_repository
 from harness.orchestration.runtime_client import (
     RuntimeClient,
     RuntimeClientError,
@@ -46,7 +46,8 @@ def read_store_records(
     the selected file generation.
     """
     state = repo / STATE_REL
-    if store_is_authority(state):
+    state_repo = open_state_repository(state)
+    if state_repo.is_runtime_store:
         try:
             raw = state_reader(
                 client_factory(repo),
@@ -61,12 +62,14 @@ def read_store_records(
             for path, record in raw.items()
             if path in paths and isinstance(record, dict)
         }
-    root = LifecycleLedger(state).records_root_lenient()
-    if root is None:
-        return {}
-    found: dict[str, Mapping[str, object]] = {}
-    for path in paths:
-        record = LifecycleLedger.read_record_lenient(root / path)
-        if record is not None:
-            found[path] = record
-    return found
+    return dict(
+        state_repo.read_named_records(
+            repo,
+            paths,
+            operation_prefix=operation_prefix,
+            unavailable_error="",
+            timeout_seconds=timeout_seconds,
+            client_factory=client_factory,
+            state_reader=state_reader,
+        )
+    )

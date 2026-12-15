@@ -8,7 +8,6 @@ Nothing here reads project configuration, touches git, or opens the ledger, so `
 from __future__ import annotations
 
 import argparse
-import copy
 import hashlib
 import json
 import re
@@ -19,11 +18,18 @@ from typing import TypeGuard
 from harness.errors import HarnessError
 from harness.gate_runner.gate_runner import concise_evidence, sanitise
 from harness.json_types import JsonObject as JsonObject
-from harness.orchestration.core import state_view
 
 
 class CoordinatorError(HarnessError):
     """A request that must fail without advancing coordinator state."""
+
+
+class RecordNotFoundError(CoordinatorError):
+    """A requested lifecycle or JSON record does not exist."""
+
+
+class RecordCorruptError(CoordinatorError):
+    """A lifecycle or JSON record cannot be parsed as a valid JSON object."""
 
 
 def _now() -> str:
@@ -35,24 +41,26 @@ def _non_empty(value: object) -> TypeGuard[str]:
 
 
 def _read_object(path: Path, label: str) -> JsonObject:
-    found = state_view.view_for(path)
-    if found is not None:
-        # The runtime store answers: the record has the shape the legacy file had.
-        record = found[0].read(found[1])
-        if record is None:
-            raise CoordinatorError(
-                f"{label} is not valid JSON", remedy=f"fix the JSON syntax in {label}"
-            )
-        return copy.deepcopy(record)
+    """Read a JSON object directly from a filesystem path (never intercepts ledger state)."""
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise RecordNotFoundError(
+            f"{label} is not valid JSON", remedy=f"fix the JSON syntax in {label}"
+        ) from exc
     # UnicodeDecodeError: a payload written in a legacy code page, never valid UTF-8 JSON.
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise CoordinatorError(
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RecordCorruptError(
+            f"{label} is not valid JSON", remedy=f"fix the JSON syntax in {label}"
+        ) from exc
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RecordCorruptError(
             f"{label} is not valid JSON", remedy=f"fix the JSON syntax in {label}"
         ) from exc
     if not isinstance(value, dict):
-        raise CoordinatorError(
+        raise RecordCorruptError(
             f"{label} must be a JSON object", remedy=f"set {label} to a JSON object"
         )
     return value

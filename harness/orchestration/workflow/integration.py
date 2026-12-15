@@ -58,7 +58,6 @@ from harness.orchestration.core.utils import (
     JsonObject,
     _canonical,
     _non_empty,
-    _read_object,
     _repo,
     _safe_id,
 )
@@ -67,6 +66,7 @@ from harness.orchestration.core.workspace import (
     _required_base_branch,
 )
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _ledger_lock,
     _load_batch,
     _load_dispatch,
@@ -584,7 +584,7 @@ def _evidence_links(root: Path, record_id: str) -> list[JsonObject]:
     directory = _records_root(root) / IntegrationEvidenceRecord.directory
     links = []
     for path in state_view.glob(directory, "*.json"):
-        link = _read_object(path, "integration evidence record")
+        link = read_state_record(root, path, "integration evidence record")
         if link.get("integration_record_id") == record_id:
             link["result"] = _integration_result(link.get("result"))
             links.append(link)
@@ -652,7 +652,7 @@ def integration_prepare(args: argparse.Namespace) -> JsonObject:
         record_id = IntegrationRecord.derive_id(identity)
         path = _record_path(root, record_id)
         if state_view.is_file(path):
-            record = _read_object(path, "integration record")
+            record = read_state_record(root, path, "integration record")
             if record.get("source_sha256") != _sha256(facts):
                 raise CoordinatorError(
                     "the recorded integration evidence no longer matches the batch history",
@@ -708,7 +708,7 @@ def _load_record(root: Path, record_id: object) -> JsonObject:
             f"no integration record {record_id}",
             fmea=FmeaId.INTEGRATION_RECORD_MISSING,
         )
-    record = _read_object(path, "integration record")
+    record = read_state_record(root, path, "integration record")
     if (
         record.get("integration_record_id") != record_id
         or record_id != (IntegrationRecord.derive_id(record.get("identity") or {}))
@@ -812,7 +812,7 @@ def _store_evidence(
         / f"{evidence_id}.json"
     )
     if state_view.is_file(path):
-        existing = _read_object(path, "integration evidence record")
+        existing = read_state_record(root, path, "integration evidence record")
         existing["result"] = _integration_result(existing.get("result"))
         return {
             "evidence_id": evidence_id,
@@ -852,7 +852,9 @@ def _resolve_record(root: Path, args: argparse.Namespace) -> JsonObject:
     requested = getattr(args, "batch", None)
     matches = []
     for path in state_view.glob(directory, "*.json"):
-        identity = _read_object(path, "integration record").get("identity") or {}
+        identity = (
+            read_state_record(root, path, "integration record").get("identity") or {}
+        )
         if (
             identity.get("ticket") == ticket
             and identity.get("branch") == branch

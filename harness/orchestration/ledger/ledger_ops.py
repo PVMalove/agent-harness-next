@@ -19,7 +19,8 @@ from harness.orchestration.core.constants import STATE_REL
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
-    _read_object,
+    RecordCorruptError as RecordCorruptError,
+    RecordNotFoundError as RecordNotFoundError,
     _safe_id,
 )
 from harness.orchestration.ledger.lifecycle import (
@@ -29,17 +30,22 @@ from harness.orchestration.ledger.lifecycle import (
     DispatchRecord,
     DispatchStatusRecord,
     LedgerError,
-    LedgerLockBusy,
-    LedgerSandboxDenied,
     LedgerRecordVO,
     LifecycleLedger,
+    PlanRecord,
     RiskAssessmentRecord,
 )
 from harness.orchestration.ledger.lifecycle import (
     STORE_LEDGER_VERSION as STORE_LEDGER_VERSION,
 )
-from harness.orchestration.ledger.lifecycle import (
-    store_is_authority as store_is_authority,
+from harness.orchestration.ledger.repository import (
+    FileStateRepository as FileStateRepository,
+    RuntimeStateRepository as RuntimeStateRepository,
+    StateRepository as StateRepository,
+    StorageCapabilities as StorageCapabilities,
+    UnitOfWork as UnitOfWork,
+    open_state_repository as open_state_repository,
+    read_state_record as read_state_record,
 )
 
 
@@ -101,35 +107,9 @@ def _records_root(root: Path) -> Path:
 
 @contextmanager
 def _ledger_lock(ledger: LifecycleLedger) -> Iterator[None]:
-    """Exclusive lock through ``LifecycleLedger.lock()``, translating ``LedgerError`` to
-    ``CoordinatorError`` for this call site -- the same translation ``_write_exclusive`` and
-    ``_replace_record`` already apply on every write.  Centralising the translation here (rather than
-    repeating a ``try/except`` at every one of this module's lock sites) removes the risk of a lock
-    site forgetting it and leaking an uncaught ``LedgerError`` into the CLI.  Contention becomes
-    the ``LedgerBusyError`` marker, so a call site that may wait out a busy ledger can tell it from
-    every other refusal.
-
-    In the runtime-store epoch (ADR 0020) there is no lock: the block is the store unit of one
-    command. The primitives of the ledger stage their writes on it, the command reads its own
-    writes from the view, and a clean exit sends them to the runtime as one ``state.write`` for
-    each batch (a block that raises sends nothing). A nested block joins the unit of the outer one."""
-    cut_over = store_is_authority(ledger.root)
-    try:
-        if not cut_over:
-            with ledger.lock():
-                if not store_is_authority(ledger.root):
-                    yield
-                    return
-            # The migration finished between the epoch check and the lock: the file lock means
-            # nothing any more, so the block goes on as a command of the store.
-        with _store_unit(ledger):
-            yield
-    except LedgerLockBusy as exc:
-        raise LedgerBusyError(exc.message, remedy=exc.remedy) from exc
-    except LedgerSandboxDenied as exc:
-        raise SandboxDeniedError(exc.message, remedy=exc.remedy) from exc
-    except LedgerError as exc:
-        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    """Acquire the repository's transactional ``UnitOfWork`` (store unit or exclusive file lock)."""
+    with open_state_repository(ledger.root, ledger=ledger).unit_of_work():
+        yield
 
 
 # How long a read waits for the runtime to answer before it is `runtime_unavailable`.
@@ -398,32 +378,20 @@ def _runtime_fetch(repo: Path) -> state_view.SnapshotFetch:
 
 @contextmanager
 def repo_state(repo: Path, state_root: Path | None = None) -> Iterator[None]:
-    """Bind one runtime-store read view for ``repo`` when the store is the authority."""
+    """Bind one read view for ``repo`` through its ``StateRepository``."""
     resolved_repo = repo.resolve()
     root = (
         state_root.resolve()
         if state_root is not None
         else (resolved_repo / STATE_REL).resolve()
     )
-    if (
-        state_view.current_view() is not None
-        or not store_is_authority(root)
-        or root != (resolved_repo / STATE_REL).resolve()
-    ):
-        yield
-        return
-    with state_view.bind(state_view.StateView(root, _runtime_fetch(resolved_repo))):
+    with open_state_repository(root).command_scope(resolved_repo):
         yield
 
 
 @contextmanager
 def command_state(args: argparse.Namespace) -> Iterator[None]:
-    """The view of the runtime store for one command, when the store is the authority.
-
-    A command checks its arguments against the records before it takes ``_ledger_lock``. In the
-    store epoch there is no file to read for that, so the command runs on one view from its first
-    read, and the blocks of the command join it: it sees one snapshot of the store and no read
-    falls back to the file ledger. Without a store epoch this changes nothing."""
+    """The view of the runtime store for one command, when the store is the authority."""
     repo = Path(getattr(args, "repo", ".")).resolve()
     root = _state_root(args, repo)
     with repo_state(repo, root):
@@ -432,107 +400,112 @@ def command_state(args: argparse.Namespace) -> Iterator[None]:
 
 @contextmanager
 def read_state(ledger: LifecycleLedger, repo: Path) -> Iterator[None]:
-    """Read operational state for one command (ADR 0020, sections 1 and 3).
-
-    In the file-ledger epoch this is ``_ledger_lock``. In the runtime-store epoch there is no
-    lock: the commands that read bind a view that asks the runtime (``state.read``), so they never
-    open the file ledger or ``runtime.db``, and the records they read come from one store revision."""
-    if not store_is_authority(ledger.root):
-        with _ledger_lock(ledger):
-            yield
-        return
-    if ledger.root != (repo / STATE_REL).resolve():
-        raise CoordinatorError(
-            "the runtime store serves only the state directory of its own repository",
-            remedy="repeat the command without --state-dir",
-        )
-    view = state_view.current_view()
-    if view is not None and view.root == ledger.root:
-        if view.unit is None:
-            # A poll that reads again and again sees the store as it is at each read.
-            view.refresh()
-        yield
-        return
-    with state_view.bind(state_view.StateView(ledger.root, _runtime_fetch(repo))):
+    """Read operational state for one command through ``StateRepository.read_scope``."""
+    with open_state_repository(ledger.root, ledger=ledger).read_scope(repo):
         yield
 
 
 def _read_store_record(root: Path, relative: str) -> tuple[JsonObject | None, int | None]:
-    """The record of the runtime store at ``relative`` as the bound view reads it, with the
-    revision of its row: ``(None, None)`` when the store holds none. Only the store epoch keeps
-    such a record, and only a bound view reads it (``read_state``, ``_ledger_lock``)."""
-    view = state_view.current_view()
-    if view is None or view.root != root or not store_is_authority(root):
-        raise CoordinatorError(
-            f"{relative} is read only from the runtime store of the running command",
-            remedy="read it inside the command's read_state or _ledger_lock block of the "
-            "runtime-store epoch",
+    """Read one runtime-store record with its row revision through ``StateRepository``."""
+    return open_state_repository(root).read_store_record(relative)
+
+
+def load_batch_record(root: Path, batch_id: str) -> BatchRecord:
+    """Load a validated typed ``BatchRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return BatchRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{BatchRecord.directory}/{_safe_id(batch_id, 'batch')}.json",
+                "batch record",
+            )
         )
-    record = view.read(relative)
-    return (
-        None if record is None else dict(record),
-        None if record is None else view.revisions.get(relative),
-    )
+
+
+def load_plan_record(root: Path, batch_id: str) -> PlanRecord:
+    """Load a validated typed ``PlanRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return PlanRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{PlanRecord.directory}/{_safe_id(batch_id, 'batch')}.json",
+                "immutable batch plan",
+            )
+        )
+
+
+def load_dispatch_record(root: Path, dispatch_id: str) -> DispatchRecord:
+    """Load a validated typed ``DispatchRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return DispatchRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{DispatchRecord.directory}/{_safe_id(dispatch_id, 'dispatch')}.json",
+                "dispatch record",
+            )
+        )
+
+
+def load_dispatch_status_record(root: Path, dispatch_id: str) -> DispatchStatusRecord:
+    """Load a validated typed ``DispatchStatusRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return DispatchStatusRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{DispatchStatusRecord.directory}/{_safe_id(dispatch_id, 'dispatch')}.json",
+                "dispatch status",
+            )
+        )
+
+
+def load_risk_record(root: Path, risk_id: str) -> RiskAssessmentRecord:
+    """Load a typed ``RiskAssessmentRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return RiskAssessmentRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{RiskAssessmentRecord.directory}/{_safe_id(risk_id, 'risk assessment')}.json",
+                "risk assessment",
+            )
+        )
+
+
+def load_checkpoint_record(root: Path, checkpoint_id: str) -> CheckpointRecord:
+    """Load a typed ``CheckpointRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return CheckpointRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{CheckpointRecord.directory}/{_safe_id(checkpoint_id, 'checkpoint')}.json",
+                "checkpoint",
+            )
+        )
+
+
+def load_context_package_record(root: Path, package_id: str) -> ContextPackageRecord:
+    """Load a typed ``ContextPackageRecord`` from ``StateRepository``."""
+    with _ledger_errors():
+        return ContextPackageRecord.from_dict(
+            open_state_repository(root).read_record(
+                f"{ContextPackageRecord.directory}/{_safe_id(package_id, 'context package')}.json",
+                "context package",
+            )
+        )
 
 
 def _load_batch(root: Path, batch_id: str) -> JsonObject:
-    with _ledger_errors():
-        return BatchRecord.from_dict(
-            _read_object(
-                _records_root(root)
-                / BatchRecord.directory
-                / f"{_safe_id(batch_id, 'batch')}.json",
-                "batch record",
-            )
-        ).to_dict()
+    return load_batch_record(root, batch_id).to_dict()
 
 
 def _load_dispatch(root: Path, dispatch_id: str) -> JsonObject:
-    with _ledger_errors():
-        return DispatchRecord.from_dict(
-            _read_object(
-                _records_root(root)
-                / DispatchRecord.directory
-                / f"{_safe_id(dispatch_id, 'dispatch')}.json",
-                "dispatch record",
-            )
-        ).to_dict()
+    return load_dispatch_record(root, dispatch_id).to_dict()
 
 
 def _load_dispatch_status(root: Path, dispatch_id: str) -> JsonObject:
-    with _ledger_errors():
-        return DispatchStatusRecord.from_dict(
-            _read_object(
-                _records_root(root)
-                / DispatchStatusRecord.directory
-                / f"{_safe_id(dispatch_id, 'dispatch')}.json",
-                "dispatch status",
-            )
-        ).to_dict()
+    return load_dispatch_status_record(root, dispatch_id).to_dict()
 
 
 def _load_risk(root: Path, risk_id: str) -> JsonObject:
-    return _read_object(
-        _records_root(root)
-        / RiskAssessmentRecord.directory
-        / f"{_safe_id(risk_id, 'risk assessment')}.json",
-        "risk assessment",
-    )
+    return load_risk_record(root, risk_id).to_dict()
 
 
 def _load_checkpoint(root: Path, checkpoint_id: str) -> JsonObject:
-    return _read_object(
-        _records_root(root)
-        / CheckpointRecord.directory
-        / f"{_safe_id(checkpoint_id, 'checkpoint')}.json",
-        "checkpoint",
-    )
+    return load_checkpoint_record(root, checkpoint_id).to_dict()
 
 
 def _load_context_package(root: Path, package_id: str) -> JsonObject:
-    return _read_object(
-        _records_root(root)
-        / ContextPackageRecord.directory
-        / f"{_safe_id(package_id, 'context package')}.json",
-        "context package",
-    )
+    return load_context_package_record(root, package_id).to_dict()

@@ -29,12 +29,12 @@ from harness.orchestration.core import state_view
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
-    _read_object,
     _repo,
     _sanitise,
 )
 from harness.orchestration.core.workspace import _validate_branch
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _ledger_lock,
     _load_batch,
     _records_root,
@@ -58,7 +58,7 @@ def refresh_records(root: Path, record_id: str) -> list[JsonObject]:
     and target the previous one produced, starting from the record's own pair."""
     directory = _records_root(root) / IntegrationRefreshRecord.directory
     found = [
-        _read_object(path, "integration refresh record")
+        read_state_record(root, path, "integration refresh record")
         for path in state_view.glob(directory, "*.json")
     ]
     found = [item for item in found if item.get("integration_record_id") == record_id]
@@ -371,7 +371,7 @@ def write_refresh_record(
         release_gate.required_selection(repo, source),
     )
     if recorded.is_file():
-        return _read_object(recorded, "integration refresh record")
+        return read_state_record(ledger.root, recorded, "integration refresh record")
     _write_record(ledger, IntegrationRefreshRecord.from_dict(document))
     return document
 

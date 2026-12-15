@@ -34,8 +34,8 @@ from harness.orchestration.ledger.lifecycle import (
     LifecycleLedger,
     lock_environment,
     open_dispatch_statuses,
-    store_is_authority,
 )
+from harness.orchestration.ledger.repository import open_state_repository
 
 
 def ledger_status(args: argparse.Namespace) -> JsonObject:
@@ -53,11 +53,11 @@ def validate_ledger(args: argparse.Namespace) -> JsonObject:
     ``--full`` recomputes the audit chain of the runtime store from its genesis and compares every
     row with its audit records, never using the checkpoint; a file ledger keeps none."""
     from harness.orchestration.workflow.history import _validate_batch_integrity
-    from harness.orchestration.core.utils import _read_object
 
     repo = _repo(args)
     root = _state_root(args, repo)
     ledger = LifecycleLedger(root)
+    state_repo = open_state_repository(root, ledger=ledger)
     full = bool(getattr(args, "full", False))
     if not root.exists():
         return ledger.validate(full=full)
@@ -67,7 +67,7 @@ def validate_ledger(args: argparse.Namespace) -> JsonObject:
         if result["version"] in (LEDGER_VERSION, STORE_LEDGER_VERSION):
             records = ledger.records_root()
             for batch_id in cast(list[str], result["batches"]):
-                batch = _read_object(records / "batches" / f"{batch_id}.json", "batch")
+                batch = state_repo.read_record(f"batches/{batch_id}.json", "batch")
                 _validate_batch_integrity(root, batch)
                 if (
                     result["version"] == LEDGER_VERSION
@@ -111,11 +111,9 @@ _STORE_EPOCH_REMEDIES = {
 
 def _refuse_in_store_epoch(root: Path, command: str) -> None:
     """A command that rewrites the file ledger never reaches the runtime store."""
-    if store_is_authority(root):
-        raise CoordinatorError(
-            f"`ledger {command}` does not run in the runtime-store epoch",
-            remedy=_STORE_EPOCH_REMEDIES[command],
-        )
+    open_state_repository(root).refuse_in_runtime(
+        command, remedy=_STORE_EPOCH_REMEDIES[command]
+    )
 
 
 def migrate_ledger(args: argparse.Namespace) -> JsonObject:
@@ -260,7 +258,7 @@ def ledger_lock_status(args: argparse.Namespace) -> JsonObject:
     repo = _repo(args)
     ledger = LifecycleLedger(_state_root(args, repo))
     shown = _file_lock_status(ledger)
-    if store_is_authority(ledger.root):
+    if open_state_repository(ledger.root, ledger=ledger).capabilities.uses_runtime_qa_lease:
         shown["qa_lease"] = _store_qa_lease(repo)
     return shown
 
@@ -388,7 +386,7 @@ def release_ledger_lock(args: argparse.Namespace) -> JsonObject:
     ledger = LifecycleLedger(_state_root(args, repo))
     state = ledger.lock_state()
     if state is None:
-        if store_is_authority(ledger.root):
+        if open_state_repository(ledger.root, ledger=ledger).capabilities.uses_runtime_qa_lease:
             return _release_store_lease(args, repo, ledger)
         return {"released": False, "lock": None}
     if getattr(args, "force", False):

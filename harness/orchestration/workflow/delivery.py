@@ -59,7 +59,6 @@ from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
     _canonical,
-    _read_object,
     _repo,
     _safe_id,
     _sanitise,
@@ -70,8 +69,9 @@ from harness.orchestration.core.workspace import (
     _prepare_agent_inbox,
 )
 from harness.orchestration.ledger.ledger_ops import (
+    open_state_repository,
     read_state,
-    store_is_authority,
+    read_state_record,
     LedgerBusyError,
     _ledger_errors,
     _ledger_lock,
@@ -129,7 +129,7 @@ def _worker_brief_path(repo: Path, root: Path, dispatch: JsonObject) -> Path:
     copy is an integrity failure, not permission to change the approved worker contract.
     """
     name = f"{_safe_id(dispatch['dispatch_id'], 'dispatch')}.json"
-    if not store_is_authority(root):
+    if not open_state_repository(root).capabilities.exports_worker_briefs:
         return _records_root(root) / DispatchRecord.directory / name
     _prepare_agent_inbox(repo)
     path = storage_path(repo, "scratch", "briefs", name)
@@ -1096,7 +1096,7 @@ def _status_records(
     for path in state_view.glob(
         _records_root(root) / DispatchStatusRecord.directory, "dispatch-*.json"
     ):
-        status = _read_object(path, "dispatch status")
+        status = read_state_record(root, path, "dispatch status")
         if args.dispatch and status.get("dispatch_id") != args.dispatch:
             continue
         dispatch = _load_dispatch(root, cast(str, status.get("dispatch_id")))
@@ -1137,7 +1137,7 @@ def dispatch_status(args: argparse.Namespace) -> JsonObject:
     entries: list[JsonObject] | None = None
     lane: JsonObject | None = None
     # The runtime store is read, never written, by this view (ADR 0020, section 2).
-    from_store = store_is_authority(root)
+    from_store = open_state_repository(root, ledger=ledger).capabilities.supports_runtime_supervision
     # The execution of the named supervised dispatch is observed, and an ended one decides its
     # transition, before the view is read (ADR 0021, section 6).
     executions: dict[str, JsonObject | None] = {}

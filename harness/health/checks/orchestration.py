@@ -24,7 +24,6 @@ import hashlib
 import shutil
 import subprocess
 import sys
-from contextlib import nullcontext
 from pathlib import Path
 
 from harness.configuration import read_config_json
@@ -69,14 +68,14 @@ class _LedgerState:
     ) -> None:
         from harness.orchestration.core.constants import STATE_REL
         from harness.orchestration.core import state_view
-        from harness.orchestration.ledger.ledger_ops import read_state
         from harness.orchestration.ledger.lifecycle import (
             LedgerError,
             LifecycleLedger,
-            store_is_authority,
         )
+        from harness.orchestration.ledger.repository import open_state_repository
 
         self.ledger = LifecycleLedger(repo / STATE_REL)
+        state_repo = open_state_repository(self.ledger.root, ledger=self.ledger)
         self.error: str | None = None
         # The runtime error code behind `error`, so a check can tell an unavailable runtime.
         self.error_code: str | None = None
@@ -84,19 +83,14 @@ class _LedgerState:
         self.batches: list[JsonObject] = []
         self.dispatch_statuses: dict[str, JsonObject] = {}
         self.records_root: Path | None = None
-        if unavailable is not None and store_is_authority(self.ledger.root):
+        if unavailable is not None and state_repo.is_runtime_store:
             self.error = str(unavailable)
             code = getattr(unavailable, "code", None)
             self.error_code = code if isinstance(code, str) else None
             return
         try:
             # File health stays lock-free and never initializes an empty state directory.
-            reader = (
-                read_state(self.ledger, repo)
-                if store_is_authority(self.ledger.root)
-                else nullcontext()
-            )
-            with reader:
+            with state_repo.health_read_scope(repo):
                 self.status = self.ledger.status()
                 if self.needs_migration:
                     return
@@ -143,11 +137,11 @@ def _serve_fix(context: HealthContext) -> Fix:
     )
 
 
-def _store_is_authority(repo: Path) -> bool:
+def _state_repository(repo: Path):  # type: ignore[no-untyped-def]
     from harness.orchestration.core.constants import STATE_REL
-    from harness.orchestration.ledger.lifecycle import store_is_authority
+    from harness.orchestration.ledger.repository import open_state_repository
 
-    return store_is_authority(repo / STATE_REL)
+    return open_state_repository(repo / STATE_REL)
 
 
 _RUNTIME_STATUS_KEY = "orchestration.runtime_status"
@@ -201,7 +195,7 @@ def check_runtime(context: HealthContext) -> CheckResult:
     check_id = "orchestration.runtime"
     if not context.orchestration_enabled():
         return _skipped(check_id, context)
-    if not _store_is_authority(context.repo):
+    if not _state_repository(context.repo).is_runtime_store:
         return CheckResult(
             id=check_id,
             group="orchestration",
@@ -547,7 +541,7 @@ def check_orphaned_worktrees(context: HealthContext) -> CheckResult:
     from harness.storage import sandboxes_root, storage_root
 
     repo = context.repo
-    if _store_is_authority(repo) and _runtime_unavailable(context) is not None:
+    if _state_repository(repo).is_runtime_store and _runtime_unavailable(context) is not None:
         return CheckResult(
             id=check_id,
             group="orchestration",
@@ -635,7 +629,9 @@ def check_disposable_data(context: HealthContext) -> CheckResult:
     from harness.cleanup import plan_cleanup
 
     unavailable = (
-        _runtime_unavailable(context) if _store_is_authority(context.repo) else None
+        _runtime_unavailable(context)
+        if _state_repository(context.repo).is_runtime_store
+        else None
     )
     try:
         plan = plan_cleanup(
@@ -821,7 +817,7 @@ def check_worker_binaries(context: HealthContext) -> CheckResult:
     check_id = "orchestration.worker_binaries"
     if not context.orchestration_enabled():
         return _skipped(check_id, context)
-    if not _store_is_authority(context.repo):
+    if not _state_repository(context.repo).is_runtime_store:
         return CheckResult(
             id=check_id,
             group="orchestration",
