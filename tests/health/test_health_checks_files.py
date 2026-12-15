@@ -718,3 +718,32 @@ def test_check_verification_routing_warns_without_developer_commands(
 
     assert result.status == "warn"
     assert result.fix is not None
+
+
+def test_validate_project_data_rejects_empty_qa_command_and_non_finite_story_point_hours() -> None:
+    base = {
+        "language": "ru",
+        "base_branch": "main",
+        "branch_pattern": "^feature/issue-[0-9]+-.+",
+        "qa_gate_commands": ["pytest -q"],
+    }
+    problems: list[str] = []
+    project_files.validate_project_data({**base, "qa_gate_commands": ["pytest -q", ""]}, problems)
+    assert any("qa_gate_commands" in p for p in problems)
+
+    for bad_hours in (float("nan"), float("inf"), float("-inf")):
+        sp_problems: list[str] = []
+        project_files.validate_project_data(
+            {
+                **base,
+                "story_points": {
+                    "scale": [1, 2, 3],
+                    "fast_threshold": 1,
+                    "full_threshold": 3,
+                    "gray_zone": 2,
+                    "hours": {"1": bad_hours},
+                },
+            },
+            sp_problems,
+        )
+        assert any("story_points.hours" in p for p in sp_problems)

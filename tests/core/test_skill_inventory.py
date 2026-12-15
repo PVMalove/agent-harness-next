@@ -249,3 +249,29 @@ def test_mcp_oversized_answer_names_the_narrowing_of_its_tool(
 
     assert skills["error"]["message"].endswith("Filter the inventory by skill name.")
     assert artifacts["error"]["message"].endswith("Filter the inventory by kind.")
+
+
+def test_mcp_server_routes_via_registry_without_private_orchestration_imports() -> None:
+    import ast
+
+    from harness import mcp_server
+
+    tree = ast.parse(Path(mcp_server.__file__).read_text(encoding="utf-8"))
+    imported_modules: set[str] = set()
+    imported_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_modules.add(node.module)
+            if node.module.startswith("harness.orchestration"):
+                imported_names.update(alias.name for alias in node.names)
+    assert "argparse" not in imported_modules
+    assert not any(name.startswith("_") for name in imported_names)
+    assert set(mcp_server._TOOL_HANDLERS) == {
+        mcp_server.INVENTORY,
+        mcp_server.ARTIFACTS,
+        mcp_server.REPO_MAP,
+        mcp_server.CONTEXT,
+        mcp_server.QA,
+    }
