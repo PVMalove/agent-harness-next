@@ -2845,6 +2845,135 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         self._submit(brief["dispatch_id"], self._base_report(brief, "architect"))
         self._decide(batch_id, "accept")
 
+    # -- context_seeds of an architect report (issue #1425) ------------------------------------
+
+    def _live_architect_brief(self) -> JsonObject:
+        batch_id = self._create_batch()["batch_id"]
+        brief = cast(JsonObject, self._dispatch(batch_id, "architect")["brief"])
+        self._start(brief["dispatch_id"])
+        return brief
+
+    def _context_seeds_report(self, brief: JsonObject, paths: list[str]) -> JsonObject:
+        return self._base_report(
+            brief,
+            "architect",
+            context_seeds={"paths": paths, "reason": "the developer reads these files"},
+        )
+
+    def test_report_submit_refuses_context_seeds_over_the_starting_file_ceiling(
+        self,
+    ) -> None:
+        brief = self._live_architect_brief()
+        paths = [f"pkg/module_{index:02}.py" for index in range(31)]
+
+        with self.assertRaisesRegex(coordinator.CoordinatorError, "31 .*max_starting_files=30"):
+            self._submit(brief["dispatch_id"], self._context_seeds_report(brief, paths))
+
+    def test_report_submit_refuses_an_untracked_context_seed(self) -> None:
+        brief = self._live_architect_brief()
+
+        with self.assertRaisesRegex(
+            coordinator.CoordinatorError, "missing.py.*not tracked"
+        ):
+            self._submit(
+                brief["dispatch_id"],
+                self._context_seeds_report(brief, ["README.md", "missing.py"]),
+            )
+
+    def test_report_submit_refuses_a_context_seed_the_repo_map_policy_denies(
+        self,
+    ) -> None:
+        (self.repo / ".harness" / "orchestration.json").write_text(
+            json.dumps({"repo_map_policy": {"deny_paths": ["AGENTS.md"]}}),
+            encoding="utf-8",
+        )
+        brief = self._live_architect_brief()
+
+        with self.assertRaisesRegex(
+            coordinator.CoordinatorError, "AGENTS.md.*Repo Map policy"
+        ):
+            self._submit(
+                brief["dispatch_id"], self._context_seeds_report(brief, ["AGENTS.md"])
+            )
+
+    def test_report_submit_refuses_malformed_or_foreign_context_seeds(self) -> None:
+        brief = self._live_architect_brief()
+        for seeds, message in (
+            ({"paths": ["README.md"]}, "context_seeds must be"),
+            ({"paths": [], "reason": "why"}, "context_seeds.paths"),
+            ({"paths": ["docs/*.md"], "reason": "why"}, "literal"),
+            ({"paths": ["../README.md"], "reason": "why"}, "literal"),
+        ):
+            with (
+                self.subTest(seeds=seeds),
+                self.assertRaisesRegex(coordinator.CoordinatorError, message),
+            ):
+                self._submit(
+                    brief["dispatch_id"],
+                    self._base_report(brief, "architect", context_seeds=seeds),
+                )
+
+    def test_report_submit_accepts_valid_context_seeds(self) -> None:
+        brief = self._live_architect_brief()
+
+        receipt = self._submit(
+            brief["dispatch_id"], self._context_seeds_report(brief, ["README.md"])
+        )
+
+        self.assertEqual(receipt["dispatch_id"], brief["dispatch_id"])
+
+    def _developer_after_accepted_plan(
+        self, context_seeds: JsonObject | None
+    ) -> tuple[JsonObject, JsonObject]:
+        """The architect and developer briefs of a batch whose architect report carried a
+        commit plan, and ``context_seeds`` when given, and was accepted."""
+        architect = self._live_architect_brief()
+        plan = [
+            {
+                "id": "first",
+                "summary": "implement first",
+                "expected_paths": [".harness/orchestration/roles/architect.md", "services/**"],
+                "covers": [1],
+            }
+        ]
+        extra: JsonObject = {"commit_plan": plan}
+        if context_seeds is not None:
+            extra["context_seeds"] = context_seeds
+        self._submit(
+            architect["dispatch_id"],
+            self._base_report(architect, "architect", **extra),
+        )
+        self._decide(architect["batch_id"], "accept")
+        developer = cast(
+            JsonObject, self._dispatch(architect["batch_id"], "developer")["brief"]
+        )
+        return architect, developer
+
+    def test_accepted_context_seeds_give_the_developer_a_package_of_its_own(self) -> None:
+        architect, developer = self._developer_after_accepted_plan(
+            {"paths": ["README.md"], "reason": "the developer reads the readme"}
+        )
+
+        self.assertNotEqual(
+            developer["context_package_id"], architect["context_package_id"]
+        )
+        root = ledger_ops._state_root(self._args(), self.repo)
+        package = ledger_ops._load_context_package(root, developer["context_package_id"])
+        self.assertEqual(package["candidate_commit"], architect["snapshot_commit"])
+        self.assertEqual(
+            package["map_selection"]["seed_paths"][:2],
+            [".harness/orchestration/roles/architect.md", "README.md"],
+        )
+
+    def test_without_context_seeds_the_developer_reuses_the_architect_package(
+        self,
+    ) -> None:
+        architect, developer = self._developer_after_accepted_plan(None)
+
+        self.assertEqual(
+            developer["context_package_id"], architect["context_package_id"]
+        )
+
     def test_compact_report_receipt_leaves_full_decision_available(self) -> None:
         batch_id = self._create_batch()["batch_id"]
         brief = self._dispatch(batch_id, "architect")["brief"]
@@ -14659,6 +14788,26 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         self.assertEqual(roles.count("code-review"), 1)
         self.assertEqual(decisions._developer_retry_count(assessed), 0)
 
+    def test_the_assessment_of_a_rebased_candidate_names_qa_as_the_next_action(
+        self,
+    ) -> None:
+        """Issue #1438: the triggers still require a review, but the accepted review of the
+        origin covers the rebased copy; the output names the handoff, so a session that reads
+        only ``review_required`` does not dispatch a review the batch does not need."""
+        brief, _, head = self._run_rebaser(conflict=False)
+        self._decide(self.batch_id, "accept")
+        changed = git_utils._changed_files_between(
+            self.repo, brief["rebase_target_commit"], head
+        )
+
+        assessed = self._assess_with(
+            self.batch_id, head, changed, triggers=["transactions"]
+        )
+
+        self.assertTrue(assessed["review_required"])
+        self.assertEqual(assessed["next_action"], "qa")
+        self.assertEqual(self._batch_record(self.batch_id)["next_action"], "qa")
+
     def test_a_rebase_with_resolved_conflicts_goes_to_qa_without_a_new_review(
         self,
     ) -> None:
@@ -17036,6 +17185,45 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         )
         self.assertEqual(decided["next_action"], "architect")
 
+    def _narrowed_architect_round(self, item: JsonObject) -> JsonObject:
+        """One architect dispatch that reports ``item`` again, then batch auto-decide on it."""
+        architect = self._auto_dispatch("architect")
+        self._start(architect["dispatch_id"])
+        self._submit(
+            architect["dispatch_id"],
+            self._base_report(architect, "architect", incomplete_items=[item]),
+        )
+        return self._auto_decide()
+
+    def test_auto_decide_stops_a_narrowed_retry_that_repeats_its_items(self) -> None:
+        """Issue #1434: two narrowed-retry reports in a row repeat the same incomplete items
+        with the same evidence, so a third narrowed retry would loop; the policy stops."""
+        self._auto_batch()
+        item = {**INCOMPLETE_ITEM, "target_role": "architect"}
+        for _ in range(2):
+            self.assertEqual(
+                self._narrowed_architect_round(item)["route"], "narrowed-retry"
+            )
+        first_retry = self._batch_record(self.batch_id)["dispatches"][-1]["dispatch_id"]
+
+        stopped = self._narrowed_architect_round(item)
+
+        self._assert_stopped(stopped, "budget-exhausted", "narrowed-retry-repeated")
+        evidence = self._batch_record(self.batch_id)["auto_stop"]["evidence"]
+        self.assertEqual(evidence["previous_dispatch_id"], first_retry)
+        self.assertEqual(
+            [entry["brief_item"] for entry in evidence["incomplete_items"]],
+            [item["brief_item"]],
+        )
+        self.assertIn("batch decide", evidence["remedy"])
+
+    def test_auto_decide_keeps_narrowing_when_the_evidence_changes(self) -> None:
+        self._auto_batch()
+        item = {**INCOMPLETE_ITEM, "target_role": "architect"}
+        for reason in ("first reason", "second reason", "third reason"):
+            decided = self._narrowed_architect_round({**item, "reason": reason})
+            self.assertEqual(decided["route"], "narrowed-retry")
+
     def test_auto_decide_reruns_a_review_that_bypassed_a_block(self) -> None:
         developer = self._auto_developer_brief()
         candidate, changed = self._developer_commit("x")
@@ -17623,6 +17811,151 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
             decided["coordinator_decisions"][-1]["carried_items_gap"],
             ["review-finding-1"],
         )
+
+    def test_a_third_review_with_new_findings_stops_instead_of_a_fix_forward(self) -> None:
+        """Issue #1438: each fix-forward review finds a new warning, so the policy stops after
+        two review retries in a row instead of spending the developer budget on a third."""
+        developer = self._auto_developer_brief()
+        self._patch_config(retry_policy={"max_developer_retries": 5})
+        candidate, changed = self._developer_commit("x")
+        self._submit(
+            developer["dispatch_id"],
+            self._developer_report(
+                developer, candidate, changed, risk_triggers=["transactions"]
+            ),
+        )
+        self.assertEqual(self._auto_decide()["next_action"], "risk-assessment")
+        self._assess(self.batch_id, candidate, changed)
+        base = self._batch_record(self.batch_id)["base_commit"]
+        reviews = []
+        for round_ in range(3):
+            review = self._auto_dispatch("code-review", candidate=candidate)
+            reviews.append(review["dispatch_id"])
+            self._start(review["dispatch_id"], checkout=self.worktree)
+            # Each finding names the line the last fix added: a regression of that fix.
+            finding = {
+                **self.SPEC_WARNING,
+                "summary": f"new defect {round_}",
+                "evidence": f"services/x.py:{round_ + 1}",
+            }
+            self._submit(
+                review["dispatch_id"],
+                self._base_report(
+                    review,
+                    "code-review",
+                    review={
+                        "candidate_commit": candidate,
+                        "scope": review["review_scope"],
+                        **self._axes(("clean", []), ("warning", [finding])),
+                    },
+                ),
+            )
+            if round_ == 2:
+                break
+            decided = self._auto_decide()
+            self.assertEqual(decided.get("route"), "fix-forward", (round_, decided))
+            retry = self._auto_dispatch("developer")
+            self._start(retry["dispatch_id"])
+            candidate = self._commit_file(
+                "services/x.py", f"fix: close defect {round_}", f"FIXED = {round_}\n"
+            )
+            changed = git_utils._changed_files_between(self.repo, base, candidate)
+            self._submit(
+                retry["dispatch_id"],
+                self._developer_report(
+                    retry,
+                    candidate,
+                    changed,
+                    commit_map=self._commit_map([(candidate, retry["commit_plan"][0])]),
+                    risk_triggers=["transactions"],
+                ),
+            )
+            self.assertEqual(self._auto_decide()["next_action"], "risk-assessment")
+            self._assess(self.batch_id, candidate, changed)
+        spent = decisions._developer_retry_count(self._batch_record(self.batch_id))
+
+        result = self._auto_decide()
+
+        self._assert_stopped(result, "budget-exhausted", "review-retry-repeated")
+        stored = self._batch_record(self.batch_id)
+        evidence = stored["auto_stop"]["evidence"]
+        self.assertEqual(
+            [item["dispatch_id"] for item in evidence["reviews"]], reviews
+        )
+        self.assertEqual(
+            [item["findings"][0]["summary"] for item in evidence["reviews"]],
+            ["new defect 0", "new defect 1", "new defect 2"],
+        )
+        self.assertIn("--to architect", evidence["remedy"])
+        self.assertEqual(decisions._developer_retry_count(stored), spent)
+
+    def test_a_delta_review_with_only_late_findings_stops_for_a_human(self) -> None:
+        """Issue #1438: after a fix-forward, the delta-review closes the carried finding but
+        reports a new warning on a line the fix did not change; it is a late finding, not a
+        regression, so the policy stops instead of spending a developer retry on it."""
+        developer = self._auto_developer_brief()
+        candidate, changed = self._developer_commit("x")
+        self._submit(
+            developer["dispatch_id"],
+            self._developer_report(
+                developer, candidate, changed, risk_triggers=["transactions"]
+            ),
+        )
+        self.assertEqual(self._auto_decide()["next_action"], "risk-assessment")
+        self._assess(self.batch_id, candidate, changed)
+        review = self._auto_dispatch("code-review", candidate=candidate)
+        self._start(review["dispatch_id"], checkout=self.worktree)
+        self._submit(
+            review["dispatch_id"],
+            self._base_report(
+                review,
+                "code-review",
+                review={
+                    "candidate_commit": candidate,
+                    "scope": review["review_scope"],
+                    **self._axes(("clean", []), ("warning", [dict(self.SPEC_WARNING)])),
+                },
+            ),
+        )
+        self.assertEqual(self._auto_decide()["route"], "fix-forward")
+        retry = self._auto_dispatch("developer")
+        self._start(retry["dispatch_id"])
+        fix = self._commit_file("services/x.py", "fix: pin the marker")
+        base = self._batch_record(self.batch_id)["base_commit"]
+        fixed = git_utils._changed_files_between(self.repo, base, fix)
+        self._submit(
+            retry["dispatch_id"],
+            self._developer_report(
+                retry,
+                fix,
+                fixed,
+                commit_map=self._commit_map([(fix, retry["commit_plan"][0])]),
+                risk_triggers=["transactions"],
+            ),
+        )
+        self.assertEqual(self._auto_decide()["next_action"], "risk-assessment")
+        self._assess(self.batch_id, fix, fixed)
+        delta = self._auto_dispatch("code-review", candidate=fix)
+        self.assertEqual(delta["delta_review_scope"]["mode"], "delta")
+        self._start(delta["dispatch_id"], checkout=self.worktree)
+        late = {**self.SPEC_WARNING, "summary": "the value is not validated"}
+        report = self._review_report(delta, {"review-finding-1": "closed"})
+        report["review"]["spec"] = {
+            **report["review"]["spec"],
+            "severity": "warning",
+            "findings": [late],
+        }
+        self._submit(delta["dispatch_id"], report)
+        spent = decisions._developer_retry_count(self._batch_record(self.batch_id))
+
+        result = self._auto_decide()
+
+        self._assert_stopped(result, "no-automatic-route", "review-late-findings")
+        stored = self._batch_record(self.batch_id)
+        evidence = stored["auto_stop"]["evidence"]
+        self.assertEqual(evidence["findings"], [late])
+        self.assertEqual(evidence["changed_lines"], {"services/x.py": [[2, 2]]})
+        self.assertEqual(decisions._developer_retry_count(stored), spent)
 
     @file_ledger_source
     def test_auto_runs_from_batch_create_to_accepted_publish_without_a_human(

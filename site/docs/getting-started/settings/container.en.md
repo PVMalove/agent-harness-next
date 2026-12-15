@@ -89,7 +89,7 @@ It does not install Rust, gcc or an agent CLI.
 This template adds Rust from a chosen official Rust image, gcc/libc6-dev and Claude Code.
 `jq` and `uv` come from the base. Save it as `Dockerfile.worker` in your project.
 All versions are explicit choices: a Rust image tag/digest, compatible Debian package versions
-and a CLI version. Building this repository's runtime needs Rust ≥ 1.89; other projects set
+and a CLI version. Building this repository's runtime needs Rust ≥ 1.100.1; other projects set
 their own requirements.
 
 ```dockerfile {.ah-code-wrap}

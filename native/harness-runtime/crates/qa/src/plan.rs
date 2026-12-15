@@ -64,8 +64,13 @@ pub struct RunPlan {
     pub groups: Vec<Group>,
 }
 
+/// The name suffixes of a run's own objects after `<base>-`: its internal network, its sidecar and
+/// its Podman egress network (`engine::argv::{internal_network_name, sidecar_name,
+/// egress_network_name}`). A command container may not take one.
+pub const RESERVED_QA_SUFFIXES: [&str; 3] = ["net", "proxy", "egress-net"];
+
 /// Whether a stage id may name a container: lower-case letters, digits, `.`, `_` and `-`, at most
-/// 63 characters, starting with a letter or digit; `net` and `proxy` name the run's own objects.
+/// 63 characters, starting with a letter or digit, and none of [`RESERVED_QA_SUFFIXES`].
 pub fn valid_stage_id(stage_id: &str) -> bool {
     let bytes = stage_id.as_bytes();
     !bytes.is_empty()
@@ -74,7 +79,7 @@ pub fn valid_stage_id(stage_id: &str) -> bool {
         && bytes.iter().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
         })
-        && !matches!(stage_id, "net" | "proxy")
+        && !RESERVED_QA_SUFFIXES.contains(&stage_id)
 }
 
 fn command_of(value: &Value) -> Result<QaCommand, String> {

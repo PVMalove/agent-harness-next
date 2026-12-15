@@ -366,3 +366,27 @@ fn the_outcome_names_what_the_rollback_did() {
         }))
     );
 }
+
+#[test]
+fn a_rollback_mark_whose_generation_is_not_a_plain_name_is_refused_without_a_change() {
+    for bad in ["../generations", "/abs", "./x", "C:foo"] {
+        let repo = cut_over("bad-mark");
+        let cut_over_pointer = fs::read(repo.state().join("ledger.json")).unwrap();
+        rolled_back(&repo);
+        // A crash after step 8, with a generation in the mark that leaves `generations/`.
+        fs::write(repo.state().join("ledger.json"), &cut_over_pointer).unwrap();
+        let mut mark = json_file(&repo, "AUTHORITY.json");
+        mark["generation"] = json!(bad);
+        fs::write(repo.state().join("AUTHORITY.json"), canonical_json(&mark)).unwrap();
+        let before = tree(&repo);
+
+        let error = run(&repo.root, &approval()).unwrap_err();
+
+        assert_eq!(error.exit_code(), 4, "{bad}: {error}");
+        assert!(
+            error.to_string().contains("not a plain name"),
+            "{bad}: {error}"
+        );
+        assert_eq!(tree(&repo), before, "{bad}");
+    }
+}

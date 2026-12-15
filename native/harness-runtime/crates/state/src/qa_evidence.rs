@@ -688,7 +688,7 @@ fn run_chain(
             "the QA log has no stage-evidence trailer",
         ));
     };
-    if !document_path.starts_with(QA_ARTIFACTS) {
+    if !crate::read::valid_path(&document_path) || !document_path.starts_with(QA_ARTIFACTS) {
         return Ok(unverifiable(
             &log_path,
             "the trailer links a document outside qa-artifacts",

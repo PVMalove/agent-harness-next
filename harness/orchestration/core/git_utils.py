@@ -298,6 +298,45 @@ def _changed_files_between(repo: Path, base: str, candidate: str) -> list[str]:
     return _nul_separated_paths(output)
 
 
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def _changed_new_lines(
+    repo: Path, base: str, candidate: str
+) -> dict[str, list[tuple[int, int]]]:
+    """The line ranges of ``candidate`` that the diff from ``base`` changed, per file (issue
+    #1438). A pure deletion names the two lines around it; a deleted file names nothing."""
+    output = _git(
+        repo,
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-renames",
+        base,
+        candidate,
+        "--",
+    )
+    changed: dict[str, list[tuple[int, int]]] = {}
+    path: str | None = None
+    for line in output.splitlines():
+        if line.startswith("+++ "):
+            # Git ends the name with a tab when it holds a space.
+            name = line[4:].rstrip("\t")
+            path = name[2:] if name.startswith("b/") else None
+            continue
+        hunk = HUNK.match(line)
+        if hunk is None or path is None:
+            continue
+        start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
+        changed.setdefault(path, []).append(
+            (start, start + 1) if count == 0 else (start, start + count - 1)
+        )
+    return dict(sorted(changed.items()))
+
+
 def _commits_between(repo: Path, base: str, candidate: str) -> list[str]:
     """Return the ordered first-parent candidate commits after an immutable snapshot."""
     return [

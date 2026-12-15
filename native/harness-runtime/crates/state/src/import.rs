@@ -68,28 +68,30 @@ fn insert_typed(
         } => {
             repairs.extend(repair::apply(spec, path, &mut record));
             let params = spec.split(&id, record);
-            connection.execute(&spec.insert_sql(), rusqlite::params_from_iter(params))?;
+            connection
+                .prepare_cached(&spec.insert_sql())?
+                .execute(rusqlite::params_from_iter(params))?;
         }
         Target::QaLease(record) => {
             let [kind, owner, acquired_at, expires_at] = crate::schema::lease_owner(&record);
-            connection.execute(
-                "INSERT INTO qa_lane (id, body_json, owner_kind, owner_id, acquired_at, expires_at,
+            connection
+                .prepare_cached(
+                    "INSERT INTO qa_lane (id, body_json, owner_kind, owner_id, acquired_at, expires_at,
                                       heartbeat_at)
                  VALUES (1, ?1, ?2, ?3, ?4, ?5, ?4)",
-                params![
+                )?
+                .execute(params![
                     Value::Object(record).to_string(),
                     kind,
                     owner,
                     acquired_at,
                     expires_at
-                ],
-            )?;
+                ])?;
         }
         Target::QaQueue { id, record } => {
-            connection.execute(
-                "INSERT INTO qa_queue (id, body_json) VALUES (?1, ?2)",
-                params![id, Value::Object(record).to_string()],
-            )?;
+            connection
+                .prepare_cached("INSERT INTO qa_queue (id, body_json) VALUES (?1, ?2)")?
+                .execute(params![id, Value::Object(record).to_string()])?;
         }
         Target::Audit | Target::Artifact | Target::Record { .. } => {}
     }
@@ -103,16 +105,22 @@ fn insert_files(connection: &Connection, legacy: &LegacyState) -> Result<Vec<Rep
         match classify(&file.path, &file.bytes) {
             Target::Audit => {}
             Target::Record { collection, record } => {
-                connection.execute(
-                    "INSERT INTO record (path, collection, body_json) VALUES (?1, ?2, ?3)",
-                    params![file.path, collection, Value::Object(record).to_string()],
-                )?;
+                connection
+                    .prepare_cached(
+                        "INSERT INTO record (path, collection, body_json) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![
+                        file.path,
+                        collection,
+                        Value::Object(record).to_string()
+                    ])?;
             }
             Target::Artifact => {
-                connection.execute(
-                    "INSERT INTO artifact (path, bytes, sha256) VALUES (?1, ?2, ?3)",
-                    params![file.path, file.bytes, sha256_hex(&file.bytes)],
-                )?;
+                connection
+                    .prepare_cached(
+                        "INSERT INTO artifact (path, bytes, sha256) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![file.path, file.bytes, sha256_hex(&file.bytes)])?;
             }
             typed => insert_typed(
                 connection,
@@ -136,36 +144,43 @@ fn insert_other_generations(connection: &Connection, legacy: &LegacyState) -> Re
         if audit_paths.contains(&full) {
             continue;
         }
-        connection.execute(
-            "INSERT INTO legacy_generation (generation, path, bytes, sha256) VALUES (?1, ?2, ?3, ?4)",
-            params![
+        connection
+            .prepare_cached(
+                "INSERT INTO legacy_generation (generation, path, bytes, sha256) VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![
                 other.generation,
                 other.file.path,
                 other.file.bytes,
                 sha256_hex(&other.file.bytes)
-            ],
-        )?;
+            ])?;
     }
     Ok(())
 }
 
-fn insert_audit(connection: &Connection, legacy: &LegacyState) -> Result<()> {
-    for (path, bytes) in legacy.audit_files() {
-        connection.execute(
-            "INSERT INTO legacy_audit (path, bytes, sha256, record_sha256_valid) VALUES (?1, ?2, ?3, ?4)",
-            params![
+/// `entries` is [`manifest_entries`] of `legacy`: the same audit files in the same order, so the
+/// hash of each file is taken from it rather than computed again.
+fn insert_audit(
+    connection: &Connection,
+    legacy: &LegacyState,
+    entries: &[(String, String)],
+) -> Result<()> {
+    for ((path, bytes), (_, sha256)) in legacy.audit_files().into_iter().zip(entries) {
+        connection
+            .prepare_cached(
+                "INSERT INTO legacy_audit (path, bytes, sha256, record_sha256_valid) VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![
                 path,
                 bytes,
-                sha256_hex(bytes),
+                sha256,
                 i64::from(audit_record_is_valid(bytes))
-            ],
-        )?;
+            ])?;
     }
-    for (path, sha256) in manifest_entries(legacy) {
-        connection.execute(
-            "INSERT INTO import_manifest (path, sha256) VALUES (?1, ?2)",
-            params![path, sha256],
-        )?;
+    for (path, sha256) in entries {
+        connection
+            .prepare_cached("INSERT INTO import_manifest (path, sha256) VALUES (?1, ?2)")?
+            .execute(params![path, sha256])?;
     }
     Ok(())
 }
@@ -182,7 +197,8 @@ pub fn import(
     approval: &Approval,
 ) -> Result<Imported> {
     let mut connection = schema::create(db_path)?;
-    let (manifest_json, manifest_sha256) = manifest(legacy);
+    let entries = manifest_entries(legacy);
+    let (manifest_json, manifest_sha256) = manifest_of(&entries);
     {
         let transaction = connection.transaction()?;
         // The files come in path order, so a status can precede its dispatch: the foreign keys
@@ -200,7 +216,7 @@ pub fn import(
         }
         let repairs = insert_files(&transaction, legacy)?;
         insert_other_generations(&transaction, legacy)?;
-        insert_audit(&transaction, legacy)?;
+        insert_audit(&transaction, legacy, &entries)?;
         audit::append(
             &transaction,
             at,
@@ -208,7 +224,7 @@ pub fn import(
             &json!({
                 "generation": legacy.pointer.generation,
                 "manifest_sha256": manifest_sha256,
-                "files": manifest_entries(legacy).len(),
+                "files": entries.len(),
                 "approved_by": approval.approved_by,
                 "approved_at": approval.approved_at,
                 "reason": approval.reason,

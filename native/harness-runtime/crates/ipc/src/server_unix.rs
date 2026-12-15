@@ -16,10 +16,10 @@ use contracts::FrameError;
 
 use crate::lifetime::Lifetime;
 use crate::paths::RuntimePaths;
-use crate::peer::{PeerId, own_uid, peer_pid, peer_uid, same_user};
+use crate::peer::{PeerId, own_uid, peer_credentials, same_user};
 use crate::server::{
-    ACCEPT_POLL, IDLE_TIMEOUT, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
-    secure_directory, serve_connection, take_lock,
+    ACCEPT_POLL, Limits, PURGE_INTERVAL, Purge, ServeLog, StartError, io_context,
+    remove_if_present, secure_directory, serve_connection, spawn_connection, take_lock,
 };
 use crate::session::Shared;
 use crate::token::generate_token;
@@ -34,8 +34,12 @@ pub struct Server {
     shutdown: Arc<AtomicBool>,
     /// How often the accept loop purges the batches marked `deleting` (ADR 0048).
     purge_interval: Duration,
-    /// The journal of the background purge.
+    /// The journal of the background purge and of the refused connection threads.
     log: ServeLog,
+    /// The timeout and the number of the connections.
+    limits: Limits,
+    /// How often the accept loop asks whether an owned runtime is still needed.
+    lifetime_check: Duration,
     /// Holds the exclusive lock of this repository's runtime until the server is dropped.
     _lock: File,
     /// A shared lock on the runtime directory: `systemd-tmpfiles` never ages a directory that a
@@ -72,7 +76,7 @@ impl Server {
         let lock = take_lock(&paths)?;
         remove_stale_socket(&paths.socket)?;
         let token = generate_token().map_err(io_context("cannot read the random source"))?;
-        write_token(&paths.token, &token)?;
+        write_token(&paths.token, token.expose())?;
         let listener = UnixListener::bind(&paths.socket).map_err(io_context(format!(
             "cannot bind {}",
             paths.socket.display()
@@ -98,6 +102,8 @@ impl Server {
             shutdown: Arc::default(),
             purge_interval: PURGE_INTERVAL,
             log: ServeLog::stderr(),
+            limits: Limits::default(),
+            lifetime_check: LIFETIME_CHECK,
             _lock: lock,
             _directory: directory,
         })
@@ -114,6 +120,27 @@ impl Server {
     #[must_use]
     pub fn with_serve_log(mut self, log: Box<dyn Write + Send>) -> Self {
         self.log = ServeLog::to(log);
+        self
+    }
+
+    /// Close a connection that sends nothing, or reads no answer, for `timeout` instead of 30 s.
+    #[must_use]
+    pub fn with_io_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.io_timeout = timeout;
+        self
+    }
+
+    /// Ask whether an owned runtime is still needed every `interval` instead of once a second.
+    #[must_use]
+    pub fn with_lifetime_check(mut self, interval: Duration) -> Self {
+        self.lifetime_check = interval;
+        self
+    }
+
+    /// Serve at most `max` connections at once instead of 64.
+    #[must_use]
+    pub fn with_max_connections(mut self, max: usize) -> Self {
+        self.limits.max_connections = max;
         self
     }
 
@@ -153,18 +180,23 @@ impl Server {
         while !stop.load(Ordering::Relaxed) && !self.shutdown.load(Ordering::Relaxed) {
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    let shared = Arc::clone(&self.shared);
-                    let shutdown = Arc::clone(&self.shutdown);
-                    // Counted on the accept thread, so the exit decision below sees it.
-                    let counted = self.shared.lifetime.connection();
-                    thread::spawn(move || {
-                        let _counted = counted;
-                        // A broken connection ends its own thread, never the server.
-                        let _ = serve_unix_stream(stream, own, &shared, &shutdown);
-                    });
+                    // A socket that cannot be prepared is closed; the loop goes on.
+                    if prepare(&stream, self.limits.io_timeout).is_ok() {
+                        // Counted on the accept thread, so the exit decision below sees it.
+                        spawn_connection(
+                            stream,
+                            &self.limits,
+                            &self.shared,
+                            &self.shutdown,
+                            &self.log,
+                            move |stream, shared, shutdown| {
+                                serve_unix_stream(stream, own, shared, shutdown)
+                            },
+                        );
+                    }
                 }
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    if checked.elapsed() >= LIFETIME_CHECK {
+                    if checked.elapsed() >= self.lifetime_check {
                         checked = Instant::now();
                         if self.no_longer_needed(checked) {
                             let _ = fs::remove_file(&self.paths.socket);
@@ -218,27 +250,12 @@ fn hold_directory(dir: &Path) -> Result<File, StartError> {
 
 /// With the lock held, a socket file in the way is left by a runtime that died.
 fn remove_stale_socket(socket: &Path) -> Result<(), StartError> {
-    match fs::remove_file(socket) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(io_context(format!(
-            "cannot remove the stale socket {}",
-            socket.display()
-        ))(err)),
-    }
+    remove_if_present(socket, "cannot remove the stale socket")
 }
 
 /// Write the token to a new file that is `0600` from its creation.
 fn write_token(path: &Path, token: &str) -> Result<(), StartError> {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => {
-            return Err(io_context(format!("cannot replace {}", path.display()))(
-                err,
-            ));
-        }
-    }
+    remove_if_present(path, "cannot replace")?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -249,20 +266,26 @@ fn write_token(path: &Path, token: &str) -> Result<(), StartError> {
         .map_err(io_context(format!("cannot write {}", path.display())))
 }
 
-/// Prepare an accepted Unix socket, check its peer and serve it.
+/// Make an accepted Unix socket block, whatever the listener's mode was, and bound its reads and
+/// writes by `timeout`: a client that never reads its answers cannot hold a thread.
+fn prepare(stream: &UnixStream, timeout: Duration) -> io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))
+}
+
+/// Check the peer of a prepared Unix socket and serve it.
 fn serve_unix_stream(
     mut stream: UnixStream,
     own: PeerId,
     shared: &Shared,
     shutdown: &AtomicBool,
 ) -> Result<(), FrameError> {
-    // The accepted socket must block, whatever the listener's mode was.
-    stream.set_nonblocking(false).map_err(FrameError::Io)?;
-    stream
-        .set_read_timeout(Some(IDLE_TIMEOUT))
-        .map_err(FrameError::Io)?;
-    let permitted = peer_uid(&stream).is_ok_and(|uid| same_user(uid, own));
-    let pid = peer_pid(&stream);
+    let credentials = peer_credentials(&stream);
+    let permitted = credentials
+        .as_ref()
+        .is_ok_and(|credentials| same_user(credentials.uid, own));
+    let pid = credentials.ok().and_then(|credentials| credentials.pid);
     serve_connection(&mut stream, permitted, pid, shared, shutdown)
 }
 
@@ -287,11 +310,9 @@ mod tests {
 
     use super::*;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("hr-dir-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    fn scratch(name: &str) -> crate::test_scratch::TempDir {
+        let dir = crate::test_scratch::scratch(&format!("hr-dir-{name}"));
+        fs::set_permissions(&*dir, fs::Permissions::from_mode(0o700)).unwrap();
         dir
     }
 
@@ -307,7 +328,6 @@ mod tests {
         secure_directory(&dir, own_uid()).unwrap();
 
         assert_eq!(mode(&dir), 0o700);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -321,7 +341,6 @@ mod tests {
 
         assert!(matches!(outcome, Err(StartError::ForeignDirectory(_))));
         assert_eq!(mode(&dir), 0o700);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -339,7 +358,6 @@ mod tests {
         assert_eq!(refused.code(), contracts::ErrorCode::UnauthorizedPeer);
         assert!(refused.remedy().contains("chmod 700"));
         assert_eq!(mode(&dir), 0o755);
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -357,14 +375,13 @@ mod tests {
             matches!(&outcome, Err(StartError::UnsafeDirectory { reason, .. }) if reason.contains("symbolic link")),
             "{outcome:?}"
         );
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn a_parent_that_others_may_write_needs_the_sticky_bit() {
         let base = scratch("parent");
         let dir = base.join("harness");
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        fs::set_permissions(&*base, fs::Permissions::from_mode(0o777)).unwrap();
 
         let outcome = secure_directory(&dir, own_uid());
 
@@ -372,9 +389,8 @@ mod tests {
             matches!(&outcome, Err(StartError::UnsafeDirectory { reason, .. }) if reason.contains("sticky")),
             "{outcome:?}"
         );
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o1777)).unwrap();
+        fs::set_permissions(&*base, fs::Permissions::from_mode(0o1777)).unwrap();
         secure_directory(&dir, own_uid()).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
-        let _ = fs::remove_dir_all(&base);
+        fs::set_permissions(&*base, fs::Permissions::from_mode(0o700)).unwrap();
     }
 }

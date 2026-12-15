@@ -5,7 +5,8 @@
    depth. Every `via` names the kind and confidence of its edge; a reference of a package before
    schema version 5 is `name-ref`/`unknown`. A version 5 package also records the files the map
    left out (`excluded`, `selection`), the graph depth and the memory budget; for an older one they
-   are empty or null. `general` compares the task map with the general map (built without seeds)
+   are empty or null. A package recorded since the Repo Map names its reasons also records the
+   Repo Map's own tokens and the package budget. `general` compares the task map with the general map (built without seeds)
    of the same commit, or is null. Ticket seeds are not recorded. */
 import { count, exact, flag, isObject, list, nullable, string } from "./ledger";
 import type { Check } from "./ledger";
@@ -16,9 +17,18 @@ export type GraphEdge = "imports" | "imported_by" | "references" | "referenced_b
 /** Repo Map edge kinds; `name-ref` is a reference whose kind the package did not record. */
 export type EdgeKind = "import" | "unique-name-ref" | "ambiguous-name-ref" | "name-ref";
 export type EdgeConfidence = "high" | "medium" | "low" | "unknown";
-/** `budget`: the Repo Map left the file out for its token budget; `no-path`: no edge reaches it
-    from the starting files within the graph depth. */
-export type ExclusionReason = "budget" | "no-path";
+/** As the Repo Map named it: `budget`, the file did not fit its token budget; `unreachable`, no
+    edge reaches it from the seeds. `no-path`: the file is in the Repo Map, but no edge reaches it
+    from the starting files within the graph depth of the package. */
+export type ExclusionReason = "budget" | "unreachable" | "no-path";
+/** The one Russian label of each reason, the i18n key of both Repo Map views, and the
+    `MapSelection` count of it. */
+export const EXCLUSIONS: readonly [reason: ExclusionReason, label: string, count: "budget_excluded" | "unreachable" | "no_path"][] = [
+  ["budget", "не хватило бюджета токенов", "budget_excluded"],
+  ["unreachable", "нет пути от seeds", "unreachable"],
+  ["no-path", "вне графа пакета", "no_path"],
+];
+export const exclusionLabel = (reason: ExclusionReason): string => EXCLUSIONS.find(([item]) => item === reason)![1];
 
 export interface GraphVia {
   /** The file one step closer to the seeds. */
@@ -37,8 +47,11 @@ export interface MapSelection {
   /** Files of the Repo Map, and of them the files of the recorded graph (the task map). */
   repo_map_files: number | null;
   included: number | null;
+  /** Files left out per `ExclusionReason`: `budget`, `unreachable` and `no-path`; the first two
+      are null for a package recorded before the Repo Map named its reasons. */
   budget_excluded: number | null;
   unreachable: number | null;
+  no_path: number | null;
   /** `excluded` names at most 200 files. */
   excluded_truncated: boolean;
 }
@@ -108,8 +121,11 @@ export interface ContextMap {
   related_tests: string[];
   memory: { status: string | null; diagnostic: string | null; pointers: MemoryPointer[] };
   budgets: {
-    /** The batch's pinned `repo_map_policy.max_tokens`. */
+    /** The Repo Map's own estimate against the batch's pinned `repo_map_policy.max_tokens`. */
     repo_map_max_tokens: number | null;
+    repo_map_tokens: number | null;
+    /** The package budget the symbol graph (`map_tokens`) is measured against. */
+    package_max_tokens: number | null;
     /** Estimates of the recorded symbol graph and of the memory section. */
     map_tokens: number;
     memory_tokens: number;
@@ -124,7 +140,7 @@ export interface ContextMap {
 const EDGES: readonly unknown[] = ["imports", "imported_by", "references", "referenced_by"];
 const KINDS: readonly unknown[] = ["import", "unique-name-ref", "ambiguous-name-ref", "name-ref"];
 const CONFIDENCES: readonly unknown[] = ["high", "medium", "low", "unknown"];
-const REASONS: readonly unknown[] = ["budget", "no-path"];
+const REASONS: readonly unknown[] = EXCLUSIONS.map(([reason]) => reason);
 const SEEDS: readonly unknown[] = ["changed", "required", "preflight", "neighbour", "other"];
 const integer: Check = (value) => Number.isSafeInteger(value);
 const any: Check = () => true;
@@ -174,6 +190,7 @@ const snapshot = exact({
       included: maybeCount,
       budget_excluded: maybeCount,
       unreachable: maybeCount,
+      no_path: maybeCount,
       excluded_truncated: flag,
     }),
   ),
@@ -201,6 +218,8 @@ const snapshot = exact({
   }),
   budgets: exact({
     repo_map_max_tokens: nullable(count),
+    repo_map_tokens: maybeCount,
+    package_max_tokens: maybeCount,
     map_tokens: count,
     memory_tokens: count,
     package_tokens: any,

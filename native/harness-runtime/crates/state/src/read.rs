@@ -20,10 +20,10 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-use crate::authority::{Epoch, STORE_NAME, epoch};
+use crate::authority::{Epoch, epoch, epoch_and_reader};
 use crate::project::{Spec, spec_of};
 
 /// The largest answer: a frame holds 16 MiB, and the answer keeps room for the envelope.
@@ -152,11 +152,31 @@ fn names(payload: &Value, key: &str) -> Result<Vec<String>, ReadError> {
     }
 }
 
+/// A relative path of plain names joined by `/`: no empty, `.` or `..` part, no root, no `\\` and
+/// no `:`, so it names the same file under its root on every platform (no drive, no NTFS stream).
 pub(crate) fn valid_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !path.contains('\\')
-        && !path.split('/').any(|part| part.is_empty() || part == "..")
+    !path.is_empty() && !path.contains(['\\', ':']) && path.split('/').all(valid_name)
+}
+
+/// One plain file name: exactly one normal component of a path, and nothing else.
+pub(crate) fn valid_name(name: &str) -> bool {
+    let mut parts = std::path::Path::new(name).components();
+    !name.contains(['/', '\\', ':'])
+        && matches!(
+            (parts.next(), parts.next()),
+            (Some(std::path::Component::Normal(part)), None) if part == name
+        )
+}
+
+/// The legacy audit record stored at `path`: the import kept only JSON objects there.
+fn legacy_audit(path: &str, text: &str) -> Result<Map<String, Value>, ReadError> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(record)) => Ok(record),
+        _ => Err(ReadError::Store {
+            message: format!("the legacy audit record {path} is not a JSON object"),
+            busy: false,
+        }),
+    }
 }
 
 fn parse(body: &str) -> Result<Map<String, Value>, ReadError> {
@@ -197,7 +217,7 @@ fn typed_rows(
             .select_sql()
             .replace("ORDER BY id", "WHERE id = ?1 ORDER BY id"),
     };
-    let mut statement = connection.prepare(&sql)?;
+    let mut statement = connection.prepare_cached(&sql)?;
     let mut rows = match only {
         None => statement.query([])?,
         Some(id) => statement.query([id])?,
@@ -325,7 +345,7 @@ fn table_rows(
     argument: Option<&str>,
     mut accept: impl FnMut(String, String, Option<i64>) -> Result<(), ReadError>,
 ) -> Result<(), ReadError> {
-    let mut statement = connection.prepare(sql)?;
+    let mut statement = connection.prepare_cached(sql)?;
     let has_revision = statement.column_count() > 2;
     let mut rows = match argument {
         None => statement.query([])?,
@@ -357,7 +377,7 @@ fn chain_rows(
         None => "SELECT seq, at, action, details_json, record_sha256 FROM audit ORDER BY seq",
         Some(_) => "SELECT seq, at, action, details_json, record_sha256 FROM audit WHERE seq = ?1",
     };
-    let mut statement = connection.prepare(sql)?;
+    let mut statement = connection.prepare_cached(sql)?;
     let mut rows = match only {
         None => statement.query([])?,
         Some(seq) => statement.query([seq])?,
@@ -369,10 +389,11 @@ fn chain_rows(
         record.insert("audit_id".to_owned(), Value::String(chain_name(seq)));
         record.insert("at".to_owned(), Value::String(row.get(1)?));
         record.insert("action".to_owned(), Value::String(row.get(2)?));
-        record.insert(
-            "details".to_owned(),
-            serde_json::from_str(&details).unwrap_or(Value::Null),
-        );
+        let details = serde_json::from_str(&details).map_err(|err| ReadError::Store {
+            message: format!("the details of the audit record seq {seq} are not JSON: {err}"),
+            busy: false,
+        })?;
+        record.insert("details".to_owned(), details);
         record.insert("record_sha256".to_owned(), Value::String(row.get(4)?));
         found.add(format!("audit/{}.json", chain_name(seq)), record, None);
     }
@@ -399,10 +420,8 @@ fn collection(
             "SELECT path, CAST(bytes AS TEXT) FROM legacy_audit ORDER BY path",
             None,
             |path, text, _| {
-                if let Some(relative) = path.strip_prefix(&prefix)
-                    && let Ok(Value::Object(record)) = serde_json::from_str::<Value>(&text)
-                {
-                    found.add(relative.to_owned(), record, None);
+                if let Some(relative) = path.strip_prefix(&prefix) {
+                    found.add(relative.to_owned(), legacy_audit(&path, &text)?, None);
                 }
                 Ok(())
             },
@@ -496,16 +515,11 @@ fn one_path(
         ["audit", name] if stem(name).is_some() => {
             let stored = format!("generations/{selected}/{path}");
             let text: Option<String> = connection
-                .query_row(
-                    "SELECT CAST(bytes AS TEXT) FROM legacy_audit WHERE path = ?1",
-                    [&stored],
-                    |row| row.get(0),
-                )
+                .prepare_cached("SELECT CAST(bytes AS TEXT) FROM legacy_audit WHERE path = ?1")?
+                .query_row([&stored], |row| row.get(0))
                 .optional()?;
-            if let Some(text) = text
-                && let Ok(Value::Object(record)) = serde_json::from_str::<Value>(&text)
-            {
-                found.add(path.to_owned(), record, None);
+            if let Some(text) = text {
+                found.add(path.to_owned(), legacy_audit(&stored, &text)?, None);
             }
             return Ok(());
         }
@@ -551,13 +565,17 @@ fn meta(connection: &Connection, key: &str) -> Result<String, ReadError> {
         .map_err(ReadError::from)
 }
 
-fn attached(state: &Path) -> Result<(), ReadError> {
-    match epoch(state) {
-        Epoch::Store(_) => Ok(()),
-        Epoch::FileLedger => Err(ReadError::NotAttached(
+/// The read-only connection that checked the store of `state` as the authority.
+pub(crate) fn reader(state: &Path) -> Result<Connection, ReadError> {
+    match epoch_and_reader(state) {
+        (Epoch::Store(_), Some(connection)) => Ok(connection),
+        (Epoch::FileLedger, _) => Err(ReadError::NotAttached(
             "the file ledger is the authority of this repository".to_owned(),
         )),
-        Epoch::Inconsistent(reason) => Err(ReadError::NotAttached(reason)),
+        (Epoch::Inconsistent(reason), _) => Err(ReadError::NotAttached(reason)),
+        (Epoch::Store(_), None) => Err(ReadError::NotAttached(
+            "the runtime store has no reader".to_owned(),
+        )),
     }
 }
 
@@ -678,34 +696,34 @@ pub fn wanted(payload: Option<&Value>, extra: &[&str]) -> Result<Wanted, ReadErr
 /// # Errors
 /// See [`ReadError`].
 pub fn open(state: &Path) -> Result<Snapshot, ReadError> {
-    attached(state)?;
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch("BEGIN")?;
-    // An ordinary command verifies the audit records after the checkpoint (ADR 0020, section 4).
-    crate::audit::verify_tail(&connection).map_err(ReadError::Broken)?;
-    let revision: i64 =
-        connection.query_row("SELECT COALESCE(MAX(seq), 0) FROM audit", [], |row| {
-            row.get(0)
-        })?;
-    let generation_revision: i64 = connection.query_row(
-        "SELECT COALESCE((SELECT revision FROM generation WHERE id = 1), 0)",
-        [],
-        |row| row.get(0),
-    )?;
-    let selected = meta(&connection, "selected_generation")?;
-    Ok(Snapshot {
-        connection,
-        revision: u64::try_from(revision).unwrap_or(0),
-        generation_revision: u64::try_from(generation_revision).unwrap_or(0),
-        selected,
-    })
+    Snapshot::begin(reader(state)?)
 }
 
 impl Snapshot {
+    /// Begin the read transaction on `connection`, a read-only connection of the store: `BEGIN`
+    /// and the first `SELECT`s.
+    fn begin(connection: Connection) -> Result<Self, ReadError> {
+        connection.execute_batch("BEGIN")?;
+        // An ordinary command verifies the audit records after the checkpoint (ADR 0020, section 4).
+        crate::audit::verify_tail(&connection).map_err(ReadError::Broken)?;
+        let revision: i64 =
+            connection.query_row("SELECT COALESCE(MAX(seq), 0) FROM audit", [], |row| {
+                row.get(0)
+            })?;
+        let generation_revision: i64 = connection.query_row(
+            "SELECT COALESCE((SELECT revision FROM generation WHERE id = 1), 0)",
+            [],
+            |row| row.get(0),
+        )?;
+        let selected = meta(&connection, "selected_generation")?;
+        Ok(Self {
+            connection,
+            revision: u64::try_from(revision).unwrap_or(0),
+            generation_revision: u64::try_from(generation_revision).unwrap_or(0),
+            selected,
+        })
+    }
+
     /// The records `wanted` names, as the store was when the snapshot was opened.
     ///
     /// # Errors
@@ -715,11 +733,10 @@ impl Snapshot {
         if let Some(page) = &wanted.page {
             return paginate(answer, page, MAX_ANSWER_BYTES);
         }
-        let size: usize = answer
-            .records
-            .iter()
-            .map(|(path, record)| path.len() + record.to_string().len())
-            .sum();
+        let mut size = 0;
+        for (path, record) in &answer.records {
+            size += path.len() + json_len(record)?;
+        }
         if size > MAX_ANSWER_BYTES {
             return Err(ReadError::TooLarge);
         }
@@ -825,11 +842,40 @@ fn page_of(members: &Map<String, Value>) -> Result<Option<Page>, ReadError> {
     Ok(Some(Page { after, limit }))
 }
 
+/// Counts the bytes written to it and keeps none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The length of the compact JSON of `value`, as `value.to_string()` writes it, without the text.
+///
+/// # Errors
+/// `Store` when the value cannot be serialised.
+fn json_len(value: &Value) -> Result<usize, ReadError> {
+    let mut count = ByteCount(0);
+    serde_json::to_writer(&mut count, value).map_err(|err| ReadError::Store {
+        message: format!("the answer cannot be serialised: {err}"),
+        busy: false,
+    })?;
+    Ok(count.0)
+}
+
 /// The bytes a record takes in an answer: its path, its JSON and the revision of its row.
-fn answer_bytes(path: &str, record: &Value, revision: Option<&Value>) -> usize {
-    path.len()
-        + record.to_string().len()
-        + revision.map_or(0, |revision| path.len() + revision.to_string().len())
+fn answer_bytes(path: &str, record: &Value, revision: Option<&Value>) -> Result<usize, ReadError> {
+    let revision = match revision {
+        Some(revision) => path.len() + json_len(revision)?,
+        None => 0,
+    };
+    Ok(path.len() + json_len(record)? + revision)
 }
 
 /// One page of `answer`: the records after `page.after` in path order, at most `page.limit` of
@@ -857,7 +903,7 @@ fn paginate(answer: Answer, page: &Page, budget: usize) -> Result<Answer, ReadEr
             continue;
         }
         let row_revision = revisions.remove(&path);
-        let bytes = answer_bytes(&path, &record, row_revision.as_ref());
+        let bytes = answer_bytes(&path, &record, row_revision.as_ref())?;
         if kept.len() == limit || size + bytes > budget {
             if kept.is_empty() {
                 return Err(ReadError::TooLarge);
@@ -899,9 +945,9 @@ pub fn read(
     payload: Option<&Value>,
     expected_revision: Option<u64>,
 ) -> Result<Answer, ReadError> {
-    attached(state)?;
+    let connection = reader(state)?;
     let wanted = wanted(payload, &[])?;
-    let snapshot = open(state)?;
+    let snapshot = Snapshot::begin(connection)?;
     if let Some(expected) = expected_revision
         && expected != snapshot.revision
     {
@@ -916,10 +962,49 @@ pub fn read(
 }
 
 #[cfg(test)]
+mod path_tests {
+    use super::valid_path;
+
+    #[test]
+    fn a_record_path_is_relative_and_made_of_plain_names_only() {
+        for bad in [
+            "", ".", "..", "../x", "/abs", "./x", "a/./b", "a/../b", "a//b", "a/", "C:foo",
+            "a/b:c", "a\\b",
+        ] {
+            assert!(!valid_path(bad), "{bad:?}");
+        }
+        for good in ["a", "batches/b.json", "qa-artifacts/x.log", "a/.hidden"] {
+            assert!(valid_path(good), "{good:?}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use serde_json::{Map, Value, json};
 
-    use super::{Answer, Page, ReadError, paginate};
+    use super::{Answer, Page, ReadError, json_len, paginate};
+
+    #[test]
+    fn the_counted_length_is_the_length_of_the_written_text() {
+        let values = [
+            serde_json::from_str::<Value>(
+                r#"{"big": 123456789012345678901234567890, "f": 1.50, "neg": -0}"#,
+            )
+            .unwrap(),
+            json!({"текст": "ünïcödé 🦀", "nested": [1, null, true, {"k": "v"}]}),
+            json!("control \u{1} \u{1f} tab\t quote\" backslash\\ \u{7f}"),
+            json!([]),
+            json!(7),
+        ];
+        for value in values {
+            assert_eq!(
+                json_len(&value).unwrap(),
+                value.to_string().len(),
+                "{value}"
+            );
+        }
+    }
 
     fn answer(records: &[(&str, Value)]) -> Answer {
         Answer {

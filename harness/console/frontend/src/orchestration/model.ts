@@ -1,7 +1,7 @@
 /* The readings of orchestration.snapshot that the v4 Orchestration tabs share (docs/rfc/web-console-v4.md
    R7): stage and batch states, ages, the batch a page opens first and the role-progress segments.
    Every figure is the server's; these helpers only sort, count and word the served lists. */
-import type { OrchestrationSnapshot, StageHead } from "../ws/ledger";
+import type { BatchSummary, OrchestrationSnapshot, StageHead } from "../ws/ledger";
 import type { HistoryBatch } from "./progress";
 import { liveSteps } from "./format";
 
@@ -14,6 +14,12 @@ export type DotTone = "ok" | "warn" | "err" | "idle" | "live";
 export const ageSeconds = (iso: string, now: number): number | null => {
   const at = Date.parse(iso);
   return Number.isNaN(at) ? null : Math.max(0, (now - at) / 1000);
+};
+/** How long a finished batch took, from creation to completion; null while it is open or the
+    server gives no completion time. */
+export const batchDurationSeconds = (batch: BatchSummary): number | null => {
+  const end = Date.parse(batch.completed_at ?? "");
+  return Number.isNaN(end) ? null : ageSeconds(batch.created_at, end);
 };
 const stageTime = (stage: StageHead): string => stage.at || stage.started_at;
 export const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);

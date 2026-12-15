@@ -121,6 +121,24 @@ pub fn labels_argv(labels: &Labels) -> Vec<String> {
     .collect()
 }
 
+/// Parents before the roots nested in them, so a nested mount is never hidden; then by path.
+fn sort_mounts(mounts: &mut [(String, bool)]) {
+    mounts.sort_by(|(a, _), (b, _)| {
+        (Path::new(a).components().count(), a).cmp(&(Path::new(b).components().count(), b))
+    });
+}
+
+/// One `--mount` bind per entry, read-only unless it is written.
+fn push_mounts(argv: &mut Vec<String>, mounts: &[(String, bool)]) {
+    for (path, write) in mounts {
+        argv.push("--mount".to_owned());
+        argv.push(format!(
+            "type=bind,source={path},target={path}{}",
+            if *write { "" } else { ",readonly" }
+        ));
+    }
+}
+
 /// One bind mount per plan root, read-write when any requirement writes it; parents come before
 /// the roots nested in them, so a nested mount is never hidden.
 pub fn mounts(requirements: &[Requirement]) -> Vec<(String, bool)> {
@@ -131,10 +149,42 @@ pub fn mounts(requirements: &[Requirement]) -> Vec<(String, bool)> {
             None => access.push((item.path.clone(), item.write)),
         }
     }
-    access.sort_by(|(a, _), (b, _)| {
-        (Path::new(a).components().count(), a).cmp(&(Path::new(b).components().count(), b))
-    });
+    sort_mounts(&mut access);
     access
+}
+
+/// What every worker-like container shares: the identity of a worker, no capabilities, no new
+/// privileges, the tmpfs home and the fixed environment.
+fn push_worker_common(
+    argv: &mut Vec<String>,
+    engine: Kind,
+    mode: Mode,
+    selinux: bool,
+    user: HostUser,
+) {
+    argv.extend(identity_argv(engine, mode, selinux, user, true));
+    argv.extend(owned(&[
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--tmpfs",
+    ]));
+    argv.push(format!("{CONTAINER_HOME}:rw,exec,nosuid,nodev,mode=1777"));
+    for (name, value) in FIXED_ENV {
+        argv.extend(["--env".to_owned(), format!("{name}={value}")]);
+    }
+}
+
+/// The proxy URL of the sidecar named `proxy` and the loopback bypass.
+fn push_proxy_env(argv: &mut Vec<String>, proxy: &str) {
+    let url = format!("http://{proxy}:{PROXY_PORT}");
+    for name in PROXY_URL_ENV_NAMES {
+        argv.extend(["--env".to_owned(), format!("{name}={url}")]);
+    }
+    for name in PROXY_BYPASS_ENV_NAMES {
+        argv.extend(["--env".to_owned(), format!("{name}={PROXY_BYPASS}")]);
+    }
 }
 
 /// The options that keep host file ownership for the engine mode, then SELinux.
@@ -167,9 +217,19 @@ pub fn identity_argv(
 /// The exact `<engine> create` of the approved worker: plan roots only, no direct network, and
 /// every plan environment name as `--env NAME` without a value, and every cache variable as
 /// `--env NAME=<pinned cache path>`.
-pub fn create_argv(spec: &Spec<'_>) -> Vec<String> {
+///
+/// # Errors
+/// The plan has no `checkout` root or the spec has no command.
+pub fn create_argv(spec: &Spec<'_>) -> Result<Vec<String>, String> {
     let plan = spec.plan;
     let dispatch = &spec.labels.dispatch;
+    let checkout = plan
+        .root("checkout")
+        .ok_or("the plan has no checkout root to work in")?;
+    let (program, args) = spec
+        .command
+        .split_first()
+        .ok_or("the launch has no command to run")?;
     let hosts = !plan.hosts.is_empty();
     let engine = plan.engine;
     let mut argv = owned(&[engine.as_str(), "create", "--pull", "never", "--name"]);
@@ -180,32 +240,9 @@ pub fn create_argv(spec: &Spec<'_>) -> Vec<String> {
     } else {
         "none".to_owned()
     });
-    argv.extend(identity_argv(
-        engine,
-        spec.mode,
-        spec.selinux,
-        spec.user,
-        true,
-    ));
-    argv.extend(owned(&[
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges",
-        "--tmpfs",
-    ]));
-    argv.push(format!("{CONTAINER_HOME}:rw,exec,nosuid,nodev,mode=1777"));
-    for (name, value) in FIXED_ENV {
-        argv.extend(["--env".to_owned(), format!("{name}={value}")]);
-    }
+    push_worker_common(&mut argv, engine, spec.mode, spec.selinux, spec.user);
     if hosts {
-        let url = format!("http://{}:{PROXY_PORT}", proxy_name(dispatch));
-        for name in PROXY_URL_ENV_NAMES {
-            argv.extend(["--env".to_owned(), format!("{name}={url}")]);
-        }
-        for name in PROXY_BYPASS_ENV_NAMES {
-            argv.extend(["--env".to_owned(), format!("{name}={PROXY_BYPASS}")]);
-        }
+        push_proxy_env(&mut argv, &proxy_name(dispatch));
     }
     for name in &plan.environment {
         argv.extend(["--env".to_owned(), name.clone()]);
@@ -215,23 +252,13 @@ pub fn create_argv(spec: &Spec<'_>) -> Vec<String> {
     }
     argv.extend(labels_argv(spec.labels));
     argv.push("--workdir".to_owned());
-    argv.push(plan.root("checkout").unwrap_or_default().to_owned());
-    for (path, write) in mounts(&plan.requirements) {
-        argv.push("--mount".to_owned());
-        argv.push(format!(
-            "type=bind,source={path},target={path}{}",
-            if write { "" } else { ",readonly" }
-        ));
-    }
+    argv.push(checkout.to_owned());
+    push_mounts(&mut argv, &mounts(&plan.requirements));
     // The image is the pinned id, never the tag: a retag after approval cannot change it.
-    let (program, args) = spec
-        .command
-        .split_first()
-        .map_or(("", &[][..]), |(program, args)| (program.as_str(), args));
-    argv.extend(["--entrypoint".to_owned(), program.to_owned()]);
+    argv.extend(["--entrypoint".to_owned(), program.clone()]);
     argv.push(spec.worker_image_id.to_owned());
     argv.extend(args.iter().cloned());
-    argv
+    Ok(argv)
 }
 
 /// The `<engine> network create` of the internal network of the objects named after `base`: no
@@ -253,7 +280,17 @@ pub fn egress_network_argv(spec: &Spec<'_>, base: &str) -> Vec<String> {
 
 /// The `<engine> create` of the egress sidecar of the objects named after `base` from its pinned
 /// id, on their internal network.
-pub fn proxy_argv(spec: &Spec<'_>, base: &str, upstream: &[(String, Ipv4Addr)]) -> Vec<String> {
+///
+/// # Errors
+/// The spec has no pinned sidecar image id.
+pub fn proxy_argv(
+    spec: &Spec<'_>,
+    base: &str,
+    upstream: &[(String, Ipv4Addr)],
+) -> Result<Vec<String>, String> {
+    let image = spec
+        .proxy_image_id
+        .ok_or("the plan has hosts but no pinned proxy image")?;
     let engine = spec.plan.engine;
     let mut argv = owned(&[engine.as_str(), "create", "--pull", "never", "--name"]);
     argv.push(sidecar_name(base));
@@ -287,8 +324,8 @@ pub fn proxy_argv(spec: &Spec<'_>, base: &str, upstream: &[(String, Ipv4Addr)]) 
         argv.extend(["--add-host".to_owned(), format!("{host}:{address}")]);
     }
     argv.extend(labels_argv(spec.labels));
-    argv.push(spec.proxy_image_id.unwrap_or_default().to_owned());
-    argv
+    argv.push(image.to_owned());
+    Ok(argv)
 }
 
 /// The host and port of an upstream proxy URL that need a name lookup: `None` for an empty or
@@ -354,7 +391,21 @@ pub struct QaRun<'a> {
 /// The exact foreground `<engine> run --rm --init` of one QA command: the worker's identity,
 /// capabilities, home, environment and labels, the run's own network and mounts, and the pinned
 /// image id; never detached, privileged, restarted or given a volume.
-pub fn qa_run_argv(run: &QaRun<'_>, stage_id: &str, command: &QaCommand) -> Vec<String> {
+///
+/// # Errors
+/// An argv command without words.
+pub fn qa_run_argv(
+    run: &QaRun<'_>,
+    stage_id: &str,
+    command: &QaCommand,
+) -> Result<Vec<String>, String> {
+    let (entrypoint, args) = match command {
+        QaCommand::Shell(text) => ("/bin/sh".to_owned(), vec!["-c".to_owned(), text.clone()]),
+        QaCommand::Argv(words) => words
+            .split_first()
+            .map(|(first, rest)| (first.clone(), rest.to_vec()))
+            .ok_or("the QA command has no words to run")?,
+    };
     let mut argv = owned(&[
         run.engine.as_str(),
         "run",
@@ -371,32 +422,9 @@ pub fn qa_run_argv(run: &QaRun<'_>, stage_id: &str, command: &QaCommand) -> Vec<
     } else {
         "none".to_owned()
     });
-    argv.extend(identity_argv(
-        run.engine,
-        run.mode,
-        run.selinux,
-        run.user,
-        true,
-    ));
-    argv.extend(owned(&[
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges",
-        "--tmpfs",
-    ]));
-    argv.push(format!("{CONTAINER_HOME}:rw,exec,nosuid,nodev,mode=1777"));
-    for (name, value) in FIXED_ENV {
-        argv.extend(["--env".to_owned(), format!("{name}={value}")]);
-    }
+    push_worker_common(&mut argv, run.engine, run.mode, run.selinux, run.user);
     if run.hosts {
-        let url = format!("http://{}:{PROXY_PORT}", sidecar_name(run.base));
-        for name in PROXY_URL_ENV_NAMES {
-            argv.extend(["--env".to_owned(), format!("{name}={url}")]);
-        }
-        for name in PROXY_BYPASS_ENV_NAMES {
-            argv.extend(["--env".to_owned(), format!("{name}={PROXY_BYPASS}")]);
-        }
+        push_proxy_env(&mut argv, &sidecar_name(run.base));
     }
     // A name the run sets itself keeps the run's value, never the host's.
     for name in run
@@ -413,26 +441,10 @@ pub fn qa_run_argv(run: &QaRun<'_>, stage_id: &str, command: &QaCommand) -> Vec<
     argv.push("--workdir".to_owned());
     argv.push(run.workdir.to_owned());
     let mut mounts = run.mounts.to_vec();
-    mounts.sort_by(|(a, _), (b, _)| {
-        (Path::new(a).components().count(), a).cmp(&(Path::new(b).components().count(), b))
-    });
-    for (path, write) in mounts {
-        argv.push("--mount".to_owned());
-        argv.push(format!(
-            "type=bind,source={path},target={path}{}",
-            if write { "" } else { ",readonly" }
-        ));
-    }
-    let (entrypoint, args) = match command {
-        QaCommand::Shell(text) => ("/bin/sh".to_owned(), vec!["-c".to_owned(), text.clone()]),
-        QaCommand::Argv(words) => words
-            .split_first()
-            .map_or_else(Default::default, |(first, rest)| {
-                (first.clone(), rest.to_vec())
-            }),
-    };
+    sort_mounts(&mut mounts);
+    push_mounts(&mut argv, &mounts);
     argv.extend(["--entrypoint".to_owned(), entrypoint]);
     argv.push(run.image_id.to_owned());
     argv.extend(args);
-    argv
+    Ok(argv)
 }

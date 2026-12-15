@@ -951,8 +951,8 @@
     },
     {
       "choices": [],
-      "default": 10,
-      "description": "Максимальное количество стартовых файлов в Context Package.",
+      "default": 30,
+      "description": "Потолок, а не целевое число стартовых файлов в Context Package: seeds берутся в порядке брифа, отрезанные потолком пути записываются в map_selection.seeds_truncated.",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,

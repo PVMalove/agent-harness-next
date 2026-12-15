@@ -11,70 +11,39 @@ mod common;
 mod windows_job;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::ops::Deref;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use contracts::{ErrorBody, ErrorCode, ExecutionState, PROTOCOL_VERSION, Request};
+use common::TestRepo;
+use contracts::{ErrorBody, ErrorCode, ExecutionState};
 use platform_ffi::{Job, JobAccess, Process, current_user_sid};
-use rusqlite::Connection;
 use serde_json::{Value, json};
-use state::canonical::{canonical_json, object_sha256, sha256_hex};
-use state::executions::{self, Execution};
+use state::executions::Execution;
 use supervisor::{Supervisor, job};
 use windows_job::Expected;
 
 const DISPATCH: &str = "dispatch-11111111-0000-4000-8000-000000000001";
-const FIXTURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../state/tests/fixtures/legacy_v3"
-);
 const SLEEPER: &str = "import os, time\nprint(os.environ['HARNESS_OPERATION_ID'], flush=True)\nwhile True: time.sleep(0.1)";
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
 
 /// A repository cut over to the store, whose developer dispatch is dispatched with `argv` as its
 /// launch spec; the job of the execution is terminated at the end.
 struct Repo {
-    root: PathBuf,
+    repo: TestRepo,
+}
+
+impl Deref for Repo {
+    type Target = TestRepo;
+
+    fn deref(&self) -> &TestRepo {
+        &self.repo
+    }
 }
 
 impl Repo {
     fn new(name: &str, argv: &[&str], docker: bool) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("hr-supervisor-win-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let state = root.join(".harness/orchestration/state");
-        copy_tree(Path::new(FIXTURE), &state);
-        let generation = state.join("generations/generation-7a4a6d6e");
-        fs::remove_file(generation.join("qa-lane/lease.json")).unwrap();
-        fs::remove_file(generation.join("qa-lane/queue/00000000000000000001-dispatch.json"))
-            .unwrap();
-        state::migrate::run(&root, &common::approval()).unwrap();
-        let repo = Self { root };
-        let connection = repo.store();
-        let body = |table: &str| -> serde_json::Map<String, Value> {
-            let text: String = connection
-                .query_row(
-                    &format!("SELECT body_json FROM {table} WHERE id = ?1"),
-                    [DISPATCH],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            serde_json::from_str(&text).unwrap()
-        };
-        let mut brief = body("dispatch");
+        let repo = TestRepo::cut_over("hr-supervisor-win", name);
+        let (mut brief, mut status) = repo.records(DISPATCH);
         brief.insert("resolved_transport".to_owned(), json!("external"));
         // The tests run in parallel: each brief, so each operation id and job name, is its own.
         brief.insert("test_case".to_owned(), json!(name));
@@ -90,64 +59,28 @@ impl Repo {
             );
         }
         common::pin_hook_policy(&mut brief, &Value::Null);
-        let mut status = body("dispatch_status");
         status.insert(
             "launch".to_owned(),
             json!({"argv": argv, "cwd": std::env::temp_dir()}),
         );
-        connection
-            .execute(
-                "UPDATE dispatch SET body_json = ?2 WHERE id = ?1",
-                [DISPATCH, &Value::Object(brief).to_string()],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "UPDATE dispatch_status SET state = 'dispatched', body_json = ?2 WHERE id = ?1",
-                [DISPATCH, &Value::Object(status).to_string()],
-            )
-            .unwrap();
-        repo
-    }
-
-    fn state(&self) -> PathBuf {
-        self.root.join(".harness/orchestration/state")
-    }
-
-    fn store(&self) -> Connection {
-        Connection::open(self.state().join("runtime.db")).unwrap()
+        repo.write_records(DISPATCH, brief, status, "dispatched");
+        Self { repo }
     }
 
     fn execution(&self) -> Option<Execution> {
-        executions::of_dispatch(&self.store(), DISPATCH).unwrap()
+        self.repo.execution(DISPATCH)
     }
 
     fn operation_id(&self) -> String {
-        let (brief, _) = executions::dispatch_records(&self.store(), DISPATCH)
-            .unwrap()
-            .unwrap();
-        sha256_hex(canonical_json(&json!([DISPATCH, object_sha256(&brief), 1])).as_bytes())
+        self.repo.operation_id(DISPATCH, 1)
     }
 
     fn launch(&self, supervisor: &Arc<Supervisor>) -> Result<Value, ErrorBody> {
-        let deadline = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis()
-            + 30_000;
-        supervisor.launch(&Request {
-            protocol_version: PROTOCOL_VERSION,
-            operation_id: self.operation_id(),
-            operation: "execution.launch".to_owned(),
-            request_deadline: u64::try_from(deadline).unwrap(),
-            batch_id: None,
-            dispatch_id: None,
-            candidate_sha: None,
-            plan_digest: None,
-            expected_revision: None,
-            fencing_token: None,
-            payload: Some(json!({"dispatch_id": DISPATCH})),
-        })
+        supervisor.launch(&common::request(
+            "execution.launch",
+            self.operation_id(),
+            json!({"dispatch_id": DISPATCH}),
+        ))
     }
 
     /// Wait up to `seconds` until the execution is in `state`, and return it.

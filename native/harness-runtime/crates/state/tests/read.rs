@@ -528,6 +528,69 @@ mod snapshots {
     }
 
     #[test]
+    fn concurrent_opens_never_hold_more_snapshots_than_the_limit() {
+        let (repo, _) = migrated("snapshot-race");
+        let state = repo.state();
+        let registry = Registry::with_limits(Duration::from_secs(60), Duration::from_secs(60), 2);
+        let threads = 16;
+        let start = std::sync::Barrier::new(threads);
+
+        let opened = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        registry.read(&state, Some(&json!({"snapshot": "open"})), None)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .filter(Result::is_ok)
+                .count()
+        });
+
+        assert!(
+            opened <= 2,
+            "{opened} snapshots were opened over the limit 2"
+        );
+        assert!(registry.len() <= 2, "{} entries", registry.len());
+    }
+
+    /// The test hook that fails `state.read:in-snapshot` is process-wide, so the scenario runs in
+    /// a child process of this test binary that alone has the variable.
+    #[test]
+    fn an_open_that_fails_after_its_snapshot_leaves_no_entry() {
+        const STEP: &str = "state.read:in-snapshot";
+        if std::env::var("HARNESS_RUNTIME_TEST_FAIL_AT").as_deref() != Ok(STEP) {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "snapshots::an_open_that_fails_after_its_snapshot_leaves_no_entry",
+                    "--test-threads=1",
+                ])
+                .env("HARNESS_RUNTIME_TEST_FAIL_AT", STEP)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let (repo, _) = migrated("snapshot-hook");
+        let state = repo.state();
+        let registry = Registry::default();
+
+        let error = registry
+            .read(&state, Some(&json!({"snapshot": "open"})), None)
+            .unwrap_err();
+
+        assert!(matches!(error, ReadError::Store { .. }), "{error:?}");
+        assert_eq!(registry.len(), 0);
+        open(&registry, &state);
+        assert_eq!(registry.len(), 1);
+    }
+
+    #[test]
     fn a_read_without_a_snapshot_keeps_the_global_revision_check() {
         let (repo, _) = migrated("snapshot-compat");
         let state = repo.state();
@@ -715,5 +778,97 @@ mod page {
                 "{payload}: {result:?}"
             );
         }
+    }
+}
+
+fn store_of(repo: &Repo) -> rusqlite::Connection {
+    rusqlite::Connection::open(repo.state().join("runtime.db")).unwrap()
+}
+
+fn refused_as_store(result: Result<state::read::Answer, ReadError>) -> String {
+    match result {
+        Err(ReadError::Store {
+            message,
+            busy: false,
+        }) => message,
+        Err(other) => panic!("not a store error: {other:?}"),
+        Ok(answer) => panic!("answered {} records", answer.records.len()),
+    }
+}
+
+#[test]
+fn corrupt_details_of_the_audit_chain_are_refused_loudly() {
+    let (repo, _) = migrated("corrupt-chain");
+    // The checkpoint covers the record, so only the projection of the chain reads it again.
+    store_of(&repo)
+        .execute_batch(
+            "INSERT OR REPLACE INTO audit_checkpoint (id, seq, chain_sha256)
+                 SELECT 1, seq, chain_sha256 FROM audit WHERE seq = 1;
+             UPDATE audit SET details_json = '{not json' WHERE seq = 1;",
+        )
+        .unwrap();
+
+    let message = refused_as_store(read(
+        &repo.state(),
+        Some(&json!({"paths": ["audit/audit-chain-000000000001.json"]})),
+        None,
+    ));
+
+    assert!(message.contains("seq 1"), "{message}");
+}
+
+#[test]
+fn a_legacy_audit_record_that_is_not_an_object_is_refused_loudly() {
+    let (repo, _) = migrated("corrupt-legacy-audit");
+    let answer = read(
+        &repo.state(),
+        Some(&json!({"collections": ["audit"]})),
+        None,
+    )
+    .unwrap();
+    let relative = answer
+        .records
+        .keys()
+        .find(|path| !path.starts_with("audit/audit-chain-"))
+        .unwrap()
+        .clone();
+    let connection = store_of(&repo);
+    let path: String = connection
+        .query_row(
+            "SELECT path FROM legacy_audit WHERE path LIKE '%/' || ?1",
+            [&relative],
+            |row| row.get(0),
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE legacy_audit SET bytes = CAST('[1]' AS BLOB) WHERE path = ?1",
+            [&path],
+        )
+        .unwrap();
+
+    let collection = refused_as_store(read(
+        &repo.state(),
+        Some(&json!({"collections": ["audit"]})),
+        None,
+    ));
+    let named = refused_as_store(read(
+        &repo.state(),
+        Some(&json!({"paths": [relative]})),
+        None,
+    ));
+
+    assert!(collection.contains(&path), "{collection}");
+    assert!(named.contains(&path), "{named}");
+}
+
+#[test]
+fn a_path_that_leaves_the_store_or_names_a_drive_is_malformed() {
+    let (repo, _) = migrated("bad-paths");
+
+    for bad in ["../x.json", "/abs.json", "./x.json", "C:foo.json"] {
+        let error = read(&repo.state(), Some(&json!({"paths": [bad]})), None).unwrap_err();
+
+        assert!(matches!(error, ReadError::Malformed(_)), "{bad}: {error:?}");
     }
 }

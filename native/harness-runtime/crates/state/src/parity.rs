@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use crate::canonical::{canonical_json, object_sha256, sha256_hex};
@@ -23,6 +23,7 @@ use crate::error::{Error, Result};
 use crate::export::{Generation, ROLLBACK_ACTION};
 use crate::import::manifest;
 use crate::legacy::{LegacyState, Pointer, audit_record_is_valid, is_direct, parse_object};
+use crate::open::{Access, store_open};
 use crate::project::SPECS;
 use crate::repair::rule_fields;
 use crate::route::{Target, classify};
@@ -313,10 +314,7 @@ fn is_recorded_repair(repair: Option<&RecordedRepair>, legacy: &Entry, row: &Ent
 /// # Errors
 /// `Error::Invariant` names the paths that differ; an unreadable store is `Error::Interrupted`.
 pub fn check(legacy: &LegacyState, db_path: &Path) -> Result<()> {
-    let connection = Connection::open_with_flags(
-        db_path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let connection = store_open(db_path, Access::Raw, None)?;
     connection.pragma_update(None, "query_only", true)?;
     let mut differences = Vec::new();
     let expected = legacy_side(legacy);

@@ -8,8 +8,9 @@ use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use contracts::{
@@ -21,8 +22,27 @@ use crate::session::{Session, Shared};
 
 /// How long the accept loop waits between checks of the stop flag.
 pub(crate) const ACCEPT_POLL: Duration = Duration::from_millis(25);
-/// A connection that sends nothing for this long is closed.
+/// A connection that sends nothing, or reads no answer, for this long is closed.
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most connections a runtime serves at once; one more gets a retryable `store_busy`.
+pub(crate) const MAX_CONNECTIONS: usize = 64;
+
+/// The bounds of the connections of one server.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    /// The read and the write timeout of every connection.
+    pub(crate) io_timeout: Duration,
+    pub(crate) max_connections: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            io_timeout: IDLE_TIMEOUT,
+            max_connections: MAX_CONNECTIONS,
+        }
+    }
+}
 
 /// Why the server refused to start. `harness-runtime serve` exits with code 2 for each.
 #[derive(Debug)]
@@ -68,7 +88,17 @@ impl fmt::Display for StartError {
     }
 }
 
-impl std::error::Error for StartError {}
+impl std::error::Error for StartError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Paths(err) => Some(err),
+            Self::Io { source, .. } => Some(source),
+            Self::AlreadyRunning(_) | Self::ForeignDirectory(_) | Self::UnsafeDirectory { .. } => {
+                None
+            }
+        }
+    }
+}
 
 impl StartError {
     /// The protocol error code that the first `REMEDY:` line of `harness-runtime serve` shows.
@@ -104,6 +134,16 @@ impl From<PathError> for StartError {
 }
 
 const FOREIGN_REMEDY: &str = "remove the runtime directory, or set XDG_RUNTIME_DIR to a private directory of this user, then repeat the command";
+
+/// Remove the file at `path` when it exists; `failed` starts the message of a refusal, such as
+/// `cannot replace`.
+pub(crate) fn remove_if_present(path: &Path, failed: &str) -> Result<(), StartError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(io_context(format!("{failed} {}", path.display()))(err)),
+    }
+}
 
 pub(crate) fn io_context(context: impl Into<String>) -> impl FnOnce(io::Error) -> StartError {
     let context = context.into();
@@ -164,6 +204,7 @@ pub(crate) fn take_lock(paths: &RuntimePaths) -> Result<File, StartError> {
 /// `StartError::AlreadyRunning` when a runtime serves the repository; `StartError::Io` when the
 /// runtime directory or the lock file cannot be created; `StartError::ForeignDirectory` or
 /// `StartError::UnsafeDirectory` for a runtime directory that is not private to this user.
+#[must_use = "the instance lock is released when the returned file is dropped"]
 pub fn hold_instance_lock(paths: &RuntimePaths) -> Result<File, StartError> {
     secure_directory(&paths.dir, crate::paths::process_uid())?;
     take_lock(paths)
@@ -392,6 +433,60 @@ pub(crate) fn refusal(
     Response::error("", ErrorBody::new(code, domain, false, message, remedy))
 }
 
+/// The refusal of a connection over `max_connections`. `store_busy` is retryable, so the client
+/// repeats the command instead of starting another runtime.
+fn connection_limit(max_connections: usize) -> Response {
+    Response::error(
+        "",
+        ErrorBody::new(
+            ErrorCode::StoreBusy,
+            FailureDomain::Infrastructure,
+            true,
+            "the runtime serves the most connections it accepts",
+            "repeat the command",
+        )
+        .with_fact("reason", "connection_limit")
+        .with_fact("max_connections", max_connections),
+    )
+}
+
+/// Serve an accepted, prepared connection on its own thread, counted by the lifetime until the
+/// thread ends. The accept thread alone counts up, so the check of the limit and the count never
+/// race. A connection over the limit gets `store_busy` and is closed; a thread the system refuses
+/// to start is journaled and its connection closed, and the accept loop goes on.
+pub(crate) fn spawn_connection<S, F>(
+    mut stream: S,
+    limits: &Limits,
+    shared: &Arc<Shared>,
+    shutdown: &Arc<AtomicBool>,
+    log: &ServeLog,
+    serve: F,
+) where
+    S: Read + Write + Send + 'static,
+    F: FnOnce(S, &Shared, &AtomicBool) -> Result<(), FrameError> + Send + 'static,
+{
+    if shared.lifetime.open_connections() >= limits.max_connections {
+        // A fresh socket takes the short frame without blocking; the write timeout bounds it.
+        let _ = send(&mut stream, &connection_limit(limits.max_connections));
+        return;
+    }
+    let counted = shared.lifetime.connection();
+    let shared = Arc::clone(shared);
+    let shutdown = Arc::clone(shutdown);
+    let started = thread::Builder::new()
+        .name("ipc-connection".to_owned())
+        .spawn(move || {
+            let _counted = counted;
+            // A broken connection ends its own thread, never the server.
+            let _ = serve(stream, &shared, &shutdown);
+        });
+    if let Err(err) = started {
+        log.line(&format!(
+            "harness-runtime: cannot start a connection thread: {err}"
+        ));
+    }
+}
+
 /// Serve one connection of any byte stream. A peer that is not `permitted` gets
 /// `unauthorized_peer` and the connection ends before the client has sent anything.
 /// Test hook of a debug build (`HARNESS_RUNTIME_TEST_FAIL_AT=<operation>:respond`, such as
@@ -509,7 +604,7 @@ mod tests {
 
     fn shared() -> Shared {
         Shared {
-            token: "t".repeat(64),
+            token: crate::token::SecretToken::new("t".repeat(64)),
             repo_id: "0123456789abcdef".to_owned(),
             server_version: "test".to_owned(),
             state_dir: None,
@@ -548,6 +643,24 @@ mod tests {
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text, "ready\nlease_held\nserved\n");
+    }
+
+    #[test]
+    fn a_start_error_names_its_cause_without_changing_its_text() {
+        use std::error::Error;
+
+        let io = io_context("cannot lock /l")(io::Error::from(io::ErrorKind::WouldBlock));
+        let paths = StartError::from(PathError::NoRuntimeDirectory);
+        let running = StartError::AlreadyRunning(PathBuf::from("/s"));
+
+        assert!(io.source().is_some());
+        assert_eq!(io.to_string(), "cannot lock /l: operation would block");
+        assert_eq!(
+            paths.source().map(ToString::to_string),
+            Some(PathError::NoRuntimeDirectory.to_string())
+        );
+        assert_eq!(paths.to_string(), PathError::NoRuntimeDirectory.to_string());
+        assert!(running.source().is_none());
     }
 
     #[test]

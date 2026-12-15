@@ -1000,6 +1000,12 @@ jobs:
       - name: Rust IPC contract tests
         working-directory: native/harness-runtime
         run: cargo test --locked --no-fail-fast -p ipc -p platform-ffi
+      # What the runtime store asks of Windows: a flush by path, the removal of a read-only
+      # archive, the lock of the ledger owner record and the epoch of a store held for a moment.
+      - name: Rust runtime store platform tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: native/harness-runtime
+        run: cargo test --locked --no-fail-fast -p state --test platform
       # The job objects of the supervisor: launch, identity, deadline stop with CTRL_BREAK and
       # TerminateJobObject, and reconcile after a killed runtime. The executions are Python scripts
       # of the `python` set up above. Each step runs after a successful build, whatever failed.

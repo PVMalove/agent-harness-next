@@ -37,6 +37,25 @@ fn text(value: &Value, key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("the plan has no {key}"))
 }
 
+/// Whether `name` is an environment name (`[A-Za-z_][A-Za-z0-9_]*`) the launch does not set
+/// itself.
+pub fn valid_free_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+        && !RUNTIME_SET_NAMES.contains(&name)
+}
+
+/// An image tag that the engine CLI cannot read as an option.
+fn image_tag(tag: String, what: &str) -> Result<String, String> {
+    if tag.starts_with('-') {
+        return Err(format!("the plan {what} {tag:?} looks like an option"));
+    }
+    Ok(tag)
+}
+
 fn texts(value: Option<&Value>, what: &str) -> Result<Vec<String>, String> {
     let Some(value) = value else {
         return Ok(Vec::new());
@@ -58,15 +77,10 @@ fn variable(value: &Value, resource: &str) -> Result<String, String> {
     let name = value
         .as_str()
         .ok_or("the plan cache variable is not a string")?;
-    let mut chars = name.chars();
-    let valid = chars
-        .next()
-        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric());
     if resource != "cache" {
         return Err(format!("the plan {resource} requirement names a variable"));
     }
-    if !valid || RUNTIME_SET_NAMES.contains(&name) {
+    if !valid_free_env_name(name) {
         return Err(format!(
             "the plan cache variable {name:?} is not a free environment name"
         ));
@@ -109,15 +123,30 @@ impl Plan {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let hosts = texts(plan.get("network").and_then(|n| n.get("hosts")), "hosts")?;
+        if let Some(host) = hosts.iter().find(|host| {
+            host.is_empty() || host.contains(',') || host.contains(char::is_whitespace)
+        }) {
+            return Err(format!(
+                "the plan host {host:?} is empty or holds a comma or whitespace"
+            ));
+        }
+        let environment = texts(plan.get("environment"), "environment")?;
+        if let Some(name) = environment.iter().find(|name| !valid_free_env_name(name)) {
+            return Err(format!(
+                "the plan environment name {name:?} is not a free environment name"
+            ));
+        }
         Ok(Self {
             engine,
-            worker_image: text(container, "worker_image")?,
+            worker_image: image_tag(text(container, "worker_image")?, "worker_image")?,
             proxy_image: container
                 .get("proxy_image")
                 .and_then(Value::as_str)
-                .map(str::to_owned),
-            hosts: texts(plan.get("network").and_then(|n| n.get("hosts")), "hosts")?,
-            environment: texts(plan.get("environment"), "environment")?,
+                .map(|tag| image_tag(tag.to_owned(), "proxy_image"))
+                .transpose()?,
+            hosts,
+            environment,
             requirements,
             plan_digest: text(plan, "plan_digest")?,
         })

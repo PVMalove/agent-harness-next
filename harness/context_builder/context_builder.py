@@ -15,6 +15,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import cast
@@ -49,9 +50,15 @@ GIT_TIMEOUT_SECONDS = 60
 # At most this many left-out files are named in `map_selection.excluded`; the counts stay exact.
 MAP_SELECTION_LIMIT = 200
 # Why a policy-allowed file is not in the task map, in the order `map_selection.excluded` lists them:
-# the Repo Map left it out for its token budget, or no edge reaches it from the starting files
-# within `symbol_graph_depth`.
-EXCLUSION_REASONS = ("budget", "no-path")
+# the Repo Map left it out for its token budget (`budget`) or because no edge reaches it from the
+# seeds (`unreachable`), as its `omitted` field names; or the file is in the Repo Map, but no edge
+# reaches it from the starting files within `symbol_graph_depth` (`no-path`).
+EXCLUSION_REASONS = ("budget", "unreachable", "no-path")
+# `map_selection.reasons_version`: 2 since the reasons `budget` and `unreachable` come from the
+# Repo Map and `unreachable` counts those files (`no_path` counts `no-path`). A package without it
+# blamed every policy-allowed file outside the Repo Map on the budget and counted `no-path` files
+# in `unreachable`.
+MAP_SELECTION_REASONS_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -324,7 +331,8 @@ def _import_and_reference_graphs(
     """Разделить рёбра Repo Map на граф импортов, аддитивный граф ссылок по именам и его часть
     низкой уверенности: ссылки только вида `ambiguous-name-ref`, без `unique-name-ref` той же пары.
 
-    Импорт всегда `import`/`high`; ссылка вне третьего графа — `unique-name-ref`/`medium`.
+    Импорт всегда `import`/`high`, ребро Cargo `manifest`/`high` тоже идёт в граф импортов;
+    ссылка вне третьего графа — `unique-name-ref`/`medium`.
     """
     entries: object = payload.get("edges")
     if not isinstance(entries, list):
@@ -344,7 +352,8 @@ def _import_and_reference_graphs(
         kind: object = edge.get("kind")
         if not isinstance(source, str) or not isinstance(target, str):
             continue
-        if kind == "import":
+        # A Cargo `manifest` edge links files as firmly as an import, so it joins the import graph.
+        if kind in ("import", "manifest"):
             import_graph.setdefault(source, set()).add(target)
         elif kind in ("unique-name-ref", "ambiguous-name-ref"):
             reference_graph.setdefault(source, set()).add(target)
@@ -482,14 +491,25 @@ def _map_selection(
     repo_map_files: set[str],
     graph_paths: set[str],
     *,
+    omitted: Mapping[str, list[str]] | None,
+    repo_map_tokens: int,
     symbol_graph_depth: int,
     memory_max_tokens: int,
+    package_max_tokens: int | None,
+    seed_paths: list[str],
+    seeds_truncated: list[str],
 ) -> dict[str, object]:
     """Что карта задачи оставила за бортом и почему, с точными счётчиками.
 
-    Разрешённый политикой файл вне Repo Map получает причину `budget`, файл Repo Map вне графа —
-    `no-path`; первые `MAP_SELECTION_LIMIT` из них перечислены в порядке `EXCLUSION_REASONS`, затем
-    по пути. Файлы, которые исключила сама политика, только считаются: их пути не записываются.
+    `seed_paths` — seeds вызова без повторов (входит в идентичность пакета), `seeds_truncated` —
+    seeds, которые отрезал потолок `max_starting_files`.
+
+    Причины `budget` и `unreachable` берутся из поля `omitted` выдачи Repo Map (только для файлов,
+    разрешённых политикой); выдача без него (старый CLI) даёт для них `None` и ни одного пути. Файл
+    Repo Map вне графа — `no-path`. Первые `MAP_SELECTION_LIMIT` файлов перечислены в порядке
+    `EXCLUSION_REASONS`, затем по пути. Файлы, которые исключила сама политика, только считаются:
+    их пути не записываются. `repo_map_tokens` — `estimated_tokens` самой Repo Map, для шкалы
+    против `repo_map_policy.max_tokens`.
     """
     policy = load_policy(repository / ".harness" / "orchestration.json", explicit=False)
     tracked = [
@@ -500,8 +520,17 @@ def _map_selection(
         if path
     ]
     allowed = {path for path in tracked if path_allowed(path, policy)}
+    budget, unreachable = (
+        (
+            sorted(set(omitted["budget"]) & allowed),
+            sorted(set(omitted["unreachable"]) & allowed),
+        )
+        if omitted is not None
+        else (None, None)
+    )
     by_reason = {
-        "budget": sorted(allowed - repo_map_files),
+        "budget": budget or [],
+        "unreachable": unreachable or [],
         "no-path": sorted(repo_map_files - graph_paths),
     }
     excluded = [
@@ -510,16 +539,22 @@ def _map_selection(
         for path in by_reason[reason]
     ]
     return {
+        "reasons_version": MAP_SELECTION_REASONS_VERSION,
         "policy_allowed": len(allowed),
         "policy_excluded": len(tracked) - len(allowed),
         "repo_map_files": len(repo_map_files),
+        "repo_map_tokens": repo_map_tokens,
         "included": len(graph_paths),
-        "budget_excluded": len(by_reason["budget"]),
-        "unreachable": len(by_reason["no-path"]),
+        "budget_excluded": None if budget is None else len(budget),
+        "unreachable": None if unreachable is None else len(unreachable),
+        "no_path": len(by_reason["no-path"]),
         "excluded": excluded[:MAP_SELECTION_LIMIT],
         "excluded_truncated": len(excluded) > MAP_SELECTION_LIMIT,
         "symbol_graph_depth": symbol_graph_depth,
         "memory_max_tokens": memory_max_tokens,
+        "package_max_tokens": package_max_tokens,
+        "seed_paths": seed_paths,
+        "seeds_truncated": seeds_truncated,
     }
 
 
@@ -600,12 +635,8 @@ def _related_tests(
 
 def _precedent_cards(
     repository: Path, commit: str, files: list[str], keywords: set[str]
-) -> list[tuple[str, PrecedentCard]]:
-    """Сформировать пары (путь ADR, карточка) релевантных прецедентов на основе ключевых слов.
-
-    Путь возвращается рядом с карточкой: ADR во вложенном каталоге `docs/adr/` не восстанавливается
-    из `id` карточки.
-    """
+) -> list[PrecedentCard]:
+    """Сформировать карточки релевантных ADR-прецедентов на основе ключевых слов."""
     adr_files: list[str] = sorted(
         path for path in files if path.startswith("docs/adr/") and path.endswith(".md")
     )
@@ -631,7 +662,7 @@ def _precedent_cards(
             (score, path, PrecedentCard(id=stem, title=title, summary=summary))
         )
     scored.sort(key=lambda entry: (-entry[0], entry[1]))
-    return [(path, card) for _, path, card in scored]
+    return [card for _, _, card in scored]
 
 
 def _markdown_sections(text: str) -> list[SectionPointer]:
@@ -823,7 +854,7 @@ def build_context_package(
     *,
     symbol_graph_depth: int = 2,
     min_starting_files: int = 5,
-    max_starting_files: int = 10,
+    max_starting_files: int = 30,
     max_package_size_bytes: int | None = None,
     max_package_tokens: int | None = 80_000,
     max_related_tests: int | None = None,
@@ -875,9 +906,12 @@ def build_context_package(
             f"{len(required)} explicit starting files exceed max_starting_files={max_starting_files}",
             fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
-    repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or list(
-        seed_paths or []
-    )
+    # `max_starting_files` is a ceiling: the seeds keep the caller's (brief) order, and the paths the
+    # ceiling cuts off are recorded in `map_selection` instead of being dropped silently.
+    requested_seeds = list(dict.fromkeys([*required, *(seed_paths or [])]))
+    kept_seeds = requested_seeds[:max_starting_files]
+    truncated_seeds = requested_seeds[max_starting_files:]
+    repo_map_seeds: list[str] = sorted({path for path, _ in changed}) or kept_seeds
     repo_map_seeds = list(dict.fromkeys([*repo_map_seeds, *required]))
     repo_map_payload: dict[str, object] = _run_repo_map(
         repository, candidate_commit, repo_map_seeds
@@ -943,7 +977,7 @@ def build_context_package(
             required=required,
         )
     else:
-        requested = [path for path in [*required, *(seed_paths or [])] if path in files]
+        requested = [path for path in kept_seeds if path in files]
         if not requested:
             requested = [path for path in ("AGENTS.md", "README.md") if path in files]
         if not requested:
@@ -1004,8 +1038,17 @@ def build_context_package(
         candidate_commit,
         files_set,
         set(symbol_graph),
+        # `_run_repo_map` validated the payload against repo_map.schema.json: `omitted`, when
+        # present, holds both reason lists of strings, and `estimated_tokens` is an integer.
+        omitted=cast(
+            "dict[str, list[str]] | None", repo_map_payload.get("omitted")
+        ),
+        repo_map_tokens=cast(int, repo_map_payload["estimated_tokens"]),
         symbol_graph_depth=symbol_graph_depth,
         memory_max_tokens=memory_max_tokens,
+        package_max_tokens=max_package_tokens,
+        seed_paths=list(dict.fromkeys(seed_paths or [])),
+        seeds_truncated=truncated_seeds,
     )
 
     related_tests: list[str] = _related_tests(import_graph, files, set(starting_paths))
@@ -1027,15 +1070,26 @@ def build_context_package(
         if not keywords:
             precedent_cards = []
         else:
-            precedents: list[tuple[str, PrecedentCard]] = _precedent_cards(
-                repository, candidate_commit, files, keywords
-            )
+            # A task map keeps only files reachable from its seeds, so an ADR is usually
+            # unreachable; it stays a precedent candidate because `omitted.unreachable` already
+            # passed the map policy.
+            omitted_unreachable: list[str] = cast(
+                "dict[str, list[str]]", repo_map_payload.get("omitted") or {}
+            ).get("unreachable", [])
             precedent_cards = _cap_precedent_cards(
-                [card for _, card in precedents],
+                _precedent_cards(
+                    repository,
+                    candidate_commit,
+                    [*files, *omitted_unreachable],
+                    keywords,
+                ),
                 max_cards=max_precedent_cards,
                 max_tokens=precedent_cards_max_tokens,
             )
 
+    # A precedent stays a card, so the package neither embeds nor charges the ADR's full text.
+    # With memory enabled, the role reaches that text through the memory section's ADR pointers;
+    # otherwise the card's summary is all the package gives.
     included_paths: list[str] = sorted(set(starting_paths) | set(related_tests))
     contents: dict[str, str] = {
         path: _redact_symbols(

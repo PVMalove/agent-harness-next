@@ -94,7 +94,7 @@ Select a build. The diagram shows which snapshot ends up in the project. The nod
 | Runtime | Claude Code, Codex, or Gemini CLI: skills and hooks connect natively |
 | OS | Linux; on Windows, a supported runtime and a named pipe |
 | `uv` | Required for the console environment and local harness checks; absence produces `environment.uv: fail` |
-| `harness-runtime` | For backend orchestration; building from source requires Rust 1.89+ |
+| `harness-runtime` | For backend orchestration; building from source requires Rust 1.100.1+ |
 | Optional | Docker or rootless Podman for the container worker and QA |
 
 Harness does not install the project's own dependencies. Prepare them separately using the

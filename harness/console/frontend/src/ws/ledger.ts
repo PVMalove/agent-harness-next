@@ -40,6 +40,9 @@ export interface BatchSummary {
   pr_state: string;
   /** The tracker title of the ticket, "" while unknown; absent in a payload of an older server. */
   title?: string;
+  /** When the batch first entered a finished state, "" while it is open or the audit records none;
+      absent in a payload of an older server. */
+  completed_at?: string;
 }
 
 export interface ReportHead {
@@ -253,9 +256,15 @@ const BATCH = {
   pr_url: string,
   pr_state: string,
 };
-// `title` is additive: a batch carries it from the current server and lacks it from an older one.
+// `title` and `completed_at` are additive: a batch carries them from the current server and lacks
+// them from an older one.
 const batch: Check = (value) =>
-  isObject(value) && (Object.hasOwn(value, "title") ? exact({ ...BATCH, title: string }) : exact(BATCH))(value);
+  isObject(value) &&
+  exact({
+    ...BATCH,
+    ...(Object.hasOwn(value, "title") ? { title: string } : {}),
+    ...(Object.hasOwn(value, "completed_at") ? { completed_at: string } : {}),
+  })(value);
 const reportHead = exact({
   dispatch_id: string,
   batch_id: string,

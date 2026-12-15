@@ -35,7 +35,7 @@ remedy (ADR 0036).
 ## Before the upgrade
 
 1. Get harness 2.0.0 (the GitHub Release archive or a git clone at tag `v2.0.0`) and build
-   `harness-runtime` in it (Rust 1.89+):
+   `harness-runtime` in it (Rust 1.100.1+):
    `cargo build --release --manifest-path native/harness-runtime/Cargo.toml`.
    Add `native/harness-runtime/target/release` to `PATH`: the commands below call
    `harness-runtime` by name. A 1.x installation has no `harness` command: install it with

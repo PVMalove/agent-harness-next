@@ -2,7 +2,7 @@
 //! files, the stop of a command at its deadline or on an explicit stop, and a record per command.
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -14,6 +14,7 @@ use engine::{Attached, Engine, Exit, ops};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+pub use crate::classify::StoppedBy;
 use crate::classify::{Ending, classify};
 use crate::plan::{Command, Group, RunPlan, RunWhen};
 
@@ -30,20 +31,18 @@ pub struct Limits {
     pub end_wait: Duration,
 }
 
-/// Who stopped a command or the run.
+/// Whether a command ran or the run never reached it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StoppedBy {
-    /// An explicit `qa.stop`.
-    Command,
-    /// The deadline of the command.
-    Deadline,
+pub enum CommandResult {
+    Ran,
+    NotRun,
 }
 
-impl StoppedBy {
+impl CommandResult {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Command => "command",
-            Self::Deadline => "deadline",
+            Self::Ran => "ran",
+            Self::NotRun => "not_run",
         }
     }
 }
@@ -93,8 +92,7 @@ pub struct Record {
     pub group: String,
     pub stage_id: String,
     pub command: Value,
-    /// `ran` or `not_run`.
-    pub result: &'static str,
+    pub result: CommandResult,
     /// The real exit code; `None` for a CLI that did not start or a command never run.
     pub exit_code: Option<i32>,
     /// `None` when the code is the command's own result.
@@ -119,7 +117,7 @@ impl Record {
             group: group.group.clone(),
             stage_id: command.stage_id.clone(),
             command: command.as_json(),
-            result: "not_run",
+            result: CommandResult::NotRun,
             exit_code: None,
             domain: None,
             stopped_by: None,
@@ -134,7 +132,7 @@ impl Record {
 
     /// Whether the command ran and passed on its own.
     pub fn passed(&self) -> bool {
-        self.result == "ran" && self.domain.is_none() && self.exit_code == Some(0)
+        self.result == CommandResult::Ran && self.domain.is_none() && self.exit_code == Some(0)
     }
 
     pub fn to_json(&self) -> Value {
@@ -143,7 +141,7 @@ impl Record {
             "group": self.group,
             "stage_id": self.stage_id,
             "command": self.command,
-            "result": self.result,
+            "result": self.result.as_str(),
             "exit_code": self.exit_code,
             "domain": self.domain.map(FailureDomain::as_str),
             "stopped_by": self.stopped_by.map(StoppedBy::as_str),
@@ -179,16 +177,60 @@ pub fn record_path(directory: &Path, index: usize) -> PathBuf {
     directory.join(format!("{index:03}.json"))
 }
 
+/// A record of a run that exists but cannot be trusted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoverError {
+    pub path: PathBuf,
+    pub detail: String,
+}
+
+impl std::fmt::Display for RecoverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.detail)
+    }
+}
+
+impl std::error::Error for RecoverError {}
+
+/// The record of the command at `index`, `None` when it was never written.
+fn recovered(path: &Path, index: usize, command: &Command) -> Result<Option<Value>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(format!("cannot be read: {err}")),
+    };
+    let record: Value = serde_json::from_str(&text).map_err(|err| format!("is not JSON: {err}"))?;
+    if !record.is_object() {
+        return Err("is not a JSON object".to_owned());
+    }
+    let index_matches = record.get("index").and_then(Value::as_u64) == u64::try_from(index).ok();
+    let stage_matches =
+        record.get("stage_id").and_then(Value::as_str) == Some(command.stage_id.as_str());
+    if !index_matches || !stage_matches {
+        return Err(format!(
+            "is not the record of command {index} ({})",
+            command.stage_id
+        ));
+    }
+    Ok(Some(record))
+}
+
 /// The commands of a run a runtime that died left behind: the record of every command that ran,
-/// and `not_run` for every other one.
-pub fn recover(plan: &RunPlan, directory: &Path) -> Vec<Value> {
+/// and `not_run` for every command without one.
+///
+/// # Errors
+/// A record that exists but cannot be read, is not a JSON object, or belongs to another command:
+/// a corrupt record is never masked as `not_run`.
+pub fn recover(plan: &RunPlan, directory: &Path) -> Result<Vec<Value>, RecoverError> {
     plan.commands()
         .enumerate()
         .map(|(index, (group, command))| {
-            fs::read_to_string(record_path(directory, index))
-                .ok()
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .unwrap_or_else(|| Record::not_run(index, group, command).to_json())
+            let path = record_path(directory, index);
+            match recovered(&path, index, command) {
+                Ok(Some(record)) => Ok(record),
+                Ok(None) => Ok(Record::not_run(index, group, command).to_json()),
+                Err(detail) => Err(RecoverError { path, detail }),
+            }
         })
         .collect()
 }
@@ -207,9 +249,13 @@ pub struct Runner<'a> {
     pub junit_dir: Option<&'a Path>,
 }
 
+/// Write the record beside its place, flush it to the disk, then rename it over the place: a
+/// reader sees the whole record or none, even after a crash.
 fn write_record(path: &Path, record: &Value) -> io::Result<()> {
     let partial = path.with_extension("json.partial");
-    fs::write(&partial, record.to_string())?;
+    let mut file = File::create(&partial)?;
+    file.write_all(record.to_string().as_bytes())?;
+    file.sync_all()?;
     fs::rename(&partial, path)
 }
 
@@ -306,7 +352,7 @@ impl Runner<'_> {
 
     fn execute(&self, index: usize, group: &Group, command: &Command, stop: &AtomicBool) -> Record {
         let mut record = Record {
-            result: "ran",
+            result: CommandResult::Ran,
             ..Record::not_run(index, group, command)
         };
         let name = format!("{}-{}", self.run.base, command.stage_id);
@@ -342,7 +388,7 @@ impl Runner<'_> {
         let spawned = files
             .map_err(|err| err.to_string())
             .and_then(|(stdout, stderr)| {
-                let argv = argv::qa_run_argv(&run, &command.stage_id, &command.command);
+                let argv = argv::qa_run_argv(&run, &command.stage_id, &command.command)?;
                 self.engine.spawn(&argv, stdout, stderr)
             });
         if spawned.is_ok() {
@@ -350,8 +396,7 @@ impl Runner<'_> {
         }
         let mut ending = Ending {
             code: None,
-            deadline: false,
-            stopped: false,
+            stopped_by: None,
         };
         match spawned {
             Err(detail) => record.detail = Some(detail),
@@ -379,8 +424,7 @@ impl Runner<'_> {
                     record.stop = Some(evidence);
                     record.stopped_by = Some(by);
                     ending.code = exit.code;
-                    ending.deadline = by == StoppedBy::Deadline;
-                    ending.stopped = by == StoppedBy::Command;
+                    ending.stopped_by = Some(by);
                     break;
                 }
                 thread::sleep(self.limits.poll);
@@ -389,14 +433,21 @@ impl Runner<'_> {
         record.duration_ms = millis(started.elapsed());
         record.exit_code = ending.code;
         record.domain = classify(ending);
+        let mut evidence_lost = false;
         for (path, slot) in [(&out, &mut record.stdout), (&err, &mut record.stderr)] {
             match Stream::of(path) {
                 Ok(stream) => *slot = Some(stream),
-                Err(error) if record.detail.is_none() => {
-                    record.detail = Some(format!("{}: {error}", path.display()));
+                Err(error) => {
+                    evidence_lost = true;
+                    if record.detail.is_none() {
+                        record.detail = Some(format!("{}: {error}", path.display()));
+                    }
                 }
-                Err(_) => {}
             }
+        }
+        // A command whose stream is lost has no evidence of passing: the record on disk says so.
+        if evidence_lost {
+            record.domain.get_or_insert(FailureDomain::Infrastructure);
         }
         if let Err(error) = write_record(&record_path(self.directory, index), &record.to_json()) {
             let detail = format!("the record of the command was not written: {error}");
@@ -405,6 +456,7 @@ impl Runner<'_> {
                     .detail
                     .map_or(detail.clone(), |old| format!("{old}; {detail}")),
             );
+            record.domain.get_or_insert(FailureDomain::Infrastructure);
         }
         record
     }

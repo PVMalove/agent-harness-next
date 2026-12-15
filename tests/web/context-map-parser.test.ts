@@ -24,8 +24,10 @@ describe("context_package.map", () => {
     const parsed = parseContextMap(clone(CONTEXT_MAP))!;
     expect(parsed.steps[1]!.files.map((file) => file.via!.confidence)).toEqual(["high", "medium", "low"]);
     expect(parsed.edge_confidence).toEqual({ high: 1, medium: 2, low: 1, unknown: 0 });
-    expect(parsed.excluded.map((item) => item.reason)).toEqual(["budget", "budget", "no-path"]);
+    expect(parsed.excluded.map((item) => item.reason)).toEqual(["budget", "unreachable", "no-path"]);
     expect(parsed.selection!.policy_allowed).toBe(7);
+    expect([parsed.selection!.budget_excluded, parsed.selection!.unreachable, parsed.selection!.no_path]).toEqual([1, 1, 1]);
+    expect([parsed.budgets.repo_map_tokens, parsed.budgets.package_max_tokens]).toEqual([3900, 80000]);
     expect([parsed.general!.both, parsed.general!.task_only, parsed.general!.general_only]).toEqual([2, 2, 1]);
   });
 

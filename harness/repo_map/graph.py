@@ -9,10 +9,12 @@ from __future__ import annotations
 import posixpath
 import sys
 from collections import deque
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NamedTuple, TypedDict
 
 from harness.repo_map.bundle_worker import FileFacts, ImportFact, SignatureFact
+from harness.repo_map.manifests import cargo_manifest_edges
 from harness.repo_map.policy import RepoMapPolicy, source_root, symbol_visible
 
 # Names defined in this many files are too common to provide useful references.
@@ -301,11 +303,14 @@ def build_graph(
     policy: RepoMapPolicy,
     extension_grammars: dict[str, str],
     import_gaps: list[ImportGap] | None = None,
+    *,
+    manifests: Mapping[str, bytes] | None = None,
 ) -> list[EdgeRecord]:
     """Применить политику символов к фактам worker, дополнить записи файлов и построить список рёбер.
 
     Импорты дают `import/high` (Python и относительные TS/JS), ссылки по имени —
-    `unique-name-ref/medium` или `ambiguous-name-ref/low` в пределах одного семейства. Имена,
+    `unique-name-ref/medium` или `ambiguous-name-ref/low` в пределах одного семейства, манифесты
+    Cargo из `manifests` — `manifest/high` к участникам workspace и корням crate. Имена,
     определённые в `DEFINITION_FILE_FANOUT_THRESHOLD` и более файлах, отбрасываются. Абсолютные
     импорты Python, для которых ребро не построено, дописываются в `import_gaps`, если он передан.
     """
@@ -329,6 +334,8 @@ def build_graph(
         elif path.endswith(".py"):
             edges |= _python_import_edges(path, record, modules, policy, import_gaps)
     edges |= _name_ref_edges(facts, definitions, extension_grammars, policy)
+    if manifests:
+        edges |= cargo_manifest_edges(manifests, set(records))
     diagnostics.sort(key=lambda item: (item["path"], item["code"]))
     return [
         {"source": source, "target": target, "kind": kind, "confidence": confidence}
@@ -367,21 +374,35 @@ def _seed_distances(
     return distances
 
 
+class Ranking(NamedTuple):
+    """Файлы в порядке важности для чтения и те из них, до которых нет пути от seeds."""
+
+    ordered: list[str]
+    unreachable: frozenset[str]
+
+
 def rank_paths(
     paths: list[str], edges: list[EdgeRecord], seeds: list[str]
-) -> list[str]:
+) -> Ranking:
     """Упорядочить файлы по важности для чтения.
 
     С seeds — по расстоянию в графе через рёбра высокой и средней уверенности, без seeds — по
-    входящей степени таких рёбер; при равенстве — по пути.
+    входящей степени таких рёбер; при равенстве — по пути. Файл, до которого от seeds нет пути по
+    этим рёбрам, попадает в `unreachable`; без seeds `unreachable` пусто.
     """
     ranking_edges = _ranking_edges(paths, edges)
     if seeds:
         distances = _seed_distances(paths, ranking_edges, seeds)
-        return sorted(
-            paths, key=lambda path: (distances.get(path, UNREACHABLE_DISTANCE), path)
+        return Ranking(
+            sorted(
+                paths,
+                key=lambda path: (distances.get(path, UNREACHABLE_DISTANCE), path),
+            ),
+            frozenset(paths) - distances.keys(),
         )
     indegree = dict.fromkeys(paths, 0)
     for edge in ranking_edges:
         indegree[edge["target"]] += 1
-    return sorted(paths, key=lambda path: (-indegree[path], path))
+    return Ranking(
+        sorted(paths, key=lambda path: (-indegree[path], path)), frozenset()
+    )

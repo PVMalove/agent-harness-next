@@ -366,7 +366,7 @@ def test_a_live_runtime_excludes_repair(tmp_path: Path) -> None:
         refused = _repair(store, approved=True)
 
         assert refused.returncode == 2
-        assert "stop harness-runtime serve" in refused.stderr
+        assert "stop `harness-runtime serve` of this repository first" in refused.stderr
         assert _business_rows(store) == before
         assert not (store.repo / STATE_REL / "import-approval-backups").exists()
     finally:

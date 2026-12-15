@@ -1,11 +1,12 @@
-//! The Unix client of the runtime that `harness-runtime ensure` and `release` use (ADR 0031,
-//! section 4): connect to the socket, say `hello` with the token, then send requests.
+//! The client of the runtime that `harness-runtime ensure` and `release` use (ADR 0031,
+//! section 4): connect to the Unix socket or the Windows named pipe, say `hello` with the token,
+//! then send requests.
 
+use std::fmt;
 use std::fs;
 use std::io;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use contracts::{
     ErrorBody, FrameError, HelloPayload, PROTOCOL_VERSION, ProtocolVersion, Request, Response,
@@ -17,6 +18,28 @@ use crate::paths::RuntimePaths;
 
 /// How long one request waits for its answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The connection to the runtime.
+#[cfg(unix)]
+type Stream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type Stream = platform_ffi::PipeConnection;
+
+/// Connect to the runtime of `paths`; every read and write waits at most `REQUEST_TIMEOUT`.
+#[cfg(unix)]
+fn open(paths: &RuntimePaths) -> io::Result<Stream> {
+    let stream = Stream::connect(&paths.socket)?;
+    stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
+    stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
+    Ok(stream)
+}
+
+#[cfg(windows)]
+fn open(paths: &RuntimePaths) -> io::Result<Stream> {
+    let mut pipe = platform_ffi::connect_client(&paths.socket.to_string_lossy(), REQUEST_TIMEOUT)?;
+    pipe.set_timeout(Some(REQUEST_TIMEOUT));
+    Ok(pipe)
+}
 
 /// Why a request did not get an answer.
 #[derive(Debug)]
@@ -40,21 +63,24 @@ impl std::fmt::Display for ClientError {
     }
 }
 
+impl std::error::Error for ClientError {}
+
 /// An authenticated connection to the runtime of one repository.
-#[derive(Debug)]
 pub struct Client {
-    stream: UnixStream,
+    stream: Stream,
     negotiated: ProtocolVersion,
     features: Vec<String>,
     next: u64,
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
+/// The pipe connection has no `Debug`.
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("negotiated", &self.negotiated)
+            .field("features", &self.features)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Whether an I/O error means that no runtime listens.
@@ -82,17 +108,11 @@ impl Client {
                 ClientError::Failed(format!("{what}: {err}"))
             }
         };
-        let stream = UnixStream::connect(&paths.socket).map_err(|err| {
+        let stream = open(paths).map_err(|err| {
             not_running(&format!("cannot connect {}", paths.socket.display()), err)
         })?;
         let token = fs::read_to_string(&paths.token)
             .map_err(|err| not_running(&format!("cannot read {}", paths.token.display()), err))?;
-        for timeout in [
-            stream.set_read_timeout(Some(REQUEST_TIMEOUT)),
-            stream.set_write_timeout(Some(REQUEST_TIMEOUT)),
-        ] {
-            timeout.map_err(|err| ClientError::Failed(err.to_string()))?;
-        }
         let mut client = Self {
             stream,
             negotiated: PROTOCOL_VERSION,
@@ -148,7 +168,7 @@ impl Client {
             protocol_version: self.negotiated,
             operation_id: format!("ensure-{}-{}", std::process::id(), self.next),
             operation: operation.to_owned(),
-            request_deadline: now_ms() + 10_000,
+            request_deadline: state::time::now_millis() + 10_000,
             batch_id: None,
             dispatch_id: None,
             candidate_sha: None,

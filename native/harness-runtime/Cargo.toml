@@ -14,13 +14,29 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# `File::try_lock` (the runtime lock) is stable since Rust 1.89.
-rust-version = "1.89"
+# The MSRV matches the toolchain pinned in `rust-toolchain.toml`.
+rust-version = "1.100.1"
 license = "BUSL-1.1"
 publish = false
+
+[workspace.dependencies]
+contracts = { version = "0.1.0", path = "crates/contracts" }
+engine = { version = "0.1.0", path = "crates/engine" }
+ipc = { version = "0.1.0", path = "crates/ipc" }
+platform-ffi = { version = "0.1.0", path = "crates/platform-ffi" }
+qa = { version = "0.1.0", path = "crates/qa" }
+state = { version = "0.1.0", path = "crates/state" }
+supervisor = { version = "0.1.0", path = "crates/supervisor" }
+nix = { version = "0.31.3", default-features = false }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
 
 # Safe Rust only (ADR 0019, ADR 0021): no crate of the workspace may contain `unsafe`, except
 # `platform-ffi`, the one isolated platform FFI crate of ADR 0022, section 1. It sets its own lint
 # table and one `#[allow(unsafe_code)]` module; `forbid` here cannot be overridden by an `allow`.
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[workspace.lints.cargo]
+unused_dependencies = "warn"

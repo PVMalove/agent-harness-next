@@ -14,12 +14,12 @@ use contracts::{
 use serde_json::{Value, json};
 
 use crate::paths::{canonical, git_common_dir, repo_id};
-use crate::token::tokens_equal;
+use crate::token::SecretToken;
 
 /// What every session of one server shares.
 #[derive(Clone, Debug)]
 pub struct Shared {
-    pub token: String,
+    pub token: SecretToken,
     pub repo_id: String,
     pub server_version: String,
     /// The state directory whose runtime store this runtime serves once the store is the
@@ -210,20 +210,17 @@ impl Session {
             return unknown_operation(&request);
         }
         match request.operation.as_str() {
-            "status" => Reply {
-                response: Response::ok(
-                    &request.operation_id,
-                    json!({
-                        "state": "serving",
-                        "pid": std::process::id(),
-                        "repo_id": shared.repo_id,
-                        // The PATH the workers this runtime spawns resolve their binaries on.
-                        "search_path": std::env::var_os("PATH")
-                            .map(|v| v.to_string_lossy().into_owned()),
-                    }),
-                ),
-                close: false,
-            },
+            "status" => ok(
+                &request.operation_id,
+                json!({
+                    "state": "serving",
+                    "pid": std::process::id(),
+                    "repo_id": shared.repo_id,
+                    // The PATH the workers this runtime spawns resolve their binaries on.
+                    "search_path": std::env::var_os("PATH")
+                        .map(|v| v.to_string_lossy().into_owned()),
+                }),
+            ),
             // The same stop as SIGTERM (`harness-runtime stop`): the connection closes after the
             // answer, and the executions outlive the runtime.
             "shutdown" => {
@@ -299,7 +296,7 @@ impl Session {
             Ok(hello) => hello,
             Err(err) => return malformed(id, &err.to_string()),
         };
-        if !tokens_equal(hello.token.as_bytes(), shared.token.as_bytes()) {
+        if !shared.token.matches(&hello.token) {
             return failure(
                 id,
                 ErrorBody::new(
@@ -358,10 +355,7 @@ impl Session {
             store_id,
             features,
         };
-        Reply {
-            response: Response::ok(id, json!(result)),
-            close: false,
-        }
+        ok(id, json!(result))
     }
 }
 
@@ -451,15 +445,12 @@ fn runtime_attach(shared: &Shared, request: &Request) -> Reply {
     };
     let identity =
         owner_pid.and_then(|pid| state::identity::observe(pid, &state::identity::observer()));
-    shared
+    let attached = shared
         .lifetime
         .attach(key, identity, std::time::Instant::now());
     let mut result = shared.lifetime.describe(&busy(shared));
-    result["attached"] = json!(!shared.lifetime.is_exiting());
-    Reply {
-        response: Response::ok(id, result),
-        close: false,
-    }
+    result["attached"] = json!(attached);
+    ok(id, result)
 }
 
 /// `runtime.release`: remove the owner `key`. It never stops the runtime by itself: the accept
@@ -473,19 +464,13 @@ fn runtime_release(shared: &Shared, request: &Request) -> Reply {
     let released = shared.lifetime.release(key);
     let mut result = shared.lifetime.describe(&busy(shared));
     result["released"] = json!(released);
-    Reply {
-        response: Response::ok(id, result),
-        close: false,
-    }
+    ok(id, result)
 }
 
 /// The reply of an execution operation (ADR 0022).
 fn answer(request: &Request, outcome: Result<Value, ErrorBody>) -> Reply {
     match outcome {
-        Ok(result) => Reply {
-            response: Response::ok(&request.operation_id, result),
-            close: false,
-        },
+        Ok(result) => ok(&request.operation_id, result),
         Err(error) => failure(&request.operation_id, error, false),
     }
 }
@@ -506,15 +491,33 @@ const _: () = assert!(PAGE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
 /// The `protocol_unsupported` refusal of a `state.read` payload field that needs the protocol
 /// minor `required`.
 fn newer_read_field(id: &str, field: &str, negotiated_minor: u32, required: u32) -> Reply {
+    newer_minor(
+        id,
+        &format!("the {field} of state.read"),
+        "read again",
+        negotiated_minor,
+        required,
+    )
+}
+
+/// The `protocol_unsupported` refusal of `subject`, which needs the protocol minor `required`; the
+/// remedy ends with `retry`.
+fn newer_minor(
+    id: &str,
+    subject: &str,
+    retry: &str,
+    negotiated_minor: u32,
+    required: u32,
+) -> Reply {
     failure(
         id,
         ErrorBody::new(
             ErrorCode::ProtocolUnsupported,
             FailureDomain::Tooling,
             false,
-            format!("the {field} of state.read needs a newer protocol minor"),
+            format!("{subject} needs a newer protocol minor"),
             format!(
-                "update harness or harness-runtime so that both speak protocol 1.{required}, then read again"
+                "update harness or harness-runtime so that both speak protocol 1.{required}, then {retry}"
             ),
         )
         .with_fact("negotiated_minor", negotiated_minor)
@@ -540,17 +543,7 @@ fn state_read(shared: &Shared, request: &Request, negotiated_minor: u32) -> Repl
         return newer_read_field(id, "page", negotiated_minor, PAGE_SINCE_MINOR);
     }
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match shared.snapshots.read(
         state_dir,
@@ -672,23 +665,10 @@ fn read_refusal(id: &str, error: state::read::ReadError) -> Reply {
 fn qa_lane_inspect(shared: &Shared, request: &Request) -> Reply {
     let id = &request.operation_id;
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::lease::inspect(state_dir) {
-        Ok(answer) => Reply {
-            response: Response::ok(id, answer),
-            close: false,
-        },
+        Ok(answer) => ok(id, answer),
         Err(error) => read_refusal(id, error),
     }
 }
@@ -699,23 +679,10 @@ fn qa_lane_inspect(shared: &Shared, request: &Request) -> Reply {
 fn qa_evidence_verify(shared: &Shared, request: &Request) -> Reply {
     let id = &request.operation_id;
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::qa_evidence::verify(state_dir, request.payload.as_ref()) {
-        Ok(answer) => Reply {
-            response: Response::ok(id, answer),
-            close: false,
-        },
+        Ok(answer) => ok(id, answer),
         Err(error) => read_refusal(id, error),
     }
 }
@@ -724,17 +691,7 @@ fn qa_evidence_verify(shared: &Shared, request: &Request) -> Reply {
 fn state_write(shared: &Shared, request: &Request, peer_pid: Option<u32>) -> Reply {
     let id = &request.operation_id;
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::write::write_for(state_dir, request, peer_pid) {
         Ok(written) => {
@@ -764,23 +721,10 @@ fn state_validate(shared: &Shared, request: &Request) -> Reply {
         Some(_) => return malformed(id, "the payload is {\"full\": <bool>} or none"),
     };
     let Some(state_dir) = shared.state_dir.as_deref() else {
-        return failure(
-            id,
-            ErrorBody::new(
-                ErrorCode::NotFound,
-                FailureDomain::Policy,
-                false,
-                "this runtime serves no state",
-                "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
-            ),
-            false,
-        );
+        return no_state(id);
     };
     match state::validate::validate(state_dir, full) {
-        Ok(result) => Reply {
-            response: Response::ok(id, result),
-            close: false,
-        },
+        Ok(result) => ok(id, result),
         Err(error) => failure(id, error, false),
     }
 }
@@ -808,21 +752,12 @@ fn worktree_operation(
     serve: fn(Option<&Path>, Option<&Value>) -> Result<Value, ErrorBody>,
 ) -> Reply {
     if negotiated_minor < since {
-        return failure(
+        return newer_minor(
             &request.operation_id,
-            ErrorBody::new(
-                ErrorCode::ProtocolUnsupported,
-                FailureDomain::Tooling,
-                false,
-                format!(
-                    "the operation {} needs a newer protocol minor",
-                    request.operation
-                ),
-                format!("update harness or harness-runtime so that both speak protocol 1.{since}, then send the request again"),
-            )
-            .with_fact("negotiated_minor", negotiated_minor)
-            .with_fact("required_minor", since),
-            false,
+            &format!("the operation {}", request.operation),
+            "send the request again",
+            negotiated_minor,
+            since,
         );
     }
     answer(
@@ -840,6 +775,29 @@ fn serves_repository(shared: &Shared, client_root: &str) -> bool {
         .is_ok_and(|common| repo_id(&common) == shared.repo_id)
 }
 
+/// The `ok` answer `result`; the connection stays open.
+fn ok(id: &str, result: Value) -> Reply {
+    Reply {
+        response: Response::ok(id, result),
+        close: false,
+    }
+}
+
+/// The refusal of a store operation by a runtime that serves no state.
+fn no_state(id: &str) -> Reply {
+    failure(
+        id,
+        ErrorBody::new(
+            ErrorCode::NotFound,
+            FailureDomain::Policy,
+            false,
+            "this runtime serves no state",
+            "start the runtime with `harness-runtime serve --repo <repo>` of the repository",
+        ),
+        false,
+    )
+}
+
 fn malformed(operation_id: &str, detail: &str) -> Reply {
     failure(
         operation_id,
@@ -852,29 +810,27 @@ fn malformed(operation_id: &str, detail: &str) -> Reply {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use contracts::Status;
 
     use super::*;
+    use crate::test_scratch::TempDir;
 
     const NOW: u64 = 1_000;
 
-    /// A scratch directory with a `.git` directory: the root of a repository.
-    fn scratch_repository(name: &str) -> PathBuf {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let base =
-            std::env::temp_dir().join(format!("hr-session-{name}-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+    /// A scratch directory with a `.git` directory: the root of a repository, removed with the
+    /// returned guard.
+    fn scratch_repository(name: &str) -> (TempDir, PathBuf) {
+        let base = crate::test_scratch::scratch(&format!("hr-session-{name}"));
         fs::create_dir_all(base.join("repo/.git")).unwrap();
-        canonical(&base.join("repo")).unwrap()
+        let root = canonical(&base.join("repo")).unwrap();
+        (base, root)
     }
 
     fn shared_for(root: &Path) -> Shared {
         let id = repo_id(&git_common_dir(root).unwrap());
         Shared {
-            token: "secret".to_owned(),
+            token: SecretToken::new("secret".to_owned()),
             repo_id: id,
             server_version: "9.9.9".to_owned(),
             state_dir: None,
@@ -884,10 +840,11 @@ mod tests {
         }
     }
 
-    /// A server state and the root of the repository it serves, the root a client says in `hello`.
-    fn setup() -> (Shared, PathBuf) {
-        let root = scratch_repository("shared");
-        (shared_for(&root), root)
+    /// A server state, the root of the repository it serves, the root a client says in `hello`,
+    /// and the guard that removes the repository.
+    fn setup() -> (Shared, PathBuf, TempDir) {
+        let (base, root) = scratch_repository("shared");
+        (shared_for(&root), root, base)
     }
 
     fn hello_body(client_root: &Path, token: &str, min: u32, max: u32) -> Vec<u8> {
@@ -930,7 +887,7 @@ mod tests {
 
     #[test]
     fn hello_with_the_token_negotiates_the_version_and_names_the_server() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "secret", 1, 1), NOW);
 
@@ -942,8 +899,18 @@ mod tests {
     }
 
     #[test]
+    fn the_debug_form_of_shared_never_shows_the_token() {
+        let (shared, _, _dir) = setup();
+
+        let shown = format!("{shared:?}");
+
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("SecretToken(<redacted>)"), "{shown}");
+    }
+
+    #[test]
     fn a_wrong_token_is_unauthorized_and_closes_the_connection() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "guess", 1, 1), NOW);
 
@@ -953,7 +920,7 @@ mod tests {
 
     #[test]
     fn an_incompatible_major_is_protocol_unsupported_with_both_versions() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "secret", 2, 2), NOW);
 
@@ -966,8 +933,8 @@ mod tests {
 
     #[test]
     fn hello_for_another_repository_is_refused() {
-        let (shared, _) = setup();
-        let other = scratch_repository("other");
+        let (shared, _, _dir) = setup();
+        let (_other_dir, other) = scratch_repository("other");
 
         let reply = Session::new().handle(&shared, &hello_body(&other, "secret", 1, 1), NOW);
 
@@ -976,7 +943,7 @@ mod tests {
 
     #[test]
     fn hello_from_a_path_that_is_no_repository_is_refused() {
-        let (shared, _) = setup();
+        let (shared, _, _dir) = setup();
 
         let reply = Session::new().handle(
             &shared,
@@ -989,7 +956,7 @@ mod tests {
 
     #[test]
     fn hello_from_a_linked_worktree_is_the_same_repository() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let git_dir = root.join(".git/worktrees/linked");
         fs::create_dir_all(&git_dir).unwrap();
         fs::write(git_dir.join("commondir"), "../..\n").unwrap();
@@ -1016,7 +983,7 @@ mod tests {
 
     #[test]
     fn an_authenticated_status_request_is_served() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "status", NOW + 1), NOW);
@@ -1028,7 +995,7 @@ mod tests {
 
     #[test]
     fn status_answers_the_search_path_of_the_serve_environment() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "status", NOW + 1), NOW);
@@ -1052,7 +1019,7 @@ mod tests {
 
     #[test]
     fn an_authenticated_shutdown_answers_the_pid_and_requests_the_stop() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
         assert!(!session.stop_requested());
 
@@ -1068,7 +1035,7 @@ mod tests {
 
     #[test]
     fn hello_lists_shutdown_among_the_features() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
 
         let reply = Session::new().handle(&shared, &hello_body(&root, "secret", 1, 1), NOW);
 
@@ -1081,7 +1048,7 @@ mod tests {
 
     #[test]
     fn an_unknown_operation_is_named() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "launch", NOW + 1), NOW);
@@ -1092,7 +1059,7 @@ mod tests {
 
     #[test]
     fn every_operation_hello_can_list_is_dispatched() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         // A state directory makes the supervisor serve its operations; without a payload or a
         // store every operation answers its own refusal, never `unknown_operation`.
         shared.state_dir = Some(root.join(".harness/orchestration/state"));
@@ -1122,7 +1089,7 @@ mod tests {
 
     #[test]
     fn a_capability_feature_is_no_operation() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(".harness/orchestration/state"));
         let mut session = authenticated(&shared, &root);
 
@@ -1147,7 +1114,7 @@ mod tests {
 
     #[test]
     fn another_major_after_hello_is_protocol_unsupported() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(2, "status", NOW + 1), NOW);
@@ -1157,7 +1124,7 @@ mod tests {
 
     #[test]
     fn an_unknown_request_field_is_malformed_and_keeps_the_operation_id() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
         let body = serde_json::to_vec(&json!({
             "protocol_version": {"major": 1, "minor": 0},
@@ -1185,7 +1152,7 @@ mod tests {
 
     #[test]
     fn a_passed_request_deadline_is_deadline_exceeded() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &status_body(1, "status", NOW - 1), NOW);
@@ -1217,9 +1184,9 @@ mod tests {
     }
 
     /// A runtime that serves the state directory of a repository whose state was cut over to the
-    /// store: the fixture state of the Python 1.x ledger, migrated.
-    fn serving_a_store() -> (Shared, PathBuf, String) {
-        let root = scratch_repository("store");
+    /// store: the fixture state of the Python 1.x ledger, migrated; the guard removes it.
+    fn serving_a_store() -> (Shared, PathBuf, String, TempDir) {
+        let (dir, root) = scratch_repository("store");
         let state_dir = root.join(".harness/orchestration/state");
         let fixture =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../state/tests/fixtures/legacy_v3");
@@ -1241,7 +1208,7 @@ mod tests {
         let outcome = state::migrate::run(&root, &approval).unwrap();
         let mut shared = shared_for(&root);
         shared.state_dir = Some(state_dir);
-        (shared, root, outcome.authority.store_id)
+        (shared, root, outcome.authority.store_id, dir)
     }
 
     fn copy_tree(from: &Path, to: &Path) {
@@ -1259,7 +1226,7 @@ mod tests {
 
     #[test]
     fn a_runtime_that_serves_no_state_does_not_know_state_read() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &read_body(json!({}), None), NOW);
@@ -1269,7 +1236,7 @@ mod tests {
 
     #[test]
     fn before_the_cutover_hello_names_no_store_and_state_read_is_not_found() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(".harness/orchestration/state"));
         let mut session = Session::new();
 
@@ -1291,7 +1258,7 @@ mod tests {
 
     #[test]
     fn after_the_cutover_hello_names_the_store_and_state_read_answers_records_and_the_revision() {
-        let (shared, root, store_id) = serving_a_store();
+        let (shared, root, store_id, _dir) = serving_a_store();
         let mut session = Session::new();
 
         let hello = session.handle(&shared, &hello_body(&root, "secret", 1, 1), NOW);
@@ -1336,7 +1303,7 @@ mod tests {
 
     #[test]
     fn a_stale_revision_is_a_retryable_revision_conflict() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &read_body(json!({}), Some(9)), NOW);
@@ -1358,7 +1325,7 @@ mod tests {
 
     #[test]
     fn a_runtime_that_serves_no_state_does_not_know_state_write() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &write_body("w", json!([])), NOW);
@@ -1368,7 +1335,7 @@ mod tests {
 
     #[test]
     fn state_write_commits_and_answers_the_revisions_and_the_audit_revision() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
         let mutation = json!([{
             "op": "create",
@@ -1400,7 +1367,7 @@ mod tests {
 
     #[test]
     fn state_validate_answers_the_mode_and_refuses_a_payload_it_does_not_define() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let ordinary = session.handle(&shared, &validate_body(json!({})), NOW);
@@ -1420,7 +1387,7 @@ mod tests {
 
     #[test]
     fn a_refused_state_write_answers_the_typed_error_of_the_store() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(
@@ -1474,7 +1441,7 @@ mod tests {
 
     #[test]
     fn the_worktree_operations_are_routed_to_their_own_refusals() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 8);
         let outside = json!({"path": root.join("elsewhere")});
@@ -1494,7 +1461,7 @@ mod tests {
 
     #[test]
     fn a_worktree_operation_of_a_runtime_that_serves_no_state_is_an_invariant_violation() {
-        let (shared, root) = setup();
+        let (shared, root, _dir) = setup();
         let mut session = authenticated_at(&shared, &root, 8);
         let payload = json!({"path": root.join(".harness/.sandboxes/worktrees/issue-1")});
 
@@ -1509,7 +1476,7 @@ mod tests {
 
     #[test]
     fn a_worktree_operation_from_an_older_protocol_minor_is_protocol_unsupported() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 7);
 
@@ -1525,7 +1492,7 @@ mod tests {
 
     #[test]
     fn a_worktree_change_from_protocol_minor_8_is_protocol_unsupported() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 8);
 
@@ -1541,7 +1508,7 @@ mod tests {
 
     #[test]
     fn a_worktree_commit_is_routed_to_its_own_refusals() {
-        let (mut shared, root) = setup();
+        let (mut shared, root, _dir) = setup();
         shared.state_dir = Some(root.join(state::migrate::STATE_REL));
         let mut session = authenticated_at(&shared, &root, 9);
         let outside = json!({"path": root.join("elsewhere"), "message": "feat: x"});
@@ -1565,7 +1532,7 @@ mod tests {
 
     #[test]
     fn an_unknown_payload_field_of_state_read_is_malformed() {
-        let (shared, root, _) = serving_a_store();
+        let (shared, root, _, _dir) = serving_a_store();
         let mut session = authenticated(&shared, &root);
 
         let reply = session.handle(&shared, &read_body(json!({"surprise": true}), None), NOW);

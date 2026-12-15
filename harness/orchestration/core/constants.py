@@ -600,6 +600,7 @@ REPORT_OPTIONAL_FIELDS = {
     "qa_stages",
     "commit_plan",
     "scope_extension",
+    "context_seeds",
 }
 # Per-stage evidence of a clean-room QA run (issue #618): the preparation commands, then the gate, in
 # one checkout. ``qa_stages`` is present only when the project declares ``qa_preparation``; a report
@@ -740,7 +741,7 @@ DEFAULT_CONTEXT_PACKAGE_POLICY = {
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20_000,
     "max_precedent_cards": 5,
     "precedent_cards_max_tokens": 10_000,
@@ -851,6 +852,8 @@ AUTO_STOP_REASONS = {
         "continuation_policy.max_rate_limit_resumes",
         "attention_policy.max_infrastructure_retries",
         "tooling-retry-repeated",
+        "narrowed-retry-repeated",
+        "review-retry-repeated",
     ),
     "integrity-failure": (
         "runtime-unavailable",
@@ -869,6 +872,7 @@ AUTO_STOP_REASONS = {
         "qa-environment-failure",
         "carried-items-not-closed",
         "verification-plan-failure",
+        "review-late-findings",
         "review-deferred-evidence",
     ),
 }

@@ -94,28 +94,80 @@ impl Registry {
         lock_unpoisoned(&self.open)
     }
 
-    /// End every snapshot that has outlived its limits; returns how many stay open.
-    fn sweep(&self, now: Instant) -> usize {
-        let mut entries = self.entries();
-        let stale: Vec<String> = entries
-            .iter()
-            .filter(|(_, entry)| {
+    /// Remove every snapshot that has outlived its limits from `entries` and return them, so the
+    /// caller closes them after it releases the lock. A placeholder (`None`) is answering a
+    /// request and never stale.
+    fn take_stale(&self, entries: &mut HashMap<String, Entry>, now: Instant) -> Vec<Snapshot> {
+        entries
+            .extract_if(|_, entry| {
                 entry.snapshot.is_some()
                     && (now.duration_since(entry.used) > self.idle
                         || now.duration_since(entry.opened) > self.lifetime)
             })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in stale {
-            if let Some(Entry {
-                snapshot: Some(snapshot),
-                ..
-            }) = entries.remove(&id)
-            {
-                snapshot.close();
-            }
+            .filter_map(|(_, entry)| entry.snapshot)
+            .collect()
+    }
+
+    /// End every snapshot that has outlived its limits; returns how many stay open.
+    fn sweep(&self, now: Instant) -> usize {
+        let mut entries = self.entries();
+        let stale = self.take_stale(&mut entries, now);
+        let open = entries.len();
+        drop(entries);
+        for snapshot in stale {
+            snapshot.close();
         }
-        entries.len()
+        open
+    }
+
+    /// Reserve a slot for a new snapshot `id` under the limit: a placeholder entry that the open
+    /// fills or removes. The check and the reservation are one step under the lock.
+    fn reserve(&self, id: &str, now: Instant) -> Result<(), ReadError> {
+        let mut entries = self.entries();
+        let stale = self.take_stale(&mut entries, now);
+        let open = entries.len();
+        let reserved = if open >= self.max {
+            Err(ReadError::Snapshot {
+                reason: "snapshot_limit",
+                detail: format!("{open} snapshots are open, the limit is {}", self.max),
+            })
+        } else {
+            entries.insert(
+                id.to_owned(),
+                Entry {
+                    snapshot: None,
+                    opened: now,
+                    used: now,
+                },
+            );
+            Ok(())
+        };
+        drop(entries);
+        for snapshot in stale {
+            snapshot.close();
+        }
+        reserved
+    }
+
+    /// Open the snapshot of a reserved slot; on an error the slot is released and the snapshot,
+    /// once opened, is closed.
+    fn open_reserved(&self, state: &Path, id: &str) -> Result<Snapshot, ReadError> {
+        let opened = read::open(state).and_then(|snapshot| {
+            match hooks::reach_once("state.read:in-snapshot") {
+                Ok(()) => Ok(snapshot),
+                Err(err) => {
+                    snapshot.close();
+                    Err(ReadError::Store {
+                        message: err.to_string(),
+                        busy: false,
+                    })
+                }
+            }
+        });
+        if opened.is_err() {
+            self.entries().remove(id);
+        }
+        opened
     }
 
     /// How many snapshots are open.
@@ -162,7 +214,6 @@ impl Registry {
         };
         let wanted = read::wanted(payload, &["snapshot", "close"])?;
         let now = Instant::now();
-        let open = self.sweep(now);
         let (id, snapshot, opened) = match asked {
             Asked::Open => {
                 if close {
@@ -170,17 +221,6 @@ impl Registry {
                         "a snapshot that is being opened cannot be closed".to_owned(),
                     ));
                 }
-                if open >= self.max {
-                    return Err(ReadError::Snapshot {
-                        reason: "snapshot_limit",
-                        detail: format!("{open} snapshots are open, the limit is {}", self.max),
-                    });
-                }
-                let snapshot = read::open(state)?;
-                hooks::reach_once("state.read:in-snapshot").map_err(|err| ReadError::Store {
-                    message: err.to_string(),
-                    busy: false,
-                })?;
                 let id = format!(
                     "snapshot-{}",
                     platform::random_hex().map_err(|err| ReadError::Store {
@@ -188,9 +228,12 @@ impl Registry {
                         busy: false,
                     })?
                 );
+                self.reserve(&id, now)?;
+                let snapshot = self.open_reserved(state, &id)?;
                 (id, snapshot, now)
             }
             Asked::Named(id) => {
+                self.sweep(now);
                 let mut entries = self.entries();
                 let entry = entries
                     .get_mut(&id)
@@ -217,6 +260,7 @@ impl Registry {
         let mut entries = self.entries();
         if close {
             entries.remove(&id);
+            drop(entries);
             snapshot.close();
         } else {
             entries.insert(
@@ -227,8 +271,8 @@ impl Registry {
                     used: Instant::now(),
                 },
             );
+            drop(entries);
         }
-        drop(entries);
         answer.map(|mut answer| {
             answer.snapshot = Some(id);
             answer

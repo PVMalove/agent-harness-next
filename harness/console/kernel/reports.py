@@ -25,7 +25,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
 from ...gate_runner.gate_runner import parse_command_log
-from ...orchestration.core.constants import STATE_REL
+from ...orchestration.core.constants import STATE_REL, TERMINAL_BATCH_STATES
 from ...orchestration.core.report_evidence import evidence_is_none
 from ...orchestration.core.state_view import read_with_batches
 from ...orchestration.ledger.lifecycle import (
@@ -112,6 +112,9 @@ class BatchSummary:
     pr_state: str = "unknown"
     # The ticket title the tracker gives; "" while it is unknown (the ledger records none).
     title: str = ""
+    # When the batch first entered a finished state, from its audited transition; "" while it is
+    # open or when the audit records no such transition.
+    completed_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -331,6 +334,22 @@ def _audit_index(events: list[JsonObject]) -> dict[str, list[JsonObject]]:
     return index
 
 
+def _completed_at(view: LedgerView, batch_id: str, record: JsonObject) -> str:
+    """When a finished batch first moved into a finished state, by its audited transition."""
+    if record.get("state") not in TERMINAL_BATCH_STATES:
+        return ""
+    for event in view._audit.get(f"batches/{batch_id}.json", []):
+        details = event.get("details")
+        if (
+            event.get("action") == "transition"
+            and isinstance(details, dict)
+            and details.get("to") in TERMINAL_BATCH_STATES
+            and details.get("from") not in TERMINAL_BATCH_STATES
+        ):
+            return text(event.get("at"))
+    return ""
+
+
 def _first_write_at(view: LedgerView, relative: str) -> str:
     """Определяет временную метку первой записи неизменяемого объекта по событиям аудита."""
     for event in view._audit.get(relative, []):
@@ -399,6 +418,7 @@ def _build_view(
                 state=text(record.get("state"), "?"),
                 created_at=text(record.get("created_at")),
                 branch=text(record.get("branch")),
+                completed_at=_completed_at(view, batch_id, record),
             )
         )
     view.batches.sort(key=lambda batch: batch.created_at, reverse=True)

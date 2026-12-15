@@ -28,6 +28,7 @@ pub mod legacy;
 pub mod lock;
 pub mod migrate;
 pub mod mutex;
+mod open;
 pub mod parity;
 pub mod platform;
 pub mod policy;

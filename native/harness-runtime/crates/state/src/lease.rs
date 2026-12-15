@@ -24,10 +24,9 @@
 use std::path::Path;
 
 use contracts::{ErrorBody, ErrorCode, FailureDomain};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde_json::{Map, Value, json};
 
-use crate::authority::{Epoch, STORE_NAME, epoch};
 use crate::identity::{self, Identity, Probe, Verdict};
 use crate::read::ReadError;
 use crate::time::{iso_from_micros, now_micros, parse_rfc3339};
@@ -201,7 +200,13 @@ pub fn load(connection: &Connection) -> rusqlite::Result<Option<Lane>> {
                     fencing_token: row.get(1)?,
                     body: match serde_json::from_str::<Value>(&body) {
                         Ok(Value::Object(body)) => body,
-                        _ => Map::new(),
+                        _ => {
+                            return Err(rusqlite::Error::FromSqlConversionFailure(
+                                2,
+                                rusqlite::types::Type::Text,
+                                "the body of the QA lane is not a JSON object".into(),
+                            ));
+                        }
                     },
                     held,
                 })
@@ -486,7 +491,9 @@ pub(crate) fn apply(
                         .and_then(|decision| decision.get("approved_by"))
                         .and_then(Value::as_str)
                         .unwrap_or_default();
-                    if approved_by.trim().is_empty() || approved_by.starts_with("policy:") {
+                    if approved_by.trim().is_empty()
+                        || crate::approval::is_policy_actor(approved_by)
+                    {
                         return Err(failure(
                             ErrorCode::PolicyDenied,
                             FailureDomain::Policy,
@@ -534,20 +541,7 @@ pub(crate) fn apply(
 /// # Errors
 /// See [`ReadError`].
 pub fn inspect(state: &Path) -> Result<Value, ReadError> {
-    match epoch(state) {
-        Epoch::Store(_) => {}
-        Epoch::FileLedger => {
-            return Err(ReadError::NotAttached(
-                "the file ledger is the authority of this repository".to_owned(),
-            ));
-        }
-        Epoch::Inconsistent(reason) => return Err(ReadError::NotAttached(reason)),
-    }
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
+    let connection = crate::read::reader(state)?;
     let lane = load(&connection)?;
     let fencing_token = lane.as_ref().map_or(0, |lane| lane.fencing_token);
     let Some((lane, held)) = lane

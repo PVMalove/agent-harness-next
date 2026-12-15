@@ -291,6 +291,36 @@ def test_a_batch_carries_its_ticket_title_through_the_payload() -> None:
     assert back.batches == view.batches
 
 
+def _transition(batch_id: str, at: str, before: str, after: str) -> JsonObject:
+    return {
+        "at": at,
+        "action": "transition",
+        "details": {"path": f"batches/{batch_id}.json", "from": before, "to": after},
+    }
+
+
+def test_a_batch_carries_the_time_it_entered_a_finished_state() -> None:
+    records: dict[str, list[JsonObject]] = {
+        name: [] for name in reports._DIRECTORIES
+    }
+    records["batches"] = [
+        {"batch_id": "done", "ticket": "#1", "state": "deleting", "created_at": "t0"},
+        {"batch_id": "running", "ticket": "#2", "state": "active", "created_at": "t0"},
+        {"batch_id": "unknown", "ticket": "#3", "state": "completed", "created_at": "t0"},
+    ]
+    records["audit"] = [
+        _transition("done", "t1", "planned", "active"),
+        _transition("done", "t3", "completed", "deleting"),
+        _transition("done", "t2", "active", "completed"),
+        _transition("running", "t1", "planned", "active"),
+    ]
+    view = reports._build_view(records, ())
+    completed = {batch.batch_id: batch.completed_at for batch in view.batches}
+    assert completed == {"done": "t2", "running": "", "unknown": ""}
+    back = reports.ledger_from_payload(json.loads(json.dumps(reports.ledger_payload(view))))
+    assert back.batches == view.batches
+
+
 def test_a_malformed_ledger_payload_is_refused() -> None:
     payload = reports.ledger_payload(_codec_view())
     broken: object

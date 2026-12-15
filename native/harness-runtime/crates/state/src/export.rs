@@ -78,6 +78,11 @@ fn audit_record(at: &str, details: &Value) -> Result<(String, String)> {
 fn write_files(root: &Path, files: &[(String, Vec<u8>)]) -> Result<()> {
     let mut directories: BTreeSet<PathBuf> = BTreeSet::new();
     for (path, bytes) in files {
+        if !crate::read::valid_path(path) {
+            return Err(Error::invariant(format!(
+                "the store names the file {path:?}, which is not a relative path of plain names"
+            )));
+        }
         let target = root.join(path);
         let parent = target.parent().unwrap_or(root).to_path_buf();
         fs::create_dir_all(&parent)?;
@@ -294,7 +299,7 @@ pub fn archive(connection: &Connection) -> Result<Vec<u8>> {
         name: "MANIFEST.json".to_owned(),
         bytes: canonical_json(&json!({"members": manifest})).into_bytes(),
     });
-    Ok(archive::ustar(&found))
+    archive::ustar(&found)
 }
 
 /// Install the archive `bytes` of the store `store_id` as `state/runtime-export/<store_id>.tar`.
@@ -302,7 +307,7 @@ pub fn archive(connection: &Connection) -> Result<Vec<u8>> {
 /// # Errors
 /// `Error::Invariant` when that file already exists with other bytes.
 pub fn write_archive(state: &Path, store_id: &str, bytes: &[u8]) -> Result<Export> {
-    if store_id.is_empty() || store_id.contains(['/', '\\']) || store_id.starts_with('.') {
+    if !crate::read::valid_name(store_id) || store_id.starts_with('.') {
         return Err(Error::invariant(format!(
             "the store_id {store_id:?} cannot name an archive file"
         )));

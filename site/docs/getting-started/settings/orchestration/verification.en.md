@@ -223,7 +223,7 @@ Every value in optional `context_package_policy` is an integer ≥ 1.
 | `context_package_policy.symbol_graph_depth` | Default `2`: symbol/import graph traversal depth during assembly. |
 | `context_package_policy.max_related_tests` | Default `25`: related-test limit. Exceeding it fails package assembly, without silently truncating tests. |
 | `context_package_policy.min_starting_files` | Default `5`: minimum starting-file count for manual registration. |
-| `context_package_policy.max_starting_files` | Default `10`: maximum starting-file count. |
+| `context_package_policy.max_starting_files` | Default `30`: a ceiling, not a target starting-file count. The package takes the seeds in brief order, then the standard files; paths over the ceiling are recorded in `map_selection.seeds_truncated`. |
 | `context_package_policy.section_index_min_tokens` | Default `20000`: threshold at which a large Markdown/Python file may enter as a section/symbol index with line ranges. |
 | `context_package_policy.max_precedent_cards` | Default `5`: maximum number of heuristic ADR precedent cards when ADR project memory is not active (`0` disables cards). |
 | `context_package_policy.precedent_cards_max_tokens` | Default `10000`: maximum token budget for heuristic ADR precedent cards (`0` disables cards). |
@@ -255,7 +255,7 @@ The managed example uses higher `max_tokens: 260000` and `context_window_tokens:
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20000,
     "max_precedent_cards": 5,
     "precedent_cards_max_tokens": 10000

@@ -207,16 +207,18 @@ fn a_worker_create_sets_each_cache_variable_to_its_pinned_path() {
         operation: OPERATION.to_owned(),
         execution: EXECUTION.to_owned(),
     };
+    let command = vec!["/adapter".to_owned()];
     let argv = engine::argv::create_argv(&Spec {
         plan: &plan,
         labels: &labels,
-        command: &[],
+        command: &command,
         worker_image_id: "sha256:w",
         proxy_image_id: None,
         user: HostUser { uid: 1, gid: 1 },
         mode: engine::facts::Mode::Rootful,
         selinux: false,
-    });
+    })
+    .expect("argv");
     let joined = argv.join(" ");
     assert!(
         joined.contains("--env NPM_TOKEN --env CARGO_HOME=/work/cache/cargo"),
@@ -226,4 +228,91 @@ fn a_worker_create_sets_each_cache_variable_to_its_pinned_path() {
         joined.contains("type=bind,source=/work/cache/cargo,target=/work/cache/cargo"),
         "{joined}"
     );
+}
+
+fn plan_with(
+    container: serde_json::Value,
+    hosts: serde_json::Value,
+    environment: serde_json::Value,
+) -> Result<Plan, String> {
+    Plan::parse(&serde_json::json!({
+        "container": container,
+        "network": {"hosts": hosts},
+        "environment": environment,
+        "requirements": [{"resource": "checkout", "path": "/work/repo", "access": "write"}],
+        "plan_digest": "digest",
+    }))
+}
+
+#[test]
+fn a_plan_environment_name_must_be_free() {
+    let container = serde_json::json!({"engine": "docker", "worker_image": "w:1"});
+    let hosts = serde_json::json!([]);
+    assert!(
+        plan_with(
+            container.clone(),
+            hosts.clone(),
+            serde_json::json!(["NPM_TOKEN", "_X1"])
+        )
+        .is_ok()
+    );
+    for name in ["HTTPS_PROXY", "HOME", "A=B", "", "1X", "A B"] {
+        assert!(
+            plan_with(container.clone(), hosts.clone(), serde_json::json!([name])).is_err(),
+            "{name:?} is refused"
+        );
+    }
+}
+
+#[test]
+fn an_image_tag_that_looks_like_a_flag_is_refused() {
+    let hosts = serde_json::json!(["api.example.com"]);
+    let environment = serde_json::json!([]);
+    assert!(
+        plan_with(
+            serde_json::json!({"engine": "docker", "worker_image": "--privileged"}),
+            hosts.clone(),
+            environment.clone()
+        )
+        .is_err()
+    );
+    assert!(
+        plan_with(
+            serde_json::json!({"engine": "docker", "worker_image": "w:1", "proxy_image": "-v"}),
+            hosts,
+            environment
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_host_with_a_comma_or_whitespace_is_refused() {
+    let container =
+        serde_json::json!({"engine": "docker", "worker_image": "w:1", "proxy_image": "p:1"});
+    let environment = serde_json::json!([]);
+    assert!(
+        plan_with(
+            container.clone(),
+            serde_json::json!(["api.example.com"]),
+            environment.clone()
+        )
+        .is_ok()
+    );
+    for host in [
+        "a.example.com,evil.example.com",
+        "a.example.com b",
+        "a\tb",
+        "",
+    ] {
+        assert!(
+            plan_with(
+                container.clone(),
+                serde_json::json!([host]),
+                environment.clone()
+            )
+            .is_err(),
+            "{host:?} is refused"
+        );
+    }
 }

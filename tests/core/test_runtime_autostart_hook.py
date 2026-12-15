@@ -29,6 +29,9 @@ pytestmark = [
     pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps the manual start"),
 ]
 
+# The build runs inside the workspace, so rustup reads its pinned `rust-toolchain.toml` (issue #1441).
+PINNED_BUILD = "`cd native/harness-runtime && cargo build --release`"
+
 FAKE = """#!/bin/bash
 {
   printf 'ARGS'; printf ' %s' "$@"; printf '\\n'
@@ -378,7 +381,7 @@ def test_a_stale_build_only_attaches_and_is_never_started(setup: Setup, touched:
 
     assert setup.calls() == [f"ensure --repo {setup.main} --session s1 --attach-only"]
     remedy = warning(done)
-    assert "устарела" in remedy and "cargo build --release" in remedy
+    assert "устарела" in remedy and PINNED_BUILD in remedy
 
 
 def test_a_stale_build_reuses_a_runtime_that_already_serves(setup: Setup) -> None:
@@ -397,7 +400,7 @@ def test_an_unbuilt_workspace_names_the_build_command(setup: Setup) -> None:
 
     remedy = warning(setup.run(setup.pre_tool()))
 
-    assert "не собран" in remedy and "cargo build --release" in remedy
+    assert "не собран" in remedy and PINNED_BUILD in remedy
     assert setup.calls() == []
 
 

@@ -969,6 +969,8 @@
   "сосед изменённого": "neighbour of a changed file",
   "другой источник": "another source",
   "не хватило бюджета токенов": "token budget ran out",
+  "вне графа пакета": "outside the package graph",
+  "глубина {depth}": "depth {depth}",
   "Снимок оркестрации ещё не получен": "The orchestration snapshot has not arrived yet",
   "Снимок оркестрации не получен: {code}": "Orchestration snapshot not received: {code}",
   "нет batch с PR": "no batch with a PR",

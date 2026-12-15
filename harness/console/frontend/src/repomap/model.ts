@@ -1,6 +1,7 @@
 /* What the Repo Map screen derives from its two sources: the general map of HEAD
    (repo_map.snapshot) and the task map of a Context Package (context_package.map). Pure
    functions over the parsed replies; the components only lay them out and translate. */
+import { exclusionLabel } from "../ws/contextMap";
 import type { ContextMap, EdgeConfidence, EdgeKind, GraphVia, SeedSource } from "../ws/contextMap";
 import type { MapEdge, MapFile, RepoMap, RepoMapFacts } from "../ws/repoMap";
 
@@ -103,7 +104,8 @@ export function viaWhy(via: GraphVia): TaskRow["why"] {
 }
 
 /** The task map in the order of the walk: seeds (step 0), then each graph step, then the files
-    the package left out (budget, no path from the seeds, beyond the graph depth). */
+    the package left out (budget, no path from the seeds, outside the package graph, beyond the
+    graph depth). */
 export function taskGroups(task: ContextMap): TaskGroup[] {
   const groups: TaskGroup[] = [];
   let no = 0;
@@ -126,7 +128,7 @@ export function taskGroups(task: ContextMap): TaskGroup[] {
   }
   const cut: TaskRow[] = [
     ...task.excluded.map((item) => ({ path: item.path, no: null, step: null, cut: true,
-      why: { text: item.reason === "budget" ? "бюджет токенов" : "нет пути от seeds" } })),
+      why: { text: exclusionLabel(item.reason) } })),
     ...task.steps.filter((s) => s.step < 0).flatMap((s) => s.files).map((file) => ({ path: file.path, no: null, step: null, cut: true,
       why: { text: "нет пути от seeds" } })),
     ...task.outside.map((item) => ({ path: item.path, no: null, step: null, cut: true,
@@ -152,10 +154,13 @@ export function taskFiles(task: ContextMap): number { return task.steps.filter((
 export function stepCounts(task: ContextMap): [number, number][] {
   return task.steps.filter((s) => s.step >= 0 && s.files.length).sort((a, b) => a.step - b.step).map((s) => [s.step, s.files.length]);
 }
-/** The files the package left out: the exact selection counts when recorded, else the list. */
+/** The files the package left out: the exact counts of every reason when recorded; else, as for a
+    package whose budget and unreachable counts are unknown, the policy-allowed files outside the
+    task map; else (before schema version 5) the list. */
 export function outsideCount(task: ContextMap): number {
   const s = task.selection;
-  if (s && s.budget_excluded !== null && s.unreachable !== null) return s.budget_excluded + s.unreachable;
+  if (s && s.budget_excluded !== null && s.unreachable !== null && s.no_path !== null) return s.budget_excluded + s.unreachable + s.no_path;
+  if (s && s.policy_allowed !== null && s.included !== null) return s.policy_allowed - s.included;
   return task.excluded.length;
 }
 

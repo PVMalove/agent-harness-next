@@ -828,3 +828,59 @@ fn a_request_with_a_requirement_is_malformed_and_never_judged() {
     assert!(matches!(answer, Err(ReadError::Malformed(_))), "{answer:?}");
     assert_eq!(revision(&repo), before);
 }
+
+/// `run` with the trailer of its log linking `document_path`; the report names the new log.
+fn with_trailer_path(mut run: Run, document_path: &str) -> Run {
+    let (log_path, log) = run
+        .files
+        .iter()
+        .find(|(path, _)| path.ends_with(".log"))
+        .map(|(path, bytes)| (path.clone(), String::from_utf8(bytes.clone()).unwrap()))
+        .unwrap();
+    let old_sha = sha256_hex(log.as_bytes());
+    let linked = log
+        .lines()
+        .find_map(|line| line.strip_prefix("stage-evidence: "))
+        .and_then(|rest| rest.split_once(' '))
+        .map(|(path, _)| path.to_owned())
+        .unwrap();
+    let log = log.replace(
+        &format!("stage-evidence: {linked} "),
+        &format!("stage-evidence: {document_path} "),
+    );
+    let new_sha = sha256_hex(log.as_bytes());
+    run.files.remove(&log_path);
+    run.files
+        .insert(format!("qa-artifacts/{new_sha}.log"), log.into_bytes());
+    let report_path = run.entry["report"].as_str().unwrap().to_owned();
+    let mut report: Value = serde_json::from_slice(&run.files[&report_path]).unwrap();
+    let output = report["output"]
+        .as_str()
+        .unwrap()
+        .replace(&old_sha, &new_sha);
+    report["output"] = json!(output);
+    run.entry["report_sha256"] =
+        json!(state::canonical::object_sha256(report.as_object().unwrap()));
+    run.files
+        .insert(report_path, qa_store::record_text(&report));
+    run
+}
+
+#[test]
+fn a_trailer_path_that_leaves_qa_artifacts_is_unverifiable_not_malformed() {
+    let payload = json!({"candidate_sha": CANDIDATE, "target_sha": TARGET});
+    for bad in [
+        "qa-artifacts/../x.json",
+        "qa-artifacts/./x.json",
+        "/abs.json",
+        "./x.json",
+        "C:foo.json",
+    ] {
+        let repo = store_with(&with_trailer_path(accepted_qa(passed_stages()), bad));
+
+        let answer = qa_evidence::verify(&repo.state(), Some(&payload))
+            .unwrap_or_else(|error| panic!("{bad}: {error:?}"));
+
+        refused_with(&answer, "evidence_unverifiable");
+    }
+}

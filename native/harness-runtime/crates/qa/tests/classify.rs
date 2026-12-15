@@ -2,13 +2,12 @@
 //! the code is always the real one, and only the domain says who is to blame.
 
 use contracts::FailureDomain;
-use qa::classify::{Ending, classify};
+use qa::classify::{Ending, StoppedBy, classify};
 
 fn ended(code: Option<i32>) -> Ending {
     Ending {
         code,
-        deadline: false,
-        stopped: false,
+        stopped_by: None,
     }
 }
 
@@ -35,7 +34,7 @@ fn a_signal_code_is_cancelled_only_after_an_explicit_stop() {
     for code in [129, 137, 143, 255] {
         assert_eq!(classify(ended(Some(code))), Some(FailureDomain::Unknown));
         let stopped = Ending {
-            stopped: true,
+            stopped_by: Some(StoppedBy::Command),
             ..ended(Some(code))
         };
         assert_eq!(classify(stopped), Some(FailureDomain::Cancelled), "{code}");
@@ -46,13 +45,13 @@ fn a_signal_code_is_cancelled_only_after_an_explicit_stop() {
 fn a_command_stopped_at_its_deadline_is_a_timeout_unless_it_passed() {
     for code in [Some(1), Some(137), Some(143), None] {
         let late = Ending {
-            deadline: true,
+            stopped_by: Some(StoppedBy::Deadline),
             ..ended(code)
         };
         assert_eq!(classify(late), Some(FailureDomain::Timeout), "{code:?}");
     }
     let passed = Ending {
-        deadline: true,
+        stopped_by: Some(StoppedBy::Deadline),
         ..ended(Some(0))
     };
     assert_eq!(classify(passed), None);

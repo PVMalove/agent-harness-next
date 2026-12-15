@@ -4,10 +4,11 @@ use crate::approval::{self, Approval};
 use crate::authority::{self, Epoch, STORE_NAME};
 use crate::canonical::{canonical_json, sha256_hex};
 use crate::error::{Error, Result};
+use crate::open::{Access, BUSY, store_open};
 use crate::validate;
 use crate::{audit, hooks, platform, schema};
 use contracts::ErrorCode;
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -34,12 +35,11 @@ fn broken(error: crate::audit::Broken) -> Error {
 }
 
 fn open(state: &Path) -> Result<Connection> {
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    Ok(connection)
+    Ok(store_open(
+        &state.join(STORE_NAME),
+        Access::Raw,
+        Some(BUSY),
+    )?)
 }
 
 /// Diagnose the import without rebuilding the checkpoint or changing any records.
@@ -119,7 +119,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
     fs::create_dir(&directory)?;
     for name in [STORE_NAME, authority::AUTHORITY_NAME, "ledger.json"] {
         fs::copy(state.join(name), directory.join(name))?;
-        fs::File::open(directory.join(name))?.sync_all()?;
+        platform::sync_file(&directory.join(name))?;
     }
     platform::sync_dir(&directory)?;
     platform::sync_dir(&parent)?;
@@ -136,8 +136,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
     let repaired_marker = canonical_json(&repaired_marker);
     let staged = directory.join("prepared.db");
     fs::copy(directory.join(STORE_NAME), &staged)?;
-    let prepared = Connection::open(&staged)?;
-    prepared.execute_batch("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")?;
+    let prepared = store_open(&staged, Access::Write, None)?;
     validate::check_content(&prepared, &authority).map_err(broken)?;
     let mut details = anchor;
     for (key, value) in fields(approval) {
@@ -181,7 +180,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
             rusqlite::params![record, prev, chain, seq],
         )?;
     }
-    let original = Connection::open(directory.join(STORE_NAME))?;
+    let original = store_open(&directory.join(STORE_NAME), Access::Raw, None)?;
     let before_anchor: String =
         original.query_row("SELECT chain_sha256 FROM audit WHERE seq=1", [], |row| {
             row.get(0)
@@ -220,7 +219,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
         }
     }
     schema::seal(prepared)?;
-    fs::File::open(&staged)?.sync_all()?;
+    platform::sync_file(&staged)?;
     platform::sync_dir(&directory)?;
     let after_sha = file_sha(&staged)?;
     // Refuse any unexpected change between the verified snapshot and publication.
@@ -376,10 +375,7 @@ fn finish(state: &Path, approval: &Approval) -> Result<Value> {
 
 /// Bind the resume intent to the checked candidate's immutable audit evidence.
 fn verify_candidate(path: &Path, backup: &Path, intent: &Value, approval: &Approval) -> Result<()> {
-    let candidate = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let candidate = store_open(path, Access::Raw, None)?;
     candidate.execute_batch("PRAGMA query_only=ON; BEGIN;")?;
     let (_, mut expected) =
         authority::read(backup)?.ok_or_else(|| Error::invariant("backup has no authority"))?;
@@ -440,4 +436,44 @@ pub(crate) fn absent(record: &Value) -> bool {
             .iter()
             .all(|key| !record.contains_key(*key))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::Broken;
+    use crate::store_error::{REPEAT_OR_RESTORE_REMEDY, VALIDATE_AND_RESTORE_REMEDY};
+
+    /// Baseline: the exact refusal each kind of broken check becomes before the repair writes.
+    #[test]
+    fn a_broken_check_becomes_the_refusal_of_its_kind() {
+        let refusal = |check: &'static str| match broken(Broken::new(Some(3), check, "d")) {
+            Error::Refused { code, remedy, .. } => (code, remedy),
+            other => panic!("{check}: {other:?}"),
+        };
+
+        let (code, remedy) = refusal("store_busy");
+        assert_eq!(code, ErrorCode::StoreBusy);
+        assert_eq!(remedy, "repeat the command");
+        assert_eq!(
+            refusal("store"),
+            (ErrorCode::Internal, REPEAT_OR_RESTORE_REMEDY.to_owned())
+        );
+        assert_eq!(
+            refusal("audit_chain"),
+            (
+                ErrorCode::InvariantViolation,
+                VALIDATE_AND_RESTORE_REMEDY.to_owned()
+            )
+        );
+        assert_eq!(
+            refusal("import_approval_missing").0,
+            ErrorCode::ApprovalMismatch
+        );
+        assert_eq!(
+            broken(Broken::new(None, "audit_chain", "d")).exit_code(),
+            2,
+            "nothing is written before the check"
+        );
+    }
 }

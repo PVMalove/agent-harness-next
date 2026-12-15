@@ -21,6 +21,7 @@ import unittest
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -1119,10 +1120,22 @@ class PolicySliceGuardTests(ContextBuilderFixture):
         self.assertNotIn("pkg/dependency.py", package.file_hashes)
 
 
-def _repo_map_stdout(commit: str, files: list[str], edges: list[tuple[str, str, str, str]]) -> str:
-    """Repo Map CLI stdout of a minimal-shaped map with the given files and edges."""
+def _repo_map_stdout(
+    commit: str,
+    files: list[str],
+    edges: list[tuple[str, str, str, str]],
+    *,
+    omitted: dict[str, list[str]] | None = None,
+    estimated_tokens: int = 0,
+) -> str:
+    """Repo Map CLI stdout of a minimal-shaped map with the given files and edges.
+
+    `omitted` is the CLI's per-reason list of the files it left out; None leaves the field out, as
+    an older CLI does."""
+    extra: dict[str, object] = {} if omitted is None else {"omitted": omitted}
     return json.dumps(
         {
+            **extra,
             "schema_version": 1,
             "commit": commit,
             "tier": "full",
@@ -1143,7 +1156,7 @@ def _repo_map_stdout(commit: str, files: list[str], edges: list[tuple[str, str, 
                 for source, target, kind, confidence in edges
             ],
             "diagnostics": [],
-            "estimated_tokens": 0,
+            "estimated_tokens": estimated_tokens,
         }
     )
 
@@ -1152,7 +1165,12 @@ class MapSelectionTests(ContextBuilderFixture):
     """Schema version 5: the package keeps the kind of a low-confidence reference in its symbol
     graph and records which policy-allowed files the task map left out, and why."""
 
-    def _build(self, **kwargs: object) -> ContextPackage:
+    def _build(
+        self,
+        omitted: dict[str, list[str]] | None = None,
+        estimated_tokens: int = 0,
+        **kwargs: object,
+    ) -> ContextPackage:
         stdout = _repo_map_stdout(
             self.candidate_commit,
             ["pkg/base.py", "pkg/consumer.py", "pkg/indirect.py", "pkg/second_hop.py"],
@@ -1161,6 +1179,8 @@ class MapSelectionTests(ContextBuilderFixture):
                 ("pkg/base.py", "pkg/indirect.py", "ambiguous-name-ref", "low"),
                 ("pkg/base.py", "pkg/indirect.py", "ambiguous-name-ref", "low"),
             ],
+            omitted=omitted,
+            estimated_tokens=estimated_tokens,
         )
         fake = subprocess.CompletedProcess(args=["repo_map"], returncode=0, stdout=stdout, stderr="")
         with _patch_repo_map_call(fake):
@@ -1188,33 +1208,101 @@ class MapSelectionTests(ContextBuilderFixture):
             json.dumps({"repo_map_policy": {"deny_paths": ["docs/**"]}}), encoding="utf-8"
         )
 
-        package = self._build(symbol_graph_depth=1, memory_max_tokens=700)
+        # A path the policy denies is never named, even when the Repo Map lists it.
+        package = self._build(
+            {
+                "budget": ["docs/adr/0001-base-module.md", "pkg/dependency.py"],
+                "unreachable": ["tests/test_base.py"],
+            },
+            estimated_tokens=3_210,
+            symbol_graph_depth=1,
+            memory_max_tokens=700,
+            max_package_tokens=90_000,
+        )
 
         self.assertEqual(
             package.map_selection,
             {
+                "reasons_version": 2,
                 "policy_allowed": 6,
                 "policy_excluded": 1,
                 "repo_map_files": 4,
+                "repo_map_tokens": 3_210,
                 "included": 3,
-                "budget_excluded": 2,
+                "budget_excluded": 1,
                 "unreachable": 1,
+                "no_path": 1,
                 "excluded": [
                     {"path": "pkg/dependency.py", "reason": "budget"},
-                    {"path": "tests/test_base.py", "reason": "budget"},
+                    {"path": "tests/test_base.py", "reason": "unreachable"},
                     {"path": "pkg/second_hop.py", "reason": "no-path"},
                 ],
                 "excluded_truncated": False,
                 "symbol_graph_depth": 1,
                 "memory_max_tokens": 700,
+                "package_max_tokens": 90_000,
+                "seed_paths": [],
+                "seeds_truncated": [],
             },
         )
         # A file the policy excludes is counted, never named.
         self.assertNotIn("docs/adr", json.dumps(package.map_selection))
 
-    def test_the_excluded_list_is_bounded(self) -> None:
+    def test_seed_manifests_without_edges_leave_files_unreachable_not_over_budget(self) -> None:
+        # #1358: the seeds have no edge to the rest, so nothing was dropped for the token budget.
+        package = self._build(
+            {
+                "budget": [],
+                "unreachable": [
+                    "docs/adr/0001-base-module.md",
+                    "pkg/dependency.py",
+                    "tests/test_base.py",
+                ],
+            },
+            estimated_tokens=15_986,
+        )
+
+        self.assertEqual(package.map_selection["budget_excluded"], 0)
+        self.assertEqual(package.map_selection["unreachable"], 3)
+        self.assertEqual(package.map_selection["repo_map_tokens"], 15_986)
+        excluded = cast(list[dict[str, str]], package.map_selection["excluded"])
+        self.assertNotIn("budget", {item["reason"] for item in excluded})
+
+    def test_a_repo_map_without_reasons_never_blames_the_budget(self) -> None:
+        package = self._build(None, estimated_tokens=500)
+
+        self.assertIsNone(package.map_selection["budget_excluded"])
+        self.assertIsNone(package.map_selection["unreachable"])
+        self.assertEqual(package.map_selection["no_path"], 1)
+        self.assertEqual(
+            package.map_selection["excluded"],
+            [{"path": "pkg/second_hop.py", "reason": "no-path"}],
+        )
+
+    def test_a_manifest_edge_reaches_its_target_like_an_import(self) -> None:
+        stdout = _repo_map_stdout(
+            self.candidate_commit,
+            ["pkg/base.py", "pkg/consumer.py", "pkg/second_hop.py"],
+            [("pkg/base.py", "pkg/second_hop.py", "manifest", "high")],
+            omitted={"budget": [], "unreachable": []},
+        )
+        fake = subprocess.CompletedProcess(args=["repo_map"], returncode=0, stdout=stdout, stderr="")
+        with _patch_repo_map_call(fake):
+            package = build_context_package(
+                self.repo, self.base_commit, self.candidate_commit, min_starting_files=1
+            )
+
+        self.assertEqual(package.symbol_graph["pkg/base.py"]["imports"], ["pkg/second_hop.py"])
+        excluded = cast(list[dict[str, str]], package.map_selection["excluded"])
+        self.assertNotIn("pkg/second_hop.py", {item["path"] for item in excluded})
+
+    def test_the_excluded_list_is_bounded_while_counts_stay_exact(self) -> None:
+        omitted = {
+            "budget": ["docs/adr/0001-base-module.md", "pkg/dependency.py"],
+            "unreachable": ["tests/test_base.py"],
+        }
         with patch("harness.context_builder.context_builder.MAP_SELECTION_LIMIT", 2):
-            package = self._build()
+            package = self._build(omitted)
 
         self.assertEqual(
             package.map_selection["excluded"],
@@ -1224,7 +1312,9 @@ class MapSelectionTests(ContextBuilderFixture):
             ],
         )
         self.assertTrue(package.map_selection["excluded_truncated"])
-        self.assertEqual(package.map_selection["budget_excluded"], 3)
+        self.assertEqual(package.map_selection["budget_excluded"], 2)
+        self.assertEqual(package.map_selection["unreachable"], 1)
+        self.assertEqual(package.map_selection["no_path"], 1)
 
 
 class DependencyContextUnitTests(unittest.TestCase):
@@ -1989,6 +2079,56 @@ def test_a_non_ascii_changed_path_reaches_the_diff_and_the_starting_files(
     assert "+value = 2" in package.diff
 
 
+# #1358: the preflight seeds of a Rust toolchain task, in the sorted brief order.
+_RUST_TASK_SEEDS = [
+    "native/harness-runtime/Cargo.toml",
+    "native/harness-runtime/README.md",
+    "native/harness-runtime/crates/cli/Cargo.toml",
+    "native/harness-runtime/crates/cli/src/main.rs",
+    "native/harness-runtime/crates/ipc/Cargo.toml",
+    "native/harness-runtime/crates/ipc/src/lib.rs",
+    "native/harness-runtime/crates/platform-ffi/Cargo.toml",
+    "native/harness-runtime/crates/platform-ffi/src/lib.rs",
+    "native/harness-runtime/crates/state/Cargo.toml",
+    "native/harness-runtime/crates/state/src/lib.rs",
+    "native/harness-runtime/crates/supervisor/Cargo.toml",
+    "native/harness-runtime/crates/supervisor/src/lib.rs",
+    "native/harness-runtime/rust-toolchain.toml",
+]
+
+
+def _seed_package(tmp_path: Path, seeds: list[str]) -> ContextPackage:
+    """Build a package without a diff from `seeds` with the default starting-file ceiling."""
+    repo, _, snapshot = _two_commit_repo(
+        tmp_path, {path: f"// {path}\n" for path in seeds}, {"README.md": "# Project\n"}
+    )
+    return build_context_package(
+        repo, snapshot, snapshot, min_starting_files=1, seed_paths=seeds,
+        max_package_tokens=None,
+    )
+
+
+def test_the_default_ceiling_keeps_every_seed_of_a_thirteen_file_task(tmp_path: Path) -> None:
+    package = _seed_package(tmp_path, _RUST_TASK_SEEDS)
+
+    assert [item.path for item in package.starting_files] == _RUST_TASK_SEEDS
+    assert package.map_selection["seed_paths"] == _RUST_TASK_SEEDS
+    assert "native/harness-runtime/rust-toolchain.toml" in cast(
+        list[str], package.map_selection["seed_paths"]
+    )
+    assert package.map_selection["seeds_truncated"] == []
+
+
+def test_seeds_over_the_ceiling_are_recorded_as_truncated(tmp_path: Path) -> None:
+    seeds = [f"pkg/module_{index:02}.py" for index in range(35)]
+
+    package = _seed_package(tmp_path, seeds)
+
+    assert [item.path for item in package.starting_files] == seeds[:30]
+    assert package.map_selection["seed_paths"] == seeds
+    assert package.map_selection["seeds_truncated"] == seeds[30:]
+
+
 def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> None:
     repo, base, candidate = _two_commit_repo(
         tmp_path,
@@ -2003,8 +2143,24 @@ def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> Non
 
     assert [card.id for card in package.precedent_cards] == ["0001-base-module"]
     assert package.precedent_cards[0].title == "Base module"
-    assert "The base contract." in package.precedent_cards[0].summary
+    assert package.precedent_cards[0].summary == "The base contract."
     assert "docs/adr/archive/0001-base-module.md" not in package.file_hashes
+
+
+def test_a_matched_adr_precedent_is_a_card_without_its_full_text(tmp_path: Path) -> None:
+    """A long matched ADR stays a precedent card; its full text is reached through memory."""
+    adr_body = "# Base module\n\nКонтракт базового модуля.\n\n" + "Подробности решения. " * 5000
+    repo, base, candidate = _two_commit_repo(
+        tmp_path,
+        {"pkg/base.py": "value = 1\n", "docs/adr/0001-base-module.md": adr_body},
+        {"pkg/base.py": "value = 2\n"},
+    )
+
+    package = build_context_package(repo, base, candidate, min_starting_files=1)
+
+    assert [card.id for card in package.precedent_cards] == ["0001-base-module"]
+    assert "docs/adr/0001-base-module.md" not in package.file_hashes
+    assert package.estimated_tokens < estimate_tokens(adr_body)
 
 
 def _cyrillic_adr(title: str, keywords: str, *, paragraphs: int = 80) -> str:

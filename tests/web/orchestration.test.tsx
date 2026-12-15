@@ -350,6 +350,37 @@ describe("the All tickets table", () => {
     );
     const rows = [...document.querySelectorAll("#orch-tickets tr[data-batch]")];
     expect(rows.map((row) => row.getAttribute("data-batch"))).toEqual(["b-new"]);
-    expect(rows[0]!.lastElementChild?.textContent).toBe("2 ч");
+    expect(rows[0]!.children[4]?.textContent).toBe("2 ч");
+  });
+
+  test("the Duration column shows how long a finished batch took and a dash otherwise", () => {
+    const base = ORCHESTRATION.ledger.batches[0];
+    const created_at = "2026-11-01T08:00:00+00:00";
+    const data = {
+      ...ORCHESTRATION,
+      ledger: {
+        ...ORCHESTRATION.ledger,
+        batches: [
+          { ...base, batch_id: "b-done", ticket: "#901", created_at, state: "completed", completed_at: "2026-11-01T09:40:00+00:00" },
+          { ...base, batch_id: "b-days", ticket: "#902", created_at, state: "completed", completed_at: "2026-11-04T11:00:00+00:00" },
+          { ...base, batch_id: "b-running", ticket: "#903", created_at, state: "active", completed_at: "" },
+          { ...base, batch_id: "b-unknown", ticket: "#904", created_at, state: "completed", completed_at: "" },
+          { ...base, batch_id: "b-older", ticket: "#905", created_at, state: "completed" },
+        ],
+        stages: [],
+      },
+    } as unknown as OrchestrationSnapshot;
+    render(
+      <LanguageProvider>
+        <QueueIsland data={data} selected="" onSelect={() => undefined} now={Date.parse("2026-11-08T10:00:00+00:00")} />
+      </LanguageProvider>,
+    );
+    const table = document.querySelector("#orch-tickets table") as HTMLElement;
+    const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.textContent);
+    expect(headers.indexOf("Длительность")).toBe(headers.length - 1);
+    const durations = Object.fromEntries(
+      [...table.querySelectorAll("tr[data-batch]")].map((row) => [row.getAttribute("data-batch"), row.lastElementChild?.textContent]),
+    );
+    expect(durations).toEqual({ "b-done": "1 ч 40 мин", "b-days": "3 дн 3 ч", "b-running": "—", "b-unknown": "—", "b-older": "—" });
   });
 });

@@ -3,7 +3,7 @@
 //! owned runtime when none answers; `release` removes the owner. Neither ever signals a process.
 
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 use ipc::{Client, ClientError, Environment, RuntimePaths, resolve_paths};
 use serde_json::{Value, json};
+
+use contracts::ErrorCode;
+
+use crate::{AutostartCmd, Report};
 
 /// How long `ensure` waits for a runtime it started to answer.
 const READY_TIMEOUT: Duration = Duration::from_secs(40);
@@ -60,8 +64,12 @@ fn positive<T: std::str::FromStr + PartialOrd + Default>(
         .ok_or_else(|| format!("{flag} needs a positive number; {USAGE}"))
 }
 
-/// Parse the flags of `ensure` (`ensure` true) or `release`.
-pub fn parse(args: impl IntoIterator<Item = OsString>, ensure: bool) -> Result<Args, String> {
+/// Parse the flags of `ensure` or `release`.
+pub fn parse(
+    args: impl IntoIterator<Item = OsString>,
+    command: AutostartCmd,
+) -> Result<Args, String> {
+    let ensure = command == AutostartCmd::Ensure;
     let mut parsed = Args::default();
     let mut repo = None;
     let mut session = None;
@@ -110,24 +118,104 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, ensure: bool) -> Result<A
     Ok(parsed)
 }
 
-/// What a command prints and how it exits.
+/// What a command prints and how it exits. A failure carries the report of its `ERROR:` and
+/// `REMEDY:` lines; an answer of `EXIT_OK` or `EXIT_NOT_RUNNING` carries none.
 pub struct Outcome {
     pub answer: Value,
     pub exit: u8,
+    pub report: Option<Report>,
 }
 
-fn failed(error: impl ToString, remedy: &str) -> Outcome {
-    Outcome {
-        answer: json!({"status": "failed", "error": error.to_string(), "remedy": remedy}),
-        exit: EXIT_FAILED,
+impl Outcome {
+    /// An answer without a failure.
+    fn ok(answer: Value, exit: u8) -> Self {
+        Self {
+            answer,
+            exit,
+            report: None,
+        }
+    }
+
+    /// A failure with `status`: the answer names the error and the remedy of `report`, the
+    /// remedy with its code first (ADR 0021, section 8), and the keys of `extra`.
+    fn failure(status: &str, report: Report, exit: u8, extra: Value) -> Self {
+        let mut answer = json!({
+            "status": status,
+            "error": report.message,
+            "remedy": format!("[{}] {}", report.code.as_str(), report.remedy),
+        });
+        if let Value::Object(extra) = extra {
+            for (key, value) in extra {
+                answer[key] = value;
+            }
+        }
+        Self {
+            answer,
+            exit,
+            report: Some(report),
+        }
+    }
+}
+
+fn failed(report: Report) -> Outcome {
+    Outcome::failure("failed", report, EXIT_FAILED, json!({}))
+}
+
+/// The start of a runtime was refused: by the runtime directory, or by the runtime itself with
+/// its exit code and journal.
+fn refused_to_start(report: Report, exit_code: Option<i32>, log: Option<&Path>) -> Outcome {
+    Outcome::failure(
+        "refused",
+        report,
+        EXIT_REFUSED,
+        json!({"exit_code": exit_code, "log": log}),
+    )
+}
+
+/// No runtime answered within `READY_TIMEOUT`.
+fn timed_out(log: Option<&Path>) -> Outcome {
+    let remedy = match log {
+        Some(log) => format!("read the journal {}, then repeat ensure", log.display()),
+        None => "read the journal of the runtime directory, then repeat ensure".to_owned(),
+    };
+    Outcome::failure(
+        "timeout",
+        Report::new(
+            ErrorCode::DeadlineExceeded,
+            format!(
+                "the runtime did not answer within {} s",
+                READY_TIMEOUT.as_secs()
+            ),
+            remedy,
+        ),
+        EXIT_REFUSED,
+        json!({"log": log, "seconds": READY_TIMEOUT.as_secs()}),
+    )
+}
+
+/// The failure a refused or broken request stands for.
+fn client_failed(error: ClientError, command: &str) -> Outcome {
+    match error {
+        ClientError::Refused(error) => failed(Report::new(error.code, error.message, error.remedy)),
+        ClientError::NotRunning(reason) | ClientError::Failed(reason) => failed(Report::new(
+            ErrorCode::RuntimeUnavailable,
+            reason,
+            format!("check the runtime directory, then repeat {command}"),
+        )),
     }
 }
 
 /// The repository and the paths of its runtime.
 fn locate(repo: &Path) -> Result<(PathBuf, RuntimePaths), Outcome> {
     let paths = resolve_paths(repo, &Environment::of_process())
-        .map_err(|err| failed(&err, err.remedy()))?;
-    let root = fs::canonicalize(repo).map_err(|err| failed(err, "pass an existing --repo"))?;
+        .map_err(|err| failed(Report::new(err.code(), &err, err.remedy())))?;
+    let root = fs::canonicalize(repo).map_err(|err| {
+        failed(Report::new(
+            ErrorCode::NotFound,
+            format!("cannot resolve --repo {}: {err}", repo.display()),
+            "pass an existing --repo",
+        ))
+    })?;
     Ok((root, paths))
 }
 
@@ -155,24 +243,90 @@ struct Journal {
     start: u64,
 }
 
+impl Journal {
+    /// The lines the journal got since this start.
+    fn window(&self) -> String {
+        let bytes = fs::read(&self.path).unwrap_or_default();
+        let from = usize::try_from(self.start).map_or(bytes.len(), |start| start.min(bytes.len()));
+        String::from_utf8_lossy(&bytes[from..]).into_owned()
+    }
+}
+
+/// The journal of the runtime directory opened, or the refusal of that directory with
+/// `exit_code` `EXIT_REFUSED`, as `refused` always carried it (ADR 0031, section 4).
+fn open_journal(paths: &RuntimePaths) -> Result<(PathBuf, File), Outcome> {
+    ipc::open_serve_log(paths).map_err(|err| {
+        refused_to_start(
+            Report::new(err.code(), &err, err.remedy()),
+            Some(i32::from(EXIT_REFUSED)),
+            None,
+        )
+    })
+}
+
+/// An error of the runtime directory or of the process start.
+fn internal(err: impl std::fmt::Display, remedy: &str) -> Outcome {
+    failed(Report::new(ErrorCode::Internal, err, remedy))
+}
+
+/// The launch lock: an advisory lock on a descriptor of the journal of its own, so that the
+/// runtimes that concurrent `ensure` commands start never write the journal at the same time.
+/// `Ok(None)` while another `ensure` holds it. The descriptor is opened close-on-exec, so a
+/// started runtime never inherits the lock.
+fn try_launch_lock(paths: &RuntimePaths) -> Result<Option<File>, Outcome> {
+    let (_, file) = open_journal(paths)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => Err(internal(
+            err,
+            "check the runtime directory, then repeat ensure",
+        )),
+    }
+}
+
+/// The report of the runtime that this start launched: the last `ERROR:` line with the
+/// `REMEDY:` line right after it whose code is not `lease_held`. A `[lease_held]` refusal means
+/// a lost start race, and another writer of the journal may add one at any time, so it never
+/// counts. A remedy without a known code becomes `internal` with the whole remedy text.
+fn own_report(window: &str) -> Option<Report> {
+    let lines: Vec<&str> = window.lines().collect();
+    lines.windows(2).rev().find_map(|pair| {
+        let message = pair[0].strip_prefix("ERROR:")?.trim();
+        let remedy = pair[1].strip_prefix("REMEDY:")?.trim();
+        let known = remedy
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("] "))
+            .and_then(|(code, rest)| {
+                serde_json::from_value::<ErrorCode>(Value::String(code.to_owned()))
+                    .ok()
+                    .map(|code| (code, rest))
+            });
+        match known {
+            Some((ErrorCode::LeaseHeld, _)) => None,
+            Some((code, rest)) => Some(Report::new(code, message, rest)),
+            None => Some(Report::new(ErrorCode::Internal, message, remedy)),
+        }
+    })
+}
+
 /// Start an owned runtime for `args`, its output appended to the journal of the runtime
 /// directory after a start marker.
 fn spawn(root: &Path, paths: &RuntimePaths, args: &Args) -> Result<(Child, Journal), Outcome> {
-    let (log, mut file) =
-        ipc::open_serve_log(paths).map_err(|err| refused_to_start(&err, err.remedy(), None))?;
+    let (log, mut file) = open_journal(paths)?;
     let start = writeln!(
         file,
         "--- harness-runtime ensure {}: starting serve",
         std::process::id()
     )
     .and_then(|()| file.metadata())
-    .map_err(|err| failed(err, "check the runtime directory, then repeat ensure"))?
+    .map_err(|err| internal(err, "check the runtime directory, then repeat ensure"))?
     .len();
     let stderr = file
         .try_clone()
-        .map_err(|err| failed(err, "check the runtime directory, then repeat ensure"))?;
+        .map_err(|err| internal(err, "check the runtime directory, then repeat ensure"))?;
     let program = std::env::current_exe()
-        .map_err(|err| failed(err, "run ensure from an installed harness-runtime"))?;
+        .map_err(|err| internal(err, "run ensure from an installed harness-runtime"))?;
     let mut command = Command::new(program);
     command
         .arg("serve")
@@ -193,41 +347,12 @@ fn spawn(root: &Path, paths: &RuntimePaths, args: &Args) -> Result<(Child, Journ
         .stderr(stderr)
         .process_group(0);
     let child = command.spawn().map_err(|err| {
-        failed(
+        internal(
             err,
             "check that harness-runtime may run, then repeat ensure",
         )
     })?;
     Ok((child, Journal { path: log, start }))
-}
-
-fn refused_to_start(error: &dyn std::fmt::Display, remedy: &str, log: Option<&Path>) -> Outcome {
-    Outcome {
-        answer: json!({
-            "status": "refused",
-            "exit_code": EXIT_REFUSED,
-            "error": error.to_string(),
-            "remedy": remedy,
-            "log": log,
-        }),
-        exit: EXIT_REFUSED,
-    }
-}
-
-/// The last `ERROR:` and `REMEDY:` lines the journal got since this start.
-fn last_report(journal: &Journal) -> (String, String) {
-    let bytes = fs::read(&journal.path).unwrap_or_default();
-    let from = usize::try_from(journal.start).map_or(bytes.len(), |start| start.min(bytes.len()));
-    let text = String::from_utf8_lossy(&bytes[from..]);
-    let last = |prefix: &str| {
-        text.lines()
-            .rev()
-            .find_map(|line| line.strip_prefix(prefix))
-            .unwrap_or("")
-            .trim()
-            .to_owned()
-    };
-    (last("ERROR:"), last("REMEDY:"))
 }
 
 /// `ensure`: attach to the runtime that answers, or start an owned one and attach to it.
@@ -238,11 +363,13 @@ pub fn ensure(args: &Args) -> Outcome {
     };
     let deadline = Instant::now() + READY_TIMEOUT;
     let mut started: Option<(Child, Journal)> = None;
+    // Held from the first start of this `ensure` until it returns.
+    let mut launch: Option<File> = None;
     loop {
         match attach(&paths, &root, args) {
             Ok(answer) if answer["exiting"] == true => {
                 // The runtime decided to stop: wait until its socket is gone, then start one.
-                while paths.socket.exists() && Instant::now() < deadline {
+                while fs::exists(&paths.socket).unwrap_or(false) && Instant::now() < deadline {
                     thread::sleep(POLL);
                 }
             }
@@ -256,16 +383,21 @@ pub fn ensure(args: &Args) -> Outcome {
                     answer["log"] = json!(journal.path);
                 }
                 answer["socket"] = json!(paths.socket);
-                return Outcome {
-                    answer,
-                    exit: EXIT_OK,
-                };
+                return Outcome::ok(answer, EXIT_OK);
             }
             Err(ClientError::NotRunning(_)) if args.attach_only => {
-                return Outcome {
-                    answer: json!({"status": "not_running"}),
-                    exit: EXIT_NOT_RUNNING,
-                };
+                return Outcome::ok(json!({"status": "not_running"}), EXIT_NOT_RUNNING);
+            }
+            Err(ClientError::NotRunning(_)) if launch.is_none() => {
+                match try_launch_lock(&paths) {
+                    // Another `ensure` may have started a runtime meanwhile: attach again first.
+                    Ok(Some(lock)) => {
+                        launch = Some(lock);
+                        continue;
+                    }
+                    Ok(None) => {}
+                    Err(outcome) => return outcome,
+                }
             }
             Err(ClientError::NotRunning(_)) => match started.as_mut() {
                 None => match spawn(&root, &paths, args) {
@@ -275,41 +407,42 @@ pub fn ensure(args: &Args) -> Outcome {
                 Some((child, journal)) => match child.try_wait() {
                     Ok(None) => {}
                     Ok(Some(status)) => {
-                        let (error, remedy) = last_report(journal);
-                        // Another `ensure` started the runtime first: attach to that one.
-                        if status.code() == Some(i32::from(EXIT_REFUSED))
-                            && remedy.starts_with("[lease_held]")
-                        {
-                            started = None;
-                        } else {
-                            let mut outcome =
-                                refused_to_start(&error, &remedy, Some(&journal.path));
-                            outcome.answer["exit_code"] = json!(status.code());
-                            return outcome;
+                        let refused = status.code() == Some(i32::from(EXIT_REFUSED));
+                        match own_report(&journal.window()) {
+                            Some(report) => {
+                                return refused_to_start(
+                                    report,
+                                    status.code(),
+                                    Some(&journal.path),
+                                );
+                            }
+                            // A runtime that another process started holds the lock: attach.
+                            None if refused => started = None,
+                            None => {
+                                return refused_to_start(
+                                    Report::new(
+                                        ErrorCode::Internal,
+                                        format!(
+                                            "the runtime exited with {status} before it answered"
+                                        ),
+                                        format!(
+                                            "read the journal {}, then repeat ensure",
+                                            journal.path.display()
+                                        ),
+                                    ),
+                                    status.code(),
+                                    Some(&journal.path),
+                                );
+                            }
                         }
                     }
-                    Err(err) => return failed(err, "repeat ensure"),
+                    Err(err) => return internal(err, "repeat ensure"),
                 },
             },
-            Err(ClientError::Refused(error)) => {
-                return failed(
-                    format!("{}: {}", error.code.as_str(), error.message),
-                    &error.remedy,
-                );
-            }
-            Err(ClientError::Failed(reason)) => {
-                return failed(reason, "check the runtime directory, then repeat ensure");
-            }
+            Err(error) => return client_failed(error, "ensure"),
         }
         if Instant::now() >= deadline {
-            return Outcome {
-                answer: json!({
-                    "status": "timeout",
-                    "log": started.as_ref().map(|(_, journal)| &journal.path),
-                    "seconds": READY_TIMEOUT.as_secs(),
-                }),
-                exit: EXIT_REFUSED,
-            };
+            return timed_out(started.as_ref().map(|(_, journal)| journal.path.as_path()));
         }
         thread::sleep(POLL);
     }
@@ -335,22 +468,10 @@ pub fn release(args: &Args) -> Outcome {
                 "not_attached"
             };
             answer["status"] = json!(status);
-            Outcome {
-                answer,
-                exit: EXIT_OK,
-            }
+            Outcome::ok(answer, EXIT_OK)
         }
-        Err(ClientError::NotRunning(_)) => Outcome {
-            answer: json!({"status": "not_running"}),
-            exit: EXIT_OK,
-        },
-        Err(ClientError::Refused(error)) => failed(
-            format!("{}: {}", error.code.as_str(), error.message),
-            &error.remedy,
-        ),
-        Err(ClientError::Failed(reason)) => {
-            failed(reason, "check the runtime directory, then repeat release")
-        }
+        Err(ClientError::NotRunning(_)) => Outcome::ok(json!({"status": "not_running"}), EXIT_OK),
+        Err(error) => client_failed(error, "release"),
     }
 }
 
@@ -378,7 +499,7 @@ mod tests {
                 "9",
                 "--attach-only",
             ]),
-            true,
+            AutostartCmd::Ensure,
         )
         .unwrap();
 
@@ -391,14 +512,21 @@ mod tests {
 
     #[test]
     fn release_takes_only_the_repository_and_the_owner() {
-        let args = parse(words(&["--repo", "/r", "--session", "s1"]), false).unwrap();
+        let args = parse(
+            words(&["--repo", "/r", "--session", "s1"]),
+            AutostartCmd::Release,
+        )
+        .unwrap();
 
         assert_eq!(args.key(), "s1");
         for refused in [
             &["--repo", "/r", "--session", "s1", "--attach-only"][..],
             &["--repo", "/r", "--session", "s1", "--owner-pid", "1"],
         ] {
-            assert!(parse(words(refused), false).is_err(), "{refused:?}");
+            assert!(
+                parse(words(refused), AutostartCmd::Release).is_err(),
+                "{refused:?}"
+            );
         }
     }
 
@@ -421,7 +549,10 @@ mod tests {
             &["--repo", "/r", "--session"],
             &["--repo", "/r", "--session", "s", "--signal"],
         ] {
-            assert!(parse(words(refused), true).is_err(), "{refused:?}");
+            assert!(
+                parse(words(refused), AutostartCmd::Ensure).is_err(),
+                "{refused:?}"
+            );
         }
     }
 
@@ -431,7 +562,7 @@ mod tests {
             "hr-autostart-journal-{}.serve.log",
             std::process::id()
         ));
-        let stale = "ERROR: stale\nREMEDY: [lease_held] stale\n--- harness-runtime ensure 1: starting serve\n";
+        let stale = "ERROR: stale\nREMEDY: [internal] stale\n--- harness-runtime ensure 1: starting serve\n";
         fs::write(&path, stale).unwrap();
         let journal = Journal {
             path: path.clone(),
@@ -440,9 +571,51 @@ mod tests {
         let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
         writeln!(file, "ERROR: fresh").unwrap();
 
-        let report = last_report(&journal);
+        let report = own_report(&journal.window());
         let _ = fs::remove_file(&path);
 
-        assert_eq!(report, ("fresh".to_owned(), String::new()));
+        assert!(report.is_none(), "{report:?}");
+    }
+
+    #[test]
+    fn the_own_report_skips_a_foreign_lease_held_after_it() {
+        let window = "ERROR: own\nREMEDY: [protocol_unsupported] upgrade the runtime\n\
+                      ERROR: foreign\nREMEDY: [lease_held] foreign\n";
+
+        let report = own_report(window).unwrap();
+
+        assert_eq!(report.code, ErrorCode::ProtocolUnsupported);
+        assert_eq!(report.message, "own");
+        assert_eq!(report.remedy, "upgrade the runtime");
+        assert!(own_report("ERROR: foreign\nREMEDY: [lease_held] foreign\n").is_none());
+    }
+
+    #[test]
+    fn an_unknown_code_in_the_journal_is_internal_with_the_whole_remedy() {
+        let report = own_report("ERROR: odd\nREMEDY: [no_such_code] do this\n").unwrap();
+
+        assert_eq!(report.code, ErrorCode::Internal);
+        assert_eq!(report.message, "odd");
+        assert_eq!(report.remedy, "[no_such_code] do this");
+    }
+
+    #[test]
+    fn a_timeout_reports_deadline_exceeded_with_an_error_and_a_remedy() {
+        let outcome = timed_out(Some(Path::new("/run/r.serve.log")));
+
+        let report = outcome.report.as_ref().unwrap();
+        assert_eq!(report.code, ErrorCode::DeadlineExceeded);
+        assert!(!report.message.is_empty());
+        assert!(report.remedy.contains("/run/r.serve.log"), "{report:?}");
+        assert_eq!(outcome.exit, EXIT_REFUSED);
+        assert_eq!(outcome.answer["status"], "timeout");
+        assert_eq!(outcome.answer["seconds"], READY_TIMEOUT.as_secs());
+        assert_eq!(outcome.answer["log"], "/run/r.serve.log");
+        assert!(
+            outcome.answer["remedy"]
+                .as_str()
+                .unwrap()
+                .starts_with("[deadline_exceeded] ")
+        );
     }
 }

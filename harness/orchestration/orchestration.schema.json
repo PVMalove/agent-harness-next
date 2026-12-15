@@ -427,7 +427,7 @@
           "description": "Максимальное количество связанных тестов в пакете (целое число >= 1, по умолчанию 25)."
         },
         "min_starting_files": {"type": "integer", "minimum": 1, "default": 5, "description": "Минимальное количество стартовых файлов при ручной регистрации Context Package."},
-        "max_starting_files": {"type": "integer", "minimum": 1, "default": 10, "description": "Максимальное количество стартовых файлов в Context Package."},
+        "max_starting_files": {"type": "integer", "minimum": 1, "default": 30, "description": "Потолок, а не целевое число стартовых файлов в Context Package: seeds берутся в порядке брифа, отрезанные потолком пути записываются в map_selection.seeds_truncated."},
         "section_index_min_tokens": {"type": "integer", "minimum": 1, "default": 20000, "description": "Порог оценки токенов, начиная с которого Markdown- или Python-файл попадает в Context Package как индекс разделов или символов с диапазонами строк, а не целиком (целое число, по умолчанию 20000)."},
         "max_precedent_cards": {"type": "integer", "minimum": 0, "default": 5, "description": "Максимальное количество эвристических карточек ADR-прецедентов в Context Package без активной памяти по ADR (целое число >= 0, 0 отключает карточки, по умолчанию 5)."},
         "precedent_cards_max_tokens": {"type": "integer", "minimum": 0, "default": 10000, "description": "Максимальный бюджет токенов для эвристических карточек ADR-прецедентов (целое число >= 0, 0 отключает карточки, по умолчанию 10000)."}

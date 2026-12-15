@@ -1,0 +1,309 @@
+{
+  "BATCH_STATES": [
+    "planned",
+    "awaiting-approval",
+    "active",
+    "blocked",
+    "failed",
+    "completed",
+    "not-required",
+    "abandoned",
+    "paused",
+    "deleting"
+  ],
+  "DISPATCH_STATES": [
+    "proposed",
+    "approved",
+    "dispatched",
+    "working",
+    "blocked",
+    "failed",
+    "reported",
+    "checkpointed",
+    "rate_limited",
+    "abandoned",
+    "cancelled",
+    "deleting"
+  ],
+  "OPEN_DISPATCH_STATUSES": [
+    "proposed",
+    "approved",
+    "dispatched",
+    "working",
+    "checkpointed",
+    "rate_limited"
+  ],
+  "CLOSED_BATCH_STATES": [
+    "completed",
+    "not-required",
+    "abandoned",
+    "deleting"
+  ],
+  "DELETABLE_BATCH_STATES": [
+    "completed",
+    "not-required",
+    "abandoned"
+  ],
+  "BATCH_WRITER_ROLES": [
+    "developer",
+    "database-migrations",
+    "messaging-integration"
+  ],
+  "EXTENSION_FIELDS": [
+    "approved_at",
+    "approved_by",
+    "approver",
+    "dispatch_id",
+    "extended_at",
+    "paths",
+    "reason"
+  ],
+  "RECOVERY_ROUTES": [
+    "developer-retry",
+    "same-candidate-rerun",
+    "verification",
+    "architect-retry",
+    "abandon",
+    "report-completion",
+    "carry-over",
+    "tooling-retry",
+    "bypass-rerun",
+    "narrowed-retry",
+    "fix-forward",
+    "rebase-fix-forward",
+    "rebase",
+    "supersede",
+    "environmental-restart",
+    "rewind",
+    "accept-conditional",
+    "scope-extension"
+  ],
+  "RETRY_REASONS": [
+    "verification-infrastructure",
+    "transport",
+    "context-pressure",
+    "tooling",
+    "block-bypass",
+    "code",
+    "requirements",
+    "candidate-change",
+    "unknown"
+  ],
+  "CONTEXT_TELEMETRY_SOURCES": [
+    "probe",
+    "provider-usage",
+    "runtime-adapter"
+  ],
+  "CONTEXT_PRESSURE_FIELDS": [
+    "action_required",
+    "context_limit",
+    "dispatch_id",
+    "level",
+    "observed_tokens",
+    "pressure_id",
+    "record_sha256",
+    "recorded_at",
+    "required_worker_action",
+    "source",
+    "warning_threshold"
+  ],
+  "CARRIED_ITEM_RECORD_FIELDS": [
+    "attached_at",
+    "attached_by",
+    "expected_evidence",
+    "files",
+    "item_id",
+    "record_sha256",
+    "source",
+    "summary"
+  ],
+  "ATTENTION_REASONS": [
+    "operational-hold",
+    "unknown-reason",
+    "infrastructure-retry-repeated",
+    "tooling-retry-repeated",
+    "retry-queued-too-long",
+    "stale-evidence",
+    "stale-dispatch"
+  ],
+  "ATTENTION_STATE_FIELDS": [
+    "attention_reason",
+    "attention_since",
+    "last_safe_action",
+    "recommended_human_action"
+  ],
+  "ATTENTION_EVENT_KINDS": [
+    "raised",
+    "resolved"
+  ],
+  "AUTO_DECISION_KINDS": [
+    "batch-approve",
+    "dispatch",
+    "continuation",
+    "decision",
+    "carry-over"
+  ],
+  "AUTO_DECISION_FIELDS": [
+    "approved_at",
+    "approved_by",
+    "dispatch_id",
+    "evidence",
+    "kind",
+    "rationale",
+    "record_sha256",
+    "sequence"
+  ],
+  "AUTO_EVIDENCE_BATCH_APPROVE": [
+    "definition_of_done_items",
+    "plan_sha256",
+    "scope_preflight_status"
+  ],
+  "AUTO_EVIDENCE_DISPATCH": [
+    "brief_sha256",
+    "lifted_milestones",
+    "reason_category",
+    "report_sha256",
+    "route_preview",
+    "transition_digest"
+  ],
+  "AUTO_EVIDENCE_CONTINUATION": [
+    "checkpoint_id",
+    "continuations_spent",
+    "max_continuations",
+    "trigger"
+  ],
+  "AUTO_EVIDENCE_DECISION": [
+    "accepted_risks",
+    "basis",
+    "bug_ticket",
+    "carried_item_ids",
+    "commit_plan_sha256",
+    "decision",
+    "reason_category",
+    "report_sha256",
+    "route_preview"
+  ],
+  "AUTO_EVIDENCE_CARRY_OVER": [
+    "carried_item_ids",
+    "report_sha256"
+  ],
+  "AUTO_STOP_BUDGET_EXHAUSTED": [
+    "retry_policy.max_developer_retries",
+    "continuation_policy.max_continuations",
+    "continuation_policy.max_rate_limit_resumes",
+    "attention_policy.max_infrastructure_retries",
+    "tooling-retry-repeated",
+    "narrowed-retry-repeated",
+    "review-retry-repeated"
+  ],
+  "AUTO_STOP_INTEGRITY_FAILURE": [
+    "runtime-unavailable",
+    "stale",
+    "model-mismatch",
+    "worktree-mismatch",
+    "harness-snapshot-changed",
+    "deterministic-gate-failed",
+    "ledger-validation-failed",
+    "operational-hold"
+  ],
+  "AUTO_STOP_NO_AUTOMATIC_ROUTE": [
+    "unknown-reason",
+    "abandon-dead-end",
+    "supersede-dead-end",
+    "qa-environment-failure",
+    "carried-items-not-closed",
+    "verification-plan-failure",
+    "review-late-findings",
+    "review-deferred-evidence"
+  ],
+  "AUTO_STOP_FIELDS": [
+    "category",
+    "detected_at",
+    "detected_by",
+    "evidence",
+    "reason",
+    "record_sha256"
+  ],
+  "AUTO_REPORT_FIELDS": [
+    "accepted_risks",
+    "batch_id",
+    "branch",
+    "budget",
+    "candidate_commit",
+    "commit_plan",
+    "decisions",
+    "dod_coverage",
+    "findings",
+    "next_human_action",
+    "outcome",
+    "qa",
+    "record_sha256",
+    "recorded_at",
+    "retries",
+    "review",
+    "schema_version",
+    "stop",
+    "ticket"
+  ],
+  "RECOVERY_EVENT_FIELDS": [
+    "approved_at",
+    "approved_by",
+    "before_state",
+    "dispatch_id",
+    "evidence",
+    "kind",
+    "next_action",
+    "note",
+    "record_sha256",
+    "sequence",
+    "snapshot_commit",
+    "state",
+    "transition_digest"
+  ],
+  "STARTUP_EVIDENCE_FIELDS": [
+    "brief_sha256",
+    "commit_sha",
+    "dispatch_id",
+    "record_sha256",
+    "recorded_at",
+    "scope_sha256",
+    "worktree"
+  ],
+  "PRESERVED_PROGRESS_FIELDS": [
+    "checkout",
+    "files",
+    "head_commit",
+    "index_sha256",
+    "snapshot_commit",
+    "source_dispatch_id",
+    "worktree_sha256"
+  ],
+  "PLAN_FIELDS": [
+    "batch_id",
+    "created_at",
+    "base_commit",
+    "integration_ref",
+    "branch_start_commit",
+    "ticket",
+    "branch",
+    "worktree",
+    "zone",
+    "allowed_paths",
+    "definition_of_done",
+    "prohibited_changes",
+    "developer_verification_commands",
+    "verification_commands",
+    "required_gates",
+    "dependencies",
+    "approval_policy",
+    "communication_policy",
+    "scope_preflight",
+    "harness_runtime_sha256"
+  ],
+  "PLAN_FIELDS_BEFORE_PIN": [
+    "allowed_paths",
+    "scope_preflight",
+    "harness_runtime_sha256",
+    "communication_policy"
+  ]
+}

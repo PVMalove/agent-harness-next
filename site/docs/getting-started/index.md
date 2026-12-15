@@ -95,7 +95,7 @@ Agent Harness Next устанавливает в проект скиллы, hook
 | Runtime | Claude Code, Codex или Gemini CLI: скиллы и hooks подключаются их встроенными механизмами |
 | ОС | Linux. На Windows нужен поддерживаемый runtime, связь с ним идёт через named pipe |
 | `uv` | Нужен консоли и локальным проверкам harness. Без него health показывает `environment.uv: fail` |
-| `harness-runtime` | Нужен backend-оркестрации. Для сборки из исходников нужен Rust 1.89 или новее |
+| `harness-runtime` | Нужен backend-оркестрации. Для сборки из исходников нужен Rust 1.100.1 или новее |
 | Опционально | Docker или rootless Podman для контейнерного worker и QA |
 
 Зависимости вашего проекта harness не устанавливает. Подготовьте их сами по

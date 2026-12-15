@@ -7,26 +7,18 @@
 //! that the runtime serves, so it is idle.
 
 use std::path::Path;
-use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 
-use crate::authority::STORE_NAME;
+use crate::authority::{Epoch, epoch_and_reader};
 
 /// Why the store of `state` still needs its runtime; empty when it is idle.
 pub fn busy(state: &Path) -> Vec<String> {
-    if crate::read::store_id(state).is_none() {
+    let (Epoch::Store(_), Some(connection)) = epoch_and_reader(state) else {
         return Vec::new();
-    }
-    let reasons = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|connection| {
-        connection.busy_timeout(Duration::from_secs(5))?;
-        busy_in(&connection)
-    });
-    reasons.unwrap_or_else(|err| vec![format!("the runtime store cannot be read: {err}")])
+    };
+    busy_in(&connection)
+        .unwrap_or_else(|err| vec![format!("the runtime store cannot be read: {err}")])
 }
 
 /// Why the store behind `connection` still needs its runtime; empty when it is idle.
