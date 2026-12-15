@@ -76,7 +76,7 @@ Besides the two contracts, a project has surfaces configured separately:
   CLI authentication, the environment, or an integration's native config; containers receive them
   from the environment of `harness-runtime serve`. IPC and console tokens are generated separately.
 - Dependencies — Python 3.12+, `uv`, and Git; backend orchestration needs `harness-runtime`
-  (building requires Rust 1.89+), and containers need Docker or Podman. Environment checks use
+  (building requires Rust 1.100.1+), and containers need Docker or Podman. Environment checks use
   the `environment.*` prefix; harness does not install the project's own dependencies.
 
 These surfaces are described on the [Skill profiles](skill-profiles.md), [Integrations](integrations.md),
