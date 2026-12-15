@@ -14,7 +14,7 @@ import pytest
 
 from harness import skill_profiles
 from harness.uninstall import CONFIRM_WORD, apply_uninstall, plan_uninstall
-from tests.core.test_uninstall import git, harness
+from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 CONFIG = ".harness/skill-profiles.json"
 
@@ -35,9 +35,7 @@ def _init(tmp_path: Path, *capabilities: str) -> Path:
         result = harness("init", str(template), *flags)
         assert result.returncode == 0, result.stderr
         _TEMPLATE_CACHE[key] = template
-    root = tmp_path / "project"
-    shutil.copytree(template, root, symlinks=True)
-    return root
+    return copy_installed_repo(template, tmp_path / "project")
 
 
 def _write_config(repo: Path, data: object) -> None:

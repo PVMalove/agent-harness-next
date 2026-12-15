@@ -272,7 +272,7 @@ def ensure_links(
             except PermissionError:
                 continue
         try:
-            path.symlink_to(native_target)
+            path.symlink_to(native_target, target_is_directory=True)
             changed.append(relative)
         except PermissionError:
             continue

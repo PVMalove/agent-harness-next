@@ -22,7 +22,7 @@ from harness.health.hook_settings import (
 )
 from harness.json_types import JsonObject
 from tests.conftest import find_bash
-from tests.core.test_uninstall import git, harness
+from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 PROJECT_TEMPLATES = Path(__file__).resolve().parents[2] / "harness" / "project"
 
@@ -45,9 +45,7 @@ def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture
 def repo(tmp_path: Path, _installed_template: Path) -> Path:
-    root = tmp_path / "project"
-    shutil.copytree(_installed_template, root, symlinks=True)
-    return root
+    return copy_installed_repo(_installed_template, tmp_path / "project")
 
 
 def check(repo: Path) -> JsonObject:

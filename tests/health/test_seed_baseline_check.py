@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 from harness.json_types import JsonObject
-from tests.core.test_uninstall import git, harness
+from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 LOCK = ".harness/harness.lock"
 
@@ -32,9 +31,7 @@ def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture
 def repo(tmp_path: Path, _installed_template: Path) -> Path:
-    root = tmp_path / "project"
-    shutil.copytree(_installed_template, root, symlinks=True)
-    return root
+    return copy_installed_repo(_installed_template, tmp_path / "project")
 
 
 def check(repo: Path) -> JsonObject:
