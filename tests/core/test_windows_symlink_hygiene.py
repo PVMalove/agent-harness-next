@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import errno
+import functools
 import os
 from pathlib import Path
 from unittest import mock
@@ -35,9 +36,11 @@ def _python_files(*roots: str) -> list[Path]:
     for name in roots:
         base = REPO_ROOT / name
         for path in sorted(base.rglob("*.py")):
-            if "__pycache__" in path.parts or ".sandboxes" in path.parts:
+            rel_parts = path.relative_to(REPO_ROOT).parts
+            if "__pycache__" in rel_parts or ".sandboxes" in rel_parts:
                 continue
             found.append(path)
+    assert found, f"expected Python files under {roots}"
     return found
 
 
@@ -61,11 +64,16 @@ def _is_method_call(node: ast.AST, method: str) -> ast.AST | None:
     return None
 
 
+@functools.lru_cache(maxsize=None)
+def _parsed(path: Path) -> ast.AST:
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
 def test_no_copytree_with_symlinks_true_in_repo() -> None:
     """Ban `copytree(..., symlinks=True)` everywhere; use deferred directory-symlink copying."""
     offenders: list[str] = []
     for path in _python_files(*SCAN_ROOTS):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = _parsed(path)
         rel = path.relative_to(REPO_ROOT).as_posix()
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or _call_name(node) != "copytree":
@@ -90,7 +98,7 @@ def test_production_symlink_calls_declare_target_is_directory() -> None:
     """Every production symlink creation in `harness/` must pass explicit `target_is_directory=`."""
     offenders: list[str] = []
     for path in _python_files("harness"):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = _parsed(path)
         rel = path.relative_to(REPO_ROOT).as_posix()
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -116,7 +124,7 @@ def test_production_checks_is_symlink_before_is_dir() -> None:
     """In `harness/`, check `not x.is_symlink()` before `x.is_dir()` to avoid WinError 5 on stat."""
     offenders: list[str] = []
     for path in _python_files("harness"):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = _parsed(path)
         rel = path.relative_to(REPO_ROOT).as_posix()
         for node in ast.walk(tree):
             if not isinstance(node, ast.BoolOp) or not isinstance(node.op, ast.And):

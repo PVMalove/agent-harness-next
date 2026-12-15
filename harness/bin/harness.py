@@ -1281,9 +1281,9 @@ def artifact_provenance(repo: Path) -> JsonObject:
     for _, target, suffixes in SEED_FOLDERS:
         directory = repo / target
         if (
-            directory.is_dir()
-            and not directory.is_symlink()
+            not directory.is_symlink()
             and not directory.is_junction()
+            and directory.is_dir()
         ):
             local.update(
                 f"{target}/{path.name}"

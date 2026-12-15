@@ -831,8 +831,8 @@ def _plan_runs(
 
     for entry in sorted(runs_dir.iterdir()):
         if (
-            entry.is_dir()
-            and not entry.is_symlink()
+            not entry.is_symlink()
+            and entry.is_dir()
             and entry.name in ("tests", "qa")
             and not (entry / ".active.json").is_file()
         ):
@@ -927,14 +927,14 @@ def _plan_hard_cache_and_reports(
             if (
                 category == "cache"
                 and entry.name == "repo_map"
-                and entry.is_dir()
                 and not entry.is_symlink()
+                and entry.is_dir()
                 and _inside(root, entry)
             ):
                 results = entry / "results"
                 if (
-                    results.is_dir()
-                    and not results.is_symlink()
+                    not results.is_symlink()
+                    and results.is_dir()
                     and _inside(root, results)
                 ):
                     remove.append({"kind": "directory", "path": str(results)})
