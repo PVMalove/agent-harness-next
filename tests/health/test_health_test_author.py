@@ -521,3 +521,9 @@ def test_refused_preflight_points_to_the_line_with_the_step(project: Path) -> No
 
     assert result.status == "warn"
     assert result.fix is not None and "hooks.test_author_probe" in result.fix.text
+
+
+def test_registry_binds_test_author_checks_directly() -> None:
+    registered_by_id = dict(registry.REGISTRY)
+    assert registered_by_id["hooks.test_author"] is hooks.check_test_author
+    assert registry.FIXERS["hooks.test_author_config"] is hooks.fix_test_author_config
