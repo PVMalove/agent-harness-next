@@ -39,6 +39,11 @@ from harness.orchestration.contract import (
     resolve_runtime_name,
     verification_profile_for,
 )
+from harness.orchestration.core.project_config import (
+    _configuration_data as _configuration_data,
+    _configuration_object as _configuration_object,
+    _project as _project,
+)
 from harness.orchestration.core.constants import (
     SPECIALIST_WRITER_ROLES,
     AUTO_RETRY_SEVERITIES,
@@ -73,35 +78,6 @@ def _reject_sensitive(value: object, location: str) -> None:
         reject_sensitive(value, location)
     except ContractError as exc:
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-
-
-def _configuration_data(raw: bytes | None, label: str) -> JsonObject:
-    try:
-        data = parse_config_json(raw) if raw is not None else {}
-    except ValueError:
-        raise CoordinatorError(
-            f"cannot read {label}", remedy="repair the configuration"
-        ) from None
-    if not isinstance(data, dict):
-        raise CoordinatorError(
-            f"{label} must be an object", remedy="repair the configuration"
-        )
-    return data
-
-
-def _configuration_object(path: Path, label: str) -> JsonObject:
-    try:
-        raw = read_config_file(path)
-    except (OSError, ValueError):
-        raise CoordinatorError(
-            f"cannot read {label}",
-            remedy="repair the configuration or recover its transaction",
-        ) from None
-    return _configuration_data(raw, label)
-
-
-def _project(repo: Path) -> JsonObject:
-    return _configuration_object(repo / ".harness/project.json", "project config")
 
 
 def _configured(repo: Path) -> bool:

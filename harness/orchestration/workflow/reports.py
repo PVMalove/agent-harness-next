@@ -145,6 +145,9 @@ from harness.orchestration.workflow.history import (
     _validate_dispatch,
 )
 from harness.orchestration.workflow import risk
+from harness.orchestration.workflow.models import (
+    ReportSubmissionSummary as ReportSubmissionSummary,
+)
 from harness.orchestration.workflow.risk import (
     _risk_triggers,
     _validate_trigger_names,

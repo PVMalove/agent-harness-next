@@ -79,7 +79,7 @@ from harness.orchestration.ledger.lifecycle import (
     IntegrationRecord,
     LifecycleLedger,
 )
-from harness.orchestration.workflow import history, pr_refresh, release_gate
+from harness.orchestration.workflow import history, integration_pairs, release_gate
 
 INTEGRATION_RECORD_CONTRACT = 1
 INTEGRATION_BRANCH_PREFIX = "integration/"
@@ -1013,8 +1013,8 @@ def integration_status(args: argparse.Namespace) -> JsonObject:
         record = _resolve_record(root, args)
         _check_history_unchanged(root, record)
         links = _evidence_links(root, record["integration_record_id"])
-        pair = pr_refresh.current_pair(root, record)
-        refreshes = pr_refresh.refresh_records(root, record["integration_record_id"])
+        pair = integration_pairs.current_pair(root, record)
+        refreshes = integration_pairs.refresh_records(root, record["integration_record_id"])
         tree = release_gate.stored_tree(ledger, pair)
     identity = record["identity"]
     observed = _observe(repo, {**identity, "target_sha": pair["target_sha"]})
@@ -1154,7 +1154,7 @@ def integration_collect_ci(args: argparse.Namespace) -> JsonObject:
     ledger = LifecycleLedger(root)
     with _ledger_lock(ledger):
         record = _resolve_record(root, args)
-        pair = pr_refresh.current_pair(root, record)
+        pair = integration_pairs.current_pair(root, record)
         # Read inside the lock: in the runtime-store epoch the pair record lives in the store view.
         selection = release_gate.pair_selection(
             ledger, pair["candidate_sha"], pair["target_sha"]
@@ -1194,7 +1194,7 @@ def integration_collect_ci(args: argparse.Namespace) -> JsonObject:
         return result
     with _ledger_lock(ledger):
         record = _load_record(root, record["integration_record_id"])
-        if pr_refresh.current_pair(root, record) != pair:
+        if integration_pairs.current_pair(root, record) != pair:
             return _collected(
                 "fallback",
                 "stale_candidate",

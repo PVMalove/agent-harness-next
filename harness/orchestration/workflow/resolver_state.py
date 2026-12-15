@@ -32,7 +32,7 @@ from harness.orchestration.ledger.lifecycle import (
     LifecycleLedger,
     ResolverEventRecord,
 )
-from harness.orchestration.workflow import integration, pr_refresh
+from harness.orchestration.workflow import integration_pairs, pr_refresh
 
 RESOLVER_ROLE = "conflict-resolver"
 RESOLVER_NEXT_ACTION = "resolve-conflict"
@@ -389,7 +389,7 @@ def record_resolution(
     does: the old QA stays historical, and CI or local QA of the new pair is still required."""
     resolver = batch["resolver"]
     record_id = resolver["integration_record_id"]
-    record = integration._load_record(root, record_id)
+    record = integration_pairs.load_integration_record(root, record_id)
     pr_refresh.write_refresh_record(
         ledger,
         repo,

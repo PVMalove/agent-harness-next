@@ -25,7 +25,6 @@ from harness.orchestration.core.git_utils import (
     git_environment,
     git_failure,
 )
-from harness.orchestration.core import state_view
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -37,7 +36,6 @@ from harness.orchestration.ledger.ledger_ops import (
     read_state_record,
     _ledger_lock,
     _load_batch,
-    _records_root,
     _state_root,
     _write_record,
 )
@@ -45,58 +43,16 @@ from harness.orchestration.ledger.lifecycle import (
     IntegrationRefreshRecord,
     LifecycleLedger,
 )
-from harness.orchestration.workflow import integration, release_gate
+from harness.orchestration.workflow import release_gate
+from harness.orchestration.workflow.integration_pairs import (
+    current_pair as current_pair,
+    refresh_records as refresh_records,
+)
 
 REFRESH_RECORD_CONTRACT = 1
 # One fetch, push or rebase of the refresh: the route holds the ledger lock, so a hung remote or
 # Git process must not hold it forever.
 GIT_TIMEOUT_SECONDS = 300
-
-
-def refresh_records(root: Path, record_id: str) -> list[JsonObject]:
-    """The refresh records of an integration record in chain order: each one rebases the candidate
-    and target the previous one produced, starting from the record's own pair."""
-    directory = _records_root(root) / IntegrationRefreshRecord.directory
-    found = [
-        read_state_record(root, path, "integration refresh record")
-        for path in state_view.glob(directory, "*.json")
-    ]
-    found = [item for item in found if item.get("integration_record_id") == record_id]
-    identity = integration._load_record(root, record_id)["identity"]
-    pair = (identity["candidate_sha"], identity["target_sha"])
-    chain: list[JsonObject] = []
-    seen = {pair}
-    while True:
-        step = next(
-            (
-                item
-                for item in found
-                if (item["previous_candidate_sha"], item["previous_target_sha"]) == pair
-            ),
-            None,
-        )
-        if step is None:
-            return chain
-        chain.append(step)
-        pair = (step["new_candidate_sha"], step["target_sha"])
-        if pair in seen:
-            return chain
-        seen.add(pair)
-
-
-def current_pair(root: Path, record: JsonObject) -> JsonObject:
-    """The candidate/target pair the branch is at after every recorded refresh."""
-    chain = refresh_records(root, record["integration_record_id"])
-    if chain:
-        return {
-            "candidate_sha": chain[-1]["new_candidate_sha"],
-            "target_sha": chain[-1]["target_sha"],
-        }
-    identity = record["identity"]
-    return {
-        "candidate_sha": identity["candidate_sha"],
-        "target_sha": identity["target_sha"],
-    }
 
 
 def _run_git(worktree: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -382,6 +338,8 @@ def integration_refresh(args: argparse.Namespace) -> JsonObject:
     root = _state_root(args, repo)
     ledger = LifecycleLedger(root)
     with _ledger_lock(ledger):
+        from harness.orchestration.workflow import integration
+
         record = integration._resolve_record(root, args)
         integration.require_ticket_branch(record, "refresh")
         integration._check_history_unchanged(root, record)

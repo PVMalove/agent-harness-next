@@ -27,8 +27,16 @@ from harness.orchestration.core.utils import (
 )
 from harness.orchestration.ledger.lifecycle import (
     LedgerError,
+    LedgerLockBusy,
+    LedgerSandboxDenied,
     LifecycleLedger,
     store_is_authority,
+)
+from harness.orchestration.ledger.runtime_unit import (
+    LedgerBusyError,
+    SandboxDeniedError,
+    _runtime_fetch,
+    _store_unit,
 )
 
 if TYPE_CHECKING:
@@ -252,8 +260,6 @@ class RuntimeStateRepository(StateRepository):
 
     @contextmanager
     def read_scope(self, repo: Path) -> Iterator[None]:
-        from harness.orchestration.ledger.ledger_ops import _runtime_fetch
-
         if self.root != (repo / STATE_REL).resolve():
             raise CoordinatorError(
                 "the runtime store serves only the state directory of its own repository",
@@ -273,8 +279,6 @@ class RuntimeStateRepository(StateRepository):
 
     @contextmanager
     def command_scope(self, repo: Path) -> Iterator[None]:
-        from harness.orchestration.ledger.ledger_ops import _runtime_fetch
-
         resolved_repo = repo.resolve()
         if (
             state_view.current_view() is not None
@@ -289,16 +293,6 @@ class RuntimeStateRepository(StateRepository):
 
     @contextmanager
     def unit_of_work(self) -> Iterator[None]:
-        from harness.orchestration.ledger.ledger_ops import (
-            LedgerBusyError,
-            SandboxDeniedError,
-            _store_unit,
-        )
-        from harness.orchestration.ledger.lifecycle import (
-            LedgerLockBusy,
-            LedgerSandboxDenied,
-        )
-
         try:
             with _store_unit(self.ledger):
                 yield
@@ -422,16 +416,6 @@ class FileStateRepository(StateRepository):
 
     @contextmanager
     def unit_of_work(self) -> Iterator[None]:
-        from harness.orchestration.ledger.ledger_ops import (
-            LedgerBusyError,
-            SandboxDeniedError,
-            _store_unit,
-        )
-        from harness.orchestration.ledger.lifecycle import (
-            LedgerLockBusy,
-            LedgerSandboxDenied,
-        )
-
         try:
             with self.ledger.lock():
                 if not store_is_authority(self.root):

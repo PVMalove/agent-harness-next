@@ -64,6 +64,12 @@ from harness.orchestration.workflow.history import (
     _retry_pinned_candidate,
     _validate_batch_integrity,
 )
+from harness.orchestration.workflow.models import RiskAssessmentSummary
+
+
+def summarize_risk_assessment(record: JsonObject) -> RiskAssessmentSummary:
+    """Return a typed ``RiskAssessmentSummary`` for a persisted risk assessment record."""
+    return RiskAssessmentSummary.from_dict(record)
 
 
 def _risk_triggers(repo: Path) -> list[str]:
