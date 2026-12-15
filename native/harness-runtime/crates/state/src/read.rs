@@ -217,7 +217,7 @@ fn typed_rows(
             .select_sql()
             .replace("ORDER BY id", "WHERE id = ?1 ORDER BY id"),
     };
-    let mut statement = connection.prepare(&sql)?;
+    let mut statement = connection.prepare_cached(&sql)?;
     let mut rows = match only {
         None => statement.query([])?,
         Some(id) => statement.query([id])?,
@@ -345,7 +345,7 @@ fn table_rows(
     argument: Option<&str>,
     mut accept: impl FnMut(String, String, Option<i64>) -> Result<(), ReadError>,
 ) -> Result<(), ReadError> {
-    let mut statement = connection.prepare(sql)?;
+    let mut statement = connection.prepare_cached(sql)?;
     let has_revision = statement.column_count() > 2;
     let mut rows = match argument {
         None => statement.query([])?,
@@ -377,7 +377,7 @@ fn chain_rows(
         None => "SELECT seq, at, action, details_json, record_sha256 FROM audit ORDER BY seq",
         Some(_) => "SELECT seq, at, action, details_json, record_sha256 FROM audit WHERE seq = ?1",
     };
-    let mut statement = connection.prepare(sql)?;
+    let mut statement = connection.prepare_cached(sql)?;
     let mut rows = match only {
         None => statement.query([])?,
         Some(seq) => statement.query([seq])?,
@@ -515,11 +515,8 @@ fn one_path(
         ["audit", name] if stem(name).is_some() => {
             let stored = format!("generations/{selected}/{path}");
             let text: Option<String> = connection
-                .query_row(
-                    "SELECT CAST(bytes AS TEXT) FROM legacy_audit WHERE path = ?1",
-                    [&stored],
-                    |row| row.get(0),
-                )
+                .prepare_cached("SELECT CAST(bytes AS TEXT) FROM legacy_audit WHERE path = ?1")?
+                .query_row([&stored], |row| row.get(0))
                 .optional()?;
             if let Some(text) = text {
                 found.add(path.to_owned(), legacy_audit(&stored, &text)?, None);
@@ -717,11 +714,10 @@ impl Snapshot {
         if let Some(page) = &wanted.page {
             return paginate(answer, page, MAX_ANSWER_BYTES);
         }
-        let size: usize = answer
-            .records
-            .iter()
-            .map(|(path, record)| path.len() + record.to_string().len())
-            .sum();
+        let mut size = 0;
+        for (path, record) in &answer.records {
+            size += path.len() + json_len(record)?;
+        }
         if size > MAX_ANSWER_BYTES {
             return Err(ReadError::TooLarge);
         }
@@ -827,11 +823,40 @@ fn page_of(members: &Map<String, Value>) -> Result<Option<Page>, ReadError> {
     Ok(Some(Page { after, limit }))
 }
 
+/// Counts the bytes written to it and keeps none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The length of the compact JSON of `value`, as `value.to_string()` writes it, without the text.
+///
+/// # Errors
+/// `Store` when the value cannot be serialised.
+fn json_len(value: &Value) -> Result<usize, ReadError> {
+    let mut count = ByteCount(0);
+    serde_json::to_writer(&mut count, value).map_err(|err| ReadError::Store {
+        message: format!("the answer cannot be serialised: {err}"),
+        busy: false,
+    })?;
+    Ok(count.0)
+}
+
 /// The bytes a record takes in an answer: its path, its JSON and the revision of its row.
-fn answer_bytes(path: &str, record: &Value, revision: Option<&Value>) -> usize {
-    path.len()
-        + record.to_string().len()
-        + revision.map_or(0, |revision| path.len() + revision.to_string().len())
+fn answer_bytes(path: &str, record: &Value, revision: Option<&Value>) -> Result<usize, ReadError> {
+    let revision = match revision {
+        Some(revision) => path.len() + json_len(revision)?,
+        None => 0,
+    };
+    Ok(path.len() + json_len(record)? + revision)
 }
 
 /// One page of `answer`: the records after `page.after` in path order, at most `page.limit` of
@@ -859,7 +884,7 @@ fn paginate(answer: Answer, page: &Page, budget: usize) -> Result<Answer, ReadEr
             continue;
         }
         let row_revision = revisions.remove(&path);
-        let bytes = answer_bytes(&path, &record, row_revision.as_ref());
+        let bytes = answer_bytes(&path, &record, row_revision.as_ref())?;
         if kept.len() == limit || size + bytes > budget {
             if kept.is_empty() {
                 return Err(ReadError::TooLarge);
@@ -939,7 +964,28 @@ mod path_tests {
 mod tests {
     use serde_json::{Map, Value, json};
 
-    use super::{Answer, Page, ReadError, paginate};
+    use super::{Answer, Page, ReadError, json_len, paginate};
+
+    #[test]
+    fn the_counted_length_is_the_length_of_the_written_text() {
+        let values = [
+            serde_json::from_str::<Value>(
+                r#"{"big": 123456789012345678901234567890, "f": 1.50, "neg": -0}"#,
+            )
+            .unwrap(),
+            json!({"текст": "ünïcödé 🦀", "nested": [1, null, true, {"k": "v"}]}),
+            json!("control \u{1} \u{1f} tab\t quote\" backslash\\ \u{7f}"),
+            json!([]),
+            json!(7),
+        ];
+        for value in values {
+            assert_eq!(
+                json_len(&value).unwrap(),
+                value.to_string().len(),
+                "{value}"
+            );
+        }
+    }
 
     fn answer(records: &[(&str, Value)]) -> Answer {
         Answer {

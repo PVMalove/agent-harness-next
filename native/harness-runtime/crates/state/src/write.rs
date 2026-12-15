@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{Epoch, STORE_NAME, epoch};
-use crate::canonical::{canonical_json, sha256_hex};
+use crate::canonical::{canonical_json, canonical_object_json, object_sha256, sha256_hex};
 use crate::closed_batch;
 use crate::error::Error;
 use crate::executions::{self, EXECUTIONS_DIRECTORY};
@@ -524,7 +524,7 @@ fn canonical_object(content: &str) -> Option<Map<String, Value>> {
     let Ok(Value::Object(record)) = serde_json::from_str::<Value>(content) else {
         return None;
     };
-    (canonical_json(&Value::Object(record.clone())) == content).then_some(record)
+    (canonical_object_json(&record) == content).then_some(record)
 }
 
 /// Check one mutation: the path, the canonical content and the row it names.
@@ -847,7 +847,7 @@ fn load(tx: &Connection, place: &Place, path: &str) -> Result<Option<Stored>, Er
 }
 
 pub(crate) fn sha_of(record: &Map<String, Value>) -> String {
-    sha256_hex(canonical_json(&Value::Object(record.clone())).as_bytes())
+    object_sha256(record)
 }
 
 pub(crate) fn compact(record: &Map<String, Value>) -> String {
