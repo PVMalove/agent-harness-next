@@ -16,71 +16,14 @@ import pytest
 
 from harness.health.checks import environment
 from harness.health.context import HealthContext
+from tests.health._helpers import (
+    Responses,
+    read_tool_invocations as _invocations,
+    write_fake_tool as _fake_tool,
+)
 
 HARNESS = Path(__file__).resolve().parents[2] / "harness" / "bin" / "harness.py"
 REAL_GIT = shutil.which("git")
-
-# A fake tool answers canned responses keyed by its arguments (for git: after the leading
-# `-c safe.directory=... -C <repo>` pairs); anything else goes to the real tool when one is given,
-# otherwise it fails. Every invocation is appended to a log so tests can assert what ran.
-_FAKE_TOOL = """
-import json, subprocess, sys
-from pathlib import Path
-
-spec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-args = sys.argv[2:]
-with open(spec["log"], "a", encoding="utf-8") as log:
-    log.write(json.dumps(args) + "\\n")
-key = list(args)
-while len(key) >= 2 and key[0] in ("-c", "-C"):
-    key = key[2:]
-response = spec["responses"].get(" ".join(key))
-if response is not None:
-    code, out, err = response
-    sys.stdout.write(out)
-    sys.stderr.write(err)
-    sys.exit(code)
-if spec["passthrough"]:
-    sys.exit(subprocess.run([spec["passthrough"], *args]).returncode)
-sys.stderr.write("fake tool: unexpected arguments " + " ".join(args) + "\\n")
-sys.exit(2)
-"""
-
-Responses = dict[str, tuple[int, str, str]]
-
-
-def _fake_tool(
-    bin_dir: Path, name: str, responses: Responses, *, passthrough: str | None = None
-) -> Path:
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    log = bin_dir / f"{name}.log"
-    spec = bin_dir / f"{name}.json"
-    spec.write_text(
-        json.dumps(
-            {"responses": responses, "passthrough": passthrough, "log": str(log)}
-        ),
-        encoding="utf-8",
-    )
-    script = bin_dir / f"{name}_fake.py"
-    script.write_text(_FAKE_TOOL, encoding="utf-8")
-    if os.name == "nt":
-        (bin_dir / f"{name}.cmd").write_text(
-            f'@"{sys.executable}" "{script}" "{spec}" %*\r\n', encoding="utf-8"
-        )
-    else:
-        launcher = bin_dir / name
-        launcher.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" "{script}" "{spec}" "$@"\n',
-            encoding="utf-8",
-        )
-        launcher.chmod(0o755)
-    return log
-
-
-def _invocations(log: Path) -> list[list[str]]:
-    if not log.is_file():
-        return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
 
 def _fake_git(

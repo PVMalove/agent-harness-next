@@ -53,6 +53,7 @@ from .test_console_container_route import (
     verification,
 )
 from .test_console_recovery_view import actions, diagnostic, status_document
+from tests.console._label_helpers import format_fixture_json as _text
 
 FIXTURES = Path(__file__).resolve().parents[1] / "web" / "fixtures"
 NOW = datetime(2026, 11, 8, 13, 0, tzinfo=UTC)
@@ -653,10 +654,6 @@ def fixtures() -> JsonObject:
         "container-route.json": (route := route_view_payload(*route_inputs())),
         "container-route-facts.json": route_facts(route),
     }
-
-
-def _text(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
 def _committed(name: str) -> object:

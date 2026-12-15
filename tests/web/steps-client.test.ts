@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import {
   EMPTY_STEPS,
   EVENT_LABELS,
@@ -18,25 +17,16 @@ import {
   AGENT_STEP,
   CODEX_STEP,
   FakeSocket,
-  ManualClock,
   ORCHESTRATION_STEP,
   ROSTER,
+  openConsoleClient,
   rosterReply,
   stepsReply,
 } from "./fake-socket";
 
 function setup() {
-  const clock = new ManualClock();
   const events: StepsEvent[] = [];
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:4242/ws",
-    WebSocket: FakeSocket,
-    timers: clock,
-    probeHealth: async () => false,
-  });
-  client.subscribeSteps((event) => events.push(event));
-  client.start();
-  FakeSocket.last.open();
+  const { clock, client } = openConsoleClient((c) => c.subscribeSteps((event) => events.push(event)));
   return { clock, events, client };
 }
 

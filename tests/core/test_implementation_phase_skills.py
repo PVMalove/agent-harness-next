@@ -8,6 +8,7 @@ import pytest
 from harness.bin.harness import package_files, seed_template_files
 from scripts.clean_room.install_and_update import check_workflow_procedures
 from tests.core.test_developer_skill import _frontmatter, _section
+from tests.core._skill_helpers import collapsed_text as _text
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINEERING = ROOT / "skills/first-party/engineering"
@@ -20,10 +21,6 @@ TICKET_SCOPE = (
 
 def _skill(name: str) -> Path:
     return ENGINEERING / name / "SKILL.md"
-
-
-def _text(path: Path) -> str:
-    return " ".join(path.read_text(encoding="utf-8").split())
 
 
 @pytest.mark.parametrize(

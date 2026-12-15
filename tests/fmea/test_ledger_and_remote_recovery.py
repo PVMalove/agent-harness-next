@@ -2,23 +2,15 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from harness.errors import HarnessError
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.orchestration.core import git_utils
 from harness.orchestration.ledger import LifecycleLedger
-
-
-def _assert_fmea(error: HarnessError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
+from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
 @pytest.mark.fmea
@@ -34,11 +26,6 @@ def test_ledger_lock_busy_recovers_once_the_other_operation_finishes(tmp_path: P
 
     with second.lock():
         pass
-
-
-def _git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
-    return done.stdout.strip()
 
 
 @pytest.mark.fmea

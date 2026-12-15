@@ -3,7 +3,6 @@ collectors produce, so a changed payload fails here before a parser silently ref
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,7 @@ from . import test_console_batch_commits as batch_commits
 from . import test_console_context_map as context_map
 from . import test_console_fmea_snapshot as fmea_snapshot
 from . import test_console_skill_profiles_snapshot as skill_profiles
+from tests.console._label_helpers import load_fixture as _fixture
 
 FIXTURES = Path(__file__).resolve().parents[1] / "web" / "fixtures"
 # Objects keyed by data (a skill name, a runtime, a source kind), not by the payload's fields.
@@ -29,10 +29,6 @@ def _shape(value: object) -> object:
     if isinstance(value, list):
         return [_shape(value[0])] if value else []
     return None
-
-
-def _fixture(name: str) -> object:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
 def test_the_fmea_fixture_has_the_shape_of_the_collector(tmp_path: Path) -> None:

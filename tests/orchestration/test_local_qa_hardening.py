@@ -2,30 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import integration, local_qa, pr_refresh
-
-
-def _git(repo: Path, *arguments: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *arguments],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    ).stdout.strip()
-
-
-def _commit(repo: Path, name: str) -> str:
-    (repo / name).write_text(f"{name}\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", name)
-    return _git(repo, "rev-parse", "HEAD")
+from tests._support.git import commit_file as _commit, run_git as _git
 
 
 @pytest.fixture
