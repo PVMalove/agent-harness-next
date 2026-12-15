@@ -4,16 +4,13 @@ from pathlib import Path
 
 from harness.bin.harness import package_files
 from tests.core.test_developer_skill import _frontmatter, _section
+from tests.core._skill_helpers import collapsed_text as _text
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINEERING = ROOT / "skills/first-party/engineering"
 PR_SKILL = ENGINEERING / "to-pull-requests/SKILL.md"
 REFERENCES = ENGINEERING / "to-pull-requests/references"
 INSTRUCTIONS = ROOT / "harness/project/instructions"
-
-
-def _text(path: Path) -> str:
-    return " ".join(path.read_text(encoding="utf-8").split())
 
 
 def test_pr_core_names_each_reference_and_stays_compact() -> None:

@@ -11,7 +11,6 @@ from collections.abc import Iterator
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.json_types import JsonObject
 from harness.orchestration import coordinator
@@ -19,6 +18,7 @@ from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow import decisions
 from harness.orchestration.workflow.reports import _validate_report, _validate_reported_commit_plan
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 from tests.orchestration import test_coordinator as coordinator_tests
 
 PLAN = [
@@ -30,13 +30,6 @@ PLAN = [
     }
 ]
 EXTENSION = {"paths": ["harness/registry.py"], "reason": "the service must be registered"}
-
-
-def _assert_fmea(error: CoordinatorError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 @pytest.mark.fmea

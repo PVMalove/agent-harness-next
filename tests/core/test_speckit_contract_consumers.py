@@ -3,13 +3,10 @@
 from pathlib import Path
 
 from tests.core.test_developer_skill import _section
+from tests.core._skill_helpers import collapsed_text as _text
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINEERING = ROOT / "skills/first-party/engineering"
-
-
-def _text(path: Path) -> str:
-    return " ".join(path.read_text(encoding="utf-8").split())
 
 
 def test_to_spec_honours_the_grilling_verdict() -> None:

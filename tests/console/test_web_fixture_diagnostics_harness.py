@@ -4,7 +4,6 @@ them, and the overview reply validates against the reply models."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from harness.console.backend.api.schemas import REPLIES, HarnessOverviewReply
@@ -14,12 +13,9 @@ from harness.console.kernel.maintenance import MaintenanceView
 from harness.health.report_json import to_json
 
 from ._posix import posix
+from tests.console._label_helpers import load_fixture as _fixture
 
 FIXTURES = Path(__file__).resolve().parents[1] / "web" / "fixtures"
-
-
-def _fixture(name: str) -> object:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
 def test_the_diagnostics_fixture_is_a_health_report_of_every_status() -> None:

@@ -6,7 +6,6 @@ equals the server's. `python -m tests.console.test_web_fixture_task_board` rewri
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 from pathlib import Path
 
@@ -22,6 +21,7 @@ from harness.console.backend.domain.task_board import (
     TrackerTicket,
 )
 from harness.console.kernel.reports import BatchSummary, LedgerView, StageEntry
+from tests.console._label_helpers import format_fixture_json as _text
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "web" / "fixtures"
@@ -219,10 +219,6 @@ def fixtures() -> dict[str, object]:
         }
 
     return asyncio.run(serve())
-
-
-def _text(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
 def test_every_committed_fixture_equals_the_served_snapshot() -> None:

@@ -11,17 +11,10 @@ import pytest
 
 from harness import runtime_cutover
 from harness.errors import HarnessError
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 
 APPROVAL = {"approved_by": "operator", "approved_at": "2026-11-30T00:00:00Z", "reason": "cutover"}
-
-
-def _assert_fmea(error: HarnessError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 def _version_3_repo(root: Path) -> Path:

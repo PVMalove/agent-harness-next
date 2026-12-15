@@ -28,8 +28,7 @@ from harness.console.kernel.catalog import (
 from harness.console.kernel.coordinator_catalog import COORDINATOR_COMMANDS
 
 
-async def _idle(argv: object, *, cwd: Path, on_output: object, cancel_event: object) -> int:
-    return 0
+from tests.console._label_helpers import idle_executor as _idle
 
 
 def _served(repo: Path) -> JobService:
