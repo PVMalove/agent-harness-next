@@ -274,3 +274,52 @@ def test_web_mode_warns_when_the_console_build_is_missing(
     assert captured.out == "http://127.0.0.1:4321/?token=t\n"
     assert opened == ["http://127.0.0.1:4321/?token=t"]
     assert ("make web-build" in captured.err) is not built
+
+
+def test_serves_console_uses_http_health_check_and_rejects_other_services() -> None:
+    import http.server
+    import threading
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        response_status = 200
+        response_body = b"Console server\n"
+
+        def do_GET(self) -> None:
+            self.send_response(self.response_status)
+            self.send_header("Content-Length", str(len(self.response_body)))
+            self.end_headers()
+            self.wfile.write(self.response_body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        assert launcher._serves_console(port) is True
+        _Handler.response_body = b"Other app"
+        assert launcher._serves_console(port) is False
+        _Handler.response_status = 503
+        _Handler.response_body = b"Console server"
+        assert launcher._serves_console(port) is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_open_server_log_uses_project_storage_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        launcher,
+        "storage_path",
+        lambda repo, *parts: repo / ".harness" / ".sandboxes" / Path(*parts),
+    )
+    with launcher._open_server_log(tmp_path) as handle:
+        handle.write(b"startup-ok\n")
+        handle.flush()
+    log_file = tmp_path / ".harness" / ".sandboxes" / "logs" / "console-server.log"
+    assert log_file.is_file()
+    assert log_file.read_bytes() == b"startup-ok\n"

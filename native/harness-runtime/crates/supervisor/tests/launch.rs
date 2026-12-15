@@ -5,10 +5,11 @@
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use contracts::ExecutionState;
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use state::executions::observed;
 use state::identity::{self, Probe, Verdict};
 use supervisor::process::{self, Spec};
@@ -54,10 +55,9 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         for group in &self.groups {
-            let _ = Command::new("kill")
-                .args(["-KILL", "--", &format!("-{group}")])
-                .stderr(std::process::Stdio::null())
-                .status();
+            if let Ok(raw) = i32::try_from(*group) {
+                let _ = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+            }
         }
         let _ = std::fs::remove_dir_all(&self.dir);
     }

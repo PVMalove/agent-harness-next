@@ -317,7 +317,7 @@ class ContextMapRequest(_Strict):  # type: ignore[explicit-any]
     dispatch_id: OptionalScreenId = ""
 
 
-AdvisorProvider = Literal["codex", "claude"]
+AdvisorProvider = Literal["codex", "claude", "gemini"]
 AdvisorPathPart = Annotated[str, Field(pattern="^[A-Za-z0-9_.-]{1,64}$")]
 RequiredId = Annotated[str, Field(min_length=1, max_length=64)] | StrictInt
 

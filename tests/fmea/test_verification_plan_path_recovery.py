@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,15 +10,9 @@ from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.orchestration.workflow.auto_policy import configuration_stop
 from harness.repo_map.change_impact import ticket_diff_selection
+from tests.fmea._helpers import run_git as _git
 
 PYTEST_ARGV = ["python", "-m", "pytest", "-q", "tools/tests/test_tool.py"]
-
-
-def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
 
 
 def _commit(repo: Path, files: dict[str, str], message: str) -> str:

@@ -22,18 +22,21 @@
 
 from __future__ import annotations
 
+import contextlib
+import http.client
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
 import time
 import webbrowser
+from collections.abc import Iterator
 from pathlib import Path
 from typing import IO, Callable, NoReturn, Sequence
 
+from ..storage import storage_path
 from .tui.client import ConsoleClient, ConsoleClientError, HomeClient, ServerUnavailable
 from .kernel.discovery import ServerEndpoint, read_record
 from .pin import CONSOLE_SERVER_REQUIREMENTS, TEXTUAL_PIN, WEBSOCKETS_PIN
@@ -127,20 +130,16 @@ _SERVER_POLL_SECONDS = 0.1
 def _serves_console(port: int) -> bool:
     """Порт отвечает как Сервер консоли (`GET /health/live` даёт 200 «Console server»), а не просто
     принимает соединения: устаревшая запись может указывать на порт постороннего процесса."""
-    request = (
-        f"GET /health/live HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-    ).encode()
-    reply = b""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.5)
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5) as connection:
-            connection.sendall(request)
-            while len(reply) < 4096 and (chunk := connection.recv(1024)):
-                reply += chunk
-    except OSError:
+        connection.request("GET", "/health/live")
+        response = connection.getresponse()
+        body = response.read(4096)
+        return response.status == 200 and body.rstrip().endswith(b"Console server")
+    except (OSError, http.client.HTTPException):
         return False
-    return reply.startswith(b"HTTP/1.1 200") and reply.rstrip().endswith(
-        b"Console server"
-    )
+    finally:
+        connection.close()
 
 
 def _new_live_record(repo: Path, stale: ServerEndpoint | None) -> ServerEndpoint | None:
@@ -188,6 +187,23 @@ def _failure_reason(code: int, log: IO[bytes]) -> str:
     return f"uv run завершился с кодом {code}" + (f": {tail}" if tail else "")
 
 
+@contextlib.contextmanager
+def _open_server_log(repo: Path) -> Iterator[IO[bytes]]:
+    """Open a project-scoped log file for the detached console server instead of an unlinked
+    `/tmp` TemporaryFile fd held open for the server's lifetime; falls back to a TemporaryFile
+    only when the project's log directory cannot be created."""
+    try:
+        log_path = storage_path(repo, "logs", "console-server.log")
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handle: IO[bytes] = log_path.open("w+b")
+    except OSError:
+        with tempfile.TemporaryFile("w+b") as fallback:
+            yield fallback
+        return
+    with handle:
+        yield handle
+
+
 def start_server(
     repo: Path, uv: str, *, timeout: float = SERVER_START_TIMEOUT
 ) -> ServerEndpoint:
@@ -197,7 +213,7 @@ def start_server(
     if stale is not None and _serves_console(stale.port):
         return stale
 
-    with tempfile.TemporaryFile("w+b") as log:
+    with _open_server_log(repo) as log:
         try:
             process = _spawn_detached(build_server_argv(uv, repo), log)
         except OSError as exc:

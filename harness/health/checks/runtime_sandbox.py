@@ -26,6 +26,26 @@ _CLAUDE_SNIPPET = """{
   }
 }"""
 
+_GEMINI_SNIPPET = """{
+  "tools": {
+    "sandbox": true
+  }
+}"""
+
+
+def _runtime_label(runtime: str) -> str:
+    if runtime == "codex":
+        return "Codex"
+    if runtime == "gemini":
+        return "Gemini CLI"
+    return "Claude Code"
+
+
+def _gemini_config_path() -> Path:
+    configured = os.environ.get("GEMINI_CLI_HOME")
+    root = Path(configured).expanduser() / ".gemini" if configured else Path.home() / ".gemini"
+    return root / "settings.json"
+
 
 def _config_path(variable: str, directory: str, filename: str) -> Path:
     configured = os.environ.get(variable)
@@ -52,31 +72,41 @@ def _read_settings(path: Path) -> JsonObject | str:
 def _result(
     runtime: str, path: Path, settings: JsonObject | str, *, valid: bool, snippet: str
 ) -> CheckResult:
-    label = "Codex" if runtime == "codex" else "Claude Code"
+    label = _runtime_label(runtime)
     message = (
         f"{label}: {settings} ({path})"
         if isinstance(settings, str)
         else f"{label}: пользовательские настройки песочницы не настроены для локальных сокетов ({path})"
     )
+    if runtime == "gemini":
+        valid_msg = f"{label}: пользовательские настройки песочницы заданы ({path})"
+        invalid_msg = (
+            f"{label}: {settings} ({path})"
+            if isinstance(settings, str)
+            else f"{label}: песочница не включена в пользовательских настройках ({path})"
+        )
+        note = "Включите tools.sandbox или security.toolSandboxing для изоляции инструментов."
+    else:
+        valid_msg = f"{label}: пользовательские настройки песочницы для локальных сокетов заданы ({path})"
+        invalid_msg = message
+        note = (
+            "network_access = true разрешает также внешнюю сеть."
+            if runtime == "codex"
+            else "allowAllUnixSockets разрешает все Unix-сокеты; правила внешних доменов не меняются. "
+            "Если задано sandbox.filesystem.disabled, установите false."
+        )
     return CheckResult(
         id=f"environment.{runtime}_sandbox",
         group="environment",
         status="ok" if valid else "warn",
-        message=f"{label}: пользовательские настройки песочницы для локальных сокетов заданы ({path})"
-        if valid
-        else message,
+        message=valid_msg if valid else invalid_msg,
         fix=None
         if valid
         else Fix(
             text=f"в {path} добавьте или измените настройки, сохранив остальные поля:\n"
             f"{snippet}\n"
             "Начните новую сессию агента и повторите harness health. "
-            + (
-                "network_access = true разрешает также внешнюю сеть."
-                if runtime == "codex"
-                else "allowAllUnixSockets разрешает все Unix-сокеты; правила внешних доменов не меняются. "
-                "Если задано sandbox.filesystem.disabled, установите false."
-            )
+            + note
         ),
     )
 
@@ -198,10 +228,53 @@ def _codex_cache_verdict(settings: JsonObject, cache: Path) -> str:
     return "writable" if _covers(roots, cache) else "missing"
 
 
+def _gemini_sandbox_enabled(settings: JsonObject) -> bool:
+    tools = settings.get("tools")
+    if isinstance(tools, dict):
+        sandbox = tools.get("sandbox")
+        if sandbox is True:
+            return True
+        if isinstance(sandbox, str) and sandbox.strip() and sandbox.strip().lower() != "false":
+            return True
+        if isinstance(sandbox, dict) and sandbox.get("enabled") is True:
+            return True
+    security = settings.get("security")
+    if isinstance(security, dict) and security.get("toolSandboxing") is True:
+        return True
+    return False
+
+
+def check_gemini_sandbox(context: HealthContext) -> CheckResult:
+    """Check Gemini CLI's sandbox configuration in `~/.gemini/settings.json` (ADR 0050)."""
+    del context
+    path = _gemini_config_path()
+    if shutil.which("gemini") is None and not path.exists():
+        return _uninstalled("gemini")
+    settings = _read_settings(path)
+    valid = isinstance(settings, dict) and _gemini_sandbox_enabled(settings)
+    return _result("gemini", path, settings, valid=valid, snippet=_GEMINI_SNIPPET)
+
+
+def _gemini_cache_verdict(settings: JsonObject, cache: Path) -> str:
+    if not _gemini_sandbox_enabled(settings):
+        return "unrestricted"
+    tools = settings.get("tools")
+    candidates: list[object] = []
+    if isinstance(tools, dict):
+        if isinstance(top := tools.get("sandboxAllowedPaths"), list):
+            candidates.extend(top)
+        sandbox = tools.get("sandbox")
+        if isinstance(sandbox, dict) and isinstance(
+            nested := sandbox.get("allowedPaths"), list
+        ):
+            candidates.extend(nested)
+    return "writable" if _covers(candidates, cache) else "missing"
+
+
 def _uv_cache_result(
     runtime: str, path: Path, settings: JsonObject | str, cache: Path, verdict: str
 ) -> CheckResult:
-    label = "Codex" if runtime == "codex" else "Claude Code"
+    label = _runtime_label(runtime)
     check_id = f"environment.{runtime}_uv_cache"
     if verdict != "missing" and isinstance(settings, dict):
         message = (
@@ -212,13 +285,16 @@ def _uv_cache_result(
         return CheckResult(
             id=check_id, group="environment", status="ok", message=message
         )
-    snippet = (
-        f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(str(cache))}]"
-        if runtime == "codex"
-        else json.dumps(
+    if runtime == "codex":
+        snippet = f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(str(cache))}]"
+    elif runtime == "gemini":
+        snippet = json.dumps(
+            {"tools": {"sandboxAllowedPaths": [str(cache)]}}, indent=2
+        )
+    else:
+        snippet = json.dumps(
             {"sandbox": {"filesystem": {"allowWrite": [str(cache)]}}}, indent=2
         )
-    )
     return CheckResult(
         id=check_id,
         group="environment",
@@ -248,7 +324,7 @@ def _uv_cache_check(
         )
     cache = _uv_cache_dir(repo)
     if _inside(cache, repo):
-        label = "Codex" if runtime == "codex" else "Claude Code"
+        label = _runtime_label(runtime)
         return CheckResult(
             id=f"environment.{runtime}_uv_cache",
             group="environment",
@@ -270,3 +346,9 @@ def check_claude_uv_cache(context: HealthContext) -> CheckResult:
     """Check that the Claude Code filesystem sandbox may write the `uv` cache."""
     path = _config_path("CLAUDE_CONFIG_DIR", ".claude", "settings.json")
     return _uv_cache_check("claude", path, _claude_cache_verdict, context.repo)
+
+
+def check_gemini_uv_cache(context: HealthContext) -> CheckResult:
+    """Check that the Gemini CLI sandbox may write the `uv` cache."""
+    path = _gemini_config_path()
+    return _uv_cache_check("gemini", path, _gemini_cache_verdict, context.repo)

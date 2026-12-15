@@ -237,7 +237,7 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 7] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 8] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
@@ -245,6 +245,7 @@ pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 7] = [
     "carried-items-not-closed",
     "verification-plan-failure",
     "review-late-findings",
+    "review-deferred-evidence",
 ];
 
 /// `AUTO_STOP_FIELDS`, sorted.

@@ -40,6 +40,8 @@
 | [Возврат в auto после восстановления](./adr/0047-auto-resume-after-human-recovery.md) | ADR 0047: `resume-stop`/`rewind --resume-auto` возвращает остановленный батч в `approval_policy: auto` до следующей остановки. |
 | [Удаление закрытых batch](./adr/0048-closed-batch-purge.md) | ADR 0048: закрытый batch помечается состоянием `deleting` командой `batch mark-delete`, после чего purge удаляет его строки из runtime store; доказательства и цепочка аудита остаются. |
 | [Постраничное чтение store](./adr/0049-runtime-store-paged-read.md) | ADR 0049: поле `page` запроса `state.read` (minor 10) читает коллекцию по страницам, поэтому `audit` длинной истории читается без отказа `answer_too_large`; старый runtime читает её целиком. |
+| [ACP-транспорт адаптеров Gemini CLI](./adr/0050-gemini-acp-adapter.md) | ADR 0050: единый NDJSON-транспорт `gemini --acp` с `--policy` и `session/request_permission` (без `--yolo`), контейнерная аттестация ADR 0025 и внешний `gemini_test_author.py` (подтверждено на `@google/gemini-cli` `0.73.0`). |
+| [Драйверы hooks для нескольких runtime](./adr/0051-runtime-hook-drivers.md) | ADR 0051: декларативный слой `RuntimeHookDriver` и stdlib-модуль `hook_drivers.py` для `claude`, `codex` и `gemini`, матрица `GEMINI_SUPPORT` без `mark-qa-gate-passed.sh` и доверие каталогу через `trustedFolders.json`. |
 
 Порядок выпуска описан в [releases.md](../site/docs/agents/releases.md), рабочий процесс — в
 [git-workflow.md](../harness/project/instructions/git-workflow.md). Дизайн публичного сайта и макеты — в

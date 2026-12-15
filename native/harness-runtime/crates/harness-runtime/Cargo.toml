@@ -23,3 +23,6 @@ rusqlite.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 platform-ffi.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true, features = ["signal"] }

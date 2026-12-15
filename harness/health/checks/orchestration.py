@@ -682,7 +682,11 @@ def check_disposable_data(context: HealthContext) -> CheckResult:
     )
 
 
-_ADAPTERS = (".harness/adapters/claude_worker.py", ".harness/adapters/codex_worker.py")
+_ADAPTERS = (
+    ".harness/adapters/claude_worker.py",
+    ".harness/adapters/codex_worker.py",
+    ".harness/adapters/gemini_worker.py",
+)
 
 
 def check_adapters(context: HealthContext) -> CheckResult:
@@ -716,11 +720,11 @@ def check_adapters(context: HealthContext) -> CheckResult:
         id=check_id,
         group="orchestration",
         status="ok",
-        message=f"адаптеры claude и codex совпадают с версией harness {version}",
+        message=f"адаптеры claude, codex и gemini совпадают с версией harness {version}",
     )
 
 
-_WORKER_BINARIES = ("claude", "codex")
+_WORKER_BINARIES = ("claude", "codex", "gemini")
 
 
 _IMAGE_TIMEOUT_SECONDS = 10
@@ -809,7 +813,7 @@ def _image_present(engine: str, tag: str) -> bool:
 
 
 def check_worker_binaries(context: HealthContext) -> CheckResult:
-    """Whether `claude` and `codex` resolve on the PATH of the `harness-runtime serve` environment,
+    """Whether `claude`, `codex` and `gemini` resolve on the PATH of the `harness-runtime serve` environment,
     where the supervised adapters look them up. A binary an external role needs is a failure.
 
     A role the container executor runs needs the engine on that PATH and its images in the

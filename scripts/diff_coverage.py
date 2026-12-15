@@ -167,10 +167,12 @@ def _pytest(changed: Mapping[str, set[int]], *args: str) -> int:
             "-m",
             "pytest",
             "-q",
-            # xdist workers, as in scripts/verify.py: one process under coverage exceeds the CI
-            # job limit. pytest-cov combines the workers' data into COVERAGE_DATA_FILE.
+            # xdist workers + worksteal, as in scripts/verify.py: prevents a tail worker from
+            # holding slow orchestration modules while other workers sit idle under coverage.
             "-n",
-            str(min(4, os.cpu_count() or 1)),
+            str(min(8, os.cpu_count() or 1)),
+            "--dist",
+            "worksteal",
             *(f"--cov={directory}" for directory in source_dirs(changed)),
             "--cov-report=",
             *args,

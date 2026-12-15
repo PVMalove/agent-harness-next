@@ -1130,10 +1130,13 @@ work is planned and approved as a new dispatch.
 
 ## Observable external workers
 
-Select the shipped example explicitly: `--adapter .harness/orchestration/adapters/claude_code.py`.
-It is a runtime adapter with `dispatch --help`; the `claude` or `codex` executable itself is not
-an adapter. This example targets Claude Code. `--adapter-arg=--runtime-executable=<path>` selects
-its Claude Code executable. Help validation must confirm the stream/session/manual-permission
+Select the shipped example explicitly: `--adapter .harness/orchestration/adapters/claude_code.py`
+for Claude Code or `--adapter .harness/orchestration/adapters/gemini.py` for Gemini CLI (ACP with
+interactive `session/request_permission` staged through `control/pending` and `control/responses`,
+using `--visibility=console` from the console or explicit `--visibility=background` standalone).
+It is a runtime adapter with `dispatch --help`; the `claude`, `codex` or `gemini` executable itself is not
+an adapter. `--adapter-arg=--runtime-executable=<path>` selects
+its runtime executable. Help validation must confirm the required streaming/ACP/permission
 options before launch; another runtime needs its own compatible adapter.
 
 Send from the Harness console to mount the selected worker view before launch. Standalone use
@@ -1264,7 +1267,8 @@ authoritative over that skill. When the skill is missing, both commands refuse b
 change, and the brief stays unchanged: install or update `engineering-suite` and repeat the command.
 
 The `backend-orchestration` capability installs standalone stdlib adapters at
-`.harness/adapters/claude_worker.py` and `.harness/adapters/codex_worker.py` through `harness init`
+`.harness/adapters/claude_worker.py`, `.harness/adapters/codex_worker.py` and
+`.harness/adapters/gemini_worker.py` through `harness init`
 or `harness adopt`. If that capability is already selected, use the ordinary managed lifecycle:
 
 ```bash
@@ -1285,9 +1289,15 @@ For a Codex dispatch, use:
 python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/codex_worker.py
 ```
 
+For a Gemini CLI dispatch, use:
+
+```bash
+python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/gemini_worker.py
+```
+
 Python adapters are invoked through the coordinator's Python interpreter, so executable mode is
-not required. Both expose `dispatch --help`, `--repo`, `--brief`, `--dry-run` and
-`--extra-prompt-file`; binary overrides are `--claude-bin` and `--codex-bin`. A retry prompt file
+not required. All three expose `dispatch --help`, `--repo`, `--brief`, `--dry-run` and
+`--extra-prompt-file`; binary overrides are `--claude-bin`, `--codex-bin` and `--gemini-bin`. A retry prompt file
 can be passed with `--adapter-arg=--extra-prompt-file --adapter-arg=/absolute/path/to/retry.txt`.
 
 A brief with an `execution` section is launched by the runtime: the adapter becomes the leader of a

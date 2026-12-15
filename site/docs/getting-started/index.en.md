@@ -2,7 +2,7 @@
 
 Agent Harness Next installs skills, hooks, and context documents into a project as a verifiable
 snapshot. After installation the project does not depend on the harness repository. Skills and hooks work through the native
-mechanisms of Claude Code and Codex, and orchestration uses the Rust runtime and the local runtime store.
+mechanisms of Claude Code, Codex, and Gemini CLI, and orchestration uses the Rust runtime and the local runtime store.
 
 !!! note "Early access"
 
@@ -91,7 +91,7 @@ Select a build. The diagram shows which snapshot ends up in the project. The nod
 | --- | --- |
 | Python | 3.12 or newer |
 | Git | The project directory is already initialized as a Git repository |
-| Runtime | Claude Code or Codex: skills and hooks connect natively |
+| Runtime | Claude Code, Codex, or Gemini CLI: skills and hooks connect natively |
 | OS | Linux; on Windows, a supported runtime and a named pipe |
 | `uv` | Required for the console environment and local harness checks; absence produces `environment.uv: fail` |
 | `harness-runtime` | For backend orchestration; building from source requires Rust 1.100.1+ |
@@ -107,7 +107,7 @@ The global layer is installed once per machine. It holds a minimal instruction p
 
 ```bash {.ah-code-wrap}
 python3 bin/install-global.py --target-home "$HOME" \
-  --runtime claude --runtime codex
+  --runtime claude --runtime codex --runtime gemini
 ```
 
 `--check` shows the status without writing. `--replace-conflicts` replaces conflicting files and

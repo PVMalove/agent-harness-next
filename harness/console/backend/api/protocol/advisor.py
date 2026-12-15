@@ -23,7 +23,8 @@ _FIELDS: dict[str, frozenset[str]] = {
     ADVISOR_ASK_REQUEST: frozenset({"id", "type", "provider", "file", "path"}),
     ADVISOR_CANCEL_REQUEST: frozenset({"id", "type", "request_id"}),
 }
-PROVIDERS = frozenset({"codex", "claude"})
+ADVISOR_TYPES: frozenset[str] = frozenset(_FIELDS)
+PROVIDERS = frozenset({"codex", "claude", "gemini"})
 FILES = frozenset({"project.json", "orchestration.json"})
 MAX_PATH_PARTS = 8
 PATH_PART = re.compile(r"[A-Za-z0-9_.-]{1,64}")

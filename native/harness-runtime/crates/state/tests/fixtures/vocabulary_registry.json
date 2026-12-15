@@ -213,7 +213,8 @@
     "qa-environment-failure",
     "carried-items-not-closed",
     "verification-plan-failure",
-    "review-late-findings"
+    "review-late-findings",
+    "review-deferred-evidence"
   ],
   "AUTO_STOP_FIELDS": [
     "category",

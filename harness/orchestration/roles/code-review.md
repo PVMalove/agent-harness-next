@@ -40,11 +40,17 @@ baseline states how it yields to a documented standard.
 
 For a completed full review, return `review.spec.criteria` in the same order as the brief's
 `definition_of_done`. Each row holds `criterion` (the original text), `status` (`met`,
-`missing`, or `unverified`), and `evidence` (a test result, a code reference at the candidate
-commit, or the reason verification was unavailable). Cite each unresolved criterion verbatim
-in the summary of its warning or blocker finding. The coordinator routes these findings
-through the existing review decision. Delta reviews use their assigned scope and inherited
-evidence.
+`missing`, or `unverified`), `evidence` (a test result, a code reference at the candidate
+commit, or the reason verification was unavailable), and, when `status` is `unverified`, an
+optional `unverified_reason` (`environment` when proof requires a CI job or target unavailable in
+this batch, or `evidence-missing` when the candidate or tests lack evidence). Cite each `missing`
+or `evidence-missing` criterion verbatim in the summary of a `warning` or `blocker` finding. When
+`status` is `unverified` with `unverified_reason: "environment"`, cite the criterion verbatim in
+an `info` finding (or `warning` if policy requires) naming where and when the proof will appear
+(for example the CI job and PR), and set `review.recommendation: accept` if no code defect
+remains; under `approval_policy: auto`, the coordinator pauses on `review-deferred-evidence` for a
+human `override-warning` instead of spending a developer-retry. Delta reviews use their assigned
+scope and inherited evidence.
 
 A deviation from the letter of the brief is a finding, not automatically a retry. When the
 implemented form is functionally equivalent or safer than the one the brief named, report it as a

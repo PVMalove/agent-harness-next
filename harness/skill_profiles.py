@@ -681,7 +681,7 @@ def _write_bytes(path: Path, data: bytes) -> None:
 
 
 def _ensure_directory(path: Path, changed: list[str], repo: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
+    if not path.is_symlink() and path.is_dir():
         return
     if _present(path):
         _remove(path)

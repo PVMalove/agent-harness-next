@@ -47,12 +47,14 @@ const changes = () => {
 describe("the AI chat of the Parameters tab", () => {
   beforeEach(() => FakeSocket.reset());
 
-  test("offers Codex and Claude and sends nothing before a press", () => {
+  test("offers Codex, Claude and Gemini and sends nothing before a press", () => {
     const { socket, panel } = renderParameters();
     const choices = within(within(panel()).getByRole("group", { name: "Источник подсказки" })).getAllByRole("button");
-    expect(choices.map((item) => [item.textContent, item.getAttribute("aria-pressed")])).toEqual([["Codex", "true"], ["Claude", "false"]]);
+    expect(choices.map((item) => [item.textContent, item.getAttribute("aria-pressed")])).toEqual([["Codex", "true"], ["Claude", "false"], ["Gemini", "false"]]);
     provider(panel(), "Claude");
     expect(document.querySelector("#configuration-advisor-cli")?.textContent).toBe("Claude CLI");
+    provider(panel(), "Gemini");
+    expect(document.querySelector("#configuration-advisor-cli")?.textContent).toBe("Gemini CLI");
     expect(advisorFrames(socket)).toEqual([]);
     // No free-text field: the request carries the file and the path of the parameter only.
     expect(within(panel()).queryByRole("textbox")).toBeNull();

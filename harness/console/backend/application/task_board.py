@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +25,7 @@ from ..domain.task_board import (
     build_specs_payload,
     parse_prompt_template,
 )
+from .executors import BlockingPool, run_blocking
 from .ports import Clock, LedgerCollector, TaskBoardReader, TrackerUnavailable
 
 Payload = dict[str, object]
@@ -62,12 +62,14 @@ class TaskBoardService:
         clock: Clock,
         reader: TaskBoardReader,
         ledger: LedgerCollector,
+        executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
         self._ttl = ttl
         self._clock = clock
         self._reader = reader
         self._ledger = ledger
+        self._executor = executor
         self._entries: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
         self._building: dict[tuple[str, str], asyncio.Task[BoardServed]] = {}
 
@@ -105,11 +107,11 @@ class TaskBoardService:
     async def _build(
         self,
         key: tuple[str, str],
-        collect: Callable[[], Payload],
+        collect: Callable[[], Awaitable[Payload]],
         empty: Callable[[], Payload],
     ) -> BoardServed:
         try:
-            value = await asyncio.to_thread(collect)
+            value = await collect()
         except TrackerUnavailable as failure:
             now = self._clock()
             stale = {"reason": failure.reason, "message": failure.message}
@@ -129,7 +131,7 @@ class TaskBoardService:
     async def _get(
         self,
         key: tuple[str, str],
-        collect: Callable[[], Payload],
+        collect: Callable[[], Awaitable[Payload]],
         empty: Callable[[], Payload],
         force: bool,
     ) -> BoardServed:
@@ -152,9 +154,12 @@ class TaskBoardService:
     async def specs(self, force: bool = False) -> BoardServed:
         """The open specs of the project's tracker."""
 
-        def collect() -> Payload:
-            kind = self._reader.tracker_type(self._repo)
-            return build_specs_payload(kind, self._reader.specs(self._repo))
+        async def collect() -> Payload:
+            def read_specs() -> Payload:
+                kind = self._reader.tracker_type(self._repo)
+                return build_specs_payload(kind, self._reader.specs(self._repo))
+
+            return await run_blocking(self._executor, read_specs)
 
         return await self._get(
             _SPECS_KEY, collect, lambda: build_specs_payload("", ()), force
@@ -181,15 +186,25 @@ class TaskBoardService:
     async def board(self, spec: str, force: bool = False) -> BoardServed:
         """The board of one spec; `SpecNotFound` when the tracker has no such spec."""
 
-        def collect() -> Payload:
-            kind = self._reader.tracker_type(self._repo)
-            # The ledger stages do not depend on the tracker: read both at once.
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                ledger = pool.submit(self._stages)
-                tickets = self._reader.board(self._repo, spec)
-                stages, ledger_ok = ledger.result()
+        def read_tracker() -> tuple[str, SpecTickets]:
+            return (
+                self._reader.tracker_type(self._repo),
+                self._reader.board(self._repo, spec),
+            )
+
+        def read_local() -> tuple[dict[str, BatchStage], bool, PromptTemplate]:
+            stages, ledger_ok = self._stages()
+            return stages, ledger_ok, self._template()
+
+        async def collect() -> Payload:
+            # The ledger stages do not depend on the tracker: read tracker on the slow bulkhead
+            # and local ledger/template on the default pool concurrently without nested pools.
+            (kind, tickets), (stages, ledger_ok, template) = await asyncio.gather(
+                run_blocking(self._executor, read_tracker),
+                asyncio.to_thread(read_local),
+            )
             return build_board_payload(
-                kind, tickets, stages, ledger_ok, template=self._template()
+                kind, tickets, stages, ledger_ok, template=template
             )
 
         def empty() -> Payload:

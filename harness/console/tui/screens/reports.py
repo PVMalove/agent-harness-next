@@ -8,6 +8,7 @@ screens only render them. Report text is untrusted role output, so every widget 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -253,6 +254,7 @@ class ReportsScreen(ConsoleShell):
         self.refreshing = True
         self.refresh_error = ""
         self._narrow = False
+        self._stop_events: Callable[[], None] | None = None
 
     BINDINGS = [
         Binding("r", "refresh", "Обновить"),
@@ -270,6 +272,35 @@ class ReportsScreen(ConsoleShell):
             call_from_worker(self, lambda: self._loaded(view))
 
         self.run_worker(load, thread=True, group="reports-load", exclusive=True)
+        self._subscribe_events()
+
+    def _subscribe_events(self) -> None:
+        subscribe = getattr(self._client, "subscribe_orchestration", None)
+        if not callable(subscribe):
+            return
+
+        def on_events(events: list[dict[str, object]]) -> None:
+            if not events:
+                return
+            call_from_worker(self, self._reload_live)
+
+        self._stop_events = subscribe(on_events)
+
+    def _reload_live(self) -> None:
+        if not self.is_mounted:
+            return
+
+        def read() -> None:
+            view = read_view(self._client)
+            call_from_worker(self, lambda: self._refreshed(view, ""))
+
+        self.run_worker(read, thread=True, group="reports-load", exclusive=True)
+
+    def on_unmount(self) -> None:
+        stop = self._stop_events
+        self._stop_events = None
+        if stop is not None:
+            stop()
 
     async def _loaded(self, view: LedgerView) -> None:
         await self._refreshed(view, "")

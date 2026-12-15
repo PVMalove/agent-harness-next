@@ -42,7 +42,7 @@ MCP не запускает проверки. Размер каждого соо
 
 ```json
 {
-  "runtimes": ["claude", "codex", "cursor"],
+  "runtimes": ["claude", "codex", "gemini", "cursor"],
   "events": {
     "session_start": ["python scripts/log_session_start.py"]
   }
@@ -50,8 +50,8 @@ MCP не запускает проверки. Размер каждого соо
 ```
 
 Выполните `harness runtime-events .`. Поддерживаются `session_start`, `session_end` и
-`stop`. Адаптеры пишут в `.claude/settings.json`, `.codex/hooks.json` и
-`.cursor/hooks.json`. Команда получает нативный JSON своего runtime через stdin. Если
+`stop`. Адаптеры пишут в `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`
+(`SessionStart`, `SessionEnd`, `AfterAgent`) и `.cursor/hooks.json`. Команда получает нативный JSON своего runtime через stdin. Если
 Cursor уже импортирует события Claude Code, выберите одну регистрацию событий для Cursor.
 В Codex откройте `/hooks` и подтвердите новые или изменённые определения хуков.
 Доверие к проекту и подтверждение определения хука проверяются отдельно.

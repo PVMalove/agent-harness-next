@@ -36,7 +36,7 @@ def default_document(repo: Path, name: str) -> JsonObject:
         if not path.is_file():
             path = PACKAGE / "orchestration.example.json"
         return parse_object(path.read_bytes(), name)
-    from harness.package_snapshot import render
+    from harness.package_snapshot import build_project_json
     from harness.health.project_tracker import resolve_project_tracker
 
     tracker = resolve_project_tracker(repo).effective
@@ -44,17 +44,13 @@ def default_document(repo: Path, name: str) -> JsonObject:
     if tracker.type != "local":
         field.update(host=tracker.host, project=tracker.project)
     template = (PACKAGE / "project/project.json.tmpl").read_text(encoding="utf-8")
-    rendered = render(
+    rendered = build_project_json(
         template,
-        {
-            "LANGUAGE": "ru",
-            "PR_BASE_BRANCH": "main",
-            "BRANCH_PATTERN": "^feature/issue-[0-9]+-.+",
-            "QA_GATE_COMMANDS": "[]",
-            "TRACKER_FIELD": '\n  "tracker": ' + json.dumps(field) + ",",
-            # Like `harness init` without --test-path and --test-runner-command: no test fields.
-            "TEST_FIELDS": "",
-        },
+        language="ru",
+        base_branch="main",
+        branch_pattern="^feature/issue-[0-9]+-.+",
+        qa_gate_commands=[],
+        tracker=field,
     )
     return parse_object(rendered.encode("utf-8"), name)
 

@@ -422,7 +422,14 @@ def test_an_invalid_dispatch_id_is_refused(main: Path) -> None:
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTER_FILES = ("claude_worker.py", "codex_worker.py", "worker_write_probe.py", "skill_session.py")
+ADAPTER_FILES = (
+    "claude_worker.py",
+    "codex_worker.py",
+    "gemini_worker.py",
+    "worker_common.py",
+    "worker_write_probe.py",
+    "skill_session.py",
+)
 ISOLATED_RUN = """\
 import json, runpy, sys
 path = sys.argv[1]
@@ -494,7 +501,9 @@ SUPERVISED: dict[str, object] = {"execution": {"kind": "process"}}
 # The fake runtime records, from the worker checkout, what the worker saw at its start.
 RECORD_LINKS = """\
 import subprocess as _subprocess
-Path({evidence!r}).write_text(json.dumps({{
+_evidence = Path({evidence!r})
+_tmp_evidence = _evidence.with_suffix('.json.tmp')
+_tmp_evidence.write_text(json.dumps({{
     'claude': os.readlink('.claude/skills') if os.path.islink('.claude/skills') else None,
     'agents': os.readlink('.agents/skills') if os.path.islink('.agents/skills') else None,
     'index': _subprocess.run(['git', 'ls-files', '-v', '--', '.claude/skills'],
@@ -502,6 +511,7 @@ Path({evidence!r}).write_text(json.dumps({{
     'status': _subprocess.run(['git', 'status', '--porcelain'],
                               capture_output=True, text=True).stdout,
 }}))
+_tmp_evidence.replace(_evidence)
 """
 
 
@@ -619,7 +629,6 @@ def test_a_supervised_worker_stopped_with_sigterm_gets_its_links_back(
         deadline = time.monotonic() + 30
         while not (main.parent / "seen.json").exists() and time.monotonic() < deadline:
             time.sleep(0.05)
-        time.sleep(0.2)  # the fake runtime finishes writing its evidence
         assert seen(main)["claude"] == str(session_dir(main))
 
         # The runtime stops a worker by deadline with SIGTERM to its whole process group.

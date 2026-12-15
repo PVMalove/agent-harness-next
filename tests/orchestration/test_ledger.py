@@ -441,6 +441,44 @@ class LockTests(unittest.TestCase):
             with ledger.lock():
                 pass
 
+    def test_lock_caches_generation_validation_within_lock_and_detects_tampering_after_release(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            state_root = Path(temporary) / "state"
+            ledger = LifecycleLedger(state_root)
+            seed_file_ledger(ledger.root)
+
+            validations = 0
+            orig_validate = LifecycleLedger._validate_generation
+
+            def counting_validate(
+                instance: LifecycleLedger, generation: Path, *, complete: bool = True
+            ) -> None:
+                nonlocal validations
+                validations += 1
+                orig_validate(instance, generation, complete=complete)
+
+            with unittest.mock.patch.object(
+                LifecycleLedger, "_validate_generation", counting_validate
+            ):
+                with ledger.lock():
+                    first = ledger.records_root()
+                    second = ledger.records_root()
+                    self.assertEqual(first, second)
+                    self.assertEqual(validations, 1)
+
+                # After releasing the lock, external tampering must be detected immediately.
+                audit_file = next((first / "audit").glob("*.json"))
+                tampered = json.loads(audit_file.read_text(encoding="utf-8"))
+                tampered["action"] = "tampered"
+                audit_file.write_text(json.dumps(tampered), encoding="utf-8")
+
+                with self.assertRaises(LedgerError):
+                    with ledger.lock():
+                        ledger.records_root()
+                self.assertEqual(validations, 2)
+
     def test_lock_records_its_owner_and_removes_it_on_release(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             state_root = Path(temporary) / "state"

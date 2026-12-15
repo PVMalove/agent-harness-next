@@ -46,7 +46,7 @@ user choice, **not defaults**. See [project.json](project.md) for the overall co
 | `test_runner.database.test_ids` | Required non-empty array of unique non-empty strings: `fnmatchcase` selectors. Only a matching test starts the database. |
 | `test_runner.database.command` | Required non-empty argv without `{test_id}` or NUL. Starts a separate foreground database server inside the sandbox. |
 | `test_runner.database.ready_command` | Required non-empty argv without `{test_id}` or NUL. Checks server readiness; argv does not perform shell substitution. |
-| `test_author.runtime` | Required in the short profile: ID matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Protected adapters support `claude` and `codex`. Other IDs return `runtime_unsupported`. |
+| `test_author.runtime` | Required in the short profile: ID matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Protected adapters support `claude`, `codex`, and `gemini`. Other IDs return `runtime_unsupported`. |
 | `test_author.model` | Required explicit CLI ID/alias matching `[A-Za-z0-9][A-Za-z0-9._:-]*`, without spaces. No default model. |
 | `test_author.effort` | Required: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. Schema validity does not prove that the chosen CLI supports a value. No default. |
 

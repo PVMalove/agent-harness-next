@@ -1,20 +1,17 @@
 import { beforeEach, expect, test } from "vitest";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import type { DecisionsEvent } from "../../harness/console/frontend/src/ws/decisions";
-import { FakeSocket, ManualClock } from "./fake-socket";
+import { FakeSocket, openConsoleClient } from "./fake-socket";
 import fixture from "./fixtures/decisions.json";
 
 beforeEach(() => FakeSocket.reset());
 
 function setup() {
-  const clock = new ManualClock();
-  const client = createConsoleClient({ url: "ws://127.0.0.1:1/ws", WebSocket: FakeSocket,
-    timers: clock, probeHealth: async () => false });
   const events: DecisionsEvent[] = [];
-  client.subscribeDecisions((event) => events.push(event));
-  client.start();
-  FakeSocket.last.open();
-  return { clock, client, events, socket: FakeSocket.last };
+  const opened = openConsoleClient(
+    (client) => client.subscribeDecisions((event) => events.push(event)),
+    "ws://127.0.0.1:1/ws",
+  );
+  return { ...opened, events };
 }
 
 test("polling coalesces a pending read instead of replacing it with overlapping reads", () => {

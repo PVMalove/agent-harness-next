@@ -213,7 +213,7 @@ def test_the_job_service_installs_the_chosen_capability_into_the_served_project(
 
         job = sut.start({**start, "confirmed": True})
         while job.phase == "running":
-            await asyncio.sleep(0.01)
+            await job.next_change.wait()
 
         assert (job.phase, job.returncode) == ("completed", 0)
         assert ran[0][-4:] == [

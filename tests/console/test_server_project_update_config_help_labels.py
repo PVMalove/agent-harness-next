@@ -31,12 +31,16 @@ from .test_server_screens import PORT, TOKEN, Runtime, _read
 from .test_web_fixture_project_update_config_help import (
     DIFF_PATH,
     DIFF_TEXT,
-    FIXTURES,
     REPO,
     configuration,
     configuration_extras,
     open_project,
     update,
+)
+from tests.console._label_helpers import (
+    extract_page_labels,
+    idle_executor as _idle,
+    load_fixture as _fixture,
 )
 
 FRONTEND = (
@@ -142,12 +146,6 @@ class _Facts(Facts):
         return DIFF_TEXT
 
 
-async def _idle(
-    argv: object, *, cwd: Path, on_output: object, cancel_event: object
-) -> int:
-    return 0
-
-
 def _runtime(tmp_path: Path) -> Runtime:
     parts = composition.compose(
         tmp_path,
@@ -158,10 +156,6 @@ def _runtime(tmp_path: Path) -> Runtime:
         screens=service(_Facts()),
     )
     return Runtime(parts.router, tmp_path / "no-build")
-
-
-def _fixture(name: str) -> object:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
 async def _reply(socket: AsgiWebSocket, request: dict[str, object]) -> dict[str, object]:
@@ -265,11 +259,7 @@ def _catalog_en() -> dict[str, str]:
 
 
 def _page_labels() -> set[str]:
-    labels = set(CONSTANT_LABELS)
-    for relative in ROUTE_SOURCES:
-        source = (FRONTEND / relative).read_text(encoding="utf-8")
-        labels.update(re.findall(r'\bt\("((?:[^"\\]|\\.)+)"', source))
-    return {label for label in labels if CYRILLIC.search(label)}
+    return extract_page_labels(ROUTE_SOURCES, CONSTANT_LABELS)
 
 
 def test_every_russian_label_of_the_four_routes_has_its_english_text() -> None:

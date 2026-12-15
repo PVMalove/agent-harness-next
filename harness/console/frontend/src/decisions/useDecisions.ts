@@ -26,7 +26,9 @@ export function useDecisions() {
       }
     });
     client.requestDecisions();
-    const timer = window.setInterval(() => client.requestDecisions(), 5000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") client.requestDecisions();
+    }, 5000);
     return () => { stop(); stopConnection(); stopJobs(); window.clearInterval(timer); };
   }, [client]);
   return { snapshot, error, fresh, refresh: () => client.requestDecisions() };

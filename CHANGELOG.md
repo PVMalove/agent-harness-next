@@ -27,6 +27,45 @@
 - **[Подсказка сборки harness-runtime]:** Предупреждение `runtime-autostart-failed` о несобранном или устаревшем `harness-runtime` предлагает команду `cd native/harness-runtime && cargo build --release`: сборка из каталога workspace берёт toolchain из его `rust-toolchain.toml` и не падает с `requires rustc` на машине с другим toolchain по умолчанию. (#1441)
 - **[Стоп review без находок]:** `batch auto-decide` больше не отправляет отчёт code-review без находок в бюджетный developer-retry, если его единственное препятствие — непройденная проверка: политика записывает стоп `no-automatic-route`/`unknown-reason` с `sign: read-only-check`, и человек решает, исправить окружение или назвать дефект diff. (#1437)
 
+## [2.2.2] - 2026-12-15
+
+### Added
+
+- **[Чтение лога QA через CLI]:** Добавлена команда `coordinator.py qa log --dispatch <id> [--tail N]` с поддержкой чтения `qa-artifacts/*.log` как в эпохе файлового ledger, так и в `harness-runtime` (`crates/state/src/read.rs`). (#1481)
+- **[Лимиты карточек ADR-прецедентов в политике Context Package]:** В `context_package_policy` добавлены параметры `max_precedent_cards` (по умолчанию `5`, `>= 0`) и `precedent_cards_max_tokens` (по умолчанию `10000`, `>= 0`), описанные в схеме, примере, документации сайта и фикстурах веб-консоли; при переполнении бюджета карточками диагностируется FMEA `context-package-precedent-cards-unbounded` с разбивкой по секциям. (#1473, #1477, #1478)
+- **[Причина `unverified` из-за окружения и ранняя пауза ревью]:** В `review.spec.criteria` добавлено необязательное поле `unverified_reason` (`environment` | `evidence-missing`): критерий, недоступный для проверки в окружении батча, принимается с `info`-находкой, а `batch auto-decide` при `recommendation: accept` ставит раннюю паузу `no-automatic-route: review-deferred-evidence` (FMEA `review-unverifiable-criterion-developer-retry`) до траты бюджета `developer-retry`, с восстановлением через `batch resume-stop --resume-auto` и `batch decide --decision override-warning --note ...`. (#1479)
+
+### Changed
+
+- **[Перекалибровка оценщика токенов `utf8-ascii-split-v3`]:** Коэффициенты `harness/token_estimator.py` обновлены до `0.365` (ASCII) и `0.450` (не-ASCII) токена на байт UTF-8 вместо ошибочного `7.008078` на не-ASCII байт: оценка никогда не превышает число байтов UTF-8, покрывает все замеры Codex и Claude из ADR 0044 и устраняет ~30-кратное завышение пакетов с кириллицей. (#1487)
+- **[Эффективный бюджет роли следует за `max_tokens`]:** При явном подъёме `context_package_policy.max_tokens` выше `adaptive_continuation_policy.context_limit` (в пределах `context_window_tokens - reserved_prompt_tokens`) эффективный `context_limit` автоматически поднимается до `max_tokens` с warning-диагностикой при загрузке конфига; отказ допуска `dispatch create` печатает оба действующих потолка и FMEA `context-package-exceeds-role-budget`. В шаблонах `harness/orchestration.example.json` и `scripts/cloud/orchestration.json` значение `context_limit` выровнено до `260000`. (#1486)
+- **[Фильтрация переносимых находок ревью по порогу]:** `carried_items._review_findings` переносит в `developer-retry` только находки уровня не ниже `auto_retry_min_severity`; находки ниже порога остаются в отчёте и журнале без превращения в обязательства разработчика. (#1479)
+- **[Декомпозиция CLI, health, hooks, MCP и общих адаптеров]:** Выделены общие модули `harness/adapters/worker_common.py`, `harness/orchestration/adapters/base.py`, `harness/git_worktrees.py`, `harness/seed_install.py`, `harness/health/checks/test_author.py`, `harness/project/hooks/shell_parser.py` и `harness/orchestration/queries.py`; устранено дублирование в `delivery_stats`, `memory` и `gate_runner` (полиморфный `ExecutionPolicy`, ограниченные таймауты команд QA с `partial_result`, `LC_ALL=C`, логирование предупреждений конфига через `logging`). (#1492, #1495, #1498)
+- **[Асинхронные подпроцессы и bulkhead-пул веб-консоли]:** Исполнитель команд консоли переведён на `asyncio.create_subprocess_exec`, медленные операции вынесены в ограниченный `BlockingPool`, запись журнала `JobService` вынесена из event loop с атомарной публикацией завершения, освобождением слота и сбросом кэша экранов, а `RequestRouter` переведён на табличную диспетчеризацию. (#1501)
+- **[Дедупликация тестовых помощников]:** Общие фикстуры и хелперы вынесены в `tests/_support/git.py`, `tests/fmea/_helpers.py`, `tests/health/_helpers.py`, `tests/console/_label_helpers.py`, `tests/core/_skill_helpers.py` и `tests/web/fake-socket.ts` с сохранением покрытия. (#1503)
+
+### Fixed
+
+- **[Отключение эвристических ADR-карточек при активной памяти и проброс FMEA]:** `workflow/context_package.py` передаёт `include_precedent_cards=False` при активной проектной памяти с источником `adr` вне режима `--no-memory` независимо от `memory.status`, а `CoordinatorError` сохраняет привязку `exc.fmea` из `ContextPackageError`. (#1473, #1478)
+- **[Таймаут запуска Gemini ACP и диагностика `stderr`]:** `harness/adapters/gemini_worker.py` по умолчанию передаёт `--sandbox=false`, включает имя RPC-метода, таймаут и очищенный хвост `stderr` в `AcpTimeoutError` и печатает `REMEDY:` и FMEA `gemini-acp-startup-timeout`. (#1480)
+- **[Handoff повтора разработчика после падения QA]:** Повтор разработчика после неуспешного QA получает структурированные `failed_checks`, `blockers_details` и ссылку `artifact` (формат code-review retry сохранён), а `concise_evidence(..., failed=True)` выделяет упавшие тесты `cargo`/`pytest` и строки паники/ошибок вместо первой строки лога. (#1481)
+- **[Проверки `test_author` и гонка тестов Gemini]:** Проверки здоровья `test_author` для Gemini маршрутизируются через Python-адаптер, устранена гонка в тесте SIGTERM и трассировках ACP-воркера Gemini. (#1469, #1470)
+- **[Завершение процессов в тестах `harness-runtime` без внешней утилиты `kill`]:** Фикстуры `Drop` и проверка групп процессов в тестах `supervisor` и `harness-runtime` переведены с `Command::new("kill")` на системные вызовы `nix::sys::signal` (`killpg`/`kill`). (#1484)
+- **[Усиление хуков, скриптов, упаковки и совместимость с Windows]:** Закрыты пробелы в парсере shell-команд и проверках `project.json`, исправлено разрешение `bash` и переменных окружения в кросс-платформенных тестах, а `harness/git_worktrees.py` включён в ресурсы `engineering-suite` (`CAPABILITIES.json`). (#1492, #1495)
+- **[Предотвращение тупикового `verification`-маршрута с пустым диффом risk assessment]:** `_continues_a_candidate()` сверяет `snapshot_commit` с `rebase.batch_base()` (включая `branch_start_commit` follow-up батча), чтобы не отправлять коммит с пустым диффом в `verification`; `assess_risk()` диагностирует пустой дифф с FMEA `verification-route-empty-risk-diff` и ремедиацией через `batch create --supersedes`, а путь проверки внебатчевого коммита описан в `integration-route.md`. (#1505)
+
+## [2.2.1] - 2026-12-14
+
+### Added
+
+- **[Внешний worker Gemini CLI (ACP)]:** Добавлен standalone-адаптер `harness/adapters/gemini_worker.py` для запуска worker-агентов в Google Gemini CLI по протоколу ACP с проверкой модели, `cwd`, native write probe, фильтрацией разрешений и политикой инструментов, а также поддержкой `runtime: "gemini"` в схеме и проверках `.harness/orchestration.json`. (#1444, #1446)
+- **[Драйверы hooks для Gemini CLI]:** Выделен контракт `RuntimeHookDriver` (`harness/project/hooks/hook_drivers.py`), обновлён конверт `hook_response.py` и добавлен шаблон `gemini-settings.json.tmpl` для подключения управляемых hooks в `.gemini/settings.json` с проверками `harness health`. (#1444, #1447)
+- **[Защищённый test-author для Gemini CLI]:** Добавлен изолированный адаптер `harness/health/gemini_test_author.py` и поддержка `test_author.runtime: "gemini"` с read-only политикой, проверкой патча перед записью и запуском через `isolated_runner`. (#1444, #1448)
+- **[Статистика и стоимость сессий Gemini]:** В `delivery_stats` добавлен разбор сессий Gemini (`--gemini-sessions`), обобщён расчёт стоимости `estimate_cost()` с примерами тарифов в `rates.example.json` и обновлены терминальный и HTML-отчёты. (#1444, #1449)
+- **[Советник конфигурации и проверки среды Gemini]:** В ИИ-советник веб-консоли добавлен провайдер `gemini`, а в `harness health` — проверки песочницы и кэша `environment.gemini_sandbox` и `environment.gemini_uv_cache`. (#1444, #1450)
+- **[Наблюдаемый ACP-адаптер Gemini]:** Добавлен адаптер `harness/orchestration/adapters/gemini.py` для потокового наблюдения за шагами и событиями сессий Gemini CLI в оркестрации. (#1444, #1451)
+- **[Упаковщик, GEMINI.md и глобальная установка]:** Добавлен `NativeAdapter("gemini")` для `harness context-budget`, seed-файл `GEMINI.md`, управление профилями `.gemini/skills` и флаг `--runtime gemini` в `bin/install-global.py`. (#1444, #1452)
+
 ## [2.2.0] - 2026-12-09
 
 ### Added

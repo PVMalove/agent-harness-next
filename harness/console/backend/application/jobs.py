@@ -38,6 +38,7 @@ from ..domain.jobs import (
     COMMAND_SECTIONS,
     Job,
     JobRejected,
+    Phase,
     describe_command,
     journal_record,
     plan_digest,
@@ -227,21 +228,24 @@ class JobService:
     ) -> None:
         job = run.job
         timestamp = self._now()
+        phase: Phase = "failed"
+        error = ""
         try:
             job.returncode = await self._executor(
                 argv, cwd=self.repo, on_output=job.append, cancel_event=run.cancel_event
             )
-            job.phase = "completed"
+            phase = "completed"
         except CommandCancelled:
-            job.phase = "cancelled"
+            phase = "cancelled"
         except asyncio.CancelledError:
-            job.phase, job.error = "failed", "CancelledError"
+            phase, error = "failed", "CancelledError"
             raise
         except Exception as exc:
-            job.phase, job.error = "failed", type(exc).__name__
+            phase, error = "failed", type(exc).__name__
         finally:
             try:
-                self._journal(
+                await asyncio.to_thread(
+                    self._journal,
                     self.repo,
                     journal_record(
                         timestamp,
@@ -253,21 +257,28 @@ class JobService:
                     ),
                 )
             except (OSError, ValueError, subprocess.SubprocessError):
-                job.phase, job.error = "failed", "journal_write_failed"
-            if self._active_mutation is job:
-                self._active_mutation = None
-            for listener in self._finished_listeners:
-                try:
-                    listener(job.command_id)
-                except Exception:
-                    # A listener only drops caches; it never changes how the job ended.
-                    pass
-            job.notify()
-            finished = [
-                key for key, kept in self._jobs.items() if kept.job.phase != "running"
-            ]
-            for key in finished[:-_KEPT_FINISHED]:
-                del self._jobs[key]
+                phase, error = "failed", "journal_write_failed"
+            finally:
+                # Publish the terminal phase, release the mutation slot and notify listeners
+                # in one event-loop turn (no await in between) so no observer sees a done job
+                # while its slot is still held or before caches are invalidated.
+                job.phase, job.error = phase, error
+                if self._active_mutation is job:
+                    self._active_mutation = None
+                for listener in self._finished_listeners:
+                    try:
+                        listener(job.command_id)
+                    except Exception:
+                        # A listener only drops caches; it never changes how the job ended.
+                        pass
+                job.notify()
+                finished = [
+                    key
+                    for key, kept in self._jobs.items()
+                    if kept.job.phase != "running"
+                ]
+                for key in finished[:-_KEPT_FINISHED]:
+                    del self._jobs[key]
 
     async def cancel(self, body: Mapping[str, object]) -> Job:
         """Stop a running job after an explicit confirmation and return it once the command

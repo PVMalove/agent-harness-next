@@ -460,3 +460,54 @@ def test_only_the_code_review_manifest_needs_risk_triggers(project: Path) -> Non
     assert any(
         "code-review" in problem and "risk trigger" in problem for problem in problems
     )
+
+
+def test_context_package_policy_precedent_card_limits_validation(project: Path) -> None:
+    from harness.orchestration.core.config import _context_package_policy
+
+    authored = read_config(project)
+    # Omitted fields stay valid and resolve to defaults 5 and 10000
+    authored_without = dict(authored)
+    policy_without = dict(authored_without.get("context_package_policy", {}))
+    policy_without.pop("max_precedent_cards", None)
+    policy_without.pop("precedent_cards_max_tokens", None)
+    authored_without["context_package_policy"] = policy_without
+    write_config(project, authored_without)
+    assert run_cli(project, "--json").returncode == 0
+    resolved_defaults = _context_package_policy(authored_without)
+    assert resolved_defaults["max_precedent_cards"] == 5
+    assert resolved_defaults["precedent_cards_max_tokens"] == 10_000
+
+    # Zero is permitted to disable cards explicitly
+    authored_zero = dict(authored)
+    authored_zero["context_package_policy"] = {
+        **policy_without,
+        "max_precedent_cards": 0,
+        "precedent_cards_max_tokens": 0,
+    }
+    write_config(project, authored_zero)
+    assert run_cli(project, "--json").returncode == 0
+    resolved_zero = _context_package_policy(authored_zero)
+    assert resolved_zero["max_precedent_cards"] == 0
+    assert resolved_zero["precedent_cards_max_tokens"] == 0
+
+    # Positive values are accepted
+    authored_pos = dict(authored)
+    authored_pos["context_package_policy"] = {
+        **policy_without,
+        "max_precedent_cards": 3,
+        "precedent_cards_max_tokens": 4000,
+    }
+    write_config(project, authored_pos)
+    assert run_cli(project, "--json").returncode == 0
+    resolved_pos = _context_package_policy(authored_pos)
+    assert resolved_pos["max_precedent_cards"] == 3
+    assert resolved_pos["precedent_cards_max_tokens"] == 4000
+
+    # Negative values are rejected by schema
+    for field in ("max_precedent_cards", "precedent_cards_max_tokens"):
+        authored_neg = dict(authored)
+        authored_neg["context_package_policy"] = {**policy_without, field: -1}
+        write_config(project, authored_neg)
+        result = run_cli(project, "--json")
+        assert result.returncode == 2, field

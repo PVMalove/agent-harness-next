@@ -37,7 +37,9 @@ def checkouts(tmp_path: Path) -> tuple[Path, Path]:
         (checkout / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
         (checkout / "uv.lock").write_text("lock = 1\n", encoding="utf-8")
     (main / ".harness" / ".venv").mkdir()
-    (worktree / ".harness" / ".venv").symlink_to(main / ".harness" / ".venv")
+    (worktree / ".harness" / ".venv").symlink_to(
+        main / ".harness" / ".venv", target_is_directory=True
+    )
     return main, worktree
 
 
