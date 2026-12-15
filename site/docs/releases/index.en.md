@@ -11,6 +11,52 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.2.3 — 15 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 3 · Changed: 4 · Fixed: 13 · Security: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.3">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: `harness-runtime` moves to Rust `1.100.1`, security and soundness findings are closed in IPC, worktrees, the QA container, the store and Windows FFI, and the store migrates to schema `v8`. Repo Map and Context Package build the task map from seeds, and `batch auto-decide` stops on non-converging and late review findings instead of spending the developer-retry budget.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[Ticket duration in the console]:** The "All tickets" table of the orchestration tab has a "Duration" column: a finished batch shows the time from creation to completion in the "Age" column format, and a batch in progress shows a dash. The console server takes the completion time from the ledger audit log. (#1428)
+    - **[Cargo manifest edges]:** Repo Map links the root workspace `Cargo.toml` to member manifests, and a package manifest to `src/lib.rs`, `src/main.rs` and `[[bin]]`, so the files of a Rust task are reachable from its seeds without parsing `mod` and `use`. (#1425)
+    - **[context_seeds field]:** An Architect report may name `context_seeds`, files the developer must read beyond `commit_plan`. After accept, the developer gets a new Context Package on the same snapshot, and `report submit` rejects a glob, an untracked or Repo Map policy-denied path, and an overflow of the starting-file ceiling. (#1425)
+
+    **Changed**
+
+    - **[Rust 1.100.1 for harness-runtime]:** Building `harness-runtime` from source requires Rust `1.100.1` (Edition 2024) instead of `1.89`: run `rustup update` and rebuild the local `harness-qa:local` image from the updated `Dockerfile.qa`. (#1358, #1364)
+    - **[Store schema v8]:** On first open, `harness-runtime` migrates `state/runtime.db` from schema `v1`–`v7` to `v8` (the `record_collection` index and an audit record) and refuses, without writing, to open a database of a newer version. (#1363)
+    - **[Task map from seeds]:** The Repo Map task map holds only the seeds and the files reachable from them; the other files get the reason `unreachable` and no longer take the map budget. (#1425)
+    - **[Starting-file ceiling]:** `context_package_policy.max_starting_files` defaults to 30 and works as a ceiling: the package takes the task files in brief order, then the standard files, and records the cut-off paths in `map_selection.seeds_truncated`. (#1425)
+
+    **Fixed**
+
+    - **[harness-runtime CLI messages]:** An `ensure` timeout, a foreign `[lease_held]` and `repair-import-approval` print exact `ERROR:` and `REMEDY:` lines; a busy SQLite stays `StoreBusy`, and corrupted JSON in the database is an error instead of being skipped. (#1362, #1363, #1365)
+    - **[QA logs and records]:** `ops::logs` writes large and binary logs straight to a file without exhausting memory, a failed result write marks the run as not passed, and run recovery no longer hides corrupted JSON. (#1359, #1366)
+    - **[Supervisor stop]:** A failed process-group liveness check no longer moves a launch to `Exited`, a stop on Windows keeps the exit code, a worker panic releases the watch, and `i64::MAX` limits saturate instead of overflowing. (#1366)
+    - **[ADR precedent as a card]:** A matched ADR precedent stays a card: the package neither embeds nor charges the full ADR text, and an ADR outside the task map still takes part in precedent selection. (#1421)
+    - **[Repo Map exclusion reasons]:** Repo Map names why a file is not in the task map: the token budget ran out or no path leads from the seeds, so Context Package no longer blames the budget for files the graph does not reach. The console shows the Repo Map's own tokens and the `symbol_graph` size as two scales against their limits, and the count of each reason even when the file list is truncated. (#1424)
+    - **[Claude worker command ceiling]:** The headless Claude worker gets its Bash foreground command ceiling from `execution_policy.qa_command_timeout_seconds` (3600 s by default) instead of the 600 s default, and the prompt names the allowed timeout. `make verify` and other checks longer than 10 minutes no longer end with exit 143 in the `verification` worker. (#1427)
+    - **[Repeated narrowed-retry stop]:** `batch auto-decide` no longer loops narrowed-retry: when the report of a repeated narrowed-retry on the same candidate repeats the open items and evidence of the previous one, the policy records a `budget-exhausted`/`narrowed-retry-repeated` stop with a remedy for a human. (#1434)
+    - **[Pinned cargo toolchain]:** A verification plan `cargo test` runs the toolchain the workspace pins in `rust-toolchain.toml` or `rust-toolchain` through `cargo +<channel>`, so a check from the repository root no longer fails with `requires rustc <version>` on a machine with another default toolchain. (#1437)
+    - **[Non-converging review stop]:** `batch auto-decide` no longer spends the whole developer-retry budget on a code-review → fix-forward loop where each review finds a new defect: after two policy code-review retries in a row, a third report with findings stops the batch as `budget-exhausted`/`review-retry-repeated` with the findings history. A human rewinds the batch to the architect with `batch rewind --to architect`, accepts the residual risk with `override-warning`, or allows one more fix-forward. (#1438)
+    - **[Late review findings stop]:** `batch auto-decide` no longer spends a developer-retry on a delta-review finding in code the fix did not change: when every finding above the threshold points at a `path:line` outside the delta lines, the policy records a `no-automatic-route`/`review-late-findings` stop, and a human decides whether to fix them, accept the risk, or return to the architect. (#1438)
+    - **[next_action in risk assess]:** `risk assess` output names the batch's final `next_action`. The session no longer takes `review_required: true` as a review requirement and does not run an extra code-review after a rebase when the accepted review of the source candidate already covers the moved one. (#1438)
+    - **[harness-runtime build hint]:** The `runtime-autostart-failed` warning about an unbuilt or stale `harness-runtime` suggests `cd native/harness-runtime && cargo build --release`: a build from the workspace directory takes the toolchain from its `rust-toolchain.toml` and does not fail with `requires rustc` on a machine with another default toolchain. (#1441)
+    - **[Finding-free review stop]:** `batch auto-decide` no longer sends a finding-free code-review report into a budgeted developer-retry when its only obstacle is a failed check: the policy records a `no-automatic-route`/`unknown-reason` stop with `sign: read-only-check`, and a human decides whether to fix the environment or name the diff defect. (#1437)
+
+    **Security**
+
+    - **[Worktree symlink escape]:** `worktree.create` and worktree seeding no longer write outside the repository through symbolic links, and an I/O error other than a missing file is a refusal instead of being skipped. (#1361, #1439)
+    - **[QA container plan]:** The container plan rejects `HTTPS_PROXY`, `HOME` and `A=B`-style entries in `plan.environment`, the `egress-net` stage, flag-like arguments in images and ids, and relative or non-normalized paths in `policy`. (#1359, #1366)
+    - **[Secrets and the QA directory]:** An unfinished launch redacts secrets atomically, overlapping ones included, and a `qa.run` whose run directory lies inside the state directory is refused with `PolicyDenied` without writing. (#1366)
+    - **[IPC server hardening]:** The server does not allocate memory for an announced frame that never arrives, drops a stuck reader on the write timeout, survives a connection-limit overflow, and keeps the token out of debug output. (#1359, #1362)
+    - **[state path checks]:** Export, rollback and QA evidence writes reject `../`, absolute and `.` paths; the snapshot count stays within its limit under concurrent writes, and a pathological `fnmatch` pattern no longer slows the check down. (#1363)
+    - **[Windows FFI soundness]:** `platform-ffi` removes aliasing UB in `Overlapped`, no longer takes exit code `259` of a finished process for a live process, checks the thread's PID on resume, and checks for overflow before allocating in `Job::processes`. (#1360)
+
 ## v2.2.2 — 15 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 3 · Changed: 6 · Fixed: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Open on GitHub</a></p>
