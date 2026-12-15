@@ -77,7 +77,7 @@ def test_read_object_is_pure_disk_reader_and_raises_typed_domain_errors(
 
     with state_view.bind(view):
         # _read_object must NOT intercept virtual paths through ContextVar.
-        with pytest.raises(RecordCorruptError):
+        with pytest.raises(RecordNotFoundError):
             _read_object(virtual_batch, "batch record")
         # StateRepository reads the virtual path explicitly.
         record = read_state_record(state, virtual_batch, "batch record")

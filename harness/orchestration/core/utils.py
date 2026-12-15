@@ -44,7 +44,7 @@ def _read_object(path: Path, label: str) -> JsonObject:
     """Read a JSON object directly from a filesystem path (never intercepts ledger state)."""
     try:
         raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, NotADirectoryError) as exc:
         raise RecordNotFoundError(
             f"{label} is not valid JSON", remedy=f"fix the JSON syntax in {label}"
         ) from exc
