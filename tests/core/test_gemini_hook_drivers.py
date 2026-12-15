@@ -37,6 +37,7 @@ def _setup_hook_project(tmp_path: Path) -> Path:
         "hook_drivers.py",
         "hook-envelope.sh",
         "pr_commands.py",
+        "shell_parser.py",
         "block-pr-merge.sh",
         "block-scratch-outside-docs-tasks.sh",
         "protect-hook-policy.sh",

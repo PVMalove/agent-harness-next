@@ -397,6 +397,26 @@ def _runtime_fetch(repo: Path) -> state_view.SnapshotFetch:
 
 
 @contextmanager
+def repo_state(repo: Path, state_root: Path | None = None) -> Iterator[None]:
+    """Bind one runtime-store read view for ``repo`` when the store is the authority."""
+    resolved_repo = repo.resolve()
+    root = (
+        state_root.resolve()
+        if state_root is not None
+        else (resolved_repo / STATE_REL).resolve()
+    )
+    if (
+        state_view.current_view() is not None
+        or not store_is_authority(root)
+        or root != (resolved_repo / STATE_REL).resolve()
+    ):
+        yield
+        return
+    with state_view.bind(state_view.StateView(root, _runtime_fetch(resolved_repo))):
+        yield
+
+
+@contextmanager
 def command_state(args: argparse.Namespace) -> Iterator[None]:
     """The view of the runtime store for one command, when the store is the authority.
 
@@ -406,14 +426,7 @@ def command_state(args: argparse.Namespace) -> Iterator[None]:
     falls back to the file ledger. Without a store epoch this changes nothing."""
     repo = Path(getattr(args, "repo", ".")).resolve()
     root = _state_root(args, repo)
-    if (
-        state_view.current_view() is not None
-        or not store_is_authority(root)
-        or root != (repo / STATE_REL).resolve()
-    ):
-        yield
-        return
-    with state_view.bind(state_view.StateView(root, _runtime_fetch(repo))):
+    with repo_state(repo, root):
         yield
 
 
