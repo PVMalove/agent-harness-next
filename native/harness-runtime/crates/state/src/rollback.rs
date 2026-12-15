@@ -26,13 +26,11 @@
 //! installed is named by no record, so a repeat replaces it. The archive the record names is
 //! never replaced.
 
+use contracts::ErrorCode;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-use contracts::ErrorCode;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
-use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{AUTHORITY_NAME, Authority, Epoch, FILE_LEDGER, STORE_NAME, epoch};
@@ -43,6 +41,7 @@ use crate::hooks;
 use crate::legacy::{GENERATIONS, LEGACY_VERSION, POINTER_NAME, read_pointer};
 use crate::lock;
 use crate::migrate::STATE_REL;
+use crate::open::{Access, BUSY, store_open};
 use crate::parity;
 use crate::platform;
 use crate::schema;
@@ -305,16 +304,6 @@ fn recorded_rollback(connection: &Connection) -> Result<Option<Recorded>> {
     }))
 }
 
-fn open_store(state: &Path) -> Result<Connection> {
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
-    Ok(connection)
-}
-
 /// Step 5: nothing runs and the QA lane is free: its row may stay, without an owner.
 fn preconditions(connection: &Connection) -> Result<()> {
     let count = |sql: &str| -> Result<i64> { Ok(connection.query_row(sql, [], |row| row.get(0))?) };
@@ -429,7 +418,7 @@ fn remove_generation(state: &Path, name: &str) {
 
 /// Steps 4 to 9 from a store that is the authority.
 fn from_store(state: &Path, authority: &Authority, approval: &Approval) -> Result<Outcome> {
-    let mut connection = open_store(state)?;
+    let mut connection = store_open(&state.join(STORE_NAME), Access::Write, Some(BUSY))?;
     schema::upgrade(&mut connection)?;
     if let Some(recorded) = recorded_rollback(&connection)? {
         seal_read_only(connection, state)?;

@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use contracts::{ErrorBody, ErrorCode, FailureDomain, PROTOCOL_REMEDY, Request};
 use rusqlite::types::Value as Sql;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{Map, Value, json};
 
 use crate::audit;
@@ -37,6 +37,7 @@ use crate::error::Error;
 use crate::executions::{self, EXECUTIONS_DIRECTORY};
 use crate::hooks;
 use crate::lease::{self, LeaseRequest};
+use crate::open::{Access, store_open};
 use crate::project::{BATCH, DISPATCH, DISPATCH_STATUS, PLAN, Spec};
 use crate::qa_evidence;
 use crate::read::valid_path;
@@ -1544,12 +1545,11 @@ fn sqlite_audit(tx: &Transaction<'_>, at: &str, effect: &Effect) -> Result<i64, 
 }
 
 fn open(state: &Path) -> Result<Connection, ErrorBody> {
-    let mut connection = sqlite(Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    let mut connection = sqlite(store_open(
+        &state.join(STORE_NAME),
+        Access::Write,
+        Some(busy_timeout()),
     ))?;
-    sqlite(connection.busy_timeout(busy_timeout()))?;
-    sqlite(connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;"))?;
     schema::upgrade(&mut connection).map_err(|err| from_state(&err))?;
     Ok(connection)
 }

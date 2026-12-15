@@ -20,10 +20,10 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
-use crate::authority::{Epoch, STORE_NAME, epoch};
+use crate::authority::{Epoch, epoch, epoch_and_reader};
 use crate::project::{Spec, spec_of};
 
 /// The largest answer: a frame holds 16 MiB, and the answer keeps room for the envelope.
@@ -549,13 +549,17 @@ fn meta(connection: &Connection, key: &str) -> Result<String, ReadError> {
         .map_err(ReadError::from)
 }
 
-fn attached(state: &Path) -> Result<(), ReadError> {
-    match epoch(state) {
-        Epoch::Store(_) => Ok(()),
-        Epoch::FileLedger => Err(ReadError::NotAttached(
+/// The read-only connection that checked the store of `state` as the authority.
+pub(crate) fn reader(state: &Path) -> Result<Connection, ReadError> {
+    match epoch_and_reader(state) {
+        (Epoch::Store(_), Some(connection)) => Ok(connection),
+        (Epoch::FileLedger, _) => Err(ReadError::NotAttached(
             "the file ledger is the authority of this repository".to_owned(),
         )),
-        Epoch::Inconsistent(reason) => Err(ReadError::NotAttached(reason)),
+        (Epoch::Inconsistent(reason), _) => Err(ReadError::NotAttached(reason)),
+        (Epoch::Store(_), None) => Err(ReadError::NotAttached(
+            "the runtime store has no reader".to_owned(),
+        )),
     }
 }
 
@@ -676,34 +680,34 @@ pub fn wanted(payload: Option<&Value>, extra: &[&str]) -> Result<Wanted, ReadErr
 /// # Errors
 /// See [`ReadError`].
 pub fn open(state: &Path) -> Result<Snapshot, ReadError> {
-    attached(state)?;
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch("BEGIN")?;
-    // An ordinary command verifies the audit records after the checkpoint (ADR 0020, section 4).
-    crate::audit::verify_tail(&connection).map_err(ReadError::Broken)?;
-    let revision: i64 =
-        connection.query_row("SELECT COALESCE(MAX(seq), 0) FROM audit", [], |row| {
-            row.get(0)
-        })?;
-    let generation_revision: i64 = connection.query_row(
-        "SELECT COALESCE((SELECT revision FROM generation WHERE id = 1), 0)",
-        [],
-        |row| row.get(0),
-    )?;
-    let selected = meta(&connection, "selected_generation")?;
-    Ok(Snapshot {
-        connection,
-        revision: u64::try_from(revision).unwrap_or(0),
-        generation_revision: u64::try_from(generation_revision).unwrap_or(0),
-        selected,
-    })
+    Snapshot::begin(reader(state)?)
 }
 
 impl Snapshot {
+    /// Begin the read transaction on `connection`, a read-only connection of the store: `BEGIN`
+    /// and the first `SELECT`s.
+    fn begin(connection: Connection) -> Result<Self, ReadError> {
+        connection.execute_batch("BEGIN")?;
+        // An ordinary command verifies the audit records after the checkpoint (ADR 0020, section 4).
+        crate::audit::verify_tail(&connection).map_err(ReadError::Broken)?;
+        let revision: i64 =
+            connection.query_row("SELECT COALESCE(MAX(seq), 0) FROM audit", [], |row| {
+                row.get(0)
+            })?;
+        let generation_revision: i64 = connection.query_row(
+            "SELECT COALESCE((SELECT revision FROM generation WHERE id = 1), 0)",
+            [],
+            |row| row.get(0),
+        )?;
+        let selected = meta(&connection, "selected_generation")?;
+        Ok(Self {
+            connection,
+            revision: u64::try_from(revision).unwrap_or(0),
+            generation_revision: u64::try_from(generation_revision).unwrap_or(0),
+            selected,
+        })
+    }
+
     /// The records `wanted` names, as the store was when the snapshot was opened.
     ///
     /// # Errors
@@ -897,9 +901,9 @@ pub fn read(
     payload: Option<&Value>,
     expected_revision: Option<u64>,
 ) -> Result<Answer, ReadError> {
-    attached(state)?;
+    let connection = reader(state)?;
     let wanted = wanted(payload, &[])?;
-    let snapshot = open(state)?;
+    let snapshot = Snapshot::begin(connection)?;
     if let Some(expected) = expected_revision
         && expected != snapshot.revision
     {

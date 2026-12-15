@@ -9,12 +9,13 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::approval::Approval;
 use crate::canonical::canonical_json;
 use crate::legacy::read_pointer;
+use crate::open::{Access, BUSY, store_open};
 
 pub const AUTHORITY_NAME: &str = "AUTHORITY.json";
 pub const STORE_NAME: &str = "runtime.db";
@@ -108,48 +109,57 @@ fn meta(connection: &Connection, key: &str) -> rusqlite::Result<Option<String>> 
 
 /// The epoch of the state directory at `state`.
 pub fn epoch(state: &Path) -> Epoch {
+    epoch_and_reader(state).0
+}
+
+/// The epoch of `state` and, for [`Epoch::Store`] only, the read-only connection that checked the
+/// store against `AUTHORITY.json`, so a reader does not open the store again.
+pub(crate) fn epoch_and_reader(state: &Path) -> (Epoch, Option<Connection>) {
     let pointer = match read_pointer(state) {
         Ok(Some(pointer)) => pointer,
-        Ok(None) => return Epoch::FileLedger,
-        Err(err) => return Epoch::Inconsistent(format!("ledger.json is unreadable: {err}")),
+        Ok(None) => return (Epoch::FileLedger, None),
+        Err(err) => {
+            return (
+                Epoch::Inconsistent(format!("ledger.json is unreadable: {err}")),
+                None,
+            );
+        }
     };
     if pointer.version != STORE_VERSION {
-        return Epoch::FileLedger;
+        return (Epoch::FileLedger, None);
     }
-    let inconsistent = |reason: &str| Epoch::Inconsistent(reason.to_owned());
+    let inconsistent = |reason: String| (Epoch::Inconsistent(reason), None);
     let (authority, record) = match read(state) {
         Ok(Some(found)) => found,
         Ok(None) => {
-            return inconsistent("ledger.json says version 4 but AUTHORITY.json is missing");
+            return inconsistent(
+                "ledger.json says version 4 but AUTHORITY.json is missing".to_owned(),
+            );
         }
-        Err(err) => return Epoch::Inconsistent(format!("AUTHORITY.json is unreadable: {err}")),
+        Err(err) => return inconsistent(format!("AUTHORITY.json is unreadable: {err}")),
     };
     if authority != RUNTIME_STORE {
-        return inconsistent("AUTHORITY.json does not name the runtime store as the authority");
+        return inconsistent(
+            "AUTHORITY.json does not name the runtime store as the authority".to_owned(),
+        );
     }
-    let connection = match Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) {
-        Ok(connection) => connection,
-        Err(err) => return Epoch::Inconsistent(format!("runtime.db cannot be opened: {err}")),
-    };
     // Another connection may hold the store for a moment; a lock is no disagreement.
-    if let Err(err) = connection.busy_timeout(std::time::Duration::from_secs(5)) {
-        return Epoch::Inconsistent(format!("runtime.db cannot be read: {err}"));
-    }
+    let connection = match store_open(&state.join(STORE_NAME), Access::Read, Some(BUSY)) {
+        Ok(connection) => connection,
+        Err(err) => return inconsistent(format!("runtime.db cannot be opened: {err}")),
+    };
     let both = meta(&connection, "store_id")
         .and_then(|store_id| Ok((store_id, meta(&connection, "manifest_sha256")?)));
     let (store_id, manifest) = match both {
         Ok(both) => both,
-        Err(err) => return Epoch::Inconsistent(format!("runtime.db cannot be read: {err}")),
+        Err(err) => return inconsistent(format!("runtime.db cannot be read: {err}")),
     };
     if store_id.as_deref() != Some(record.store_id.as_str())
         || manifest.as_deref() != Some(record.manifest_sha256.as_str())
     {
         return inconsistent(
-            "the store_id or manifest_sha256 of runtime.db differs from AUTHORITY.json",
+            "the store_id or manifest_sha256 of runtime.db differs from AUTHORITY.json".to_owned(),
         );
     }
-    Epoch::Store(record)
+    (Epoch::Store(record), Some(connection))
 }

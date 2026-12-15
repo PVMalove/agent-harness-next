@@ -14,16 +14,16 @@
 //! execution is released only in the transaction that makes it terminal.
 
 use std::path::Path;
-use std::time::Duration;
 
 use contracts::{ErrorBody, ErrorCode, ExecutionState, FailureDomain};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{Epoch, STORE_NAME, epoch};
 use crate::canonical::{canonical_json, sha256_hex};
 use crate::identity::{Identity, Verdict};
+use crate::open::{Access, BUSY, store_open};
 use crate::schema;
 use crate::store_error::invariant;
 use crate::write::{failure, sqlite, store_busy};
@@ -490,12 +490,11 @@ pub fn connect(state: &Path) -> Result<Connection, ErrorBody> {
             "run `harness-runtime migrate --repo <repo>`, or use the installation that matches the state",
         ));
     }
-    let mut connection = sqlite(Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    let mut connection = sqlite(store_open(
+        &state.join(STORE_NAME),
+        Access::Write,
+        Some(BUSY),
     ))?;
-    sqlite(connection.busy_timeout(Duration::from_secs(5)))?;
-    sqlite(connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;"))?;
     schema::upgrade(&mut connection).map_err(|err| match err {
         crate::Error::Refused {
             code: ErrorCode::StoreBusy,
