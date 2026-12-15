@@ -1281,19 +1281,40 @@ class _GroupPolicy:
     """An execution policy that carries its own executor of command groups: the seam a runtime
     executor plugs into, recording what the gate runner handed it."""
 
-    def __init__(self, root: Path, results: dict[str, list[int]]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        results: dict[str, list[int]],
+        *,
+        cold: bool = False,
+        default_evidence: EvidenceContext | None = None,
+    ) -> None:
         self.root = root
         self.results = results
         self.groups: list[CommandGroup] = []
+        self.seen_cold: bool | None = None
+        self._cold = cold
+        self._default_evidence = default_evidence
+
+    @property
+    def is_cold(self) -> bool:
+        return self._cold
 
     @contextmanager
     def checkout(self) -> Iterator[Path]:
         yield self.root
 
+    def default_evidence_context(self) -> EvidenceContext | None:
+        return self._default_evidence
+
+    def executor(self) -> _GroupPolicy:
+        return self
+
     def run_groups(
         self, groups: Sequence[CommandGroup], checkout: Path, run: GroupContext
     ) -> list[GroupRun]:
         self.groups = list(groups)
+        self.seen_cold = run.cold
         runs: list[GroupRun] = []
         for group in groups:
             codes = self.results.get(group.group)
@@ -1399,3 +1420,57 @@ def test_concise_evidence_extracts_cargo_and_pytest_failure_details() -> None:
 
     # Passing checks keep first-line concise behavior.
     assert concise_evidence(cargo_output, failed=False) == "running 5 tests"
+
+
+def test_execution_policy_is_cold_and_default_evidence_are_polymorphic(
+    tmp_path: Path,
+) -> None:
+    evidence = EvidenceContext("b" * 40)
+    policy = _GroupPolicy(
+        tmp_path,
+        {"gate": [0]},
+        cold=True,
+        default_evidence=evidence,
+    )
+
+    result = run_gate(["make lint"], policy, stop_on_failure=True)
+
+    assert policy.seen_cold is True
+    assert result.evidence is not None
+    assert result.evidence.document.stages[0].candidate_sha == "b" * 40
+
+
+def test_run_gate_times_out_hanging_command_with_partial_result(tmp_path: Path) -> None:
+    policy = LocalPolicy(tmp_path, command_timeout_seconds=0.2)
+    hanging = _py("import sys, time; print('before-hang', flush=True); time.sleep(5)")
+
+    with pytest.raises(GateRunnerError, match="timed out") as caught:
+        run_gate([_py("print('first-ok')"), hanging], policy, stop_on_failure=True)
+
+    partial = caught.value.partial_result
+    assert partial is not None
+    assert len(partial.checks) == 2
+    assert partial.checks[0]["result"] == "pass"
+    assert partial.checks[1]["result"] == "fail"
+    assert "timed out" in partial.checks[1]["evidence"]
+
+
+def test_run_git_forces_c_locale_for_consistent_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from harness.gate_runner.gate_runner import _run_git
+
+    captured_env: dict[str, str] = {}
+
+    def fake_run(
+        command: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        env = kwargs.get("env")
+        if isinstance(env, dict):
+            captured_env.update(env)
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("harness.gate_runner.gate_runner.subprocess.run", fake_run)
+    _run_git(["git", "--version"])
+
+    assert captured_env.get("LC_ALL") == "C"

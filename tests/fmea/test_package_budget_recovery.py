@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -213,7 +214,9 @@ def test_repo_map_budget_exceeded_recovers_with_a_fitting_limit(
 
 @pytest.mark.fmea
 def test_context_package_exceeds_role_budget_recovers_with_fitting_policy(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     import json
     import sys
@@ -274,9 +277,11 @@ def test_context_package_exceeds_role_budget_recovers_with_fitting_policy(
             },
             adaptive_continuation_policy={"context_limit": 1},
         )
-        assert coordinator.main() == 0
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="harness.orchestration.core.config"):
+            assert coordinator.main() == 0
         recovered = capsys.readouterr()
-        assert "WARN:" in recovered.err
+        assert any("WARN:" in record.getMessage() for record in caplog.records)
         payload = json.loads(recovered.out)
         assert payload["transition_digest"]
         created = fixture._create_architect_dispatch(batch_id)

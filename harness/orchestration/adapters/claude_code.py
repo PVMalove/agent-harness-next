@@ -5,21 +5,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import threading
-from typing import BinaryIO
 import json
 import os
 from pathlib import Path
 import runpy
-import shlex
-import shutil
 import subprocess
-import sys
-import time
+import threading
+from typing import BinaryIO
 import uuid
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 # Reuse the coordinator's source/installed namespace bootstrap, without running its CLI.
 if __package__ in {None, ""}:
@@ -28,160 +21,48 @@ if __package__ in {None, ""}:
         run_name="adapter_bootstrap",
     )
 
-from harness.orchestration.core.developer_skill import (
-    DEVELOPER_SKILL_RELATIVE,
-    INSTRUCTION as DEVELOPER_SKILL_INSTRUCTION,
+from harness.orchestration.adapters.base import (
+    AdapterSpec,
+    WorkerOutcomeUnknown,
+    build_worker_prompt,
+    is_runtime_supervised as _runtime_supervised,
+    make_event_publisher,
+    probe_network as _network,
+    run_adapter_main,
+    run_dispatch,
+    run_supervise,
+    start_stderr_reader,
+    write_json_atomic as _write,
 )
-from harness.orchestration.core.worker_contract import (
-    INSTRUCTION as CONTRACT_INSTRUCTION,
-    ROLES_RELATIVE,
-    RULES_RELATIVE,
-)
-from harness.orchestration.core.utils import (
-    CoordinatorError,
-    JsonObject,
-    _read_object,
-    _canonical,
-    _sanitise,
-)
-from harness.orchestration.runtime_permissions import stage_request
+from harness.orchestration.core.utils import JsonObject, _canonical
 from harness.orchestration.operation_access import probe_worker_resources
-from harness.orchestration.worker_observation import (
-    PROTOCOL,
-    process_identity,
-    visible_events,
-    redact_visible,
+from harness.orchestration.runtime_permissions import stage_request
+from harness.orchestration.worker_observation import visible_events
+
+_SPEC = AdapterSpec(
+    adapter_file=Path(__file__),
+    required_help_flags=(
+        "--verbose",
+        "--output-format",
+        "--model",
+        "--effort",
+        "--permission-mode",
+        "--session-id",
+        "--tools",
+        "manual",
+        "--input-format",
+        "--permission-prompts",
+    ),
+    help_error="runtime lacks required streaming/session options",
+    help_remedy="select a compatible runtime; no worker was launched",
+    shell_tool="Bash",
 )
-from harness.storage import storage_path
-
-
-class WorkerOutcomeUnknown(CoordinatorError):
-    """A supervisor was launched; a missing receipt cannot prove that no worker exists."""
-
-
-def _network(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
-    endpoint = args.endpoint
-    parsed = urlsplit(endpoint)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.query
-    ):
-        raise CoordinatorError(
-            "invalid runtime probe endpoint",
-            remedy="use a credential-free HTTP(S) endpoint; no authentication is sent",
-        )
-    plan = brief.get("runtime_access", {})
-    if any(
-        source != "legacy" for source in plan.get("sources", {}).values()
-    ) and parsed.hostname not in plan.get("network", {}).get("hosts", []):
-        raise CoordinatorError(
-            "runtime endpoint host is outside the approved network plan",
-            remedy="propose and approve the required network host before launch",
-        )
-
-    class NoRedirect(HTTPRedirectHandler):
-        # Reachability never grants a redirect outside the approved host.
-        max_redirections = 0
-        max_repeats = 0
-
-    try:
-        with build_opener(NoRedirect()).open(
-            Request(endpoint, method="HEAD"), timeout=5
-        ) as response:
-            status = response.status
-    except HTTPError as exc:
-        status = (
-            exc.code
-        )  # An HTTP refusal still proves reachability, never model readiness.
-    except (URLError, OSError) as exc:
-        raise CoordinatorError(
-            "runtime endpoint is unreachable",
-            remedy="prepare network access in this context before launch",
-        ) from exc
-    return {
-        "host": parsed.hostname,
-        "http_status": status,
-        "authentication": "not_checked",
-        "model_readiness": "unverified",
-    }
-
-
-def _write(path: Path, data: JsonObject) -> None:
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(data), encoding="utf-8")
-    temporary.chmod(0o600)
-    temporary.replace(path)
 
 
 def _prompt(args: argparse.Namespace, brief: JsonObject) -> str:
-    coordinator = [
-        sys.executable,
-        str(Path(__file__).resolve().parents[1] / "coordinator.py"),
-        "--repo",
-        str(Path(args.repo).resolve()),
-    ]
-    if args.state_dir:
-        coordinator += ["--state-dir", args.state_dir]
-    cli = shlex.join(coordinator)
-    probe = shlex.join(
-        [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "probe",
-            "--repo",
-            args.repo,
-            "--brief",
-            args.brief,
-            "--endpoint",
-            args.endpoint,
-        ]
-        + (["--state-dir", args.state_dir] if args.state_dir else [])
+    return build_worker_prompt(
+        args, brief, adapter_file=Path(__file__), shell_tool=_SPEC.shell_tool
     )
-    reason = brief.get("retry_reason")
-    skill = (
-        DEVELOPER_SKILL_INSTRUCTION.format(
-            path=(Path(args.repo).resolve() / DEVELOPER_SKILL_RELATIVE).resolve()
-        )
-        + "\n"
-        if brief["role"] == "developer"
-        else ""
-    )
-    contracts = CONTRACT_INSTRUCTION.format(
-        roles=(Path(args.repo).resolve() / ROLES_RELATIVE).resolve(),
-        rules=(Path(args.repo).resolve() / RULES_RELATIVE).resolve(),
-        role=brief["role"],
-    )
-    return f"""You are the {brief['role']} worker for dispatch {brief['dispatch_id']}.
-{contracts}
-Immutable brief: {Path(args.brief).resolve()}
-Report staging path: {brief['report_staging_path']}
-Expected worktree: {brief['worktree']}
-Expected startup SHA: {brief.get('snapshot_commit')}
-Before task work, run git rev-parse --show-toplevel, git branch --show-current, and git rev-parse HEAD.
-Stop on a mismatch. Do not reset or modify the brief.
-Run this access probe through your actual native Bash tool before task work:
-{probe}
-If ready is false, stop before implementation. Preserve its exact resource, errno/refusal and remedy.
-A successful adapter-side probe does not prove your native sandbox access.
-Confirm your actual model and probed Git worktree:
-{cli} dispatch self-report --dispatch {brief['dispatch_id']} --model \"<actual active model>\" --worktree \"<actual Git top-level>\"
-If self-report fails, stop before task work. Do not copy an expected model as evidence.
-After successful self-report, run {cli} dispatch heartbeat --dispatch {brief['dispatch_id']}
-Repeat heartbeat at least every {brief.get('liveness', {}).get('heartbeat_every_seconds')} seconds while working.
-Use the pinned Context Package and work only inside the brief's scope and commit plan.
-For more of the package, run {cli} context-package show --dispatch {brief['dispatch_id']} --section <section>
-(for example related_tests, precedent_cards, memory or goal).
-Architect retry reason, when present: {json.dumps(reason, ensure_ascii=False)}
-Write one honest completion report to the exact staging path. Use report_language: ru,
-outcome completed|blocked|failed, checks_run result pass|fail|not_run, and status/details objects for risks/blockers.
-Then run {cli} report submit --compact --file {shlex.quote(brief['report_staging_path'])}.
-If submission fails, preserve the original file and return the exact command and error.
-If the result includes completion, relay it for report complete; never submit again.
-The monitor reads the runtime events of this session; write text only for a blocker and the final result.
-{skill}"""
 
 
 def _stream_runtime(
@@ -202,30 +83,8 @@ def _stream_runtime(
     stdin, stdout = process.stdin, process.stdout
     done, initialized = threading.Event(), threading.Event()
     write_lock = threading.Lock()
-    output_lock = threading.Lock()
-
-    def publish(event: JsonObject) -> None:
-        with output_lock:
-            if output.tell() >= 10 * 1024 * 1024:
-                output.seek(0)
-                output.truncate()
-            output.write(
-                (json.dumps({"type": "harness-event", **event}) + "\n").encode()
-            )
-            output.flush()
-
-    def errors() -> None:
-        assert process.stderr is not None
-        while raw := process.stderr.readline(65536):
-            publish(
-                {
-                    "kind": "stderr",
-                    "text": redact_visible(raw.decode("utf-8", errors="replace")),
-                }
-            )
-
-    error_reader = threading.Thread(target=errors, daemon=True)
-    error_reader.start()
+    publish = make_event_publisher(output)
+    error_reader = start_stderr_reader(process, publish)
     control = root / "control"
     pending: dict[str, JsonObject] = {}
     pending_lock = threading.Lock()
@@ -390,10 +249,6 @@ def _stream_runtime(
 
 
 def supervise(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
-    root = Path(args.receipt).parent
-    log = root / "events.jsonl"
-    terminal = root / "terminal.json"
-    launch_id = root.name
     session = str(uuid.uuid4())
     command = [
         args.runtime_executable,
@@ -420,245 +275,51 @@ def supervise(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
     ]
     if args.worker_sandbox == "disabled":
         command += ["--settings", json.dumps({"sandbox": {"enabled": False}})]
-    for directory in (root / "control/pending", root / "control/responses"):
-        directory.mkdir(parents=True, mode=0o700)
-    with log.open("xb") as output:
-        log.chmod(0o600)
-        process = subprocess.Popen(
-            command,
-            cwd=brief["worktree"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        receipt = {
-            "protocol": PROTOCOL,
-            "dispatch_id": brief["dispatch_id"],
-            "launch_id": launch_id,
-            "runtime_session_id": session,
-            "worker_started": True,
-            "visibility": args.visibility,
-            "process": process_identity(process.pid),
-            "log_path": str(log),
-            "terminal_path": str(terminal),
-            "preflight": {"worker_context": "pending-native-probe"},
-        }
-        _write(Path(args.receipt), receipt)
-        _stream_runtime(
-            process, root, brief, launch_id, session, _prompt(args, brief), output
-        )
-    _write(
-        terminal,
-        {
-            "dispatch_id": brief["dispatch_id"],
-            "launch_id": launch_id,
-            "exit_code": process.returncode,
-            "source": "runtime-supervisor",
-        },
-    )
-    return receipt
-
-
-def _runtime_supervised(brief: JsonObject) -> bool:
-    """Whether the runtime supervisor started this adapter for the brief's own dispatch.
-
-    The runtime labels a launch with ``HARNESS_OPERATION_ID`` and ``HARNESS_DISPATCH_ID``, and
-    every child process inherits both. A process that inherited them from a supervised worker,
-    such as a test the worker runs, names another dispatch, so it keeps the background launch
-    (issue #1291)."""
-    return bool(os.environ.get("HARNESS_OPERATION_ID")) and (
-        os.environ.get("HARNESS_DISPATCH_ID") == brief["dispatch_id"]
+    return run_supervise(
+        args,
+        brief,
+        command=command,
+        session=session,
+        prompt=_prompt(args, brief),
+        stream_fn=_stream_runtime,
     )
 
 
 def dispatch(args: argparse.Namespace, brief: JsonObject) -> JsonObject:
-    if brief["role"] == "qa" or brief.get("purpose") == "publish":
-        raise CoordinatorError(
-            "QA and publish use their coordinator-owned boundaries",
-            remedy="use qa run or dispatch publish, not the worker adapter",
-        )
-    if (
-        args.visibility == "console"
-        and os.environ.get("HARNESS_CONSOLE_ATTACHED") != "1"
-    ):
-        raise CoordinatorError(
-            "a visible Harness console is required before worker launch",
-            remedy="send from the Harness console, or explicitly choose --visibility=background",
-        )
-    if (
-        args.worker_sandbox == "disabled"
-        and brief.get("runtime_access", {}).get("mode") != "unsandboxed"
-    ):
-        raise CoordinatorError(
-            "disabling the worker sandbox requires an approved unsandboxed plan",
-            remedy="select the task's runtime access mode before propose/approval; global settings stay unchanged",
-        )
-    evidence = probe_worker_resources(
-        Path(args.repo).resolve(),
+    return run_dispatch(
+        args,
         brief,
-        state_dir=Path(args.state_dir) if args.state_dir else None,
-    )
-    if not evidence["ready"]:
-        refused = [
-            check for check in evidence["checks"] if check["state"] != "verified"
-        ]
-        raise CoordinatorError(
-            "adapter access probe refused: " + json.dumps(refused),
-            remedy="prepare the named resource in this execution context; do not repeat identical EROFS/EPERM launches",
-        )
-    executable = shutil.which(args.runtime_executable)
-    if executable is None:
-        raise CoordinatorError(
-            "runtime executable is unavailable",
-            remedy="install or select --runtime-executable; it is not the adapter executable",
-        )
-    help_result = subprocess.run(
-        [executable, "--help"], capture_output=True, text=True, timeout=10
-    )
-    required = [
-        "--verbose",
-        "--output-format",
-        "--model",
-        "--effort",
-        "--permission-mode",
-        "--session-id",
-        "--tools",
-        "manual",
-        "--input-format",
-        "--permission-prompts",
-    ]
-    if help_result.returncode or any(
-        flag not in help_result.stdout for flag in required
-    ):
-        raise CoordinatorError(
-            "runtime lacks required streaming/session options",
-            remedy="select a compatible runtime; no worker was launched",
-        )
-    network = _network(args, brief)
-    root = storage_path(Path(args.repo), "logs", "workers") / (
-        "launch-" + uuid.uuid4().hex
-    )
-    root.mkdir(parents=True, mode=0o700)
-    receipt_file = root / "receipt.json"
-    if _runtime_supervised(brief):
-        # The runtime supervisor started this adapter (ADR 0022): the worker runs in the
-        # foreground and the adapter exits with it, so the runtime watches the worker itself.
-        foreground = argparse.Namespace(**{**vars(args), "receipt": str(receipt_file)})
-        receipt = supervise(foreground, brief)
-        receipt["preflight"]["adapter_network"] = network
-        terminal = _read_object(Path(receipt["terminal_path"]), "terminal record")
-        receipt["worker_exit_code"] = terminal.get("exit_code")
-        return receipt
-    command = [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        "supervise",
-        "--repo",
-        args.repo,
-        "--brief",
-        args.brief,
-        "--runtime-executable",
-        executable,
-        "--visibility",
-        args.visibility,
-        "--worker-sandbox",
-        args.worker_sandbox,
-        "--endpoint",
-        args.endpoint,
-        "--receipt",
-        str(receipt_file),
-    ]
-    if args.state_dir:
-        command += ["--state-dir", args.state_dir]
-    with (root / "supervisor.log").open("xb") as errors:
-        supervisor = subprocess.Popen(
-            command,
-            cwd=brief["worktree"],
-            stdin=subprocess.DEVNULL,
-            stdout=errors,
-            stderr=subprocess.PIPE,
-            start_new_session=os.name != "nt",
-        )
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        if receipt_file.is_file():
-            receipt = _read_object(receipt_file, "launch receipt")
-            receipt["preflight"]["adapter_network"] = network
-            return receipt
-        if supervisor.poll() is not None:
-            raise WorkerOutcomeUnknown(
-                "runtime supervisor exited before launch receipt",
-                remedy="inspect the local supervisor log; do not infer worker termination from a missing receipt",
-            )
-        time.sleep(0.03)
-    raise WorkerOutcomeUnknown(
-        "runtime launch receipt timed out",
-        remedy="inspect the same supervisor; do not start another worker",
+        spec=_SPEC,
+        supervise_fn=supervise,
+        network_fn=_network,
+        probe_fn=probe_worker_resources,
     )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("dispatch", "probe", "supervise"):
-        command = commands.add_parser(name)
-        command.add_argument("--repo", required=True)
-        command.add_argument("--brief", required=True)
-        command.add_argument("--state-dir")
-        command.add_argument(
-            "--endpoint",
-            default=os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
-        )
-        command.add_argument("--runtime-executable", default="claude")
-        command.add_argument(
-            "--visibility", choices=("console", "background"), default="console"
-        )
-        command.add_argument(
-            "--worker-sandbox", choices=("inherit", "disabled"), default="inherit"
-        )
-        if name == "supervise":
-            command.add_argument("--receipt", required=True)
-    args = parser.parse_args()
-    try:
-        brief = _read_object(Path(args.brief), "immutable brief")
-        if args.command == "probe":
-            evidence = probe_worker_resources(
-                Path(args.repo).resolve(),
-                brief,
-                state_dir=Path(args.state_dir) if args.state_dir else None,
-            )
-            evidence["network"] = (
-                _network(args, brief) if evidence["ready"] else {"state": "not_checked"}
-            )
-            print(json.dumps(evidence))
-            return 0 if evidence["ready"] else 2
-        if args.command == "supervise":
-            supervise(args, brief)
-            return 0
-        result = dispatch(args, brief)
-        print(json.dumps(result))
-        # In the foreground of the runtime supervisor the adapter exits with its worker.
-        code = result.get("worker_exit_code")
-        return (
-            code if isinstance(code, int) and 0 <= code < 256 else int(code is not None)
-        )
-    except (CoordinatorError, OSError, subprocess.TimeoutExpired) as exc:
-        print(
-            json.dumps(
-                {
-                    "protocol": PROTOCOL,
-                    "worker_started": False
-                    if args.command != "supervise"
-                    and not isinstance(exc, WorkerOutcomeUnknown)
-                    else None,
-                    "error": _sanitise(str(exc)),
-                    "remedy": getattr(
-                        exc, "remedy", "inspect runtime access and native permissions"
-                    ),
-                }
-            )
-        )
-        return 2
+    return run_adapter_main(
+        description=__doc__,
+        default_endpoint=os.environ.get(
+            "ANTHROPIC_BASE_URL", "https://api.anthropic.com"
+        ),
+        default_executable="claude",
+        supervise_fn=supervise,
+        dispatch_fn=dispatch,
+        network_fn=_network,
+        probe_fn=probe_worker_resources,
+    )
+
+
+__all__ = [
+    "WorkerOutcomeUnknown",
+    "_network",
+    "_prompt",
+    "_runtime_supervised",
+    "_write",
+    "dispatch",
+    "main",
+    "supervise",
+]
 
 
 if __name__ == "__main__":

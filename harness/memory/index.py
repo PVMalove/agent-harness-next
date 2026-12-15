@@ -29,8 +29,8 @@ def context(repo: Path, *, writer: bool = False) -> tuple[Path, Path, Policy]:
         raise ValueError(f"memory writers require main checkout: {canonical}")
     try:
         config = read_config_json(canonical / ".harness/project.json")
-    except (OSError, ValueError):
-        raise ValueError("cannot read memory project configuration") from None
+    except (OSError, ValueError) as exc:
+        raise ValueError("cannot read memory project configuration") from exc
     if not isinstance(config, dict):
         raise ValueError("memory project configuration must be an object")
     return (
@@ -122,13 +122,13 @@ def writer_lock(path: Path) -> Iterator[None]:
     )
     try:
         lock = sqlite3.connect(path.parent / "writer.sqlite3", timeout=LOCK_TIMEOUT)
-    except sqlite3.Error:
-        raise ValueError(unavailable) from None
+    except sqlite3.Error as exc:
+        raise ValueError(unavailable) from exc
     try:
         try:
             lock.execute("BEGIN IMMEDIATE")
-        except sqlite3.Error:
-            raise ValueError(unavailable) from None
+        except sqlite3.Error as exc:
+            raise ValueError(unavailable) from exc
         yield
     finally:
         lock.rollback()
@@ -226,6 +226,11 @@ def refresh(repo: Path) -> dict[str, object]:
                     if sources.snapshot_enabled(policy)
                     else b""
                 )
+                known_snapshot: frozenset[str] = (
+                    frozenset(sources.snapshot_paths(canonical))
+                    if snapshot
+                    else frozenset()
+                )
                 permitted = sources.allowed_paths(canonical, policy)
                 retained = set(permitted)
                 hashes: dict[str, str] = {}
@@ -240,7 +245,13 @@ def refresh(repo: Path) -> dict[str, object]:
                     hashes[relative] = digest
                     if known.get(relative) == digest:
                         continue
-                    document = sources.read_source(canonical, relative, policy, raw=raw)
+                    document = sources.read_source(
+                        canonical,
+                        relative,
+                        policy,
+                        raw=raw,
+                        known_snapshot_paths=known_snapshot,
+                    )
                     if document is None:
                         retained.discard(relative)
                     else:
@@ -272,10 +283,10 @@ def refresh(repo: Path) -> dict[str, object]:
                 ).fetchone()[0]
             finally:
                 connection.close()
-    except (sqlite3.Error, OSError):
+    except (sqlite3.Error, OSError) as exc:
         raise ValueError(
             "memory refresh failed; previous cache retained; check permissions, writer and FTS5 or run harness memory rebuild"
-        ) from None
+        ) from exc
     return _result("built", indexed, canonical, policy)
 
 
@@ -288,21 +299,12 @@ def rebuild(repo: Path) -> dict[str, object]:
     """Build a fresh adjacent SQLite cache and atomically publish only after full verification."""
     canonical, path, policy = context(repo, writer=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
     try:
         with writer_lock(path):
             documents = collect_sources(canonical, policy)
-            with tempfile.NamedTemporaryFile(
-                dir=path.parent, prefix=".index-", suffix=".sqlite3", delete=False
-            ) as stream:
-                temporary = Path(stream.name)
-            write_index(temporary, documents, policy)
-            os.replace(temporary, path)
-    except (sqlite3.Error, OSError):
+            _publish_fresh(path, documents, policy)
+    except (sqlite3.Error, OSError) as exc:
         raise ValueError(
             "memory rebuild failed; previous index retained; check FTS5 support, permissions and active readers"
-        ) from None
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        ) from exc
     return _result("rebuilt", len(documents), canonical, policy)

@@ -6,7 +6,9 @@ import fnmatch
 import hashlib
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from .adapters import (
@@ -159,7 +161,12 @@ def metadata(text: str, names: str, default: str) -> str:
 
 
 def read_source(
-    repo: Path, relative: str, policy: Policy, *, raw: bytes | None = None
+    repo: Path,
+    relative: str,
+    policy: Policy,
+    *,
+    raw: bytes | None = None,
+    known_snapshot_paths: Collection[str] | None = None,
 ) -> Source | None:
     """Project and sanitize an authorized source before retaining any text."""
     kind = classify(relative)
@@ -173,7 +180,12 @@ def read_source(
         return None
     raw = raw_bytes(repo, relative) if raw is None else raw
     if remote:
-        if relative not in snapshot_paths(repo):
+        allowed_snapshot = (
+            known_snapshot_paths
+            if known_snapshot_paths is not None
+            else snapshot_paths(repo)
+        )
+        if relative not in allowed_snapshot:
             return None
         try:
             value = json.loads(raw)
@@ -241,24 +253,39 @@ def read_source(
     )
 
 
+@lru_cache(maxsize=4096)
 def matches(relative: str, patterns: tuple[str, ...]) -> bool:
     """Match POSIX glob components, allowing ** to consume zero or more directories."""
-    parts = relative.split("/")
+    parts = tuple(relative.split("/"))
+    parts_len = len(parts)
 
-    def match(items: list[str], pattern: list[str]) -> bool:
-        if not pattern:
-            return not items
-        if pattern[0] == "**":
-            return (
-                match(items, pattern[1:]) or bool(items) and match(items[1:], pattern)
-            )
-        return (
-            bool(items)
-            and fnmatch.fnmatchcase(items[0], pattern[0])
-            and match(items[1:], pattern[1:])
-        )
+    def match_pattern(pattern_parts: tuple[str, ...]) -> bool:
+        pattern_len = len(pattern_parts)
+        memo: dict[tuple[int, int], bool] = {}
 
-    return any(match(parts, pattern.split("/")) for pattern in patterns)
+        def step(item_idx: int, pat_idx: int) -> bool:
+            key = (item_idx, pat_idx)
+            cached = memo.get(key)
+            if cached is not None:
+                return cached
+            if pat_idx == pattern_len:
+                result = item_idx == parts_len
+            elif pattern_parts[pat_idx] == "**":
+                result = step(item_idx, pat_idx + 1) or (
+                    item_idx < parts_len and step(item_idx + 1, pat_idx)
+                )
+            else:
+                result = (
+                    item_idx < parts_len
+                    and fnmatch.fnmatchcase(parts[item_idx], pattern_parts[pat_idx])
+                    and step(item_idx + 1, pat_idx + 1)
+                )
+            memo[key] = result
+            return result
+
+        return step(0, 0)
+
+    return any(match_pattern(tuple(pattern.split("/"))) for pattern in patterns)
 
 
 def skipped_source_types(repo: Path, policy: Policy) -> list[str]:
@@ -356,13 +383,18 @@ def collect_sources(repo: Path, policy: Policy) -> list[Source]:
     """Read only the bounded, explicitly authorized corpus."""
     documents = []
     snapshot = snapshot_manifest(repo) if snapshot_enabled(policy) else b""
+    known_snapshot: frozenset[str] = (
+        frozenset(snapshot_paths(repo)) if snapshot else frozenset()
+    )
     generation = (
         selected_generation(repo)
         if policy.active and STATE_SOURCE_TYPES & set(policy.source_types)
         else ""
     )
     for relative in allowed_paths(repo, policy):
-        document = read_source(repo, relative, policy)
+        document = read_source(
+            repo, relative, policy, known_snapshot_paths=known_snapshot
+        )
         if document is not None:
             documents.append(document)
     if generation and selected_generation(repo) != generation:
