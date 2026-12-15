@@ -1441,8 +1441,8 @@ def test_execution_policy_is_cold_and_default_evidence_are_polymorphic(
 
 
 def test_run_gate_times_out_hanging_command_with_partial_result(tmp_path: Path) -> None:
-    policy = LocalPolicy(tmp_path, command_timeout_seconds=0.2)
-    hanging = _py("import sys, time; print('before-hang', flush=True); time.sleep(5)")
+    policy = LocalPolicy(tmp_path, command_timeout_seconds=2.0)
+    hanging = _py("import sys, time; print('before-hang', flush=True); time.sleep(10)")
 
     with pytest.raises(GateRunnerError, match="timed out") as caught:
         run_gate([_py("print('first-ok')"), hanging], policy, stop_on_failure=True)

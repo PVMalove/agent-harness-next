@@ -311,10 +311,16 @@ class CleanRoomPolicy:
             raise _checkout_failure(step, _git_detail(completed), path, self.candidate_commit)
 
 
-def _remove_read_only(function: Callable[[str], object], path: str, _error: BaseException) -> None:
+def _remove_read_only(
+    function: Callable[[str], object], path: str, _error: BaseException
+) -> None:
     """Remove Git's read-only object files on Windows during checkout cleanup."""
-    os.chmod(path, stat.S_IWRITE)
-    function(path)
+    mode = stat.S_IRWXU if os.path.isdir(path) else (stat.S_IREAD | stat.S_IWRITE)
+    os.chmod(path, mode)
+    if function is os.open:  # type: ignore[comparison-overlap]
+        shutil.rmtree(path, onexc=_remove_read_only)
+    else:
+        function(path)
 
 
 # Git and OS wording of a write the environment refused (permissions, read-only mount, sandbox).

@@ -687,15 +687,21 @@ def test_async_run_command_streams_output_and_honours_cancel_without_threads(
         assert "err-line" in stderr_text
 
         cancel = threading.Event()
+        ready = asyncio.Event()
+
+        def on_ready(_ch: str, text: str) -> None:
+            if "ready" in text:
+                ready.set()
+
         sleep_task = asyncio.create_task(
             run_command(
-                [sys.executable, "-c", "import time; time.sleep(30)"],
+                [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(30)"],
                 cwd=tmp_path,
-                on_output=lambda _ch, _t: None,
+                on_output=on_ready,
                 cancel_event=cancel,
             )
         )
-        await asyncio.sleep(0.1)
+        await asyncio.wait_for(ready.wait(), timeout=10)
         cancel.set()
         with pytest.raises(CommandCancelled):
             await sleep_task

@@ -669,3 +669,7 @@ def strict_redirections(command: str) -> list[tuple[str, str]] | None:
     except OutsideSubset:
         return None
     return lexer.redirects
+
+
+# Sentinel at the bottom of the module so importers fail closed on a truncated copy.
+MODULE_COMPLETE = True

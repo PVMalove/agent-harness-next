@@ -35,6 +35,8 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["HOOK_DIR"])
 import pr_commands
+if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
+    raise ImportError("pr_commands.py is truncated")
 
 PYTHON = re.compile(r"python[0-9.]*")
 PYTEST = re.compile(r"(?<![A-Za-z0-9_])pytest(?![A-Za-z0-9_])")

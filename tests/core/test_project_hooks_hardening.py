@@ -630,3 +630,28 @@ def test_shell_parser_is_reexported_from_pr_commands() -> None:
         ["git", "status"],
         ["echo", "hello"],
     ]
+
+
+def test_truncated_pr_commands_or_shell_parser_fails_closed_for_direct_commits(
+    tmp_path: Path,
+) -> None:
+    """Truncating pr_commands.py or shell_parser.py between functions must fail closed."""
+    hooks_src = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks"
+    for target_name in ("pr_commands.py", "shell_parser.py"):
+        hooks_dir = tmp_path / f"hooks-{target_name}"
+        hooks_dir.mkdir()
+        for name in ("direct_commits.py", "pr_commands.py", "shell_parser.py"):
+            content = (hooks_src / name).read_text(encoding="utf-8")
+            if name == target_name:
+                cut = content.index("\ndef ", len(content) // 2)
+                content = content[:cut]
+            (hooks_dir / name).write_text(content, encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(hooks_dir / "direct_commits.py")],
+            input=json.dumps({"tool_input": {"command": "ls"}}),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode != 0, f"{target_name} truncated did not fail closed"
+        assert result.stdout.strip() != "allow"

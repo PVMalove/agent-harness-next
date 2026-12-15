@@ -34,6 +34,7 @@ if TYPE_CHECKING:
         INTERPRETER as INTERPRETER,
         KEYWORDS as KEYWORDS,
         MAX_DEPTH as MAX_DEPTH,
+        MODULE_COMPLETE as _SHELL_PARSER_COMPLETE,
         PRINTERS as PRINTERS,
         REDIRECTIONS as REDIRECTIONS,
         RESERVED_WORDS as RESERVED_WORDS,
@@ -68,6 +69,7 @@ elif __package__:
         INTERPRETER as INTERPRETER,
         KEYWORDS as KEYWORDS,
         MAX_DEPTH as MAX_DEPTH,
+        MODULE_COMPLETE as _SHELL_PARSER_COMPLETE,
         PRINTERS as PRINTERS,
         REDIRECTIONS as REDIRECTIONS,
         RESERVED_WORDS as RESERVED_WORDS,
@@ -106,6 +108,7 @@ else:
         INTERPRETER as INTERPRETER,
         KEYWORDS as KEYWORDS,
         MAX_DEPTH as MAX_DEPTH,
+        MODULE_COMPLETE as _SHELL_PARSER_COMPLETE,
         PRINTERS as PRINTERS,
         REDIRECTIONS as REDIRECTIONS,
         RESERVED_WORDS as RESERVED_WORDS,
@@ -125,6 +128,9 @@ else:
         strict_redirections as strict_redirections,
         strict_steps as strict_steps,
     )
+
+if _SHELL_PARSER_COMPLETE is not True:
+    raise ImportError("shell_parser.py is truncated")
 
 # No word boundaries: a strict superset of the substring the hook matched before #443.
 MERGE_FLOOR = re.compile(r"gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept)")
@@ -716,6 +722,9 @@ def main(argv: list[str]) -> int:
         print("allow")
     return code
 
+
+# Sentinel at the bottom of the module so importers fail closed on a truncated copy.
+MODULE_COMPLETE = True
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

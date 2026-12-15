@@ -169,7 +169,7 @@ def test_concurrent_checks_of_a_provider_share_one_cli_run() -> None:
         service = AdvisorService(port)
         checks = [asyncio.create_task(service.check("codex")) for _ in range(6)]
         checks += [asyncio.create_task(service.check("claude")) for _ in range(3)]
-        await asyncio.sleep(0.2)
+        await _until(lambda: port.running == 2)
         port.release.set()
         statuses = await asyncio.gather(*checks)
         assert sorted(port.checked) == ["claude", "codex"]
