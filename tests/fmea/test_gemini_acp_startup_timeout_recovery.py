@@ -6,7 +6,6 @@ import contextlib
 import importlib.util
 import io
 import os
-import stat
 import textwrap
 from pathlib import Path
 from unittest import mock
@@ -15,7 +14,11 @@ import pytest
 
 from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
-from tests.orchestration.test_gemini_worker_adapter import FAKE_ACP_SCRIPT, _make_fixture
+from tests.orchestration.test_gemini_worker_adapter import (
+    FAKE_ACP_SCRIPT,
+    _make_fixture,
+    write_fake_gemini_bin,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER_PATH = ROOT / "harness/adapters/gemini_worker.py"
@@ -55,9 +58,7 @@ def test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled(tmp_path: Pat
     assert gemini_worker.GEMINI_ACP_STARTUP_TIMEOUT_REMEDY == entry.recovery
 
     repo, worktree, brief_path, _staging, _fake = _make_fixture(tmp_path, supervised=True)
-    sandbox_bin = tmp_path / "fake-gemini-sandbox.py"
-    sandbox_bin.write_text(FAKE_SANDBOX_ACP, encoding="utf-8")
-    sandbox_bin.chmod(sandbox_bin.stat().st_mode | stat.S_IXUSR)
+    sandbox_bin = write_fake_gemini_bin(tmp_path, "fake-gemini-sandbox", FAKE_SANDBOX_ACP)
 
     # Trigger failure when --sandbox=false is omitted (simulating legacy behavior / sandbox=True)
     orig_worker_command = gemini_worker.worker_command
@@ -71,7 +72,7 @@ def test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled(tmp_path: Pat
     os.chdir(worktree)
     try:
         with (
-            mock.patch.object(gemini_worker, "STARTUP_CHECK_SECONDS", 0.4),
+            mock.patch.object(gemini_worker, "STARTUP_CHECK_SECONDS", 2.0),
             mock.patch.object(gemini_worker, "worker_command", side_effect=legacy_command),
             contextlib.redirect_stdout(stdout_fail),
             contextlib.redirect_stderr(stderr_fail),

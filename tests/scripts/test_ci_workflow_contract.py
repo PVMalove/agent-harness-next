@@ -276,6 +276,27 @@ class LightPathTests(unittest.TestCase):
                 self.assertIn(f"--pytest-target {target}", jobs[f"verify-linux-{group}"])
                 self.assertIn(f"targets: *{group}-targets", jobs[f"verify-windows-{group}"])
 
+    def test_platform_groups_cover_every_test_package_under_tests(self) -> None:
+        jobs = _jobs()
+        configured: set[str] = set()
+        for group in ("unit", "integration"):
+            configured.update(
+                re.findall(r"--pytest-target\s+(tests/[A-Za-z0-9_/-]+)", jobs[f"verify-linux-{group}"])
+            )
+        actual = {
+            f"tests/{entry.name}"
+            for entry in (ROOT / "tests").iterdir()
+            if entry.is_dir()
+            and not entry.name.startswith("_")
+            and any(entry.rglob("test_*.py"))
+        }
+        self.assertEqual(
+            configured,
+            actual,
+            "Every test directory under tests/ must belong to unit or integration PR groups so "
+            "pull requests run the same pytest scope as push-to-master and release.",
+        )
+
 
 class StageTests(unittest.TestCase):
     def test_the_gate_is_on_the_full_path_and_runs_the_fast_checks(self) -> None:
