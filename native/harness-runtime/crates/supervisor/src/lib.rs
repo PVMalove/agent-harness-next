@@ -111,7 +111,7 @@ pub struct Supervisor {
     runtime_paths: Vec<PathBuf>,
     #[cfg_attr(
         not(target_os = "linux"),
-        expect(
+        allow(
             dead_code,
             reason = "only the container and QA runs of Linux ask an engine"
         )
