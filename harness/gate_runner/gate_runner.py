@@ -56,6 +56,8 @@ SENSITIVE_OUTPUT: tuple[
 
 # Bound for one Git plumbing command of the clean checkout: `checkout` writes a full tree.
 GIT_TIMEOUT_SECONDS = 300
+# Default upper bound for a single QA command executed directly on the host.
+DEFAULT_COMMAND_TIMEOUT_SECONDS = 1800
 _PYTHON_LAUNCHERS = frozenset({"python", "python3", "py"})
 # The first word of a shell command when it is a bare token: no quote, escape or whitespace.
 _BARE_FIRST_WORD = re.compile(r"\s*([^\s'\"\\]+)(?=\s|$)")
@@ -70,8 +72,21 @@ class GateRunnerError(HarnessError):
 class ExecutionPolicy(Protocol):
     """Выбор checkout и границы изоляции для одного выполнения проверок качества."""
 
+    @property
+    def is_cold(self) -> bool:
+        """Whether commands run in a fresh clean-room checkout without warm local caches."""
+        ...
+
     def checkout(self) -> AbstractContextManager[Path]:
         """Предоставить контекстный менеджер с рабочим каталогом checkout."""
+        ...
+
+    def default_evidence_context(self) -> EvidenceContext | None:
+        """Return default evidence identity when the caller passed none."""
+        ...
+
+    def executor(self) -> GroupExecutor:
+        """Return the executor that runs command groups under this policy."""
         ...
 
 
@@ -86,6 +101,7 @@ def _run_git(command: list[str]) -> subprocess.CompletedProcess[str]:
             errors="replace",
             check=False,
             timeout=GIT_TIMEOUT_SECONDS,
+            env={**os.environ, "LC_ALL": "C"},
         )
     except subprocess.TimeoutExpired as exc:
         raise GateRunnerError(
@@ -104,11 +120,22 @@ class LocalPolicy:
     """Запуск проверок качества в существующем checkout вызывающей стороны."""
 
     root: Path
+    command_timeout_seconds: float | None = DEFAULT_COMMAND_TIMEOUT_SECONDS
+
+    @property
+    def is_cold(self) -> bool:
+        return False
 
     @contextmanager
     def checkout(self) -> Iterator[Path]:
         """Предоставить контекстный менеджер для локального checkout."""
         yield self.root.resolve()
+
+    def default_evidence_context(self) -> EvidenceContext | None:
+        return None
+
+    def executor(self) -> GroupExecutor:
+        return HostExecutor(command_timeout_seconds=self.command_timeout_seconds)
 
 
 @dataclass(frozen=True)
@@ -117,6 +144,20 @@ class CleanRoomPolicy:
 
     repository: Path
     candidate_commit: str
+    command_timeout_seconds: float | None = DEFAULT_COMMAND_TIMEOUT_SECONDS
+
+    @property
+    def is_cold(self) -> bool:
+        return True
+
+    def default_evidence_context(self) -> EvidenceContext | None:
+        return EvidenceContext(self.candidate_commit)
+
+    def executor(self) -> GroupExecutor:
+        return HostExecutor(
+            self.repository,
+            command_timeout_seconds=self.command_timeout_seconds,
+        )
 
     @contextmanager
     def checkout(self) -> Iterator[Path]:
@@ -717,6 +758,15 @@ def junit_failures(report: str | None, checkout: Path) -> tuple[str, ...]:
         return ()
 
 
+def _coerce_timeout_stream(stream: str | bytes | None) -> str:
+    """Decode partial output captured on subprocess.TimeoutExpired."""
+    if stream is None:
+        return ""
+    if isinstance(stream, bytes):
+        return stream.decode("utf-8", errors="replace")
+    return stream
+
+
 def _execute_commands(
     commands: Sequence[str | list[str]],
     checkout: Path,
@@ -730,12 +780,14 @@ def _execute_commands(
     group: str = "gate",
     unreached: list[str] | None = None,
     cold: bool = False,
+    timeout_seconds: float | None = DEFAULT_COMMAND_TIMEOUT_SECONDS,
 ) -> None:
     """Run commands in one checkout, appending each check, artifact block and optional stage record.
 
-    ``checks`` and ``outputs`` are the caller's accumulators, so an unlaunchable command can still
-    hand the evidence gathered so far back through ``GateRunnerError.partial_result``. A command
-    that a failure stopped the run before is appended to ``unreached`` as its approved text.
+    ``checks`` and ``outputs`` are the caller's accumulators, so an unlaunchable or timed-out
+    command can still hand the evidence gathered so far back through
+    ``GateRunnerError.partial_result``. A command that a failure stopped the run before is
+    appended to ``unreached`` as its approved text.
     """
     for index, command in enumerate(commands):
         prepared, shell = _prepared_command(command, checkout)
@@ -758,7 +810,37 @@ def _execute_commands(
                 encoding="utf-8",
                 errors="replace",
                 check=False,
+                timeout=timeout_seconds,
             )
+        except subprocess.TimeoutExpired as exc:
+            stdout_part = _coerce_timeout_stream(exc.stdout)
+            stderr_part = _coerce_timeout_stream(exc.stderr)
+            combined_timeout = sanitise(
+                stdout_part
+                + ("\n" if stdout_part and stderr_part else "")
+                + stderr_part
+            )
+            outputs.append(
+                format_command_log(sanitise(command_text), -1, combined_timeout)
+            )
+            checks.append(
+                {
+                    "command": approved_text,
+                    "result": "fail",
+                    "evidence": (
+                        f"timed out after {timeout_seconds}s; "
+                        f"{concise_evidence(combined_timeout, failed=True)}"
+                    ),
+                }
+            )
+            failure = GateRunnerError(
+                f"QA command timed out after {timeout_seconds} seconds: {sanitise(approved_text)}",
+                remedy="investigate the hanging command or raise the QA command timeout before retrying",
+            )
+            failure.partial_result = GateResult(
+                checks, "\n".join(outputs), time.monotonic() - started
+            )
+            raise failure from exc
         except OSError as exc:
             failure = GateRunnerError(
                 f"could not launch QA command: {sanitise(str(exc))}",
@@ -829,12 +911,10 @@ def _gate_entries(
 def _context(
     policy: ExecutionPolicy, evidence: EvidenceContext | None
 ) -> EvidenceContext | None:
-    """The identity of the run's evidence: the caller's, else the clean-room candidate, else none."""
+    """The identity of the run's evidence: the caller's, else the policy's default, else none."""
     if evidence is not None:
         return evidence
-    if isinstance(policy, CleanRoomPolicy):
-        return EvidenceContext(policy.candidate_commit)
-    return None
+    return policy.default_evidence_context()
 
 
 RUN_ALWAYS = "always"
@@ -908,6 +988,7 @@ class HostExecutor:
     """
 
     repository: Path | None = None
+    command_timeout_seconds: float | None = DEFAULT_COMMAND_TIMEOUT_SECONDS
 
     def run_groups(
         self, groups: Sequence[CommandGroup], checkout: Path, run: GroupContext
@@ -935,6 +1016,7 @@ class HostExecutor:
                     group=group.group,
                     unreached=unreached,
                     cold=run.cold,
+                    timeout_seconds=self.command_timeout_seconds,
                 )
                 failed = failed or any(item.exit_code != 0 for item in ran)
                 runs.append(GroupRun(group, ran, unreached, checks, False))
@@ -942,12 +1024,8 @@ class HostExecutor:
 
 
 def _executor(policy: ExecutionPolicy) -> GroupExecutor:
-    """The policy's own executor of command groups, or the host one."""
-    if isinstance(policy, GroupExecutor):
-        return policy
-    if isinstance(policy, CleanRoomPolicy):
-        return HostExecutor(policy.repository)
-    return HostExecutor()
+    """The policy's executor of command groups."""
+    return policy.executor()
 
 
 def run_gate(
@@ -970,7 +1048,7 @@ def run_gate(
         (gate,) = _executor(policy).run_groups(
             [group],
             checkout,
-            GroupContext(outputs, started, isinstance(policy, CleanRoomPolicy)),
+            GroupContext(outputs, started, policy.is_cold),
         )
     context = _context(policy, evidence)
     return GateResult(
@@ -1285,7 +1363,7 @@ def run_qa_stages(
         prepared, probed, checked, gated = _executor(policy).run_groups(
             groups,
             checkout,
-            GroupContext(outputs, started, isinstance(policy, CleanRoomPolicy)),
+            GroupContext(outputs, started, policy.is_cold),
         )
         stages.extend(_stage_record(QA_STAGE_PREPARATION, item) for item in prepared.ran)
         entries.extend(

@@ -11,7 +11,7 @@ The module reads configuration only — it never opens the ledger and never adva
 from __future__ import annotations
 
 import json
-import sys
+import logging
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import cast
@@ -63,6 +63,9 @@ from harness.orchestration.core.utils import (
     _non_empty,
     _strings,
 )
+
+
+_logger = logging.getLogger(__name__)
 
 
 def _reject_sensitive(value: object, location: str) -> None:
@@ -172,9 +175,7 @@ def _config(repo: Path) -> JsonObject:
             "use config validate --json for structured diagnostics",
         )
     for item in result.diagnostics:
-        print(
-            "WARN: " + json.dumps(item.to_dict(), ensure_ascii=False), file=sys.stderr
-        )
+        _logger.warning("WARN: %s", json.dumps(item.to_dict(), ensure_ascii=False))
     value = result.document
     project = _configuration_data(bundle["project.json"], "project config")
     _reject_sensitive(project, "project config")
