@@ -10,21 +10,14 @@ from unittest.mock import patch
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import resolve_project_tracker
 from harness.reporting import delivery_stats
 from harness.reporting.common import StatsError
 from harness.reporting.cost import load_rates
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 
 GITLAB = {"type": "gitlab", "host": "gitlab.example.test", "project": "group/project"}
-
-
-def _assert_fmea(error: StatsError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 def _write_config(repo: Path, config: dict[str, object] | str) -> None:

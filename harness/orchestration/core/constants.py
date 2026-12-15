@@ -414,6 +414,7 @@ RECOVERY_EVIDENCE_COMMANDS = (
 )
 REVIEW_SEVERITIES = {"none", "clean", "warning", "blocker"}
 SPEC_CRITERION_STATUSES = ("met", "missing", "unverified")
+SPEC_UNVERIFIED_REASONS = ("environment", "evidence-missing")
 FINDING_SEVERITIES = {"info", "warning", "blocker"}
 # Retry thresholds ordered by rank; `error` is a threshold only and ranks with `blocker`.
 AUTO_RETRY_SEVERITY_RANKS = {"info": 0, "warning": 1, "error": 2, "blocker": 2}
@@ -742,6 +743,8 @@ DEFAULT_CONTEXT_PACKAGE_POLICY = {
     "min_starting_files": 5,
     "max_starting_files": 30,
     "section_index_min_tokens": 20_000,
+    "max_precedent_cards": 5,
+    "precedent_cards_max_tokens": 10_000,
 }
 DEFAULT_EXECUTION_POLICY = {
     "worker_startup_timeout_seconds": 120,
@@ -784,6 +787,8 @@ DEFAULT_ATTENTION_POLICY = {
 ZERO_ALLOWED_POLICY_FIELDS = {
     ("retry_policy", "max_developer_retries"),
     ("attention_policy", "max_infrastructure_retries"),
+    ("context_package_policy", "max_precedent_cards"),
+    ("context_package_policy", "precedent_cards_max_tokens"),
 }
 APPROVAL_CLOCK_SKEW_SECONDS = 300
 # `approval_policy: auto` (issue #643): every approval the policy gives is one hashed, append-only
@@ -868,6 +873,7 @@ AUTO_STOP_REASONS = {
         "carried-items-not-closed",
         "verification-plan-failure",
         "review-late-findings",
+        "review-deferred-evidence",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

@@ -2,7 +2,7 @@
 
 Agent Harness Next устанавливает в проект скиллы, hooks и контекстные документы одним snapshot,
 который можно проверить. После установки проект не зависит от репозитория harness: скиллы и hooks
-работают через встроенные механизмы Claude Code и Codex, а оркестрация хранит состояние в
+работают через встроенные механизмы Claude Code, Codex и Gemini CLI, а оркестрация хранит состояние в
 локальном runtime store, который ведёт Rust runtime.
 
 !!! note "Ранний доступ"
@@ -92,7 +92,7 @@ Agent Harness Next устанавливает в проект скиллы, hook
 | --- | --- |
 | Python | 3.12 или новее |
 | Git | Каталог проекта уже Git-репозиторий |
-| Runtime | Claude Code или Codex: скиллы и hooks подключаются их встроенными механизмами |
+| Runtime | Claude Code, Codex или Gemini CLI: скиллы и hooks подключаются их встроенными механизмами |
 | ОС | Linux. На Windows нужен поддерживаемый runtime, связь с ним идёт через named pipe |
 | `uv` | Нужен консоли и локальным проверкам harness. Без него health показывает `environment.uv: fail` |
 | `harness-runtime` | Нужен backend-оркестрации. Для сборки из исходников нужен Rust 1.100.1 или новее |
@@ -108,7 +108,7 @@ Agent Harness Next устанавливает в проект скиллы, hook
 
 ```bash {.ah-code-wrap}
 python3 bin/install-global.py --target-home "$HOME" \
-  --runtime claude --runtime codex
+  --runtime claude --runtime codex --runtime gemini
 ```
 
 `--check` показывает статус и ничего не записывает. `--replace-conflicts` заменяет конфликтующие

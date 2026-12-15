@@ -2,24 +2,16 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.json_types import JsonObject
 from harness.orchestration import coordinator
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow.delivery import _validate_checkout, _validate_sendable
-
-
-def _assert_fmea(error: CoordinatorError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
+from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
 BOUNDARIES: dict[str, tuple[JsonObject, list[str]]] = {
@@ -42,13 +34,6 @@ def test_dispatch_wrong_transport_recovers_through_its_coordinator_boundary(
 
     parsed = coordinator.parser().parse_args(["--repo", ".", *boundary])
     assert parsed.dispatch == "d"
-
-
-def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
 
 
 @pytest.mark.fmea

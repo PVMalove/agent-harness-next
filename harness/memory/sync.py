@@ -10,10 +10,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import threading
-from typing import BinaryIO
+import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO, Literal
 from urllib.parse import quote
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
@@ -65,18 +66,27 @@ def fetch_page(
         )
     output = bytearray()
     exceeded = threading.Event()
+    wake = threading.Event()
     guard = threading.Lock()
     size = [0]
+    active_readers = [2]
 
     def drain(stream: BinaryIO, retain: bool) -> None:
-        while chunk := stream.read(65536):
+        try:
+            while chunk := stream.read(65536):
+                with guard:
+                    size[0] += len(chunk)
+                    if size[0] > MAX_RESPONSE:
+                        exceeded.set()
+                        wake.set()
+                        return
+                    if retain:
+                        output.extend(chunk)
+        finally:
             with guard:
-                size[0] += len(chunk)
-                if size[0] > MAX_RESPONSE:
-                    exceeded.set()
-                    return
-                if retain:
-                    output.extend(chunk)
+                active_readers[0] -= 1
+                if active_readers[0] == 0:
+                    wake.set()
 
     readers = [
         threading.Thread(target=drain, args=(process.stdout, True), daemon=True),
@@ -86,14 +96,27 @@ def fetch_page(
         reader.start()
     deadline = time.monotonic() + TIMEOUT
     try:
-        while process.poll() is None or any(reader.is_alive() for reader in readers):
+        while True:
             if exceeded.is_set():
                 raise ValueError(f"memory sync: {argv[0]} response limit")
-            if time.monotonic() > deadline:
+            with guard:
+                done = active_readers[0] == 0
+            if done:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise ValueError(f"memory sync: {argv[0]} timeout")
-            time.sleep(0.01)
+            wake.wait(timeout=remaining)
+            wake.clear()
         if exceeded.is_set():
             raise ValueError(f"memory sync: {argv[0]} response limit")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 and process.poll() is None:
+            raise ValueError(f"memory sync: {argv[0]} timeout")
+        try:
+            process.wait(timeout=max(0.0, remaining))
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"memory sync: {argv[0]} timeout") from None
         if process.returncode:
             raise ValueError(
                 f"memory sync: {argv[0]} failed (exit {process.returncode}); check access and network"
@@ -211,6 +234,94 @@ def record(
     return path, raw
 
 
+@dataclass(frozen=True)
+class _TrackerSpec:
+    """Endpoint and field differences between supported tracker CLIs."""
+
+    pr_collection: str
+    pr_states: tuple[str, ...]
+    id_field: str
+    skip_issue_prs: bool
+    is_gitlab: bool
+
+    def root(self, slug: str) -> str:
+        return f"projects/{quote(slug, safe='')}" if self.is_gitlab else f"repos/{slug}"
+
+    def comments_endpoint(self, root: str, collection: str, identifier: int) -> str:
+        if self.is_gitlab:
+            return f"{root}/{collection}/{identifier}/notes"
+        return f"{root}/issues/{identifier}/comments"
+
+
+_TRACKER_SPECS: dict[str, _TrackerSpec] = {
+    "gh": _TrackerSpec(
+        pr_collection="pulls",
+        pr_states=("closed",),
+        id_field="number",
+        skip_issue_prs=True,
+        is_gitlab=False,
+    ),
+    "glab": _TrackerSpec(
+        pr_collection="merge_requests",
+        pr_states=("closed", "merged"),
+        id_field="iid",
+        skip_issue_prs=False,
+        is_gitlab=True,
+    ),
+}
+
+_REPORT_STRING_FIELDS = ("output", "ticket", "role", "outcome", "date", "status")
+_REPORT_LIST_OR_STR_FIELDS = ("risks", "blockers", "lessons")
+
+
+def _parse_completion_report_comment(
+    comment: dict[str, object],
+) -> tuple[int, dict[str, object]] | Literal["skip", "superseded"]:
+    """Validate one tracker comment as a structured completion report."""
+    body = comment.get("body")
+    match = (
+        MARKER.fullmatch(body)
+        if isinstance(body, str) and len(body) <= 16384
+        else None
+    )
+    if match is None:
+        return "skip"
+    try:
+        report = json.loads(match[1])
+    except ValueError:
+        return "skip"
+    report_id = comment.get("id")
+    if (
+        not isinstance(report, dict)
+        or type(report_id) is not int
+        or report_id < 1
+        or not any(key in report for key in ("output", "risks", "blockers", "lessons"))
+        or any(
+            key in report and not isinstance(report[key], str)
+            for key in _REPORT_STRING_FIELDS
+        )
+        or any(
+            key in report
+            and not (
+                isinstance(report[key], str)
+                and key != "lessons"
+                or isinstance(report[key], list)
+                and all(isinstance(part, str) for part in report[key])
+            )
+            for key in _REPORT_LIST_OR_STR_FIELDS
+        )
+    ):
+        return "skip"
+    report_status = scalar(report.get("status")).strip().lower()
+    if report_status in {
+        "superseded",
+        "заменён",
+        "заменен",
+    } or re.match(r"superseded\s+by\s+\S+", report_status):
+        return "superseded"
+    return report_id, report
+
+
 def sync(repo: Path) -> dict[str, object]:
     """Fetch completely, atomically select a sanitized snapshot, then refresh offline."""
     canonical, index, policy = context(repo, writer=True)
@@ -229,28 +340,24 @@ def sync(repo: Path) -> dict[str, object]:
         return {"status": "disabled", "synced": 0}
     prior = snapshot_manifest(canonical)
     tool, host, slug = tracker(canonical)
-    root = f"repos/{slug}" if tool == "gh" else f"projects/{quote(slug, safe='')}"
+    spec = _TRACKER_SPECS[tool]
+    root = spec.root(slug)
     records: dict[str, bytes] = {}
     skipped = 0
     budget = [0]
-    for kind, collection in (
-        ("ticket", "issues"),
-        ("pull_request", "pulls" if tool == "gh" else "merge_requests"),
+    for kind, collection, states in (
+        ("ticket", "issues", ("closed",)),
+        ("pull_request", spec.pr_collection, spec.pr_states),
     ):
         if kind not in permitted and "completion_report" not in permitted:
             continue
-        states = (
-            ["closed", "merged"]
-            if tool == "glab" and kind == "pull_request"
-            else ["closed"]
-        )
         for state in states:
             for item in inventory(
                 tool, host, f"{root}/{collection}?state={state}", canonical, budget
             ):
-                if tool == "gh" and collection == "issues" and "pull_request" in item:
+                if spec.skip_issue_prs and collection == "issues" and "pull_request" in item:
                     continue
-                identifier = item.get("number" if tool == "gh" else "iid")
+                identifier = item.get(spec.id_field)
                 if (
                     type(identifier) is not int
                     or identifier < 1
@@ -265,66 +372,15 @@ def sync(repo: Path) -> dict[str, object]:
                         records[path] = raw
                 if "completion_report" not in permitted:
                     continue
-                comments = (
-                    f"{root}/issues/{identifier}/comments"
-                    if tool == "gh"
-                    else f"{root}/{collection}/{identifier}/notes"
-                )
+                comments = spec.comments_endpoint(root, collection, identifier)
                 for comment in inventory(tool, host, comments, canonical, budget):
-                    body = comment.get("body")
-                    match = (
-                        MARKER.fullmatch(body)
-                        if isinstance(body, str) and len(body) <= 16384
-                        else None
-                    )
-                    if match is None:
+                    parsed = _parse_completion_report_comment(comment)
+                    if parsed == "skip":
                         skipped += 1
                         continue
-                    try:
-                        report = json.loads(match[1])
-                    except ValueError:
-                        skipped += 1
+                    if parsed == "superseded":
                         continue
-                    report_id = comment.get("id")
-                    if (
-                        not isinstance(report, dict)
-                        or type(report_id) is not int
-                        or report_id < 1
-                        or not any(
-                            key in report
-                            for key in ("output", "risks", "blockers", "lessons")
-                        )
-                        or any(
-                            key in report and not isinstance(report[key], str)
-                            for key in (
-                                "output",
-                                "ticket",
-                                "role",
-                                "outcome",
-                                "date",
-                                "status",
-                            )
-                        )
-                        or any(
-                            key in report
-                            and not (
-                                isinstance(report[key], str)
-                                and key != "lessons"
-                                or isinstance(report[key], list)
-                                and all(isinstance(part, str) for part in report[key])
-                            )
-                            for key in ("risks", "blockers", "lessons")
-                        )
-                    ):
-                        skipped += 1
-                        continue
-                    report_status = scalar(report.get("status")).strip().lower()
-                    if report_status in {
-                        "superseded",
-                        "заменён",
-                        "заменен",
-                    } or re.match(r"superseded\s+by\s+\S+", report_status):
-                        continue
+                    report_id, report = parsed
                     path, raw = record("completion_report", report_id, report, policy)
                     if matches(path, policy.allow_paths):
                         records[path] = raw

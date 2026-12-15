@@ -48,6 +48,10 @@ def qa_evidence(args: argparse.Namespace) -> JsonObject:
     return qa_lane.qa_evidence(args, _ops())
 
 
+def qa_log(args: argparse.Namespace) -> JsonObject:
+    return qa_lane.qa_log(args, _ops())
+
+
 def run_qa(args: argparse.Namespace) -> JsonObject:
     """Run the repository-scoped QA lane without coupling it to CLI wiring."""
     try:

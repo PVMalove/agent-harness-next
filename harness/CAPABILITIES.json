@@ -72,6 +72,7 @@
       "reporting",
       "gate_runner",
       "cleanup.py",
+      "git_worktrees.py",
       "configuration.py",
       "storage.py",
       "repo_map",

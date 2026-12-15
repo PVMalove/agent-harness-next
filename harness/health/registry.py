@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Callable, Mapping
 
@@ -30,6 +31,7 @@ from .checks import orchestration as orchestration_checks
 from .checks import repo_map as repo_map_checks
 from .checks import runtime_sandbox as runtime_sandbox_checks
 from .checks import skills as skills_checks
+from .checks import test_author as test_author_checks
 from .checks import tracker as tracker_checks
 from .checks import windows as windows_checks
 from .context import HealthContext
@@ -78,21 +80,23 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("environment.output_encoding", environment_checks.check_output_encoding),
     ("environment.codex_sandbox", runtime_sandbox_checks.check_codex_sandbox),
     ("environment.claude_sandbox", runtime_sandbox_checks.check_claude_sandbox),
+    ("environment.gemini_sandbox", runtime_sandbox_checks.check_gemini_sandbox),
     ("environment.codex_uv_cache", runtime_sandbox_checks.check_codex_uv_cache),
     ("environment.claude_uv_cache", runtime_sandbox_checks.check_claude_uv_cache),
+    ("environment.gemini_uv_cache", runtime_sandbox_checks.check_gemini_uv_cache),
     ("environment.long_paths", windows_checks.check_long_paths),
     ("environment.path_length", windows_checks.check_path_length),
     ("environment.pytest_temp", windows_checks.check_pytest_temp),
     ("environment.symlinks", windows_checks.check_symlinks),
     ("environment.hook_bash", windows_checks.check_hook_bash),
     ("hooks.policy", hooks_checks.check_policy),
-    ("hooks.test_author", hooks_checks.check_test_author),
-    ("hooks.test_author_config", hooks_checks.check_test_author_config),
-    ("hooks.test_author_root", hooks_checks.check_test_author_root),
-    ("hooks.test_author_trust", hooks_checks.check_test_author_trust),
-    ("hooks.test_author_guard", hooks_checks.check_test_author_guard),
-    ("hooks.test_author_runner", hooks_checks.check_test_author_runner),
-    ("hooks.test_author_probe", hooks_checks.check_test_author_probe),
+    ("hooks.test_author", test_author_checks.check_test_author),
+    ("hooks.test_author_config", test_author_checks.check_test_author_config),
+    ("hooks.test_author_root", test_author_checks.check_test_author_root),
+    ("hooks.test_author_trust", test_author_checks.check_test_author_trust),
+    ("hooks.test_author_guard", test_author_checks.check_test_author_guard),
+    ("hooks.test_author_runner", test_author_checks.check_test_author_runner),
+    ("hooks.test_author_probe", test_author_checks.check_test_author_probe),
     ("tracker.project", tracker_checks.check_project),
     ("tracker.auth", tracker_checks.check_auth),
     ("tracker.reachability", tracker_checks.check_reachability),
@@ -119,7 +123,7 @@ FIXERS: dict[str, FixFn] = {
         for check_id in directory_checks.DIRECTORY_PATHS
     },
     "tracker.labels": tracker_checks.fix_labels,
-    "hooks.test_author_config": hooks_checks.fix_test_author_config,
+    "hooks.test_author_config": test_author_checks.fix_test_author_config,
 }
 
 
@@ -177,7 +181,7 @@ def run(
         result = _run_isolated(check_id, check_fn, context)
         fixer = FIXERS.get(check_id) if fix else None
         if fixer is not None:
-            applied = _apply_isolated(fixer, context, result)
+            applied = _apply_isolated(fixer, context, result, report.fix_errors)
             if applied is not None:
                 report.fixes_applied.append(applied)
                 result = _run_isolated(check_id, check_fn, context)
@@ -185,13 +189,23 @@ def run(
     return report
 
 
+_LOGGER = logging.getLogger(__name__)
+
+
 def _apply_isolated(
-    fixer: FixFn, context: HealthContext, result: CheckResult
+    fixer: FixFn,
+    context: HealthContext,
+    result: CheckResult,
+    fix_errors: list[str] | None = None,
 ) -> str | None:
-    """Выполнить одно действие исправления; аварийное завершение оставляет результат проверки неизменным."""
+    """Выполнить одно действие исправления; сбой фиксируется в `fix_errors`, не прерывая отчёт."""
     try:
         return fixer(context, result)
-    except (Exception, SystemExit):
+    except (Exception, SystemExit) as exc:
+        detail = f"{result.id}: {type(exc).__name__}: {exc}"
+        _LOGGER.warning("health fixer failed: %s", detail)
+        if fix_errors is not None:
+            fix_errors.append(detail)
         return None
 
 

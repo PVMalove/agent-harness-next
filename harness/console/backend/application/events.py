@@ -16,7 +16,7 @@ restart appends the changes made while no server ran. Event types: ``batch.trans
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,6 +106,11 @@ class OrchestrationEvents:
         self._task: asyncio.Task[None] | None = None
         self._first_poll = asyncio.Event()
         self._next_change = asyncio.Event()
+        self._on_events: list[Callable[[], None]] = []
+
+    def on_events(self, callback: Callable[[], None]) -> None:
+        """Register a listener invoked whenever a poll commits new orchestration events."""
+        self._on_events.append(callback)
 
     def _notify(self) -> None:
         previous, self._next_change = self._next_change, asyncio.Event()
@@ -190,6 +195,9 @@ class OrchestrationEvents:
                 self._unavailable(_JOURNAL_UNAVAILABLE, f"{_JOURNAL_MESSAGE} ({exc})")
                 return
             journal.accept(events, view)
+            if events:
+                for callback in self._on_events:
+                    callback()
             if journal.needs_compaction():
                 try:
                     await asyncio.to_thread(journal.rewrite, journal.checkpoint())

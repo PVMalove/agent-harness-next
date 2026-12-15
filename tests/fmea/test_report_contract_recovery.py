@@ -7,11 +7,11 @@ from collections.abc import Callable
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.json_types import JsonObject
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow.reports import _validate_report
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 
 ROLE: JsonObject = {"mode": "write", "name": "developer"}
 DISPATCH: JsonObject = {
@@ -41,13 +41,6 @@ def _broken(change: Callable[[JsonObject], None]) -> JsonObject:
     report = copy.deepcopy(REPORT)
     change(report)
     return report
-
-
-def _assert_fmea(error: CoordinatorError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 SCHEMA_BREAKS: dict[str, Callable[[JsonObject], None]] = {

@@ -8,6 +8,7 @@ and hook wiring for these two runtimes are described below.
 | --- | --- | --- |
 | Claude Code | `.claude/skills` → `.harness/skills` | `~/.claude/skills/start-project`, `~/.claude/skills/integrate-project` |
 | Codex | `.agents/skills` → `.harness/skills` | `~/.agents/skills/start-project`, `~/.agents/skills/integrate-project` |
+| Gemini CLI | `.agents/skills` → `.harness/skills` (`.gemini/skills` is not created) | `~/.agents/skills/start-project`, `~/.agents/skills/integrate-project` (`~/.gemini/GEMINI.md`) |
 
 `harness init`, `adopt`, and `update` create or check the project links and write
 `.harness/skills/REGISTRY.md` with the names, paths, and descriptions of the installed set.
@@ -21,15 +22,18 @@ upstream files are preserved byte for byte; their frontmatter and invocation set
 the original skill. Project-owned integrations are described in `.harness/integrations.json` with
 the path, SHA-256, runtime target, and activation check; secret values are not stored there.
 
-The two runtimes receive the project rules in `.claude/rules/` differently. Claude Code loads them
-automatically. Codex does not read that directory and supports no path-scoped rules: the Runtime
-section of `AGENTS.md` tells it to read each file in `.claude/rules/` at the start of every session.
-For Codex this is an explicit read through a pointer, not automatic loading or enforcement
-(ADR 0039).
+The runtimes receive the project rules in `.claude/rules/` differently. Claude Code loads them
+automatically. Codex and Gemini CLI do not read that directory and support no path-scoped rules:
+`AGENTS.md` (for Codex) and `GEMINI.md` (for Gemini CLI, importing `@AGENTS.md`) tell them to read
+each file in `.claude/rules/` at the start of every session. This is an explicit read through a
+pointer, not automatic loading or enforcement (ADR 0039).
 
-Project hooks connect to the same two runtimes, but not through links to `.harness/skills/`:
+Project hooks connect to the same runtimes, but not through links to `.harness/skills/`:
 `harness init`, `adopt`, and `update` merge the managed entries into `.claude/settings.local.json` for
-Claude Code and into `.codex/hooks.json` for Codex, and they do not touch user entries. For Codex,
+Claude Code, `.codex/hooks.json` for Codex, and `.gemini/settings.json` (`BeforeTool`/`AfterAgent`,
+excluding `AfterTool`) for Gemini CLI, and they do not touch user entries. Gemini CLI project hooks
+run only after the project folder is trusted in `~/.gemini/trustedFolders.json` with `TRUST_FOLDER`
+(ADR 0051). For Codex,
 the critical guards and `require-bounded-check` are connected on `PreToolUse` for `Bash`, and the advisory
 `targeted-check-reminder` is connected on `Stop` and `SubagentStop`. Codex sends file edits as `apply_patch`:
 the critical guards `protect-hook-policy` and `block-scratch-outside-docs-tasks` are connected by the group
@@ -88,7 +92,7 @@ role profile in the brief. These profiles are meant for an external worker with
 
 An external worker with `transport: external` gets its role profile from the brief: `dispatch create`
 pins in it the `skill_profile` snapshot with the SHA-256 of every `SKILL.md`. Before the launch, the
-worker adapter (`claude_worker.py` or `codex_worker.py`) checks the SHA-256 of each `SKILL.md` in the
+worker adapter (`claude_worker.py`, `codex_worker.py`, or `gemini_worker.py`) checks the SHA-256 of each `SKILL.md` in the
 main checkout against the snapshot. If a skill changed after the approval, the adapter refuses the
 launch and advises proposing the dispatch again (`coordinator.py dispatch propose`), so the worker
 never gets a set that a human did not approve.
@@ -106,8 +110,10 @@ After the worker exits, the adapter returns the original targets and flags and r
 directory. It does the same when the runtime stops the worker with SIGTERM, for example at its
 deadline. If the adapter was killed or crashed, `dispatch cancel --runtime-stopped` and recovery
 (`batch resume-stop`, `batch rewind`) restore the links from `state.json`.
-`dispatch publish` refuses when any batch commit changes `.claude/skills` or `.agents/skills`, and
-advises restoring the link and rebuilding the commit.
+`dispatch publish` refuses when any batch commit changes `.claude/skills`, `.agents/skills`, or
+`.gemini/skills`, and advises restoring the link and rebuilding the commit. When a project manually
+creates `.gemini/skills`, `skill_session.py` switches and restores it in the worktree without
+creating it when absent.
 
 In two cases the adapter does not apply the profile: the worker sees the full set, and the reason
 goes to stderr. A brief with `rebase_target_commit` (the rebaser and a developer-retry on the

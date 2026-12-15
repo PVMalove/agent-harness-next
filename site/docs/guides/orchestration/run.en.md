@@ -423,8 +423,9 @@ with the base SHA is separate evidence, not a retroactive fix of the original re
 
 ## Optional external adapter {#5-optional-external-adapter}
 
-The `backend-orchestration` capability ships two standard adapters:
-`.harness/adapters/claude_worker.py` for Claude Code and `.harness/adapters/codex_worker.py` for Codex.
+The `backend-orchestration` capability ships three standard adapters:
+`.harness/adapters/claude_worker.py` for Claude Code, `.harness/adapters/codex_worker.py` for Codex,
+and `.harness/adapters/gemini_worker.py` for Gemini CLI.
 `harness init`/`adopt` install them, and an ordinary `harness update <repo>` restores
 missing files and updates the managed versions. The console settings offer the states,
 plan preview, and explicit confirmation; the current capability set is preserved.
@@ -435,7 +436,7 @@ For an already approved dispatch with `external` chosen, use the adapter of the 
 python /path/to/project/.harness/orchestration/coordinator.py --repo /path/to/project dispatch send --dispatch <dispatch-id> --adapter /path/to/project/.harness/adapters/claude_worker.py
 ```
 
-For Codex, replace the adapter path with `/path/to/project/.harness/adapters/codex_worker.py`.
+For Codex, replace the adapter path with `/path/to/project/.harness/adapters/codex_worker.py`; for Gemini CLI, use `/path/to/project/.harness/adapters/gemini_worker.py`.
 The coordinator runs the `.py` file with its own Python in the worker checkout. The model and effort parameters
 come from the immutable brief. Under runtime supervision (a brief with `execution`), the adapter lives as long
 as the worker: it keeps the worker in its own process group, does not read its own stdin, and returns the
@@ -452,7 +453,7 @@ Codex passes this list in the prompt, and selects the sandbox by `access`: `read
 Both adapters reject `qa`, `purpose: publish`, another transport, and a missing `allowed_tools`.
 An early exit of a detached worker, even with code `0`, returns a launch error and the end of the log.
 `harness health` compares the installed adapters with the harness version (`orchestration.adapters`) and
-looks for `claude` and `codex` on the PATH of the `harness-runtime serve` environment
+looks for `claude`, `codex`, and `gemini` on the PATH of the `harness-runtime serve` environment
 (`orchestration.worker_binaries`): the runtime starts the worker in that environment, not in the coordinator's.
 The `orchestration.rebaser_route` check shows whether the rebaser role is available: with zero configuration,
 assigned by the project (`assignment_plans.rebaser`), not installed, or not assigned. In the last two cases a

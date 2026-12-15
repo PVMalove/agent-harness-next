@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.orchestration.runtime_attestation import AttestationError, attest
-
-
-def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
+from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
 @pytest.mark.fmea
@@ -35,10 +27,7 @@ def test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot(tmp_path
 
     with pytest.raises(AttestationError) as caught:
         attest(repo, dispatch, str(worker))
-    entry = find_entry(FmeaId.DISPATCH_SNAPSHOT_STALE)
-    assert entry is not None
-    assert caught.value.fmea is FmeaId.DISPATCH_SNAPSHOT_STALE
-    assert caught.value.remedy == entry.recovery
+    _assert_fmea(caught.value, FmeaId.DISPATCH_SNAPSHOT_STALE)
     assert snapshot in caught.value.message
 
     _git(worker, "checkout", "-q", "--detach", snapshot)

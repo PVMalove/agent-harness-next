@@ -225,8 +225,14 @@ def test_the_runtime_contract_records_the_spike_facts() -> None:
     assert cursor.profile_isolation is None and cursor.start_context is None
     assert not cursor.invocation_hides_metadata
     assert claude.start_context == runtime_contract.StartContext(
-        "CLAUDE.md", expand_imports=True, agents_dir=".claude/agents"
+        "CLAUDE.md",
+        expand_imports=True,
+        agents_dir=".claude/agents",
+        outside_context_paths=("~/.claude/CLAUDE.md", "~/.claude/skills"),
     )
     assert codex.start_context == runtime_contract.StartContext(
-        "AGENTS.md", expand_imports=False, agents_dir=None
+        "AGENTS.md",
+        expand_imports=False,
+        agents_dir=None,
+        outside_context_paths=("~/.agents/skills",),
     )

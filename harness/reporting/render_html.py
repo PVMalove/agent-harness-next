@@ -136,6 +136,7 @@ def _claude_input(bucket: JsonObject) -> int:
 def _hero(report: JsonObject) -> str:
     """Сформировать главный баннер (hero) отчёта с ключевыми показателями эпика."""
     claude, codex = report["claude"], report["codex"]
+    gemini = report.get("gemini")
     total = 0
     parts = []
     if claude.get("status") == "ok":
@@ -152,6 +153,13 @@ def _hero(report: JsonObject) -> str:
         )
         total += value
         parts.append(f"Codex — {_compact(value)} (оценка)")
+    if isinstance(gemini, dict) and gemini.get("status") == "ok":
+        value = sum(
+            int(b["input_tokens"]) + int(b["output_tokens"])
+            for b in gemini["models"].values()
+        )
+        total += value
+        parts.append(f"Gemini — {_compact(value)} (оценка)")
     figure = _compact(total) if total else '<span class="missing">нет данных</span>'
     epic = report["epic"]
     lede = (
@@ -492,10 +500,11 @@ def build_html(report: JsonObject) -> str:
     """Собрать полный автономный HTML-документ дашборда статистики поставки."""
     totals = report["volume"]["totals"]
     claude, codex = report["claude"], report["codex"]
+    gemini = report.get("gemini")
     comparison_panel = _comparison_panel(report.get("comparison"))
     sessions = 0
-    for source in (claude, codex):
-        if source.get("status") == "ok":
+    for source in (claude, codex, gemini):
+        if isinstance(source, dict) and source.get("status") == "ok":
             sessions += int(source.get("sessions", 0))
 
     body = [
@@ -535,6 +544,15 @@ def build_html(report: JsonObject) -> str:
             "Codex · по моделям", codex, lambda b: int(b["input_tokens"]), "b"
         ),
         "</div>",
+        (
+            '<div class="grid">'
+            + _models_panel(
+                "Gemini · по моделям", gemini, lambda b: int(b["input_tokens"]), "b"
+            )
+            + "</div>"
+            if isinstance(gemini, dict)
+            else ""
+        ),
         f'<div class="grid">{comparison_panel}</div>' if comparison_panel else "",
         '<div class="grid">',
         _cache_panel(report["cache"]),

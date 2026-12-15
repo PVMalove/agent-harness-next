@@ -344,6 +344,7 @@ def test_the_adapter_cli_names_the_executable_each_adapter_starts() -> None:
         [
             ".harness/adapters/claude_worker.py",
             ".harness/adapters/codex_worker.py",
+            ".harness/adapters/gemini_worker.py",
             ".harness/adapters/worker_write_probe.py",
             ".harness/adapters/other.py",
         ],
@@ -353,6 +354,7 @@ def test_the_adapter_cli_names_the_executable_each_adapter_starts() -> None:
     assert found == [
         {"path": ".harness/adapters/claude_worker.py", "cli": "claude", "found": True},
         {"path": ".harness/adapters/codex_worker.py", "cli": "codex", "found": False},
+        {"path": ".harness/adapters/gemini_worker.py", "cli": "gemini", "found": False},
         {"path": ".harness/adapters/worker_write_probe.py", "cli": "", "found": None},
         {"path": ".harness/adapters/other.py", "cli": None, "found": None},
     ]

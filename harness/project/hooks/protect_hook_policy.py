@@ -50,6 +50,8 @@ else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
+        raise ImportError("pr_commands.py is truncated")
 
 PROJECT = "project"
 CONFIG = "config"

@@ -32,6 +32,7 @@ from harness.orchestration.core import utils
 from harness.orchestration.core.config import _reject_sensitive
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
+    AUTO_RETRY_SEVERITY_RANKS,
     BATCH_WRITER_ROLES,
     CARRIED_ITEM_ACCOUNTING_FIELDS,
     CARRIED_ITEM_CLOSED_FIELDS,
@@ -262,19 +263,28 @@ def _brief_item(record: JsonObject) -> JsonObject:
 
 
 def _review_findings(
-    entry: JsonObject, report: JsonObject, first: int = 1
+    entry: JsonObject,
+    report: JsonObject,
+    first: int = 1,
+    *,
+    min_severity: str = "info",
 ) -> list[JsonObject]:
-    """The Standards and Spec findings of a retried code-review report as brief items (no I/O).
+    """The Standards and Spec findings of a retried code-review report at or above
+    ``min_severity`` as brief items (no I/O, #1479).
 
-    They reach only the developer-retry that answers the review: the next review judges the new
-    candidate afresh, or, as a delta-review after that fix-forward, accounts for their closure.
-    They are numbered from ``first``, after the review findings the review's own brief carried.
+    Findings below ``min_severity`` stay recorded in the ledger and report without becoming
+    mandatory developer obligations. Carried findings reach only the developer-retry that answers
+    the review: the next review judges the new candidate afresh, or, as a delta-review after that
+    fix-forward, accounts for their closure. They are numbered from ``first``, after the review
+    findings the review's own brief carried.
     """
     review = report["review"]
+    threshold = AUTO_RETRY_SEVERITY_RANKS.get(min_severity, 0)
     findings = [
         (axis, finding)
         for axis in ("standards", "spec")
         for finding in review[axis]["findings"]
+        if AUTO_RETRY_SEVERITY_RANKS.get(str(finding.get("severity")), -1) >= threshold
     ]
     return [
         {
@@ -503,7 +513,11 @@ def retry_section(root: Path, batch: JsonObject, entry: JsonObject) -> JsonObjec
         handed, handed_incomplete, highest = _review_handoff(
             _load_dispatch(root, entry["dispatch_id"]), report
         )
-        review_findings = [*handed, *_review_findings(entry, report, highest + 1)]
+        min_severity = str(batch.get("auto_retry_min_severity") or "info")
+        review_findings = [
+            *handed,
+            *_review_findings(entry, report, highest + 1, min_severity=min_severity),
+        ]
         if review_findings:
             section[REVIEW_FINDING] = review_findings
         known = {item["item_id"] for item in incomplete}

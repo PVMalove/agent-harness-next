@@ -30,6 +30,8 @@ from types import FrameType
 from typing import NamedTuple
 
 DISCOVERY_LINKS = (".agents/skills", ".claude/skills")
+OPTIONAL_DISCOVERY_LINKS = (".gemini/skills",)
+ALL_DISCOVERY_LINKS = (*DISCOVERY_LINKS, *OPTIONAL_DISCOVERY_LINKS)
 SESSIONS_REL = ".harness/.sandboxes/skill-sessions"
 SKILLS_REL = ".harness/skills"
 STATE_NAME = "state.json"
@@ -158,8 +160,17 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
             f"the skill session of {dispatch_id} belongs to worktree '{saved.worktree}'",
             remedy=f"cancel or recover {dispatch_id}, which restores its links",
         )
+    active_links: list[str] = list(DISCOVERY_LINKS)
+    for relative in OPTIONAL_DISCOVERY_LINKS:
+        candidate = worktree / relative
+        if (
+            candidate.is_symlink()
+            or candidate.exists()
+            or _skip_worktree_flag(worktree, relative) is not None
+        ):
+            active_links.append(relative)
     flags: dict[str, bool | None] = {}
-    for relative in DISCOVERY_LINKS:
+    for relative in active_links:
         _require_link_or_absent(worktree, relative)
         _require_no_other_session(main, worktree / relative, dispatch_id)
         flags[relative] = _skip_worktree_flag(worktree, relative)
@@ -405,7 +416,7 @@ def _read_state(path: Path) -> SavedState | None:
         links: dict[str, LinkState] = {}
         for relative, entry in data["links"].items():
             state = LinkState(entry["target"], entry["tracked"], entry["skip_worktree"])
-            if relative not in DISCOVERY_LINKS or not (
+            if relative not in ALL_DISCOVERY_LINKS or not (
                 (state.target is None or isinstance(state.target, str))
                 and isinstance(state.tracked, bool)
                 and isinstance(state.skip_worktree, bool)

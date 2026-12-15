@@ -100,7 +100,7 @@ def directory_result(check_id: str, repo: Path, path: Path) -> CheckResult:
             message=f"каталог {shown} доступен на запись",
         )
     ancestor = _nearest_existing_ancestor(path)
-    if ancestor.is_dir() and not ancestor.is_symlink() and _writable(ancestor):
+    if not ancestor.is_symlink() and ancestor.is_dir() and _writable(ancestor):
         return CheckResult(
             id=check_id,
             group=_GROUP,

@@ -12,6 +12,7 @@ import pytest
 
 from harness.orchestration import extensions, runtime_access
 from harness.orchestration.core.utils import JsonObject
+from tests._support.git import init_git_repo as _repo
 
 
 def test_role_components_replace_defaults_and_keep_operational_roots(
@@ -304,13 +305,6 @@ def test_a_historical_brief_keeps_inherit_and_a_read_only_role_cannot_write(
         runtime_access.AccessError, match="checkout or read-only boundary"
     ):
         runtime_access.validate_binding(brief)
-
-
-def _repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    return repo
 
 
 def test_a_coordinator_operation_ignores_role_overrides_and_selects_its_own(

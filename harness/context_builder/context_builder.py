@@ -774,12 +774,76 @@ def _sections_payload(sections: list[SectionPointer]) -> str:
     return json.dumps([asdict(section) for section in sections], ensure_ascii=False)
 
 
+def _precedent_cards_payload(cards: list[PrecedentCard]) -> str:
+    """Сериализовать список карточек прецедентов так, как он попадает в нагрузку пакета."""
+    return json.dumps(
+        [asdict(card) for card in cards],
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+
+
+def _cap_precedent_cards(
+    cards: list[PrecedentCard],
+    *,
+    max_cards: int | None,
+    max_tokens: int | None,
+) -> list[PrecedentCard]:
+    """Ограничить список карточек префиксом по числу карточек и бюджету токенов."""
+    if max_cards == 0 or max_tokens == 0:
+        return []
+    bounded = cards if max_cards is None else cards[:max_cards]
+    if max_tokens is None:
+        return list(bounded)
+    selected: list[PrecedentCard] = []
+    for card in bounded:
+        candidate = [*selected, card]
+        if estimate_tokens(_precedent_cards_payload(candidate)) > max_tokens:
+            break
+        selected = candidate
+    return selected
+
+
+def _section_token_breakdown(
+    *,
+    diff: str,
+    starting_contents: list[str],
+    precedent_cards: list[PrecedentCard],
+    memory: dict[str, object],
+) -> dict[str, int]:
+    """Оценить вклад основных секций пакета в общий бюджет токенов."""
+    return {
+        "diff": estimate_tokens(diff),
+        "starting_files": estimate_tokens("\n".join(starting_contents)),
+        "precedent_cards": (
+            estimate_tokens(_precedent_cards_payload(precedent_cards))
+            if precedent_cards
+            else 0
+        ),
+        "memory": (
+            estimate_tokens(json.dumps(memory, ensure_ascii=False, sort_keys=True))
+            if memory
+            else 0
+        ),
+    }
+
+
 def _keywords_for(paths: list[str]) -> set[str]:
     """Сформировать множество ключевых слов из путей файлов для ранжирования прецедентов."""
     keywords: set[str] = set()
-    for path in paths:
-        stem: str = path.rsplit("/", 1)[-1].split(".")[0]
-        keywords.update(part for part in re.split(r"[_\-]+", stem) if len(part) > 2)
+    for raw_path in paths:
+        normalized: str = raw_path.replace("\\", "/")
+        while normalized.startswith("./"):
+            normalized = normalized[2:]
+        normalized = normalized.lstrip("/")
+        if normalized.startswith("docs/adr/"):
+            continue
+        stem: str = normalized.rsplit("/", 1)[-1].split(".")[0]
+        keywords.update(
+            part
+            for part in re.split(r"[_\-]+", stem)
+            if len(part) > 2 and part.casefold() != "adr" and not part.isdigit()
+        )
     return keywords
 
 
@@ -797,6 +861,10 @@ def build_context_package(
     seed_paths: list[str] | None = None,
     required_paths: list[str] | None = None,
     section_index_min_tokens: int | None = None,
+    include_precedent_cards: bool = True,
+    max_precedent_cards: int | None = 5,
+    precedent_cards_max_tokens: int | None = 10_000,
+    trim_precedent_cards: bool = True,
     goal: str = "",
     definition_of_done: list[str] | None = None,
     memory: dict[str, object] | None = None,
@@ -814,6 +882,16 @@ def build_context_package(
         raise ContextPackageError(
             "min_starting_files must be >=1 and <= max_starting_files",
             remedy=f"set min_starting_files>=1 and max_starting_files>=min_starting_files (got min={min_starting_files}, max={max_starting_files})",
+        )
+    if max_precedent_cards is not None and max_precedent_cards < 0:
+        raise ContextPackageError(
+            f"max_precedent_cards must be >= 0 (got {max_precedent_cards})",
+            remedy="set max_precedent_cards>=0 or omit it",
+        )
+    if precedent_cards_max_tokens is not None and precedent_cards_max_tokens < 0:
+        raise ContextPackageError(
+            f"precedent_cards_max_tokens must be >= 0 (got {precedent_cards_max_tokens})",
+            remedy="set precedent_cards_max_tokens>=0 or omit it",
         )
 
     redact_symbol_patterns: tuple[str, ...] = _redact_symbol_patterns(repository)
@@ -981,15 +1059,33 @@ def build_context_package(
             fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
 
-    keywords: set[str] = _keywords_for(starting_paths)
-    # A task map keeps only files reachable from its seeds, so an ADR is usually unreachable; it
-    # stays a precedent candidate because `omitted.unreachable` already passed the map policy.
-    omitted_unreachable: list[str] = cast(
-        "dict[str, list[str]]", repo_map_payload.get("omitted") or {}
-    ).get("unreachable", [])
-    precedent_cards: list[PrecedentCard] = _precedent_cards(
-        repository, candidate_commit, [*files, *omitted_unreachable], keywords
-    )
+    if (
+        not include_precedent_cards
+        or max_precedent_cards == 0
+        or precedent_cards_max_tokens == 0
+    ):
+        precedent_cards: list[PrecedentCard] = []
+    else:
+        keywords: set[str] = _keywords_for(starting_paths)
+        if not keywords:
+            precedent_cards = []
+        else:
+            # A task map keeps only files reachable from its seeds, so an ADR is usually
+            # unreachable; it stays a precedent candidate because `omitted.unreachable` already
+            # passed the map policy.
+            omitted_unreachable: list[str] = cast(
+                "dict[str, list[str]]", repo_map_payload.get("omitted") or {}
+            ).get("unreachable", [])
+            precedent_cards = _cap_precedent_cards(
+                _precedent_cards(
+                    repository,
+                    candidate_commit,
+                    [*files, *omitted_unreachable],
+                    keywords,
+                ),
+                max_cards=max_precedent_cards,
+                max_tokens=precedent_cards_max_tokens,
+            )
 
     # A precedent stays a card, so the package neither embeds nor charges the ADR's full text.
     # With memory enabled, the role reaches that text through the memory section's ADR pointers;
@@ -1041,12 +1137,16 @@ def build_context_package(
     static_parts = [
         diff,
         json.dumps(symbol_graph, ensure_ascii=False, sort_keys=True),
-        json.dumps(
-            [asdict(card) for card in precedent_cards],
-            ensure_ascii=False,
-            sort_keys=True,
-        ),
     ]
+
+    def rendered_starting_contents() -> list[str]:
+        return [
+            _sections_payload(sections_by_path[path])
+            if path in sections_by_path
+            else contents[path]
+            for path in sorted(contents)
+            if path not in added_paths and path not in mirror_of
+        ]
 
     def render_payload(section: dict[str, object]) -> str:
         return "\n".join(
@@ -1061,13 +1161,8 @@ def build_context_package(
                     sort_keys=True,
                 ),
                 *static_parts,
-                *[
-                    _sections_payload(sections_by_path[path])
-                    if path in sections_by_path
-                    else contents[path]
-                    for path in sorted(contents)
-                    if path not in added_paths and path not in mirror_of
-                ],
+                _precedent_cards_payload(precedent_cards),
+                *rendered_starting_contents(),
             ]
         )
 
@@ -1095,6 +1190,9 @@ def build_context_package(
             if within_budget(render_payload(frozen_memory)):
                 break
             seed_section_index(path, min_tokens=0)
+    if trim_precedent_cards:
+        while precedent_cards and not within_budget(render_payload(frozen_memory)):
+            precedent_cards.pop()
     starting_files = [
         replace(
             item,
@@ -1147,9 +1245,35 @@ def build_context_package(
             fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
         )
     if max_package_tokens is not None and estimated_tokens > max_package_tokens:
+        breakdown = _section_token_breakdown(
+            diff=diff,
+            starting_contents=rendered_starting_contents(),
+            precedent_cards=precedent_cards,
+            memory=frozen_memory,
+        )
+        breakdown_text = (
+            f"sections: diff={breakdown['diff']}, "
+            f"starting_files={breakdown['starting_files']}, "
+            f"precedent_cards={breakdown['precedent_cards']} ({len(precedent_cards)} cards), "
+            f"memory={breakdown['memory']}"
+        )
+        cards_tokens = breakdown["precedent_cards"]
+        other_max = max(
+            breakdown["diff"],
+            breakdown["starting_files"],
+            breakdown["memory"],
+        )
+        cards_dominant = bool(precedent_cards) and (
+            cards_tokens >= other_max or cards_tokens * 2 > estimated_tokens
+        )
         raise ContextPackageError(
-            f"context package estimate {estimated_tokens} tokens exceeds max_package_tokens={max_package_tokens}",
-            fmea=FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED,
+            f"context package estimate {estimated_tokens} tokens exceeds "
+            f"max_package_tokens={max_package_tokens} ({breakdown_text})",
+            fmea=(
+                FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED
+                if cards_dominant
+                else FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED
+            ),
         )
 
     return ContextPackage(

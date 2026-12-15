@@ -342,7 +342,8 @@
         "qa-environment-failure": "The QA gate failed on its environment with no code-defect sign.",
         "carried-items-not-closed": "A developer-retry report marks carried items not_closed with reasons; a retry cannot close them, so a human decides override-warning or retry.",
         "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it.",
-        "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect."
+        "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect.",
+        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry."
       },
       "groups": {
         "budget-exhausted": [
@@ -371,7 +372,8 @@
           "qa-environment-failure",
           "carried-items-not-closed",
           "verification-plan-failure",
-          "review-late-findings"
+          "review-late-findings",
+          "review-deferred-evidence"
         ]
       }
     },

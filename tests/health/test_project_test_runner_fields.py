@@ -10,28 +10,12 @@ import pytest
 
 from harness.configuration_schema import value_problems
 from harness.health import project_files
-
-_SCHEMA = (
-    Path(project_files.__file__).resolve().parents[1]
-    / "project"
-    / "project.schema.json"
+from tests.health._helpers import (
+    PROJECT_SCHEMA_PATH as _SCHEMA,
+    validate_project_with as _problems,
 )
-_BASE = {
-    "language": "ru",
-    "base_branch": "master",
-    "branch_pattern": "^feature/.+",
-    "qa_gate_commands": ["make lint"],
-}
+
 _SECRET = "s3cr3t-value"
-
-
-def _problems(tmp_path: Path, extra: dict[str, object]) -> list[str]:
-    path = tmp_path / ".harness" / "project.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({**_BASE, **extra}), encoding="utf-8")
-    problems: list[str] = []
-    project_files.validate_project_json(tmp_path, problems)
-    return problems
 
 
 @pytest.mark.parametrize(

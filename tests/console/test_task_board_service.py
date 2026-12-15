@@ -50,6 +50,7 @@ class FakeReader:
         self.failure: TrackerUnavailable | None = None
         self.calls: list[str] = []
         self.gate: threading.Event | None = None
+        self.entered = threading.Event()
 
     def tracker_type(self, repo: Path) -> str:
         return "github"
@@ -63,6 +64,7 @@ class FakeReader:
     def board(self, repo: Path, spec_ref: str) -> SpecTickets:
         self.calls.append(f"board {spec_ref}")
         if self.gate is not None:
+            self.entered.set()
             self.gate.wait(5)
         if self.failure is not None:
             raise self.failure
@@ -161,6 +163,7 @@ class EarlyReader(FakeReader):
         self.calls.append(f"board {spec_ref}")
         tickets = tuple(self.tickets)
         if self.gate is not None:
+            self.entered.set()
             self.gate.wait(5)
         return SpecTickets(
             TrackerSpec(spec_ref, None, spec_ref, None, "", None, None), tickets, {}
@@ -174,10 +177,10 @@ def test_force_during_a_collect_reads_the_tracker_again() -> None:
 
     async def scenario() -> None:
         first = asyncio.create_task(service.board("#862"))
-        await asyncio.sleep(0.05)
+        assert await asyncio.to_thread(reader.entered.wait, 5)
         reader.tickets.append(_ticket(914))
         forced = asyncio.create_task(service.board("#862", force=True))
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0)
         assert reader.gate is not None
         reader.gate.set()
         assert [card["id"] for card in _cards(await first)] == ["#913"]
@@ -264,7 +267,8 @@ def test_collects_are_single_flight_and_survive_a_cancelled_waiter() -> None:
     async def scenario() -> None:
         first = asyncio.create_task(service.board("#862"))
         second = asyncio.create_task(service.board("#862"))
-        await asyncio.sleep(0.05)
+        assert await asyncio.to_thread(reader.entered.wait, 5)
+        await asyncio.sleep(0)
         first.cancel()
         assert reader.gate is not None
         reader.gate.set()

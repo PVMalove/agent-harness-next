@@ -655,3 +655,76 @@ def test_the_local_configuration_writes_an_unserved_project_in_process(
     assert sut.snapshot().files["project.json"].exists
     assert "Версия сохранена" in sut.save_draft(draft, "d")
     assert "Текущая конфигурация" in sut.save_current("")
+
+
+@pytest.mark.real_process
+def test_async_run_command_streams_output_and_honours_cancel_without_threads(
+    tmp_path: Path,
+) -> None:
+    import asyncio
+    import sys
+    import threading
+
+    from harness.console.backend.infrastructure.processes import run_command
+    from harness.console.kernel.process_tree import CommandCancelled
+
+    async def exercise() -> None:
+        chunks: list[tuple[str, str]] = []
+        code = await run_command(
+            [
+                sys.executable,
+                "-c",
+                "import sys; print('out-line'); print('err-line', file=sys.stderr)",
+            ],
+            cwd=tmp_path,
+            on_output=lambda channel, text: chunks.append((channel, text)),
+            cancel_event=threading.Event(),
+        )
+        assert code == 0
+        stdout_text = "".join(text for ch, text in chunks if ch == "stdout")
+        stderr_text = "".join(text for ch, text in chunks if ch == "stderr")
+        assert "out-line" in stdout_text
+        assert "err-line" in stderr_text
+
+        cancel = threading.Event()
+        ready = asyncio.Event()
+
+        def on_ready(_ch: str, text: str) -> None:
+            if "ready" in text:
+                ready.set()
+
+        sleep_task = asyncio.create_task(
+            run_command(
+                [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(30)"],
+                cwd=tmp_path,
+                on_output=on_ready,
+                cancel_event=cancel,
+            )
+        )
+        await asyncio.wait_for(ready.wait(), timeout=10)
+        cancel.set()
+        with pytest.raises(CommandCancelled):
+            await sleep_task
+
+    asyncio.run(exercise())
+
+
+def test_blocking_pool_isolates_slow_calls_on_dedicated_executor() -> None:
+    import asyncio
+    import threading
+
+    from harness.console.backend.application.executors import BlockingPool
+
+    async def exercise() -> None:
+        pool = BlockingPool(max_workers=2, name="console-slow")
+        try:
+            slow_thread = await pool.run(lambda: threading.current_thread().name)
+            default_thread = await asyncio.to_thread(
+                lambda: threading.current_thread().name
+            )
+            assert slow_thread.startswith("console-slow")
+            assert not default_thread.startswith("console-slow")
+        finally:
+            pool.close()
+
+    asyncio.run(exercise())

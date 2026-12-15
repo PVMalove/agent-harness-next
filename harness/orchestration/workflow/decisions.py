@@ -25,7 +25,10 @@ from harness.orchestration.core.config import (
     _worker_attestation_required,
 )
 from harness.orchestration.core.check_results import check_counts_as_success
-from harness.orchestration.core.report_evidence import evidence_is_none
+from harness.orchestration.core.report_evidence import (
+    deferred_environment_criteria,
+    evidence_is_none,
+)
 from harness.orchestration.core.constants import (
     BATCH_WRITER_ROLES,
     batch_writer_role,
@@ -46,6 +49,7 @@ from harness.orchestration.core.constants import (
 )
 from harness.orchestration.core.git_utils import (
     _candidate_commit,
+    _changed_files_between,
     _fetch_ref_tip,
     _remote_branch_tip,
 )
@@ -1677,23 +1681,34 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         "a review blocker requires a new developer retry",
                         remedy="start a new developer retry dispatch to address the review blocker, or abandon (with --reason) this batch",
                     )
-            elif warned or gap:
+            elif warned or gap or deferred_environment_criteria(report):
+                deferred_env = bool(deferred_environment_criteria(report))
                 if args.decision == "accept" and warned:
                     raise CoordinatorError(
                         "a review warning requires override-warning or retry",
                         remedy="pass --decision override-warning (with --note) or retry for a review warning",
                     )
-                if args.decision == "accept":
+                if args.decision == "accept" and gap:
                     raise CoordinatorError(
                         f"the review did not close carried items {gap}, so the report is not clean",
                         remedy="retry the developer, or pass --decision override-warning with a "
                         "--note explaining why the omitted, unverified or open items may be accepted",
+                    )
+                if args.decision == "accept" and deferred_env:
+                    raise CoordinatorError(
+                        "spec review has criteria deferred to an unavailable environment, so the report is not clean",
+                        remedy="pass --decision override-warning with a --note naming the deferred environment evidence, or retry",
                     )
                 if args.decision == "override-warning" and gap and (_blank_note(args)):
                     raise CoordinatorError(
                         "overriding carried items the review did not close requires a recorded note",
                         remedy="pass --note (other than 'none') explaining why the carried items "
                         "the review did not close may be accepted",
+                    )
+                if args.decision == "override-warning" and deferred_env and (_blank_note(args)):
+                    raise CoordinatorError(
+                        "overriding deferred environment criteria requires a recorded note",
+                        remedy="pass --note (other than 'none') naming the deferred environment evidence",
                     )
                 if args.decision == "override-warning" and not _non_empty(args.note):
                     raise CoordinatorError(
@@ -2110,14 +2125,22 @@ def _continues_a_candidate(
 
     A developer retry that only reruns its checks reports its unchanged ``snapshot_commit`` with
     empty ``changed_files``; that snapshot is still a candidate a read-only verification can
-    judge (issue #1306). An early stop of the initial writer stays on the base and is not one."""
+    judge (issue #1306). An early stop of the initial writer stays on the base — including
+    ``rebase.batch_base(repo, batch)`` (``branch_start_commit`` for a follow-up batch, issue #1505)
+    — and has an empty diff from that base, so it cannot pass risk assessment after verification."""
     snapshot = dispatch.get("snapshot_commit")
+    batch_base = rebase.batch_base(repo, batch)
     if not isinstance(snapshot, str) or snapshot in {
         batch.get("base_commit"),
         batch.get("integration_base_commit"),
+        batch_base,
     }:
         return False
-    return _candidate_commit(repo, report["commit_sha"]) == snapshot
+    if _candidate_commit(repo, report["commit_sha"]) != snapshot:
+        return False
+    if batch_base is None:
+        return True
+    return bool(_changed_files_between(repo, batch_base, snapshot))
 
 
 def _decide_retry_route(

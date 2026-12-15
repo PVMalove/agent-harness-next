@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.repo_map.bundle_fetch import (
     ParserInstallError,
@@ -21,17 +20,11 @@ from harness.repo_map.bundle_fetch import (
     wheels_for,
 )
 from harness.repo_map.bundle_pins import GRAMMARS
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 from tests.repo_map.test_bundle_fetch import _fetch, _git_repo, _pair, _pins, _stub_acquire
 
 URLOPEN = "harness.repo_map.bundle_fetch.urllib.request.urlopen"
 WHEEL = b"wheel bytes"
-
-
-def _assert_fmea(error: ParserInstallError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 @pytest.mark.fmea

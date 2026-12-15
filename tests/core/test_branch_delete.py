@@ -149,6 +149,15 @@ class BranchDeleteTests(unittest.TestCase):
         self.assertEqual(answer["status"], "refused")
         self.assertIn("not preserved", answer["reason"])
 
+    def test_uses_shared_git_worktrees_without_private_cleanup_imports(self) -> None:
+        from harness import branch_delete, git_worktrees
+
+        source = Path(branch_delete.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("from harness.cleanup import", source)
+        self.assertIn("from harness.git_worktrees import", source)
+        self.assertTrue(hasattr(git_worktrees, "git_run"))
+        self.assertTrue(hasattr(git_worktrees, "registered_worktrees"))
+
 
 if __name__ == "__main__":
     unittest.main()

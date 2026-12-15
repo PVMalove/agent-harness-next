@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { createConsoleClient, screenKey } from "../../harness/console/frontend/src/ws/client";
+import { screenKey } from "../../harness/console/frontend/src/ws/client";
 import type { ScreenEvent } from "../../harness/console/frontend/src/ws/client";
 import {
   checkTotal,
@@ -14,21 +14,12 @@ import {
   parseTimeline,
 } from "../../harness/console/frontend/src/ws/ledger";
 import { groupRows, parseRecoveryView, parseRouteView } from "../../harness/console/frontend/src/ws/views";
-import { FakeSocket, HEALTH_REPORT, ManualClock, nextPage, screenPage } from "./fake-socket";
+import { FakeSocket, HEALTH_REPORT, nextPage, openConsoleClient, screenPage } from "./fake-socket";
 
 function setup() {
-  const clock = new ManualClock();
   const events: ScreenEvent[] = [];
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:4242/ws",
-    WebSocket: FakeSocket,
-    timers: clock,
-    probeHealth: async () => false,
-  });
-  client.subscribeScreens((event) => events.push(event));
-  client.start();
-  FakeSocket.last.open();
-  return { clock, events, client, socket: FakeSocket.last };
+  const opened = openConsoleClient((client) => client.subscribeScreens((event) => events.push(event)));
+  return { ...opened, events };
 }
 
 const OVERVIEW = {

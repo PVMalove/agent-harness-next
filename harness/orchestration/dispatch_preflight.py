@@ -37,7 +37,15 @@ _HANDOFF_REPORT_FIELDS = (
     "changed_files",
     "commit_map",
 )
-_HANDOFF_DECISION_FIELDS = ("dispatch_id", "role", "route", "reason_category")
+_HANDOFF_DECISION_FIELDS = (
+    "dispatch_id",
+    "role",
+    "route",
+    "reason_category",
+    "failed_checks",
+    "blockers_details",
+    "artifact",
+)
 _HANDOFF_FINDING_FIELDS = ("axis", "severity", "summary")
 # Local Git plumbing only; a slow disk or a huge repository is the worst expected case.
 GIT_TIMEOUT_SECONDS = 60

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -922,7 +923,7 @@ def validate_project_data(data: object, problems: list[str]) -> None:
     if "qa_gate_commands" in data:
         commands = data["qa_gate_commands"]
         if not isinstance(commands, list) or not all(
-            isinstance(item, str) for item in commands
+            isinstance(item, str) and bool(item) for item in commands
         ):
             problems.append(
                 ".harness/project.json qa_gate_commands must be a list of strings"
@@ -1002,6 +1003,50 @@ def validate_project_data(data: object, problems: list[str]) -> None:
                     ".harness/project.json story_points.hours must map values from scale to positive hours"
                 )
 
+    if not problems:
+        for issue in _schema_structural_problems(data):
+            problems.append(f".harness/project.json {issue}")
+
+
+_PROJECT_SCHEMA_CACHE: JsonObject | None = None
+_PROJECT_SCHEMA_LOADED = False
+
+
+def _load_shipped_project_schema() -> JsonObject | None:
+    """Load shipped `project.schema.json` once when running from the harness package."""
+    global _PROJECT_SCHEMA_CACHE, _PROJECT_SCHEMA_LOADED
+    if _PROJECT_SCHEMA_LOADED:
+        return _PROJECT_SCHEMA_CACHE
+    _PROJECT_SCHEMA_LOADED = True
+    schema_path = Path(__file__).resolve().parents[1] / "project" / "project.schema.json"
+    if not schema_path.is_file():
+        return None
+    try:
+        loaded = json.loads(schema_path.read_text(encoding="utf-8"))
+    except JSON_READ_ERRORS:
+        return None
+    if isinstance(loaded, dict):
+        _PROJECT_SCHEMA_CACHE = loaded
+    return _PROJECT_SCHEMA_CACHE
+
+
+def _schema_structural_problems(data: JsonObject) -> list[str]:
+    """Run `configuration_schema` structural checks as a single-source-of-truth backstop."""
+    schema = _load_shipped_project_schema()
+    if schema is None:
+        return []
+    try:
+        from harness.configuration_schema import _check
+    except ImportError:
+        return []
+    try:
+        return [
+            diag.message
+            for diag in _check(data, schema, schema, "project.json", 0, (), "project.json")
+        ]
+    except (KeyError, TypeError, RecursionError):
+        return []
+
 
 def _story_point_hours_valid(hours: object, scale: object) -> bool:
     """`story_points.hours`: непустой объект, ключи — значения из `scale`, значения — часы больше нуля."""
@@ -1012,6 +1057,7 @@ def _story_point_hours_valid(hours: object, scale: object) -> bool:
         key in allowed
         and isinstance(value, (int, float))
         and not isinstance(value, bool)
+        and math.isfinite(value)
         and value > 0
         for key, value in hours.items()
     )

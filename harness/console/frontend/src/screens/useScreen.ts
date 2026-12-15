@@ -1,9 +1,20 @@
-/* One screen snapshot of a route: requested on mount and again after every reconnect, read to its
-   end by the client and checked by `parse`. The last good value stays shown while a refresh runs. */
+/* One screen snapshot of a route: requested on mount, after every reconnect, and on live
+   orchestration events for orchestration-backed screens. The last good value stays shown while
+   a refresh runs. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConsole } from "../useConsole";
 import { screenKey } from "../ws/client";
 import type { ScreenRequest } from "../ws/client";
+
+const ORCHESTRATION_LIVE_SCREENS: ReadonlySet<ScreenRequest["type"]> = new Set([
+  "orchestration.snapshot",
+  "reports.snapshot",
+  "reports.timeline",
+  "recovery.view",
+  "container_route.view",
+  "harness.overview",
+  "fmea.snapshot",
+]);
 
 export interface ScreenError {
   code: string;
@@ -62,7 +73,15 @@ export function useScreen<T>(request: ScreenRequest, parse: (value: unknown) => 
       setAge(event.ageSeconds);
     });
     const stopOpen = client.subscribe((event) => {
-      if (event.type === "open") ask(false);
+      if (event.type === "open") {
+        ask(false);
+      } else if (
+        event.type === "events" &&
+        event.events.length > 0 &&
+        ORCHESTRATION_LIVE_SCREENS.has(latest.current.type)
+      ) {
+        client.requestScreen({ ...latest.current, force: false });
+      }
     });
     ask(false);
     return () => {
