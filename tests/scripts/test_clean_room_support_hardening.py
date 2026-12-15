@@ -122,4 +122,5 @@ def test_a_hook_keeps_its_own_shorter_bound(
 
     support.run_hook(tmp_path / "hook.sh", tmp_path, "echo ok")
 
-    assert seen["timeout"] == 10
+    assert seen["timeout"] == support.HOOK_TIMEOUT_SECONDS
+    assert support.HOOK_TIMEOUT_SECONDS < support.STEP_TIMEOUT_SECONDS

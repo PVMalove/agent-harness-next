@@ -52,6 +52,9 @@ BASH = _find_bash()
 # Upper bound for one clean-room step. Every step is a short git, harness CLI or hook command; a
 # hung step must fail the run and name the command instead of holding CI until the job timeout.
 STEP_TIMEOUT_SECONDS = 300
+# Hooks get a shorter bound than a full step; Git Bash + Python startup on loaded Windows runners
+# needs more headroom than POSIX.
+HOOK_TIMEOUT_SECONDS = 30 if sys.platform == "win32" else 10
 
 # One clean-room command: a shell string or an argument list.
 Command = str | Sequence[str | Path]
@@ -284,7 +287,7 @@ def run_hook(
         text=True,
         env=env,
         cwd=cwd,
-        timeout=30 if sys.platform == "win32" else 10,
+        timeout=HOOK_TIMEOUT_SECONDS,
         check=False,
     )
 
