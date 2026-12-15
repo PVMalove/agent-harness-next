@@ -14,9 +14,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use contracts::{ErrorBody, ErrorCode, FailureDomain};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::approval::{self, Approval};
@@ -25,6 +26,7 @@ use crate::authority::{Authority, Epoch, STORE_NAME, epoch};
 use crate::canonical::sha256_hex;
 use crate::closed_batch::{LiveDispatch, Scope, live_dispatches};
 use crate::import::manifest_of;
+use crate::open::{Access, BUSY, store_open};
 use crate::write::row_sha;
 
 fn broken(check: &'static str, detail: impl Into<String>) -> Broken {
@@ -334,18 +336,13 @@ pub(crate) fn full_check(
 /// Rebuild the checkpoint after a check that passed. A busy or failing store leaves it as it
 /// is: the check itself succeeded, and the next write moves the checkpoint anyway.
 fn rebuild_checkpoint(state: &Path, last: &(i64, String)) {
-    let Ok(connection) = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    let Ok(connection) = store_open(
+        &state.join(STORE_NAME),
+        Access::Raw,
+        Some(Duration::from_millis(500)),
     ) else {
         return;
     };
-    if connection
-        .busy_timeout(std::time::Duration::from_millis(500))
-        .is_err()
-    {
-        return;
-    }
     // Only a store of the current schema gets the checkpoint: an older one is upgraded by the next
     // write, and a newer one belongs to a newer runtime, which this one never writes.
     let version: i64 = connection
@@ -377,13 +374,7 @@ pub fn validate(state: &Path, full: bool) -> Result<Value, ErrorBody> {
     // SQLite's own integrity check does not look at the CHECK constraints through a connection
     // that was opened read-only, so the file is opened for writing and `query_only` keeps the
     // check from changing anything.
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|err| Broken::from(err).to_error())?;
-    connection
-        .busy_timeout(std::time::Duration::from_secs(5))
+    let connection = store_open(&state.join(STORE_NAME), Access::Raw, Some(BUSY))
         .map_err(|err| Broken::from(err).to_error())?;
     connection
         .execute_batch("PRAGMA query_only = ON;")

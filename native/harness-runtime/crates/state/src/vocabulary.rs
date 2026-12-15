@@ -48,6 +48,22 @@ pub const CLOSED_BATCH_STATES: [&str; 4] = ["completed", "not-required", "abando
 /// `DELETABLE_BATCH_STATES`: the only states a batch moves to `deleting` from (ADR 0048).
 pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
 
+/// `BATCH_WRITER_ROLES`: the roles a batch names as its `writer_role`.
+pub const BATCH_WRITER_ROLES: [&str; 3] =
+    ["developer", "database-migrations", "messaging-integration"];
+
+/// `EXTENSION_FIELDS` of `core/scope.py`: the fields of one `scope_extensions` entry (issue
+/// #1330, ADR 0045), sorted.
+pub const EXTENSION_FIELDS: [&str; 7] = [
+    "approved_at",
+    "approved_by",
+    "approver",
+    "dispatch_id",
+    "extended_at",
+    "paths",
+    "reason",
+];
+
 /// `RecoveryRoute`.
 pub const RECOVERY_ROUTES: [&str; 18] = [
     "developer-retry",

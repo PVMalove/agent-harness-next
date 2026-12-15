@@ -26,12 +26,13 @@
 //! bytes it had. `id` is the file name of the legacy record without `.json`.
 
 use contracts::ErrorCode;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{Epoch, STORE_NAME, epoch};
 use crate::error::{Error, Result};
+use crate::open::{Access, BUSY, store_open};
 use crate::store_error::RESTORE_REMEDY;
 use crate::time::iso_now;
 
@@ -550,12 +551,7 @@ pub fn upgrade_store(state: &std::path::Path) -> Result<bool> {
     if !matches!(epoch(state), Epoch::Store(_)) {
         return Ok(false);
     }
-    let mut connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
+    let mut connection = store_open(&state.join(STORE_NAME), Access::Write, Some(BUSY))?;
     let changed = upgrade(&mut connection)?;
     // An offline repair may have drained WAL before it could publish its intent. Every serve
     // restores the normal journal mode, even when no schema migration was necessary.
