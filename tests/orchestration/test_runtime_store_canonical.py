@@ -111,15 +111,17 @@ def _preserved_progress_fields() -> set[str]:
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.FunctionDef) and node.name == "validate_event"
     )
-    literals = [
-        {element.value for element in node.elts if isinstance(element, ast.Constant)}
-        for node in ast.walk(function)
-        if isinstance(node, ast.Set)
-        and all(
-            isinstance(element, ast.Constant) and isinstance(element.value, str)
+    literals: list[set[str]] = []
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Set):
+            continue
+        strings = {
+            element.value
             for element in node.elts
-        )
-    ]
+            if isinstance(element, ast.Constant) and isinstance(element.value, str)
+        }
+        if len(strings) == len(node.elts):
+            literals.append(strings)
     found = [literal for literal in literals if "source_dispatch_id" in literal]
     assert len(found) == 1, found
     return found[0]
