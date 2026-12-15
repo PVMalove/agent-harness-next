@@ -22,9 +22,10 @@ use crate::vocabulary::{
     AUTO_DECISION_KINDS, AUTO_EVIDENCE_BATCH_APPROVE, AUTO_EVIDENCE_CARRY_OVER,
     AUTO_EVIDENCE_CONTINUATION, AUTO_EVIDENCE_DECISION, AUTO_EVIDENCE_DISPATCH, AUTO_REPORT_FIELDS,
     AUTO_STOP_BUDGET_EXHAUSTED, AUTO_STOP_FIELDS, AUTO_STOP_INTEGRITY_FAILURE,
-    AUTO_STOP_NO_AUTOMATIC_ROUTE, CARRIED_ITEM_RECORD_FIELDS, CONTEXT_PRESSURE_FIELDS,
-    CONTEXT_TELEMETRY_SOURCES, PLAN_FIELDS, PLAN_FIELDS_BEFORE_PIN, PRESERVED_PROGRESS_FIELDS,
-    RECOVERY_EVENT_FIELDS, RECOVERY_ROUTES, RETRY_REASONS, STARTUP_EVIDENCE_FIELDS,
+    AUTO_STOP_NO_AUTOMATIC_ROUTE, BATCH_WRITER_ROLES, CARRIED_ITEM_RECORD_FIELDS,
+    CONTEXT_PRESSURE_FIELDS, CONTEXT_TELEMETRY_SOURCES, EXTENSION_FIELDS, PLAN_FIELDS,
+    PLAN_FIELDS_BEFORE_PIN, PRESERVED_PROGRESS_FIELDS, RECOVERY_EVENT_FIELDS, RECOVERY_ROUTES,
+    RETRY_REASONS, STARTUP_EVIDENCE_FIELDS,
 };
 
 type Object = Map<String, Value>;
@@ -952,10 +953,9 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
     if field(batch, "allowed_paths") != field(plan, "allowed_paths")
         || field(batch, "writer_role") != field(plan, "writer_role")
         || batch.get("writer_role").is_some_and(|role| {
-            !matches!(
-                role.as_str(),
-                Some("developer" | "database-migrations" | "messaging-integration")
-            )
+            !role
+                .as_str()
+                .is_some_and(|role| BATCH_WRITER_ROLES.contains(&role))
         })
     {
         return fail("batch record does not match its immutable plan");
@@ -993,17 +993,6 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
     }
     fail("batch record is incomplete")
 }
-
-/// The fields of one `scope_extensions` entry (issue #1330, ADR 0045).
-const EXTENSION_FIELDS: [&str; 7] = [
-    "approved_at",
-    "approved_by",
-    "approver",
-    "dispatch_id",
-    "extended_at",
-    "paths",
-    "reason",
-];
 
 fn non_empty_text(value: &Value) -> bool {
     value.as_str().is_some_and(|text| !text.trim().is_empty())

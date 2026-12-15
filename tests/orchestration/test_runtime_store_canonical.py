@@ -9,8 +9,10 @@ proves that the Rust writer does. Both languages therefore agree on every ``reco
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,7 +20,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from harness.orchestration import operational_guards
-from harness.orchestration.core import constants
+from harness.orchestration.core import constants, scope
 from harness.orchestration.core.constants import BatchState, DispatchState
 from harness.orchestration.ledger.lifecycle import _canonical
 from harness.orchestration.workflow import approval, recovery_events, startup
@@ -88,8 +90,39 @@ def test_the_rust_state_vocabularies_equal_the_python_vocabularies() -> None:
 
 def _rust_list(name: str) -> list[str]:
     rust = (STATE_CRATE / "src/vocabulary.rs").read_text(encoding="utf-8")
-    block = rust.split(f"pub const {name}:")[1].split("];")[0].split("= [", 1)[1]
+    block = rust.split(f"pub const {name}:")[1].split("];")[0]
+    block = re.split(r"=\s*\[", block, maxsplit=1)[1]
     return [part.split('"')[1] for part in block.split(",") if '"' in part]
+
+
+def _rust_names() -> list[str]:
+    rust = (STATE_CRATE / "src/vocabulary.rs").read_text(encoding="utf-8")
+    return re.findall(r"^pub const (\w+):", rust, flags=re.MULTILINE)
+
+
+def _preserved_progress_fields() -> set[str]:
+    """The key set ``preserved_progress.validate_event`` compares the evidence with: the one set
+    literal of strings in that function that names ``source_dispatch_id``."""
+    source = (ROOT / "harness/orchestration/workflow/preserved_progress.py").read_text(
+        encoding="utf-8"
+    )
+    function = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef) and node.name == "validate_event"
+    )
+    literals = [
+        {element.value for element in node.elts if isinstance(element, ast.Constant)}
+        for node in ast.walk(function)
+        if isinstance(node, ast.Set)
+        and all(
+            isinstance(element, ast.Constant) and isinstance(element.value, str)
+            for element in node.elts
+        )
+    ]
+    found = [literal for literal in literals if "source_dispatch_id" in literal]
+    assert len(found) == 1, found
+    return found[0]
 
 
 def test_the_rust_closed_batch_lists_equal_their_python_sources() -> None:
@@ -127,6 +160,7 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
             "no-automatic-route"
         ],
         "PLAN_FIELDS": constants.PLAN_FIELDS,
+        "BATCH_WRITER_ROLES": constants.BATCH_WRITER_ROLES,
     }
     for name, source in ordered.items():
         assert _rust_list(name) == [str(item) for item in source], name
@@ -144,6 +178,8 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
         "AUTO_REPORT_FIELDS": constants.AUTO_REPORT_FIELDS,
         "RECOVERY_EVENT_FIELDS": recovery_events.EVENT_FIELDS,
         "STARTUP_EVIDENCE_FIELDS": startup.FIELDS,
+        "EXTENSION_FIELDS": scope.EXTENSION_FIELDS,
+        "PRESERVED_PROGRESS_FIELDS": _preserved_progress_fields(),
     }
     for name, source in sets.items():
         assert _rust_list(name) == sorted(source), name
@@ -153,6 +189,14 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
         if field not in _rust_list("PLAN_FIELDS_BEFORE_PIN")
     )
     assert legacy == constants.LEGACY_PLAN_FIELDS
+
+
+def test_the_shared_vocabulary_registry_equals_the_rust_vocabularies() -> None:
+    """``crates/state/tests/registry_drift.rs`` checks the same fixture against the Rust
+    constants, so a value that drifts on either side fails one of the two tests."""
+    registry = json.loads((FIXTURES / "vocabulary_registry.json").read_text(encoding="utf-8"))
+
+    assert registry == {name: _rust_list(name) for name in _rust_names()}
 
 
 def test_the_rust_policy_names_the_approver_of_the_automatic_policy() -> None:
