@@ -174,3 +174,123 @@ def test_no_scattered_store_is_authority_outside_ledger_package() -> None:
         if "store_is_authority(" in text:
             offenders.append(path.relative_to(HARNESS_ROOT).as_posix())
     assert offenders == []
+
+
+def test_runtime_state_repository_boundaries_and_error_translation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from harness.orchestration.ledger import repository as repo_mod
+    from harness.orchestration.ledger.lifecycle import (
+        LedgerError,
+        LedgerLockBusy,
+        LedgerSandboxDenied,
+    )
+    from harness.orchestration.ledger.runtime_unit import (
+        LedgerBusyError,
+        SandboxDeniedError,
+    )
+    from harness.orchestration.runtime_client import RuntimeClientError
+
+    repo = tmp_path / "repo"
+    state = repo / ".harness/orchestration/state"
+    state.mkdir(parents=True)
+    rt = repo_mod.RuntimeStateRepository(state)
+
+    # Reading outside an active runtime scope raises RecordNotFoundError / CoordinatorError.
+    with pytest.raises(RecordNotFoundError):
+        rt.read_record("batches/b1.json")
+    with pytest.raises(CoordinatorError, match="read only from the runtime store"):
+        rt.read_store_record("batches/b1.json")
+
+    # Mismatched --state-dir raises CoordinatorError in read_scope.
+    other_repo = tmp_path / "other"
+    other_repo.mkdir()
+    with pytest.raises(CoordinatorError, match="serves only the state directory"):
+        with rt.read_scope(other_repo):
+            pass
+
+    # unit_of_work translates ledger lock/sandbox/base errors cleanly.
+    for raised, expected in (
+        (LedgerLockBusy("busy", remedy="retry"), LedgerBusyError),
+        (LedgerSandboxDenied("denied", remedy="outside"), SandboxDeniedError),
+        (LedgerError("corrupt", remedy="repair"), CoordinatorError),
+    ):
+        @contextmanager
+        def _boom(_ledger: object, err: Exception = raised) -> Iterator[None]:
+            raise err
+            yield
+
+        monkeypatch.setattr(repo_mod, "_store_unit", _boom)
+        with pytest.raises(expected):
+            with rt.unit_of_work():
+                pass
+
+    # read_named_records returns mapping on success and raises RuntimeError on client error.
+    class _FakeClient:
+        def __init__(self, _repo: Path) -> None:
+            pass
+
+        def call(self, op: str, **_kwargs: object) -> object:
+            if op == "execution.observe":
+                return SimpleNamespace(result={"execution": {"state": "running"}})
+            if op == "worktree.remove":
+                return SimpleNamespace(result={})
+            raise AssertionError(op)
+
+    def _ok_reader(_client: object, _req: object, **_kw: object) -> object:
+        return SimpleNamespace(records={"a.json": {"x": 1}, "bad.json": "ignored"})
+
+    assert rt.read_named_records(
+        repo,
+        ["a.json"],
+        operation_prefix="test",
+        unavailable_error="down",
+        timeout_seconds=1.0,
+        client_factory=_FakeClient,  # type: ignore[arg-type]
+        state_reader=_ok_reader,  # type: ignore[arg-type]
+    ) == {"a.json": {"x": 1}}
+
+    def _fail_reader(_client: object, _req: object, **_kw: object) -> object:
+        raise RuntimeClientError(
+            "runtime_unavailable", "down", remedy="start", domain="infrastructure"
+        )
+
+    with pytest.raises(RuntimeError, match="down"):
+        rt.read_named_records(
+            repo,
+            ["a.json"],
+            operation_prefix="test",
+            unavailable_error="down",
+            timeout_seconds=1.0,
+            client_factory=_FakeClient,  # type: ignore[arg-type]
+            state_reader=_fail_reader,  # type: ignore[arg-type]
+        )
+
+    import harness.orchestration.runtime_client as rc_mod
+
+    monkeypatch.setattr(rc_mod, "RuntimeClient", _FakeClient)
+    assert rt.observe_execution(repo, "d1", timeout_seconds=1.0) == {"state": "running"}
+    assert rt.remove_worktree(repo, tmp_path / "wt") is True
+
+    class _ErrClient:
+        def __init__(self, code: str) -> None:
+            self.code = code
+
+        def __call__(self, _repo: Path) -> _ErrClient:
+            return self
+
+        def call(self, _op: str, **_kwargs: object) -> object:
+            raise RuntimeClientError(
+                self.code, "err", remedy="fix", domain="infrastructure"
+            )
+
+    monkeypatch.setattr(rc_mod, "RuntimeClient", _ErrClient("unknown_operation"))
+    assert rt.observe_execution(repo, "d1", timeout_seconds=1.0) is None
+    assert rt.remove_worktree(repo, tmp_path / "wt") is False
+
+    monkeypatch.setattr(rc_mod, "RuntimeClient", _ErrClient("runtime_unavailable"))
+    with pytest.raises(RuntimeClientError):
+        rt.remove_worktree(repo, tmp_path / "wt")

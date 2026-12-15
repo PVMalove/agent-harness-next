@@ -2436,3 +2436,48 @@ def test_an_unlaunchable_repo_map_is_a_context_package_error(tmp_path: Path) -> 
             build_context_package(repo, base, candidate, min_starting_files=1)
     assert "Repo Map failed" in raised.value.message
     assert raised.value.remedy
+
+
+def test_read_files_error_translation_and_policy_redaction_edges(tmp_path: Path) -> None:
+    from harness.context_builder import context_builder as cb
+    from harness.repo_map.git_source import RepoMapGitError
+
+    repo, _base, candidate = _two_commit_repo(
+        tmp_path, {"pkg/base.py": "value = 1\n"}, {"pkg/base.py": "value = 2\n"}
+    )
+    assert cb._read_files(repo, candidate, []) == {}
+    assert cb._read_file(repo, candidate, "pkg/base.py") == "value = 2\n"
+
+    # RepoMapGitError timeout translates to GIT_TIMEOUT FMEA id.
+    with patch(
+        "harness.context_builder.context_builder.git_blob_contents",
+        side_effect=RepoMapGitError("timeout", fmea=FmeaId.REPO_MAP_GIT_TIMEOUT),
+    ):
+        with pytest.raises(ContextPackageError) as timeout_err:
+            cb._read_files(repo, candidate, ["pkg/base.py"])
+    assert timeout_err.value.fmea is FmeaId.GIT_TIMEOUT
+
+    # Missing blob raises clear ContextPackageError.
+    with patch(
+        "harness.context_builder.context_builder.git_blob_contents",
+        return_value={"pkg/base.py": None},
+    ):
+        with pytest.raises(ContextPackageError, match="could not read blob"):
+            cb._read_files(repo, candidate, ["pkg/base.py"])
+
+    # Invalid orchestration.json policy wraps HarnessError cleanly.
+    (repo / ".harness").mkdir(parents=True, exist_ok=True)
+    (repo / ".harness/orchestration.json").write_text("{broken", encoding="utf-8")
+    with pytest.raises(ContextPackageError, match="Repo Map failed"):
+        cb._redact_symbol_patterns(repo)
+
+    # _select_starting_files expands via graph and imported_by neighbours to meet min_files.
+    selected = cb._select_starting_files(
+        [("a.py", "M")],
+        {"a.py": {"b.py"}},
+        {"a.py": {"c.py"}},
+        min_files=3,
+        max_files=5,
+        required=[],
+    )
+    assert [item.path for item in selected] == ["a.py", "b.py", "c.py"]

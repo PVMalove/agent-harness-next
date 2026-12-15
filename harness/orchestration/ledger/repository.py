@@ -35,7 +35,7 @@ from harness.orchestration.ledger.lifecycle import (
 from harness.orchestration.ledger.runtime_unit import (
     LedgerBusyError,
     SandboxDeniedError,
-    _runtime_fetch,
+    _active_runtime_fetch,
     _store_unit,
 )
 
@@ -271,7 +271,9 @@ class RuntimeStateRepository(StateRepository):
                 view.refresh()
             yield
             return
-        with state_view.bind(state_view.StateView(self.root, _runtime_fetch(repo))):
+        with state_view.bind(
+            state_view.StateView(self.root, _active_runtime_fetch(repo))
+        ):
             yield
 
     def health_read_scope(self, repo: Path) -> AbstractContextManager[None]:
@@ -287,7 +289,7 @@ class RuntimeStateRepository(StateRepository):
             yield
             return
         with state_view.bind(
-            state_view.StateView(self.root, _runtime_fetch(resolved_repo))
+            state_view.StateView(self.root, _active_runtime_fetch(resolved_repo))
         ):
             yield
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, nullcontext
@@ -221,6 +222,15 @@ def _runtime_fetch(repo: Path) -> state_view.SnapshotFetch:
     return _SnapshotRead(repo)
 
 
+def _active_runtime_fetch(repo: Path) -> state_view.SnapshotFetch:
+    """Resolve the active runtime fetch factory, honoring monkeypatches on ``ledger_ops._runtime_fetch``."""
+    ledger_ops = sys.modules.get("harness.orchestration.ledger.ledger_ops")
+    patched = getattr(ledger_ops, "_runtime_fetch", None)
+    if callable(patched) and patched is not _runtime_fetch:
+        return cast(state_view.SnapshotFetch, patched(repo))
+    return _runtime_fetch(repo)
+
+
 @contextmanager
 def _store_unit(ledger: LifecycleLedger) -> Iterator[None]:
     """The store unit of one command: reads from the view, writes staged until a clean exit."""
@@ -233,7 +243,7 @@ def _store_unit(ledger: LifecycleLedger) -> Iterator[None]:
     repo = ledger.repository()
     owned = view is None
     if view is None:
-        view = state_view.StateView(ledger.root, _runtime_fetch(repo))
+        view = state_view.StateView(ledger.root, _active_runtime_fetch(repo))
     else:
         view.refresh()
     unit = view.begin_unit(_runtime_commit(repo))
