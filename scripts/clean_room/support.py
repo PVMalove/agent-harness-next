@@ -284,7 +284,7 @@ def run_hook(
         text=True,
         env=env,
         cwd=cwd,
-        timeout=10,
+        timeout=30 if sys.platform == "win32" else 10,
         check=False,
     )
 
