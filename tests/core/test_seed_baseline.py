@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 from pathlib import Path
 
@@ -22,13 +23,21 @@ RULE = ".claude/rules/token-efficiency.md"
 OLD_BYTES = b"# old seed release\n"
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    root = tmp_path / "project"
+@pytest.fixture(scope="module")
+def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One `harness init --capability engineering-suite` tree per module, copied per test."""
+    root = tmp_path_factory.mktemp("seed-baseline-template") / "project"
     root.mkdir()
     git(root, "init", "-b", "main")
     result = harness("init", str(root), "--capability", "engineering-suite")
     assert result.returncode == 0, result.stderr
+    return root
+
+
+@pytest.fixture
+def repo(tmp_path: Path, _installed_template: Path) -> Path:
+    root = tmp_path / "project"
+    shutil.copytree(_installed_template, root, symlinks=True)
     return root
 
 

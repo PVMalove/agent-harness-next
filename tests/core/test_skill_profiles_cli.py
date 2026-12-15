@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -16,13 +19,24 @@ from tests.core.test_uninstall import git, harness
 CONFIG = ".harness/skill-profiles.json"
 
 
+_TEMPLATE_CACHE: dict[tuple[str, ...], Path] = {}
+
+
 def _init(tmp_path: Path, *capabilities: str) -> Path:
+    key = tuple(capabilities) if capabilities else ("engineering-suite",)
+    template = _TEMPLATE_CACHE.get(key)
+    if template is None:
+        base = Path(tempfile.mkdtemp(prefix="skill-profiles-template-"))
+        atexit.register(shutil.rmtree, base, ignore_errors=True)
+        template = base / "project"
+        template.mkdir(parents=True)
+        git(template, "init", "-b", "main")
+        flags = [arg for name in key for arg in ("--capability", name)]
+        result = harness("init", str(template), *flags)
+        assert result.returncode == 0, result.stderr
+        _TEMPLATE_CACHE[key] = template
     root = tmp_path / "project"
-    root.mkdir(parents=True)
-    git(root, "init", "-b", "main")
-    flags = [arg for name in capabilities or ("engineering-suite",) for arg in ("--capability", name)]
-    result = harness("init", str(root), *flags)
-    assert result.returncode == 0, result.stderr
+    shutil.copytree(template, root, symlinks=True)
     return root
 
 

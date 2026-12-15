@@ -44,6 +44,15 @@ from ..core.constants import (
 from ..core.utils import sealed
 from .recovery_chain import event_audit, terminal
 
+# Active exclusive-lock validation cache (per state root): once `records_root()` has validated
+# the selected generation after acquiring `LifecycleLedger.lock()`, subsequent `records_root()`
+# calls inside the same locked critical section reuse it instead of re-reading and re-hashing
+# every file on disk dozens of times per coordinator command. Cleared on lock exit and on any
+# pointer switch (`_select`).
+_LOCKED_GENERATIONS: ContextVar[dict[Path, Path] | None] = ContextVar(
+    "_LOCKED_GENERATIONS", default=None
+)
+
 LEDGER_VERSION = 3
 SUPPORTED_LEDGER_VERSIONS = (1, 2, 3)
 # The version of ``ledger.json`` that says the runtime store is the authority (ADR 0020).
@@ -831,9 +840,14 @@ class LifecycleLedger:
             raise LedgerError(STORE_EPOCH_MESSAGE, remedy=STORE_EPOCH_REMEDY)
         lock_dir = self._take_lock_directory()
         owner = self._record_lock_owner(lock_dir)
+        previous = _LOCKED_GENERATIONS.get()
+        locked = dict(previous) if previous is not None else {}
+        locked.pop(self.root, None)
+        token = _LOCKED_GENERATIONS.set(locked)
         try:
             yield
         finally:
+            _LOCKED_GENERATIONS.reset(token)
             try:
                 owner.unlink(missing_ok=True)
                 lock_dir.rmdir()
@@ -1117,6 +1131,9 @@ class LifecycleLedger:
         view = state_view.current_view()
         if view is not None and view.root == self.root:
             return view.virtual_root
+        locked = _LOCKED_GENERATIONS.get()
+        if locked is not None and (cached := locked.get(self.root)) is not None:
+            return cached
         pointer = self.pointer()
         if pointer is None:
             if self._legacy_records_present():
@@ -1135,6 +1152,8 @@ class LifecycleLedger:
         # writes under one state lock.  Validate the container and audit here; validate the full
         # cross-record graph before a migration/selects a generation.
         self._validate_generation(generation, complete=False)
+        if locked is not None:
+            locked[self.root] = generation
         return generation
 
     def records_root_lenient(self) -> Path | None:
@@ -1983,6 +2002,8 @@ class LifecycleLedger:
         try:
             temporary.write_text(_canonical(pointer), encoding="utf-8", newline="\n")
             self._replace_with_windows_retry(temporary, self.pointer_path)
+            if (locked := _LOCKED_GENERATIONS.get()) is not None:
+                locked.pop(self.root, None)
         finally:
             try:
                 temporary.unlink()
@@ -2029,6 +2050,8 @@ class LifecycleLedger:
                 "selected ledger generation is missing",
                 remedy=f"restore or re-migrate the generation directory {generation}",
             )
+        batches_by_name: dict[str, JsonObject] = {}
+        plans_by_name: dict[str, JsonObject] = {}
         for directory in RECORD_DIRECTORIES:
             path = generation / directory
             if not path.is_dir():
@@ -2036,21 +2059,34 @@ class LifecycleLedger:
                     f"ledger generation is missing {directory}",
                     remedy=f"restore the {directory} directory under {generation}",
                 )
-            self._validate_json_records(
+            if directory == "audit":
+                self._validate_audit(path)
+                continue
+            loaded = self._validate_json_records(
                 path,
                 "ledger record",
                 allow_non_json=directory in {"qa-artifacts", "reports"},
+                collect_top_level=directory in {"batches", "plans"},
             )
-            if directory == "audit":
-                self._validate_audit(path)
-        self._validate_batch_plans(generation)
+            if directory == "batches":
+                batches_by_name = loaded
+            elif directory == "plans":
+                plans_by_name = loaded
+        self._validate_batch_plans(
+            generation, batches=batches_by_name, plans=plans_by_name
+        )
         if complete:
             self._validate_record_graph(generation)
 
     @staticmethod
     def _validate_json_records(
-        root: Path, label: str, *, allow_non_json: bool = False
-    ) -> None:
+        root: Path,
+        label: str,
+        *,
+        allow_non_json: bool = False,
+        collect_top_level: bool = False,
+    ) -> dict[str, JsonObject]:
+        collected: dict[str, JsonObject] = {}
         for path in root.rglob("*"):
             if not path.is_file():
                 continue
@@ -2061,15 +2097,37 @@ class LifecycleLedger:
                     f"{label} has an unsupported file: {path.name}",
                     remedy=f"remove or rename {path} to end in .json",
                 )
-            _read(path, label)
+            record = _read(path, label)
+            if collect_top_level and path.parent == root:
+                collected[path.name] = record
+        return collected
 
     @staticmethod
-    def _validate_batch_plans(root: Path) -> None:
-        batches = root / "batches"
-        plans = root / "plans"
-        for batch_path in batches.glob("*.json"):
+    def _validate_batch_plans(
+        root: Path,
+        *,
+        batches: dict[str, JsonObject] | None = None,
+        plans: dict[str, JsonObject] | None = None,
+    ) -> None:
+        batches_dir = root / "batches"
+        plans_dir = root / "plans"
+        if batches is not None and plans is not None:
+            for name, batch in batches.items():
+                plan = plans.get(name)
+                if plan is None:
+                    raise LedgerError(
+                        f"batch has no immutable plan: {name}",
+                        remedy=f"restore the missing plan record {plans_dir / name}",
+                    )
+                if any(batch.get(key) != value for key, value in plan.items()):
+                    raise LedgerError(
+                        f"batch does not match its immutable plan: {name}",
+                        remedy=f"the batch record and its immutable plan {plans_dir / name} have diverged -- {INTERNAL_INVARIANT_REMEDY}",
+                    )
+            return
+        for batch_path in batches_dir.glob("*.json"):
             batch = _read(batch_path, "batch record")
-            plan_path = plans / batch_path.name
+            plan_path = plans_dir / batch_path.name
             if not plan_path.is_file():
                 raise LedgerError(
                     f"batch has no immutable plan: {batch_path.name}",
@@ -2170,8 +2228,17 @@ class LifecycleLedger:
 
     @staticmethod
     def _validate_audit(root: Path) -> None:
-        for path in root.glob("*.json"):
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            if path.suffix != ".json":
+                raise LedgerError(
+                    f"ledger record has an unsupported file: {path.name}",
+                    remedy=f"remove or rename {path} to end in .json",
+                )
             record = _read(path, "ledger audit record")
+            if path.parent != root:
+                continue
             checksum = record.pop("record_sha256", None)
             expected = hashlib.sha256(_canonical(record).encode("utf-8")).hexdigest()
             if checksum != expected:

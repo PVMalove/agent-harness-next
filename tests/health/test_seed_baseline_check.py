@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -22,9 +23,18 @@ def install(tmp_path: Path, capability: str) -> Path:
     return root
 
 
+@pytest.fixture(scope="module")
+def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return install(
+        tmp_path_factory.mktemp("seed-baseline-check-template"), "engineering-suite"
+    )
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    return install(tmp_path, "engineering-suite")
+def repo(tmp_path: Path, _installed_template: Path) -> Path:
+    root = tmp_path / "project"
+    shutil.copytree(_installed_template, root, symlinks=True)
+    return root
 
 
 def check(repo: Path) -> JsonObject:

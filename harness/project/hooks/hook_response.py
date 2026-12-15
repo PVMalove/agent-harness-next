@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -381,6 +382,33 @@ def decide(
     )
 
 
+def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Прервать процесс hook и всех его потомков (включая Windows, где `proc.kill()` не трогает детей)."""
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=5,
+            )
+            return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
+        except OSError:
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
 def run_inner(
     command: Sequence[str], payload: bytes, timeout: Optional[float] = None
 ) -> Tuple[Optional[int], bytes, bytes]:
@@ -390,20 +418,33 @@ def run_inner(
     limit = INNER_TIMEOUT_SECONDS if timeout is None else timeout
     env = dict(os.environ, **{ENVELOPE_MARKER: "1"})
     try:
-        done = subprocess.run(
+        proc = subprocess.Popen(
             list(command),
-            input=payload,
-            capture_output=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=env,
-            check=False,
-            timeout=limit,
+            start_new_session=sys.platform != "win32",
         )
-    except subprocess.TimeoutExpired:
-        message = f"тайм-аут {limit} с: hook прерван"
-        return None, b"", message.encode("utf-8")
     except OSError as exc:
         return None, b"", f"{exc}".encode("utf-8", "replace")
-    return done.returncode, done.stdout, done.stderr
+    try:
+        stdout, stderr = proc.communicate(input=payload, timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(proc)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        message = f"тайм-аут {limit} с: hook прерван"
+        return None, b"", message.encode("utf-8")
+    return proc.returncode, stdout, stderr
 
 
 # Журнал срабатываний FMEA (ADR 0041, ADR 0046): формат описан в ``harness/fmea/triggers.py``,
