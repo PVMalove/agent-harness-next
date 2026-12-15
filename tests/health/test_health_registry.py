@@ -228,3 +228,7 @@ def test_a_crashing_fix_action_keeps_the_check_result_and_the_run_continues(
 
     assert [check.id for check in report.checks] == ["test.before", "test.after"]
     assert report.fixes_applied == []
+    assert len(report.fix_errors) == 1
+    assert "test.before" in report.fix_errors[0]
+    assert "OSError" in report.fix_errors[0]
+    assert "read-only" in report.fix_errors[0]

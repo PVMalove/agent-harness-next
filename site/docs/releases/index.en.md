@@ -11,6 +11,39 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.2.2 — 15 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 3 · Changed: 6 · Fixed: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: bugfix and wave-1 architecture release for context budgeting, orchestration, Gemini CLI, QA, and the web console. Recalibrated the `utf8-ascii-split-v3` token estimator (eliminating ~30× overestimation on Cyrillic text), bounded ADR precedent cards and disabled them when ADR memory is active, aligned effective role `context_limit` with explicit `max_tokens`, added early `review-deferred-evidence` pauses and `auto_retry_min_severity` filtering for carried review findings, defaulted Gemini ACP to `--sandbox=false` with timeout stderr diagnostics, added `qa log` and structured QA retry handoffs, replaced external `kill` calls in Rust test fixtures with `nix::sys::signal`, decomposed CLI/health/hooks/adapters, and migrated console jobs to async subprocesses with a bulkhead pool.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[CLI QA log reader]:** Added `coordinator.py qa log --dispatch <id> [--tail N]` reading `qa-artifacts/*.log` in both file-ledger and `harness-runtime` store epochs. (#1481)
+    - **[ADR precedent card policy limits]:** Added `max_precedent_cards` (5, `>= 0`) and `precedent_cards_max_tokens` (10000, `>= 0`) to `context_package_policy`, plus FMEA `context-package-precedent-cards-unbounded`. (#1473, #1477, #1478)
+    - **[Environment-deferred review criteria and early pause]:** Added optional `unverified_reason` (`environment` | `evidence-missing`) to `review.spec.criteria` and an early `no-automatic-route: review-deferred-evidence` pause (FMEA `review-unverifiable-criterion-developer-retry`) before spending a `developer-retry`. (#1479)
+
+    **Changed**
+
+    - **[Recalibrated `utf8-ascii-split-v3` token estimator]:** Updated `harness/token_estimator.py` coefficients to `0.365` / `0.450` tokens per UTF-8 byte instead of `7.008078` for non-ASCII bytes. (#1487)
+    - **[Effective role budget follows explicit `max_tokens`]:** Explicitly raising `max_tokens` above `context_limit` within window headroom automatically raises the effective `context_limit` with a config-load warning; admission refusal reports both ceilings and FMEA `context-package-exceeds-role-budget`. (#1486)
+    - **[Carried review findings filtered by threshold]:** `carried_items._review_findings` carries only findings at or above `auto_retry_min_severity` into `developer-retry`. (#1479)
+    - **[CLI, health, hooks, MCP, and shared adapter decomposition]:** Extracted `worker_common.py`, `adapters/base.py`, `git_worktrees.py`, `seed_install.py`, `checks/test_author.py`, `hooks/shell_parser.py`, and `orchestration/queries.py`; cleaned up `delivery_stats`, `memory`, and `gate_runner` (bounded QA command timeouts with `partial_result`, `LC_ALL=C`). (#1492, #1495, #1498)
+    - **[Async console subprocesses and bulkhead pool]:** Migrated console command execution to `asyncio.create_subprocess_exec`, isolated slow operations in `BlockingPool`, and offloaded `JobService` journal writes off the event loop with atomic phase/slot/cache finalization. (#1501)
+    - **[Test helper deduplication]:** Consolidated shared test fixtures and helpers into `_support`/`_helpers` modules and `tests/web/fake-socket.ts` without coverage loss. (#1503)
+
+    **Fixed**
+
+    - **[Strict ADR memory contract and FMEA propagation]:** Disabled heuristic `precedent_cards` whenever ADR project memory is active outside `--no-memory`, and preserved `exc.fmea` when wrapping `ContextPackageError` into `CoordinatorError`. (#1473, #1478)
+    - **[Gemini ACP startup timeout and stderr diagnostics]:** `gemini_worker.py` passes `--sandbox=false` by default and reports `stderr` tail, `REMEDY:`, and FMEA `gemini-acp-startup-timeout`. (#1480)
+    - **[Developer retry handoff after QA failure]:** Carried `failed_checks`, `blockers_details`, and `artifact` into non-review retry handoffs, and improved `concise_evidence(..., failed=True)` to surface failing tests and panics. (#1481)
+    - **[Gemini `test_author` health and test race]:** Routed Gemini `test_author` health checks through the Python adapter and eliminated a race condition in the Gemini worker SIGTERM test and ACP traces. (#1469, #1470)
+    - **[Rust test cleanup without external `kill`]:** Switched `supervisor` and `harness-runtime` test `Drop` fixtures from `Command::new("kill")` to `nix::sys::signal` (`killpg`/`kill`). (#1484)
+    - **[Hook, script, packaging, and Windows hardening]:** Closed shell-parser and `project.json` validation gaps, fixed cross-platform `bash` resolution on Windows, and added `git_worktrees.py` to `engineering-suite` resources (`CAPABILITIES.json`). (#1492, #1495)
+    - **[Follow-up batch verification route with empty risk diff]:** `_continues_a_candidate()` now checks `rebase.batch_base()`, `assess_risk()` reports FMEA `verification-route-empty-risk-diff` with `batch create --supersedes` recovery, and out-of-band commit verification is documented in `integration-route.md`. (#1505)
+
 ## v2.2.1 — 14 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.1">Open on GitHub</a></p>

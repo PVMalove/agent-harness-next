@@ -56,8 +56,10 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
 
     def save_trace():
         if trace_path:
-            with open(trace_path, "w", encoding="utf-8") as fh:
+            tmp_trace = f"{trace_path}.{os.getpid()}.tmp"
+            with open(tmp_trace, "w", encoding="utf-8") as fh:
                 json.dump(trace, fh)
+            os.replace(tmp_trace, trace_path)
 
     def send(msg):
         sys.stdout.write(json.dumps(msg) + "\\n")
@@ -193,6 +195,12 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
                 send({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
             else:
                 if scenario == "sleep_sigterm":
+                    ready_file = os.environ.get("FAKE_GEMINI_READY_FILE")
+                    if ready_file:
+                        tmp_ready = f"{ready_file}.{os.getpid()}.tmp"
+                        with open(tmp_ready, "w", encoding="utf-8") as fh:
+                            fh.write("ready\\n")
+                        os.replace(tmp_ready, ready_file)
                     time.sleep(30)
                 if scenario == "detached_stay_alive":
                     time.sleep(0.8)
@@ -387,6 +395,7 @@ def test_dry_run_emits_policy_and_command_without_yolo(tmp_path: Path) -> None:
     payload = json.loads(out)
     command = payload["command"]
     assert "--acp" in command
+    assert "--sandbox=false" in command
     assert "--policy" in command
     assert "--yolo" not in command
     assert "--approval-mode" not in command
@@ -595,10 +604,12 @@ def test_startup_failures_reject_before_task_and_release_skill_session(
 def test_sigterm_releases_skill_session_in_supervised_mode(tmp_path: Path) -> None:
     repo, worktree, brief_path, _staging, fake_bin = _make_fixture(tmp_path, supervised=True)
     trace_path = tmp_path / "trace-sigterm.json"
+    ready_path = tmp_path / "ready-sigterm.flag"
     env = {
         **os.environ,
         "FAKE_GEMINI_SCENARIO": "sleep_sigterm",
         "FAKE_GEMINI_TRACE": str(trace_path),
+        "FAKE_GEMINI_READY_FILE": str(ready_path),
     }
     proc = subprocess.Popen(
         [
@@ -621,11 +632,13 @@ def test_sigterm_releases_skill_session_in_supervised_mode(tmp_path: Path) -> No
     )
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        if trace_path.exists():
-            data = json.loads(trace_path.read_text(encoding="utf-8"))
-            if len([r for r in data["requests"] if r["method"] == "session/prompt"]) >= 2:
-                break
+        if ready_path.is_file() or proc.poll() is not None:
+            break
         time.sleep(0.05)
+    assert ready_path.is_file(), (
+        f"worker did not reach sleep_sigterm state (rc={proc.poll()}): "
+        f"stderr={proc.stderr.read() if proc.stderr else ''}"
+    )
     proc.send_signal(signal.SIGTERM)
     proc.wait(timeout=5)
     assert proc.returncode != 0

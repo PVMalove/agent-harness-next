@@ -5,7 +5,6 @@ historical host path."""
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,15 +15,9 @@ from harness.orchestration import container_executor, runtime_access
 from harness.orchestration.core.config import _execution_policy
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import dispatch as dispatch_workflow
+from tests._support.git import init_git_repo as _repo
 
 WORKER_ID = "sha256:" + "a" * 64
-
-
-def _repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    return repo
 
 
 def _config(*, operations: bool) -> JsonObject:

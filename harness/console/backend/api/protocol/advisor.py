@@ -23,6 +23,7 @@ _FIELDS: dict[str, frozenset[str]] = {
     ADVISOR_ASK_REQUEST: frozenset({"id", "type", "provider", "file", "path"}),
     ADVISOR_CANCEL_REQUEST: frozenset({"id", "type", "request_id"}),
 }
+ADVISOR_TYPES: frozenset[str] = frozenset(_FIELDS)
 PROVIDERS = frozenset({"codex", "claude", "gemini"})
 FILES = frozenset({"project.json", "orchestration.json"})
 MAX_PATH_PARTS = 8

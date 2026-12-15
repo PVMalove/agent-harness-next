@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from harness.json_types import JsonObject
-from tests.core.test_uninstall import git, harness
+from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 LOCK = ".harness/harness.lock"
 
@@ -22,9 +22,16 @@ def install(tmp_path: Path, capability: str) -> Path:
     return root
 
 
+@pytest.fixture(scope="module")
+def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return install(
+        tmp_path_factory.mktemp("seed-baseline-check-template"), "engineering-suite"
+    )
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    return install(tmp_path, "engineering-suite")
+def repo(tmp_path: Path, _installed_template: Path) -> Path:
+    return copy_installed_repo(_installed_template, tmp_path / "project")
 
 
 def check(repo: Path) -> JsonObject:

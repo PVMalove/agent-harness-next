@@ -226,6 +226,8 @@ Repo Map показывает tracked-файлы закреплённого ко
 | `context_package_policy.min_starting_files` | По умолчанию `5`: минимум стартовых файлов при ручной регистрации. |
 | `context_package_policy.max_starting_files` | По умолчанию `10`: максимум стартовых файлов. |
 | `context_package_policy.section_index_min_tokens` | По умолчанию `20000`: начиная с этого размера большой Markdown- или Python-файл может войти в пакет оглавлением или индексом символов с диапазонами строк. |
+| `context_package_policy.max_precedent_cards` | По умолчанию `5`: максимальное число эвристических карточек ADR-прецедентов в пакете без активной памяти по ADR (`0` отключает карточки). |
+| `context_package_policy.precedent_cards_max_tokens` | По умолчанию `10000`: максимальный бюджет токенов для эвристических карточек ADR-прецедентов (`0` отключает карточки). |
 
 Условия: `min_starting_files ≤ max_starting_files`, резерв меньше окна,
 `max_tokens ≤ context_window_tokens − reserved_prompt_tokens`. Если пакет всё равно не помещается,
@@ -255,7 +257,9 @@ Package такой конфиг отклонит. Успешная провер�
     "max_related_tests": 25,
     "min_starting_files": 5,
     "max_starting_files": 10,
-    "section_index_min_tokens": 20000
+    "section_index_min_tokens": 20000,
+    "max_precedent_cards": 5,
+    "precedent_cards_max_tokens": 10000
   }
 }
 ```

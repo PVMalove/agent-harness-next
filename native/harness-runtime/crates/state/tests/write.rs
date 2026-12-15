@@ -809,6 +809,14 @@ fn an_artifact_written_twice_with_the_same_bytes_is_the_same_evidence() {
         )
         .unwrap();
     assert_eq!(sha, sha256_hex(b"line\n"));
+    let snapshot = state::read::open(&repo.state()).unwrap();
+    let wanted = state::read::wanted(Some(&json!({"paths": [path]})), &[]).unwrap();
+    let answer = snapshot.answer(&wanted).unwrap();
+    assert_eq!(
+        answer.records.get(path),
+        Some(&json!({"content": "line\n", "sha256": sha}))
+    );
+    snapshot.close();
     let tail = audit_tail(&repo, 2);
     assert!(
         tail.iter()

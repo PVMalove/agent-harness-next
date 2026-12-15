@@ -37,6 +37,7 @@ from harness.json_types import JsonObject
 from ._asgi_ws import AsgiWebSocket
 from ._screen_facts import Facts, service
 from .test_server_screens import PORT, TOKEN, Runtime, _read
+from tests.console._label_helpers import idle_executor as _idle
 
 # The drift states harness.overview names and the label each route shows (`harness/format.ts`).
 DRIFT_LABELS = {
@@ -208,12 +209,6 @@ class _Facts(Facts):
     def maintenance(self, repo: Path, /) -> dict[str, object]:
         self._count("maintenance")
         return {"maintenance": _maintenance().to_payload(), "error": ""}
-
-
-async def _idle(
-    argv: object, *, cwd: Path, on_output: object, cancel_event: object
-) -> int:
-    return 0
 
 
 def _runtime(tmp_path: Path) -> Runtime:

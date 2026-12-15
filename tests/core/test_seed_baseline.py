@@ -13,7 +13,7 @@ import pytest
 
 from harness.bin.harness import write_lock
 from harness.json_types import JsonObject
-from tests.core.test_uninstall import git, harness
+from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 LOCK = ".harness/harness.lock"
 SEED_FOLDERS = (".harness/instructions", ".claude/hooks", ".claude/rules", ".claude/agents")
@@ -22,14 +22,20 @@ RULE = ".claude/rules/token-efficiency.md"
 OLD_BYTES = b"# old seed release\n"
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    root = tmp_path / "project"
+@pytest.fixture(scope="module")
+def _installed_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One `harness init --capability engineering-suite` tree per module, copied per test."""
+    root = tmp_path_factory.mktemp("seed-baseline-template") / "project"
     root.mkdir()
     git(root, "init", "-b", "main")
     result = harness("init", str(root), "--capability", "engineering-suite")
     assert result.returncode == 0, result.stderr
     return root
+
+
+@pytest.fixture
+def repo(tmp_path: Path, _installed_template: Path) -> Path:
+    return copy_installed_repo(_installed_template, tmp_path / "project")
 
 
 def sha(data: bytes) -> str:

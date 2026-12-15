@@ -8,17 +8,11 @@ file generation; a store that does not answer is ``WorkerLedgerUnavailable``.
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from harness.orchestration.core.constants import STATE_REL
-from harness.orchestration.ledger.lifecycle import LifecycleLedger, store_is_authority
-from harness.orchestration.runtime_client import (
-    RuntimeClient,
-    RuntimeClientError,
-    read_state,
-)
+from harness.orchestration.runtime_client import RuntimeClient, read_state
 from harness.orchestration.worker_observation import (
     checkpoint_view,
     dispatch_checkpoint_ids,
@@ -35,6 +29,7 @@ from harness.orchestration.worker_observation import (
 from ..application.ports import WorkerLedgerUnavailable
 from ...kernel.execution_facts import ExecutionSummary, observe_execution
 from ..domain.worker_steps import WorkerFacts, valid_dispatch_id
+from .state_store import read_store_records
 
 # A short read: a page of steps is asked for every second.
 STORE_READ_SECONDS = 2
@@ -42,31 +37,15 @@ STORE_READ_SECONDS = 2
 
 def _records(repo: Path, paths: Sequence[str]) -> dict[str, Mapping[str, object]]:
     """The ledger records at ``paths`` (``<collection>/<id>.json``) that exist and are objects."""
-    state = repo / STATE_REL
-    if store_is_authority(state):
-        try:
-            raw = read_state(
-                RuntimeClient(repo),
-                {"collections": [], "paths": list(paths)},
-                operation_id=f"console.worker-steps-{uuid.uuid4().hex}",
-                timeout_seconds=STORE_READ_SECONDS,
-            ).records
-        except RuntimeClientError as exc:
-            raise WorkerLedgerUnavailable(f"{exc.code}: {exc.message}") from None
-        return {
-            path: record
-            for path, record in raw.items()
-            if path in paths and isinstance(record, dict)
-        }
-    root = LifecycleLedger(state).records_root_lenient()
-    if root is None:
-        return {}
-    found: dict[str, Mapping[str, object]] = {}
-    for path in paths:
-        record = LifecycleLedger.read_record_lenient(root / path)
-        if record is not None:
-            found[path] = record
-    return found
+    return read_store_records(
+        repo,
+        paths,
+        operation_prefix="console.worker-steps",
+        timeout_seconds=STORE_READ_SECONDS,
+        unavailable_error=WorkerLedgerUnavailable,
+        client_factory=RuntimeClient,
+        state_reader=read_state,
+    )
 
 
 def read_worker_facts(repo: Path, dispatch_id: str) -> WorkerFacts | None:

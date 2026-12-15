@@ -35,6 +35,7 @@ from .api.request_router import RequestRouter
 from .application.advisor import AdvisorService
 from .application.decisions import DecisionService
 from .application.events import POLL_INTERVAL_SECONDS, OrchestrationEvents
+from .application.executors import BlockingPool
 from .application.jobs import JobService
 from .application.live_steps import POLL_SECONDS as STEPS_POLL_SECONDS
 from .application.live_steps import LiveSteps
@@ -122,6 +123,7 @@ def snapshot_service(
     clock: Clock | None = None,
     collect: HomeCollector | None = None,
     collect_online: HomeCollector | None = None,
+    slow_executor: BlockingPool | None = None,
 ) -> SnapshotService:
     """The Home snapshot service; a port left out gets its infrastructure adapter."""
     return SnapshotService(
@@ -134,6 +136,7 @@ def snapshot_service(
             if collect_online is None
             else collect_online
         ),
+        slow_executor=slow_executor,
     )
 
 
@@ -162,6 +165,7 @@ def screen_service(
     skill_profiles: SkillProfilesCollector | None = None,
     batch_commits: BatchCommitsReader | None = None,
     context_map: ContextMapReader | None = None,
+    slow_executor: BlockingPool | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
     facts = CoordinatorFacts()
@@ -198,9 +202,14 @@ def screen_service(
         ),
         batch_commits=read_batch_commits if batch_commits is None else batch_commits,
         context_map=read_context_map if context_map is None else context_map,
+        slow_executor=slow_executor,
         board=(
             TaskBoardService(
-                repo, clock=clock, reader=TrackerBoardReader(), ledger=ledger
+                repo,
+                clock=clock,
+                reader=TrackerBoardReader(),
+                ledger=ledger,
+                executor=slow_executor,
             )
             if board is None
             else board
@@ -387,6 +396,7 @@ class Composition:
     steps: LiveSteps
     router: RequestRouter
     discovery: Callable[[Path], Discovery]
+    slow_pool: BlockingPool | None = None
 
 
 def compose(
@@ -401,17 +411,23 @@ def compose(
     steps: LiveSteps | None = None,
 ) -> Composition:
     """The services of one console server, with the given ones kept, and its request router."""
-    snapshots = snapshots or snapshot_service(repo)
+    slow_pool = BlockingPool()
+    snapshots = snapshots or snapshot_service(repo, slow_executor=slow_pool)
     jobs = jobs or job_service(repo)
     decisions = decisions or decision_service(repo)
     events = events or orchestration_events(repo)
-    screens = screens or screen_service(repo)
+    screens = screens or screen_service(repo, slow_executor=slow_pool)
     workers = workers or worker_steps_query(repo)
     steps = steps or live_steps(events, workers)
     # A finished configuration write makes the cached configuration digests stale. Tests may
     # hand in stand-ins for the services.
     if isinstance(jobs, JobService) and isinstance(screens, ScreenService):
         jobs.on_finished(screens.job_finished)
+    if isinstance(events, OrchestrationEvents):
+        if isinstance(screens, ScreenService):
+            events.on_events(screens.orchestration_changed)
+        if isinstance(snapshots, SnapshotService):
+            events.on_events(snapshots.invalidate)
     return Composition(
         snapshots,
         jobs,
@@ -429,7 +445,8 @@ def compose(
             workers,
             steps,
             HomeActivityQuery(events, now=utc_now_iso),
-            advisor=AdvisorService(CliAdvisor(repo)),
+            advisor=AdvisorService(CliAdvisor(repo), executor=slow_pool),
         ),
         Discovery,
+        slow_pool,
     )

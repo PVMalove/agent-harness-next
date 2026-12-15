@@ -332,10 +332,12 @@
     "max_related_tests": 25,
     "min_starting_files": 5,
     "max_starting_files": 10,
-    "section_index_min_tokens": 20000
+    "section_index_min_tokens": 20000,
+    "max_precedent_cards": 5,
+    "precedent_cards_max_tokens": 10000
   },
   "adaptive_continuation_policy": {
-    "context_limit": 200000,
+    "context_limit": 260000,
     "tdd_cycle_count": 5,
     "failure_log_bytes": 50000,
     "context_warn_ratio": 0.75

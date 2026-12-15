@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import type { JobEvent } from "../../harness/console/frontend/src/ws/client";
 import {
   JOB_ERROR_LABELS,
@@ -10,24 +9,15 @@ import {
 } from "../../harness/console/frontend/src/ws/jobs";
 import type { LocalJob } from "../../harness/console/frontend/src/ws/jobs";
 import catalog from "../../harness/console/frontend/src/i18n/catalog.json";
-import { CANCEL_REASON, COMMANDS, FakeSocket, ManualClock, jobReply, jobSnapshot } from "./fake-socket";
+import { CANCEL_REASON, COMMANDS, FakeSocket, jobReply, jobSnapshot, openConsoleClient } from "./fake-socket";
 
 const fragment = (n: number) => ({ channel: "stdout", text: `line ${n}\n` });
 const lines = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => fragment(from + index));
 
 function setup() {
-  const clock = new ManualClock();
   const events: JobEvent[] = [];
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:4242/ws",
-    WebSocket: FakeSocket,
-    timers: clock,
-    probeHealth: async () => false,
-  });
-  client.subscribeJobs((event) => events.push(event));
-  client.start();
-  FakeSocket.last.open();
+  const { clock, client } = openConsoleClient((c) => c.subscribeJobs((event) => events.push(event)));
   return { clock, events, client };
 }
 

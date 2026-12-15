@@ -378,8 +378,14 @@ def _lock_of(value: object) -> tuple[JsonObject | None, str | None]:
 class ConsoleClient:
     """One open connection to a console server."""
 
-    def __init__(self, connection: ClientConnection) -> None:
+    def __init__(
+        self,
+        connection: ClientConnection,
+        *,
+        endpoint: ServerEndpoint | None = None,
+    ) -> None:
         self._connection = connection
+        self._endpoint = endpoint
         self._lock = threading.Lock()
         self._next_id = 0
 
@@ -420,7 +426,111 @@ class ConsoleClient:
             raise ServerUnavailable(
                 f"сервер консоли не завершил подключение ({type(exc).__name__})"
             ) from None
-        return cls(connection)
+        return cls(connection, endpoint=endpoint)
+
+    def subscribe_orchestration(
+        self,
+        on_events: Callable[[list[dict[str, object]]], None],
+    ) -> Callable[[], None]:
+        """Follow ``orchestration.subscribe`` on a dedicated background WebSocket connection.
+
+        Running on its own connection avoids blocking request/reply calls that hold ``self._lock``.
+        Returns a stop callable that closes the background connection cleanly.
+        """
+        endpoint = self._endpoint
+        if endpoint is None:
+            return lambda: None
+        stopped = threading.Event()
+        active_conn: list[ClientConnection | None] = [None]
+        conn_lock = threading.Lock()
+
+        def loop() -> None:
+            from websockets.sync.client import connect
+
+            cursor: str | None = None
+            while not stopped.is_set():
+                conn: ClientConnection | None = None
+                try:
+                    conn = connect(
+                        f"ws://127.0.0.1:{endpoint.port}/ws",
+                        proxy=None,
+                        compression=None,
+                        origin=None,
+                        max_size=MESSAGE_LIMIT,
+                        additional_headers={"Authorization": "Bearer " + endpoint.token},
+                        open_timeout=OPEN_TIMEOUT,
+                        close_timeout=CLOSE_TIMEOUT,
+                        legacy=True,
+                    )
+                    with conn_lock:
+                        active_conn[0] = conn
+                    if stopped.is_set():
+                        break
+                    req: dict[str, object] = {
+                        "id": "tui-orch-sub",
+                        "type": "orchestration.subscribe",
+                    }
+                    if cursor is not None:
+                        req["cursor"] = cursor
+                    conn.send(json.dumps(req))
+                    while not stopped.is_set():
+                        try:
+                            raw = conn.recv(timeout=1.0)
+                        except TimeoutError:
+                            continue
+                        if not isinstance(raw, str):
+                            continue
+                        try:
+                            reply = json.loads(raw)
+                        except ValueError:
+                            continue
+                        if not isinstance(reply, dict) or reply.get("type") != "orchestration.subscribe":
+                            continue
+                        if reply.get("ok") is not True:
+                            err = reply.get("error")
+                            if isinstance(err, dict) and err.get("code") == "cursor_expired":
+                                cursor = None
+                                break
+                            break
+                        next_cursor = reply.get("cursor")
+                        if isinstance(next_cursor, str):
+                            cursor = next_cursor
+                        if reply.get("kind") == "events":
+                            items = reply.get("events")
+                            if isinstance(items, list) and items:
+                                on_events([e for e in items if isinstance(e, dict)])
+                except Exception:
+                    pass
+                finally:
+                    with conn_lock:
+                        if active_conn[0] is conn:
+                            active_conn[0] = None
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                if not stopped.is_set():
+                    stopped.wait(1.0)
+
+        thread = threading.Thread(
+            target=loop,
+            name="tui-orchestration-events",
+            daemon=True,
+        )
+        thread.start()
+
+        def stop() -> None:
+            stopped.set()
+            with conn_lock:
+                conn = active_conn[0]
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+        return stop
 
     def home(self, *, force: bool = False, online: bool = False) -> HomeSnapshot:
         """The Home snapshot with every problem whole; `force` rebuilds the cached one, `online`

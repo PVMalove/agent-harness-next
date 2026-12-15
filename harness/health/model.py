@@ -49,6 +49,7 @@ class Report:
     online: bool
     checks: list[CheckResult] = field(default_factory=list)
     fixes_applied: list[str] = field(default_factory=list)
+    fix_errors: list[str] = field(default_factory=list)
 
     def summary(self) -> dict[str, int]:
         """Подсчитать количество проверок по каждому из возможных статусов."""

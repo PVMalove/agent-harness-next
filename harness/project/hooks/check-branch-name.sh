@@ -12,36 +12,69 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
-BRANCH="$(printf '%s' "$INPUT" | "$PY" -c '
-import json, shlex, sys
+BRANCH_AND_CWD="$(printf '%s' "$INPUT" | "$PY" -c '
+import json, re, shlex, sys
 try:
-    data = json.load(open(0, encoding="utf-8", errors="ignore"))
-    cmd = data.get("tool_input", {}).get("command", "")
-    if not isinstance(cmd, str):
-        sys.exit(0)
+    data = json.load(open(0, encoding="utf-8"))
+except (ValueError, OSError, UnicodeDecodeError) as exc:
+    sys.stderr.write(f"[branch-name] Не удалось разобрать входной JSON хука: {exc}\n")
+    sys.exit(2)
+if not isinstance(data, dict):
+    sys.stderr.write("[branch-name] Входной JSON хука должен быть объектом.\n")
+    sys.exit(2)
+cwd = data.get("cwd")
+cwd_out = cwd if isinstance(cwd, str) else ""
+tool_input = data.get("tool_input")
+cmd = tool_input.get("command", "") if isinstance(tool_input, dict) else ""
+if not isinstance(cmd, str):
+    sys.stdout.write("\t" + cwd_out)
+    sys.exit(0)
+try:
     tokens = shlex.split(cmd)
-    for i, t in enumerate(tokens):
-        if t in ("checkout", "switch") and i > 0 and tokens[i-1] == "git":
-            for j in range(i+1, len(tokens)):
-                if tokens[j] in ("-b", "-B", "-c", "-C", "--create", "--force-create") and j + 1 < len(tokens):
-                    sys.stdout.write(tokens[j+1])
-                    sys.exit(0)
-except Exception:
-    pass
-')"
+except ValueError as exc:
+    if re.search(r"\bgit\b.*\b(checkout|switch)\b", cmd, re.DOTALL):
+        sys.stderr.write(f"[branch-name] Не удалось разобрать git-команду создания ветки: {exc}\n")
+        sys.exit(2)
+    sys.stdout.write("\t" + cwd_out)
+    sys.exit(0)
+branch = ""
+for i, t in enumerate(tokens):
+    if t in ("checkout", "switch") and i > 0 and tokens[i-1] == "git":
+        for j in range(i+1, len(tokens)):
+            if tokens[j] in ("-b", "-B", "-c", "-C", "--create", "--force-create") and j + 1 < len(tokens):
+                branch = tokens[j+1]
+                break
+        if branch:
+            break
+sys.stdout.write(branch + "\t" + cwd_out)
+')" || exit 2
+
+BRANCH="${BRANCH_AND_CWD%%	*}"
+PAYLOAD_CWD="${BRANCH_AND_CWD#*	}"
 
 if [ -n "$BRANCH" ]; then
-  REPO_DIR="${CLAUDE_PROJECT_DIR:-.}"
+  REPO_DIR="${GEMINI_PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-${PAYLOAD_CWD:-.}}}"
   PROJECT_JSON="$REPO_DIR/.harness/project.json"
-  PATTERN="$( [ -f "$PROJECT_JSON" ] && "$PY" -c '
+  PATTERN=""
+  if [ -f "$PROJECT_JSON" ]; then
+    PATTERN="$("$PY" -c '
 import json, sys
 try:
-    with open(sys.argv[1], encoding="utf-8", errors="ignore") as f:
+    with open(sys.argv[1], encoding="utf-8") as f:
         data = json.load(f)
-        sys.stdout.write(str(data.get("branch_pattern", "")))
-except Exception:
-    pass
-' "$PROJECT_JSON" )"
+except (OSError, ValueError, UnicodeDecodeError) as exc:
+    sys.stderr.write(f"[branch-name] Не удалось прочитать .harness/project.json: {exc}\n")
+    sys.exit(2)
+if not isinstance(data, dict):
+    sys.stderr.write("[branch-name] .harness/project.json должен содержать JSON-объект.\n")
+    sys.exit(2)
+raw_pattern = data.get("branch_pattern", "")
+if raw_pattern is not None and not isinstance(raw_pattern, str):
+    sys.stderr.write("[branch-name] Поле branch_pattern в .harness/project.json должно быть строкой.\n")
+    sys.exit(2)
+sys.stdout.write(raw_pattern or "")
+' "$PROJECT_JSON")" || exit 2
+  fi
   PATTERN=${PATTERN:-^feature/issue-[0-9]+-.+}
 
   if ! echo "$BRANCH" | grep -qE "$PATTERN"; then

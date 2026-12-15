@@ -21,6 +21,8 @@ else:
     sys.dont_write_bytecode = True
     try:
         import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+        if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
+            raise ImportError("pr_commands.py is truncated")
     except Exception as exc:
         # A missing or partial copy (SyntaxError, any import-time failure) must block, not
         # fail open; missing names fail later inside main(), which also exits 2.

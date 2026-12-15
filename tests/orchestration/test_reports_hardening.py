@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,33 +11,7 @@ import pytest
 from harness.orchestration.core.constants import CHECKPOINT_NO_CONTEXT_PACKAGE
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import reports
-
-
-def _git(repo: Path, *arguments: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *arguments],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    ).stdout.strip()
-
-
-def _commit(repo: Path, path: str) -> str:
-    (repo / path).write_text(f"{path}\n", encoding="utf-8")
-    _git(repo, "add", path)
-    _git(
-        repo,
-        "-c",
-        "user.name=Harness Test",
-        "-c",
-        "user.email=harness-test@example.invalid",
-        "commit",
-        "-q",
-        "-m",
-        f"add {path}",
-    )
-    return _git(repo, "rev-parse", "HEAD")
+from tests._support.git import commit_file as _commit, run_git as _git
 
 
 @pytest.fixture

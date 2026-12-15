@@ -8,7 +8,9 @@ integration tip with a textual conflict, and the route hands it to a conflict-re
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -63,13 +65,16 @@ class ResolverFixture(unittest.TestCase):
             pass
         (self.worktree / CONFLICT_FILE).write_text(content, encoding="utf-8")
         _git(self.worktree, "add", "-A")
-        _git(
-            self.worktree,
-            "-c",
-            "core.editor=true",
-            "rebase",
-            "--continue",
+        continued = subprocess.run(
+            ["git", "-C", str(self.worktree), "-c", "core.editor=true", "rebase", "--continue"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, "GIT_EDITOR": "true"},
+            check=False,
         )
+        if continued.returncode != 0:
+            raise RuntimeError(f"git rebase --continue: {continued.stderr}")
         return _git(self.worktree, "rev-parse", "HEAD")
 
     # -- coordinator ----------------------------------------------------------------------------

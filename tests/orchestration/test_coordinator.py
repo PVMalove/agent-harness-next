@@ -80,6 +80,8 @@ from harness.orchestration.workflow import batch as batch_module
 from harness.orchestration.workflow import context_package as context_package_module
 from harness.orchestration.workflow import delivery
 
+from tests.core.test_uninstall import copy_installed_repo
+
 from .legacy_state import file_ledger_source, runs_on_file_ledger, seed_file_ledger
 from .runtime_store_support import (
     StoreRecords,
@@ -1447,8 +1449,9 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
     def test_dispatch_admission_rejects_a_context_package_above_the_role_context_budget(
         self,
     ) -> None:
-        """`context_package_policy.max_tokens` may exceed the role's `context_limit`; the package
-        must still fit the brief's `context_budget`, at `propose` and at `create`."""
+        """When the built Context Package exceeds the effective role budget, admission rejects
+        both `propose` and `create` with both ceilings and FMEA `context-package-exceeds-role-budget`
+        (#1486), without blaming `expected_files` when `max_tokens > context_limit`."""
         self._configure_project(adaptive_continuation_policy={"context_limit": 1})
         batch = self._create_batch()
         self._approve_batch(batch["batch_id"])
@@ -1461,7 +1464,11 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
             caught.exception.message,
             r"^Context Package estimate \d+ tokens exceeds the architect context budget of 1 tokens",
         )
-        self.assertIn("expected_files", caught.exception.remedy)
+        self.assertIn("context_limit=1", caught.exception.message)
+        self.assertIn("max_tokens=200000", caught.exception.message)
+        self.assertNotIn("expected_files", caught.exception.message)
+        self.assertIs(caught.exception.fmea, FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET)
+        self.assertIn("context_package_policy.max_tokens", caught.exception.remedy)
         self.assertIn("context_limit", caught.exception.remedy)
 
         with self.assertRaises(coordinator.CoordinatorError):
@@ -1473,6 +1480,56 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
                     **fields,
                 )
             )
+
+    def test_dispatch_effective_context_limit_follows_explicit_max_tokens_and_warns(
+        self,
+    ) -> None:
+        """Raising `context_package_policy.max_tokens` above `adaptive_continuation_policy.context_limit`
+        (within window headroom) raises the effective role budget across dispatch admission, the brief,
+        frozen context pressure thresholds, and context advisory, while warning on config load (#1486)."""
+        self._configure_project(
+            context_package_policy={
+                "max_tokens": 260_000,
+                "context_window_tokens": 300_000,
+                "reserved_prompt_tokens": 20_000,
+            },
+            adaptive_continuation_policy={
+                "context_limit": 240_000,
+                "context_warn_ratio": 0.8,
+            },
+        )
+        batch = self._create_batch()
+        self._approve_batch(batch["batch_id"])
+
+        with self.assertLogs("harness.orchestration.core.config", level="WARNING") as logs:
+            dispatch = self._create_architect_dispatch(batch["batch_id"])
+
+        warning_output = "\n".join(logs.output)
+        self.assertIn("WARN:", warning_output)
+        self.assertIn("240000", warning_output)
+        self.assertIn("260000", warning_output)
+        self.assertEqual(dispatch["brief"]["context_budget"], 260_000)
+        pressure_policy = dispatch["brief"]["orchestration_policy"]["context_pressure"]
+        self.assertEqual(
+            pressure_policy,
+            {"context_limit": 260_000, "warning_ratio": 0.8},
+        )
+        from harness.orchestration.core import config as core_config
+
+        loaded = core_config._config(self.repo)
+        self.assertEqual(
+            core_config._context_advisory(loaded, 200_000),
+            {"level": "ok", "limit": 260_000, "warn_at": 208_000, "observed": 200_000},
+        )
+        self.assertEqual(
+            core_config._context_advisory(loaded, 210_000),
+            {
+                "level": "warn",
+                "limit": 260_000,
+                "warn_at": 208_000,
+                "observed": 210_000,
+            },
+        )
 
     def test_dispatch_admission_without_a_repo_map_policy_never_blocks_on_degradation(
         self,
@@ -2081,7 +2138,7 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         template = self._template_root()
         for name in ("origin.git", "work"):
-            shutil.copytree(template / name, self.tmp / name, symlinks=True)
+            copy_installed_repo(template / name, self.tmp / name)
         self.repo = self.tmp / "work"
         # Git spells the path in its config its own way (forward slashes on Windows), so the
         # origin of the copy is set through Git rather than by rewriting the config text.

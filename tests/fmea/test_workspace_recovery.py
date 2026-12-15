@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.core.workspace import (
@@ -16,13 +15,7 @@ from harness.orchestration.core.workspace import (
     _reject_non_english,
     _require_writable_worktree,
 )
-
-
-def _assert_fmea(error: CoordinatorError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 
 
 def _repo(path: Path) -> Path:

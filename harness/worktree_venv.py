@@ -39,7 +39,7 @@ def link_worktree_venv(repo: Path, worktree: Path) -> dict[str, object]:
             "create it with git worktree add and pass its path",
         )
     source = main / VENV_REL
-    if not (source.is_dir() and not source.is_symlink()):
+    if source.is_symlink() or not source.is_dir():
         raise WorktreeVenvError(
             f"main checkout has no venv at '{source}'",
             f"run make bootstrap in {main}",

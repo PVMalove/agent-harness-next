@@ -37,6 +37,26 @@ class StartContext:
     expand_imports: bool
     agents_dir: str | None
     rules_dir: str = ".claude/rules"
+    outside_context_paths: tuple[str, ...] = ()
+
+
+def _format_hook_entry(command: str, *, flat_hooks: bool) -> JsonObject:
+    if flat_hooks:
+        return {"command": command}
+    return {"hooks": [{"type": "command", "command": command}]}
+
+
+def _extract_hook_commands(entry: object, *, flat_hooks: bool) -> set[str]:
+    if not isinstance(entry, dict):
+        return set()
+    handlers = [entry] if flat_hooks else entry.get("hooks", [])
+    if not isinstance(handlers, list):
+        return set()
+    return {
+        handler["command"]
+        for handler in handlers
+        if isinstance(handler, dict) and isinstance(handler.get("command"), str)
+    }
 
 
 @dataclass(frozen=True)
@@ -61,21 +81,10 @@ class NativeAdapter:
         return self.guard_config
 
     def hook(self, command: str) -> JsonObject:
-        if self.flat_hooks:
-            return {"command": command}
-        return {"hooks": [{"type": "command", "command": command}]}
+        return _format_hook_entry(command, flat_hooks=self.flat_hooks)
 
     def commands(self, entry: object) -> set[str]:
-        if not isinstance(entry, dict):
-            return set()
-        handlers = [entry] if self.flat_hooks else entry.get("hooks", [])
-        if not isinstance(handlers, list):
-            return set()
-        return {
-            handler["command"]
-            for handler in handlers
-            if isinstance(handler, dict) and isinstance(handler.get("command"), str)
-        }
+        return _extract_hook_commands(entry, flat_hooks=self.flat_hooks)
 
 
 CANONICAL_EVENTS = {
@@ -103,7 +112,12 @@ NATIVE_ADAPTERS = (
             "в linked worktree без ссылки .claude/skills Claude Code находит полный набор "
             "скиллов main checkout через Git (ADR 0044, H4)",
         ),
-        start_context=StartContext("CLAUDE.md", expand_imports=True, agents_dir=".claude/agents"),
+        start_context=StartContext(
+            "CLAUDE.md",
+            expand_imports=True,
+            agents_dir=".claude/agents",
+            outside_context_paths=("~/.claude/CLAUDE.md", "~/.claude/skills"),
+        ),
     ),
     NativeAdapter(
         "codex",
@@ -116,7 +130,12 @@ NATIVE_ADAPTERS = (
         invocation_hides_metadata=True,
         # H4 для Codex опровергнута.
         profile_isolation=ProfileIsolation(ISOLATION_VERIFIED),
-        start_context=StartContext("AGENTS.md", expand_imports=False, agents_dir=None),
+        start_context=StartContext(
+            "AGENTS.md",
+            expand_imports=False,
+            agents_dir=None,
+            outside_context_paths=("~/.agents/skills",),
+        ),
     ),
     NativeAdapter(
         "gemini",
@@ -129,7 +148,12 @@ NATIVE_ADAPTERS = (
         # но linked worktree видит только локальный .agents/skills (H4 опровергнута).
         invocation_hides_metadata=False,
         profile_isolation=ProfileIsolation(ISOLATION_VERIFIED),
-        start_context=StartContext("GEMINI.md", expand_imports=True, agents_dir=".gemini/agents"),
+        start_context=StartContext(
+            "GEMINI.md",
+            expand_imports=True,
+            agents_dir=".gemini/agents",
+            outside_context_paths=("~/.gemini/GEMINI.md", "~/.agents/skills"),
+        ),
     ),
     NativeAdapter(
         "cursor",
@@ -171,21 +195,10 @@ class RuntimeHookDriver:
         return (event, tool)
 
     def hook_entry(self, command: str) -> JsonObject:
-        if self.flat_hooks:
-            return {"command": command}
-        return {"hooks": [{"type": "command", "command": command}]}
+        return _format_hook_entry(command, flat_hooks=self.flat_hooks)
 
     def parse_commands(self, entry: object) -> set[str]:
-        if not isinstance(entry, dict):
-            return set()
-        handlers = [entry] if self.flat_hooks else entry.get("hooks", [])
-        if not isinstance(handlers, list):
-            return set()
-        return {
-            handler["command"]
-            for handler in handlers
-            if isinstance(handler, dict) and isinstance(handler.get("command"), str)
-        }
+        return _extract_hook_commands(entry, flat_hooks=self.flat_hooks)
 
 
 GEMINI_CANONICAL_TO_NATIVE: tuple[tuple[EventTool, EventTool], ...] = (
@@ -271,3 +284,8 @@ RUNTIME_HOOK_DRIVERS: tuple[RuntimeHookDriver, ...] = (
 RUNTIME_HOOK_DRIVER_BY_RUNTIME: dict[str, RuntimeHookDriver] = {
     driver.runtime: driver for driver in RUNTIME_HOOK_DRIVERS
 }
+
+OBSERVED_HOOK_RUNTIMES: tuple[str, ...] = (
+    *(driver.runtime for driver in RUNTIME_HOOK_DRIVERS),
+    "unknown",
+)

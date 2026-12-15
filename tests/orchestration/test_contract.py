@@ -792,6 +792,54 @@ class ContextWindowPolicyTests(unittest.TestCase):
             ),
         )
 
+    def test_partial_max_tokens_is_checked_against_default_window_headroom(self) -> None:
+        message = "orchestration context_package_policy.max_tokens must fit inside context_window_tokens minus reserved_prompt_tokens"
+        self.assertIn(message, self._problems({"max_tokens": 240_000}))
+        self.assertNotIn(message, self._problems({"max_tokens": 230_000}))
+        self.assertIn(
+            "orchestration context_package_policy.reserved_prompt_tokens must be below context_window_tokens",
+            self._problems({"reserved_prompt_tokens": 250_000}),
+        )
+
+    def test_context_limit_warning_fires_when_explicit_limit_is_below_explicit_max_tokens(
+        self,
+    ) -> None:
+        warnings = contract.context_limit_warnings(
+            {
+                "context_package_policy": {
+                    "max_tokens": 260_000,
+                    "context_window_tokens": 300_000,
+                    "reserved_prompt_tokens": 20_000,
+                },
+                "adaptive_continuation_policy": {"context_limit": 240_000},
+            }
+        )
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("240000", warnings[0])
+        self.assertIn("260000", warnings[0])
+        self.assertEqual(
+            contract.context_limit_warnings(
+                {
+                    "context_package_policy": {"max_tokens": 230_000},
+                    "adaptive_continuation_policy": {"context_limit": 240_000},
+                }
+            ),
+            [],
+        )
+        self.assertEqual(
+            contract.context_limit_warnings(
+                {
+                    "context_package_policy": {
+                        "max_tokens": 290_000,
+                        "context_window_tokens": 300_000,
+                        "reserved_prompt_tokens": 20_000,
+                    },
+                    "adaptive_continuation_policy": {"context_limit": 240_000},
+                }
+            ),
+            [],
+        )
+
 
 class LowRiskEligibilityTests(unittest.TestCase):
     def test_nothing_is_eligible_until_the_project_names_low_risk_paths(self) -> None:

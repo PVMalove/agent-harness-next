@@ -841,7 +841,7 @@ def test_launch_kills_on_timeout(project: Path) -> None:
         _plain(REPORT_CHILD + "import time; time.sleep(60)"),
         env={},
         log=project / "log.txt",
-        timeout=0.5,
+        timeout=2.0,
     )
     assert result == runner.Launch(started=True, exit_code=None, timed_out=True)
 

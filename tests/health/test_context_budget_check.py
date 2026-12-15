@@ -57,7 +57,7 @@ def test_without_a_budget_the_check_is_ok_with_totals_and_a_hint(tmp_path: Path)
     assert result.status == "ok"
     assert f"claude/full {totals['claude/full']}" in result.message
     assert f"codex/full {totals['codex/full']}" in result.message
-    assert "utf8-ascii-split-v2" in result.message
+    assert "utf8-ascii-split-v3" in result.message
     assert "бюджет не задан: задайте budget.total_tokens или budget.profiles" in result.message
     assert ".harness/skill-profiles.json" in result.message
     assert result.fix is None

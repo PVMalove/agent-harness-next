@@ -219,7 +219,7 @@ def _adapter_removal_plan(
     remove: list[UninstallItem] = []
     skipped: list[dict[str, str]] = []
     for path in sorted(root.rglob("*")):
-        if path.is_dir() and not path.is_symlink():
+        if not path.is_symlink() and path.is_dir():
             continue
         relative = path.relative_to(repo).as_posix()
         problem = adapter_problem(repo, relative, hashes.get(relative))
@@ -416,8 +416,8 @@ def apply_uninstall(
     for relative in _PRUNE_DIRS:
         directory = checkout / relative
         if (
-            directory.is_dir()
-            and not directory.is_symlink()
+            not directory.is_symlink()
+            and directory.is_dir()
             and not any(directory.iterdir())
         ):
             directory.rmdir()

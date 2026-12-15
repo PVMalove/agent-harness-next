@@ -30,9 +30,10 @@ import os
 import re
 import subprocess
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple, Protocol, cast
 from urllib.parse import quote
@@ -181,6 +182,16 @@ def _moment(value: object) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+@lru_cache(maxsize=2048)
+def _same_path_cached(recorded: str, repo_str: str) -> bool:
+    if recorded.replace("\\", "/").lower() == repo_str.replace("\\", "/").lower():
+        return True
+    try:
+        return Path(recorded).resolve() == Path(repo_str)
+    except OSError:
+        return False
+
+
 def _same_path(
     recorded: object, repo: Path, _cache: dict[tuple[str, str], bool] | None = None
 ) -> bool:
@@ -190,22 +201,16 @@ def _same_path(
     а регистр символов может различаться. Результат кэшируется, так как в рамках одной сессии
     повторяется один и тот же набор директорий.
     """
-    if _cache is None:
-        _cache = {}
     if not isinstance(recorded, str) or not recorded:
         return False
-    key = (recorded, str(repo))
-    hit = _cache.get(key)
-    if hit is None:
-        if recorded.replace("\\", "/").lower() == str(repo).replace("\\", "/").lower():
-            hit = True
-        else:
-            try:
-                hit = Path(recorded).resolve() == repo
-            except OSError:
-                hit = False
+    if _cache is not None:
+        key = (recorded, str(repo))
+        hit = _cache.get(key)
+        if hit is None:
+            hit = _same_path_cached(recorded, str(repo))
             _cache[key] = hit
-    return hit
+        return hit
+    return _same_path_cached(recorded, str(repo))
 
 
 # --------------------------------------------------------------------------------------- scope
@@ -1380,7 +1385,7 @@ def _load_ledger_class(repo: Path) -> LedgerClass | None:
     sys.modules[module_name] = module
     try:
         spec.loader.exec_module(module)
-    except Exception:  # noqa: BLE001
+    except (OSError, ImportError, SyntaxError, AttributeError, TypeError, ValueError):
         return None
     finally:
         sys.modules.pop(module_name, None)
@@ -1418,7 +1423,7 @@ def _lenient_records_root(root: Path, ledger_cls: LedgerClass | None) -> Path | 
         return _fallback_records_root(root)
     try:
         return ledger_cls(root).records_root_lenient()
-    except Exception:  # noqa: BLE001
+    except (OSError, AttributeError, TypeError, ValueError, RuntimeError):
         # ledger_cls came from a dynamically loaded module (_load_ledger_class): an incompatible
         # or old LifecycleLedger (e.g. missing records_root_lenient()) must degrade to the same
         # fallback as no module at all, never propagate out of orchestration_metrics().
@@ -1433,7 +1438,7 @@ def _lenient_read_record(
         return _fallback_read_record(path)
     try:
         return ledger_cls.read_record_lenient(path)
-    except Exception:  # noqa: BLE001
+    except (OSError, AttributeError, TypeError, ValueError, RuntimeError):
         # Same rationale as _lenient_records_root above.
         return _fallback_read_record(path)
 
@@ -1456,18 +1461,31 @@ def _record_list(record: JsonObject, key: str) -> list[object]:
     return value if isinstance(value, list) else []
 
 
-def _developer_write_paths(
-    root: Path, batch: JsonObject, ledger_cls: LedgerClass | None
+DispatchReader = Callable[[object], JsonObject | None]
+
+
+def _developer_write_paths_from_reader(
+    batch: JsonObject, read_dispatch: DispatchReader
 ) -> list[str] | None:
     """Определить объявленную зону путей записи разработчика (write_paths) для пакета задач."""
     for entry in reversed(_record_list(batch, "dispatches")):
         if not isinstance(entry, dict) or entry.get("role") != "developer":
             continue
-        dispatch = _dispatch_record(root, entry.get("dispatch_id"), ledger_cls)
+        dispatch = read_dispatch(entry.get("dispatch_id"))
         paths = dispatch.get("write_paths") if dispatch else None
         if isinstance(paths, list) and paths:
             return [path for path in paths if isinstance(path, str)]
     return None
+
+
+def _developer_write_paths(
+    root: Path, batch: JsonObject, ledger_cls: LedgerClass | None
+) -> list[str] | None:
+    """Определить объявленную зону путей записи разработчика (write_paths) для пакета задач."""
+    return _developer_write_paths_from_reader(
+        batch,
+        lambda dispatch_id: _dispatch_record(root, dispatch_id, ledger_cls),
+    )
 
 
 def _empty_ticket_orchestration() -> JsonObject:
@@ -1482,7 +1500,7 @@ def _empty_ticket_orchestration() -> JsonObject:
 
 
 def _accumulate_batch_orchestration(
-    root: Path, batch: JsonObject, bucket: JsonObject, ledger_cls: LedgerClass | None
+    batch: JsonObject, bucket: JsonObject, read_dispatch: DispatchReader
 ) -> None:
     """Накопить метрики оркестрации из одного пакета (batch) в структуру тикета."""
     bucket["batches"].append(batch.get("batch_id"))
@@ -1503,7 +1521,7 @@ def _accumulate_batch_orchestration(
                 "approved_at": decision.get("approved_at", MISSING),
             }
         )
-    developer_paths = _developer_write_paths(root, batch, ledger_cls)
+    developer_paths = _developer_write_paths_from_reader(batch, read_dispatch)
     for entry in _record_list(batch, "dispatches"):
         if not isinstance(entry, dict) or not isinstance(entry.get("dispatch_id"), str):
             continue
@@ -1524,7 +1542,7 @@ def _accumulate_batch_orchestration(
             if decision.get("decision") != "accept":
                 bucket["qa_failed"] += 1
         if role == "code-review" and developer_paths is not None:
-            dispatch = _dispatch_record(root, dispatch_id, ledger_cls)
+            dispatch = read_dispatch(dispatch_id)
             scope = dispatch.get("review_scope") if dispatch else None
             if isinstance(scope, list) and scope:
                 out_of_scope = [
@@ -1573,102 +1591,106 @@ def _store_epoch(root_dir: Path) -> bool:
     return isinstance(pointer, dict) and pointer.get("version") == STORE_LEDGER_VERSION
 
 
-# Runs in the analysed repository's own orchestration tree: loading its coordinator aliases that
-# tree as `harness`, so this report reads the store even from a project without orchestration.
-# That tree may predate `runtime_client.read_state`, so the script checks `records` itself, the
-# same way: an answer without a records object is `invalid_response`, never an empty store.
-_STORE_READ = """import importlib.util, json, sys, uuid
-from pathlib import Path
-spec = importlib.util.spec_from_file_location("coordinator", sys.argv[1])
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-from harness.orchestration.runtime_client import RuntimeClient, RuntimeClientError
-try:
-    reply = RuntimeClient(Path(sys.argv[2])).call(
-        "state.read", operation_id="state.read-" + uuid.uuid4().hex,
-        payload=json.loads(sys.argv[3]), timeout_seconds=30.0)
-except RuntimeClientError as exc:
-    print(json.dumps({"error": exc.code}))
-else:
-    records = reply.result.get("records")
-    if isinstance(records, dict):
-        print(json.dumps({"records": records}))
-    else:
-        print(json.dumps({"error": "invalid_response"}))
-"""
-
-
 class _StoreUnavailable(Exception):
     """The runtime of the analysed repository did not answer `state.read`."""
 
 
 def _store_call(repo: Path, payload: JsonObject) -> JsonObject:
-    coordinator = next(
-        (
-            path
-            for path in (
-                repo / ".harness" / "orchestration" / "coordinator.py",
-                _HARNESS_ROOT / "orchestration" / "coordinator.py",
-            )
-            if path.is_file()
-        ),
-        None,
-    )
-    if coordinator is None:
-        raise _StoreUnavailable("coordinator_missing")
-    done = subprocess.run(
-        [sys.executable, "-c", _STORE_READ, str(coordinator), str(repo), json.dumps(payload)],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
+    """Read records directly in-process via ``RuntimeClient.call('state.read', ...)``."""
     try:
-        answer = json.loads(done.stdout)
-    except ValueError as exc:
-        raise _StoreUnavailable(f"exit {done.returncode}") from exc
-    if not isinstance(answer, dict) or "error" in answer:
-        raise _StoreUnavailable(str(answer.get("error") if isinstance(answer, dict) else answer))
-    records = answer.get("records")
+        from harness.orchestration.runtime_client import (
+            RuntimeClient,
+            RuntimeClientError,
+        )
+    except ImportError as exc:
+        raise _StoreUnavailable("runtime_client_missing") from exc
+    try:
+        reply = RuntimeClient(repo).call(
+            "state.read",
+            operation_id=f"state.read-{uuid.uuid4().hex}",
+            payload=payload,
+            timeout_seconds=30.0,
+        )
+    except RuntimeClientError as exc:
+        raise _StoreUnavailable(exc.code) from exc
+    records = reply.result.get("records") if isinstance(reply.result, dict) else None
     if not isinstance(records, dict):
         raise _StoreUnavailable("invalid_response")
     return records
 
 
-def _materialize_store(repo: Path, target: Path) -> str | None:
-    """Write the `batches` and the `dispatches` they name into `target` as files, read through
-    `state.read` of the runtime (#814). Answers why it could not, or `None`."""
+def _read_store_records(
+    repo: Path,
+) -> tuple[dict[str, JsonObject], dict[str, JsonObject]] | str:
+    """Read ``batches`` (via ``plans``) and their ``dispatches`` in memory; error string on failure."""
     try:
         # The whole `batches` of a long history outgrows one runtime frame: every batch is read
         # by path, through the immutable plan it has under its own id.
         plans = _store_call(repo, {"collections": ["plans"]})
         paths = sorted(f"batches/{path.partition('/')[2]}" for path in plans)
-        batches: JsonObject = {}
+        batches: dict[str, JsonObject] = {}
         for start in range(0, len(paths), STORE_READ_CHUNK):
-            batches.update(_store_call(repo, {"paths": paths[start : start + STORE_READ_CHUNK]}))
+            chunk = _store_call(repo, {"paths": paths[start : start + STORE_READ_CHUNK]})
+            for path, record in chunk.items():
+                if isinstance(record, dict):
+                    batches[path] = record
         names: list[str] = []
         for record in batches.values():
-            if isinstance(record, dict):
-                for entry in _record_list(record, "dispatches"):
-                    identity = entry.get("dispatch_id") if isinstance(entry, dict) else None
-                    if isinstance(identity, str):
-                        names.append(f"dispatches/{identity}.json")
-        dispatches: JsonObject = {}
+            for entry in _record_list(record, "dispatches"):
+                identity = entry.get("dispatch_id") if isinstance(entry, dict) else None
+                if isinstance(identity, str):
+                    names.append(f"dispatches/{identity}.json")
+        dispatches: dict[str, JsonObject] = {}
         for start in range(0, len(names), STORE_READ_CHUNK):
-            dispatches.update(
-                _store_call(repo, {"paths": names[start : start + STORE_READ_CHUNK]})
-            )
+            chunk = _store_call(repo, {"paths": names[start : start + STORE_READ_CHUNK]})
+            for path, record in chunk.items():
+                if isinstance(record, dict):
+                    dispatches[path] = record
     except (_StoreUnavailable, OSError, subprocess.TimeoutExpired) as exc:
         return (
             f"runtime store не отвечает ({exc}): запустите "
             f"harness-runtime serve --repo {repo}"
         )
+    return batches, dispatches
+
+
+def _materialize_store(repo: Path, target: Path) -> str | None:
+    """Write the `batches` and the `dispatches` they name into `target` as files, read through
+    `state.read` of the runtime (#814). Answers why it could not, or `None`."""
+    loaded = _read_store_records(repo)
+    if isinstance(loaded, str):
+        return loaded
+    batches, dispatches = loaded
     for path, record in {**batches, **dispatches}.items():
-        if isinstance(record, dict):
-            file = target / path
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        file = target / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     return None
+
+
+def _orchestration_metrics_from_records(
+    batches: list[JsonObject], read_dispatch: DispatchReader, numbers: set[int]
+) -> JsonObject:
+    """Aggregate orchestration metrics directly from in-memory batch and dispatch records."""
+    tickets: dict[str, JsonObject] = {}
+    for batch in batches:
+        ticket_number = ticket_of_branch(batch.get("branch"))
+        if ticket_number not in numbers:
+            continue
+        bucket = tickets.setdefault(str(ticket_number), _empty_ticket_orchestration())
+        _accumulate_batch_orchestration(batch, bucket, read_dispatch)
+    if not tickets:
+        return {
+            "status": MISSING,
+            "reason": "в ledger нет batch-записей для тикетов этой области",
+        }
+    return {
+        "status": "ok",
+        "tickets": {
+            number: _finalize_ticket_orchestration(bucket)
+            for number, bucket in tickets.items()
+        },
+    }
 
 
 def orchestration_metrics(
@@ -1679,17 +1701,30 @@ def orchestration_metrics(
     Метрики включают количество сессий воркеров и причины перезапуска/сжатия контекста,
     долю диффа код-ревью за пределами объявленной зоны записи разработчика и процент ошибок QA.
     Все числа берутся из записей координатора; при недоступности журнала метрика помечается как отсутствующая.
-    В эпохе runtime store записи читаются через `state.read` runtime, а не из файлов (#814).
+    В эпохе runtime store записи читаются через `state.read` runtime in-memory, без временных файлов (#814).
     """
     root_dir = state_dir if state_dir is not None else repo / ORCHESTRATION_STATE_REL
     if _store_epoch(root_dir):
-        import tempfile
+        loaded = _read_store_records(repo)
+        if isinstance(loaded, str):
+            return {"status": MISSING, "reason": loaded}
+        batches_map, dispatches_map = loaded
+        batch_records = [
+            batches_map[key]
+            for key in sorted(batches_map)
+            if Path(key).name.startswith("batch-") and key.endswith(".json")
+        ]
+        if not batch_records:
+            return {"status": MISSING, "reason": "в ledger нет записей batches"}
 
-        with tempfile.TemporaryDirectory(prefix="delivery-stats-") as copy:
-            failure = _materialize_store(repo, Path(copy))
-            if failure is not None:
-                return {"status": MISSING, "reason": failure}
-            return _orchestration_metrics_of(Path(copy), numbers, None)
+        def read_store_dispatch(dispatch_id: object) -> JsonObject | None:
+            if not isinstance(dispatch_id, str):
+                return None
+            return dispatches_map.get(f"dispatches/{dispatch_id}.json")
+
+        return _orchestration_metrics_from_records(
+            batch_records, read_store_dispatch, numbers
+        )
     ledger_cls = _load_ledger_class(repo)
     root = _lenient_records_root(root_dir, ledger_cls)
     return _orchestration_metrics_of(root, numbers, ledger_cls)
@@ -1707,28 +1742,16 @@ def _orchestration_metrics_of(
     batches_dir = root / "batches"
     if not batches_dir.is_dir():
         return {"status": MISSING, "reason": "в ledger нет записей batches"}
-    tickets: dict[str, JsonObject] = {}
-    for path in sorted(batches_dir.glob("batch-*.json")):
-        batch = _lenient_read_record(path, ledger_cls)
-        if batch is None:
-            continue
-        ticket_number = ticket_of_branch(batch.get("branch"))
-        if ticket_number not in numbers:
-            continue
-        bucket = tickets.setdefault(str(ticket_number), _empty_ticket_orchestration())
-        _accumulate_batch_orchestration(root, batch, bucket, ledger_cls)
-    if not tickets:
-        return {
-            "status": MISSING,
-            "reason": "в ledger нет batch-записей для тикетов этой области",
-        }
-    return {
-        "status": "ok",
-        "tickets": {
-            number: _finalize_ticket_orchestration(bucket)
-            for number, bucket in tickets.items()
-        },
-    }
+    batch_records = [
+        batch
+        for path in sorted(batches_dir.glob("batch-*.json"))
+        if (batch := _lenient_read_record(path, ledger_cls)) is not None
+    ]
+    return _orchestration_metrics_from_records(
+        batch_records,
+        lambda dispatch_id: _dispatch_record(root, dispatch_id, ledger_cls),
+        numbers,
+    )
 
 
 # -------------------------------------------------------------------------------------- summary
@@ -1759,6 +1782,46 @@ def cache_split(claude: JsonObject) -> str | JsonObject:
     }
 
 
+def _activity_window(
+    repo: Path,
+    base: str,
+    claude: JsonObject,
+    prs: list[JsonObject],
+    branches: set[str],
+) -> tuple[datetime | None, datetime | None]:
+    """Определить окно активности эпика: по сессиям Claude, иначе по PR и коммитам веток."""
+    start = _moment(claude.get("first_activity"))
+    end = _moment(claude.get("last_activity"))
+    if start is not None and end is not None:
+        return start, end
+    moments: list[datetime] = []
+    for pr in prs:
+        for field in (
+            "createdAt",
+            "mergedAt",
+            "updatedAt",
+            "created_at",
+            "merged_at",
+            "updated_at",
+        ):
+            moment = _moment(pr.get(field))
+            if moment is not None:
+                moments.append(moment)
+    for branch in sorted(branches):
+        code, out, _ = _run(
+            ["git", "-C", str(repo), "log", "--format=%cI", f"{base}..{branch}"]
+        )
+        if code != 0 or not out:
+            continue
+        for line in out.splitlines():
+            moment = _moment(line.strip())
+            if moment is not None:
+                moments.append(moment)
+    if not moments:
+        return start, end
+    return min(moments), max(moments)
+
+
 def build_report(args: argparse.Namespace) -> JsonObject:
     """Собрать полный отчёт о статистике поставки по переданным параметрам запуска CLI."""
     repo = Path(args.repo).resolve()
@@ -1784,16 +1847,26 @@ def build_report(args: argparse.Namespace) -> JsonObject:
         scope = resolve_scope(repo, args.epic)
     numbers = scope["numbers"]
 
+    if scope.get("offline"):
+        prs = []
+    elif gitlab is not None:
+        prs = gitlab_merge_requests(repo, gitlab, numbers)
+    else:
+        prs = pull_requests(repo, numbers)
+    local = {
+        name
+        for name in _local_issue_branches(repo)
+        if ticket_of_branch(name) in numbers
+    }
+
     home = Path(args.home).expanduser() if args.home else Path.home()
     if args.claude_projects:
         project_dirs = [Path(item) for item in args.claude_projects]
     else:
         project_dirs = claude_project_dirs(home, repo)
     claude = claude_usage(project_dirs, numbers)
-    window = (
-        _moment(claude.get("first_activity")),
-        _moment(claude.get("last_activity")),
-    )
+    all_branches = local | set(claude.get("branches") or [])
+    window = _activity_window(repo, base, claude, prs, all_branches)
     codex_root = (
         Path(args.codex_sessions) if args.codex_sessions else home / ".codex/sessions"
     )
@@ -1807,18 +1880,7 @@ def build_report(args: argparse.Namespace) -> JsonObject:
     )
     cost = estimate_cost(claude, codex, load_rates(rates_path), gemini)
 
-    if scope.get("offline"):
-        prs = []
-    elif gitlab is not None:
-        prs = gitlab_merge_requests(repo, gitlab, numbers)
-    else:
-        prs = pull_requests(repo, numbers)
-    local = {
-        name
-        for name in _local_issue_branches(repo)
-        if ticket_of_branch(name) in numbers
-    }
-    volume = git_volume(repo, prs, local | set(claude.get("branches") or []), base)
+    volume = git_volume(repo, prs, all_branches, base)
     if (
         not prs
         and volume["totals"]["insertions"] == 0

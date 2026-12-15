@@ -8,37 +8,40 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+import logging
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
-from ..application.advisor import AdvisorService
-from .protocol.advisor import Pending, advisor_request_type
-from .protocol.advisor import respond as respond_advisor
-from ..application.decisions import DecisionService
-from .protocol.decisions import is_decisions_request
-from .protocol.decisions import respond as respond_decisions
-from ..application.jobs import JobService
-from .protocol.jobs import job_request_type
-from .protocol.jobs import replies as job_replies
-from ..application.events import OrchestrationEvents
-from .protocol.events import is_orchestration_request
-from .protocol.events import replies as event_replies
-from ..application.screens import ScreenService
-from .protocol.screens import is_screen_request
-from .protocol.screens import respond as respond_screens
-from ..application.ports import ActivitySource
-from ..application.snapshots import SnapshotService
-from .protocol.snapshots import busy, respond
-from ..application.live_steps import LiveSteps
-from .protocol.steps import is_steps_request
-from .protocol.steps import replies as step_replies
-from ..application.worker_steps import WorkerStepsQuery
 from ...kernel.protocol import (
     ADVISOR_ASK_REQUEST,
     ADVISOR_CANCEL_REQUEST,
     WORKER_SUBSCRIBE_REQUEST,
 )
-from .protocol.workers import worker_request_type
+from ..application.advisor import AdvisorService
+from ..application.decisions import DecisionService
+from ..application.events import OrchestrationEvents
+from ..application.jobs import JobService
+from ..application.live_steps import LiveSteps
+from ..application.ports import ActivitySource
+from ..application.screens import ScreenService
+from ..application.snapshots import SnapshotService
+from ..application.worker_steps import WorkerStepsQuery
+from .protocol import Rejected, parse_envelope
+from .protocol.advisor import ADVISOR_TYPES, Pending
+from .protocol.advisor import respond as respond_advisor
+from .protocol.decisions import DECISIONS_REQUEST
+from .protocol.decisions import respond as respond_decisions
+from .protocol.events import ORCHESTRATION_SUBSCRIBE
+from .protocol.events import replies as event_replies
+from .protocol.jobs import replies as job_replies
+from .protocol.screens import SCREEN_TYPES
+from .protocol.screens import respond as respond_screens
+from .protocol.snapshots import busy, respond
+from .protocol.steps import STEPS_SUBSCRIBE
+from .protocol.steps import replies as step_replies
+from .protocol.workers import WORKER_TYPES
 from .protocol.workers import replies as worker_replies
+
+_logger = logging.getLogger(__name__)
 
 # On `open` the shell alone sends Home, the job list and the section catalog, and a route adds
 # the project header and up to three screens of its own. A cached screen is rebuilt by one
@@ -49,6 +52,59 @@ MAX_UNFINISHED_REQUESTS = 8
 MAX_SUBSCRIPTIONS = 4
 
 Send = Callable[[str], Awaitable[bool]]
+
+# Request types that hold a subscription slot (long-lived streams and bounded CLI asks).
+_SUBSCRIPTION_KINDS: frozenset[str] = frozenset(
+    {
+        "job.subscribe",
+        ORCHESTRATION_SUBSCRIBE,
+        WORKER_SUBSCRIBE_REQUEST,
+        STEPS_SUBSCRIBE,
+        ADVISOR_ASK_REQUEST,
+    }
+)
+
+
+def _frame_kind(raw: str) -> str | None:
+    """Parse the envelope once to classify the request type; malformed frames return None."""
+    try:
+        _, _, kind = parse_envelope(raw)
+    except Rejected:
+        return None
+    return kind
+
+
+type _StreamFactory = Callable[[RequestRouter, str], AsyncGenerator[str, None]]
+type _ReplyFactory = Callable[[RequestRouter, Pending, str], Awaitable[str]]
+
+
+def _stream_routes() -> dict[str, _StreamFactory]:
+    routes: dict[str, _StreamFactory] = {
+        ORCHESTRATION_SUBSCRIBE: lambda router, raw: event_replies(raw, router.events),
+        STEPS_SUBSCRIBE: lambda router, raw: step_replies(raw, router.steps),
+    }
+    for kind in WORKER_TYPES:
+        routes[kind] = lambda router, raw: worker_replies(raw, router.workers)
+    return routes
+
+
+def _reply_routes() -> dict[str, _ReplyFactory]:
+    routes: dict[str, _ReplyFactory] = {
+        DECISIONS_REQUEST: lambda router, _advice, raw: respond_decisions(
+            raw, router.decisions
+        ),
+    }
+    for kind in ADVISOR_TYPES:
+        routes[kind] = lambda router, advice, raw: respond_advisor(
+            raw, router.advisor, advice
+        )
+    for kind in SCREEN_TYPES:
+        routes[kind] = lambda router, _advice, raw: respond_screens(raw, router.screens)
+    return routes
+
+
+_STREAM_ROUTES: dict[str, _StreamFactory] = _stream_routes()
+_REPLY_ROUTES: dict[str, _ReplyFactory] = _reply_routes()
 
 
 class RouterConnection:
@@ -75,26 +131,23 @@ class RouterConnection:
 
     async def submit(self, raw: str) -> None:
         """Start answering one text frame, or reply busy when its slots are full."""
-        if advisor_request_type(raw) == ADVISOR_CANCEL_REQUEST:
+        kind = _frame_kind(raw)
+        if kind == ADVISOR_CANCEL_REQUEST:
             # A cancel only sets an event and never awaits the CLI, so it takes no slot: a
             # connection with every request slot busy can still stop its advice request.
-            await self._reply(await respond_advisor(raw, self._router.advisor, self._advice))
+            await self._reply(
+                await respond_advisor(raw, self._router.advisor, self._advice)
+            )
             return
-        job_type = job_request_type(raw)
         pending, limit = (
             (self._subscriptions, MAX_SUBSCRIPTIONS)
-            if job_type == "job.subscribe"
-            or is_orchestration_request(raw)
-            or worker_request_type(raw) == WORKER_SUBSCRIBE_REQUEST
-            or is_steps_request(raw)
-            # An advice request waits for the CLI up to its bound, like a stream.
-            or advisor_request_type(raw) == ADVISOR_ASK_REQUEST
+            if kind in _SUBSCRIPTION_KINDS
             else (self._requests, MAX_UNFINISHED_REQUESTS)
         )
         if len(pending) >= limit:
             await self._reply(busy(raw))
             return
-        task = asyncio.create_task(self._answer(raw, job_type))
+        task = asyncio.create_task(self._answer(raw, kind))
         pending.add(task)
         task.add_done_callback(pending.discard)
 
@@ -107,37 +160,22 @@ class RouterConnection:
             if not await self._reply(reply):
                 return
 
-    async def _answer(self, raw: str, job_type: str | None) -> None:
+    async def _answer(self, raw: str, kind: str | None) -> None:
         """Answer one request beside the transport, so a slow check never stalls Ping or Close."""
         router = self._router
         try:
-            if job_type is not None:
+            if kind is not None and kind.startswith("job."):
                 async with contextlib.aclosing(job_replies(raw, router.jobs)) as replies:
                     await self._stream(replies)
-            elif worker_request_type(raw) is not None:
-                async with contextlib.aclosing(
-                    worker_replies(raw, router.workers)
-                ) as replies:
+            elif kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None:
+                async with contextlib.aclosing(stream_route(router, raw)) as replies:
                     await self._stream(replies)
-            elif is_orchestration_request(raw):
-                async with contextlib.aclosing(event_replies(raw, router.events)) as replies:
-                    await self._stream(replies)
-            elif is_steps_request(raw):
-                async with contextlib.aclosing(
-                    step_replies(raw, router.steps)
-                ) as replies:
-                    await self._stream(replies)
-            elif advisor_request_type(raw) is not None:
-                await self._reply(
-                    await respond_advisor(raw, router.advisor, self._advice)
-                )
-            elif is_decisions_request(raw):
-                await self._reply(await respond_decisions(raw, router.decisions))
-            elif is_screen_request(raw):
-                await self._reply(await respond_screens(raw, router.screens))
+            elif kind is not None and (reply_route := _REPLY_ROUTES.get(kind)) is not None:
+                await self._reply(await reply_route(router, self._advice, raw))
             else:
                 await self._reply(await respond(raw, router.snapshots, router.activity))
         except Exception:
+            _logger.exception("Unhandled error answering console frame (type=%s)", kind)
             # A reply that cannot be produced or sent ends the connection.
             if self._on_failure is not None:
                 self._on_failure()

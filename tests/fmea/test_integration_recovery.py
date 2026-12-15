@@ -8,10 +8,10 @@ from collections.abc import Iterator
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.orchestration import coordinator
 from harness.orchestration.core.utils import CoordinatorError
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 from tests.orchestration.test_integration_record import PublishedBranch
 
 
@@ -23,13 +23,6 @@ def published() -> Iterator[tuple[PublishedBranch, str]]:
         yield branch, str(branch.publish()["candidate"])
     finally:
         branch.close()
-
-
-def _assert_fmea(error: CoordinatorError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 @pytest.mark.fmea

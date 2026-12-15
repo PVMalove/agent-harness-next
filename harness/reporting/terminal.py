@@ -94,7 +94,14 @@ def render_terminal(report: JsonObject) -> str:
             f"Сравнение: baseline эпика #{baseline.get('epic', {}).get('number', '?')} "
             f"→ текущий эпик #{current.get('epic', {}).get('number', '?')}"
         )
-        for provider, label in (("claude", "Claude"), ("codex", "Codex")):
+        provider_labels = [("claude", "Claude"), ("codex", "Codex")]
+        if (
+            "gemini" in deltas
+            or "gemini" in baseline.get("providers", {})
+            or "gemini" in current.get("providers", {})
+        ):
+            provider_labels.append(("gemini", "Gemini"))
+        for provider, label in provider_labels:
             before = baseline.get("providers", {}).get(provider, {})
             after = current.get("providers", {}).get(provider, {})
             delta = deltas.get(provider, MISSING)

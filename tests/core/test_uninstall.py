@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,6 +51,35 @@ def harness(*args: str) -> subprocess.CompletedProcess[str]:
         except SystemExit as exc:
             code = int(exc.code or 0)
     return subprocess.CompletedProcess([str(CLI), *args], code, stdout.getvalue(), stderr.getvalue())
+
+
+def copy_installed_repo(template: Path, destination: Path) -> Path:
+    """Copy a cached `harness init` repository, preserving directory symlinks on Windows.
+
+    `shutil.copytree(..., symlinks=True)` visits `.agents` and `.claude` before `.harness`
+    and calls `os.symlink(target, dst)` without `target_is_directory=True`. On Windows, when
+    the relative target does not exist yet in `destination`, Windows creates a file symlink
+    instead of a directory symlink, causing later `Path.is_dir()` checks to raise `WinError 5`.
+    """
+    deferred_links: list[tuple[Path, str, bool]] = []
+
+    def _ignore_symlinks(directory: str, names: list[str]) -> list[str]:
+        ignored: list[str] = []
+        src_dir = Path(directory)
+        for name in names:
+            src_path = src_dir / name
+            if src_path.is_symlink():
+                rel = src_path.relative_to(template)
+                deferred_links.append((rel, os.readlink(src_path), src_path.is_dir()))
+                ignored.append(name)
+        return ignored
+
+    shutil.copytree(template, destination, ignore=_ignore_symlinks)
+    for rel, target, is_dir in deferred_links:
+        link_path = destination / rel
+        link_path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, link_path, target_is_directory=is_dir)
+    return destination
 
 
 class UninstallTests(unittest.TestCase):
@@ -142,6 +173,38 @@ class UninstallTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "активные batch"):
             apply_uninstall(self.repo, plan, confirm=CONFIRM_WORD)
         self.assertTrue((self.repo / ".harness").is_dir())
+
+    def test_copy_installed_repo_defers_directory_symlinks_until_targets_exist(
+        self,
+    ) -> None:
+        """Проверить, что копирование шаблона создаёт directory symlink после копирования целей."""
+        copied = Path(self.temporary.name) / "copied"
+        calls: list[tuple[Path, str, bool, bool]] = []
+        real_symlink = os.symlink
+
+        def record_symlink(
+            src: str, dst: Path, *, target_is_directory: bool = False
+        ) -> None:
+            calls.append(
+                (
+                    Path(dst).relative_to(copied),
+                    src,
+                    target_is_directory,
+                    (copied / ".harness" / "skills").is_dir(),
+                )
+            )
+            real_symlink(src, dst, target_is_directory=target_is_directory)
+
+        with mock.patch("tests.core.test_uninstall.os.symlink", side_effect=record_symlink):
+            copy_installed_repo(self.repo, copied)
+
+        if (self.repo / ".agents" / "skills").is_symlink():
+            self.assertTrue((copied / ".agents" / "skills").is_dir())
+            self.assertTrue((copied / ".claude" / "skills").is_dir())
+            self.assertGreaterEqual(len(calls), 2)
+            for rel, _target, is_dir, target_existed in calls:
+                self.assertTrue(is_dir, rel)
+                self.assertTrue(target_existed, rel)
 
 
 if __name__ == "__main__":

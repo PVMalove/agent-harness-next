@@ -202,6 +202,7 @@ def test_outside_the_project_is_measured_from_home_and_kept_out_of_the_total(
     _fixture(repo)
     _write(home, ".claude/CLAUDE.md", "Personal profile.\n")
     _write(home, ".claude/skills/mine/SKILL.md", "---\nname: mine\ndescription: Skill mine.\n---\n")
+    _write(home, ".gemini/GEMINI.md", "Gemini profile.\n")
 
     without_home = context_budget.measure(repo, orchestration_enabled=False, home=None)
     with_home = context_budget.measure(repo, orchestration_enabled=False, home=home)
@@ -217,6 +218,9 @@ def test_outside_the_project_is_measured_from_home_and_kept_out_of_the_total(
     codex = next(item for item in with_home.outside if item.runtime == "codex")
     assert codex.paths == ("~/.agents/skills",)
     assert codex.tokens == 0
+    gemini = next(item for item in with_home.outside if item.runtime == "gemini")
+    assert gemini.paths == ("~/.gemini/GEMINI.md", "~/.agents/skills")
+    assert gemini.tokens == _file_tokens(home, ".gemini/GEMINI.md")
     assert all(item.tokens is None for item in without_home.outside)
 
 

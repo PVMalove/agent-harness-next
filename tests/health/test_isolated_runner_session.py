@@ -98,7 +98,9 @@ def test_run_server_exits_prematurely() -> None:
         pytest.skip("prctl is POSIX/Linux only")
     database: dict[str, object] = {
         "command": [sys.executable, "-c", "import sys; sys.exit(1)"],
-        "ready_command": [sys.executable, "-c", "import time; time.sleep(0.1)"],
+        # A real readiness probe never reports ready (exit 0) for a server that crashed before
+        # listening; returning 1 avoids racing ready_command against server exit under coverage.
+        "ready_command": [sys.executable, "-c", "import sys; sys.exit(1)"],
     }
     available, code = isolated_runner_session.run(
         database, [sys.executable, "-c", "pass"]

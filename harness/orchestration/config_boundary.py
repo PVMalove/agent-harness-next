@@ -13,6 +13,7 @@ from harness.json_types import JsonObject
 from harness.configuration_schema import schema_diagnostics
 from harness.orchestration.contract import (
     configuration_problems,
+    context_limit_warnings,
     docker_role_warnings,
     fallback_cycles,
 )
@@ -325,5 +326,15 @@ def inspect_configuration(
             severity="warning",
         )
         for warning in docker_role_warnings(effective)
+    )
+    diagnostics.extend(
+        Diagnostic(
+            "config-contract",
+            "orchestration.json",
+            ("adaptive_continuation_policy", "context_limit"),
+            warning,
+            severity="warning",
+        )
+        for warning in context_limit_warnings(effective)
     )
     return ConfigurationResult(document, tuple(diagnostics), digest)

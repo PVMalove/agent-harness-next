@@ -239,14 +239,20 @@ def broken_discovery_links(repo: Path) -> list[str]:
         path = repo / relative
         if not path.is_symlink() or os.readlink(path) != native_target:
             if (
-                not path.exists()
+                not path.is_symlink()
+                and not path.exists()
                 and path.parent.exists()
                 and not os.access(path.parent, os.W_OK)
             ):
                 continue
             broken.append(f"неисправна discovery-ссылка: {relative} -> {target}")
-        elif not path.is_dir():
-            broken.append(f"discovery-ссылка не резолвится: {relative} -> {target}")
+        else:
+            try:
+                resolved_dir = path.is_dir()
+            except OSError:
+                resolved_dir = False
+            if not resolved_dir:
+                broken.append(f"discovery-ссылка не резолвится: {relative} -> {target}")
     return broken
 
 

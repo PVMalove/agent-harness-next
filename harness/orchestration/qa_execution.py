@@ -27,8 +27,10 @@ from typing import cast
 from ..gate_runner.gate_runner import (
     CleanRoomPolicy,
     CommandGroup,
+    EvidenceContext,
     GateRunnerError,
     GroupContext,
+    GroupExecutor,
     GroupRun,
     StageCommand,
     approved_command_text,
@@ -179,8 +181,18 @@ class RuntimeQaPolicy:
         self.domain: FailureDomain | None = None
         self.interrupted: BaseException | None = None
 
+    @property
+    def is_cold(self) -> bool:
+        return False
+
     def checkout(self) -> AbstractContextManager[Path]:
         return self.clean_room.checkout()
+
+    def default_evidence_context(self) -> EvidenceContext | None:
+        return None
+
+    def executor(self) -> GroupExecutor:
+        return self
 
     def run_groups(
         self, groups: Sequence[CommandGroup], checkout: Path, run: GroupContext
@@ -349,7 +361,7 @@ class RuntimeQaPolicy:
                     "result": "pass" if code == 0 else "fail",
                     "evidence": f"exit {code}"
                     + (f"; {domain} ending" if domain else "")
-                    + f"; {concise_evidence(combined)}",
+                    + f"; {concise_evidence(combined, failed=code != 0)}",
                 }
             )
             junit = record.get("junit")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,19 +9,7 @@ import pytest
 from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.gate_runner.gate_runner import CleanRoomPolicy, GateRunnerError
-
-
-def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
-def _commit(repo: Path, name: str) -> str:
-    (repo / name).write_text(f"{name}\n", encoding="utf-8")
-    _git(repo, "add", name)
-    _git(repo, "commit", "-qm", f"test: add {name}")
-    return _git(repo, "rev-parse", "HEAD")
+from tests.fmea._helpers import commit_file as _commit, run_git as _git
 
 
 @pytest.mark.fmea

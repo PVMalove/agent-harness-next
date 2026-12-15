@@ -664,6 +664,8 @@ mod autostart {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
     use serde_json::Value;
 
     use super::*;
@@ -755,10 +757,9 @@ mod autostart {
     impl Drop for Setup {
         fn drop(&mut self) {
             for pid in &self.pids {
-                let _ = Command::new("kill")
-                    .arg(pid.to_string())
-                    .stderr(Stdio::null())
-                    .status();
+                if let Ok(raw) = i32::try_from(*pid) {
+                    let _ = kill(Pid::from_raw(raw), Signal::SIGTERM);
+                }
             }
         }
     }

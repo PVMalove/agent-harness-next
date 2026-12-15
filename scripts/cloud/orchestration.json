@@ -116,7 +116,7 @@
     "max_starting_files": 10
   },
   "adaptive_continuation_policy": {
-    "context_limit": 200000,
+    "context_limit": 260000,
     "tdd_cycle_count": 5,
     "failure_log_bytes": 50000,
     "context_warn_ratio": 0.75

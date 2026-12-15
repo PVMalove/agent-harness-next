@@ -33,13 +33,17 @@ from ._asgi_ws import AsgiWebSocket
 from ._screen_facts import Facts, service
 from .test_server_screens import PORT, TOKEN, Runtime, _read
 from .test_web_fixture_reports_orchestration import (
-    FIXTURES,
     LOCK,
     FixtureGit,
     QA_BODY,
     ledger,
     recovery_inputs,
     route_inputs,
+)
+from tests.console._label_helpers import (
+    extract_page_labels,
+    idle_executor as _idle,
+    load_fixture as _fixture,
 )
 
 FRONTEND = (
@@ -130,12 +134,6 @@ class _Facts(Facts):
         return route_inputs()[1]
 
 
-async def _idle(
-    argv: object, *, cwd: Path, on_output: object, cancel_event: object
-) -> int:
-    return 0
-
-
 def _runtime(tmp_path: Path) -> Runtime:
     script = tmp_path / _COORDINATOR_SCRIPT
     script.parent.mkdir(parents=True)
@@ -149,10 +147,6 @@ def _runtime(tmp_path: Path) -> Runtime:
         screens=service(_Facts(), publish_git=FixtureGit()),
     )
     return Runtime(parts.router, tmp_path / "no-build")
-
-
-def _fixture(name: str) -> object:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
 def _served(tmp_path: Path) -> dict[str, object]:
@@ -226,11 +220,7 @@ def _catalog_en() -> dict[str, str]:
 
 
 def _page_labels() -> set[str]:
-    labels = set(CONSTANT_LABELS)
-    for relative in ROUTE_SOURCES:
-        source = (FRONTEND / relative).read_text(encoding="utf-8")
-        labels.update(re.findall(r'\bt\("((?:[^"\\]|\\.)+)"', source))
-    return {label for label in labels if CYRILLIC.search(label)}
+    return extract_page_labels(ROUTE_SOURCES, CONSTANT_LABELS)
 
 
 def _view_labels(view: dict[str, object]) -> set[str]:

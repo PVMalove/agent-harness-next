@@ -139,8 +139,12 @@ def _clear_read_only(
     func: Callable[[str], object], path: str, _exc: BaseException
 ) -> None:
     """Снять атрибут «только чтение» и повторить удаление: git оставляет такие объекты на Windows."""
-    os.chmod(path, stat.S_IWRITE)
-    func(path)
+    mode = stat.S_IRWXU if os.path.isdir(path) else (stat.S_IREAD | stat.S_IWRITE)
+    os.chmod(path, mode)
+    if func is os.open:  # type: ignore[comparison-overlap]
+        shutil.rmtree(path, onexc=_clear_read_only)
+    else:
+        func(path)
 
 
 def remove_tree(path: Path) -> None:

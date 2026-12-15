@@ -15,13 +15,7 @@ import pytest
 from harness.orchestration import extensions, operation_access, runtime_access
 from harness.orchestration.core import git_utils
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
-
-
-def _repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    return repo
+from tests._support.git import init_git_repo as _repo
 
 
 def _brief(repo: Path, config: JsonObject) -> JsonObject:

@@ -42,3 +42,24 @@ def evidence_text(value: JsonObject) -> str:
         if value["status"] == EvidenceStatus.PRESENT
         else EvidenceStatus.NONE
     )
+
+
+def deferred_environment_criteria(report: JsonObject) -> list[JsonObject]:
+    """Spec criteria marked ``unverified`` because proof requires an unavailable environment (#1479)."""
+    review = report.get("review")
+    if not isinstance(review, dict):
+        return []
+    spec = review.get("spec")
+    if not isinstance(spec, dict):
+        return []
+    rows = spec.get("criteria")
+    if not isinstance(rows, list):
+        return []
+    return [
+        row
+        for row in rows
+        if isinstance(row, dict)
+        and row.get("status") == "unverified"
+        and row.get("unverified_reason") == "environment"
+        and isinstance(row.get("criterion"), str)
+    ]

@@ -43,6 +43,7 @@ from .runtime_store_support import (
     tree,
     write_coordinator_state,
 )
+from tests._support.git import legacy_test_names
 
 LEGACY_COMMIT = "b69eed1"
 MIGRATION_FILE = "tests/orchestration/test_ledger_migration.py"
@@ -237,20 +238,7 @@ def pr_body_table() -> str:
 
 def _legacy_names(path: str) -> list[str] | None:
     """The test functions of ``path`` at the legacy commit, or ``None`` without that commit."""
-    shown = subprocess.run(
-        ["git", "show", f"{LEGACY_COMMIT}:{path}"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if shown.returncode != 0:
-        return None
-    return [
-        line.split("(")[0].removeprefix("def ")
-        for line in shown.stdout.splitlines()
-        if line.startswith("def test_")
-    ]
+    return legacy_test_names(ROOT, LEGACY_COMMIT, path)
 
 
 def test_every_scenario_of_the_two_legacy_files_is_mapped_once() -> None:

@@ -3,7 +3,6 @@ changes from ``branch_start_commit`` (issue #686)."""
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,35 +11,9 @@ from harness.orchestration.core.git_utils import _changed_files_between
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import rebase, reports
 from harness.orchestration.workflow.fix_forward import FixForwardHistory
+from tests._support.git import commit_file as _commit, run_git as _git
 
 DEVELOPER = {"mode": "write", "name": "developer"}
-
-
-def _git(repo: Path, *arguments: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *arguments],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    ).stdout.strip()
-
-
-def _commit(repo: Path, path: str) -> str:
-    (repo / path).write_text(f"{path}\n", encoding="utf-8")
-    _git(repo, "add", path)
-    _git(
-        repo,
-        "-c",
-        "user.name=Harness Test",
-        "-c",
-        "user.email=harness-test@example.invalid",
-        "commit",
-        "-q",
-        "-m",
-        f"add {path}",
-    )
-    return _git(repo, "rev-parse", "HEAD")
 
 
 @pytest.fixture

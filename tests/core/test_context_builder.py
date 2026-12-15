@@ -30,12 +30,14 @@ from harness.context_builder.context_builder import (
     ContextPackageError,
     _dependency_context,
     _fallback_excerpt,
+    _keywords_for,
     _python_sections,
     _redact_symbols,
     build_context_package,
     estimate_tokens,
 )
 from harness.errors import HarnessError
+from harness.fmea.ids import FmeaId
 from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
 
 MODULE_ROOT = Path(__file__).resolve().parents[2] / "harness" / "context_builder"
@@ -1889,6 +1891,14 @@ class MemoryPackageTests(ContextBuilderFixture):
             max_package_tokens=baseline.estimated_tokens,
         )
         self.assertEqual(empty_only.memory["pointers"], [])
+        no_cards_baseline = build_context_package(
+            self.repo,
+            self.base_commit,
+            self.candidate_commit,
+            min_starting_files=1,
+            memory=empty,
+            include_precedent_cards=False,
+        )
         with self.assertRaises(ContextPackageError):
             build_context_package(
                 self.repo,
@@ -1896,7 +1906,7 @@ class MemoryPackageTests(ContextBuilderFixture):
                 self.candidate_commit,
                 min_starting_files=1,
                 memory=memory,
-                max_package_size_bytes=baseline.size_bytes - 1,
+                max_package_size_bytes=no_cards_baseline.size_bytes - 1,
             )
 
     def test_empty_memory_envelope_must_fit_its_own_token_ceiling(self) -> None:
@@ -1992,7 +2002,256 @@ def test_a_nested_adr_precedent_is_read_from_its_own_path(tmp_path: Path) -> Non
     package = build_context_package(repo, base, candidate, min_starting_files=1)
 
     assert [card.id for card in package.precedent_cards] == ["0001-base-module"]
-    assert "docs/adr/archive/0001-base-module.md" in package.file_hashes
+    assert package.precedent_cards[0].title == "Base module"
+    assert "The base contract." in package.precedent_cards[0].summary
+    assert "docs/adr/archive/0001-base-module.md" not in package.file_hashes
+
+
+def _cyrillic_adr(title: str, keywords: str, *, paragraphs: int = 80) -> str:
+    summary = f"Решение по {keywords}: " + ("подробное описание контракта модуля " * 10)
+    body = "\n\n".join(
+        f"Абзац {index}: контекст архитектурного решения для {keywords}."
+        for index in range(paragraphs)
+    )
+    return f"# {title}\n\n{summary}\n\n{body}\n"
+
+
+def test_r1_matched_cyrillic_adr_full_text_is_excluded_from_file_hashes_and_tokens(
+    tmp_path: Path,
+) -> None:
+    large_adr = _cyrillic_adr("Базовый модуль", "base", paragraphs=120)
+    repo, base, candidate = _two_commit_repo(
+        tmp_path,
+        {
+            "pkg/base.py": "value = 1\n",
+            "docs/adr/0001-base-contract.md": large_adr,
+        },
+        {"pkg/base.py": "value = 2\n"},
+    )
+
+    package = build_context_package(repo, base, candidate, min_starting_files=1)
+
+    assert [card.id for card in package.precedent_cards] == ["0001-base-contract"]
+    assert "docs/adr/0001-base-contract.md" not in package.file_hashes
+    assert package.estimated_tokens < estimate_tokens(large_adr)
+
+
+def test_r2_include_precedent_cards_false_returns_empty_cards(tmp_path: Path) -> None:
+    repo, base, candidate = _two_commit_repo(
+        tmp_path,
+        {
+            "pkg/base.py": "value = 1\n",
+            "docs/adr/0001-base-contract.md": "# Base\n\nDescribes base behavior.\n",
+        },
+        {"pkg/base.py": "value = 2\n"},
+    )
+
+    package = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        include_precedent_cards=False,
+    )
+
+    assert package.precedent_cards == []
+
+
+def test_r3_keywords_for_ignores_docs_adr_paths_adr_token_and_digits(
+    tmp_path: Path,
+) -> None:
+    assert _keywords_for(["docs/adr/ADR-0081-foo.md"]) == set()
+    assert _keywords_for(["./docs/adr/ADR-0081-foo.md", "docs\\adr\\0002-bar.md"]) == set()
+    assert _keywords_for(["harness/ADR_0081_parser.py"]) == {"parser"}
+
+    repo, base, candidate = _two_commit_repo(
+        tmp_path,
+        {
+            "docs/adr/ADR-0081-foo.md": "# ADR 0081\n\nInitial version.\n",
+            "docs/adr/ADR-0001-alpha.md": "# ADR 0001\n\nMentions ADR and 0081.\n",
+            "docs/adr/ADR-0002-beta.md": "# ADR 0002\n\nAnother ADR record.\n",
+        },
+        {"docs/adr/ADR-0081-foo.md": "# ADR 0081\n\nUpdated version.\n"},
+    )
+
+    package = build_context_package(repo, base, candidate, min_starting_files=1)
+
+    assert package.precedent_cards == []
+
+
+def test_r4_precedent_card_limits_default_zero_and_tight_token_budget(
+    tmp_path: Path,
+) -> None:
+    base_files: dict[str, str] = {"pkg/base_router.py": "value = 1\n"}
+    # Two high-score ADRs (match both `base` and `router`), five lower-score ADRs (`base` only).
+    base_files["docs/adr/0006-top-b.md"] = _cyrillic_adr("Топ B", "base router", paragraphs=5)
+    base_files["docs/adr/0005-top-a.md"] = _cyrillic_adr("Топ A", "base router", paragraphs=5)
+    for idx in range(1, 6):
+        base_files[f"docs/adr/000{idx}-low-{idx}.md"] = _cyrillic_adr(
+            f"Низкий {idx}", "base", paragraphs=5
+        )
+    repo, base, candidate = _two_commit_repo(
+        tmp_path, base_files, {"pkg/base_router.py": "value = 2\n"}
+    )
+
+    default_pkg = build_context_package(repo, base, candidate, min_starting_files=1)
+    assert len(default_pkg.precedent_cards) <= 5
+    assert len(default_pkg.precedent_cards) >= 2
+    assert [card.id for card in default_pkg.precedent_cards[:2]] == [
+        "0005-top-a",
+        "0006-top-b",
+    ]
+    cards_tokens = estimate_tokens(
+        json.dumps(
+            [
+                {"id": c.id, "summary": c.summary, "title": c.title}
+                for c in default_pkg.precedent_cards
+            ],
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+    )
+    assert cards_tokens <= 10_000
+
+    zero_count = build_context_package(
+        repo, base, candidate, min_starting_files=1, max_precedent_cards=0
+    )
+    assert zero_count.precedent_cards == []
+
+    zero_tokens = build_context_package(
+        repo, base, candidate, min_starting_files=1, precedent_cards_max_tokens=0
+    )
+    assert zero_tokens.precedent_cards == []
+
+    tight_tokens = build_context_package(
+        repo, base, candidate, min_starting_files=1, precedent_cards_max_tokens=10
+    )
+    assert tight_tokens.precedent_cards == []
+
+
+def test_r5_tail_trims_precedent_cards_to_fit_max_package_tokens(tmp_path: Path) -> None:
+    large_module = ContextBuilderTests._large_module(functions=40, body_lines=30)
+    base_files: dict[str, str] = {"pkg/base_router.py": large_module}
+    base_files["docs/adr/0001-top-a.md"] = _cyrillic_adr("Топ A", "base router", paragraphs=5)
+    base_files["docs/adr/0002-top-b.md"] = _cyrillic_adr("Топ B", "base router", paragraphs=5)
+    for idx in range(3, 6):
+        base_files[f"docs/adr/000{idx}-low-{idx}.md"] = _cyrillic_adr(
+            f"Низкий {idx}", "base", paragraphs=5
+        )
+    repo, base, candidate = _two_commit_repo(
+        tmp_path,
+        base_files,
+        {"pkg/base_router.py": large_module + "\ndef extra():\n    return 1\n"},
+    )
+
+    without_cards = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        section_index_min_tokens=1_000,
+        include_precedent_cards=False,
+        max_package_tokens=None,
+    )
+    with_two_cards = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        section_index_min_tokens=1_000,
+        max_precedent_cards=2,
+        precedent_cards_max_tokens=100_000,
+        max_package_tokens=None,
+    )
+    with_all_cards = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        section_index_min_tokens=1_000,
+        max_precedent_cards=5,
+        precedent_cards_max_tokens=100_000,
+        max_package_tokens=None,
+    )
+    assert len(with_all_cards.precedent_cards) == 5
+    assert without_cards.estimated_tokens < with_two_cards.estimated_tokens < with_all_cards.estimated_tokens
+
+    budget = with_two_cards.estimated_tokens
+    trimmed = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        section_index_min_tokens=1_000,
+        max_precedent_cards=5,
+        precedent_cards_max_tokens=100_000,
+        max_package_tokens=budget,
+    )
+
+    assert trimmed.estimated_tokens <= budget
+    assert [card.id for card in trimmed.precedent_cards] == [
+        card.id for card in with_two_cards.precedent_cards
+    ]
+    assert trimmed.starting_files[0].sections
+
+
+def test_r6_budget_error_reports_section_breakdown_and_selects_fmea(
+    tmp_path: Path,
+) -> None:
+    base_files: dict[str, str] = {"pkg/base.py": "value = 1\n"}
+    for idx in range(1, 7):
+        base_files[f"docs/adr/000{idx}-base-{idx}.md"] = _cyrillic_adr(
+            f"Решение {idx}", "base", paragraphs=5
+        )
+    repo, base, candidate = _two_commit_repo(
+        tmp_path, base_files, {"pkg/base.py": "value = 2\n"}
+    )
+
+    without_cards = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        include_precedent_cards=False,
+        max_package_tokens=None,
+    )
+    with_cards = build_context_package(
+        repo,
+        base,
+        candidate,
+        min_starting_files=1,
+        max_precedent_cards=None,
+        precedent_cards_max_tokens=None,
+        max_package_tokens=None,
+    )
+    assert with_cards.estimated_tokens > without_cards.estimated_tokens * 2
+
+    with pytest.raises(ContextPackageError) as card_err:
+        build_context_package(
+            repo,
+            base,
+            candidate,
+            min_starting_files=1,
+            max_precedent_cards=None,
+            precedent_cards_max_tokens=None,
+            trim_precedent_cards=False,
+            max_package_tokens=without_cards.estimated_tokens + 50,
+        )
+    assert card_err.value.fmea is FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED
+    for marker in ("diff=", "starting_files=", "precedent_cards=", "6 cards", "memory="):
+        assert marker in card_err.value.message
+
+    with pytest.raises(ContextPackageError) as budget_err:
+        build_context_package(
+            repo,
+            base,
+            candidate,
+            min_starting_files=1,
+            max_package_tokens=1,
+        )
+    assert budget_err.value.fmea is FmeaId.CONTEXT_PACKAGE_BUDGET_EXCEEDED
+    for marker in ("diff=", "starting_files=", "precedent_cards=0 (0 cards)", "memory="):
+        assert marker in budget_err.value.message
 
 
 @pytest.mark.parametrize(

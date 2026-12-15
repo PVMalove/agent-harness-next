@@ -220,3 +220,54 @@ def test_main_help(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixtur
     assert exc.value.code == 0
     assert "harness" in capsys.readouterr().out
 
+
+def test_build_project_json_escapes_backslashes_and_quotes() -> None:
+    from harness.package_snapshot import build_project_json
+
+    template = (
+        harness_cli.PROJECT_TEMPLATE_DIR / "project.json.tmpl"
+    ).read_text(encoding="utf-8")
+    rendered = build_project_json(
+        template,
+        language="ru",
+        base_branch='release/"quoted"\\main',
+        branch_pattern=r"^feature/issue-\d+-.+",
+        qa_gate_commands=["pytest -q"],
+        tracker={"type": "github", "host": "github.com", "project": "org/repo"},
+        test_paths=["tests/**"],
+        test_runner={"command": ["pytest", "{test_id}"]},
+    )
+    parsed = json.loads(rendered)
+    assert parsed["branch_pattern"] == r"^feature/issue-\d+-.+"
+    assert parsed["base_branch"] == 'release/"quoted"\\main'
+    assert parsed["tracker"] == {
+        "type": "github",
+        "host": "github.com",
+        "project": "org/repo",
+    }
+    assert parsed["test_paths"] == ["tests/**"]
+    assert parsed["test_runner"] == {"command": ["pytest", "{test_id}"]}
+
+
+def test_importing_harness_cli_has_no_stdio_reconfigure_side_effect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    from harness import seed_install
+
+    reconfigured: list[str] = []
+
+    class _Stream:
+        encoding = "utf-8"
+
+        def reconfigure(self, **kwargs: object) -> None:
+            reconfigured.append(str(kwargs))
+
+    monkeypatch.setattr(sys, "stdout", _Stream())
+    monkeypatch.setattr(sys, "stderr", _Stream())
+    sys.modules.pop("harness.bin.harness", None)
+    mod = importlib.import_module("harness.bin.harness")
+    assert reconfigured == []
+    assert mod.SeedInstall is seed_install.SeedInstall
+

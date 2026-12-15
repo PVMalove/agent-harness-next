@@ -1534,20 +1534,43 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             batch.setdefault("context_package_freshness_checks", []).append(
                 context_package_freshness
             )
-            # `context_package_policy.max_tokens` is a package-wide ceiling and may legitimately
-            # exceed the role's context budget, so admission checks the budget the brief records.
-            # A reused pre-estimate ledger record has no estimate to check.
+            # Admission compares the package estimate against the effective role budget
+            # (`max(context_limit, explicit max_tokens)` bounded by window headroom). A reused
+            # pre-estimate ledger record has no estimate to check (#1486).
             context_budget = _adaptive_continuation_policy(config)["context_limit"]
+            package_max_tokens = core_config._context_package_policy(config)[
+                "max_tokens"
+            ]
             estimated_tokens = context_package.get("estimated_tokens")
             if isinstance(estimated_tokens, int) and estimated_tokens > context_budget:
+                scope = batch.get("scope_preflight")
+                expected_files = (
+                    {
+                        path
+                        for path in scope.get("expected_files", [])
+                        if isinstance(path, str)
+                    }
+                    if isinstance(scope, dict)
+                    else set()
+                )
+                starting_paths = {
+                    item.get("path")
+                    for item in context_package.get("starting_files", [])
+                    if isinstance(item, dict) and isinstance(item.get("path"), str)
+                }
+                expected_hint = (
+                    "; narrow scope_preflight.expected_files if large seed documents inflated the package"
+                    if package_max_tokens <= context_budget
+                    and bool(expected_files & starting_paths)
+                    else ""
+                )
                 raise CoordinatorError(
                     f"Context Package estimate {estimated_tokens} tokens exceeds "
                     f"the {role_name} context budget of {context_budget} tokens "
-                    "(adaptive_continuation_policy.context_limit)",
-                    remedy=(
-                        "narrow the batch's scope_preflight.expected_files (large documents are "
-                        "the usual cause) or raise adaptive_continuation_policy.context_limit"
-                    ),
+                    f"(effective adaptive_continuation_policy.context_limit={context_budget}, "
+                    f"context_package_policy.max_tokens={package_max_tokens})"
+                    f"{expected_hint}",
+                    fmea=FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET,
                 )
             if role_name in {"architect", "developer", "code-review"}:
                 required_tier = resolve_min_repo_map_tier(config, role_name)

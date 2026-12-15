@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core import utils
 from harness.orchestration.core.constants import ACCEPTED_DECISIONS, batch_writer_role
 from harness.orchestration.core.config import (
@@ -418,9 +419,6 @@ def assess_risk(args: argparse.Namespace) -> JsonObject:
     root = _state_root(args, repo)
     known = _risk_triggers(repo)
     candidate = _candidate_commit(repo, args.candidate_commit)
-    changed_files = [
-        item.replace("\\", "/") for item in _strings(args.changed_file, "changed_files")
-    ]
     developer_triggers = _validate_trigger_names(
         args.developer_trigger or [], "developer_triggers", known
     )
@@ -456,7 +454,19 @@ def assess_risk(args: argparse.Namespace) -> JsonObject:
                 "risk assessment base must be an ancestor of the candidate commit",
                 remedy="pass a risk assessment base that is an ancestor of candidate_commit",
             )
-        if _candidate_changed_files(repo, base, candidate) != changed_files:
+        actual = _candidate_changed_files(repo, base, candidate)
+        if not actual:
+            raise CoordinatorError(
+                f"candidate {candidate} has an empty diff from batch base {base} "
+                "(a follow-up batch whose branch_start_commit already carries the change "
+                "cannot assess changed_files)",
+                fmea=FmeaId.VERIFICATION_ROUTE_EMPTY_RISK_DIFF,
+            )
+        changed_files = [
+            item.replace("\\", "/")
+            for item in _strings(args.changed_file, "changed_files")
+        ]
+        if actual != changed_files:
             raise CoordinatorError(
                 "changed_files must exactly match the candidate diff",
                 remedy="regenerate changed_files from the actual diff for candidate_commit",

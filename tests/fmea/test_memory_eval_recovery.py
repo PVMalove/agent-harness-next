@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.memory.eval import MemoryEvalError, evaluate_memory, load_golden_dataset
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 
 VALID_ROW = {"id": 1, "title": "Title", "query": "query", "expected_sources": ["pkg/a.py"]}
 INVALID_DATASETS = {
@@ -22,13 +22,6 @@ INVALID_DATASETS = {
     "absolute_source": json.dumps([{**VALID_ROW, "expected_sources": ["/etc/passwd"]}]),
     "duplicate_source": json.dumps([{**VALID_ROW, "expected_sources": ["a.py", "a.py"]}]),
 }
-
-
-def _assert_fmea(error: MemoryEvalError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 @pytest.mark.fmea

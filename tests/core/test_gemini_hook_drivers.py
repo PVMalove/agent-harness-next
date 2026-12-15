@@ -37,6 +37,7 @@ def _setup_hook_project(tmp_path: Path) -> Path:
         "hook_drivers.py",
         "hook-envelope.sh",
         "pr_commands.py",
+        "shell_parser.py",
         "block-pr-merge.sh",
         "block-scratch-outside-docs-tasks.sh",
         "protect-hook-policy.sh",
@@ -121,6 +122,12 @@ def test_gemini_allowed_call_returns_zero_valid_json_no_pycache_and_observes_gem
     assert obs["event"] == "BeforeTool"
     assert obs["tool"] == "run_shell_command"
     assert obs["decision"] == "allow"
+
+    from harness.health.checks.hooks import last_hook_observation
+
+    loaded = last_hook_observation(repo, "block-pr-merge")
+    assert loaded is not None
+    assert loaded["runtime"] == "gemini"
 
 
 def test_gemini_blocked_critical_hook_returns_exit_2_with_verdict_in_stderr(
@@ -314,3 +321,21 @@ def test_runtime_events_preserves_gemini_guards_and_user_sections(tmp_path: Path
     assert after_release["hooks"] == template["hooks"]
     lock_after = json.loads((repo / ".harness/runtime-events.lock.json").read_text(encoding="utf-8"))
     assert "gemini" not in lock_after
+
+
+def test_hook_policy_marks_gemini_paths_sensitive() -> None:
+    from harness.orchestration import hook_policy
+
+    assert hook_policy.is_sensitive_path(".gemini/settings.json")
+    assert hook_policy.is_sensitive_path(".gemini/hooks/guard.sh")
+    assert hook_policy.is_sensitive_path(".gemini/agents/reviewer.md")
+
+
+def test_hook_drivers_maps_agree_with_runtime_contract() -> None:
+    from harness.health.runtime_contract import GEMINI_CANONICAL_TO_NATIVE
+    from harness.project.hooks import hook_drivers
+
+    for (canon_event, canon_tool), (native_event, native_tool) in GEMINI_CANONICAL_TO_NATIVE:
+        assert hook_drivers.GEMINI_EVENT_MAP[native_event] == canon_event
+        if native_tool != "*":
+            assert hook_drivers.GEMINI_TOOL_MAP[native_tool] == canon_tool

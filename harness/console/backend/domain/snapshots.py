@@ -41,6 +41,11 @@ class SnapshotWindow(Generic[S]):
             return None
         return self._snapshot, age, self._snapshot_id
 
+    def drop(self) -> None:
+        """Expire the cached snapshot while keeping already-issued snapshots page-readable."""
+        self._snapshot = None
+        self._stamp = 0.0
+
     def keep(self, snapshot: S) -> int:
         """Keep a rebuilt snapshot for paging; beyond the limit the oldest goes, but never the
         cached one, which is still handed out."""

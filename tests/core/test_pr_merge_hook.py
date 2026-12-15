@@ -18,6 +18,7 @@ HOOKS = Path(__file__).resolve().parents[2] / "harness" / "project" / "hooks"
 HOOK_FILES = (
     "block-pr-merge.sh",
     "pr_commands.py",
+    "shell_parser.py",
     "hook-envelope.sh",
     "hook_response.py",
 )

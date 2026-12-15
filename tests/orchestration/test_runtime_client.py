@@ -1344,7 +1344,7 @@ def test_a_runtime_directory_open_to_others_or_a_symlink_is_never_trusted(
     directory.chmod(0o700)
     moved = directory.with_name("elsewhere")
     directory.rename(moved)
-    directory.symlink_to(moved)
+    directory.symlink_to(moved, target_is_directory=True)
     with pytest.raises(RuntimeClientError) as linked:
         RuntimeClient(dirs.repo, environ=dirs.environ).call("status", operation_id="l")
 
