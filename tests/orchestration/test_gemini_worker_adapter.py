@@ -305,6 +305,20 @@ def _init_git_repo(path: Path) -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
 
 
+def write_fake_gemini_bin(tmp_path: Path, name: str, script: str) -> Path:
+    """Write an executable fake Gemini Python script (with a `.cmd` wrapper on Windows)."""
+    if os.name == "nt":
+        script_py = tmp_path / f"{name}.py"
+        script_py.write_text(script, encoding="utf-8")
+        fake_bin = tmp_path / f"{name}.cmd"
+        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
+        return fake_bin
+    fake_bin = tmp_path / name
+    fake_bin.write_text(script, encoding="utf-8")
+    fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IXUSR)
+    return fake_bin
+
+
 def _make_fixture(
     tmp_path: Path,
     *,
@@ -341,15 +355,7 @@ def _make_fixture(
         brief["execution"] = {"kind": "process", "id": "exec-1"}
     brief_path.write_text(json.dumps(brief), encoding="utf-8")
 
-    if os.name == "nt":
-        script_py = tmp_path / "fake-gemini.py"
-        script_py.write_text(FAKE_ACP_SCRIPT, encoding="utf-8")
-        fake_bin = tmp_path / "fake-gemini.cmd"
-        fake_bin.write_text(f'@"{sys.executable}" "{script_py}" %*\r\n', encoding="utf-8")
-    else:
-        fake_bin = tmp_path / "fake-gemini"
-        fake_bin.write_text(FAKE_ACP_SCRIPT, encoding="utf-8")
-        fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IXUSR)
+    fake_bin = write_fake_gemini_bin(tmp_path, "fake-gemini", FAKE_ACP_SCRIPT)
     return repo, worktree, brief_path, staging, fake_bin
 
 
