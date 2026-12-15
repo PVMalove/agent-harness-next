@@ -34,7 +34,7 @@ harness-runtime init --repo <repo> \
 ## Перед обновлением
 
 1. Возьмите harness 2.0.0 (архив GitHub Release или git-клон с тегом `v2.0.0`) и соберите в нём
-   `harness-runtime` (Rust 1.89+):
+   `harness-runtime` (Rust 1.100.1+):
    `cargo build --release --manifest-path native/harness-runtime/Cargo.toml`.
    Добавьте `native/harness-runtime/target/release` в `PATH`: команды ниже вызывают
    `harness-runtime` по имени. В установке 1.x нет команды `harness`: поставьте её командой
