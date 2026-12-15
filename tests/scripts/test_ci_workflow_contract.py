@@ -138,7 +138,10 @@ def _condition(job: str) -> str | None:
     assert len(found) <= 1, "a job has one if"
     if not found or str(found[0]).strip() in {">", ">-", "|", "|-"}:
         return None
-    return str(found[0]).strip()
+    raw = str(found[0]).strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {'"', "'"}:
+        raw = raw[1:-1]
+    return raw
 
 
 def _atom(text: str, event: str, base_ref: str) -> bool:
@@ -148,6 +151,8 @@ def _atom(text: str, event: str, base_ref: str) -> bool:
         text = text[1:].strip()
     if text == "always()":
         value = True
+    elif text == "cancelled()":
+        value = False
     elif equal := re.fullmatch(r"github\.event_name (==|!=) '([a-z_]+)'", text):
         value = (event == equal[2]) == (equal[1] == "==")
     elif prefix := re.fullmatch(r"startsWith\(github\.base_ref, '([^']+)'\)", text):
@@ -358,7 +363,7 @@ class FullPathTests(unittest.TestCase):
         for name, condition in FULL_JOBS.items():
             with self.subTest(job=name):
                 if name == "verify-windows":
-                    self.assertIn("always()", jobs[name])
+                    self.assertIn("!cancelled()", jobs[name])
                 else:
                     self.assertEqual(_condition(jobs[name]), condition)
 
@@ -377,7 +382,7 @@ class FullPathTests(unittest.TestCase):
         # The test matrix row confirms the named groups; clean-room remains its own matrix row.
         self.assertNotIn("--platform-subset", job)
         self.assertIn("--fail-fast", job)
-        self.assertIn("always()", job)
+        self.assertIn("!cancelled()", job)
         self.assertIn("Check Windows test groups", job)
         self.assertIn("matrix.part == 'clean-room'", job)
 
@@ -443,7 +448,17 @@ class DashboardTests(unittest.TestCase):
             {item.strip() for item in needs[1].split(",")},
             ALL_JOBS - {"dashboard", *PLATFORM_GROUP_JOBS},
         )
-        self.assertEqual(_condition(dashboard), "always()")
+        self.assertEqual(_condition(dashboard), "!cancelled()")
+
+    def test_no_job_uses_always_so_concurrency_cancel_in_progress_actually_cancels(
+        self,
+    ) -> None:
+        # GitHub Actions keeps a job with `if: always()` running (and even starts downstream jobs
+        # after upstream ones finish) when `concurrency.cancel-in-progress: true` cancels a stale
+        # PR run, blocking the new run in `pending`. Use `!cancelled()` instead.
+        for name, job in _jobs().items():
+            with self.subTest(job=name):
+                self.assertNotIn("always()", job)
 
 
 if __name__ == "__main__":
