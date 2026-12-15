@@ -65,25 +65,70 @@ const CLASS_BATCH: &str = "batch";
 const CLASS_QA_LANE: &str = "qa_lane";
 const CLASS_GENERATION: &str = "generation";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Op {
-    Create,
-    CreateArtifact,
-    Replace,
-    Delete,
-    /// A typed operation on the QA lease (`lease_acquire`, ...); see `lease`.
-    Lease(lease::Kind),
-}
-
 #[derive(Debug)]
 struct Mutation {
-    op: Op,
     path: String,
-    content: Option<String>,
-    expected_revision: Option<i64>,
-    decision: Option<Value>,
-    reason: Option<String>,
-    lease: Option<LeaseRequest>,
+    kind: MutationKind,
+}
+
+/// What one mutation does, with exactly the fields that operation uses.
+#[derive(Debug)]
+enum MutationKind {
+    Create {
+        content: String,
+    },
+    CreateArtifact {
+        content: String,
+    },
+    Replace {
+        content: String,
+        expected_revision: Option<i64>,
+        decision: Option<Value>,
+    },
+    Delete {
+        reason: String,
+        expected_revision: Option<i64>,
+    },
+    /// A typed operation on the QA lease (`lease_acquire`, ...); see `lease`.
+    Lease {
+        request: LeaseRequest,
+        reason: Option<String>,
+        decision: Option<Value>,
+    },
+}
+
+impl MutationKind {
+    /// The content a create or a replace writes.
+    fn content(&self) -> Option<&str> {
+        match self {
+            Self::Create { content }
+            | Self::CreateArtifact { content }
+            | Self::Replace { content, .. } => Some(content),
+            Self::Delete { .. } | Self::Lease { .. } => None,
+        }
+    }
+
+    /// The revision a replace or a delete expects of the row it changes.
+    fn expected_revision(&self) -> Option<i64> {
+        match self {
+            Self::Replace {
+                expected_revision, ..
+            }
+            | Self::Delete {
+                expected_revision, ..
+            } => *expected_revision,
+            Self::Create { .. } | Self::CreateArtifact { .. } | Self::Lease { .. } => None,
+        }
+    }
+
+    /// The reason of a delete or a lease operation.
+    fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Delete { reason, .. } => Some(reason),
+            Self::Lease { reason, .. } => reason.as_deref(),
+            Self::Create { .. } | Self::CreateArtifact { .. } | Self::Replace { .. } => None,
+        }
+    }
 }
 
 /// The place of the row a path names.
@@ -345,20 +390,18 @@ fn parse_mutation(index: usize, item: &Value) -> Result<Mutation, ErrorBody> {
         Some(Value::String(text)) => Ok(Some(text.clone())),
         Some(_) => Err(at(&format!("{key} must be a string"))),
     };
-    let op = match members.get("op").and_then(Value::as_str) {
-        Some("create") => Op::Create,
-        Some("create_artifact") => Op::CreateArtifact,
-        Some("replace") => Op::Replace,
-        Some("delete") => Op::Delete,
-        other => match other.and_then(lease::Kind::of) {
-            Some(kind) => Op::Lease(kind),
-            None => {
-                return Err(at(
-                    "op must be create, create_artifact, replace, delete or a lease operation",
-                ));
-            }
-        },
-    };
+    let op = members.get("op").and_then(Value::as_str);
+    let lease_kind = op.and_then(lease::Kind::of);
+    if lease_kind.is_none()
+        && !matches!(
+            op,
+            Some("create" | "create_artifact" | "replace" | "delete")
+        )
+    {
+        return Err(at(
+            "op must be create, create_artifact, replace, delete or a lease operation",
+        ));
+    }
     let Some(path) = text("path")? else {
         return Err(at("path is required"));
     };
@@ -377,7 +420,7 @@ fn parse_mutation(index: usize, item: &Value) -> Result<Mutation, ErrorBody> {
         None | Some(Value::Null) => None,
         Some(value) => Some(value.clone()),
     };
-    if let Op::Lease(kind) = op {
+    if let Some(kind) = lease_kind {
         if path != lease::LEASE_PATH || content.is_some() || expected_revision.is_some() {
             return Err(at(&format!(
                 "a lease operation names {} and carries no content and no expected_revision",
@@ -387,15 +430,14 @@ fn parse_mutation(index: usize, item: &Value) -> Result<Mutation, ErrorBody> {
         if decision.is_some() && kind != lease::Kind::Clear {
             return Err(at("only lease_clear carries a decision"));
         }
-        let lease = lease::parse(kind, members.get("lease")).map_err(|detail| at(&detail))?;
+        let request = lease::parse(kind, members.get("lease")).map_err(|detail| at(&detail))?;
         return Ok(Mutation {
-            op,
             path,
-            content,
-            expected_revision,
-            decision,
-            reason,
-            lease: Some(lease),
+            kind: MutationKind::Lease {
+                request,
+                reason,
+                decision,
+            },
         });
     }
     if members.contains_key("lease") {
@@ -408,30 +450,33 @@ fn parse_mutation(index: usize, item: &Value) -> Result<Mutation, ErrorBody> {
             lease::LEASE_PATH
         )));
     }
-    match op {
-        Op::Delete => {
-            if content.is_some() || reason.is_none() {
-                return Err(at("a delete has a reason and no content"));
-            }
+    // A `reason` of a create or a replace and an `expected_revision` of a create are accepted and
+    // have no effect; the request digest covers the payload as it came.
+    if op == Some("delete") {
+        if content.is_some() || reason.is_none() {
+            return Err(at("a delete has a reason and no content"));
         }
-        _ => {
-            if content.is_none() {
-                return Err(at("content is required"));
-            }
-        }
+    } else if content.is_none() {
+        return Err(at("content is required"));
     }
-    if decision.is_some() && op != Op::Replace {
+    if decision.is_some() && op != Some("replace") {
         return Err(at("only a replace carries a decision"));
     }
-    Ok(Mutation {
-        op,
-        path,
-        content,
-        expected_revision,
-        decision,
-        reason,
-        lease: None,
-    })
+    let kind = match (op, content, reason) {
+        (Some("delete"), None, Some(reason)) => MutationKind::Delete {
+            reason,
+            expected_revision,
+        },
+        (Some("replace"), Some(content), _) => MutationKind::Replace {
+            content,
+            expected_revision,
+            decision,
+        },
+        (Some("create_artifact"), Some(content), _) => MutationKind::CreateArtifact { content },
+        (_, Some(content), _) => MutationKind::Create { content },
+        _ => return Err(at("content is required")),
+    };
+    Ok(Mutation { path, kind })
 }
 
 fn parse_payload(payload: Option<&Value>) -> Result<Parsed, ErrorBody> {
@@ -494,7 +539,8 @@ fn plan(mutation: Mutation) -> Result<Planned, ErrorBody> {
         ));
     }
     let json_path = path.ends_with(".json");
-    let (place, record) = match (&mutation.content, json_path) {
+    let artifact = matches!(mutation.kind, MutationKind::CreateArtifact { .. });
+    let (place, record) = match (mutation.kind.content(), json_path) {
         (Some(content), true) => match canonical_object(content) {
             Some(record) => {
                 let target = classify(path, content.as_bytes());
@@ -503,7 +549,7 @@ fn plan(mutation: Mutation) -> Result<Planned, ErrorBody> {
             // An artifact is evidence by its bytes: a document that is not in the canonical
             // form of the ledger (a stage-evidence document keeps the order of its schema) is
             // stored as it is, because a hash somewhere refers to exactly these bytes.
-            None if mutation.op == Op::CreateArtifact => (place_of(path, Target::Artifact)?, None),
+            None if artifact => (place_of(path, Target::Artifact)?, None),
             None => {
                 return Err(malformed(format!(
                     "the content of {path} is not a JSON object in the canonical form of the ledger"
@@ -513,7 +559,7 @@ fn plan(mutation: Mutation) -> Result<Planned, ErrorBody> {
         (None, true) => (place_of(path, classify(path, b"{}"))?, None),
         (_, false) => (place_of(path, Target::Artifact)?, None),
     };
-    if mutation.op == Op::CreateArtifact && !matches!(place, Place::Record(_) | Place::Artifact) {
+    if artifact && !matches!(place, Place::Record(_) | Place::Artifact) {
         return Err(malformed(format!("{path} is not a place for an artifact")));
     }
     if matches!(&place, Place::Record(collection) if collection == RECOVERY) {
@@ -533,7 +579,8 @@ fn plan(mutation: Mutation) -> Result<Planned, ErrorBody> {
 /// object with the exact fields, ids and `pair_id` of its pair; it is evidence, never replaced.
 fn check_pair(mutation: &Mutation, record: Option<&Map<String, Value>>) -> Result<(), ErrorBody> {
     let path = &mutation.path;
-    let Some(record) = record.filter(|_| mutation.op == Op::Create) else {
+    let Some(record) = record.filter(|_| matches!(mutation.kind, MutationKind::Create { .. }))
+    else {
         return Err(invariant(format!(
             "{path} is a Release Gate pair record: it is created once as a record and never \
              replaced or deleted"
@@ -561,7 +608,10 @@ fn check_recovery(
     record: Option<&Map<String, Value>>,
 ) -> Result<(), ErrorBody> {
     let path = &mutation.path;
-    if !matches!(mutation.op, Op::Create | Op::Replace) {
+    if !matches!(
+        mutation.kind,
+        MutationKind::Create { .. } | MutationKind::Replace { .. }
+    ) {
         return Err(malformed(format!(
             "{path} is a recovery record: it is created and replaced, never deleted"
         )));
@@ -667,7 +717,8 @@ fn check_one_batch(
 ) -> Result<(), ErrorBody> {
     let mut created = BTreeMap::new();
     for item in planned {
-        if let (Place::Typed(spec, id), Op::Create) = (&item.place, item.mutation.op)
+        if let (Place::Typed(spec, id), MutationKind::Create { .. }) =
+            (&item.place, &item.mutation.kind)
             && spec.table == DISPATCH.table
             && let Some(batch) = batch_of(item, &BTreeMap::new(), tx)?
         {
@@ -827,27 +878,10 @@ struct Applying<'a> {
     lease: Option<Value>,
 }
 
-/// Write the lease body `record` and its owner columns to the lane row, which keeps its
-/// `fencing_token`; the row is created when the lane never had one. Returns the new revision.
-fn put_generic_lease(tx: &Transaction<'_>, record: &Map<String, Value>) -> Result<i64, ErrorBody> {
-    let [kind, owner, acquired_at, expires_at] = schema::lease_owner(record);
-    sqlite(tx.execute(
-        "INSERT INTO qa_lane (id, body_json, owner_kind, owner_id, acquired_at, expires_at,
-                              heartbeat_at)
-         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?4)
-         ON CONFLICT (id) DO UPDATE SET
-             revision = revision + 1, body_json = excluded.body_json,
-             owner_kind = excluded.owner_kind, owner_id = excluded.owner_id,
-             acquired_at = excluded.acquired_at, expires_at = excluded.expires_at,
-             heartbeat_at = excluded.heartbeat_at, host = NULL, boot_id = NULL,
-             pid_namespace = NULL, pid = NULL, start_time = NULL, owner_pid_namespace = NULL",
-        rusqlite::params![compact(record), kind, owner, acquired_at, expires_at],
-    ))?;
-    sqlite(
-        tx.query_row("SELECT revision FROM qa_lane WHERE id = 1", [], |row| {
-            row.get(0)
-        }),
-    )
+/// The refusal of a create, replace or delete of the QA lease: `parse_mutation` already refuses
+/// them, and the lease changes only through `Applying::lease`.
+fn generic_lease_refused(path: &str) -> ErrorBody {
+    invariant(format!("{path} changes only through the lease operations"))
 }
 
 /// Free the lane row: no owner, no identity, a new revision, the same `fencing_token`.
@@ -869,7 +903,7 @@ impl Applying<'_> {
         if self.seen.contains(path) {
             return Ok(());
         }
-        match item.mutation.expected_revision {
+        match item.mutation.kind.expected_revision() {
             None => Err(malformed(format!(
                 "the first touch of the existing row {path} needs its expected_revision"
             ))),
@@ -880,8 +914,8 @@ impl Applying<'_> {
 
     fn create(&mut self, item: &Planned) -> Result<Effect, ErrorBody> {
         let path = &item.mutation.path;
-        let content = item.mutation.content.as_deref().unwrap_or_default();
-        let artifact = item.mutation.op == Op::CreateArtifact;
+        let content = item.mutation.kind.content().unwrap_or_default();
+        let artifact = matches!(item.mutation.kind, MutationKind::CreateArtifact { .. });
         let action = if artifact {
             "immutable-artifact"
         } else {
@@ -910,7 +944,6 @@ impl Applying<'_> {
             return Err(revision_conflict(path, 0, stored.revision));
         }
         let record = item.record.clone().unwrap_or_default();
-        let mut revision = 1;
         match &item.place {
             Place::Typed(spec, id) => {
                 if spec.table == BATCH.table {
@@ -932,9 +965,7 @@ impl Applying<'_> {
                         .execute(&spec.insert_sql(), rusqlite::params_from_iter(params)),
                 )?;
             }
-            Place::QaLease => {
-                revision = put_generic_lease(self.tx, &record)?;
-            }
+            Place::QaLease => return Err(generic_lease_refused(path)),
             Place::QaQueue(id) => {
                 sqlite(self.tx.execute(
                     "INSERT INTO qa_queue (id, body_json) VALUES (?1, ?2)",
@@ -952,7 +983,7 @@ impl Applying<'_> {
         Ok(Effect {
             action,
             details,
-            revision: Some(revision),
+            revision: Some(1),
         })
     }
 
@@ -1038,9 +1069,7 @@ impl Applying<'_> {
                         .execute(&spec.update_sql(), rusqlite::params_from_iter(params)),
                 )?;
             }
-            Place::QaLease => {
-                put_generic_lease(self.tx, &record)?;
-            }
+            Place::QaLease => return Err(generic_lease_refused(path)),
             Place::QaQueue(id) => {
                 sqlite(self.tx.execute(
                     "UPDATE qa_queue SET body_json = ?1, revision = revision + 1 WHERE id = ?2",
@@ -1055,7 +1084,7 @@ impl Applying<'_> {
             }
             Place::Artifact => {}
         }
-        let content = item.mutation.content.as_deref().unwrap_or_default();
+        let content = item.mutation.kind.content().unwrap_or_default();
         let mut details = Map::new();
         details.insert("path".to_owned(), json!(path));
         details.insert("before_sha256".to_owned(), json!(sha_of(&stored.record)));
@@ -1070,7 +1099,11 @@ impl Applying<'_> {
                 record.get("state").cloned().unwrap_or(Value::Null),
             );
         }
-        if let Some(decision) = &item.mutation.decision {
+        if let MutationKind::Replace {
+            decision: Some(decision),
+            ..
+        } = &item.mutation.kind
+        {
             details.insert("decision".to_owned(), decision.clone());
         }
         Ok(Effect {
@@ -1096,7 +1129,7 @@ impl Applying<'_> {
         };
         self.check_revision(item, stored.revision)?;
         match &item.place {
-            Place::QaLease => free_lane(self.tx)?,
+            Place::QaLease => return Err(generic_lease_refused(path)),
             Place::QaQueue(id) => {
                 sqlite(self.tx.execute("DELETE FROM qa_queue WHERE id = ?1", [id]))?;
             }
@@ -1111,7 +1144,7 @@ impl Applying<'_> {
         Ok(vec![deletion(
             path,
             sha_of(&stored.record),
-            item.mutation.reason.as_deref(),
+            item.mutation.kind.reason(),
         )])
     }
 
@@ -1124,7 +1157,7 @@ impl Applying<'_> {
         id: &str,
     ) -> Result<Vec<Effect>, ErrorBody> {
         let path = &item.mutation.path;
-        let reason = item.mutation.reason.as_deref();
+        let reason = item.mutation.kind.reason();
         let Some(stored) = load(self.tx, &item.place, path)? else {
             return Err(not_found(path));
         };
@@ -1243,14 +1276,19 @@ impl Applying<'_> {
     }
 
     fn lease(&mut self, item: &Planned) -> Result<Effect, ErrorBody> {
-        let Some(request) = &item.mutation.lease else {
+        let MutationKind::Lease {
+            request,
+            reason,
+            decision,
+        } = &item.mutation.kind
+        else {
             return Err(malformed("a lease operation carries a lease object"));
         };
         let applied = lease::apply(
             self.tx,
             request,
-            item.mutation.reason.as_deref(),
-            item.mutation.decision.as_ref(),
+            reason.as_deref(),
+            decision.as_ref(),
             self.peer_pid,
         )?;
         self.lease = Some(applied.lease);
@@ -1286,11 +1324,13 @@ impl Applying<'_> {
     /// The effects of one mutation; the effect on its own path comes last.
     fn apply(&mut self, item: &Planned) -> Result<Vec<Effect>, ErrorBody> {
         self.require_batch(item)?;
-        let effects = match item.mutation.op {
-            Op::Create | Op::CreateArtifact => vec![self.create(item)?],
-            Op::Replace => vec![self.replace(item)?],
-            Op::Delete => self.delete(item)?,
-            Op::Lease(_) => vec![self.lease(item)?],
+        let effects = match item.mutation.kind {
+            MutationKind::Create { .. } | MutationKind::CreateArtifact { .. } => {
+                vec![self.create(item)?]
+            }
+            MutationKind::Replace { .. } => vec![self.replace(item)?],
+            MutationKind::Delete { .. } => self.delete(item)?,
+            MutationKind::Lease { .. } => vec![self.lease(item)?],
         };
         self.seen.insert(item.mutation.path.clone());
         Ok(effects)
