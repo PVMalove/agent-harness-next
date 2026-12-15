@@ -11,6 +11,34 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.2.2, 15 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 3 · Изменено: 3 · Исправлено: 5 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: пакет исправлений контекста, оркестрации, Gemini CLI и QA. Перекалиброван оценщик токенов `utf8-ascii-split-v3` (устранено ~30-кратное завышение кириллицы), ограничены и отключены при активной ADR-памяти карточки прецедентов, эффективный `context_limit` роли синхронизирован с явным `max_tokens`, добавлена ранняя пауза `review-deferred-evidence` и фильтрация `carried_items` по `auto_retry_min_severity`, добавлен `--sandbox=false` и диагностика таймаута Gemini ACP, команда `qa log` и передача упавших проверок в QA retry-handoff, а Rust-тесты переведены на `nix::sys::signal` без внешней утилиты `kill`.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Чтение лога QA через CLI]:** Добавлена команда `coordinator.py qa log --dispatch <id> [--tail N]` с поддержкой чтения `qa-artifacts/*.log` в файловом ledger и `harness-runtime`. (#1481)
+    - **[Лимиты карточек ADR-прецедентов в политике Context Package]:** В `context_package_policy` добавлены `max_precedent_cards` (5, `>= 0`) и `precedent_cards_max_tokens` (10000, `>= 0`), добавлена FMEA `context-package-precedent-cards-unbounded`. (#1473, #1477, #1478)
+    - **[Причина `unverified` из-за окружения и ранняя пауза ревью]:** В `review.spec.criteria` добавлено поле `unverified_reason` (`environment` | `evidence-missing`) и ранняя пауза `no-automatic-route: review-deferred-evidence` (FMEA `review-unverifiable-criterion-developer-retry`) до траты `developer-retry`. (#1479)
+
+    **Изменено**
+
+    - **[Перекалибровка оценщика токенов `utf8-ascii-split-v3`]:** Коэффициенты `harness/token_estimator.py` обновлены до `0.365` / `0.450` токена на байт UTF-8 вместо `7.008078` на не-ASCII байт. (#1487)
+    - **[Эффективный бюджет роли следует за `max_tokens`]:** При явном подъёме `max_tokens` выше `context_limit` в пределах окна модели эффективный `context_limit` поднимается автоматически с предупреждением при загрузке конфига; отказ допуска печатает оба потолка и FMEA `context-package-exceeds-role-budget`. (#1486)
+    - **[Фильтрация переносимых находок ревью по порогу]:** `carried_items._review_findings` переносит в `developer-retry` только находки уровня не ниже `auto_retry_min_severity`. (#1479)
+
+    **Исправлено**
+
+    - **[Отключение эвристических ADR-карточек при активной памяти и проброс FMEA]:** При активной ADR-памяти вне `--no-memory` передаётся `include_precedent_cards=False`, а `CoordinatorError` сохраняет `exc.fmea`. (#1473, #1478)
+    - **[Таймаут запуска Gemini ACP и диагностика `stderr`]:** `gemini_worker.py` передаёт `--sandbox=false` по умолчанию и печатает хвост `stderr`, `REMEDY:` и FMEA `gemini-acp-startup-timeout`. (#1480)
+    - **[Handoff повтора разработчика после падения QA]:** Переносятся `failed_checks`, `blockers_details` и `artifact`, а `concise_evidence(..., failed=True)` выделяет упавшие тесты и паники. (#1481)
+    - **[Проверки `test_author` и гонка тестов Gemini]:** Проверки `test_author` маршрутизируются через Python-адаптер, устранена гонка в SIGTERM-тесте и трассировках ACP. (#1469, #1470)
+    - **[Завершение процессов в тестах `harness-runtime` без `kill`]:** Фикстуры `Drop` в `supervisor` и `harness-runtime` переведены на `nix::sys::signal` (`killpg`/`kill`). (#1484)
+
 ## v2.2.1, 14 декабря 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Добавлено: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.1">Открыть на GitHub</a></p>

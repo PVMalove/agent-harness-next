@@ -2,6 +2,28 @@
 
 Изменения выпусков записываются в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/) и версионируются по SemVer.
 
+## [2.2.2] - 2026-12-15
+
+### Added
+
+- **[Чтение лога QA через CLI]:** Добавлена команда `coordinator.py qa log --dispatch <id> [--tail N]` с поддержкой чтения `qa-artifacts/*.log` как в эпохе файлового ledger, так и в `harness-runtime` (`crates/state/src/read.rs`). (#1481)
+- **[Лимиты карточек ADR-прецедентов в политике Context Package]:** В `context_package_policy` добавлены параметры `max_precedent_cards` (по умолчанию `5`, `>= 0`) и `precedent_cards_max_tokens` (по умолчанию `10000`, `>= 0`), описанные в схеме, примере, документации сайта и фикстурах веб-консоли; при переполнении бюджета карточками диагностируется FMEA `context-package-precedent-cards-unbounded` с разбивкой по секциям. (#1473, #1477, #1478)
+- **[Причина `unverified` из-за окружения и ранняя пауза ревью]:** В `review.spec.criteria` добавлено необязательное поле `unverified_reason` (`environment` | `evidence-missing`): критерий, недоступный для проверки в окружении батча, принимается с `info`-находкой, а `batch auto-decide` при `recommendation: accept` ставит раннюю паузу `no-automatic-route: review-deferred-evidence` (FMEA `review-unverifiable-criterion-developer-retry`) до траты бюджета `developer-retry`, с восстановлением через `batch resume-stop --resume-auto` и `batch decide --decision override-warning --note ...`. (#1479)
+
+### Changed
+
+- **[Перекалибровка оценщика токенов `utf8-ascii-split-v3`]:** Коэффициенты `harness/token_estimator.py` обновлены до `0.365` (ASCII) и `0.450` (не-ASCII) токена на байт UTF-8 вместо ошибочного `7.008078` на не-ASCII байт: оценка никогда не превышает число байтов UTF-8, покрывает все замеры Codex и Claude из ADR 0044 и устраняет ~30-кратное завышение пакетов с кириллицей. (#1487)
+- **[Эффективный бюджет роли следует за `max_tokens`]:** При явном подъёме `context_package_policy.max_tokens` выше `adaptive_continuation_policy.context_limit` (в пределах `context_window_tokens - reserved_prompt_tokens`) эффективный `context_limit` автоматически поднимается до `max_tokens` с warning-диагностикой при загрузке конфига; отказ допуска `dispatch create` печатает оба действующих потолка и FMEA `context-package-exceeds-role-budget`. В шаблонах `harness/orchestration.example.json` и `scripts/cloud/orchestration.json` значение `context_limit` выровнено до `260000`. (#1486)
+- **[Фильтрация переносимых находок ревью по порогу]:** `carried_items._review_findings` переносит в `developer-retry` только находки уровня не ниже `auto_retry_min_severity`; находки ниже порога остаются в отчёте и журнале без превращения в обязательства разработчика. (#1479)
+
+### Fixed
+
+- **[Отключение эвристических ADR-карточек при активной памяти и проброс FMEA]:** `workflow/context_package.py` передаёт `include_precedent_cards=False` при активной проектной памяти с источником `adr` вне режима `--no-memory` независимо от `memory.status`, а `CoordinatorError` сохраняет привязку `exc.fmea` из `ContextPackageError`. (#1473, #1478)
+- **[Таймаут запуска Gemini ACP и диагностика `stderr`]:** `harness/adapters/gemini_worker.py` по умолчанию передаёт `--sandbox=false`, включает имя RPC-метода, таймаут и очищенный хвост `stderr` в `AcpTimeoutError` и печатает `REMEDY:` и FMEA `gemini-acp-startup-timeout`. (#1480)
+- **[Handoff повтора разработчика после падения QA]:** Повтор разработчика после неуспешного QA получает структурированные `failed_checks`, `blockers_details` и ссылку `artifact` (формат code-review retry сохранён), а `concise_evidence(..., failed=True)` выделяет упавшие тесты `cargo`/`pytest` и строки паники/ошибок вместо первой строки лога. (#1481)
+- **[Проверки `test_author` и гонка тестов Gemini]:** Проверки здоровья `test_author` для Gemini маршрутизируются через Python-адаптер, устранена гонка в тесте SIGTERM и трассировках ACP-воркера Gemini. (#1469, #1470)
+- **[Завершение процессов в тестах `harness-runtime` без внешней утилиты `kill`]:** Фикстуры `Drop` и проверка групп процессов в тестах `supervisor` и `harness-runtime` переведены с `Command::new("kill")` на системные вызовы `nix::sys::signal` (`killpg`/`kill`). (#1484)
+
 ## [2.2.1] - 2026-12-14
 
 ### Added
