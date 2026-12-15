@@ -42,6 +42,12 @@ class SnapshotService:
         self._collect_online = collect_online
         self._building: asyncio.Task[Served] | None = None
         self._window: SnapshotWindow[HomeSnapshot] = SnapshotWindow(ttl)
+        self._epoch = 0
+
+    def invalidate(self) -> None:
+        """Drop the cached Home snapshot so the next request reflects new orchestration state."""
+        self._epoch += 1
+        self._window.drop()
 
     def _fresh(self) -> Served | None:
         found = self._window.fresh(self._clock())
@@ -53,8 +59,11 @@ class SnapshotService:
     async def _rebuild(self) -> Served:
         """The collect, as a task of its own: it records its result and ends the rebuild even
         when every request that waited for it was cancelled."""
+        epoch = self._epoch
         try:
             snapshot = await asyncio.to_thread(self._collect, self._repo)
+            if epoch != self._epoch:
+                return Served(snapshot, False, 0.0, self._window.keep(snapshot))
             snapshot_id = self._window.store(snapshot, self._clock())
             return Served(snapshot, False, 0.0, snapshot_id)
         finally:

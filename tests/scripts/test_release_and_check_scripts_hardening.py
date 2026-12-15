@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -188,3 +190,81 @@ def test_public_metadata_skips_commits_the_default_branch_already_has(
         ],
     )
     assert check_public_metadata.main() == 1
+
+
+def test_build_registry_metadata_parses_yaml_block_scalars(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    skill_md = tmp_path / "SKILL.md"
+    skill_md.write_text(
+        "---\n"
+        "name: demo-skill\n"
+        "description: >\n"
+        "  First line of description\n"
+        "  and second line.\n"
+        "---\n"
+        "# Body\n",
+        encoding="utf-8",
+    )
+    spec = importlib.util.spec_from_file_location(
+        "build_registry_mod", root / "scripts" / "build_registry.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    name, description = module.metadata(skill_md)
+    assert name == "demo-skill"
+    assert description == "First line of description and second line."
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None,
+    reason="cloud session-start.sh is a POSIX cloud hook",
+)
+def test_session_start_selects_python3_when_version_is_314(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    bash = shutil.which("bash")
+    assert bash is not None
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_py = fake_bin / "python3"
+    fake_py.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-c" ]; then exit 0; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    fake_py.chmod(0o755)
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".harness" / ".venv" / "bin").mkdir(parents=True)
+    (fake_repo / ".harness" / "harness.lock").write_text("{}", encoding="utf-8")
+    fake_venv_py = fake_repo / ".harness" / ".venv" / "bin" / "python"
+    fake_venv_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_venv_py.chmod(0o755)
+
+    marker_home = tmp_path / "home"
+    marker_home.mkdir()
+    for tool in ("date", "dirname", "mkdir", "cp", "sh", "bash"):
+        for directory in ("/usr/bin", "/bin"):
+            candidate = Path(directory) / tool
+            if candidate.exists():
+                (fake_bin / tool).symlink_to(candidate)
+                break
+    env = {
+        "PATH": str(fake_bin),
+        "HOME": str(marker_home),
+        "CLAUDE_CODE_REMOTE": "true",
+        "CLAUDE_PROJECT_DIR": str(fake_repo),
+    }
+
+    result = subprocess.run(
+        [bash, str(root / "scripts" / "cloud" / "session-start.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert (marker_home / ".harness-setup-ok").is_file(), (
+        f"session-start skipped python3: stderr={result.stderr!r}"
+    )

@@ -25,14 +25,11 @@ from __future__ import annotations
 
 import argparse
 import collections
-import hashlib
 import json
 import os
 import queue
-import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -40,16 +37,22 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
-if __name__ == "__main__":
+if TYPE_CHECKING:
+    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
+elif __name__ == "__main__":
     sys.dont_write_bytecode = True
     # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import skill_session  # type: ignore[import-not-found]
+    import worker_common  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
+    from worker_common import Brief, Liveness as Liveness, WorkerExited
 else:
-    from harness.adapters import skill_session, worker_write_probe
+    from harness.adapters import skill_session, worker_common, worker_write_probe
+    from harness.adapters.worker_common import Brief, Liveness as Liveness, WorkerExited
 
 STARTUP_CHECK_SECONDS = 15
 WRITE_PROBE_TIMEOUT_SECONDS = 45
@@ -99,55 +102,26 @@ ALL_KNOWN_GEMINI_TOOLS: tuple[str, ...] = (
     "activate_skill",
 )
 
-# The developer skill line of a developer prompt (#1161). The adapter is stdlib-only and installed
-# outside the hashed orchestration package, so it repeats the literal of
-# harness/orchestration/core/developer_skill.py; a parity test keeps both equal.
-DEVELOPER_SKILL_RELATIVE = ".harness/skills/developer/SKILL.md"
-DEVELOPER_SKILL_INSTRUCTION = (
-    "Developer skill: read the installed developer skill {path} before implementation and apply "
-    "its scope, test-first and evidence discipline. The immutable brief and the developer role "
-    "contract stay authoritative for assignment, scope, commits and the completion report; the "
-    "skill grants no path, tool or approval. If the file is missing or unreadable, stop before "
-    "any edit with outcome blocked and name the path in blockers."
-)
+DEVELOPER_SKILL_RELATIVE = worker_common.DEVELOPER_SKILL_RELATIVE
+DEVELOPER_SKILL_INSTRUCTION = worker_common.DEVELOPER_SKILL_INSTRUCTION
+CONTRACT_ROLES_RELATIVE = worker_common.CONTRACT_ROLES_RELATIVE
+CONTRACT_RULES_RELATIVE = worker_common.CONTRACT_RULES_RELATIVE
+CONTRACT_INSTRUCTION = worker_common.CONTRACT_INSTRUCTION
 
-# The contract reads of every worker prompt (#1249). The adapter is stdlib-only and installed outside
-# the hashed orchestration package, so it repeats the literal of
-# harness/orchestration/core/worker_contract.py; a parity test keeps both equal.
-CONTRACT_ROLES_RELATIVE = ".harness/orchestration/roles"
-CONTRACT_RULES_RELATIVE = ".claude/rules"
-CONTRACT_INSTRUCTION = (
-    "Contracts: before task work, read the common role contract {roles}/common.md and your role "
-    "contract {roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
-    "and Russian report text by {rules}/technical-russian.md."
-)
-
-
-class Liveness(TypedDict):
-    heartbeat_every_seconds: int
-
-
-class Brief(TypedDict):
-    """The brief fields the adapter reads; the coordinator owns the full contract."""
-
-    dispatch_id: str
-    role: str
-    resolved_model: str
-    resolved_effort: NotRequired[str | None]
-    allowed_tools: list[str]
-    report_staging_path: str
-    context_package_id: str
-    liveness: Liveness
-    resolved_transport: str
-    purpose: str
-    access: NotRequired[str]
-    runtime_access: NotRequired[dict[str, object]]
-    execution: NotRequired[dict[str, object]]
-    context_package_summary: NotRequired[dict[str, object] | None]
+HOST_START = worker_common.HOST_START
+CONTAINER_START = worker_common.CONTAINER_START
+WORK = worker_common.WORK
+HOST_END = worker_common.HOST_END
+HOST_CONTEXT = worker_common.HOST_CONTEXT
+CONTAINER_END = worker_common.CONTAINER_END
+PROMPT = HOST_START + WORK + HOST_END
+CONTAINER_PROMPT = CONTAINER_START + WORK + CONTAINER_END
 
 
 class Job(TypedDict):
-    command: list[str]
+    binary: NotRequired[str]
+    include_directories: NotRequired[list[str]]
+    command: NotRequired[list[str]]
     policy_toml: str
     probe: str
     prompt: str
@@ -155,89 +129,6 @@ class Job(TypedDict):
     worktree: str
     # The `state.json` of the role's skill session, restored when the worker exits.
     skill_session: NotRequired[str]
-
-
-class WorkerExited(ValueError):
-    """The ACP child process ended before the turn completed; `code` is its exit code."""
-
-    def __init__(self, code: int, detail: str = "") -> None:
-        clean = worker_write_probe.safe_detail(detail) if detail else ""
-        super().__init__(
-            f"native runtime exited with {code}" + (f": {clean}" if clean else "")
-        )
-        self.code = code
-
-
-HOST_START = """\
-You are the {role} worker for dispatch {dispatch_id}.
-Brief: {brief}
-Report staging path: {staging}
-Coordinator CLI: {cli}
-Expected worker checkout: {worktree}
-Expected startup SHA: {sha}
-Before task work, run git rev-parse --show-toplevel, git branch --show-current and git rev-parse HEAD
-in your runtime's current directory. Compare the top-level path and HEAD with the expected values
-above, and the branch with the brief. Stop on any mismatch; do not reset Git history or claim
-another checkout as your actual directory. Confirm your active model and the probed Git top-level:
-{cli} dispatch self-report --dispatch {dispatch_id} --model "<actual active model>" --worktree "<probed Git top-level>"
-Proceed only after a successful self-report; escalate a mismatch or unavailable model identity.
-Immediately after self-report and at least every {heartbeat} seconds while working, run:
-{cli} dispatch heartbeat --dispatch {dispatch_id}
-"""
-
-CONTAINER_START = """\
-You are the {role} worker for dispatch {dispatch_id}, running in a container.
-Brief: {brief}
-Report staging path: {staging}
-Expected worker checkout: {worktree}
-Expected startup SHA: {sha}
-Before task work, run git rev-parse --show-toplevel, git branch --show-current and git rev-parse HEAD
-in your current directory. Compare them with the expected values above and the branch with the
-brief. Stop on any mismatch; do not reset Git history.
-The coordinator on the host records your model and your heartbeat from your output stream. No
-coordinator command runs in this container: never run dispatch self-report, dispatch heartbeat or
-report submit.
-"""
-
-WORK = """\
-Allowed tools: {allowed_tools}. Follow the brief tool allowlist throughout the task.
-Context Package {package}: start from its summary in the brief. Read only the indicated
-start_line-end_line ranges needed for the task.
-Run every command, checks and tests included, in the foreground and wait for its result; this
-session cannot run background tasks, and your final reply ends it.
-{context_hint}Work within the brief; escalate a blocker for anything the brief and the package leave out.
-Before your final reply, write the completion report JSON to the exact report staging path using
-the common and role-specific report contract, with report_language: ru.
-Use exact English enums: outcome = completed | blocked | failed; checks_run[].result = pass | fail | not_run.
-Set blockers and risks (also in every review axis) to {{"status": "none", "details": ""}} when absent,
-or {{"status": "present", "details": "<Russian description>"}} when present. A none status requires empty
-details; present requires a non-empty description. Put other explanations in output. Strings, translated
-statuses, passed and not-run are invalid; no aliases or old report formats are accepted.
-"""
-
-HOST_END = """\
-Then run:
-{cli} report submit --compact --file "{staging}"
-Confirm the ledger receipt in one line. Relay any blocked transition or required next action.
-If submission returns ledger_busy, retry after its interval. If submission otherwise fails before
-recording, return the command and error as a blocker; keep the report file.
-If the result includes completion, relay it to the coordinator for report complete; the report is
-already recorded, so submit it only once. Chat text alone does not complete the dispatch.
-"""
-
-HOST_CONTEXT = """\
-For more, read one section of the pinned package:
-{cli} context-package show --dispatch {dispatch_id} --section <section>
-(for example related_tests, precedent_cards, memory or goal).
-"""
-
-CONTAINER_END = """\
-Then stop. The coordinator submits the staged report on the host; your final reply names the
-report staging path.
-"""
-
-PROMPT = HOST_START + WORK + HOST_END
-CONTAINER_PROMPT = CONTAINER_START + WORK + CONTAINER_END
 
 
 def in_container() -> bool:
@@ -354,66 +245,16 @@ def native_write_probe(
 def build_prompt(
     brief: Brief, brief_path: Path, repo: Path, worktree: Path, sha: str
 ) -> str:
-    cli = " ".join(
-        shlex.quote(part)
-        for part in (
-            sys.executable,
-            str(repo / ".harness" / "orchestration" / "coordinator.py"),
-            "--repo",
-            str(repo),
-        )
+    return worker_common.build_worker_prompt(
+        brief,
+        brief_path,
+        repo,
+        worktree,
+        sha,
+        container=in_container(),
+        include_foreground_rule=True,
+        adapter_file=Path(__file__),
     )
-    container = in_container()
-    template = CONTAINER_PROMPT if container else PROMPT
-    prompt = template.format(
-        role=brief["role"],
-        dispatch_id=brief["dispatch_id"],
-        brief=brief_path,
-        staging=brief["report_staging_path"],
-        cli=cli,
-        worktree=worktree,
-        sha=sha,
-        heartbeat=brief["liveness"]["heartbeat_every_seconds"],
-        package=brief["context_package_id"],
-        allowed_tools=", ".join(brief["allowed_tools"]),
-        context_hint=""
-        if container
-        else HOST_CONTEXT.format(cli=cli, dispatch_id=brief["dispatch_id"]),
-    )
-    prompt += (
-        CONTRACT_INSTRUCTION.format(
-            roles=(repo / CONTRACT_ROLES_RELATIVE).resolve(),
-            rules=(repo / CONTRACT_RULES_RELATIVE).resolve(),
-            role=brief["role"],
-        )
-        + "\n"
-    )
-    if brief["role"] == "developer":
-        prompt += (
-            DEVELOPER_SKILL_INSTRUCTION.format(
-                path=(repo / DEVELOPER_SKILL_RELATIVE).resolve()
-            )
-            + "\n"
-        )
-    if container and (brief.get("context_package_summary") or {}).get("review_focus"):
-        read_context = shlex.join(
-            [
-                "python3",
-                str(Path(__file__).resolve()),
-                "context",
-                "--repo",
-                str(repo),
-                "--brief",
-                str(brief_path),
-                "--section",
-            ]
-        )
-        prompt += (
-            "\nFor more of the pinned review Context Package, run "
-            f"{read_context} <section>. Request only the section you need "
-            "(for example related_tests, starting_files, symbol_graph or precedent_cards).\n"
-        )
-    return prompt
 
 
 def resolve_gemini(binary: str) -> str:
@@ -448,37 +289,14 @@ def worker_command(
     return command
 
 
-def log_path(brief: Brief) -> Path:
-    """The worker's stdout+stderr log; console observation reads it by the same rule."""
-    return (
-        Path(brief["report_staging_path"]).parent.parent
-        / "worker-logs"
-        / f"{brief['dispatch_id']}.log"
-    )
-
-
-def write_receipt(receipt: Path | None, result: dict[str, object]) -> None:
-    """Tell a detached launcher the readiness verdict; atomic replace avoids partial JSON."""
-    if receipt is None:
-        return
-    partial = receipt.with_name(receipt.name + ".partial")
-    partial.write_text(json.dumps(result), encoding="utf-8")
-    partial.replace(receipt)
-
-
-def emit_event(event: dict[str, str]) -> None:
-    """One allowlisted event line for the runtime's run log; never raw ACP JSON."""
-    print(json.dumps({"type": "harness-event", **event}), flush=True)
-
-
-def exit_status(code: int) -> int:
-    """A failed worker's status: its code, 128 + signal, or 1 for a clean early exit."""
-    if code < 0:
-        return 128 - code
-    return code or 1
+log_path = worker_common.log_path
+write_receipt = worker_common.write_receipt
+emit_event = worker_common.emit_event
+exit_status = worker_common.exit_status
 
 
 def _extract_tool_name(tool_call: dict[str, object]) -> str:
+    """Extract tool identity strictly from structured fields (never display title)."""
     name = tool_call.get("name")
     if isinstance(name, str) and name.strip():
         return name.strip()
@@ -487,11 +305,6 @@ def _extract_tool_name(tool_call: dict[str, object]) -> str:
         prefix = tool_call_id.split("__", 1)[0].strip()
         if prefix:
             return prefix
-    title = tool_call.get("title")
-    if isinstance(title, str) and title.strip():
-        first = title.strip().split()[0]
-        if first in ALL_KNOWN_GEMINI_TOOLS:
-            return first
     return ""
 
 
@@ -517,12 +330,10 @@ def _extract_tool_paths(tool_call: dict[str, object]) -> list[str]:
 
 
 def _extract_shell_command(tool_call: dict[str, object]) -> str | None:
+    """Extract shell command strictly from structured rawInput.command (never display title)."""
     raw_input = tool_call.get("rawInput")
     if isinstance(raw_input, dict) and isinstance(cmd := raw_input.get("command"), str):
         return cmd
-    title = tool_call.get("title")
-    if isinstance(title, str) and title.strip():
-        return title.strip()
     return None
 
 
@@ -657,7 +468,8 @@ def _extract_update_text(content: object) -> str:
 def _forward_stderr(
     process: subprocess.Popen[str], tail: collections.deque[str]
 ) -> None:
-    assert process.stderr is not None
+    if process.stderr is None:
+        return
     for line in process.stderr:
         tail.append(line)
         sys.stderr.write(line)
@@ -946,11 +758,20 @@ def serve_turn(
             handle.write(job["policy_toml"])
             policy_path = Path(handle.name)
 
-        command = list(job["command"])
-        for index, token in enumerate(command):
-            if token == "--policy" and index + 1 < len(command):
-                command[index + 1] = str(policy_path)
-                break
+        if "binary" in job:
+            include_dirs = [Path(item) for item in job.get("include_directories", [])]
+            command = worker_command(
+                brief,
+                policy_path,
+                job["binary"],
+                include_directories=include_dirs,
+            )
+        else:
+            command = list(job.get("command", []))
+            for index, token in enumerate(command):
+                if token == "--policy" and index + 1 < len(command):
+                    command[index + 1] = str(policy_path)
+                    break
 
         client = AcpClient(command, worktree)
         client.request(
@@ -1008,22 +829,18 @@ def serve_turn(
                 "self-report. Still probe Git in your actual CWD and stop on any mismatch.\n"
             )
 
-        permission_denials: list[str] = []
-
         def handle_task_request(message: dict[str, object]) -> dict[str, object] | None:
             if message.get("method") != "session/request_permission":
                 return None
             params = message.get("params")
             if not isinstance(params, dict):
                 reason = "permission request missing params"
-                permission_denials.append(reason)
                 if emit is not None:
                     emit({"kind": "permission", "text": reason})
                 return {"outcome": {"outcome": "selected", "optionId": "cancel"}}
             allow, tool_name, reason = evaluate_permission(params, brief, worktree)
             if not allow:
                 safe_reason = worker_write_probe.safe_detail(reason)
-                permission_denials.append(safe_reason)
                 if emit is not None:
                     emit({"kind": "permission", "text": safe_reason})
                 print(
@@ -1151,100 +968,30 @@ def run_worker(args: argparse.Namespace) -> int:
 
 def start_detached(brief: Brief, log: Path, worktree: Path, job: Job) -> int:
     """Start the detached worker and return after its native readiness and write probe."""
-    log.parent.mkdir(parents=True, exist_ok=True)
-    receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
-    receipt.unlink(missing_ok=True)
-    with log.open("ab") as sink:
-        process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "_run"],
-            cwd=worktree,
-            stdin=subprocess.PIPE,
-            stdout=sink,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    assert process.stdin is not None
-    try:
-        process.stdin.write(
-            json.dumps({**job, "receipt": str(receipt)}).encode("utf-8")
-        )
-        process.stdin.close()
-    except BrokenPipeError:
-        process.wait(timeout=STARTUP_CHECK_SECONDS)
-    deadline = (
-        time.monotonic() + WRITE_PROBE_TIMEOUT_SECONDS + 2 * STARTUP_CHECK_SECONDS + 2
+    return worker_common.start_detached_worker(
+        adapter_script=Path(__file__),
+        label="gemini worker",
+        brief=brief,
+        log=log,
+        worktree=worktree,
+        job=job,
+        startup_timeout=STARTUP_CHECK_SECONDS,
+        readiness_timeout=WRITE_PROBE_TIMEOUT_SECONDS + 2 * STARTUP_CHECK_SECONDS + 2,
+        post_ready_timeout=POST_READY_CHECK_SECONDS,
+        popen=subprocess.Popen,
     )
-    while time.monotonic() < deadline:
-        if receipt.exists():
-            try:
-                result = json.loads(receipt.read_text(encoding="utf-8"))
-            except ValueError:
-                time.sleep(0.02)
-                continue
-            if isinstance(result, dict) and result.get("ready") is True:
-                try:
-                    process.wait(timeout=POST_READY_CHECK_SECONDS)
-                except subprocess.TimeoutExpired:
-                    return 0
-                break
-            process.wait(timeout=3)
-            error = result.get("error") if isinstance(result, dict) else None
-            safe_error = (
-                worker_write_probe.safe_detail(str(error))
-                if error
-                else "worker startup failed"
-            )
-            print(f"gemini worker could not start: {safe_error}", file=sys.stderr)
-            return 1
-        if process.poll() is not None:
-            break
-        time.sleep(0.02)
-    if process.poll() is None:
-        if sys.platform != "win32":
-            os.killpg(process.pid, signal.SIGTERM)
-        else:
-            process.terminate()
-        process.wait(timeout=3)
-    tail = worker_write_probe.safe_detail(
-        log.read_text(encoding="utf-8", errors="replace")[-500:]
-    )
-    print(f"gemini worker failed before native readiness: {tail}", file=sys.stderr)
-    return 1
 
 
 def start(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     brief_path = Path(args.brief).resolve()
     brief = cast(Brief, json.loads(brief_path.read_text(encoding="utf-8")))
-    if brief.get("role") == "qa":
-        raise ValueError("role qa requires the coordinator QA runner")
-    if brief.get("purpose") == "publish":
-        raise ValueError("purpose publish requires the coordinator publish boundary")
-    if brief.get("resolved_transport") != "external":
-        raise ValueError("resolved_transport must be external")
-    allowed = brief.get("allowed_tools")
-    if (
-        not isinstance(allowed, list)
-        or not allowed
-        or any(not isinstance(tool, str) or not tool.strip() for tool in allowed)
-    ):
-        raise ValueError("allowed_tools must be a non-empty list of tool names")
+    worker_common.validate_external_brief(brief, repo)
     gemini_tools = allowed_gemini_tools(brief)
     if "run_shell_command" not in gemini_tools:
         raise ValueError(
             "allowed_tools must include Bash (or run_shell_command): the native write probe "
             "runs through run_shell_command inside the ACP session"
-        )
-    if (
-        not isinstance(brief.get("resolved_model"), str)
-        or not brief["resolved_model"].strip()
-    ):
-        raise ValueError("resolved_model must be a non-empty string")
-    staging = Path(brief["report_staging_path"])
-    incoming = repo / ".harness/.sandboxes/scratch/inbox"
-    if not staging.is_absolute() or staging.parent.resolve() != incoming.resolve():
-        raise ValueError(
-            "report_staging_path must be in the incoming reports directory"
         )
     worktree = Path.cwd().resolve()
     sha = subprocess.run(
@@ -1256,25 +1003,7 @@ def start(args: argparse.Namespace) -> int:
     binary = resolve_gemini(args.gemini_bin)
     directories = check_directories(brief)
     policy_toml = build_policy_toml(brief)
-    placeholder_policy = (
-        repo
-        / ".harness/.sandboxes/scratch"
-        / f"gemini-policy-{brief['dispatch_id']}.toml"
-    )
-    command = worker_command(
-        brief,
-        placeholder_policy,
-        binary,
-        include_directories=directories,
-    )
-    job: Job = {
-        "command": command,
-        "policy_toml": policy_toml,
-        "probe": native_write_probe(brief, worktree, directories),
-        "prompt": prompt,
-        "brief": brief,
-        "worktree": str(worktree),
-    }
+    probe = native_write_probe(brief, worktree, directories)
     skip = skill_session.skip_reason(brief, os.environ)
     if skip is not None:
         print(
@@ -1285,18 +1014,38 @@ def start(args: argparse.Namespace) -> int:
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)
+        placeholder_policy = (
+            repo
+            / ".harness/.sandboxes/scratch"
+            / f"gemini-policy-{brief['dispatch_id']}.toml"
+        )
+        preview_command = worker_command(
+            brief,
+            placeholder_policy,
+            binary,
+            include_directories=directories,
+        )
         print(
             json.dumps(
                 {
                     "cwd": str(worktree),
-                    "command": command,
+                    "command": preview_command,
                     "policy_toml": policy_toml,
-                    "probe": job["probe"],
+                    "probe": probe,
                     "prompt": prompt,
                 }
             )
         )
         return 0
+    job: Job = {
+        "binary": binary,
+        "include_directories": [str(directory) for directory in directories],
+        "policy_toml": policy_toml,
+        "probe": probe,
+        "prompt": prompt,
+        "brief": brief,
+        "worktree": str(worktree),
+    }
     worker_write_probe.prepare_directories(directories)
     with skill_session.exit_on_sigterm():
         session = (
@@ -1319,29 +1068,7 @@ def start(args: argparse.Namespace) -> int:
         return code
 
 
-def read_context_section(args: argparse.Namespace) -> int:
-    brief = json.loads(Path(args.brief).read_bytes())
-    dispatch_id = brief["dispatch_id"]
-    if (
-        brief.get("role") != "code-review"
-        or not (brief.get("context_package_summary") or {}).get("review_focus")
-        or not re.fullmatch(r"dispatch-[a-zA-Z0-9-]+", dispatch_id)
-    ):
-        raise ValueError("expected a compact review brief")
-    runs = Path(args.repo).resolve() / ".harness/.sandboxes/runs"
-    path = runs / f"review-context-{dispatch_id}.json"
-    content = path.read_bytes()
-    if hashlib.sha256(content).hexdigest() != brief["context_package_sha256"]:
-        raise ValueError("review Context Package hash differs from the approved brief")
-    package = json.loads(content)
-    if package.get("context_package_id") != brief["context_package_id"]:
-        raise ValueError("review Context Package does not match the approved brief")
-    if args.section not in package:
-        raise ValueError(
-            "requested section is absent from the pinned review Context Package"
-        )
-    print(json.dumps({args.section: package[args.section]}, ensure_ascii=False))
-    return 0
+read_context_section = worker_common.read_context_section
 
 
 def main(argv: list[str]) -> int:

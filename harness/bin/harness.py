@@ -138,6 +138,7 @@ from harness.package_snapshot import (
     INSTRUCTIONS_TARGET as INSTRUCTIONS_TARGET,
     PROJECT_TEMPLATE_DIR as PROJECT_TEMPLATE_DIR,
     PackageError,
+    build_project_json as build_project_json,
     capabilities as capabilities,
     load_lock as load_lock,
     package_files as package_files,
@@ -595,8 +596,8 @@ def _prompt(label: str, default: str) -> str:
     return answer or default
 
 
-def _seed_tracker_field(repo: Path, args: argparse.Namespace) -> str:
-    """Собрать запись `tracker` нового project.json для шаблона; "" — поле не пишется.
+def _seed_tracker_dict(repo: Path, args: argparse.Namespace) -> JsonObject | None:
+    """Собрать объект `tracker` нового project.json или None, если поле не пишется.
 
     Флаги --tracker-* важнее всего; в терминале остальное спрашивается с дефолтами из origin
     (docs/adr/0011). Ответ или флаг — явный выбор, он пишется даже как `local`; без них пишется
@@ -608,7 +609,7 @@ def _seed_tracker_field(repo: Path, args: argparse.Namespace) -> str:
     tracker_type = flags["type"] or _prompt(
         "tracker type (github/gitlab/local)", origin.type
     )
-    field = {"type": tracker_type}
+    field: JsonObject = {"type": tracker_type}
     for name, label in (
         ("host", "tracker host[:port]"),
         ("project", "tracker project (group/sub/project)"),
@@ -632,23 +633,25 @@ def _seed_tracker_field(repo: Path, args: argparse.Namespace) -> str:
                 f"harness: tracker field left out: {'; '.join(problems)}",
                 file=sys.stderr,
             )
-        return ""
+        return None
     if tracker_type not in TRACKER_HOSTED_TYPES and not explicit:
+        return None
+    return field
+
+
+def _seed_tracker_field(repo: Path, args: argparse.Namespace) -> str:
+    """Совместимая строковая обёртка над `_seed_tracker_dict`."""
+    field = _seed_tracker_dict(repo, args)
+    if field is None:
         return ""
     return '\n  "tracker": ' + json.dumps(field, ensure_ascii=False) + ","
 
 
-def _seed_test_fields(args: argparse.Namespace) -> str:
-    """Собрать записи `test_paths` и `test_runner` нового project.json для шаблона; "" — флагов нет.
-
-    Поля пишутся только по флагам --test-path и --test-runner-command: без `test_paths` тест-автор
-    выключен, а значения зависят от раскладки и стека проекта (site/docs/hooks/run-test.md).
-    """
-    fields = ""
+def _seed_test_dict(args: argparse.Namespace) -> tuple[list[str], JsonObject | None]:
+    """Собрать `test_paths` и `test_runner` нового project.json как типизированные объекты."""
     paths = list(dict.fromkeys(getattr(args, "test_path", None) or []))
-    if paths:
-        fields += '\n  "test_paths": ' + json.dumps(paths, ensure_ascii=False) + ","
     command = getattr(args, "test_runner_command", None)
+    runner: JsonObject | None = None
     if command:
         runner = {"command": command}
         build = getattr(args, "test_build_command", None)
@@ -665,6 +668,20 @@ def _seed_test_fields(args: argparse.Namespace) -> str:
                 "command": args.test_database_command,
                 "ready_command": args.test_database_ready_command,
             }
+    return paths, runner
+
+
+def _seed_test_fields(args: argparse.Namespace) -> str:
+    """Собрать записи `test_paths` и `test_runner` нового project.json для шаблона; "" — флагов нет.
+
+    Поля пишутся только по флагам --test-path и --test-runner-command: без `test_paths` тест-автор
+    выключен, а значения зависят от раскладки и стека проекта (site/docs/hooks/run-test.md).
+    """
+    paths, runner = _seed_test_dict(args)
+    fields = ""
+    if paths:
+        fields += '\n  "test_paths": ' + json.dumps(paths, ensure_ascii=False) + ","
+    if runner is not None:
         fields += '\n  "test_runner": ' + json.dumps(runner, ensure_ascii=False) + ","
     return fields
 
@@ -714,8 +731,8 @@ def _validate_test_options(
                 "incomplete --test-build/--test-database option group or missing --test-runner-command"
             )
     if getattr(args, "test_runner_command", None):
-        fields = json.loads("{" + _seed_test_fields(args).rstrip(",") + "}")
-        if test_runner_problems(fields["test_runner"]):
+        _, runner = _seed_test_dict(args)
+        if runner is not None and test_runner_problems(runner):
             root.error("invalid --test-build/--test-database settings")
 
 
@@ -1292,21 +1309,20 @@ def scaffold_engineering_extras(
                 if not line:
                     break
                 commands.append(line)
-        tracker_field = _seed_tracker_field(repo, args)
-        test_fields = _seed_test_fields(args)
+        tracker_dict = _seed_tracker_dict(repo, args)
+        test_paths, test_runner = _seed_test_dict(args)
         template = (PROJECT_TEMPLATE_DIR / "project.json.tmpl").read_text(
             encoding="utf-8"
         )
-        rendered = render(
+        rendered = build_project_json(
             template,
-            {
-                "LANGUAGE": language,
-                "PR_BASE_BRANCH": base_branch,
-                "BRANCH_PATTERN": branch_pattern,
-                "QA_GATE_COMMANDS": json.dumps(commands, ensure_ascii=False),
-                "TRACKER_FIELD": tracker_field,
-                "TEST_FIELDS": test_fields,
-            },
+            language=language,
+            base_branch=base_branch,
+            branch_pattern=branch_pattern,
+            qa_gate_commands=commands,
+            tracker=tracker_dict,
+            test_paths=test_paths or None,
+            test_runner=test_runner,
         )
         project_json.parent.mkdir(parents=True, exist_ok=True)
         project_json.write_text(rendered, encoding="utf-8", newline="\n")

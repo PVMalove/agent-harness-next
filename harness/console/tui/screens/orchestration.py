@@ -356,6 +356,7 @@ class OrchestrationScreen(ConsoleShell):
         Binding("p", "open_publish_action", "Публикация"),
         Binding("w", "open_workers_action", "Ход работы"),
         Binding("t", "open_batch_timeline", "Хронология"),
+        Binding("r", "refresh", "Обновить"),
     ]
 
     CSS = SHELL_CSS + brand.shell_css("""
@@ -418,6 +419,8 @@ class OrchestrationScreen(ConsoleShell):
         self._first_lock = found
         self._lock: tuple[str, str] | None = None
         self._lock_refresh_seconds = lock_refresh_seconds
+        self._selected_state = console_stats.ALL_STATES
+        self._unsubscribe_events: Callable[[], None] | None = None
 
     @property
     def _language(self) -> str:
@@ -523,15 +526,45 @@ class OrchestrationScreen(ConsoleShell):
         )
 
     def on_mount(self) -> None:
-        def load() -> None:
-            found = read_orchestration(self._client)
-            call_from_worker(self, lambda: self._loaded(found))
-
-        self.run_worker(load, thread=True, exclusive=True, group="orchestration-load")
+        self._start_reload(preserve_selection=False)
         self.set_interval(self._lock_refresh_seconds, self._refresh_lock)
+        subscribe = getattr(self._client, "subscribe_orchestration", None)
+        if callable(subscribe):
+            self._unsubscribe_events = subscribe(self._on_orchestration_events)
         self.call_after_refresh(self._paint_state)
 
-    async def _loaded(self, found: OrchestrationView) -> None:
+    def on_unmount(self) -> None:
+        stop = self._unsubscribe_events
+        self._unsubscribe_events = None
+        if stop is not None:
+            stop()
+
+    def _on_orchestration_events(self, events: list[dict[str, object]]) -> None:
+        if events:
+            call_from_worker(
+                self, lambda: self._start_reload(preserve_selection=True)
+            )
+
+    def action_refresh(self) -> None:
+        self._start_reload(preserve_selection=True)
+
+    def _start_reload(self, *, preserve_selection: bool) -> None:
+        def load() -> None:
+            found = read_orchestration(self._client)
+            call_from_worker(
+                self,
+                lambda: self._loaded(found, preserve_selection=preserve_selection),
+            )
+
+        self.run_worker(load, thread=True, exclusive=True, group="orchestration-load")
+
+    async def _loaded(
+        self, found: OrchestrationView, *, preserve_selection: bool = False
+    ) -> None:
+        highlighted = _highlighted_batch(self) if preserve_selection else ""
+        selected_state = (
+            self._selected_state if preserve_selection else console_stats.ALL_STATES
+        )
         self._view, self._first_lock, self._kpi = found.ledger, found, found.kpi
         self._analytics, self._history = found.analytics, found.history
         self._lock = None
@@ -539,8 +572,9 @@ class OrchestrationScreen(ConsoleShell):
             await overview.recompose()
         self._paint_state()
         self.query_one("#worker-sessions", Button).label = self._sessions_label()
-        self._show_batches(console_stats.ALL_STATES)
-        self.call_after_refresh(self.query_one("#batch-history", ListView).focus)
+        self._show_batches(selected_state, highlighted=highlighted)
+        if not preserve_selection:
+            self.call_after_refresh(self.query_one("#batch-history", ListView).focus)
 
     def _refresh_lock(self) -> None:
         """Перечитать состояние lock ledger без его захвата и обновить панель.
@@ -564,7 +598,8 @@ class OrchestrationScreen(ConsoleShell):
             lock_line.update(lock_panel(*found))
             lock_line.display = True
 
-    def _show_batches(self, state: str) -> None:
+    def _show_batches(self, state: str, *, highlighted: str = "") -> None:
+        self._selected_state = state
         history = self.query_one("#batch-history", ListView)
         history.clear()
         batches = history_rows(self._history, state)
@@ -572,15 +607,18 @@ class OrchestrationScreen(ConsoleShell):
             empty = self._history.unavailable or "batch в этом состоянии нет"
             history.append(ListItem(Static(empty, markup=False)))
             return
-        for batch in batches:
+        selected_index = 0
+        for index, batch in enumerate(batches):
+            if highlighted and batch.batch_id == highlighted:
+                selected_index = index
             history.append(
                 ListItem(
                     Static(history_batch_row(batch, self._language), classes="no-i18n"),
                     name=batch.batch_id,
                 )
             )
-        # Highlight the newest batch once the refreshed items are mounted, so Enter opens it.
-        self.call_after_refresh(setattr, history, "index", 0)
+        # Highlight the preserved or newest batch once the refreshed items are mounted.
+        self.call_after_refresh(setattr, history, "index", selected_index)
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         if (

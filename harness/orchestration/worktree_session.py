@@ -233,6 +233,23 @@ def _codex_command(
     ]
 
 
+def _gemini_command(
+    worktree: Path,
+    directories: list[Path],
+    startup_check: str,
+) -> list[str]:
+    """Build a native Gemini CLI coordinator session command with included directories."""
+    command = ["gemini", "--include-directories", str(worktree)]
+    seen = {str(worktree)}
+    for directory in directories:
+        item = str(directory)
+        if item not in seen:
+            seen.add(item)
+            command += ["--include-directories", item]
+    command += ["-i", startup_check]
+    return command
+
+
 def prepare_session(args: argparse.Namespace) -> JsonObject:
     """Prepare the roots and print or run a native session command in the main checkout."""
     repo = _repo(args)
@@ -242,10 +259,10 @@ def prepare_session(args: argparse.Namespace) -> JsonObject:
             "session launch uses the project's coordinator state directory",
             remedy="omit --state-dir when preparing a new session",
         )
-    if args.runtime == "claude" and args.network_access is not None:
+    if args.runtime != "codex" and args.network_access is not None:
         raise CoordinatorError(
             "--network-access applies to Codex sessions",
-            remedy="omit --network-access and use the active Claude Code network policy",
+            remedy=f"omit --network-access and use the active {args.runtime} network policy",
         )
     # The session dispatches every role, so it prepares the developer's superset.
     required, optional = _session_directories(repo, repo / STATE_REL, "developer")
@@ -278,7 +295,7 @@ def prepare_session(args: argparse.Namespace) -> JsonObject:
             "--",
             startup_check,
         ]
-    else:
+    elif args.runtime == "claude":
         # Listed even though they lie under the main checkout: the sandbox write root follows the
         # session's working directory, which EnterWorktree moves into the issue worktree, and
         # there the main checkout's shared directories are read-only without these entries.
@@ -298,6 +315,13 @@ def prepare_session(args: argparse.Namespace) -> JsonObject:
             "then immediately call "
             f"ExitWorktree with action=keep. Back in the main checkout, {startup_check}",
         ]
+    elif args.runtime == "gemini":
+        argv = _gemini_command(worktree, directories, startup_check)
+    else:
+        raise CoordinatorError(
+            f"unsupported coordinator session runtime: {args.runtime}",
+            remedy="choose one of codex, claude, gemini",
+        )
 
     _prepare_directories(required, optional)
     inbox = sandboxes_root(repo) / "scratch/inbox"
