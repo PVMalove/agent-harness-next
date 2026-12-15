@@ -136,8 +136,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
     let repaired_marker = canonical_json(&repaired_marker);
     let staged = directory.join("prepared.db");
     fs::copy(directory.join(STORE_NAME), &staged)?;
-    let prepared = Connection::open(&staged)?;
-    prepared.execute_batch("PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")?;
+    let prepared = store_open(&staged, Access::Write, None)?;
     validate::check_content(&prepared, &authority).map_err(broken)?;
     let mut details = anchor;
     for (key, value) in fields(approval) {
@@ -181,7 +180,7 @@ pub fn run(repo: &Path, approval: &Approval) -> Result<Value> {
             rusqlite::params![record, prev, chain, seq],
         )?;
     }
-    let original = Connection::open(directory.join(STORE_NAME))?;
+    let original = store_open(&directory.join(STORE_NAME), Access::Raw, None)?;
     let before_anchor: String =
         original.query_row("SELECT chain_sha256 FROM audit WHERE seq=1", [], |row| {
             row.get(0)
