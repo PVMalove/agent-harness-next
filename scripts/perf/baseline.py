@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 from harness.json_types import JsonObject
+from harness.storage import ORCHESTRATION_STATE_REL as STATE_REL
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _STAGE_LINE = re.compile(
@@ -223,9 +224,6 @@ def qa_artifact_stages(generation: Path) -> dict[str, dict[str, StageResult]]:
             stages[path.name] = found
     return stages
 
-
-# State ledger внутри `--repo`: QA lane не принимает `--state-dir`, поэтому state копируется туда.
-STATE_REL = Path(".harness/orchestration/state")
 
 # Команда, первый прогон которой дольше SLOW_SECONDS, получает `--slow-repeats` повторов вместо
 # `--repeats`: на копии state этого репозитория `dispatch status` идёт около 250 с.

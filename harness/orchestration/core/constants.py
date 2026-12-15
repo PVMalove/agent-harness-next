@@ -14,7 +14,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import cast
 
-STATE_REL = Path(".harness/orchestration/state")
+from harness.storage import ORCHESTRATION_STATE_REL
+
+STATE_REL = ORCHESTRATION_STATE_REL
+
 SENSITIVE_KEY = re.compile(
     r"(?:api[_-]?key|credential|password|secret|(?:access|auth|refresh|id|bearer)[_-]?token|(?:^|[_-])token(?:$|[_-](?:id|value|secret|key)$))",
     re.IGNORECASE,

@@ -24,10 +24,13 @@ from pathlib import Path
 
 import pytest
 
+from harness.storage import ORCHESTRATION_STATE_REL
+
+STATE_REL = ORCHESTRATION_STATE_REL
+
 ROOT = Path(__file__).resolve().parents[2]
 #: The commit of tag ``v1.5.1``, the last 1.x release; an ancestor of every 2.0.0 commit.
 RELEASE_1X_COMMIT = "3e4dee3352bd687bb1a1c6b8967c3fa4bcbba215"
-STATE_REL = Path(".harness/orchestration/state")
 #: The driver that writes a 1.x state with the code of the release (see ``legacy_1x_state``).
 DRIVER = Path(__file__).with_name("legacy_1x_state.py")
 #: The tickets of the batches the driver creates through the coordinator of the release.
