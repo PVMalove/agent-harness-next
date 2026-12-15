@@ -1499,13 +1499,13 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
         batch = self._create_batch()
         self._approve_batch(batch["batch_id"])
 
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
+        with self.assertLogs("harness.orchestration.core.config", level="WARNING") as logs:
             dispatch = self._create_architect_dispatch(batch["batch_id"])
 
-        self.assertIn("WARN:", stderr.getvalue())
-        self.assertIn("240000", stderr.getvalue())
-        self.assertIn("260000", stderr.getvalue())
+        warning_output = "\n".join(logs.output)
+        self.assertIn("WARN:", warning_output)
+        self.assertIn("240000", warning_output)
+        self.assertIn("260000", warning_output)
         self.assertEqual(dispatch["brief"]["context_budget"], 260_000)
         pressure_policy = dispatch["brief"]["orchestration_policy"]["context_pressure"]
         self.assertEqual(
