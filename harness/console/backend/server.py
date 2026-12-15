@@ -81,10 +81,12 @@ class ConsoleServer:
         self._decisions = parts.decisions
         self._events = parts.events
         self._router = parts.router
+        self._slow_pool = parts.slow_pool
         self._new_discovery: Callable[[Path], _Discovery] = parts.discovery
         self._idle_grace = idle_grace_seconds
         self._clients = 0
         self._idle_task: asyncio.Task[None] | None = None
+        self._idle_close_task: asyncio.Task[None] | None = None
         self._socket: socket.socket | None = None
         self._uvicorn: _Serving | None = None
         self._serve_task: asyncio.Task[None] | None = None
@@ -167,7 +169,7 @@ class ConsoleServer:
             if self._clients or self._jobs.active_count:
                 idle_since = loop.time()
             elif loop.time() - idle_since >= self._idle_grace:
-                asyncio.create_task(self.close())
+                self._idle_close_task = asyncio.create_task(self.close())
                 return
 
     async def close(self) -> None:
@@ -181,6 +183,7 @@ class ConsoleServer:
         try:
             if self._idle_task is not None:
                 self._idle_task.cancel()
+                await asyncio.gather(self._idle_task, return_exceptions=True)
             if self._uvicorn is not None:
                 self._uvicorn.should_exit = True
             if self._serve_task is not None:
@@ -189,6 +192,8 @@ class ConsoleServer:
                 self._socket.close()
             await self._jobs.close()
             await self._events.close()
+            if self._slow_pool is not None:
+                self._slow_pool.close()
         finally:
             try:
                 if self._discovery is not None:

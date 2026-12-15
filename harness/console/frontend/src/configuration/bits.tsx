@@ -1,8 +1,8 @@
 /* Small pieces of «Настройки» v4: a status pill whose word carries the state, a copy button for
    a command (the browser only copies, it runs nothing) and the coloured JSON of a document with
    the lines a draft changed. */
-import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { useI18n } from "../i18n";
 import { jsonLines } from "./model";
 import type { JsonLine, Tone } from "./model";
@@ -28,20 +28,7 @@ export function NoData({ why }: { why: string }) {
 
 export function CopyButton({ text }: { text: string }) {
   const { t } = useI18n();
-  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
-  const settle = (next: "copied" | "manual") => {
-    setState(next);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setState("idle"), 1500);
-  };
-  const copy = () => {
-    if (!navigator.clipboard) return settle("manual");
-    navigator.clipboard.writeText(text).then(() => settle("copied"), () => settle("manual"));
-  };
+  const { state, copy } = useCopyFeedback(text);
   return (
     <button type="button" className="ds-cf-cmd" data-copy={text} onClick={copy} title={t("Скопировать команду")}>
       {state === "copied" ? t("Скопировано ✓") : state === "manual" ? t("Нажмите Ctrl+C") : text}

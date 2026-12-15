@@ -241,7 +241,8 @@ class JobService:
             job.phase, job.error = "failed", type(exc).__name__
         finally:
             try:
-                self._journal(
+                await asyncio.to_thread(
+                    self._journal,
                     self.repo,
                     journal_record(
                         timestamp,
