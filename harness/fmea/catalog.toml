@@ -652,3 +652,12 @@ detection = "`AcpClient.receive` in `harness/adapters/gemini_worker.py` raises `
 recovery = "pass --sandbox=false (or set tools.sandbox=false in ~/.gemini/settings.json / pull the Gemini sandbox image), verify Gemini CLI authentication (GEMINI_API_KEY or gemini OAuth login), and retry the dispatch"
 test = "tests/fmea/test_gemini_acp_startup_timeout_recovery.py::test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled"
 residual_risk = "slow cold starts or network stalls during Gemini CLI initialization can still exceed STARTUP_CHECK_SECONDS even with --sandbox=false."
+
+[[failure_mode]]
+id = "adfd2532-bcd4-46d9-9bf2-5c2c32efa5cc"
+title = "context-package-exceeds-role-budget"
+mode = "dispatch create refuses a role because the Context Package, built up to context_package_policy.max_tokens, exceeds the effective adaptive_continuation_policy.context_limit"
+detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` compares `estimated_tokens` with the effective `adaptive_continuation_policy.context_limit` before brief creation and raises `CoordinatorError` with `fmea=FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET`; the message prints both effective ceilings."
+recovery = "set context_package_policy.max_tokens at or below adaptive_continuation_policy.context_limit (or raise adaptive_continuation_policy.context_limit) in the project orchestration config (owner decision) and retry dispatch create on the same batch"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_exceeds_role_budget_recovers_with_fitting_policy"
+residual_risk = "a role budget below the package ceiling still forces section indexes for large tickets; worker reads more ranges on demand."

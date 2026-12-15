@@ -1420,6 +1420,38 @@ def docker_role_warnings(config: Mapping[str, object]) -> list[str]:
     return warnings
 
 
+def context_limit_warnings(config: Mapping[str, object]) -> list[str]:
+    """Warn when an explicit ``adaptive_continuation_policy.context_limit`` is below an explicit
+    ``context_package_policy.max_tokens`` and will be raised automatically (#1486)."""
+    adaptive = config.get("adaptive_continuation_policy")
+    package = config.get("context_package_policy")
+    if not (isinstance(adaptive, dict) and isinstance(package, dict)):
+        return []
+    limit = adaptive.get("context_limit")
+    max_tokens = package.get("max_tokens")
+    if not (_is_int(limit) and _is_int(max_tokens) and limit >= 1 and max_tokens >= 1):
+        return []
+    window = (
+        DEFAULT_CONTEXT_PACKAGE_POLICY["context_window_tokens"]
+        if "context_window_tokens" not in package
+        else package.get("context_window_tokens")
+    )
+    reserve = (
+        DEFAULT_CONTEXT_PACKAGE_POLICY["reserved_prompt_tokens"]
+        if "reserved_prompt_tokens" not in package
+        else package.get("reserved_prompt_tokens")
+    )
+    if not (_is_int(window) and _is_int(reserve)) or reserve >= window or max_tokens > window - reserve:
+        return []
+    if limit < max_tokens:
+        return [
+            f"adaptive_continuation_policy.context_limit ({limit}) is below "
+            f"context_package_policy.max_tokens ({max_tokens}); effective context_limit "
+            f"is raised automatically to {max_tokens}"
+        ]
+    return []
+
+
 def role_access_authored(policy: object, role: str | None) -> bool:
     """Whether access_policy names the access of worker ``role``: its ``defaults`` or its own
     ``roles`` override. Any other role keeps the legacy inherit launch (#1014, ADR 0025)."""
@@ -2069,18 +2101,30 @@ def configuration_problems(
             problems.append(
                 "orchestration context_package_policy.min_starting_files must not exceed max_starting_files"
             )
-        maximum = context_policy.get("max_tokens")
-        window = context_policy.get("context_window_tokens")
-        reserve = context_policy.get("reserved_prompt_tokens")
-        if (
-            _is_int(maximum)
-            and _is_int(window)
-            and _is_int(reserve)
-            and maximum > window - reserve
-        ):
-            problems.append(
-                "orchestration context_package_policy.max_tokens must fit inside context_window_tokens minus reserved_prompt_tokens"
-            )
+        maximum = (
+            DEFAULT_CONTEXT_PACKAGE_POLICY["max_tokens"]
+            if "max_tokens" not in context_policy
+            else context_policy.get("max_tokens")
+        )
+        window = (
+            DEFAULT_CONTEXT_PACKAGE_POLICY["context_window_tokens"]
+            if "context_window_tokens" not in context_policy
+            else context_policy.get("context_window_tokens")
+        )
+        reserve = (
+            DEFAULT_CONTEXT_PACKAGE_POLICY["reserved_prompt_tokens"]
+            if "reserved_prompt_tokens" not in context_policy
+            else context_policy.get("reserved_prompt_tokens")
+        )
+        if _is_int(maximum) and _is_int(window) and _is_int(reserve):
+            if reserve >= window:
+                problems.append(
+                    "orchestration context_package_policy.reserved_prompt_tokens must be below context_window_tokens"
+                )
+            elif maximum > window - reserve:
+                problems.append(
+                    "orchestration context_package_policy.max_tokens must fit inside context_window_tokens minus reserved_prompt_tokens"
+                )
     problems.extend(
         _policy_problem(config, "continuation_policy", set(DEFAULT_CONTINUATION_POLICY))
     )

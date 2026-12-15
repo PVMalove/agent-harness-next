@@ -82,7 +82,7 @@ def test_the_domain_rule_reproduces_the_approved_grouping() -> None:
         "orchestration": 27,
         "tooling": 19,
         "hooks": 11,
-        "context": 8,
+        "context": 9,
         "qa": 4,
         "fmea": 1,
     }

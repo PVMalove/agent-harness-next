@@ -1447,8 +1447,9 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
     def test_dispatch_admission_rejects_a_context_package_above_the_role_context_budget(
         self,
     ) -> None:
-        """`context_package_policy.max_tokens` may exceed the role's `context_limit`; the package
-        must still fit the brief's `context_budget`, at `propose` and at `create`."""
+        """When the built Context Package exceeds the effective role budget, admission rejects
+        both `propose` and `create` with both ceilings and FMEA `context-package-exceeds-role-budget`
+        (#1486), without blaming `expected_files` when `max_tokens > context_limit`."""
         self._configure_project(adaptive_continuation_policy={"context_limit": 1})
         batch = self._create_batch()
         self._approve_batch(batch["batch_id"])
@@ -1461,7 +1462,11 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
             caught.exception.message,
             r"^Context Package estimate \d+ tokens exceeds the architect context budget of 1 tokens",
         )
-        self.assertIn("expected_files", caught.exception.remedy)
+        self.assertIn("context_limit=1", caught.exception.message)
+        self.assertIn("max_tokens=200000", caught.exception.message)
+        self.assertNotIn("expected_files", caught.exception.message)
+        self.assertIs(caught.exception.fmea, FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET)
+        self.assertIn("context_package_policy.max_tokens", caught.exception.remedy)
         self.assertIn("context_limit", caught.exception.remedy)
 
         with self.assertRaises(coordinator.CoordinatorError):
@@ -1473,6 +1478,56 @@ class CoordinatorLedgerMigrationTests(unittest.TestCase):
                     **fields,
                 )
             )
+
+    def test_dispatch_effective_context_limit_follows_explicit_max_tokens_and_warns(
+        self,
+    ) -> None:
+        """Raising `context_package_policy.max_tokens` above `adaptive_continuation_policy.context_limit`
+        (within window headroom) raises the effective role budget across dispatch admission, the brief,
+        frozen context pressure thresholds, and context advisory, while warning on config load (#1486)."""
+        self._configure_project(
+            context_package_policy={
+                "max_tokens": 260_000,
+                "context_window_tokens": 300_000,
+                "reserved_prompt_tokens": 20_000,
+            },
+            adaptive_continuation_policy={
+                "context_limit": 240_000,
+                "context_warn_ratio": 0.8,
+            },
+        )
+        batch = self._create_batch()
+        self._approve_batch(batch["batch_id"])
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            dispatch = self._create_architect_dispatch(batch["batch_id"])
+
+        self.assertIn("WARN:", stderr.getvalue())
+        self.assertIn("240000", stderr.getvalue())
+        self.assertIn("260000", stderr.getvalue())
+        self.assertEqual(dispatch["brief"]["context_budget"], 260_000)
+        pressure_policy = dispatch["brief"]["orchestration_policy"]["context_pressure"]
+        self.assertEqual(
+            pressure_policy,
+            {"context_limit": 260_000, "warning_ratio": 0.8},
+        )
+        from harness.orchestration.core import config as core_config
+
+        loaded = core_config._config(self.repo)
+        self.assertEqual(
+            core_config._context_advisory(loaded, 200_000),
+            {"level": "ok", "limit": 260_000, "warn_at": 208_000, "observed": 200_000},
+        )
+        self.assertEqual(
+            core_config._context_advisory(loaded, 210_000),
+            {
+                "level": "warn",
+                "limit": 260_000,
+                "warn_at": 208_000,
+                "observed": 210_000,
+            },
+        )
 
     def test_dispatch_admission_without_a_repo_map_policy_never_blocks_on_degradation(
         self,
