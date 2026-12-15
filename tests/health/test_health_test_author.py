@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from harness.health import registry
-from harness.health.checks import hooks
+from harness.health.checks import test_author as hooks
 from harness.health.context import HealthContext
 from harness.health.model import CheckResult
 from harness.health.process import run_tool as real_run_tool
