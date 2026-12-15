@@ -417,81 +417,381 @@ impl From<std::io::Error> for SeedError {
     }
 }
 
-/// Copy `from` to `to` inside `worktree` (a file, a symbolic link as a link, a directory
-/// recursively) unless `to` already exists: a tracked or earlier seeded path is never overwritten.
-/// The requester can write the worktree, so before any write no existing component of `to` below
-/// `worktree` may be a symbolic link, and the last component is created, never followed.
-fn seed_path(
-    worktree: &Path,
-    from: &Path,
-    to: &Path,
-    skip: &dyn Fn(&Path) -> bool,
-) -> Result<bool, SeedError> {
-    let below = to
-        .parent()
-        .and_then(|parent| parent.strip_prefix(worktree).ok())
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("{} is not inside {}", to.display(), worktree.display()),
+/// A directory of a worktree, held open while seeding writes below it (issue #1439).
+///
+/// The requester can write the worktree and may swap a directory for a symbolic link at any
+/// moment, so no write or removal of a seed resolves a path of the worktree again. On Unix every
+/// operation is relative to the open descriptor and never follows a link in the name it is given.
+/// Windows has no such call in safe Rust: there every directory from the trusted root down is held
+/// open without delete sharing, so none of them can be renamed or replaced by a junction, and an
+/// operation by path resolves only through held directories. `shown` names the directory in
+/// messages and, on Windows, in the operations below the held chain.
+struct Anchored {
+    #[cfg(unix)]
+    fd: std::os::fd::OwnedFd,
+    /// The held directories from the trusted root to this one.
+    #[cfg(windows)]
+    chain: Vec<std::rc::Rc<fs::File>>,
+    shown: PathBuf,
+}
+
+#[cfg(unix)]
+impl Anchored {
+    /// The flags that open a directory and refuse a symbolic link in its last component.
+    const DIRECTORY: nix::fcntl::OFlag = nix::fcntl::OFlag::O_RDONLY
+        .union(nix::fcntl::OFlag::O_DIRECTORY)
+        .union(nix::fcntl::OFlag::O_NOFOLLOW)
+        .union(nix::fcntl::OFlag::O_CLOEXEC);
+
+    /// The directory at `path`, which the requester cannot change.
+    fn open_trusted(path: &Path) -> std::io::Result<Self> {
+        use nix::fcntl::OFlag;
+        let fd = nix::fcntl::open(
+            path,
+            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,
+            nix::sys::stat::Mode::empty(),
+        )?;
+        Ok(Self {
+            fd,
+            shown: path.to_path_buf(),
+        })
+    }
+
+    /// Another handle of the same directory.
+    fn duplicate(&self) -> std::io::Result<Self> {
+        Ok(Self {
+            fd: self.fd.try_clone()?,
+            shown: self.shown.clone(),
+        })
+    }
+
+    /// The subdirectory `name`; `None` when it does not exist, unless `create` makes it. A
+    /// symbolic link there is `SeedError::Linked`.
+    fn child_dir(&self, name: &std::ffi::OsStr, create: bool) -> Result<Option<Self>, SeedError> {
+        use nix::errno::Errno;
+        let shown = self.shown.join(name);
+        let open = || {
+            nix::fcntl::openat(
+                &self.fd,
+                name,
+                Self::DIRECTORY,
+                nix::sys::stat::Mode::empty(),
             )
-        })?;
-    if let Some(link) = first_link(worktree, below)? {
-        return Err(SeedError::Linked(link));
-    }
-    if skip(from) {
-        return Ok(false);
-    }
-    match to.symlink_metadata() {
-        Ok(_) => return Ok(false),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err.into()),
-    }
-    let meta = from.symlink_metadata()?;
-    if meta.file_type().is_symlink() {
-        let target = fs::read_link(from)?;
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&target, to)?;
-        #[cfg(windows)]
-        {
-            if from.is_dir() {
-                std::os::windows::fs::symlink_dir(&target, to)?;
-            } else {
-                std::os::windows::fs::symlink_file(&target, to)?;
-            }
-        }
-        return Ok(true);
-    }
-    if meta.is_dir() {
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::create_dir(to)?;
-        let filled = fs::read_dir(from)
-            .map_err(SeedError::from)
-            .and_then(|entries| {
-                for entry in entries {
-                    let entry = entry?;
-                    seed_path(worktree, &entry.path(), &to.join(entry.file_name()), skip)?;
+        };
+        let fd = match open() {
+            Ok(fd) => fd,
+            Err(Errno::ENOENT) if create => {
+                match self.make_dir(name) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(err) => return Err(err.into()),
                 }
-                Ok(())
-            });
-        if let Err(err) = filled {
-            // A partly filled directory would pass for a seeded one in every later request. The
-            // requester may have swapped a component of `to` for a link meanwhile, and removal
-            // follows a link in every component but the last, so a linked path is left alone.
-            if matches!(
-                first_link(worktree, &below.join(to.file_name().unwrap_or_default())),
-                Ok(None)
-            ) {
-                let _ = fs::remove_dir_all(to);
+                open().map_err(|errno| self.refusal(errno, name, shown.clone()))?
             }
-            return Err(err);
+            Err(Errno::ENOENT) => return Ok(None),
+            Err(errno) => return Err(self.refusal(errno, name, shown)),
+        };
+        Ok(Some(Self { fd, shown }))
+    }
+
+    /// The error of opening the subdirectory `name`: `SeedError::Linked` when it is a symbolic
+    /// link, whatever error number the system chose for that.
+    fn refusal(
+        &self,
+        errno: nix::errno::Errno,
+        name: &std::ffi::OsStr,
+        shown: PathBuf,
+    ) -> SeedError {
+        match self.is_link(name) {
+            Ok(true) => SeedError::Linked(shown),
+            _ => SeedError::Io(errno.into()),
         }
-        return Ok(true);
+    }
+
+    fn is_link(&self, name: &std::ffi::OsStr) -> std::io::Result<bool> {
+        use nix::sys::stat::SFlag;
+        let found =
+            nix::sys::stat::fstatat(&self.fd, name, nix::fcntl::AtFlags::AT_SYMLINK_NOFOLLOW)?;
+        Ok(SFlag::from_bits_truncate(found.st_mode) & SFlag::S_IFMT == SFlag::S_IFLNK)
+    }
+
+    /// Whether anything, a symbolic link included, is at `name`.
+    fn exists(&self, name: &std::ffi::OsStr) -> std::io::Result<bool> {
+        match nix::sys::stat::fstatat(&self.fd, name, nix::fcntl::AtFlags::AT_SYMLINK_NOFOLLOW) {
+            Ok(_) => Ok(true),
+            Err(nix::errno::Errno::ENOENT) => Ok(false),
+            Err(errno) => Err(errno.into()),
+        }
+    }
+
+    /// A new directory `name`; an existing entry is an error.
+    fn make_dir(&self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        Ok(nix::sys::stat::mkdirat(
+            &self.fd,
+            name,
+            nix::sys::stat::Mode::from_bits_truncate(0o777),
+        )?)
+    }
+
+    /// A new file `name`, open for writing; an existing entry, a symbolic link included, is an
+    /// error.
+    fn create_file(&self, name: &std::ffi::OsStr) -> std::io::Result<fs::File> {
+        use nix::fcntl::OFlag;
+        let fd = nix::fcntl::openat(
+            &self.fd,
+            name,
+            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            nix::sys::stat::Mode::from_bits_truncate(0o666),
+        )?;
+        Ok(fs::File::from(fd))
+    }
+
+    /// A new symbolic link `name` to `target`.
+    fn symlink(
+        &self,
+        target: &Path,
+        name: &std::ffi::OsStr,
+        _directory: bool,
+    ) -> std::io::Result<()> {
+        Ok(nix::unistd::symlinkat(target, &self.fd, name)?)
+    }
+
+    /// Remove the entry `name` that is no directory.
+    fn remove_file(&self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        Ok(nix::unistd::unlinkat(
+            &self.fd,
+            name,
+            nix::unistd::UnlinkatFlags::NoRemoveDir,
+        )?)
+    }
+
+    /// Remove this directory, the entry `name` of `parent`, with everything in it. The content
+    /// goes through the held descriptor; a symbolic link that replaced `name` meanwhile is
+    /// refused, never followed.
+    fn remove_tree(self, parent: &Self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        self.empty()?;
+        drop(self);
+        Ok(nix::unistd::unlinkat(
+            &parent.fd,
+            name,
+            nix::unistd::UnlinkatFlags::RemoveDir,
+        )?)
+    }
+
+    /// Remove everything in this directory; a subdirectory is opened without following a link.
+    fn empty(&self) -> std::io::Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+
+        use nix::dir::{Dir, Type};
+        use nix::unistd::UnlinkatFlags;
+        let mut listing = Dir::openat(
+            &self.fd,
+            ".",
+            nix::fcntl::OFlag::O_RDONLY
+                | nix::fcntl::OFlag::O_DIRECTORY
+                | nix::fcntl::OFlag::O_CLOEXEC,
+            nix::sys::stat::Mode::empty(),
+        )?;
+        let mut entries = Vec::new();
+        for entry in listing.iter() {
+            let entry = entry?;
+            let name = entry.file_name().to_bytes();
+            if name != b"." && name != b".." {
+                entries.push((
+                    std::ffi::OsString::from(std::ffi::OsStr::from_bytes(name)),
+                    entry.file_type(),
+                ));
+            }
+        }
+        for (name, kind) in entries {
+            let directory = match kind {
+                Some(kind) => kind == Type::Directory,
+                None => {
+                    use nix::sys::stat::SFlag;
+                    let found = nix::sys::stat::fstatat(
+                        &self.fd,
+                        name.as_os_str(),
+                        nix::fcntl::AtFlags::AT_SYMLINK_NOFOLLOW,
+                    )?;
+                    SFlag::from_bits_truncate(found.st_mode) & SFlag::S_IFMT == SFlag::S_IFDIR
+                }
+            };
+            if directory {
+                let fd = nix::fcntl::openat(
+                    &self.fd,
+                    name.as_os_str(),
+                    Self::DIRECTORY,
+                    nix::sys::stat::Mode::empty(),
+                )?;
+                Self {
+                    fd,
+                    shown: self.shown.join(&name),
+                }
+                .empty()?;
+                nix::unistd::unlinkat(&self.fd, name.as_os_str(), UnlinkatFlags::RemoveDir)?;
+            } else {
+                nix::unistd::unlinkat(&self.fd, name.as_os_str(), UnlinkatFlags::NoRemoveDir)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Anchored {
+    /// `FILE_FLAG_BACKUP_SEMANTICS`: open a directory.
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    /// `FILE_FLAG_OPEN_REPARSE_POINT`: open a junction or a link itself, never its target.
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    /// `FILE_SHARE_READ | FILE_SHARE_WRITE`, without `FILE_SHARE_DELETE`: while the handle is
+    /// open, nobody renames or deletes the directory.
+    const SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+    const ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    const ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+    /// The directory at `path` held open; `flags` are added to the backup semantics.
+    fn pin(path: &Path, flags: u32) -> std::io::Result<fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(Self::SHARE_READ_WRITE)
+            .custom_flags(Self::BACKUP_SEMANTICS | flags)
+            .open(path)
+    }
+
+    /// The directory at `path`, which the requester cannot change.
+    fn open_trusted(path: &Path) -> std::io::Result<Self> {
+        Ok(Self {
+            chain: vec![std::rc::Rc::new(Self::pin(path, 0)?)],
+            shown: path.to_path_buf(),
+        })
+    }
+
+    /// Another handle of the same directory.
+    fn duplicate(&self) -> std::io::Result<Self> {
+        Ok(Self {
+            chain: self.chain.clone(),
+            shown: self.shown.clone(),
+        })
+    }
+
+    /// The subdirectory `name`, held open; `None` when it does not exist, unless `create` makes
+    /// it. A junction or a symbolic link there is `SeedError::Linked`.
+    fn child_dir(&self, name: &std::ffi::OsStr, create: bool) -> Result<Option<Self>, SeedError> {
+        use std::os::windows::fs::MetadataExt;
+        let shown = self.shown.join(name);
+        let opened = match Self::pin(&shown, Self::OPEN_REPARSE_POINT) {
+            Ok(opened) => opened,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound && create => {
+                match self.make_dir(name) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(err) => return Err(err.into()),
+                }
+                Self::pin(&shown, Self::OPEN_REPARSE_POINT)?
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        let attributes = opened.metadata()?.file_attributes();
+        if attributes & Self::ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(SeedError::Linked(shown));
+        }
+        if attributes & Self::ATTRIBUTE_DIRECTORY == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotADirectory,
+                format!("{} is not a directory", shown.display()),
+            )
+            .into());
+        }
+        let mut chain = self.chain.clone();
+        chain.push(std::rc::Rc::new(opened));
+        Ok(Some(Self { chain, shown }))
+    }
+
+    /// Whether anything, a symbolic link included, is at `name`.
+    fn exists(&self, name: &std::ffi::OsStr) -> std::io::Result<bool> {
+        match self.shown.join(name).symlink_metadata() {
+            Ok(_) => Ok(true),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// A new directory `name`; an existing entry is an error.
+    fn make_dir(&self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        fs::create_dir(self.shown.join(name))
+    }
+
+    /// A new file `name`, open for writing; an existing entry, a symbolic link included, is an
+    /// error.
+    fn create_file(&self, name: &std::ffi::OsStr) -> std::io::Result<fs::File> {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.shown.join(name))
+    }
+
+    /// A new symbolic link `name` to `target`, a directory link when `directory`.
+    fn symlink(
+        &self,
+        target: &Path,
+        name: &std::ffi::OsStr,
+        directory: bool,
+    ) -> std::io::Result<()> {
+        if directory {
+            std::os::windows::fs::symlink_dir(target, self.shown.join(name))
+        } else {
+            std::os::windows::fs::symlink_file(target, self.shown.join(name))
+        }
+    }
+
+    /// Remove the entry `name` that is no directory.
+    fn remove_file(&self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        fs::remove_file(self.shown.join(name))
+    }
+
+    /// Remove this directory, the entry `name` of `parent`, with everything in it. Its own handle
+    /// closes first, because it denies the deletion; `parent` stays held, and the removal follows
+    /// no link in the last component.
+    fn remove_tree(self, parent: &Self, name: &std::ffi::OsStr) -> std::io::Result<()> {
+        drop(self);
+        fs::remove_dir_all(parent.shown.join(name))
+    }
+}
+
+impl Anchored {
+    /// The directory `relative` below this one, each component through `child_dir`; `None` when a
+    /// component does not exist, unless `create` makes it.
+    fn walk(&self, relative: &Path, create: bool) -> Result<Option<Self>, SeedError> {
+        let mut current = self.duplicate()?;
+        for component in relative.components() {
+            let Component::Normal(name) = component else {
+                return Err(outside(relative).into());
+            };
+            match current.child_dir(name, create)? {
+                Some(next) => current = next,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(current))
+    }
+}
+
+/// The error of a destination that is not a plain relative path.
+fn outside(relative: &Path) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        format!("{} is not a plain relative path", relative.display()),
+    )
+}
+
+/// The metadata of the source `from`; `None` when it is not to be seeded. A source that is no
+/// regular file, directory or symbolic link is an error.
+fn seedable(from: &Path) -> Result<Option<fs::Metadata>, SeedError> {
+    let meta = from.symlink_metadata()?;
+    if meta.file_type().is_symlink() || meta.is_dir() {
+        return Ok(Some(meta));
     }
     if !meta.is_file() {
         // Opening a FIFO without a writer would block the runtime.
@@ -503,24 +803,111 @@ fn seed_path(
     }
     if meta.len() == 0 && meta.permissions().readonly() {
         // An empty read-only file is a sandbox mount mask, not installed content.
+        return Ok(None);
+    }
+    Ok(Some(meta))
+}
+
+/// Copy `from` to `relative` below the held `worktree` (a file, a symbolic link as a link, a
+/// directory recursively) unless the destination already exists: a tracked or earlier seeded path
+/// is never overwritten. A symbolic link among the existing parents of the destination is
+/// `SeedError::Linked`, found before `skip` runs; every write and removal then goes through held
+/// directories, so a parent that becomes a link later changes nothing outside the worktree.
+fn seed_path(
+    worktree: &Anchored,
+    from: &Path,
+    relative: &Path,
+    skip: &dyn Fn(&Path) -> bool,
+) -> Result<bool, SeedError> {
+    let (Some(parents), Some(name)) = (relative.parent(), relative.file_name()) else {
+        return Err(outside(relative).into());
+    };
+    let parent = worktree.walk(parents, false)?;
+    if skip(from) {
         return Ok(false);
     }
-    // The source opens before `to` exists, so an unreadable source leaves nothing behind.
-    let mut source = fs::File::open(from)?;
-    if let Some(parent) = to.parent() {
-        fs::create_dir_all(parent)?;
+    if let Some(parent) = &parent
+        && parent.exists(name)?
+    {
+        return Ok(false);
     }
-    // `create_new` refuses a link that appeared at `to` instead of writing through it.
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(to)?;
+    let Some(meta) = seedable(from)? else {
+        return Ok(false);
+    };
+    let parent = match parent {
+        Some(parent) => parent,
+        None => worktree.walk(parents, true)?.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{} could not be created", parents.display()),
+            )
+        })?,
+    };
+    seed_into(&parent, name, from, &meta, skip)
+}
+
+/// `seed_path` for the entry `name` of the held directory `parent`.
+fn seed_child(
+    parent: &Anchored,
+    name: &std::ffi::OsStr,
+    from: &Path,
+    skip: &dyn Fn(&Path) -> bool,
+) -> Result<bool, SeedError> {
+    if skip(from) || parent.exists(name)? {
+        return Ok(false);
+    }
+    match seedable(from)? {
+        Some(meta) => seed_into(parent, name, from, &meta, skip),
+        None => Ok(false),
+    }
+}
+
+/// Write the copy of `from`, whose metadata is `meta`, as the new entry `name` of `parent`.
+fn seed_into(
+    parent: &Anchored,
+    name: &std::ffi::OsStr,
+    from: &Path,
+    meta: &fs::Metadata,
+    skip: &dyn Fn(&Path) -> bool,
+) -> Result<bool, SeedError> {
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(from)?;
+        parent.symlink(&target, name, from.is_dir())?;
+        return Ok(true);
+    }
+    if meta.is_dir() {
+        parent.make_dir(name)?;
+        let made = parent.child_dir(name, false)?.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{} disappeared", parent.shown.join(name).display()),
+            )
+        })?;
+        let filled = fs::read_dir(from)
+            .map_err(SeedError::from)
+            .and_then(|entries| {
+                for entry in entries {
+                    let entry = entry?;
+                    seed_child(&made, &entry.file_name(), &entry.path(), skip)?;
+                }
+                Ok(())
+            });
+        if let Err(err) = filled {
+            // A partly filled directory would pass for a seeded one in every later request.
+            let _ = made.remove_tree(parent, name);
+            return Err(err);
+        }
+        return Ok(true);
+    }
+    // The source opens before the destination exists, so an unreadable source leaves nothing.
+    let mut source = fs::File::open(from)?;
+    let mut file = parent.create_file(name)?;
     let written = std::io::copy(&mut source, &mut file)
         .and_then(|_| file.set_permissions(meta.permissions()));
     if let Err(err) = written {
         // A partial file would pass for a seeded one in every later request.
         drop(file);
-        let _ = fs::remove_file(to);
+        let _ = parent.remove_file(name);
         return Err(err.into());
     }
     Ok(true)
@@ -599,36 +986,56 @@ fn seed_agent_runtime(root: &Path, worktree: &Path) -> Result<Vec<String>, Error
     // Only a path Git ignores is runtime state of the checkout: seeding anything else would put
     // untracked files into the worktree that `worktree commit` then stages.
     let ignored = git_ignored(root, &entries);
+    let failure = |relative: &str, error: SeedError| match error {
+        SeedError::Linked(link) => ErrorBody::new(
+            ErrorCode::PolicyDenied,
+            FailureDomain::Policy,
+            false,
+            format!(
+                "the worktree {} was created, but seeding its agent runtime from {} would cross the symbolic link {}",
+                worktree.display(),
+                relative,
+                link.display()
+            ),
+            "remove the symbolic link from the worktree, then repeat the request",
+        ),
+        SeedError::Io(error) => refused(
+            format!(
+                "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
+                worktree.display(),
+                relative
+            ),
+            "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
+        ),
+    };
+    // The worktree is reached from the trusted root through held directories, so a worktree
+    // that the requester swapped for a link is refused, never written through.
+    let held = worktree
+        .strip_prefix(root)
+        .map_err(|_| SeedError::Io(outside(worktree)))
+        .and_then(|below| {
+            Anchored::open_trusted(root)
+                .map_err(SeedError::from)?
+                .walk(below, false)
+        })
+        .and_then(|held| {
+            held.ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("{} does not exist", worktree.display()),
+                )
+                .into()
+            })
+        })
+        .map_err(|error| failure(".", error))?;
     let mut seeded = Vec::new();
     for relative in entries {
         if !ignored.contains(&relative) {
             continue;
         }
         let from = root.join(&relative);
-        let copied = seed_path(worktree, &from, &worktree.join(&relative), &skip).map_err(
-            |error| match error {
-                SeedError::Linked(link) => ErrorBody::new(
-                    ErrorCode::PolicyDenied,
-                    FailureDomain::Policy,
-                    false,
-                    format!(
-                        "the worktree {} was created, but seeding its agent runtime from {} would cross the symbolic link {}",
-                        worktree.display(),
-                        relative,
-                        link.display()
-                    ),
-                    "remove the symbolic link from the worktree, then repeat the request",
-                ),
-                SeedError::Io(error) => refused(
-                    format!(
-                        "the worktree {} was created, but its agent runtime could not be seeded from {}: {error}",
-                        worktree.display(),
-                        relative
-                    ),
-                    "check the file permissions of the main checkout's .claude and .harness, then repeat the request",
-                ),
-            },
-        )?;
+        let copied = seed_path(&held, &from, Path::new(&relative), &skip)
+            .map_err(|error| failure(&relative, error))?;
         if copied {
             seeded.push(relative);
         }
@@ -1770,38 +2177,158 @@ mod tests {
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn seed_rollback_removes_nothing_through_a_component_that_became_a_symbolic_link() {
-        let repo = Scratch::new("seed-rollback-link");
-        let source = repo.base.join("source/a");
-        fs::create_dir_all(&source).unwrap();
-        fs::write(source.join("one"), "1\n").unwrap();
-        fs::write(source.join("two"), "2\n").unwrap();
+    /// Seed `from` to `relative` below the existing directory `worktree`.
+    fn seed(
+        worktree: &Path,
+        from: &Path,
+        relative: &str,
+        skip: &dyn Fn(&Path) -> bool,
+    ) -> Result<bool, SeedError> {
+        let held = Anchored::open_trusted(worktree).unwrap();
+        seed_path(&held, from, Path::new(relative), skip)
+    }
+
+    /// The names in the directory `dir`, sorted.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut found: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// A `worktree` with the directory `x`, an empty `outside` and `source`, below a fresh base.
+    fn swap_fixture(name: &str) -> (Scratch, PathBuf, PathBuf, PathBuf) {
+        let repo = Scratch::new(name);
         let worktree = repo.base.join("worktree");
         fs::create_dir_all(worktree.join("x")).unwrap();
         let outside = repo.base.join("outside");
-        fs::create_dir_all(outside.join("a")).unwrap();
-        fs::write(outside.join("a/victim"), "keep\n").unwrap();
-        let swapped = std::cell::Cell::new(false);
-        // The first entry swaps the parent of the destination for a link to `outside` and is
-        // skipped, so the next entry meets the link and the copy rolls back.
-        let skip = |from: &Path| {
-            if from == source || swapped.replace(true) {
-                return false;
+        fs::create_dir_all(&outside).unwrap();
+        let source = repo.base.join("source");
+        fs::create_dir_all(&source).unwrap();
+        (repo, worktree, outside, source)
+    }
+
+    /// Replace `worktree/x` with a symbolic link to `outside`; the directory moves to `x-moved`.
+    #[cfg(unix)]
+    fn swap_for_link(worktree: &Path, outside: &Path) {
+        fs::rename(worktree.join("x"), worktree.join("x-moved")).unwrap();
+        std::os::unix::fs::symlink(outside, worktree.join("x")).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn seed_writes_nothing_outside_when_a_parent_becomes_a_symbolic_link_before_the_write() {
+        let (_repo, worktree, outside, source) = swap_fixture("seed-swap-dir");
+        let from = source.join("a");
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("one"), "1\n").unwrap();
+        // The check of the destination has passed when `skip` runs; the write comes after it.
+        let skip = |path: &Path| {
+            if path == from {
+                swap_for_link(&worktree, &outside);
             }
-            fs::rename(worktree.join("x"), worktree.join("x-moved")).unwrap();
-            std::os::unix::fs::symlink(&outside, worktree.join("x")).unwrap();
-            true
+            false
         };
 
-        let result = seed_path(&worktree, &source, &worktree.join("x/a"), &skip);
+        let result = seed(&worktree, &from, "x/a", &skip);
 
-        assert!(matches!(result, Err(SeedError::Linked(_))), "{result:?}");
+        assert!(matches!(result, Ok(true)), "{result:?}");
+        assert!(names(&outside).is_empty(), "{:?}", names(&outside));
+        assert_eq!(
+            fs::read_to_string(worktree.join("x-moved/a/one")).unwrap(),
+            "1\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn seed_writes_no_file_outside_when_its_parent_becomes_a_symbolic_link_before_the_write() {
+        let (_repo, worktree, outside, source) = swap_fixture("seed-swap-file");
+        let from = source.join("f");
+        fs::write(&from, "f\n").unwrap();
+        let skip = |path: &Path| {
+            if path == from {
+                swap_for_link(&worktree, &outside);
+            }
+            false
+        };
+
+        let result = seed(&worktree, &from, "x/f", &skip);
+
+        assert!(matches!(result, Ok(true)), "{result:?}");
+        assert!(names(&outside).is_empty(), "{:?}", names(&outside));
+        assert_eq!(
+            fs::read_to_string(worktree.join("x-moved/f")).unwrap(),
+            "f\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn seed_rollback_removes_nothing_through_a_component_that_became_a_symbolic_link() {
+        let (_repo, worktree, outside, source) = swap_fixture("seed-rollback-link");
+        let from = source.join("a");
+        fs::create_dir_all(&from).unwrap();
+        let pipe = from.join("pipe");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::create_dir_all(outside.join("a")).unwrap();
+        fs::write(outside.join("a/victim"), "keep\n").unwrap();
+        // The child swaps the parent of the destination for a link to `outside`; the FIFO then
+        // fails the copy, and the rollback runs after the swap.
+        let skip = |path: &Path| {
+            if path == pipe {
+                swap_for_link(&worktree, &outside);
+            }
+            false
+        };
+
+        let result = seed(&worktree, &from, "x/a", &skip);
+
+        assert!(matches!(result, Err(SeedError::Io(_))), "{result:?}");
         assert_eq!(
             fs::read_to_string(outside.join("a/victim")).unwrap(),
             "keep\n"
         );
+        assert_eq!(names(&outside), ["a"]);
+        assert_eq!(names(&outside.join("a")), ["victim"]);
+        assert!(
+            worktree.join("x-moved/a").symlink_metadata().is_err(),
+            "the rollback left the partly seeded directory behind"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn seed_holds_the_parent_of_the_destination_so_nobody_renames_it_before_the_write() {
+        let (_repo, worktree, outside, source) = swap_fixture("seed-pinned");
+        let from = source.join("a");
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("one"), "1\n").unwrap();
+        // A parent that cannot be renamed cannot be replaced by a junction either.
+        let renamed = std::cell::Cell::new(None);
+        let skip = |path: &Path| {
+            if path == from {
+                renamed.set(Some(
+                    fs::rename(worktree.join("x"), worktree.join("x-moved")).is_ok(),
+                ));
+            }
+            false
+        };
+
+        let result = seed(&worktree, &from, "x/a", &skip);
+
+        assert!(matches!(result, Ok(true)), "{result:?}");
+        assert_eq!(renamed.get(), Some(false), "the held parent was renamed");
+        assert_eq!(fs::read_to_string(worktree.join("x/a/one")).unwrap(), "1\n");
+        assert!(names(&outside).is_empty(), "{:?}", names(&outside));
     }
 
     /// A scratch repository that ignores `.claude/hooks/` and has `file` there as `source`.
