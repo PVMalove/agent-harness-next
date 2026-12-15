@@ -15,7 +15,6 @@ import hashlib
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -865,34 +864,30 @@ class ContextBuilderTests(ContextBuilderFixture):
 def _patch_repo_map_call(
     fake: subprocess.CompletedProcess[str],
 ) -> AbstractContextManager[object]:
-    """Подменить вызов процесса Repo Map, не затрагивая остальные вызовы git через subprocess.run."""
-    real_run = subprocess.run
+    """Подменить in-process вызов `build_repo_map` для проверки контракта Context Builder."""
+    import re
 
-    def _dispatch(
-        args: list[str],
-        *,
-        capture_output: bool = True,
-        text: bool = True,
-        encoding: str = "utf-8",
-        errors: str = "replace",
-        check: bool = False,
-        timeout: float | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        """Диспетчер вызовов subprocess для подмены процесса repo_map."""
-        if any(str(item).endswith("repo_map.py") for item in args):
-            return fake
-        return real_run(
-            args,
-            capture_output=capture_output,
-            text=text,
-            encoding=encoding,
-            errors=errors,
-            check=check,
-            timeout=timeout,
-        )
+    def _fake_build_map(*_args: object, **_kwargs: object) -> str:
+        if fake.returncode != 0:
+            text = (fake.stderr or "").strip()
+            match = re.match(
+                r"ERROR:\s*(.+?)\s*\nREMEDY:\s*(.+?)(?:\s*\nFMEA:[^\n]*)?\s*\Z",
+                text,
+                re.DOTALL,
+            )
+            if match:
+                raise HarnessError(
+                    match.group(1).strip(), remedy=match.group(2).strip()
+                )
+            raise HarnessError(
+                text or "unknown error",
+                remedy="inspect the Repo Map error above and retry",
+            )
+        return fake.stdout
 
     return patch(
-        "harness.context_builder.context_builder.subprocess.run", side_effect=_dispatch
+        "harness.context_builder.context_builder.build_repo_map",
+        side_effect=_fake_build_map,
     )
 
 
@@ -1440,26 +1435,31 @@ class PythonSectionsTests(unittest.TestCase):
         )
 
     def test_a_redacted_symbol_marker_does_not_break_the_index(self) -> None:
-        """Проверить, что маркер скрытого символа после def, class и import не ломает разбор."""
+        """Проверить, что AST разбирает сырой код до редакции и редактирует заголовки секций без подмены текста."""
         source = "\n".join(
             [
-                "from pkg import [REDACTED-SYMBOL]",
+                "from pkg import secret_helper",
                 "",
-                "class [REDACTED-SYMBOL]:",
-                "    def [REDACTED-SYMBOL](self):",
-                "        return pkg.[REDACTED-SYMBOL]",
+                "class secret_service:",
+                "    def secret_method(self):",
+                "        REDACTED_SYMBOL = 1",
+                "        return pkg.secret_helper + REDACTED_SYMBOL",
+                "",
+                "def REDACTED_SYMBOL():",
+                "    return 0",
                 "",
             ]
         )
 
-        sections = _python_sections(source)
+        sections = _python_sections(source, redact_patterns=("secret_*",))
 
         self.assertEqual(
             [(item.heading, item.start_line, item.end_line) for item in sections],
             [
                 ("module header", 1, 2),
-                ("class [REDACTED-SYMBOL]", 3, 5),
-                ("def [REDACTED-SYMBOL]", 4, 5),
+                ("class [REDACTED-SYMBOL]", 3, 6),
+                ("def [REDACTED-SYMBOL]", 4, 6),
+                ("def REDACTED_SYMBOL", 8, 9),
             ],
         )
 
@@ -1481,39 +1481,30 @@ class GuardHotPathTests(unittest.TestCase):
     """Набор тестов для проверки отсутствия сетевых вызовов, venv и uv run на критическом пути."""
 
     def test_repo_map_is_invoked_with_sys_executable_and_no_uv(self) -> None:
-        """Проверить, что Repo Map вызывается через sys.executable без фреймворка uv."""
-        calls: list[list[str]] = []
+        """Проверить прямой in-process вызов Repo Map без подпроцессов CLI/uv и батчевое чтение blob через cat-file."""
+        subprocess_calls: list[list[str]] = []
         real_run = subprocess.run
 
         def _spy(
             args: list[str],
-            *,
-            capture_output: bool = True,
-            text: bool = True,
-            encoding: str = "utf-8",
-            errors: str = "replace",
-            check: bool = False,
-            timeout: float | None = None,
-        ) -> subprocess.CompletedProcess[str]:
-            """Шпионская функция для перехвата и логирования вызовов subprocess.run."""
-            if any(str(item).endswith("repo_map.py") for item in args):
-                calls.append([str(item) for item in args])
-            return real_run(
-                args,
-                capture_output=capture_output,
-                text=text,
-                encoding=encoding,
-                errors=errors,
-                check=check,
-                timeout=timeout,
-            )
+            *pos: object,
+            **kwargs: object,
+        ) -> object:
+            subprocess_calls.append([str(item) for item in args])
+            return real_run(args, *pos, **kwargs)  # type: ignore[call-overload]
 
         fixture = ContextBuilderFixture()
         fixture.setUp()
         try:
-            with patch(
-                "harness.context_builder.context_builder.subprocess.run",
-                side_effect=_spy,
+            with (
+                patch(
+                    "harness.context_builder.context_builder.subprocess.run",
+                    side_effect=_spy,
+                ),
+                patch(
+                    "harness.repo_map.git_source.subprocess.run",
+                    side_effect=_spy,
+                ),
             ):
                 build_context_package(
                     fixture.repo,
@@ -1524,14 +1515,18 @@ class GuardHotPathTests(unittest.TestCase):
         finally:
             fixture.tearDown()
 
-        self.assertEqual(len(calls), 1)
-        invoked = calls[0]
-        self.assertEqual(invoked[0], sys.executable)
-        # -B: no .pyc bytecode caches written into the target repository.
-        self.assertIn("-B", invoked)
-        self.assertNotIn("uv", invoked)
-        for token in invoked:
-            self.assertNotIn("uv run", token)
+        # No repo_map.py CLI subprocess and no N+1 `git show` calls.
+        self.assertFalse(
+            any(any(token.endswith("repo_map.py") for token in cmd) for cmd in subprocess_calls)
+        )
+        self.assertFalse(
+            any("show" in cmd and cmd[0] == "git" for cmd in subprocess_calls)
+        )
+        self.assertTrue(
+            any("cat-file" in cmd and "--batch" in cmd for cmd in subprocess_calls)
+        )
+        for cmd in subprocess_calls:
+            self.assertNotIn("uv", cmd)
 
     def test_a_real_invocation_writes_no_bytecode_cache_under_the_harness_package(
         self,
@@ -2440,34 +2435,11 @@ def test_an_unlaunchable_repo_map_is_a_context_package_error(tmp_path: Path) -> 
     repo, base, candidate = _two_commit_repo(
         tmp_path, {"pkg/base.py": "value = 1\n"}, {"pkg/base.py": "value = 2\n"}
     )
-    real_run = subprocess.run
-
-    def run(
-        args: list[str],
-        *,
-        capture_output: bool = True,
-        text: bool = True,
-        encoding: str = "utf-8",
-        errors: str = "replace",
-        check: bool = False,
-        timeout: float | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        if any(str(item).endswith("repo_map.py") for item in args):
-            raise PermissionError("python")
-        return real_run(
-            args,
-            capture_output=capture_output,
-            text=text,
-            encoding=encoding,
-            errors=errors,
-            check=check,
-            timeout=timeout,
-        )
-
     with patch(
-        "harness.context_builder.context_builder.subprocess.run", side_effect=run
+        "harness.context_builder.context_builder.build_repo_map",
+        side_effect=PermissionError("repo_map"),
     ):
         with pytest.raises(ContextPackageError) as raised:
             build_context_package(repo, base, candidate, min_starting_files=1)
-    assert "could not start the Repo Map CLI" in raised.value.message
-    assert sys.executable in raised.value.remedy
+    assert "Repo Map failed" in raised.value.message
+    assert raised.value.remedy
