@@ -65,6 +65,7 @@ from harness.orchestration.core.constants import (
     REPORT_OPTIONAL_FIELDS,
     REPORT_OUTCOMES,
     SPEC_CRITERION_STATUSES,
+    SPEC_UNVERIFIED_REASONS,
     REVIEW_SEVERITIES,
     TELEMETRY_FIELDS,
     TELEMETRY_SESSION_KINDS,
@@ -1216,35 +1217,57 @@ def _persist_report(
 
 def _validate_spec_criteria(evidence: JsonObject, dispatch: JsonObject) -> None:
     rows = evidence["criteria"]
-    if (
-        not isinstance(rows, list)
-        or not all(
-            isinstance(row, dict)
-            and set(row) == {"criterion", "status", "evidence"}
-            and _non_empty(row["criterion"])
+    required_keys = {"criterion", "status", "evidence"}
+
+    def _valid_row(row: object) -> bool:
+        if not isinstance(row, dict):
+            return False
+        keys = set(row)
+        if not required_keys <= keys or keys - required_keys - {"unverified_reason"}:
+            return False
+        if not (
+            _non_empty(row["criterion"])
             and _non_empty(row["evidence"])
             and row["status"] in SPEC_CRITERION_STATUSES
-            for row in rows
-        )
+        ):
+            return False
+        if "unverified_reason" in row:
+            return (
+                row["status"] == "unverified"
+                and row["unverified_reason"] in SPEC_UNVERIFIED_REASONS
+            )
+        return True
+
+    if (
+        not isinstance(rows, list)
+        or not all(_valid_row(row) for row in rows)
         or [row["criterion"] for row in rows] != dispatch["definition_of_done"]
     ):
         raise CoordinatorError(
             "Spec review criteria must account for every criterion in the approved brief",
-            remedy="list the original criteria in brief order with status and evidence",
+            remedy="list the original criteria in brief order with status and evidence (optional unverified_reason: environment | evidence-missing when status is unverified)",
         )
     findings = evidence["findings"]
-    if any(
-        row["status"] != "met"
-        and not any(
-            finding["severity"] in ("warning", "blocker")
+
+    def _finding_satisfies(row: JsonObject) -> bool:
+        if row["status"] == "met":
+            return True
+        allowed_severities: tuple[str, ...] = (
+            ("info", "warning", "blocker")
+            if row["status"] == "unverified"
+            and row.get("unverified_reason") == "environment"
+            else ("warning", "blocker")
+        )
+        return any(
+            finding["severity"] in allowed_severities
             and row["criterion"] in finding["summary"]
             for finding in findings
         )
-        for row in rows
-    ):
+
+    if any(not _finding_satisfies(row) for row in rows):
         raise CoordinatorError(
             "Spec review has unresolved criteria without actionable findings",
-            remedy="cite each unresolved criterion verbatim in a warning or blocker finding",
+            remedy="cite each unresolved criterion verbatim in a warning or blocker finding (or an info finding naming where proof appears when status is unverified with unverified_reason='environment')",
         )
 
 

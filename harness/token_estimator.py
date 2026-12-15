@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 LEGACY_TOKEN_ESTIMATOR_VERSION = "utf8-bytes-per-2-v1"
-TOKEN_ESTIMATOR_VERSION = "utf8-ascii-split-v2"
+TOKEN_ESTIMATOR_VERSION = "utf8-ascii-split-v3"
 
-# ADR 0044, «Коэффициенты оценщика»: токены на байт в миллионных долях, чтобы `ceil` считался
-# целочисленно и совпадал с golden-значениями без ошибки округления float.
-ASCII_MICROTOKENS_PER_BYTE = 319_330
-NON_ASCII_MICROTOKENS_PER_BYTE = 7_008_078
+# ADR 0044 (#1487), «Коэффициенты оценщика»: токены на байт в миллионных долях, чтобы `ceil`
+# считался целочисленно и совпадал с golden-значениями без ошибки округления float.
+# Оба коэффициента не превышают 1.0 токена на байт UTF-8 (физический предел byte-level BPE),
+# а `NON_ASCII_MICROTOKENS_PER_BYTE >= ASCII_MICROTOKENS_PER_BYTE`, поэтому оценка по размеру
+# остаётся верхней границей для любой полезной нагрузки.
+ASCII_MICROTOKENS_PER_BYTE = 365_000
+NON_ASCII_MICROTOKENS_PER_BYTE = 450_000
 _MICROTOKENS_PER_TOKEN = 1_000_000
 
 _NON_ASCII = bytes(range(128, 256))

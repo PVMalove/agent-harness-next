@@ -31,7 +31,10 @@ from harness.orchestration.core.check_results import (
     check_counts_as_success,
     parse_check_result,
 )
-from harness.orchestration.core.report_evidence import evidence_is_none
+from harness.orchestration.core.report_evidence import (
+    deferred_environment_criteria,
+    evidence_is_none,
+)
 from harness.orchestration.core.constants import (
     AUTO_RETRY_SEVERITY_RANKS,
     AUTO_STOP_REASONS,
@@ -301,6 +304,8 @@ def accept_obstacles(
             and review.get("recommendation") != ReviewRecommendation.ACCEPT
         ):
             obstacles.append("the review recommendation is not accept")
+        if deferred_environment_criteria(report):
+            obstacles.append(DEFERRED_EVIDENCE_OBSTACLE)
     if isinstance(review, dict) and any(
         isinstance(review.get(axis), dict)
         and not evidence_is_none(review[axis].get("blockers"))
@@ -553,6 +558,109 @@ def repeated_stop(
     )
 
 
+DEFERRED_EVIDENCE_OBSTACLE = (
+    "spec review has criteria deferred to an unavailable environment"
+)
+DEFERRED_EVIDENCE_REMEDY = (
+    "run batch resume-stop --resume-auto, then record batch decide --decision override-warning "
+    "with a note naming the deferred environment evidence (for example the CI job that runs on "
+    "the integration-to-master PR)"
+)
+
+
+def deferred_evidence_stop(
+    stage: str,
+    report: JsonObject,
+    dispatch: JsonObject,
+    *,
+    scope_warnings: list[str],
+    block_bypass: bool,
+    auto_retry_min_severity: str = "info",
+) -> Stop | None:
+    """The stop for a code-review report with ``recommendation: accept`` whose only blocking
+    criteria/findings are deferred to an unavailable environment (no I/O, issue #1479).
+
+    Pauses *before* spending a budgeted developer-retry so a human can record ``override-warning``
+    naming the deferred CI/environment proof instead of wasting a retry that cannot produce it.
+    """
+    if stage != "code-review" or report.get("outcome") != "completed":
+        return None
+    review = report.get("review")
+    if (
+        not isinstance(review, dict)
+        or review.get("recommendation") != ReviewRecommendation.ACCEPT
+    ):
+        return None
+    deferred = deferred_environment_criteria(report)
+    if not deferred:
+        return None
+    if (
+        not evidence_is_none(report.get("blockers"))
+        or scope_warnings
+        or block_bypass
+        or _own_incomplete(stage, report)
+        or carried_items.carried_gap(report, dispatch)
+    ):
+        return None
+    for check in report.get("checks_run", []):
+        result = check.get("result") if isinstance(check, dict) else None
+        if not check_counts_as_success(result):
+            return None
+    spec = review.get("spec")
+    standards = review.get("standards")
+    if not (isinstance(spec, dict) and isinstance(standards, dict)):
+        return None
+    if not evidence_is_none(standards.get("blockers")) or not evidence_is_none(
+        spec.get("blockers")
+    ):
+        return None
+    if standards.get("severity") in {"warning", "blocker"} or spec.get("severity") == "blocker":
+        return None
+    rows = spec.get("criteria")
+    if isinstance(rows, list) and any(
+        isinstance(row, dict)
+        and row.get("status") != "met"
+        and not (
+            row.get("status") == "unverified"
+            and row.get("unverified_reason") == "environment"
+        )
+        for row in rows
+    ):
+        return None
+    ranks = AUTO_RETRY_SEVERITY_RANKS
+    threshold = ranks[auto_retry_min_severity]
+    deferred_texts = [str(row["criterion"]) for row in deferred]
+    for finding in standards.get("findings", []):
+        if not isinstance(finding, dict):
+            continue
+        severity = str(finding.get("severity", ""))
+        if severity in {"warning", "blocker"} or ranks.get(severity, -1) >= threshold:
+            return None
+    for finding in spec.get("findings", []):
+        if not isinstance(finding, dict):
+            continue
+        severity = str(finding.get("severity", ""))
+        if severity in {"warning", "blocker"} or ranks.get(severity, -1) >= threshold:
+            summary = str(finding.get("summary", ""))
+            if not any(text in summary for text in deferred_texts):
+                return None
+    return Stop(
+        "no-automatic-route",
+        "review-deferred-evidence",
+        {
+            "deferred_criteria": [
+                {
+                    "criterion": row["criterion"],
+                    "evidence": row["evidence"],
+                }
+                for row in deferred
+            ],
+            "remedy": DEFERRED_EVIDENCE_REMEDY,
+            "fmea": FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY.value,
+        },
+    )
+
+
 def report_stop(
     stage: str,
     report: JsonObject,
@@ -564,10 +672,19 @@ def report_stop(
     auto_retry_min_severity: str = "info",
 ) -> Stop | None:
     """The stop the pending report shows before the table would retry it (no I/O): a plan stage
-    configuration failure, then carried items left not_closed, then a plan stage that failed
-    alike on its previous run. ``earlier`` lists the batch's decided reports, newest first."""
+    configuration failure, then deferred review environment evidence, then carried items left
+    not_closed, then a plan stage that failed alike on its previous run. ``earlier`` lists the
+    batch's decided reports, newest first."""
     return (
         configuration_stop(report, dispatch)
+        or deferred_evidence_stop(
+            stage,
+            report,
+            dispatch,
+            scope_warnings=scope_warnings,
+            block_bypass=block_bypass,
+            auto_retry_min_severity=auto_retry_min_severity,
+        )
         or not_closed_stop(
             stage,
             report,

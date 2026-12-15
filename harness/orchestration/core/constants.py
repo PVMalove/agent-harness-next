@@ -414,6 +414,7 @@ RECOVERY_EVIDENCE_COMMANDS = (
 )
 REVIEW_SEVERITIES = {"none", "clean", "warning", "blocker"}
 SPEC_CRITERION_STATUSES = ("met", "missing", "unverified")
+SPEC_UNVERIFIED_REASONS = ("environment", "evidence-missing")
 FINDING_SEVERITIES = {"info", "warning", "blocker"}
 # Retry thresholds ordered by rank; `error` is a threshold only and ranks with `blocker`.
 AUTO_RETRY_SEVERITY_RANKS = {"info": 0, "warning": 1, "error": 2, "blocker": 2}
@@ -868,6 +869,7 @@ AUTO_STOP_REASONS = {
         "qa-environment-failure",
         "carried-items-not-closed",
         "verification-plan-failure",
+        "review-deferred-evidence",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

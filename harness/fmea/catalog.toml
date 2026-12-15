@@ -661,3 +661,12 @@ detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` c
 recovery = "set context_package_policy.max_tokens at or below adaptive_continuation_policy.context_limit (or raise adaptive_continuation_policy.context_limit) in the project orchestration config (owner decision) and retry dispatch create on the same batch"
 test = "tests/fmea/test_package_budget_recovery.py::test_context_package_exceeds_role_budget_recovers_with_fitting_policy"
 residual_risk = "a role budget below the package ceiling still forces section indexes for large tickets; worker reads more ranges on demand."
+
+[[failure_mode]]
+id = "d24cc5ef-1c12-45d6-8f35-e5981d6f5b57"
+title = "review-unverifiable-criterion-developer-retry"
+mode = "A code-review marks a definition-of-done criterion unverified because the evidence needs an environment the batch cannot reach (Windows CI, a missing target); auto-decide pauses on review-deferred-evidence before spending a developer-retry budget"
+detection = "`deferred_evidence_stop` in `harness/orchestration/workflow/auto_policy.py` detects a code-review report with `recommendation: accept` whose only blocking criteria or findings are deferred to an unavailable environment (`unverified_reason: environment`) and records a `no-automatic-route` stop (`review-deferred-evidence`) with `fmea=FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY.value`"
+recovery = "run batch resume-stop --resume-auto, then record batch decide --decision override-warning with a note naming the deferred environment evidence (for example the CI job that runs on the integration-to-master PR)"
+test = "tests/fmea/test_review_deferred_evidence_recovery.py::test_review_unverifiable_criterion_pauses_before_developer_retry_and_recovers_with_override"
+residual_risk = "the environment-only part of the criterion stays unproven until the CI run on the later PR; a human must track it"
