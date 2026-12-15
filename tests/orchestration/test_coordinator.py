@@ -80,6 +80,8 @@ from harness.orchestration.workflow import batch as batch_module
 from harness.orchestration.workflow import context_package as context_package_module
 from harness.orchestration.workflow import delivery
 
+from tests.core.test_uninstall import copy_installed_repo
+
 from .legacy_state import file_ledger_source, runs_on_file_ledger, seed_file_ledger
 from .runtime_store_support import (
     StoreRecords,
@@ -2136,7 +2138,7 @@ class CoordinatorRetryRoutingTests(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         template = self._template_root()
         for name in ("origin.git", "work"):
-            shutil.copytree(template / name, self.tmp / name, symlinks=True)
+            copy_installed_repo(template / name, self.tmp / name)
         self.repo = self.tmp / "work"
         # Git spells the path in its config its own way (forward slashes on Windows), so the
         # origin of the copy is set through Git rather than by rewriting the config text.

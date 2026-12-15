@@ -223,7 +223,7 @@ def sandbox_residue(path: Path) -> bool:
                     return False
     except OSError:
         return False
-    return path.is_dir() and not path.is_symlink()
+    return not path.is_symlink() and path.is_dir()
 
 
 def _raise(error: OSError) -> None:
@@ -946,7 +946,7 @@ def _plan_hard_cache_and_reports(
                 continue
             if entry.is_file() and _inside(root, entry):
                 remove.append({"kind": "file", "path": str(entry)})
-            elif entry.is_dir() and not entry.is_symlink() and _inside(root, entry):
+            elif not entry.is_symlink() and entry.is_dir() and _inside(root, entry):
                 remove.append({"kind": "directory", "path": str(entry)})
 
 

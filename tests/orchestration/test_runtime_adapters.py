@@ -1491,7 +1491,7 @@ def test_claude_refuses_a_symlinked_check_directory(
     repo, _, _ = dispatch
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    (repo / ".harness/.sandboxes/runs").symlink_to(elsewhere)
+    (repo / ".harness/.sandboxes/runs").symlink_to(elsewhere, target_is_directory=True)
     result, _ = run_in_own_group(
         dispatch, "--claude-bin", "/fake/claude",
         changes={**SUPERVISED, "allowed_tools": ["Read", "Bash", "Agent(test-author)"]},

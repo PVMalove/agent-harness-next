@@ -404,7 +404,7 @@ def _link_discovery(repo: Path) -> None:
     for relative, target in files.DISCOVERY_LINKS.items():
         link = repo / relative
         link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(files.native_link_target(target))
+        link.symlink_to(files.native_link_target(target), target_is_directory=True)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="creates real symlinks")

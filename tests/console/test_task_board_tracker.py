@@ -497,7 +497,9 @@ def _local_tree(root: Path) -> None:
         "# x\n**Workflow:** done\n",
     )
     _write(root / "outside" / "issues" / "01-y.md", "# y\n")
-    os.symlink(root / "outside", root / ".scratch" / "escape")
+    os.symlink(
+        root / "outside", root / ".scratch" / "escape", target_is_directory=True
+    )
 
 
 def _tree_state(root: Path) -> list[tuple[str, int, int]]:

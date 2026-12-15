@@ -233,6 +233,18 @@ def ensure_git_repo(repo: Path) -> None:
         fail(f"not a Git repository: {repo} (run 'git init' there first)")
 
 
+def _is_accessible_dir(path: Path) -> bool:
+    """Return True when `path` resolves to an accessible directory.
+
+    On Windows a file symlink pointing to a directory raises `PermissionError` (`WinError 5`)
+    from `Path.is_dir()`; treat that as an unusable link so `ensure_links` can repair it.
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
 def ensure_links(
     repo: Path,
     *,
@@ -253,9 +265,13 @@ def ensure_links(
             path.parent.mkdir(parents=True, exist_ok=True)
         except PermissionError:
             continue
-        if path.is_symlink() and os.readlink(path) == native_target and path.is_dir():
+        if (
+            path.is_symlink()
+            and os.readlink(path) == native_target
+            and _is_accessible_dir(path)
+        ):
             continue
-        if path.exists() or path.is_symlink():
+        if path.is_symlink() or path.exists():
             managed = path.is_symlink() and skill_profiles.is_managed_discovery_target(
                 os.readlink(path)
             )
@@ -263,7 +279,7 @@ def ensure_links(
                 fail(
                     f"discovery path already exists and is not managed: {path} ({fix_hint})"
                 )
-            if path.is_dir() and not path.is_symlink():
+            if not path.is_symlink() and path.is_dir():
                 fail(f"refusing to replace directory: {path}")
             try:
                 path.unlink()
@@ -369,7 +385,7 @@ def prune_empty_skill_directories(repo: Path) -> None:
     if not root.is_dir():
         return
     for directory in root.iterdir():
-        if directory.is_dir() and not directory.is_symlink():
+        if not directory.is_symlink() and directory.is_dir():
             try:
                 directory.rmdir()
             except OSError:
@@ -1221,7 +1237,7 @@ def skill_provenance(repo: Path) -> JsonObject:
             for path in skills_dir.iterdir()
             if not path.is_symlink() and (path / "SKILL.md").is_file()
         }
-        if skills_dir.is_dir() and not skills_dir.is_symlink()
+        if not skills_dir.is_symlink() and skills_dir.is_dir()
         else set()
     )
     return {
