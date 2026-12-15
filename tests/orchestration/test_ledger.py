@@ -28,6 +28,7 @@ from harness.orchestration.ledger import (
     JsonObject,
     LedgerError,
     LedgerRecordVO,
+    LedgerStorage,
     LifecycleLedger,
     PlanRecord,
     RiskAssessmentRecord,
@@ -450,17 +451,17 @@ class LockTests(unittest.TestCase):
             seed_file_ledger(ledger.root)
 
             validations = 0
-            orig_validate = LifecycleLedger._validate_generation
+            orig_validate = LedgerStorage.validate_generation
 
             def counting_validate(
-                instance: LifecycleLedger, generation: Path, *, complete: bool = True
+                instance: LedgerStorage, generation: Path, *, complete: bool = True
             ) -> None:
                 nonlocal validations
                 validations += 1
                 orig_validate(instance, generation, complete=complete)
 
             with unittest.mock.patch.object(
-                LifecycleLedger, "_validate_generation", counting_validate
+                LedgerStorage, "validate_generation", counting_validate
             ):
                 with ledger.lock():
                     first = ledger.records_root()

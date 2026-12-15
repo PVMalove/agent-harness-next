@@ -58,7 +58,6 @@ from harness.orchestration.core.utils import (
     JsonObject,
     _canonical,
     _non_empty,
-    _read_object,
     _repo,
     _safe_id,
     _strings,
@@ -93,7 +92,10 @@ from harness.orchestration.ledger.lifecycle import (
     LifecycleLedger,
     PlanRecord,
     open_dispatch_statuses,
-    store_is_authority,
+)
+from harness.orchestration.ledger.repository import (
+    open_state_repository,
+    read_state_record,
 )
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
@@ -143,7 +145,7 @@ def _batch_records(root: Path) -> Iterator[JsonObject]:
     for path in state_view.glob(
         _records_root(root) / BatchRecord.directory, "batch-*.json"
     ):
-        yield _read_object(path, "batch record")
+        yield read_state_record(root, path, "batch record")
 
 
 def _check_batch_conflicts(root: Path, config: JsonObject, batch: JsonObject) -> None:
@@ -681,8 +683,8 @@ def _auto_batch_approval(
         return None
     if not approvals.auto_active(config, record):
         return None
-    plan = _read_object(
-        _records_root(root) / "plans" / f"{_safe_id(record['batch_id'], 'batch')}.json",
+    plan = open_state_repository(root).read_record(
+        f"plans/{_safe_id(record['batch_id'], 'batch')}.json",
         "immutable batch plan",
     )
     moment = utils._now()
@@ -1243,11 +1245,10 @@ def mark_delete_batch(args: argparse.Namespace) -> JsonObject:
     state, so the file ledger refuses the command before any read."""
     repo = _repo(args)
     root = _state_root(args, repo)
-    if not store_is_authority(root):
-        raise CoordinatorError(
-            "batch mark-delete works only in the runtime-store epoch",
-            remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
-        )
+    open_state_repository(root).require_runtime(
+        "batch mark-delete works only in the runtime-store epoch",
+        remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+    )
     kind, value = _mark_delete_selector(args)
     approver, approval = _mark_delete_approval(args, repo, kind)
     selector = {"kind": kind, "value": value}
@@ -1336,11 +1337,10 @@ def purge_batch(args: argparse.Namespace) -> JsonObject:
     artifacts, the audit chain) stays. The file ledger refuses the command before any read."""
     repo = _repo(args)
     root = _state_root(args, repo)
-    if not store_is_authority(root):
-        raise CoordinatorError(
-            "batch purge works only in the runtime-store epoch",
-            remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
-        )
+    open_state_repository(root).require_runtime(
+        "batch purge works only in the runtime-store epoch",
+        remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
+    )
     selected = getattr(args, "batch", None)
     if _non_empty(selected):
         batch = _load_batch(root, selected.strip())

@@ -56,6 +56,12 @@ from harness.orchestration.workflow.history import (
     _validate_batch_integrity,
     _validate_context_package,
 )
+from harness.orchestration.workflow.models import ContextPackageSummaryView
+
+
+def summarize_context_package(package: JsonObject) -> ContextPackageSummaryView:
+    """Return a typed summary view for a registered Context Package record."""
+    return ContextPackageSummaryView.from_package(package)
 
 def show_context_package(args: argparse.Namespace) -> JsonObject:
     """Read the package pinned to the immutable dispatch, including historical dispatches."""

@@ -13,6 +13,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, NamedTuple, TypedDict
 
+from harness.repo_map.bundle_pins import (
+    GRAMMAR_FAMILIES as GRAMMAR_FAMILIES,
+    JS_EXTENSIONS as JS_EXTENSIONS,
+    JS_RESOLUTION_ORDER as JS_RESOLUTION_ORDER,
+)
 from harness.repo_map.bundle_worker import FileFacts, ImportFact, SignatureFact
 from harness.repo_map.manifests import cargo_manifest_edges
 from harness.repo_map.policy import RepoMapPolicy, source_root, symbol_visible
@@ -21,21 +26,6 @@ from harness.repo_map.policy import RepoMapPolicy, source_root, symbol_visible
 DEFINITION_FILE_FANOUT_THRESHOLD = 5
 # Ranking distance of a file that no seed reaches through the graph: after every reachable file.
 UNREACHABLE_DISTANCE = sys.maxsize
-# Name-ref edges never cross a family: two languages that happen to share an identifier (e.g. Go
-# and TS both defining `Parse`) must not collide. The family is derived from the grammar the bundle
-# lock assigns to a file extension; a grammar outside this table is its own family.
-GRAMMAR_FAMILIES = {
-    "python": "python",
-    "typescript": "js",
-    "tsx": "js",
-    "javascript": "js",
-    "go": "go",
-    "java": "java",
-    "csharp": "csharp",
-}
-# Relative TS/JS import resolution tries these suffixes, in this order, for an extensionless target.
-JS_RESOLUTION_ORDER = (".ts", ".tsx", ".js", ".jsx")
-JS_EXTENSIONS = frozenset(JS_RESOLUTION_ORDER)
 
 
 class FileRecord(TypedDict):

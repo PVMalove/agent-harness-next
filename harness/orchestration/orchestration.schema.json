@@ -464,7 +464,9 @@
         },
         "parser_bundle_registry_paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Пути к локальным реестрам бандлов офлайн-парсера tree-sitter."},
         "parser_bundle_timeout_seconds": {"type": "integer", "minimum": 1, "default": 30, "description": "Таймаут выполнения парсер-бандла в секундах (по умолчанию 30)."},
-        "parser_bundle_max_output_bytes": {"type": "integer", "minimum": 1, "default": 10000000, "description": "Максимальный размер вывода парсер-бандла в байтах (по умолчанию 10000000)."}
+        "parser_bundle_max_output_bytes": {"type": "integer", "minimum": 1, "default": 10000000, "description": "Максимальный размер вывода парсер-бандла в байтах (по умолчанию 10000000)."},
+        "build_config_globs": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Glob-шаблоны файлов конфигурации сборки и проверок для анализа влияния изменений (change_impact)."},
+        "capabilities_globs": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Glob-шаблоны файлов каталога capabilities и скиллов для анализа влияния изменений (change_impact)."}
       }
     },
     "continuation_policy": {

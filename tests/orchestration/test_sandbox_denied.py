@@ -93,7 +93,10 @@ def test_runtime_probe_asks_only_the_runtime_of_its_own_repository(
         def call(self, *args: object, **kwargs: object) -> None:
             return None
 
+    from harness.orchestration.ledger import repository
+
     monkeypatch.setattr(lifecycle, "store_is_authority", lambda root: True)
+    monkeypatch.setattr(repository, "store_is_authority", lambda root: True)
     monkeypatch.setattr("harness.orchestration.runtime_client.RuntimeClient", Client)
     state_dir = tmp_path / "repo" / ".harness" / "orchestration" / "state"
 

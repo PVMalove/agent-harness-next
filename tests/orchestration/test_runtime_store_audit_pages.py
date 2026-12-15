@@ -221,8 +221,26 @@ def _refuse_whole_audit(monkeypatch: pytest.MonkeyPatch) -> list[JsonObject]:
                 paged.append(payload)
         return call(self, operation, **kwargs)  # type: ignore[arg-type]
 
+    orig_read_pages = runtime_client.read_state_pages
+
+    def limited_read_pages(
+        client: object,
+        payload: JsonObject,
+        *,
+        operation_id: str,
+        timeout_seconds: float,
+        page_limit: int | None = None,
+    ) -> object:
+        return orig_read_pages(
+            client,  # type: ignore[arg-type]
+            payload,
+            operation_id=operation_id,
+            timeout_seconds=timeout_seconds,
+            page_limit=2 if page_limit is None else page_limit,
+        )
+
     monkeypatch.setattr(runtime_client.RuntimeClient, "call", refusing)
-    monkeypatch.setattr(runtime_client, "READ_PAGE_LIMIT", 2)
+    monkeypatch.setattr(runtime_client, "read_state_pages", limited_read_pages)
     return paged
 
 

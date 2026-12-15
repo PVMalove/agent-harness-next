@@ -1353,6 +1353,38 @@
     },
     {
       "choices": [],
+      "default": null,
+      "description": "Glob-шаблоны файлов конфигурации сборки и проверок для анализа влияния изменений (change_impact).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "build_config_globs",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "build_config_globs"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Glob-шаблоны файлов каталога capabilities и скиллов для анализа влияния изменений (change_impact).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "capabilities_globs",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "capabilities_globs"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
       "default": 2,
       "description": "Максимальное число продолжений сессии воркера на один dispatch (целое число >= 1, по умолчанию 2).",
       "file": "orchestration.json",

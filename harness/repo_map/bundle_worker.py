@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import IO, Literal, TypedDict, cast
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
+from harness.repo_map.bundle_pins import SUPPORTED_GRAMMARS as SUPPORTED_GRAMMARS
 
 WorkerFailure = Literal[
     "parser bundle hash mismatch",
@@ -25,11 +26,6 @@ WorkerFailure = Literal[
     "parser subprocess failed",
 ]
 ParserStatus = Literal["ok", "syntax_error", "invalid_encoding"]
-# Grammar names the tree-sitter worker has extractors for; a lock naming none of them cannot map any
-# real source file (a test stub bundle, for example).
-SUPPORTED_GRAMMARS = frozenset(
-    {"python", "typescript", "tsx", "javascript", "go", "java", "csharp"}
-)
 
 # Size of one read from a worker pipe.
 STDOUT_CHUNK_BYTES = 65536

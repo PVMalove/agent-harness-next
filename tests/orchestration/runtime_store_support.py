@@ -42,11 +42,13 @@ from harness.orchestration.ledger.lifecycle import (
     _canonical,
 )
 
+from harness.storage import ORCHESTRATION_STATE_REL
+
 from .fake_clock import SITE, FakeClock
 from .legacy_state import seed_file_ledger
 
+STATE_REL = ORCHESTRATION_STATE_REL
 ROOT = Path(__file__).resolve().parents[2]
-STATE_REL = Path(".harness/orchestration/state")
 BATCH_ID = "batch-aaaaaaaa-0000-4000-8000-000000000001"
 SNAPSHOT_COMMIT = "4" * 40
 DISPATCH_IDS = (

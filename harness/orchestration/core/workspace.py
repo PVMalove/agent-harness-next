@@ -17,9 +17,7 @@ from pathlib import Path
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
-from harness.orchestration.core.config import (
-    _project,
-)
+from harness.orchestration.core.project_config import _project
 from harness.orchestration.core.constants import (
     AGENT_INBOX_REL,
     NON_ENGLISH_BRIEF_PATTERN,

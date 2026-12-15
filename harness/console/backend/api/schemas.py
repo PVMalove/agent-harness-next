@@ -19,6 +19,7 @@ from ...kernel.protocol import (
     MAX_PATH_CHARS,
     MAX_SKIPPED,
 )
+from .payload_schemas import ConsolePagedPayload
 from .request_router import RequestRouter
 
 REGENERATE = "python -m harness.console.backend.api.schemas"
@@ -1112,6 +1113,7 @@ ConsoleReply = (
 
 REQUESTS: TypeAdapter[ConsoleRequest] = TypeAdapter(ConsoleRequest)
 REPLIES: TypeAdapter[ConsoleReply] = TypeAdapter(ConsoleReply)
+PAGED_PAYLOADS: TypeAdapter[ConsolePagedPayload] = TypeAdapter(ConsolePagedPayload)
 
 
 def _text(document: object) -> str:
@@ -1121,8 +1123,9 @@ def _text(document: object) -> str:
 def websocket_schema() -> dict[str, JsonValue]:
     requests = REQUESTS.json_schema(ref_template="#/$defs/{model}")
     replies = REPLIES.json_schema(ref_template="#/$defs/{model}")
+    payloads = PAGED_PAYLOADS.json_schema(ref_template="#/$defs/{model}")
     definitions: dict[str, JsonValue] = {}
-    for schema in (requests, replies):
+    for schema in (requests, replies, payloads):
         found = schema.pop("$defs", {})
         assert isinstance(found, dict)
         definitions.update(found)
@@ -1134,6 +1137,7 @@ def websocket_schema() -> dict[str, JsonValue]:
             **definitions,
             "ConsoleRequest": requests,
             "ConsoleReply": replies,
+            "ConsolePagedPayload": payloads,
         },
     }
 

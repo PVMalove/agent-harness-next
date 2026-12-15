@@ -89,7 +89,7 @@ from harness.orchestration.dispatch_preflight import (
 )
 from harness.orchestration.worktree_lifecycle import require_committable_worktree
 from harness.orchestration.ledger.ledger_ops import (
-    store_is_authority,
+    open_state_repository,
     _ledger_lock,
     _load_batch,
     _load_dispatch,
@@ -1082,13 +1082,12 @@ def _qa_execution_section(
         plan, brief.get("role")
     ):
         return None
-    if not store_is_authority(root):
-        raise CoordinatorError(
-            "a container QA runs only on the runtime store epoch, and this repository still "
-            "uses the file ledger",
-            remedy=f"cut the ledger over with `harness-runtime migrate --repo {repo}`, start "
-            f"`harness-runtime serve --repo {repo}`, then repeat dispatch propose",
-        )
+    open_state_repository(root).require_runtime(
+        "a container QA runs only on the runtime store epoch, and this repository still "
+        "uses the file ledger",
+        remedy=f"cut the ledger over with `harness-runtime migrate --repo {repo}`, start "
+        f"`harness-runtime serve --repo {repo}`, then repeat dispatch propose",
+    )
     from harness.orchestration import runtime_client
 
     client = runtime_client.RuntimeClient(repo)
@@ -1127,7 +1126,7 @@ def _execution_section(
         brief.get("resolved_transport") != "external"
         or brief.get("role") == "qa"
         or brief.get("purpose") == "publish"
-        or not store_is_authority(root)
+        or not open_state_repository(root).capabilities.supports_runtime_supervision
     ):
         return None
     from harness.orchestration.runtime_client import RuntimeClient

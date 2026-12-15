@@ -49,7 +49,6 @@ from .core.constants import (
 )
 from .core.utils import (
     CoordinatorError,
-    _read_object,
     _safe_id,
     _non_empty,
     _now,
@@ -80,10 +79,11 @@ from .ledger import (
 from .ledger.lifecycle import refuse_live_status_in_closed_batch
 from .ledger.ledger_ops import (
     LedgerBusyError,
-    store_is_authority,
     _ledger_lock,
+    open_state_repository,
     persist_writes,
     read_state,
+    read_state_record,
 )
 
 
@@ -365,7 +365,7 @@ def _attempt_path(ledger: LifecycleLedger) -> Path:
 def _queue_entries(ledger: LifecycleLedger) -> list[tuple[Path, JsonObject]]:
     entries: list[tuple[Path, JsonObject]] = []
     for path in state_view.glob(_queue_root(ledger), "*.json"):
-        entry = _read_object(path, "QA queue entry")
+        entry = read_state_record(ledger.root, path, "QA queue entry")
         if (
             not _valid_owner_schema(entry, QA_QUEUE_FIELDS)
             or not isinstance(entry["sequence"], int)
@@ -572,7 +572,7 @@ def _enqueue(
             return path, entry
     counter_path = _counter_path(ledger)
     counter = (
-        _read_object(counter_path, "QA queue sequence")
+        read_state_record(ledger.root, counter_path, "QA queue sequence")
         if state_view.exists(counter_path)
         else {"next": 1}
     )
@@ -620,7 +620,7 @@ def _lease(ledger: LifecycleLedger) -> JsonObject | None:
     path = _lane_path(ledger)
     if not state_view.exists(path):
         return None
-    lease = _read_object(path, "QA lease")
+    lease = read_state_record(ledger.root, path, "QA lease")
     if qa_lease.active(ledger):
         # The runtime wrote the lease; the coordinator shows it in the shape of the file lane.
         return qa_lease.normalize(lease)
@@ -738,7 +738,9 @@ def qa_log(args: argparse.Namespace, ops: QaWorkflowOps) -> JsonObject:
                 f"QA dispatch {args.dispatch} has no recorded report yet",
                 remedy="run 'qa run --dispatch <id>' first, then read its log with 'qa log'",
             )
-        report = _read_object(_records_root(ledger) / report_ref, "QA completion report")
+        report = read_state_record(
+            ledger.root, _records_root(ledger) / report_ref, "QA completion report"
+        )
         checksum = _extract_qa_artifact_sha(report)
         if checksum is None:
             raise CoordinatorError(
@@ -1128,7 +1130,7 @@ def _captured_report(ledger: LifecycleLedger, dispatch: JsonObject) -> JsonObjec
     for path in state_view.glob(
         _records_root(ledger) / "unaccepted-evidence", f"{dispatch_id}-*.json"
     ):
-        record = _read_object(path, "unaccepted evidence")
+        record = read_state_record(ledger.root, path, "unaccepted evidence")
         acceptance = record.get("acceptance")
         report = record.get("input")
         if (
@@ -1617,7 +1619,7 @@ def _persist_evidence(lane: _AcquiredLane, gates: _GateRun) -> _PersistedEvidenc
     ledger = lane.ledger
     artifact_text = gates.artifact_text
     trailer = ""
-    store = store_is_authority(ledger.root)
+    store = open_state_repository(ledger.root, ledger=ledger).is_runtime_store
     with lane.undo_on_failure(
         "artifact-persistence",
         translate=lambda _exc: CoordinatorError(
@@ -1834,7 +1836,10 @@ def _recover_cleared_owner(
     if owner is not None:
         _delete_record(ledger, owner[0], reason="clear stale QA lease queue entry")
     if running:
-        if container_brief(running) and store_is_authority(ledger.root):
+        if (
+            container_brief(running)
+            and open_state_repository(ledger.root, ledger=ledger).capabilities.supports_container_executor
+        ):
             # The owner's container QA run may still run in the runtime: it ends before the
             # dispatch is approved again, so the next run is the next attempt.
             attempt = ops._load_dispatch_status(root, running["dispatch_id"]).get("attempt")

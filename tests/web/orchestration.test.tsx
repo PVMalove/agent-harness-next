@@ -1,46 +1,25 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { App } from "../../harness/console/frontend/src/App";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { lockLines } from "../../harness/console/frontend/src/orchestration/format";
 import { QueueIsland } from "../../harness/console/frontend/src/orchestration/PipelineTab";
 import type { OrchestrationSnapshot } from "../../harness/console/frontend/src/ws/ledger";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
-import { CANCEL_REASON, FakeSocket, ManualClock, screenPage } from "./fake-socket";
+import { CANCEL_REASON, FakeSocket, screenPage } from "./fake-socket";
+import { createAnswerTracker, renderAppRoute } from "./render-route";
 import ROUTE from "./fixtures/container-route.json";
 import FACTS from "./fixtures/orch-snapshot-facts.json";
 import ORCHESTRATION from "./fixtures/orch-snapshot.json";
 import RECOVERY from "./fixtures/recovery.json";
 
 function renderOrchestration(language = "", snapshot: unknown = ORCHESTRATION) {
-  window.location.hash = `#/orchestration${language}`;
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:1/ws",
-    WebSocket: FakeSocket,
-    timers: new ManualClock(),
-    probeHealth: async () => false,
-  });
-  render(
-    <LanguageProvider>
-      <App client={client} />
-    </LanguageProvider>,
-  );
-  const socket = FakeSocket.last;
-  act(() => socket.open());
+  const { socket } = renderAppRoute(`#/orchestration${language}`);
   const request = socket.request("orchestration.snapshot");
   act(() => socket.reply(screenPage(request.id, "orchestration.snapshot", JSON.stringify(snapshot), { cached: true, age: 4 })));
   answerDecisions(socket);
   return socket;
 }
 
-const answered = new WeakMap<FakeSocket, Set<unknown>>();
-const unanswered = (socket: FakeSocket, id: unknown) => {
-  const ids = answered.get(socket) ?? new Set<unknown>();
-  answered.set(socket, ids);
-  if (ids.has(id)) return false;
-  ids.add(id);
-  return true;
-};
+const unanswered = createAnswerTracker();
 
 /** Answers the pending decisions and the command catalog the page and the Decisions tab ask for. */
 function answerDecisions(socket: FakeSocket) {

@@ -317,7 +317,9 @@ def exit_status(code: int) -> int:
 
 def safe_error_detail(exc: BaseException | object, fallback: str) -> str:
     """Redact credentials and control characters from an error detail string."""
-    return worker_write_probe.safe_detail(str(exc)) or fallback
+    return (
+        worker_write_probe.safe_detail(str(exc), limit=1200, keep_head=True) or fallback
+    )
 
 
 def start_detached_worker(

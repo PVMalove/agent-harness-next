@@ -1549,7 +1549,12 @@ def cmd_update(args: argparse.Namespace) -> int:
         return record_seed_baseline(repo, lock)
     # Harness 2.0.0 runs only on the runtime store: a version-3 ledger is cut over by this update,
     # and every refusal comes before the first installed file (ADR 0020, section 6).
-    cutover = runtime_cutover.prepare(repo, args)
+    approval = runtime_cutover.CutoverApproval(
+        approved_by=getattr(args, "approved_by", None),
+        approved_at=getattr(args, "approved_at", None),
+        reason=getattr(args, "reason", None),
+    )
+    cutover = runtime_cutover.prepare(repo, approval)
     selected = selected_capabilities(args.capability or lock.get("capabilities"))
     result = snapshot_diff(repo, selected)
     explicit = explicit_invocation(repo, selected, lock, args)
@@ -1623,7 +1628,9 @@ def cmd_update(args: argparse.Namespace) -> int:
     print(f"managed files: {len(written)}")
     print_contract_proposals(propose_contract_links(repo, PROJECT_TEMPLATE_DIR))
     if cutover is not None:
-        runtime_cutover.run(repo, cutover)
+        output = runtime_cutover.run(repo, cutover)
+        if output:
+            print(output)
     return 0
 
 
@@ -2257,7 +2264,12 @@ def parser() -> argparse.ArgumentParser:
         help="only record a seed_files baseline for seed files without one; change no file",
     )
     _add_engineering_args(update)
-    runtime_cutover.add_arguments(update)
+    update.add_argument(
+        "--approved-by",
+        help="the human who approves the cutover of a version-3 ledger to the runtime store",
+    )
+    update.add_argument("--approved-at", help="the time of that approval (RFC 3339)")
+    update.add_argument("--reason", help="why the state is cut over now")
     _add_invocation_args(update)
     update.set_defaults(func=cmd_update)
 

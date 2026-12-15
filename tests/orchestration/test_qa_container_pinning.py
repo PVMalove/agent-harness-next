@@ -192,7 +192,9 @@ def test_qa_execution_pins_the_command_timeout_only_where_the_runtime_serves_qa_
     plan = _plan(repo)
     brief = _brief(plan, repo)
     config: JsonObject = {"execution_policy": {"qa_command_timeout_seconds": 900}}
-    monkeypatch.setattr(dispatch_workflow, "store_is_authority", lambda root: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda root: True)
     from harness.orchestration import runtime_client
 
     monkeypatch.setattr(runtime_client, "RuntimeClient", _Client)
@@ -213,6 +215,6 @@ def test_qa_execution_pins_the_command_timeout_only_where_the_runtime_serves_qa_
     _Client.features = ["status", "execution.launch"]
     with pytest.raises(CoordinatorError, match="qa.run"):
         dispatch_workflow._qa_execution_section(repo, tmp_path, config, brief)
-    monkeypatch.setattr(dispatch_workflow, "store_is_authority", lambda root: False)
+    monkeypatch.setattr(repository, "store_is_authority", lambda root: False)
     with pytest.raises(CoordinatorError, match="runtime store"):
         dispatch_workflow._qa_execution_section(repo, tmp_path, config, brief)

@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import cast
 
 from harness.fmea.ids import FmeaId
-from harness.orchestration import verification_plan
 from harness.orchestration.core import git_utils, utils
 from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.config import (
@@ -80,9 +79,18 @@ from harness.orchestration.workflow.history import (
     _pending_report,
     _settled,
 )
+from harness.orchestration.workflow.models import PlanCheckRow
 from harness.orchestration.workflow.reports import (
     _continuation_counts,
     report_scope_warnings,
+)
+from harness.orchestration.workflow.toolchain_heuristics import (
+    PLAN_CONFIGURATION_REMEDY as PLAN_CONFIGURATION_REMEDY,
+    QA_ENVIRONMENT_REMEDIES as QA_ENVIRONMENT_REMEDIES,
+    QA_ENVIRONMENT_REMEDY as QA_ENVIRONMENT_REMEDY,
+    USAGE_ERROR_EXIT as USAGE_ERROR_EXIT,
+    is_pytest_usage_error_row,
+    qa_environment_remedy,
 )
 
 # An attention reason is a stop of the closed list: the automatic path never resolves attention.
@@ -102,46 +110,6 @@ ATTENTION_STOPS = {
 # Detection order: an untrustworthy ledger or runtime first, then a spent budget, then a dead end.
 # Spelled out: the key order of ``AUTO_STOP_REASONS`` lists the budget first.
 STOP_ORDER = ("integrity-failure", "budget-exhausted", "no-automatic-route")
-QA_ENVIRONMENT_REMEDY = (
-    "the QA environment refused a write outside the candidate's code, so a developer retry cannot "
-    "fix it: give QA a writable temporary directory (run qa run outside the outer sandbox, or with "
-    "TMPDIR under .harness/.sandboxes/), then a human re-runs QA on the same candidate with "
-    "batch rewind --to qa"
-)
-# A QA environment that cannot build or start the runtime (#1015) needs its own fix.
-QA_ENVIRONMENT_REMEDIES = {
-    "missing-linker": (
-        "cargo found no linker in the QA environment, so a developer retry cannot fix it: install "
-        "a C toolchain (cc) in the QA environment, then a human re-runs QA on the same candidate "
-        "with batch rewind --to qa"
-    ),
-    "socket-path-too-long": (
-        "the runtime socket path in the QA environment is longer than the Unix limit, so a "
-        "developer retry cannot fix it: set a short absolute XDG_RUNTIME_DIR (or TMPDIR) for QA, "
-        "then a human re-runs QA on the same candidate with batch rewind --to qa"
-    ),
-    # Keyed by the failure domain the runtime recorded on the failed gate stage (#1096).
-    "tooling": (
-        "a gate command was not found or not executable in the QA environment (exit 126/127): "
-        "install it in the QA image, rebuild, repeat dispatch propose (the image id is pinned), "
-        "then a human re-runs QA on the same candidate with batch rewind --to qa"
-    ),
-    "timeout": (
-        "a gate command ran past the QA command timeout: raise "
-        "execution_policy.qa_command_timeout_seconds or speed up the QA environment, then a "
-        "human re-runs QA on the same candidate with batch rewind --to qa"
-    ),
-}
-# pytest exits with code 4 on a usage error, before any test runs (issue #1272).
-USAGE_ERROR_EXIT = re.compile(
-    r"\bexit(?:ed)?[\s_]*(?:with\s+)?(?:code|status)?\s*[:=]?\s*4\b", re.IGNORECASE
-)
-PLAN_CONFIGURATION_REMEDY = (
-    "a verification plan stage failed before its tests ran (pytest exit code 4, a usage "
-    "error), so a developer retry cannot fix it: batch create froze the stage; fix "
-    "verification_plan_policy or the script its stage runs, then a human plans the batch "
-    "again with batch abandon and batch create --supersedes"
-)
 PLAN_REPEATED_REMEDY = (
     "a verification plan stage failed with the same evidence as its previous run, so another "
     "developer retry would fail the same way: a human reads the evidence; if the stage itself "
@@ -550,10 +518,7 @@ def _repeated_failures(
 
 
 def _stage_evidence(rows: list[JsonObject]) -> list[JsonObject]:
-    return [
-        {key: row[key] for key in ("stage_id", "kind", "command", "evidence")}
-        for row in rows
-    ]
+    return [PlanCheckRow.from_dict(row).to_evidence_dict() for row in rows]
 
 
 def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
@@ -562,9 +527,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
     failed = [
         row
         for row in _plan_checks(report, dispatch)
-        if row["kind"] == verification_plan.PYTEST_KIND
-        and row["result"] == ReportCheckResult.FAIL
-        and USAGE_ERROR_EXIT.search(row["evidence"])
+        if is_pytest_usage_error_row(row)
     ]
     if not failed:
         return None
@@ -1125,9 +1088,7 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
         {
             "command": failed.get("command"),
             "classification": found,
-            "remedy": QA_ENVIRONMENT_REMEDIES.get(
-                str(found["category"]), QA_ENVIRONMENT_REMEDY
-            ),
+            "remedy": qa_environment_remedy(str(found["category"])),
             "failure": failure.to_json()
             if failure is not None
             else failure_domains.unrecognised(

@@ -29,29 +29,29 @@ from __future__ import annotations
 
 import argparse
 import collections
-import hashlib
 import json
 import os
 import queue
-import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path, PurePath
-from typing import NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
-if __name__ == "__main__":
+if TYPE_CHECKING:
+    from harness.adapters import skill_session, worker_common, worker_write_probe
+elif __name__ == "__main__":
     sys.dont_write_bytecode = True
     # `python -I` leaves the script directory out of sys.path; the sibling modules live there.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import skill_session  # type: ignore[import-not-found]
+    import worker_common  # type: ignore[import-not-found]
     import worker_write_probe  # type: ignore[import-not-found]
 else:
-    from harness.adapters import skill_session, worker_write_probe
+    from harness.adapters import skill_session, worker_common, worker_write_probe
 
 STARTUP_CHECK_SECONDS = 3
 WRITE_PROBE_TIMEOUT_SECONDS = 45
@@ -105,27 +105,8 @@ BACKGROUND_TASKS_STOPPED = (
 )
 
 
-class Liveness(TypedDict):
-    heartbeat_every_seconds: int
-
-
-class Brief(TypedDict):
-    """The brief fields the adapter reads; the coordinator owns the full contract."""
-
-    dispatch_id: str
-    role: str
-    resolved_model: str
-    resolved_effort: NotRequired[str | None]
-    allowed_tools: list[str]
-    report_staging_path: str
-    context_package_id: str
-    liveness: Liveness
-    resolved_transport: str
-    purpose: str
-    access: NotRequired[str]
-    runtime_access: NotRequired[dict[str, object]]
-    execution: NotRequired[dict[str, object]]
-    context_package_summary: NotRequired[dict[str, object] | None]
+Liveness = worker_common.Liveness
+Brief = worker_common.Brief
 
 
 class WorkerJob(TypedDict):
@@ -138,60 +119,15 @@ class WorkerJob(TypedDict):
     skill_session: NotRequired[str]
 
 
-# The developer skill line of a developer prompt (#1161). The adapter is stdlib-only and installed
-# outside the hashed orchestration package, so it repeats the literal of
-# harness/orchestration/core/developer_skill.py; a parity test keeps both equal.
-DEVELOPER_SKILL_RELATIVE = ".harness/skills/developer/SKILL.md"
-DEVELOPER_SKILL_INSTRUCTION = (
-    "Developer skill: read the installed developer skill {path} before implementation and apply "
-    "its scope, test-first and evidence discipline. The immutable brief and the developer role "
-    "contract stay authoritative for assignment, scope, commits and the completion report; the "
-    "skill grants no path, tool or approval. If the file is missing or unreadable, stop before "
-    "any edit with outcome blocked and name the path in blockers."
-)
+# Re-exported from worker_common (shared across Claude, Codex, and Gemini adapters).
+DEVELOPER_SKILL_RELATIVE = worker_common.DEVELOPER_SKILL_RELATIVE
+DEVELOPER_SKILL_INSTRUCTION = worker_common.DEVELOPER_SKILL_INSTRUCTION
+CONTRACT_ROLES_RELATIVE = worker_common.CONTRACT_ROLES_RELATIVE
+CONTRACT_RULES_RELATIVE = worker_common.CONTRACT_RULES_RELATIVE
+CONTRACT_INSTRUCTION = worker_common.CONTRACT_INSTRUCTION
 
-# The contract reads of every worker prompt (#1249). The adapter is stdlib-only and installed outside
-# the hashed orchestration package, so it repeats the literal of
-# harness/orchestration/core/worker_contract.py; a parity test keeps both equal.
-CONTRACT_ROLES_RELATIVE = ".harness/orchestration/roles"
-CONTRACT_RULES_RELATIVE = ".claude/rules"
-CONTRACT_INSTRUCTION = (
-    "Contracts: before task work, read the common role contract {roles}/common.md and your role "
-    "contract {roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
-    "and Russian report text by {rules}/technical-russian.md."
-)
-
-
-HOST_START = """\
-You are the {role} worker for dispatch {dispatch_id}.
-Brief: {brief}
-Report staging path: {staging}
-Coordinator CLI: {cli}
-Expected worker checkout: {worktree}
-Expected startup SHA: {sha}
-Before task work, run git rev-parse --show-toplevel, git branch --show-current and git rev-parse HEAD
-in your runtime's current directory. Compare the top-level path and HEAD with the expected values
-above, and the branch with the brief. Stop on any mismatch; do not reset Git history or claim
-another checkout as your actual directory. Confirm your active model and the probed Git top-level:
-{cli} dispatch self-report --dispatch {dispatch_id} --model "<actual active model>" --worktree "<probed Git top-level>"
-Proceed only after a successful self-report; escalate a mismatch or unavailable model identity.
-Immediately after self-report and at least every {heartbeat} seconds while working, run:
-{cli} dispatch heartbeat --dispatch {dispatch_id}
-"""
-
-CONTAINER_START = """\
-You are the {role} worker for dispatch {dispatch_id}, running in a container.
-Brief: {brief}
-Report staging path: {staging}
-Expected worker checkout: {worktree}
-Expected startup SHA: {sha}
-Before task work, run git rev-parse --show-toplevel, git branch --show-current and git rev-parse HEAD
-in your current directory. Compare them with the expected values above and the branch with the
-brief. Stop on any mismatch; do not reset Git history.
-The coordinator on the host records your model and your heartbeat from your output stream. No
-coordinator command runs in this container: never run dispatch self-report, dispatch heartbeat or
-report submit.
-"""
+HOST_START = worker_common.HOST_START
+CONTAINER_START = worker_common.CONTAINER_START
 
 WORK = """\
 Context Package {package}: start from its summary in the brief. Read only the indicated
@@ -210,26 +146,9 @@ details; present requires a non-empty description. Put other explanations in out
 statuses, passed and not-run are invalid; no aliases or old report formats are accepted.
 """
 
-HOST_END = """\
-Then run:
-{cli} report submit --compact --file "{staging}"
-Confirm the ledger receipt in one line. Relay any blocked transition or required next action.
-If submission returns ledger_busy, retry after its interval. If submission otherwise fails before
-recording, return the command and error as a blocker; keep the report file.
-If the result includes completion, relay it to the coordinator for report complete; the report is
-already recorded, so submit it only once. Chat text alone does not complete the dispatch.
-"""
-
-HOST_CONTEXT = """\
-For more, read one section of the pinned package:
-{cli} context-package show --dispatch {dispatch_id} --section <section>
-(for example related_tests, precedent_cards, memory or goal).
-"""
-
-CONTAINER_END = """\
-Then stop. The coordinator submits the staged report on the host; your final reply names the
-report staging path.
-"""
+HOST_END = worker_common.HOST_END
+HOST_CONTEXT = worker_common.HOST_CONTEXT
+CONTAINER_END = worker_common.CONTAINER_END
 
 PROMPT = HOST_START + WORK + HOST_END
 CONTAINER_PROMPT = CONTAINER_START + WORK + CONTAINER_END
@@ -435,13 +354,7 @@ def worker_command(brief: Brief, binary: str = "claude") -> list[str]:
     return command
 
 
-def log_path(brief: Brief) -> Path:
-    """The worker's stdout+stderr log; console observation reads it by the same rule."""
-    return (
-        Path(brief["report_staging_path"]).parent.parent
-        / "worker-logs"
-        / f"{brief['dispatch_id']}.log"
-    )
+log_path = worker_common.log_path
 
 
 def send_user_turn(process: subprocess.Popen[str], content: str) -> None:
@@ -584,113 +497,103 @@ def await_probe(output: queue.Queue[str | None], command: str) -> str | None:
             return initialized
 
 
-def write_receipt(receipt: Path | None, result: dict[str, object]) -> None:
-    """Tell a detached launcher the probe verdict; replace, so a reader sees whole JSON."""
-    if receipt is None:
-        return
-    partial = receipt.with_name(receipt.name + ".partial")
-    partial.write_text(json.dumps(result), encoding="utf-8")
-    partial.replace(receipt)
+write_receipt = worker_common.write_receipt
 
 
 def run_worker(job: WorkerJob, receipt: Path | None = None) -> int:
     """Send task input only after the same CLI process completes the native probe."""
-    with subprocess.Popen(
-        job["command"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8",
-        env=worker_environment(
-            Path.cwd().resolve(),
-            job.get("timeout_seconds", DEFAULT_FOREGROUND_TIMEOUT_SECONDS),
-        ),
-    ) as process:
-        assert process.stdin is not None
-        output: queue.Queue[str | None] = queue.Queue(maxsize=64)
-        errors: collections.deque[str] = collections.deque(maxlen=STDERR_TAIL_LINES)
-        threading.Thread(target=forward_native_output, args=(process, output), daemon=True).start()
-        stderr_reader = threading.Thread(
-            target=forward_native_errors, args=(process, errors), daemon=True
-        )
-        stderr_reader.start()
-        try:
+    receipt_written = False
+    try:
+        with subprocess.Popen(
+            job["command"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=worker_environment(
+                Path.cwd().resolve(),
+                job.get("timeout_seconds", DEFAULT_FOREGROUND_TIMEOUT_SECONDS),
+            ),
+        ) as process:
+            assert process.stdin is not None
+            output: queue.Queue[str | None] = queue.Queue(maxsize=64)
+            errors: collections.deque[str] = collections.deque(maxlen=STDERR_TAIL_LINES)
+            threading.Thread(
+                target=forward_native_output, args=(process, output), daemon=True
+            ).start()
+            stderr_reader = threading.Thread(
+                target=forward_native_errors, args=(process, errors), daemon=True
+            )
+            stderr_reader.start()
             try:
-                send_user_turn(
-                    process,
-                    "Run exactly this command once using your native Bash tool. "
-                    "Keep sandbox permissions enabled. Then end this turn.\n" + job["probe"],
-                )
-                initialized = await_probe(output, job["probe"])
-            except BrokenPipeError:
-                initialized = None
-            except ValueError as exc:
-                write_receipt(receipt, {"ready": False, "error": str(exc)})
-                raise
-            if initialized is None:
-                code = exit_status(process.wait(timeout=2)) or 1
-                stderr_reader.join(timeout=2)
-                detail = worker_write_probe.safe_detail("".join(errors)) or "no stderr"
-                error = (
-                    f"Claude Code exited with {code} before the native write probe finished: "
-                    f"{detail}"
-                )
-                print(f"claude worker could not start: {error}", file=sys.stderr)
-                write_receipt(receipt, {"ready": False, "error": error})
-                return code
-            sys.stdout.write(initialized)
-            sys.stdout.flush()
-            send_user_turn(process, job["prompt"])
-            process.stdin.close()
-            write_receipt(receipt, {"ready": True})
-            while (line := output.get()) is not None:
-                sys.stdout.write(line)
-                sys.stdout.flush()
-            code = exit_status(process.wait())
-            stderr_reader.join(timeout=2)
-            if any(BACKGROUND_STOP_NOTICE in line for line in errors):
-                print(BACKGROUND_TASKS_STOPPED, file=sys.stderr, flush=True)
-            return code
-        finally:
-            if process.poll() is None:
-                process.terminate()
                 try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=2)
+                    send_user_turn(
+                        process,
+                        "Run exactly this command once using your native Bash tool. "
+                        "Keep sandbox permissions enabled. Then end this turn.\n" + job["probe"],
+                    )
+                    initialized = await_probe(output, job["probe"])
+                except BrokenPipeError:
+                    initialized = None
+                except ValueError as exc:
+                    safe_err = worker_common.safe_error_detail(
+                        exc, "Claude Code write probe failed"
+                    )
+                    write_receipt(receipt, {"ready": False, "error": safe_err})
+                    receipt_written = True
+                    raise
+                if initialized is None:
+                    code = exit_status(process.wait(timeout=2)) or 1
+                    stderr_reader.join(timeout=2)
+                    detail = worker_write_probe.safe_detail("".join(errors)) or "no stderr"
+                    error = (
+                        f"Claude Code exited with {code} before the native write probe finished: "
+                        f"{detail}"
+                    )
+                    print(f"claude worker could not start: {error}", file=sys.stderr)
+                    write_receipt(receipt, {"ready": False, "error": error})
+                    receipt_written = True
+                    return code
+                sys.stdout.write(initialized)
+                sys.stdout.flush()
+                send_user_turn(process, job["prompt"])
+                process.stdin.close()
+                write_receipt(receipt, {"ready": True})
+                receipt_written = True
+                while (line := output.get()) is not None:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                code = exit_status(process.wait())
+                stderr_reader.join(timeout=2)
+                if any(BACKGROUND_STOP_NOTICE in line for line in errors):
+                    print(BACKGROUND_TASKS_STOPPED, file=sys.stderr, flush=True)
+                return code
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=2)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        if receipt is not None and not receipt_written and not receipt.exists():
+            safe_err = worker_common.safe_error_detail(exc, "claude worker startup failed")
+            write_receipt(receipt, {"ready": False, "error": safe_err})
+        raise
 
 
 def start(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     brief_path = Path(args.brief).resolve()
     brief = cast(Brief, json.loads(brief_path.read_text(encoding="utf-8")))
-    if brief.get("role") == "qa":
-        raise ValueError("role qa requires the coordinator QA runner")
-    if brief.get("purpose") == "publish":
-        raise ValueError("purpose publish requires the coordinator publish boundary")
-    if brief.get("resolved_transport") != "external":
-        raise ValueError("resolved_transport must be external")
-    allowed = brief.get("allowed_tools")
-    if (
-        not isinstance(allowed, list)
-        or not allowed
-        or any(not isinstance(tool, str) or not tool.strip() for tool in allowed)
-    ):
-        raise ValueError("allowed_tools must be a non-empty list of tool names")
-    if "Bash" not in allowed:
+    worker_common.validate_external_brief(brief, repo)
+    if "Bash" not in brief["allowed_tools"]:
         # Under dontAsk a scoped rule such as Bash(git diff:*) denies the probe command.
         raise ValueError(
             "allowed_tools must include plain Bash: the native write probe runs through the "
             "Bash tool under --permission-mode dontAsk; add Bash to the role's tool_policy"
-        )
-    if (
-        not isinstance(brief.get("resolved_model"), str)
-        or not brief["resolved_model"].strip()
-    ):
-        raise ValueError("resolved_model must be a non-empty string")
-    staging = Path(brief["report_staging_path"])
-    incoming = repo / ".harness/.sandboxes/scratch/inbox"
-    if not staging.is_absolute() or staging.parent.resolve() != incoming.resolve():
-        raise ValueError(
-            "report_staging_path must be in the incoming reports directory"
         )
     worktree = Path.cwd().resolve()
     sha = subprocess.run(
@@ -708,7 +611,7 @@ def start(args: argparse.Namespace) -> int:
         "prompt": prompt,
         "timeout_seconds": timeout_seconds,
     }
-    skip =skill_session.skip_reason(brief, os.environ)
+    skip = skill_session.skip_reason(brief, os.environ)
     if skip is not None:
         print(f"claude worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
     if args.dry_run:
@@ -744,13 +647,18 @@ def run_detached() -> int:
     """The detached child: the job on stdin, the probe verdict by receipt, the links back at exit."""
     job: object = {}
     code = 1
+    receipt: Path | None = None
     try:
         job = json.load(sys.stdin)
         if not isinstance(job, dict):
             raise ValueError("the detached job is not a JSON object")
-        code = run_worker(cast(WorkerJob, job), Path(str(job["receipt"])))
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-        print(f"claude worker could not start: {exc}", file=sys.stderr)
+        receipt = Path(str(job["receipt"]))
+        code = run_worker(cast(WorkerJob, job), receipt)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        safe_err = worker_common.safe_error_detail(exc, "worker startup failed")
+        if receipt is not None and not receipt.exists():
+            write_receipt(receipt, {"ready": False, "error": safe_err})
+        print(f"claude worker could not start: {safe_err}", file=sys.stderr)
     finally:
         session = job.get("skill_session") if isinstance(job, dict) else None
         restored = skill_session.release(cast("str | None", session), "claude worker")
@@ -759,63 +667,18 @@ def run_detached() -> int:
 
 def start_detached(brief: Brief, log: Path, worktree: Path, job: WorkerJob) -> int:
     """Start the detached worker and return on its probe verdict."""
-    log.parent.mkdir(parents=True, exist_ok=True)
-    receipt = log.with_name(f"{brief['dispatch_id']}.ready.json")
-    receipt.unlink(missing_ok=True)
-    with log.open("ab") as sink:
-        process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "_run"],
-            cwd=worktree,
-            stdin=subprocess.PIPE,
-            stdout=sink,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    assert process.stdin is not None
-    try:
-        process.stdin.write(json.dumps({**job, "receipt": str(receipt)}).encode("utf-8"))
-        process.stdin.close()
-    except BrokenPipeError:
-        process.wait(timeout=STARTUP_CHECK_SECONDS)
-    # Detach only on the probe verdict: a refusal after an early return would surface later
-    # as a worker that exited without a report, and its path only in the log.
-    started = time.monotonic()
-    deadline = started + WRITE_PROBE_TIMEOUT_SECONDS + STARTUP_CHECK_SECONDS
-    while time.monotonic() < deadline:
-        if receipt.exists():
-            try:
-                result = json.loads(receipt.read_text(encoding="utf-8"))
-            except ValueError:
-                time.sleep(0.02)
-                continue
-            if isinstance(result, dict) and result.get("ready") is True:
-                # A worker that dies right after the task is still a startup failure. The window
-                # opens at the verdict: a probe longer than the window would leave none of it.
-                try:
-                    process.wait(timeout=STARTUP_CHECK_SECONDS)
-                except subprocess.TimeoutExpired:
-                    return 0
-                break
-            process.wait(timeout=STARTUP_CHECK_SECONDS)
-            error = result.get("error") if isinstance(result, dict) else None
-            print(
-                f"claude worker could not start: {error or 'worker startup failed'}",
-                file=sys.stderr,
-            )
-            return 1
-        if process.poll() is not None:
-            break
-        time.sleep(0.02)
-    code = process.poll()
-    if code is None:
-        if sys.platform != "win32":
-            os.killpg(process.pid, signal.SIGTERM)
-        else:
-            process.terminate()
-        code = process.wait(timeout=STARTUP_CHECK_SECONDS)
-    tail = log.read_text(encoding="utf-8", errors="replace")[-500:]
-    print(f"claude worker exited with {code} at startup: {tail}", file=sys.stderr)
-    return 1
+    return worker_common.start_detached_worker(
+        adapter_script=Path(__file__),
+        label="claude worker",
+        brief=brief,
+        log=log,
+        worktree=worktree,
+        job=job,
+        startup_timeout=STARTUP_CHECK_SECONDS,
+        readiness_timeout=WRITE_PROBE_TIMEOUT_SECONDS + STARTUP_CHECK_SECONDS,
+        post_ready_timeout=STARTUP_CHECK_SECONDS,
+        popen=subprocess.Popen,
+    )
 
 
 def exit_status(returncode: int) -> int:
@@ -823,27 +686,7 @@ def exit_status(returncode: int) -> int:
     return returncode if returncode >= 0 else 128 - returncode
 
 
-def read_context_section(args: argparse.Namespace) -> int:
-    brief = json.loads(Path(args.brief).read_bytes())
-    dispatch_id = brief["dispatch_id"]
-    if (
-        brief.get("role") != "code-review"
-        or not (brief.get("context_package_summary") or {}).get("review_focus")
-        or not re.fullmatch(r"dispatch-[a-zA-Z0-9-]+", dispatch_id)
-    ):
-        raise ValueError("expected a compact review brief")
-    runs = Path(args.repo).resolve() / ".harness/.sandboxes/runs"
-    path = runs / f"review-context-{dispatch_id}.json"
-    content = path.read_bytes()
-    if hashlib.sha256(content).hexdigest() != brief["context_package_sha256"]:
-        raise ValueError("review Context Package hash differs from the approved brief")
-    package = json.loads(content)
-    if package.get("context_package_id") != brief["context_package_id"]:
-        raise ValueError("review Context Package does not match the approved brief")
-    if args.section not in package:
-        raise ValueError("requested section is absent from the pinned review Context Package")
-    print(json.dumps({args.section: package[args.section]}, ensure_ascii=False))
-    return 0
+read_context_section = worker_common.read_context_section
 
 
 def main(argv: list[str]) -> int:
@@ -890,7 +733,8 @@ def main(argv: list[str]) -> int:
         subprocess.SubprocessError,
     ) as exc:
         action = "read context" if args.command == "context" else "start"
-        print(f"claude worker could not {action}: {exc}", file=sys.stderr)
+        safe_err = worker_common.safe_error_detail(exc, f"worker could not {action}")
+        print(f"claude worker could not {action}: {safe_err}", file=sys.stderr)
         return 1
 
 

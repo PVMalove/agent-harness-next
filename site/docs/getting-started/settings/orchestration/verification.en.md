@@ -180,6 +180,8 @@ generated files and binary files. An empty allow-list does not remove those excl
 | `repo_map_policy.redact_paths` | Array of glob strings, default `[]`. The current filter excludes the entire matching path from the map, rather than just the file body. |
 | `repo_map_policy.redact_symbols` | Array of symbol-name glob strings, default `[]`: hides matching functions/classes from the map. |
 | `repo_map_policy.python_source_roots` | Array of directory glob patterns relative to the repository root, default `[]`: Python import roots, for example `["api_gateway", "libs/*/src"]`. A pattern is matched against a directory segment by segment, so `*` does not cross `/`. A file under a root gets its module name relative to the longest matching root and keeps its name from the repository root. An import is looked up in the importing file's root first, then in the other roots; a name found in several roots gives no edge. Without the key, module names are counted from the repository root only. `harness health` warns about a pattern that matches no directory. |
+| `repo_map_policy.build_config_globs` | Array of glob strings for build/project configuration paths (defaults to built-in patterns such as `pyproject.toml`, `package.json`, `Cargo.toml`, `Makefile`) whose changes widen `ChangeImpact`. |
+| `repo_map_policy.capabilities_globs` | Array of glob strings for capability catalog paths (default `["harness/CAPABILITIES.json"]`) whose changes widen `ChangeImpact`. |
 | `repo_map_policy.max_files` | Integer ≥ 1, default `10000`: file-count limit. |
 | `repo_map_policy.max_file_bytes` | Integer ≥ 1, default `2000000`: file-processing size limit in bytes. |
 | `repo_map_policy.max_path_length` | Integer ≥ 1, default `4096`: maximum path length in characters. |

@@ -19,9 +19,20 @@ from pathlib import Path, PurePosixPath
 
 from harness.repo_map.backend import BundleParserBackend, ParseOutcome, ParserBackend
 from harness.repo_map.bundle_worker import FileFacts
-from harness.repo_map.git_source import blob_contents, run_git, tracked_paths
+from harness.repo_map.git_source import (
+    ChangedPath as ChangedPath,
+    blob_contents,
+    diff_name_status,
+    tracked_paths,
+)
 from harness.repo_map.graph import ImportGap, build_graph
-from harness.repo_map.policy import RepoMapPolicy, path_allowed
+from harness.repo_map.policy import (
+    DEFAULT_BUILD_CONFIG_GLOBS,
+    DEFAULT_BUILD_CONFIG_NAMES,
+    DEFAULT_CAPABILITIES_GLOBS,
+    RepoMapPolicy,
+    path_allowed,
+)
 
 # Причины `unknown`; вызывающий код ветвится по ним, поэтому это закрытый список.
 UNKNOWN_BUILD_CONFIG = "build-config-changed"
@@ -38,31 +49,12 @@ UNKNOWN_AMBIGUOUS_IMPORT = "ambiguous-import"
 UNKNOWN_UNRESOLVED_IMPORT = "unresolved-import"
 
 # Манифесты и конфиги сборки и проверок: их изменение влияет на каждый тест.
-_BUILD_CONFIG_NAMES = frozenset(
-    {"pyproject.toml", "uv.lock", "Makefile", "conftest.py"}
-)
-_BUILD_CONFIG_GLOBS = (".github/*", "scripts/verify.py", "scripts/verification/*")
-_CAPABILITIES_GLOBS = ("harness/CAPABILITIES.json", "skills/*")
+_BUILD_CONFIG_NAMES = DEFAULT_BUILD_CONFIG_NAMES
+_BUILD_CONFIG_GLOBS = DEFAULT_BUILD_CONFIG_GLOBS
+_CAPABILITIES_GLOBS = DEFAULT_CAPABILITIES_GLOBS
 # Признаки динамического импорта в фактах парсера.
 _DYNAMIC_IMPORT_MODULES = ("importlib", "runpy", "pkgutil")
 _DYNAMIC_IMPORT_NAMES = frozenset({"__import__", "import_module"})
-
-_STATUSES = {
-    "A": "added",
-    "M": "modified",
-    "T": "modified",
-    "D": "deleted",
-    "R": "renamed",
-}
-
-
-@dataclass(frozen=True)
-class ChangedPath:
-    """Путь из diff: `added`, `modified`, `deleted` или `renamed`; для переименования — и прежний путь."""
-
-    status: str
-    path: str
-    old_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -126,26 +118,8 @@ def is_test_path(path: str) -> bool:
 
 
 def _diff(repo: Path, base: str, candidate: str, timeout: int) -> list[ChangedPath]:
-    """Разобрать `git diff -M --name-status -z base candidate`."""
-    raw = run_git(
-        repo, timeout, "diff", "-M", "--name-status", "-z", base, candidate
-    ).decode("utf-8", "surrogateescape")
-    tokens = [token for token in raw.split("\0") if token]
-    changed: list[ChangedPath] = []
-    position = 0
-    while position < len(tokens):
-        code = tokens[position][0]
-        if code == "R":
-            changed.append(
-                ChangedPath("renamed", tokens[position + 2], tokens[position + 1])
-            )
-            position += 3
-        else:
-            changed.append(
-                ChangedPath(_STATUSES.get(code, "modified"), tokens[position + 1])
-            )
-            position += 2
-    return sorted(changed, key=lambda item: (item.path, item.status))
+    """Разобрать `git diff -M --name-status -z base candidate` (включая `R` и `C`)."""
+    return diff_name_status(repo, base, candidate, timeout, detect_renames=True)
 
 
 def _graph(
@@ -341,27 +315,37 @@ _PATH_DETAILS = {
 }
 
 
-def path_unknown_code(path: str) -> str | None:
+def path_unknown_code(
+    path: str, *, policy: RepoMapPolicy | None = None
+) -> str | None:
     """Код `unknown`, который следует из одного пути без графа: конфиг сборки или capabilities.
 
     Правило `non-python-file` сюда не входит. Копию правил держит hook `impact-first-touch`
     (`harness/project/hooks/change_impact_hooks.py`); tests/core/test_change_impact_hooks.py сверяет её.
     """
+    build_globs = (
+        policy.build_config_globs if policy is not None else _BUILD_CONFIG_GLOBS
+    )
+    cap_globs = (
+        policy.capabilities_globs if policy is not None else _CAPABILITIES_GLOBS
+    )
     name = PurePosixPath(path).name
     if name in _BUILD_CONFIG_NAMES or any(
-        fnmatch.fnmatchcase(path, pattern) for pattern in _BUILD_CONFIG_GLOBS
+        fnmatch.fnmatchcase(path, pattern) for pattern in build_globs
     ):
         return UNKNOWN_BUILD_CONFIG
-    if any(fnmatch.fnmatchcase(path, pattern) for pattern in _CAPABILITIES_GLOBS):
+    if any(fnmatch.fnmatchcase(path, pattern) for pattern in cap_globs):
         return UNKNOWN_CAPABILITIES
     return None
 
 
-def _config_unknown(item: ChangedPath) -> list[UnknownReason]:
+def _config_unknown(
+    item: ChangedPath, *, policy: RepoMapPolicy | None = None
+) -> list[UnknownReason]:
     """Причины `unknown`, которые следуют из одного лишь пути: конфиги, capabilities, не-Python."""
     reasons: list[UnknownReason] = []
     for path in (item.path, *(p for p in (item.old_path,) if p)):
-        code = path_unknown_code(path)
+        code = path_unknown_code(path, policy=policy)
         if code is not None:
             reasons.append(UnknownReason(code, path, _PATH_DETAILS[code]))
         elif not path.endswith(".py"):
@@ -415,7 +399,11 @@ def compute_change_impact(
     effective_policy = policy or RepoMapPolicy()
     parser = backend or BundleParserBackend(repo, effective_policy)
     changed = _diff(repo, base, candidate, effective_policy.timeout_seconds)
-    unknown = [reason for item in changed for reason in _config_unknown(item)]
+    unknown = [
+        reason
+        for item in changed
+        for reason in _config_unknown(item, policy=effective_policy)
+    ]
     graph = _graph(repo, candidate, parser, effective_policy)
     if graph.degraded is not None:
         unknown.append(UnknownReason(UNKNOWN_GRAPH_DEGRADED, "", graph.degraded))

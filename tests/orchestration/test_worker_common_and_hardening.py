@@ -107,16 +107,20 @@ def test_codex_worker_redacts_secrets_in_errors_and_writes_receipt_atomically(
 
 
 def test_worker_common_is_shared_and_stdlib_only() -> None:
-    from harness.adapters import worker_common
+    from harness.adapters import claude_worker, worker_common
 
+    assert claude_worker.write_receipt is worker_common.write_receipt
     assert gemini_worker.write_receipt is worker_common.write_receipt
     assert codex_worker.write_receipt is worker_common.write_receipt
+    assert claude_worker.log_path is worker_common.log_path
     assert gemini_worker.log_path is worker_common.log_path
     assert codex_worker.log_path is worker_common.log_path
+    assert claude_worker.read_context_section is worker_common.read_context_section
     assert gemini_worker.emit_event is worker_common.emit_event
     assert codex_worker.emit_event is worker_common.emit_event
     assert gemini_worker.exit_status is worker_common.exit_status
     assert codex_worker.exit_status is worker_common.exit_status
+    assert claude_worker.DEVELOPER_SKILL_INSTRUCTION == worker_common.DEVELOPER_SKILL_INSTRUCTION
     assert gemini_worker.DEVELOPER_SKILL_INSTRUCTION == worker_common.DEVELOPER_SKILL_INSTRUCTION
     assert codex_worker.DEVELOPER_SKILL_INSTRUCTION == worker_common.DEVELOPER_SKILL_INSTRUCTION
 
@@ -134,6 +138,32 @@ def test_worker_common_is_shared_and_stdlib_only() -> None:
         check=True,
     )
     assert json.loads(done.stdout) == []
+
+
+def test_claude_worker_redacts_secrets_and_writes_atomic_receipt_on_oserror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.adapters import claude_worker
+
+    secret = "sk-ant-api03-SECRETCLAUDEVALUE987654321"
+    receipt = tmp_path / "claude.ready.json"
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise OSError(f"spawn failed with Authorization: Bearer {secret}")
+
+    monkeypatch.setattr(subprocess, "Popen", _boom)
+    job: claude_worker.WorkerJob = {
+        "command": ["claude", "-p"],
+        "probe": "echo ok",
+        "prompt": "do work",
+    }
+    with pytest.raises(OSError):
+        claude_worker.run_worker(job, receipt=receipt)
+
+    saved = json.loads(receipt.read_text(encoding="utf-8"))
+    assert saved["ready"] is False
+    assert secret not in str(saved["error"])
+    assert not receipt.with_name(receipt.name + ".partial").exists()
 
 
 def test_codex_app_server_uses_deque_for_notifications() -> None:

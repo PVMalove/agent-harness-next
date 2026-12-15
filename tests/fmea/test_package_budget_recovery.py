@@ -15,20 +15,14 @@ from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow.context_package import _persist_context_package
 from harness.repo_map.policy import RepoMapPolicy
 from harness.repo_map.repo_map import build_map
+from tests._support.git import commit_files as _commit_files
 from tests.core.test_context_builder import _two_commit_repo
+from tests.fmea._helpers import assert_fmea as _assert_fmea
 from tests.memory.test_build import configure
 from tests.orchestration.legacy_state import seed_file_ledger
-from tests.repo_map.test_repo_map import _commit_files
 
 BASE = {"pkg/base.py": "value = 1\n", "pkg/other.py": "other = 1\n"}
 CANDIDATE = {"pkg/base.py": "value = 2\n", "pkg/other.py": "other = 1\n"}
-
-
-def _assert_fmea(error: HarnessError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 TOO_SMALL: dict[str, tuple[dict[str, object], dict[str, object]]] = {

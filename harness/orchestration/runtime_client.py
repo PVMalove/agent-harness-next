@@ -86,9 +86,6 @@ PROTOCOL_VERSION = (1, 10)
 FILTER_PROTOCOL_MINOR = 7
 # The protocol minor a paged ``state.read`` needs (ADR 0049), a fixed floor as the filter's.
 PAGE_PROTOCOL_MINOR = 10
-# The records of one page of ``read_state_pages``; ``None`` leaves the bound to the frame, so a
-# collection that fits one frame is read in one request.
-READ_PAGE_LIMIT: int | None = None
 # A paged read whose store moved between two of its pages starts again, at most this many times.
 PAGE_READ_ATTEMPTS = 3
 # The runtime operation that judges the stored QA evidence of a Release Gate pair.
@@ -1029,6 +1026,7 @@ def read_state_pages(
     *,
     operation_id: str,
     timeout_seconds: float,
+    page_limit: int | None = None,
 ) -> StateRead:
     """``state.read`` of the collections of ``payload`` a page at a time (ADR 0049).
 
@@ -1041,7 +1039,13 @@ def read_state_pages(
     negotiated a minor older than ``PAGE_PROTOCOL_MINOR`` is read in one request, as before."""
     for _ in range(PAGE_READ_ATTEMPTS):
         try:
-            pages = _read_pages(client, payload, operation_id, timeout_seconds)
+            pages = _read_pages(
+                client,
+                payload,
+                operation_id,
+                timeout_seconds,
+                page_limit=page_limit,
+            )
         except RuntimeClientError as exc:
             if (
                 exc.code == "protocol_unsupported"
@@ -1066,7 +1070,12 @@ def read_state_pages(
 
 
 def _read_pages(
-    client: _StateCaller, payload: JsonObject, operation_id: str, timeout_seconds: float
+    client: _StateCaller,
+    payload: JsonObject,
+    operation_id: str,
+    timeout_seconds: float,
+    *,
+    page_limit: int | None = None,
 ) -> StateRead | None:
     """Every page of one paged read, or ``None`` when the store moved between two pages."""
     records: dict[str, object] = {}
@@ -1077,8 +1086,8 @@ def _read_pages(
         page: JsonObject = {}
         if after is not None:
             page["after"] = after
-        if READ_PAGE_LIMIT is not None:
-            page["limit"] = READ_PAGE_LIMIT
+        if page_limit is not None:
+            page["limit"] = page_limit
         request: JsonObject = {**payload, "page": page}
         if first is not None and first.snapshot is not None:
             request["snapshot"] = first.snapshot

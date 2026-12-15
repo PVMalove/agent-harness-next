@@ -34,7 +34,7 @@ from typing import cast
 from ..errors import INTERNAL_INVARIANT_REMEDY
 from . import extensions
 from .core.utils import JsonObject
-from .ledger.lifecycle import store_is_authority
+from .ledger.repository import open_state_repository
 from .runtime_client import RuntimeClient, RuntimeClientError
 
 EXTENSION_NAME = "docker"
@@ -189,7 +189,7 @@ def _epoch_support(data: JsonObject, block: _Block) -> bool:
         )
         return False
     storage = _storage(data)
-    if not store_is_authority(storage / "orchestration" / "state"):
+    if not open_state_repository(storage / "orchestration" / "state").capabilities.supports_container_executor:
         block(
             "the docker executor runs only on the runtime store epoch, and this repository "
             "still uses the file ledger",

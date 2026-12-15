@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 
@@ -67,4 +68,42 @@ def commit_file(
         "-m",
         name if message is None else message,
     )
+    return run_git(repo, "rev-parse", "HEAD")
+
+
+def write_files(repo: Path, files: Mapping[str, str]) -> None:
+    """Write every `(relative_path, content)` entry under `repo` with UTF-8 LF endings."""
+    for name, content in files.items():
+        target = repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8", newline="\n")
+
+
+def init_configured_repo(
+    repo: Path,
+    *,
+    name: str = "Harness Test",
+    email: str = "harness-test@example.invalid",
+) -> Path:
+    """Initialise `repo` as a Git repository with deterministic test author config."""
+    repo.mkdir(parents=True, exist_ok=True)
+    run_git(repo, "init", "-q")
+    run_git(repo, "config", "user.name", name)
+    run_git(repo, "config", "user.email", email)
+    return repo
+
+
+def commit_files(
+    repo: Path,
+    files: Mapping[str, str],
+    *,
+    message: str = "fixture",
+    init: bool = True,
+) -> str:
+    """Write `files` into `repo` (initialising git if `init`), commit all, and return HEAD SHA."""
+    if init:
+        init_configured_repo(repo)
+    write_files(repo, files)
+    run_git(repo, "add", "-A")
+    run_git(repo, "commit", "-qm", message)
     return run_git(repo, "rev-parse", "HEAD")

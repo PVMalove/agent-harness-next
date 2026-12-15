@@ -56,6 +56,7 @@ from harness.errors import HarnessError, print_and_exit  # noqa: I001
 from harness.fmea import triggers
 from harness.fmea.ids import FmeaId
 from harness.health.project_tracker import ProjectTracker, resolve_project_tracker
+from harness.storage import ORCHESTRATION_STATE_REL as ORCHESTRATION_STATE_REL
 from harness.reporting.baseline import (
     _provider_delta as _provider_delta,  # noqa: PLC0414
     baseline_snapshot,
@@ -104,10 +105,6 @@ class LedgerClass(Protocol):
 
 # Pseudo-models the runtime writes for locally generated messages; never billed.
 NON_BILLABLE_MODELS = {"<synthetic>"}
-# Matches coordinator.py's own default STATE_REL: the backend-orchestration ledger this project's
-# coordinator writes, read here only for structural metrics -- never re-validated as strictly as the
-# coordinator itself does, since a missing or unreadable record must degrade to "missing", not abort.
-ORCHESTRATION_STATE_REL = Path(".harness/orchestration/state")
 CONTINUATION_DECISIONS = {"continue", "continue-automatic"}
 # Upper bound for one git plumbing call or one gh/glab JSON query (paginated listings included).
 COMMAND_TIMEOUT_SECONDS = 120

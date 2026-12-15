@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-import socket
 import subprocess
 import sys
 import time
@@ -12,6 +11,13 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from tests._support.git import commit_files as _commit_files, run_git as _git
+from tests.repo_map._helpers import (
+    fake_python_bundle as _fake_python_bundle,
+    forbid_network as _forbid_network,
+    make_file_facts as _facts,
+    uv_available as _uv_available,
+)
 from tests.repo_map._parser_bundle_fixtures import build_bundle_dir
 
 from harness.errors import HarnessError
@@ -25,116 +31,6 @@ from harness.token_estimator import (
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "harness" / "repo_map" / "repo_map.py"
-
-
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
-
-
-def _uv_available() -> bool:
-    import shutil
-
-    return shutil.which("uv") is not None
-
-
-def _forbid_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make any socket construction or outbound connection fail the test immediately."""
-
-    def _raise(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("unexpected network call during repo map build")
-
-    monkeypatch.setattr(socket.socket, "__init__", _raise)
-    monkeypatch.setattr(socket, "create_connection", _raise)
-
-
-def _facts(
-    *,
-    signatures: list[tuple[str, list[str]]] | None = None,
-    imports: list[tuple[str, int, list[str]]] | None = None,
-    definitions: list[str] | None = None,
-    references: list[str] | None = None,
-    status: str = "ok",
-) -> dict[str, object]:
-    """A `FileFacts` record as the tree-sitter worker would return it."""
-    return {
-        "parser_status": status,
-        "signatures": [
-            {"text": text, "symbols": symbols} for text, symbols in signatures or []
-        ],
-        "imports": [
-            {"module": module, "level": level, "names": names}
-            for module, level, names in imports or []
-        ],
-        "definitions": definitions or [],
-        "references": references or [],
-    }
-
-
-def _fake_python_bundle(
-    monkeypatch: pytest.MonkeyPatch, facts: dict[str, dict[str, object]]
-) -> list[dict[str, object]]:
-    """Stand in for a verified tree-sitter bundle in-process: canned facts, no subprocess.
-
-    The real worker is exercised by tests/test_repo_map_tree_sitter.py in the bundle CI job; this
-    fake keeps the facts-to-graph logic (edges, ranking, redaction) in the main test run. Returns
-    the list that records every parser request.
-    """
-    lock = parser_bundle.BundleLock(
-        core_version="0.26.0",
-        core_abi_range="13-15",
-        worker_script="worker.py",
-        script_sha256="0" * 64,
-        grammars=(
-            parser_bundle.GrammarSpec(
-                name="python",
-                version="0.25.0",
-                abi=15,
-                sha256="1" * 64,
-                extensions=(".py",),
-            ),
-        ),
-        wheelhouses={},
-        raw_sha256="2" * 64,
-    )
-    applied = parser_bundle.AppliedBundle(
-        lock=lock,
-        install_dir=Path("unused"),
-        worker_script=Path("unused"),
-        python_tag="cp3x",
-        platform_tag="test",
-        bundle_source="local-cache",
-        worker_extensions={".py": "python"},
-    )
-    requests: list[dict[str, object]] = []
-
-    def _run(
-        _python: str,
-        _script: Path,
-        _install: Path,
-        request: dict[str, object],
-        **_: object,
-    ) -> dict[str, object]:
-        requests.append(request)
-        paths = request["paths"]
-        assert isinstance(paths, dict)
-        return {"files": {path: facts.get(path, _facts()) for path in paths}}
-
-    monkeypatch.setattr(parser_bundle, "acquire_bundle", lambda **_: applied)
-    monkeypatch.setattr(parser_bundle, "run_bundle_parser", _run)
-    return requests
-
-
-def _commit_files(repo: Path, files: dict[str, str]) -> str:
-    repo.mkdir(parents=True, exist_ok=True)
-    _git(repo, "init", "-q")
-    _git(repo, "config", "user.email", "test@example.invalid")
-    _git(repo, "config", "user.name", "Test")
-    for name, content in files.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(content)
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-qm", "fixture")
-    return _git(repo, "rev-parse", "HEAD")
 
 
 def test_repo_map_without_bundle_is_minimal_path_inventory(

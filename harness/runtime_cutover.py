@@ -16,22 +16,39 @@ Coordinator 2.0.0 не работает на файловом ledger. Поэто
 
 from __future__ import annotations
 
-import argparse
 import json
+import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from harness.errors import HarnessError
 from harness.fmea.ids import FmeaId
+from harness.storage import ORCHESTRATION_STATE_REL
 
-STATE_REL = Path(".harness/orchestration/state")
+STATE_REL = ORCHESTRATION_STATE_REL
+
 #: The release build in a harness checkout, as `runtime-autostart` looks for it first.
 CHECKOUT_BINARY = Path("native/harness-runtime/target/release/harness-runtime")
 APPROVAL_FLAGS = ("approved_by", "approved_at", "reason")
 #: The pointer version of the runtime-store epoch.
 STORE_VERSION = 4
+#: Upper bound for one `harness-runtime migrate` invocation.
+CUTOVER_TIMEOUT_SECONDS = 120.0
+
+
+@dataclass(frozen=True)
+class CutoverApproval:
+    """Human approval metadata for cutting over a version-3 ledger to the runtime store."""
+
+    approved_by: str | None = None
+    approved_at: str | None = None
+    reason: str | None = None
+
+    def as_tuple(self) -> tuple[str | None, str | None, str | None]:
+        return (self.approved_by, self.approved_at, self.reason)
 
 
 @dataclass(frozen=True)
@@ -40,16 +57,6 @@ class Cutover:
 
     binary: Path
     approval: tuple[str, str, str]
-
-
-def add_arguments(parser: argparse.ArgumentParser) -> None:
-    """The approval flags of `harness update`: the human approval of the cutover."""
-    parser.add_argument(
-        "--approved-by",
-        help="the human who approves the cutover of a version-3 ledger to the runtime store",
-    )
-    parser.add_argument("--approved-at", help="the time of that approval (RFC 3339)")
-    parser.add_argument("--reason", help="why the state is cut over now")
 
 
 def _ledger_version(repo: Path) -> int | None:
@@ -66,14 +73,27 @@ def _ledger_version(repo: Path) -> int | None:
     return version if isinstance(version, int) else None
 
 
-def _binary(repo: Path) -> Path | None:
+def _checkout_binary_candidates(root: Path, *, is_windows: bool | None = None) -> tuple[Path, ...]:
+    windows = (os.name == "nt" or sys.platform == "win32") if is_windows is None else is_windows
+    base = root / CHECKOUT_BINARY
+    if windows and base.suffix.lower() != ".exe":
+        return (base.with_suffix(".exe"), base)
+    return (base,)
+
+
+def _binary(repo: Path, *, is_windows: bool | None = None) -> Path | None:
     """`harness-runtime`: the release build of the checkout, then the one on PATH."""
+    windows = (os.name == "nt" or sys.platform == "win32") if is_windows is None else is_windows
     for root in (repo, Path(__file__).resolve().parents[1]):
-        built = root / CHECKOUT_BINARY
-        if built.is_file():
-            return built
-    found = shutil.which("harness-runtime")
-    return Path(found) if found else None
+        for built in _checkout_binary_candidates(root, is_windows=windows):
+            if built.is_file():
+                return built
+    names = ("harness-runtime.exe", "harness-runtime") if windows else ("harness-runtime",)
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return None
 
 
 def _command(repo: Path, approval: tuple[str, str, str] | None = None) -> str:
@@ -96,13 +116,36 @@ def _refusal(result: subprocess.CompletedProcess[str], step: str) -> HarnessErro
     )
 
 
-def prepare(repo: Path, args: argparse.Namespace) -> Cutover | None:
+def _run_runtime(
+    argv: list[str], *, step: str, timeout_seconds: float
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HarnessError(
+            f"{step} timed out after {timeout_seconds:g}s",
+            remedy="check whether another process holds the runtime store and retry",
+        ) from exc
+
+
+def prepare(
+    repo: Path,
+    approval: CutoverApproval | None = None,
+    *,
+    timeout_seconds: float = CUTOVER_TIMEOUT_SECONDS,
+) -> Cutover | None:
     """Before any file is installed: the migrate this update owes, or `None`.
 
     Raises `HarnessError` (the update installs nothing) when the approval is partial or missing
     for a version-3 ledger, the ledger is older than version 3, the runtime is not found or
     `harness-runtime migrate --check` refuses."""
-    supplied = tuple(getattr(args, name, None) for name in APPROVAL_FLAGS)
+    supplied = approval.as_tuple() if approval is not None else (None, None, None)
     if any(supplied) and not all(supplied):
         raise HarnessError(
             "--approved-by, --approved-at and --reason come together",
@@ -129,11 +172,10 @@ def prepare(repo: Path, args: argparse.Namespace) -> Cutover | None:
             "harness-runtime is not found: neither a release build in the checkout nor on PATH",
             fmea=FmeaId.RUNTIME_BINARY_MISSING,
         )
-    checked = subprocess.run(
+    checked = _run_runtime(
         [str(binary), "migrate", "--check", "--repo", str(repo)],
-        capture_output=True,
-        text=True,
-        check=False,
+        step="harness-runtime migrate --check",
+        timeout_seconds=timeout_seconds,
     )
     if checked.returncode != 0:
         raise _refusal(checked, "harness-runtime migrate --check")
@@ -141,13 +183,19 @@ def prepare(repo: Path, args: argparse.Namespace) -> Cutover | None:
     return Cutover(binary=binary, approval=(by, at, reason))
 
 
-def run(repo: Path, cutover: Cutover) -> None:
+def run(
+    repo: Path,
+    cutover: Cutover,
+    *,
+    timeout_seconds: float = CUTOVER_TIMEOUT_SECONDS,
+) -> str:
     """After the files are installed: `harness-runtime migrate` with the approval of the update.
 
+    Returns the trimmed stdout emitted by `harness-runtime migrate`.
     A refusal or an interrupted migrate leaves the file ledger the authority; coordinator 2.0.0
     then refuses until a repeated migrate or the return to 1.x (ADR 0020, section 6)."""
     by, at, reason = cutover.approval
-    migrated = subprocess.run(
+    migrated = _run_runtime(
         [
             str(cutover.binary),
             "migrate",
@@ -160,9 +208,8 @@ def run(repo: Path, cutover: Cutover) -> None:
             "--reason",
             reason,
         ],
-        capture_output=True,
-        text=True,
-        check=False,
+        step="harness-runtime migrate",
+        timeout_seconds=timeout_seconds,
     )
     if migrated.returncode != 0:
         error = _refusal(migrated, "harness-runtime migrate")
@@ -171,4 +218,4 @@ def run(repo: Path, cutover: Cutover) -> None:
             remedy=f"{error.remedy}; repeat {_command(repo, cutover.approval)} or return the "
             "project to the last 1.x release",
         )
-    print(migrated.stdout.strip())
+    return migrated.stdout.strip()

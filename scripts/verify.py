@@ -256,7 +256,20 @@ def _static_checks(test_env: dict[str, str]) -> None:
 # Platform-neutral and slow on Windows (hundreds of tests each spawn a dozen git.exe processes):
 # a local `--platform-subset` run leaves them to Linux. CI no longer passes that flag, so a pull
 # request and `master` both run them (ADR 0018).
-WINDOWS_PR_IGNORED_TESTS = ("tests/orchestration/test_coordinator.py",)
+WINDOWS_PR_IGNORED_TESTS = (
+    "tests/orchestration/test_coordinator.py",
+    "tests/orchestration/test_coordinator_auto_policy.py",
+    "tests/orchestration/test_coordinator_context_package.py",
+    "tests/orchestration/test_coordinator_delta_review.py",
+    "tests/orchestration/test_coordinator_dispatch_workflow.py",
+    "tests/orchestration/test_coordinator_ledger_migration.py",
+    "tests/orchestration/test_coordinator_qa_verification.py",
+    "tests/orchestration/test_coordinator_rebase_integration.py",
+    "tests/orchestration/test_coordinator_recovery_lifecycle.py",
+    "tests/orchestration/test_coordinator_retry_routing.py",
+    "tests/orchestration/test_coordinator_review.py",
+    "tests/orchestration/test_coordinator_risk_scope.py",
+)
 
 
 def pytest_command(

@@ -68,8 +68,9 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> type[_Runtime]:
     monkeypatch.setattr(runtime_client, "RuntimeClient", Runtime)
     monkeypatch.setattr(cleanup, "RuntimeClient", Runtime)
     monkeypatch.setattr(console_ledger, "RuntimeClient", Runtime)
-    monkeypatch.setattr(cleanup, "store_is_authority", lambda _state: True)
-    monkeypatch.setattr(console_ledger, "store_is_authority", lambda _state: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     return Runtime
 
 

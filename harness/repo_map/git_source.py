@@ -34,6 +34,74 @@ class Blob:
     content: bytes | None
 
 
+@dataclass(frozen=True)
+class ChangedPath:
+    """Путь из `git diff --name-status -z`: статус (`added`/`modified`/`deleted`/`renamed`/`copied`) и пути."""
+
+    status: str
+    path: str
+    old_path: str | None = None
+
+
+_NAME_STATUS_CODES = {
+    "A": "added",
+    "M": "modified",
+    "T": "modified",
+    "D": "deleted",
+    "R": "renamed",
+    "C": "copied",
+}
+
+
+def parse_name_status_z(raw: bytes | str) -> list[ChangedPath]:
+    """Разобрать NUL-разделённый вывод `git diff --name-status -z`, включая `R` и `C` (3 токена)."""
+    text = raw.decode("utf-8", "surrogateescape") if isinstance(raw, bytes) else raw
+    tokens = [token for token in text.split("\0") if token]
+    changed: list[ChangedPath] = []
+    position = 0
+    while position < len(tokens):
+        code = tokens[position][0]
+        if code in ("R", "C"):
+            if position + 2 >= len(tokens):
+                break
+            changed.append(
+                ChangedPath(
+                    _NAME_STATUS_CODES[code],
+                    tokens[position + 2],
+                    tokens[position + 1],
+                )
+            )
+            position += 3
+        else:
+            if position + 1 >= len(tokens):
+                break
+            changed.append(
+                ChangedPath(
+                    _NAME_STATUS_CODES.get(code, "modified"),
+                    tokens[position + 1],
+                )
+            )
+            position += 2
+    return sorted(changed, key=lambda item: (item.path, item.status))
+
+
+def diff_name_status(
+    repo: Path,
+    base: str,
+    candidate: str,
+    timeout_seconds: int,
+    *,
+    detect_renames: bool = True,
+) -> list[ChangedPath]:
+    """Выполнить `git diff --name-status -z base candidate` и вернуть отсортированный список `ChangedPath`."""
+    args = ["diff"]
+    if detect_renames:
+        args.append("-M")
+    args.extend(["--name-status", "-z", base, candidate])
+    raw = run_git(repo, timeout_seconds, *args)
+    return parse_name_status_z(raw)
+
+
 def run_git(
     repo: Path, timeout_seconds: int, *args: str, stdin: bytes | None = None
 ) -> bytes:
