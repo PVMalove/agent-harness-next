@@ -248,3 +248,26 @@ def test_build_project_json_escapes_backslashes_and_quotes() -> None:
     assert parsed["test_paths"] == ["tests/**"]
     assert parsed["test_runner"] == {"command": ["pytest", "{test_id}"]}
 
+
+def test_importing_harness_cli_has_no_stdio_reconfigure_side_effect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    from harness import seed_install
+
+    reconfigured: list[str] = []
+
+    class _Stream:
+        encoding = "utf-8"
+
+        def reconfigure(self, **kwargs: object) -> None:
+            reconfigured.append(str(kwargs))
+
+    monkeypatch.setattr(sys, "stdout", _Stream())
+    monkeypatch.setattr(sys, "stderr", _Stream())
+    sys.modules.pop("harness.bin.harness", None)
+    mod = importlib.import_module("harness.bin.harness")
+    assert reconfigured == []
+    assert mod.SeedInstall is seed_install.SeedInstall
+

@@ -619,3 +619,14 @@ def test_check_branch_name_resolves_gemini_project_dir_and_payload_cwd(
         )
     )
     assert res_cwd.returncode == 2
+
+
+def test_shell_parser_is_reexported_from_pr_commands() -> None:
+    from harness.project.hooks import pr_commands, shell_parser
+
+    assert pr_commands.parse is shell_parser.parse
+    assert pr_commands.StrictLexer is shell_parser.StrictLexer
+    assert shell_parser.parse("git status && echo hello").commands == [
+        ["git", "status"],
+        ["echo", "hello"],
+    ]
