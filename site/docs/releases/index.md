@@ -13,7 +13,7 @@ toc_depth: 2
 
 ## v2.2.2, 15 декабря 2026 {.ah-release-title}
 
-<p class="ah-release-meta">Добавлено: 3 · Изменено: 6 · Исправлено: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Открыть на GitHub</a></p>
+<p class="ah-release-meta">Добавлено: 3 · Изменено: 6 · Исправлено: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Открыть на GitHub</a></p>
 
 <p class="ah-release-summary">Главное: пакет исправлений контекста, оркестрации, Gemini CLI и QA, а также волна рефакторинга и ускорения веб-консоли. Перекалиброван оценщик токенов `utf8-ascii-split-v3` (устранено ~30-кратное завышение кириллицы), ограничены и отключены при активной ADR-памяти карточки прецедентов, эффективный `context_limit` роли синхронизирован с явным `max_tokens`, добавлена ранняя пауза `review-deferred-evidence` и фильтрация `carried_items` по `auto_retry_min_severity`, добавлен `--sandbox=false` и диагностика таймаута Gemini ACP, команда `qa log` и передача упавших проверок в QA retry-handoff, Rust-тесты переведены на `nix::sys::signal`, декомпозированы CLI/health/hooks/адаптеры и переведён запуск команд веб-консоли на `asyncio` с bulkhead-пулом.</p>
 
@@ -42,6 +42,7 @@ toc_depth: 2
     - **[Проверки `test_author` и гонка тестов Gemini]:** Проверки `test_author` маршрутизируются через Python-адаптер, устранена гонка в SIGTERM-тесте и трассировках ACP. (#1469, #1470)
     - **[Завершение процессов в тестах `harness-runtime` без `kill`]:** Фикстуры `Drop` в `supervisor` и `harness-runtime` переведены на `nix::sys::signal` (`killpg`/`kill`). (#1484)
     - **[Усиление хуков, скриптов, упаковки и совместимость с Windows]:** Закрыты пробелы парсера shell-команд и проверок `project.json`, исправлено разрешение `bash` на Windows, а `git_worktrees.py` добавлен в ресурсы `engineering-suite`. (#1492, #1495)
+    - **[Тупиковый `verification`-маршрут follow-up батча с пустым диффом]:** `_continues_a_candidate()` учитывает `rebase.batch_base()`, `assess_risk()` выдаёт FMEA `verification-route-empty-risk-diff` с переходом через `batch create --supersedes`, а путь проверки внебатчевого коммита описан в `integration-route.md`. (#1505)
 
 ## v2.2.1, 14 декабря 2026 {.ah-release-title}
 

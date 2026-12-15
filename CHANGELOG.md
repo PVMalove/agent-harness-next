@@ -27,6 +27,7 @@
 - **[Проверки `test_author` и гонка тестов Gemini]:** Проверки здоровья `test_author` для Gemini маршрутизируются через Python-адаптер, устранена гонка в тесте SIGTERM и трассировках ACP-воркера Gemini. (#1469, #1470)
 - **[Завершение процессов в тестах `harness-runtime` без внешней утилиты `kill`]:** Фикстуры `Drop` и проверка групп процессов в тестах `supervisor` и `harness-runtime` переведены с `Command::new("kill")` на системные вызовы `nix::sys::signal` (`killpg`/`kill`). (#1484)
 - **[Усиление хуков, скриптов, упаковки и совместимость с Windows]:** Закрыты пробелы в парсере shell-команд и проверках `project.json`, исправлено разрешение `bash` и переменных окружения в кросс-платформенных тестах, а `harness/git_worktrees.py` включён в ресурсы `engineering-suite` (`CAPABILITIES.json`). (#1492, #1495)
+- **[Предотвращение тупикового `verification`-маршрута с пустым диффом risk assessment]:** `_continues_a_candidate()` сверяет `snapshot_commit` с `rebase.batch_base()` (включая `branch_start_commit` follow-up батча), чтобы не отправлять коммит с пустым диффом в `verification`; `assess_risk()` диагностирует пустой дифф с FMEA `verification-route-empty-risk-diff` и ремедиацией через `batch create --supersedes`, а путь проверки внебатчевого коммита описан в `integration-route.md`. (#1505)
 
 ## [2.2.1] - 2026-12-14
 

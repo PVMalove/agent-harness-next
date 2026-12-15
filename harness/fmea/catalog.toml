@@ -670,3 +670,12 @@ detection = "`deferred_evidence_stop` in `harness/orchestration/workflow/auto_po
 recovery = "run batch resume-stop --resume-auto, then record batch decide --decision override-warning with a note naming the deferred environment evidence (for example the CI job that runs on the integration-to-master PR)"
 test = "tests/fmea/test_review_deferred_evidence_recovery.py::test_review_unverifiable_criterion_pauses_before_developer_retry_and_recovers_with_override"
 residual_risk = "the environment-only part of the criterion stays unproven until the CI run on the later PR; a human must track it"
+
+[[failure_mode]]
+id = "1cef9999-d155-440e-8ca6-b922bacf0603"
+title = "verification-route-empty-risk-diff"
+mode = "A follow-up batch created on a branch whose head already carries the change accepts the unchanged candidate through the verification route, then report complete and risk assess refuse it: the diff from branch_start_commit is empty and changed_files must be non-empty"
+detection = "`assess_risk` in `harness/orchestration/workflow/risk.py` checks `_candidate_changed_files(repo, base, candidate)` and raises `CoordinatorError` with `fmea=FmeaId.VERIFICATION_ROUTE_EMPTY_RISK_DIFF` when the diff from `batch_base` is empty; `_continues_a_candidate` in `harness/orchestration/workflow/decisions.py` also compares `snapshot_commit` against `rebase.batch_base(repo, batch)` so new follow-up batches never enter a dead-end verification route"
+recovery = "abandon the follow-up batch and create a superseding batch (batch create --supersedes) so batch_base falls back to the integration base, then run verification, risk, review, QA and publish again"
+test = "tests/fmea/test_verification_route_empty_risk_diff_recovery.py::test_verification_route_empty_risk_diff_recovers_with_superseding_batch"
+residual_risk = "a follow-up batch for an out-of-band commit still cannot register that commit without a superseding batch"

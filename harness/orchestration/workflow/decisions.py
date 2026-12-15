@@ -49,6 +49,7 @@ from harness.orchestration.core.constants import (
 )
 from harness.orchestration.core.git_utils import (
     _candidate_commit,
+    _changed_files_between,
     _fetch_ref_tip,
     _remote_branch_tip,
 )
@@ -2124,14 +2125,22 @@ def _continues_a_candidate(
 
     A developer retry that only reruns its checks reports its unchanged ``snapshot_commit`` with
     empty ``changed_files``; that snapshot is still a candidate a read-only verification can
-    judge (issue #1306). An early stop of the initial writer stays on the base and is not one."""
+    judge (issue #1306). An early stop of the initial writer stays on the base — including
+    ``rebase.batch_base(repo, batch)`` (``branch_start_commit`` for a follow-up batch, issue #1505)
+    — and has an empty diff from that base, so it cannot pass risk assessment after verification."""
     snapshot = dispatch.get("snapshot_commit")
+    batch_base = rebase.batch_base(repo, batch)
     if not isinstance(snapshot, str) or snapshot in {
         batch.get("base_commit"),
         batch.get("integration_base_commit"),
+        batch_base,
     }:
         return False
-    return _candidate_commit(repo, report["commit_sha"]) == snapshot
+    if _candidate_commit(repo, report["commit_sha"]) != snapshot:
+        return False
+    if batch_base is None:
+        return True
+    return bool(_changed_files_between(repo, batch_base, snapshot))
 
 
 def _decide_retry_route(

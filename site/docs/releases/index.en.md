@@ -13,7 +13,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 ## v2.2.2 — 15 December 2026 {.ah-release-title}
 
-<p class="ah-release-meta">Added: 3 · Changed: 6 · Fixed: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Open on GitHub</a></p>
+<p class="ah-release-meta">Added: 3 · Changed: 6 · Fixed: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Open on GitHub</a></p>
 
 <p class="ah-release-summary">Highlights: bugfix and wave-1 architecture release for context budgeting, orchestration, Gemini CLI, QA, and the web console. Recalibrated the `utf8-ascii-split-v3` token estimator (eliminating ~30× overestimation on Cyrillic text), bounded ADR precedent cards and disabled them when ADR memory is active, aligned effective role `context_limit` with explicit `max_tokens`, added early `review-deferred-evidence` pauses and `auto_retry_min_severity` filtering for carried review findings, defaulted Gemini ACP to `--sandbox=false` with timeout stderr diagnostics, added `qa log` and structured QA retry handoffs, replaced external `kill` calls in Rust test fixtures with `nix::sys::signal`, decomposed CLI/health/hooks/adapters, and migrated console jobs to async subprocesses with a bulkhead pool.</p>
 
@@ -42,6 +42,7 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
     - **[Gemini `test_author` health and test race]:** Routed Gemini `test_author` health checks through the Python adapter and eliminated a race condition in the Gemini worker SIGTERM test and ACP traces. (#1469, #1470)
     - **[Rust test cleanup without external `kill`]:** Switched `supervisor` and `harness-runtime` test `Drop` fixtures from `Command::new("kill")` to `nix::sys::signal` (`killpg`/`kill`). (#1484)
     - **[Hook, script, packaging, and Windows hardening]:** Closed shell-parser and `project.json` validation gaps, fixed cross-platform `bash` resolution on Windows, and added `git_worktrees.py` to `engineering-suite` resources (`CAPABILITIES.json`). (#1492, #1495)
+    - **[Follow-up batch verification route with empty risk diff]:** `_continues_a_candidate()` now checks `rebase.batch_base()`, `assess_risk()` reports FMEA `verification-route-empty-risk-diff` with `batch create --supersedes` recovery, and out-of-band commit verification is documented in `integration-route.md`. (#1505)
 
 ## v2.2.1 — 14 December 2026 {.ah-release-title}
 
