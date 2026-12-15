@@ -30,6 +30,7 @@ from ...kernel.screen_views import recovery_view_payload, route_view_payload
 from ...kernel.update_harness_snapshot import diff_paths
 from ..domain.snapshots import HOME_TTL_SECONDS, TextPages
 from ....json_types import JsonObject
+from .executors import BlockingPool, run_blocking
 from .ports import (
     BatchCommitsReader,
     Clock,
@@ -84,9 +85,16 @@ class _Source(Generic[T]):
     is released when its TTL expires and before every rebuild, so at most one is ever held. A
     failed collect raises and leaves the cache empty; a cancelled waiter never cancels a collect."""
 
-    def __init__(self, ttl: float, clock: Clock) -> None:
+    def __init__(
+        self,
+        ttl: float,
+        clock: Clock,
+        *,
+        executor: BlockingPool | None = None,
+    ) -> None:
         self._ttl = ttl
         self._clock = clock
+        self._executor = executor
         self._value: T | None = None
         self._stamp = 0.0
         self._generation = 0
@@ -116,7 +124,7 @@ class _Source(Generic[T]):
         self._value = None
         epoch = self._epoch
         try:
-            value = await asyncio.to_thread(collect)
+            value = await run_blocking(self._executor, collect)
             if epoch != self._epoch:
                 return value, False, 0.0
             self._value, self._stamp = value, self._clock()
@@ -191,8 +199,10 @@ class ScreenService:
         skill_profiles: SkillProfilesCollector | None = None,
         batch_commits: BatchCommitsReader | None = None,
         context_map: ContextMapReader | None = None,
+        slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
+        self._slow_executor = slow_executor
         self._git: GitFacts = publish_git or LocalGit(repo)
         self._collect_ledger = ledger
         self._collect_online = ledger_online
@@ -219,7 +229,7 @@ class ScreenService:
         # The offline and the online report are separate checks; one never answers for the other.
         self._health: dict[bool, _Source[JsonObject]] = {
             False: _Source(ttl, clock),
-            True: _Source(ttl, clock),
+            True: _Source(ttl, clock, executor=slow_executor),
         }
         self._harness: _Source[dict[str, object]] = _Source(ttl, clock)
         self._maintenance: _Source[dict[str, object]] = _Source(ttl, clock)
@@ -255,8 +265,9 @@ class ScreenService:
         """The ledger without report bodies; `online` adds the PR timings, always rebuilt and
         never cached."""
         if online:
-            found = await asyncio.to_thread(
-                lambda: _ledger(self._collect_online(self._repo), self._git)
+            found = await run_blocking(
+                self._slow_executor,
+                lambda: _ledger(self._collect_online(self._repo), self._git),
             )
             return await self._paged(found.payload)
         ledger, cached, age = await self._cached_ledger(force)
@@ -303,21 +314,19 @@ class ScreenService:
             lambda: self._recovery.history(self._repo), force=force
         )
         lock = await self.lock()
-        kpi = await asyncio.to_thread(pipeline_kpi, ledger.view)
-        analytics = await asyncio.to_thread(pipeline_analytics, ledger.view)
-        containers = await asyncio.to_thread(container_payload, ledger.view)
-        return await self._paged(
-            {
+
+        def build_derived() -> dict[str, object]:
+            return {
                 "ledger": ledger.payload,
                 "lock": lock,
-                "kpi": kpi.to_payload(),
-                "analytics": analytics.to_payload(),
-                "containers": containers,
+                "kpi": pipeline_kpi(ledger.view).to_payload(),
+                "analytics": pipeline_analytics(ledger.view).to_payload(),
+                "containers": container_payload(ledger.view),
                 "history": history.to_payload(),
-            },
-            cached,
-            age,
-        )
+            }
+
+        payload = await asyncio.to_thread(build_derived)
+        return await self._paged(payload, cached, age)
 
     async def recovery(
         self, batch: str = "", skip: Sequence[str] = (), *, force: bool = False
@@ -349,14 +358,14 @@ class ScreenService:
         history, cached, age = await self._history.get(
             lambda: self._recovery.history(self._repo), force=force
         )
-        status = (
-            await asyncio.to_thread(self._recovery.status, self._repo, batch, skip)
-            if batch
-            else None
-        )
-        payload = await asyncio.to_thread(
-            recovery_view_payload, history, status, batch, skip
-        )
+
+        def build_payload() -> dict[str, object]:
+            status = (
+                self._recovery.status(self._repo, batch, skip) if batch else None
+            )
+            return recovery_view_payload(history, status, batch, skip)
+
+        payload = await asyncio.to_thread(build_payload)
         return await self._paged(payload, cached, age)
 
     async def container_route_view(
@@ -365,37 +374,38 @@ class ScreenService:
         """The Container route as the kernel view-models draw it: the selection, the executor
         context, the six stage tabs and every stage view, from the same readers as
         `container_route`; never cached."""
-        authored = await asyncio.to_thread(self._route.authored, self._repo)
-        preflight = (
-            await asyncio.to_thread(
-                self._route.preflight, self._repo, batch, role, runtime
+
+        def build_payload() -> dict[str, object]:
+            authored = self._route.authored(self._repo)
+            preflight = (
+                self._route.preflight(self._repo, batch, role, runtime)
+                if batch
+                else None
             )
-            if batch
-            else None
-        )
-        payload = await asyncio.to_thread(
-            route_view_payload, authored, preflight, batch, role, runtime
-        )
+            return route_view_payload(authored, preflight, batch, role, runtime)
+
+        payload = await asyncio.to_thread(build_payload)
         return await self._paged(payload)
 
     async def container_route(
         self, batch: str = "", role: str = "developer", runtime: str = ""
     ) -> Paged:
         """The authored configuration and, for a selected batch, its `dispatch preflight`."""
-        authored = await asyncio.to_thread(self._route.authored, self._repo)
-        preflight = (
-            await asyncio.to_thread(
-                self._route.preflight, self._repo, batch, role, runtime
+
+        def build_payload() -> dict[str, object]:
+            authored = self._route.authored(self._repo)
+            preflight = (
+                self._route.preflight(self._repo, batch, role, runtime)
+                if batch
+                else None
             )
-            if batch
-            else None
-        )
-        return await self._paged(
-            {
+            return {
                 "authored": authored.to_payload(),
                 "preflight": preflight.to_payload() if preflight is not None else None,
             }
-        )
+
+        payload = await asyncio.to_thread(build_payload)
+        return await self._paged(payload)
 
     async def diagnostics(self, *, online: bool = False, force: bool = False) -> Paged:
         """The `harness health --json` report, offline or `online`, each cached on its own;

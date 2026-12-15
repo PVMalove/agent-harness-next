@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ...kernel.home_snapshot import HomeSnapshot, problems_text
 from ..domain.snapshots import HOME_TTL_SECONDS, SnapshotWindow
+from .executors import BlockingPool, run_blocking
 from .ports import Clock, HomeCollector
 
 
@@ -35,11 +36,13 @@ class SnapshotService:
         clock: Clock,
         collect: HomeCollector,
         collect_online: HomeCollector,
+        slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
         self._clock = clock
         self._collect = collect
         self._collect_online = collect_online
+        self._slow_executor = slow_executor
         self._building: asyncio.Task[Served] | None = None
         self._window: SnapshotWindow[HomeSnapshot] = SnapshotWindow(ttl)
         self._epoch = 0
@@ -89,7 +92,9 @@ class SnapshotService:
     async def home_online(self) -> Served:
         """A snapshot with the online checks, always rebuilt and never cached: the cache keeps
         the offline facts the TTL is about."""
-        snapshot = await asyncio.to_thread(self._collect_online, self._repo)
+        snapshot = await run_blocking(
+            self._slow_executor, self._collect_online, self._repo
+        )
         return Served(snapshot, False, 0.0, self._window.keep(snapshot))
 
     def problems_page(self, snapshot_id: int, offset: int) -> tuple[str, int, bool]:
