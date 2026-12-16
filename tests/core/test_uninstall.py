@@ -143,6 +143,24 @@ class UninstallTests(unittest.TestCase):
             apply_uninstall(self.repo, plan, confirm=CONFIRM_WORD)
         self.assertTrue((self.repo / ".harness").is_dir())
 
+    def test_uninstall_backs_up_standards_local_and_config_and_skips_index(
+        self,
+    ) -> None:
+        """Проверить, что uninstall сохраняет standards.json и local/, пропуская INDEX.md."""
+        standards_dir = self.repo / ".harness" / "standards"
+        local_doc = standards_dir / "local" / "L01-custom.md"
+        local_doc.parent.mkdir(parents=True, exist_ok=True)
+        local_doc.write_text("# local\n", encoding="utf-8")
+        (standards_dir / "INDEX.md").write_text("# generated\n", encoding="utf-8")
+        (self.repo / ".harness" / "standards.json").write_text(
+            '{"languages": ["python"]}\n', encoding="utf-8"
+        )
+
+        plan = plan_uninstall(self.repo)
+        self.assertIn(".harness/standards.json", plan["backup"])
+        self.assertIn(".harness/standards/local/L01-custom.md", plan["backup"])
+        self.assertNotIn(".harness/standards/INDEX.md", plan["backup"])
+
 
 if __name__ == "__main__":
     unittest.main()

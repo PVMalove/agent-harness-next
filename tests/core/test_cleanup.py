@@ -708,6 +708,30 @@ class CleanupTests(unittest.TestCase):
         self.assertIn("cleanup plan changed", str(ctx.exception))
         self.assertTrue(outside_file.exists())
 
+    def test_cleanup_preserves_standards_config_local_docs_and_lock(self) -> None:
+        """Проверить, что soft/hard очистка не затрагивает .harness/standards* и standards-local.lock."""
+        root = self.repo / ".harness"
+        standards_config = root / "standards.json"
+        local_doc = root / "standards" / "local" / "L01-custom.md"
+        local_lock = root / "overlays" / "standards-local.lock"
+        local_doc.parent.mkdir(parents=True, exist_ok=True)
+        local_lock.parent.mkdir(parents=True, exist_ok=True)
+        standards_config.write_text('{"languages": ["any"]}\n', encoding="utf-8")
+        local_doc.write_text("# local standard\n", encoding="utf-8")
+        local_lock.write_text('{"schema": 1}\n', encoding="utf-8")
+
+        for mode in ("soft", "hard"):
+            plan = plan_cleanup(self.repo, mode, min_age_hours=0)
+            removed = {item["path"] for item in plan["remove"]}
+            self.assertNotIn(str(standards_config), removed)
+            self.assertNotIn(str(local_doc), removed)
+            self.assertNotIn(str(local_lock), removed)
+            apply_cleanup(self.repo, plan, confirm="HARD" if mode == "hard" else None)
+
+        self.assertTrue(standards_config.is_file())
+        self.assertTrue(local_doc.is_file())
+        self.assertTrue(local_lock.is_file())
+
 
 @unittest.skipIf(
     sys.platform == "win32",
