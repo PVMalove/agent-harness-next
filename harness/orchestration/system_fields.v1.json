@@ -12,7 +12,9 @@
       "unrecognized": "reject",
       "values": {
         "codex": "Launch Codex with the named coordinator permission profile.",
-        "claude": "Launch Claude Code with the shared paths and native worktree attachment."
+        "claude": "Launch Claude Code with the shared paths and native worktree attachment.",
+        "gemini": "Launch Gemini CLI with the included worktree and shared directories.",
+        "antigravity": "Launch Antigravity CLI with the added worktree and shared directories."
       }
     },
     "worktree.session_network_access": {
