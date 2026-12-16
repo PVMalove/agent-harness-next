@@ -322,6 +322,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Без доступной роли rebaser сдвинутую базу переносит developer-retry rebase-fix-forward, а кандидат снова проходит code-review.",
         "Without an available rebaser role a developer-retry rebase-fix-forward carries the moved base, and the candidate goes through code-review again.",
     ),
+    "orchestration.runtime_build": (
+        "Устаревший или несобранный release-бинарник в native/harness-runtime не запускается хуком runtime-autostart, и оркестрация прерывается при следующем перезапуске runtime.",
+        "A stale or unbuilt release binary under native/harness-runtime is refused by the runtime-autostart hook and stalls orchestration on the next runtime restart.",
+    ),
 }
 
 
@@ -408,6 +412,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "tracker.labels": ("Метки трекера", "Tracker labels"),
     "tracker.git_base": ("Базовая ветка Git", "Git base branch"),
     "orchestration.runtime": ("Процесс runtime", "Runtime process"),
+    "orchestration.runtime_build": ("Сборка runtime", "Runtime build"),
     "orchestration.ledger_summary": ("Сводка ledger", "Ledger summary"),
     "orchestration.unfinished_batches": ("Незавершённые batch", "Unfinished batches"),
     "orchestration.blocked_batches": ("Заблокированные batch", "Blocked batches"),
