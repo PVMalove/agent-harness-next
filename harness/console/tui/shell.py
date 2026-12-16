@@ -92,6 +92,7 @@ CHECK_SECTIONS: dict[str, str] = {
     "files.seed_baseline": "Update Harness",
     "files.project_json": "Configuration",
     "files.context_budget": "Configuration",
+    "files.flows": "Configuration",
     "files.integrations": "Configuration",
     "files.verification_routing": "Configuration",
     "tracker.project": "Configuration",

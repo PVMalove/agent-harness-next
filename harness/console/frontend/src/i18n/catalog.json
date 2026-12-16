@@ -2314,6 +2314,10 @@
       "en": "Runtimes find the project's skills through the discovery links; a broken link hides skills from the agent.",
       "ru": "Через discovery-ссылки runtime находит скиллы проекта; битая ссылка скрывает скиллы от агента."
     },
+    "files.flows": {
+      "en": "An error in the project flow graph breaks the choice of task stages; without the file the built-in pipeline applies.",
+      "ru": "Ошибка в графе flow проекта ломает выбор стадий задачи; без файла действует встроенный pipeline."
+    },
     "files.integrations": {
       "en": "Unlisted integration files (MCP, hooks) change agent behaviour outside the harness inventory.",
       "ru": "Неучтённые файлы интеграций (MCP, хуки) меняют поведение агентов в обход инвентаря харнесса."
@@ -2956,6 +2960,10 @@
     "files.discovery_links": {
       "en": "Skill discovery links",
       "ru": "Ссылки обнаружения скиллов"
+    },
+    "files.flows": {
+      "en": "Project flows",
+      "ru": "Flow проекта"
     },
     "files.integrations": {
       "en": "Integrations",
