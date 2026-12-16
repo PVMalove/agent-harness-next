@@ -325,7 +325,7 @@ def _occupied(path: Path) -> bool:
 
 def _settled(worktree: Path, links: Mapping[str, str]) -> bool:
     return all(
-        (worktree / root).is_dir() and not (worktree / root).is_symlink() for root in ROOTS
+        not (worktree / root).is_symlink() and (worktree / root).is_dir() for root in ROOTS
     ) and all(_link_target(worktree / relative) == source for relative, source in links.items())
 
 
