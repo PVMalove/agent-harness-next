@@ -117,7 +117,9 @@ coordinator works.
 - `version` is required and equals `1`; the validator rejects any other value.
 - `resources` is the resource catalog: `kind` is `skill`, `rule` or `agent`, and `source` is only
   `{"type": "local", "path": ...}` with a path inside the project.
-- `profiles` are named resource sets; every id must exist in `resources`.
+- `profiles` are named resource sets; every id must exist in `resources`, and duplicates are
+  rejected. An empty array `"resources": []` defines an explicitly empty profile: applying it to a
+  worktree shows the agent no resources and never falls back to the full set.
 - `flows` are the graphs. A flow has a `start` stage and at most 64 `stages`. A `role` stage names an
   installed role from `.harness/orchestration/roles/` and, optionally, a profile. A `gate` stage
   currently supports only `human-approval`.
