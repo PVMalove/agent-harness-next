@@ -1421,6 +1421,7 @@
     "Стандарты C# — нормы C# поверх standards-core": "C# standards — C# guidelines on top of standards-core",
     "Стандарты Python": "Python standards",
     "Стандарты Python — нормы Python поверх standards-core": "Python standards — Python guidelines on top of standards-core",
+    "Стандарты проекта": "Project standards",
     "Стандарты — архитектура, общие стандарты и шаблоны": "Standards — architecture, common standards and templates",
     "Старейшая не завершённая": "Oldest unfinished",
     "Старейшее ожидание": "Oldest wait",
@@ -2118,6 +2119,7 @@
     "memory": "Память проекта",
     "orchestration": "Оркестрация",
     "repo_map": "Repo Map",
+    "standards": "Стандарты проекта",
     "tracker": "Трекер задач"
   },
   "rationales": {
@@ -2392,6 +2394,18 @@
     "repo_map.tier": {
       "en": "Dispatches get their context from the Repo Map; an incomplete map gives roles a wrong picture of the code.",
       "ru": "Dispatch получает контекст из Repo Map; неполная карта даёт роли неверное представление о коде."
+    },
+    "standards.catalog": {
+      "en": "The standards catalog and .harness/overlays/standards-local.lock verify document integrity and warn on stale_extension when a base standard changes.",
+      "ru": "Каталог стандартов и .harness/overlays/standards-local.lock проверяют целостность документов и предупреждают о stale_extension при обновлении базы."
+    },
+    "standards.config": {
+      "en": ".harness/standards.json selects project languages, technologies and scale_profile; a schema error breaks standards filtering.",
+      "ru": "Файл .harness/standards.json задаёт языки, технологии и scale_profile проекта; ошибка в схеме ломает отбор стандартов."
+    },
+    "standards.index": {
+      "en": "Agents discover active standards through .harness/standards/INDEX.md; a stale index hides local overlays and profile updates.",
+      "ru": "Агенты находят актуальные стандарты через .harness/standards/INDEX.md; устаревший индекс скрывает локальные оверлеи и изменения профиля."
     },
     "tracker.auth": {
       "en": "Without tracker CLI authentication issues, PRs and comments cannot be created.",
@@ -2995,6 +3009,18 @@
     "repo_map.tier": {
       "en": "Repo Map tier",
       "ru": "Уровень Repo Map"
+    },
+    "standards.catalog": {
+      "en": "Standards catalog",
+      "ru": "Каталог стандартов"
+    },
+    "standards.config": {
+      "en": "Standards configuration",
+      "ru": "Конфигурация стандартов"
+    },
+    "standards.index": {
+      "en": "Standards index",
+      "ru": "Индекс стандартов"
     },
     "tracker.auth": {
       "en": "Tracker sign-in",

@@ -1313,6 +1313,7 @@ EN.update(
         "Применённые фиксы:": "Applied fixes:",
         "Файлы харнесса": "Harness files",
         "Память проекта": "Project memory",
+        "Стандарты проекта": "Project standards",
         "Окружение": "Environment",
         "Hooks проекта": "Project hooks",
         "Каталоги харнесса": "Harness directories",

@@ -44,5 +44,7 @@ def test_the_catalog_carries_the_reason_and_group_tables_with_english_labels() -
         assert reason_text(reason, "ru") == russian
         assert reason_text(reason, "en") == reason
     assert catalog["groups"] == GROUP_LABELS_RU
+    assert catalog["groups"]["standards"] == "Стандарты проекта"
+    assert catalog["en"]["Стандарты проекта"] == "Project standards"
     for label in GROUP_LABELS_RU.values():
         assert catalog["en"].get(label), label
