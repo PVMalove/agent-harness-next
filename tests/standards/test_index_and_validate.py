@@ -11,7 +11,15 @@ import pytest
 from harness.health.project_files import STANDARDS_CONFIG_REL, STANDARDS_INDEX_REL
 from harness.standards import StandardsError
 from harness.standards.index import INDEX_COLUMNS, generate_index
+from harness.standards.model import (
+    BASE_MAX_LINES,
+    parse_document_file,
+    parse_h2_sections,
+)
 from harness.standards.validate import validate_document_file, validate_standards
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TEMPLATES_DIR = REPO_ROOT / "standards/first-party/_templates"
 
 
 def _sha256(text: str) -> str:
@@ -443,3 +451,56 @@ def test_validate_document_file_checks_single_file(tmp_path: Path) -> None:
     bad_report = validate_document_file(bad_path, standards_root=tmp_path)
     assert not bad_report.ok
     assert any(issue.code == "broken_reference" for issue in bad_report.errors)
+
+
+def test_ste100_templates_pass_validator() -> None:
+    architect_path = TEMPLATES_DIR / "architect-doc.md"
+    developer_path = TEMPLATES_DIR / "developer-doc.md"
+
+    assert architect_path.is_file()
+    assert developer_path.is_file()
+
+    arch_report = validate_document_file(architect_path)
+    dev_report = validate_document_file(developer_path)
+    assert arch_report.ok, arch_report.errors
+    assert arch_report.warnings == ()
+    assert dev_report.ok, dev_report.errors
+    assert dev_report.warnings == ()
+
+    arch_doc, arch_issues = parse_document_file(architect_path)
+    dev_doc, dev_issues = parse_document_file(developer_path)
+    assert arch_issues == [] and arch_doc is not None
+    assert dev_issues == [] and dev_doc is not None
+
+    assert arch_doc.id == "A00-template"
+    assert arch_doc.audience == ("architect", "code-review")
+    assert arch_doc.languages == ("any",)
+    assert arch_doc.tier == "core"
+    assert arch_doc.maturity == "theory-only"
+    assert arch_doc.evidence == ()
+    assert arch_doc.line_count <= BASE_MAX_LINES
+    arch_headings = [s.heading for s in parse_h2_sections(arch_doc.body).sections]
+    assert arch_headings == [
+        "Scope",
+        "Normative Rules",
+        "Boundary Constraints",
+        "Trade-offs",
+        "Verification Signals",
+        "Anti-Patterns",
+    ]
+
+    assert dev_doc.id == "P00-template"
+    assert dev_doc.audience == ("developer", "code-review")
+    assert dev_doc.languages == ("python",)
+    assert dev_doc.tier == "core"
+    assert dev_doc.maturity == "example"
+    assert len(dev_doc.evidence) >= 1
+    assert dev_doc.line_count <= BASE_MAX_LINES
+    dev_headings = [s.heading for s in parse_h2_sections(dev_doc.body).sections]
+    assert dev_headings == [
+        "Scope",
+        "Implementation Rules",
+        "Good Example",
+        "Anti-Pattern",
+        "Verification",
+    ]
