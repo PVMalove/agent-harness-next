@@ -192,6 +192,7 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "tracker.labels",
         "tracker.git_base",
         "orchestration.runtime",
+        "orchestration.runtime_build",
         "orchestration.ledger_summary",
         "orchestration.unfinished_batches",
         "orchestration.blocked_batches",

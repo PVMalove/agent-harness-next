@@ -103,6 +103,7 @@ CHECK_SECTIONS: dict[str, str] = {
     "files.orchestration_config": "Orchestration",
     "directories.orchestration_state": "Orchestration",
     "orchestration.runtime": "Orchestration",
+    "orchestration.runtime_build": "Orchestration",
     "orchestration.ledger_summary": "Orchestration",
     "orchestration.unfinished_batches": "Orchestration",
     "orchestration.blocked_batches": "Orchestration",

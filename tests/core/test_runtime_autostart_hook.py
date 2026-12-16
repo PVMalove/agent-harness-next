@@ -52,6 +52,12 @@ class Setup:
             self.project / ".claude" / "hooks",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
+        health_dir = self.project / ".harness" / "health"
+        health_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            HOOKS.parents[1] / "health" / "runtime_build.py",
+            health_dir / "runtime_build.py",
+        )
         self.main = tmp_path / "main"
         self.main.mkdir()
         subprocess.run([GIT, "init", "-q", str(self.main)], check=True)
