@@ -385,6 +385,48 @@ def test_a_repeat_on_windows_sees_its_own_links_and_rewrites_nothing(
     assert {link: (worktree / link).lstat().st_ino for link in FULL_LINKS} == inodes
 
 
+def test_directory_links_are_removed_by_rmdir_where_unlink_refuses_them_as_on_windows(
+    main: Path, worktree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = snapshot(worktree)
+    real_symlink, real_unlink, real_rmdir = os.symlink, Path.unlink, os.rmdir
+    # Windows keeps the directory flag of a link even when its target is missing.
+    directory_links, removed = {str(worktree / ".claude/skills")}, []
+
+    def symlink(
+        source: str | os.PathLike[str], path: str | os.PathLike[str], target_is_directory: bool = False
+    ) -> None:
+        real_symlink(source, path)
+        if target_is_directory:
+            directory_links.add(str(path))
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.is_symlink() and str(self) in directory_links:
+            raise PermissionError(f"access denied: '{self}'")
+        real_unlink(self, missing_ok=missing_ok)
+
+    def rmdir(path: str | os.PathLike[str]) -> None:
+        if os.path.islink(path):
+            assert str(path) in directory_links, f"rmdir on a file link: {path}"
+            directory_links.discard(str(path))
+            removed.append(os.path.relpath(path, worktree))
+            os.unlink(path)
+            return
+        real_rmdir(path)
+
+    monkeypatch.setattr(os, "symlink", symlink)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(os, "rmdir", rmdir)
+
+    assert worktree_profiles.apply_profile(main, worktree, "full")["status"] == "applied"
+    assert worktree_profiles.apply_profile(main, worktree, "bare")["status"] == "applied"
+    assert snapshot(worktree)[".claude/skills"] == "dir"
+    assert worktree_profiles.reset_profile(main, worktree)["status"] == "reset"
+
+    assert sorted(removed) == [".agents/skills/alpha", ".claude/skills", ".claude/skills/alpha"]
+    assert snapshot(worktree) == before
+
+
 def test_worktree_skills_refuses_a_worktree_with_an_applied_profile(
     main: Path, worktree: Path
 ) -> None:
