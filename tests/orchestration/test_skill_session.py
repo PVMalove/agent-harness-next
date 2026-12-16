@@ -553,7 +553,11 @@ def start_adapter(
         stderr=subprocess.PIPE,
         text=True,
         start_new_session=True,
-        env={**os.environ, **(environ or {})},
+        # A container QA run sets HARNESS_EXECUTOR=docker; the adapter must not inherit it.
+        env={
+            **{key: value for key, value in os.environ.items() if key != "HARNESS_EXECUTOR"},
+            **(environ or {}),
+        },
     )
 
 

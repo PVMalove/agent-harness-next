@@ -214,4 +214,5 @@ def test_an_adapter_dry_run_refuses_a_worktree_while_a_switch_holds_the_lock(
         result = dry_run(main, worktree, runtime)
 
     assert result.returncode == 1
-    assert "in progress" in result.stderr
+    # Gemini and Antigravity keep only the tail of a long error, so check the remedy's end.
+    assert "finishes, then send the dispatch again" in result.stderr
