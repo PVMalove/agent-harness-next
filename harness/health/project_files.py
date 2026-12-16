@@ -526,6 +526,7 @@ def validate_integrations(repo: Path, problems: list[str]) -> int:
     known_paths = [
         Path(".mcp.json"),
         Path(".codex/hooks.json"),
+        Path(".agents/hooks.json"),
         Path(".claude/settings.json"),
         Path(".claude/settings.local.json"),
         Path(".kimi/mcp.json"),

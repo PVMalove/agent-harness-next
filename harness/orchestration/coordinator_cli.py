@@ -253,7 +253,9 @@ def build_parser(
         "prepare",
         help="prepare shared directories and build a native coordinator launch command",
     )
-    prepare.add_argument("--runtime", choices=("codex", "claude"), required=True)
+    prepare.add_argument(
+        "--runtime", choices=("codex", "claude", "gemini", "antigravity"), required=True
+    )
     prepare.add_argument(
         "--network-access",
         choices=("disabled", "enabled"),

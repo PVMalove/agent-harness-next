@@ -92,6 +92,7 @@ SENSITIVE_PATH_GLOBS = (
     ".claude/agents/*",
     ".codex/hooks.json",
     ".codex/hooks/*",
+    ".agents/hooks.json",
     ".codex/config.toml",
     ".harness/project.json",
 )

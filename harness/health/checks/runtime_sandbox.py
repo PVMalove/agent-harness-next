@@ -32,18 +32,41 @@ _GEMINI_SNIPPET = """{
   }
 }"""
 
+_ANTIGRAVITY_SNIPPET = """{
+  "agentMode": "auto",
+  "enableTerminalSandbox": true,
+  "permissions": {
+    "allow": [
+      "write_file(/run/user/1000/harness)",
+      "write_file(/tmp/harness-1000)"
+    ]
+  }
+}"""
+
 
 def _runtime_label(runtime: str) -> str:
     if runtime == "codex":
         return "Codex"
     if runtime == "gemini":
         return "Gemini CLI"
+    if runtime == "antigravity":
+        return "Antigravity CLI"
     return "Claude Code"
 
 
 def _gemini_config_path() -> Path:
     configured = os.environ.get("GEMINI_CLI_HOME")
     root = Path(configured).expanduser() / ".gemini" if configured else Path.home() / ".gemini"
+    return root / "settings.json"
+
+
+def _antigravity_config_path() -> Path:
+    configured = os.environ.get("ANTIGRAVITY_CLI_HOME")
+    root = (
+        Path(configured).expanduser() / ".gemini" / "antigravity-cli"
+        if configured
+        else Path.home() / ".gemini" / "antigravity-cli"
+    )
     return root / "settings.json"
 
 
@@ -86,6 +109,14 @@ def _result(
             else f"{label}: песочница не включена в пользовательских настройках ({path})"
         )
         note = "Включите tools.sandbox или security.toolSandboxing для изоляции инструментов."
+    elif runtime == "antigravity":
+        valid_msg = f"{label}: пользовательские настройки терминальной песочницы заданы ({path})"
+        invalid_msg = (
+            f"{label}: {settings} ({path})"
+            if isinstance(settings, str)
+            else f"{label}: терминальная песочница не настроена в пользовательских настройках ({path})"
+        )
+        note = "Включите enableTerminalSandbox или agentMode: auto и добавьте write_file(...) для сокета runtime."
     else:
         valid_msg = f"{label}: пользовательские настройки песочницы для локальных сокетов заданы ({path})"
         invalid_msg = message
@@ -271,6 +302,48 @@ def _gemini_cache_verdict(settings: JsonObject, cache: Path) -> str:
     return "writable" if _covers(candidates, cache) else "missing"
 
 
+def _antigravity_sandbox_enabled(settings: JsonObject) -> bool:
+    if settings.get("enableTerminalSandbox") is True:
+        return True
+    return settings.get("agentMode") == "auto"
+
+
+def _antigravity_write_rules(settings: JsonObject) -> list[str]:
+    permissions = settings.get("permissions")
+    if not isinstance(permissions, dict):
+        return []
+    allow = permissions.get("allow")
+    if not isinstance(allow, list):
+        return []
+    paths: list[str] = []
+    for entry in allow:
+        if isinstance(entry, str) and entry.startswith("write_file(") and entry.endswith(")"):
+            target = entry[len("write_file(") : -1].strip()
+            if target:
+                paths.append(target)
+    return paths
+
+
+def check_antigravity_sandbox(context: HealthContext) -> CheckResult:
+    """Check Antigravity CLI's terminal sandbox settings in `~/.gemini/antigravity-cli/settings.json`."""
+    del context
+    path = _antigravity_config_path()
+    if shutil.which("agy") is None and not path.exists():
+        return _uninstalled("antigravity")
+    settings = _read_settings(path)
+    valid = isinstance(settings, dict) and _antigravity_sandbox_enabled(settings)
+    return _result("antigravity", path, settings, valid=valid, snippet=_ANTIGRAVITY_SNIPPET)
+
+
+def _antigravity_cache_verdict(settings: JsonObject, cache: Path) -> str:
+    if not _antigravity_sandbox_enabled(settings):
+        return "unrestricted"
+    write_paths = _antigravity_write_rules(settings)
+    if "*" in write_paths:
+        return "writable"
+    return "writable" if _covers(write_paths, cache) else "missing"
+
+
 def _uv_cache_result(
     runtime: str, path: Path, settings: JsonObject | str, cache: Path, verdict: str
 ) -> CheckResult:
@@ -290,6 +363,10 @@ def _uv_cache_result(
     elif runtime == "gemini":
         snippet = json.dumps(
             {"tools": {"sandboxAllowedPaths": [str(cache)]}}, indent=2
+        )
+    elif runtime == "antigravity":
+        snippet = json.dumps(
+            {"permissions": {"allow": [f"write_file({cache})"]}}, indent=2
         )
     else:
         snippet = json.dumps(
@@ -313,9 +390,14 @@ def _uv_cache_result(
 
 
 def _uv_cache_check(
-    runtime: str, path: Path, judge: Callable[[JsonObject, Path], str], repo: Path
+    runtime: str,
+    path: Path,
+    judge: Callable[[JsonObject, Path], str],
+    repo: Path,
+    *,
+    binary: str | None = None,
 ) -> CheckResult:
-    if shutil.which(runtime) is None and not path.exists():
+    if shutil.which(binary or runtime) is None and not path.exists():
         return CheckResult(
             id=f"environment.{runtime}_uv_cache",
             group="environment",
@@ -352,3 +434,11 @@ def check_gemini_uv_cache(context: HealthContext) -> CheckResult:
     """Check that the Gemini CLI sandbox may write the `uv` cache."""
     path = _gemini_config_path()
     return _uv_cache_check("gemini", path, _gemini_cache_verdict, context.repo)
+
+
+def check_antigravity_uv_cache(context: HealthContext) -> CheckResult:
+    """Check that the Antigravity CLI terminal sandbox may write the `uv` cache."""
+    path = _antigravity_config_path()
+    return _uv_cache_check(
+        "antigravity", path, _antigravity_cache_verdict, context.repo, binary="agy"
+    )

@@ -250,6 +250,23 @@ def _gemini_command(
     return command
 
 
+def _antigravity_command(
+    worktree: Path,
+    directories: list[Path],
+    startup_check: str,
+) -> list[str]:
+    """Build a native Antigravity CLI coordinator session command with added directories."""
+    command = ["agy", "--add-dir", str(worktree)]
+    seen = {str(worktree)}
+    for directory in directories:
+        item = str(directory)
+        if item not in seen:
+            seen.add(item)
+            command += ["--add-dir", item]
+    command += ["-i", startup_check]
+    return command
+
+
 def prepare_session(args: argparse.Namespace) -> JsonObject:
     """Prepare the roots and print or run a native session command in the main checkout."""
     repo = _repo(args)
@@ -317,10 +334,12 @@ def prepare_session(args: argparse.Namespace) -> JsonObject:
         ]
     elif args.runtime == "gemini":
         argv = _gemini_command(worktree, directories, startup_check)
+    elif args.runtime == "antigravity":
+        argv = _antigravity_command(worktree, directories, startup_check)
     else:
         raise CoordinatorError(
             f"unsupported coordinator session runtime: {args.runtime}",
-            remedy="choose one of codex, claude, gemini",
+            remedy="choose one of codex, claude, gemini, antigravity",
         )
 
     _prepare_directories(required, optional)

@@ -672,6 +672,7 @@ _ADAPTERS = (
     ".harness/adapters/claude_worker.py",
     ".harness/adapters/codex_worker.py",
     ".harness/adapters/gemini_worker.py",
+    ".harness/adapters/antigravity_worker.py",
 )
 
 

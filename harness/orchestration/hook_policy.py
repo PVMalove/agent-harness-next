@@ -145,6 +145,7 @@ SENSITIVE_PATH_GLOBS = (
     ".gemini/settings.json",
     ".gemini/hooks/*",
     ".gemini/agents/*",
+    ".agents/hooks.json",
     ".harness/project.json",
 )
 # Миграции, auth и права доступа: сравниваются токены сегмента пути и stem файла, а не подстроки.

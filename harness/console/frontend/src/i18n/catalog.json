@@ -2149,6 +2149,14 @@
       "en": "Task worktrees are created in worktrees; without write access a task cannot be isolated from the main checkout.",
       "ru": "Рабочие копии задач создаются в worktrees; без записи задачу нельзя изолировать от основного checkout."
     },
+    "environment.antigravity_sandbox": {
+      "en": "Without terminal sandboxing configured in ~/.gemini/antigravity-cli/settings.json Antigravity CLI commands run without isolation or cannot reach the runtime socket.",
+      "ru": "Без настроенной терминальной песочницы в ~/.gemini/antigravity-cli/settings.json команды Antigravity CLI работают без изоляции или без доступа к сокету runtime."
+    },
+    "environment.antigravity_uv_cache": {
+      "en": "If the Antigravity CLI terminal sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+      "ru": "Если терминальная песочница Antigravity CLI не может писать в кэш uv, установка зависимостей и QA внутри неё падают."
+    },
     "environment.c_linker": {
       "en": "Without the cc C linker cargo cannot link Rust binaries, and Rust tests in QA fail.",
       "ru": "Без C-компоновщика cc cargo не собирает Rust-бинарники, и Rust-тесты в QA падают."
@@ -2759,6 +2767,14 @@
     "directories.worktrees": {
       "en": "Worktrees directory",
       "ru": "Каталог рабочих копий"
+    },
+    "environment.antigravity_sandbox": {
+      "en": "Antigravity CLI sandbox",
+      "ru": "Песочница Antigravity CLI"
+    },
+    "environment.antigravity_uv_cache": {
+      "en": "uv cache for Antigravity CLI",
+      "ru": "Кэш uv для Antigravity CLI"
     },
     "environment.c_linker": {
       "en": "C linker for Rust",

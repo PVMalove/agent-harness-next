@@ -21,12 +21,28 @@ from typing import Literal
 from harness.json_types import JsonObject
 
 from .runtime_contract import (
+    ANTIGRAVITY_HOOK_BLOCK,
+    ANTIGRAVITY_SUPPORT as ANTIGRAVITY_HOOK_SUPPORT,
     CODEX_HOOK_SUPPORT,
     GEMINI_SUPPORT as GEMINI_HOOK_SUPPORT,
     RUNTIME_HOOK_DRIVER_BY_RUNTIME,
     RUNTIME_HOOK_DRIVERS,
     EventTool,
 )
+
+_FLAT_ANTIGRAVITY_EVENTS = frozenset(
+    {"SessionStart", "PreInvocation", "PostInvocation", "Stop"}
+)
+
+
+def _container_key(document: JsonObject) -> str:
+    if "hooks" not in document and ANTIGRAVITY_HOOK_BLOCK in document:
+        return ANTIGRAVITY_HOOK_BLOCK
+    return "hooks"
+
+
+def _is_flat_event(root_key: str, event: str) -> bool:
+    return root_key == ANTIGRAVITY_HOOK_BLOCK and event in _FLAT_ANTIGRAVITY_EVENTS
 
 
 def entry_digest(event: str, matcher: str, handler: JsonObject) -> str:
@@ -124,12 +140,24 @@ def script_envelope_id(source: str) -> str | None:
 def without_scripts(template: JsonObject, scripts: Collection[str]) -> JsonObject:
     """Копия шаблона без handler-ов скриптов `scripts`; опустевшие группы и события удаляются."""
     result = copy.deepcopy(template)
-    hooks = result.get("hooks")
+    root_key = _container_key(result)
+    hooks = result.get(root_key)
     if not scripts or not isinstance(hooks, dict):
         return result
     for event in list(hooks):
+        if root_key == ANTIGRAVITY_HOOK_BLOCK and event == "enabled":
+            continue
         groups = hooks[event]
         if not isinstance(groups, list):
+            continue
+        if _is_flat_event(root_key, event):
+            kept_flat = [
+                handler for handler in groups if script_name(handler) not in scripts
+            ]
+            if kept_flat:
+                hooks[event] = kept_flat
+            else:
+                del hooks[event]
             continue
         kept: list[object] = []
         for group in groups:
@@ -149,43 +177,69 @@ def without_scripts(template: JsonObject, scripts: Collection[str]) -> JsonObjec
     return result
 
 
-def _groups(document: JsonObject) -> dict[str, list[JsonObject]] | str:
+def _groups(
+    document: JsonObject, *, root_key: str | None = None
+) -> dict[str, list[JsonObject]] | str:
     """Событие -> группы документа; строка — причина, по которой форма `hooks` не подходит."""
-    hooks = document.get("hooks", {})
+    key = root_key if root_key is not None else _container_key(document)
+    hooks = document.get(key, {})
     if not isinstance(hooks, dict):
-        return "`hooks` must be an object"
+        return f"`{key}` must be an object"
+    result: dict[str, list[JsonObject]] = {}
     for event, groups in hooks.items():
+        if key == ANTIGRAVITY_HOOK_BLOCK and event == "enabled":
+            if not isinstance(groups, bool):
+                return f"`{key}.enabled` must be a boolean"
+            continue
         if not isinstance(groups, list):
-            return f"`hooks.{event}` must be a list"
-        for group in groups:
-            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                return f"`hooks.{event}` groups must be objects with a `hooks` list"
-            if not isinstance(group.get("matcher", ""), str):
-                return f"`hooks.{event}` matcher must be a string"
-    return hooks
+            return f"`{key}.{event}` must be a list"
+        if _is_flat_event(key, event):
+            for handler in groups:
+                if not isinstance(handler, dict):
+                    return f"`{key}.{event}` handlers must be objects"
+        else:
+            for group in groups:
+                if not isinstance(group, dict) or not isinstance(
+                    group.get("hooks"), list
+                ):
+                    return (
+                        f"`{key}.{event}` groups must be objects with a `hooks` list"
+                    )
+                if not isinstance(group.get("matcher", ""), str):
+                    return f"`{key}.{event}` matcher must be a string"
+        result[event] = groups
+    return result
 
 
-def _triples(groups: dict[str, list[JsonObject]]) -> list[tuple[str, str, JsonObject]]:
+def _triples(
+    groups: dict[str, list[JsonObject]], *, root_key: str = "hooks"
+) -> list[tuple[str, str, JsonObject]]:
     """Все handler-ы документа как (событие, matcher, handler) в порядке файла."""
-    return [
-        (event, str(group.get("matcher", "")), handler)
-        for event, event_groups in groups.items()
-        for group in event_groups
-        for handler in group["hooks"]
-        if isinstance(handler, dict)
-    ]
+    triples: list[tuple[str, str, JsonObject]] = []
+    for event, event_groups in groups.items():
+        if _is_flat_event(root_key, event):
+            for handler in event_groups:
+                if isinstance(handler, dict):
+                    triples.append((event, "", handler))
+        else:
+            for group in event_groups:
+                for handler in group["hooks"]:
+                    if isinstance(handler, dict):
+                        triples.append((event, str(group.get("matcher", "")), handler))
+    return triples
 
 
 def template_digests(template: JsonObject) -> tuple[str, ...]:
     """Отпечатки всех managed-троек шаблона: их harness пишет в файл и добавляет к базе."""
-    groups = _groups(template)
+    root_key = _container_key(template)
+    groups = _groups(template, root_key=root_key)
     if isinstance(groups, str):
         raise ValueError(f"hook template is invalid: {groups}")
     return tuple(
         sorted(
             {
                 entry_digest(*triple)
-                for triple in _triples(groups)
+                for triple in _triples(groups, root_key=root_key)
                 if script_name(triple[2]) is not None
             }
         )
@@ -204,31 +258,32 @@ def merge_hooks(
     """
     if not isinstance(document, dict):
         return HookMerge(None, False, problem="settings must be a JSON object")
-    existing = _groups(document)
+    root_key = _container_key(template)
+    existing = _groups(document, root_key=root_key)
     if isinstance(existing, str):
         return HookMerge(None, False, problem=existing)
-    wanted = _groups(template)
+    wanted = _groups(template, root_key=root_key)
     if isinstance(wanted, str):
         raise ValueError(f"hook template is invalid: {wanted}")
 
     units: dict[tuple[str, str], list[Triple]] = {}
-    for event, matcher, handler in _triples(wanted):
+    for event, matcher, handler in _triples(wanted, root_key=root_key):
         script = script_name(handler)
         if script is not None:
             units.setdefault((event, script), []).append((event, matcher, handler))
     allowed = set(baseline) | set(template_digests(template))
 
     result = copy.deepcopy(document)
-    result_groups = _groups(result)
+    result_groups = _groups(result, root_key=root_key)
     assert isinstance(result_groups, dict)
     present: dict[tuple[str, str], list[Triple]] = {}
-    for event, matcher, handler in _triples(result_groups):
+    for event, matcher, handler in _triples(result_groups, root_key=root_key):
         script = script_name(handler)
         if (event, script) in units and script is not None:
             present.setdefault((event, script), []).append((event, matcher, handler))
     user = sum(
         1
-        for event, _, handler in _triples(result_groups)
+        for event, _, handler in _triples(result_groups, root_key=root_key)
         if (event, script_name(handler)) not in units
     )
 
@@ -252,7 +307,23 @@ def merge_hooks(
                     if conflict not in conflicts:
                         conflicts.append(conflict)
 
+    container = result.get(root_key)
     for event in list(result_groups):
+        if _is_flat_event(root_key, event):
+            kept_handlers = [
+                handler
+                for handler in result_groups[event]
+                if not any(handler is removed for removed in removals)
+            ]
+            if kept_handlers or not result_groups[event]:
+                result_groups[event] = kept_handlers
+                if isinstance(container, dict):
+                    container[event] = kept_handlers
+            else:
+                del result_groups[event]
+                if isinstance(container, dict):
+                    container.pop(event, None)
+            continue
         kept_groups = []
         for group in result_groups[event]:
             before = len(group["hooks"])
@@ -265,16 +336,23 @@ def merge_hooks(
                 kept_groups.append(group)
         if kept_groups or not result_groups[event]:
             result_groups[event] = kept_groups
+            if isinstance(container, dict):
+                container[event] = kept_groups
         else:
             del result_groups[event]
+            if isinstance(container, dict):
+                container.pop(event, None)
     for event, matcher, handler in inserts:
         event_groups = result_groups.get(event)
         if event_groups is None:
             event_groups = []
-            hooks_value = result.setdefault("hooks", {})
+            hooks_value = result.setdefault(root_key, {})
             assert isinstance(hooks_value, dict)
             hooks_value[event] = event_groups
             result_groups[event] = event_groups
+        if _is_flat_event(root_key, event):
+            event_groups.append(copy.deepcopy(handler))
+            continue
         target = next(
             (g for g in event_groups if str(g.get("matcher", "")) == matcher), None
         )
@@ -328,7 +406,7 @@ class HookSpec:
     out_of_hook: str | None = None
     wiring: Literal["settings", "agent"] = "settings"
     apply_patch: bool = False
-    runtimes: tuple[str, ...] = ("claude", "codex", "gemini")
+    runtimes: tuple[str, ...] = ("claude", "codex", "gemini", "antigravity")
 
 
 # Инструменты первого runtime, которые второй runtime присылает одним `apply_patch`.
@@ -496,6 +574,7 @@ CLAUDE_SUPPORT: frozenset[EventTool] = frozenset(
 )
 CODEX_SUPPORT: frozenset[EventTool] = CODEX_HOOK_SUPPORT
 GEMINI_SUPPORT: frozenset[EventTool] = GEMINI_HOOK_SUPPORT
+ANTIGRAVITY_SUPPORT: frozenset[EventTool] = ANTIGRAVITY_HOOK_SUPPORT
 
 
 @dataclass(frozen=True)
@@ -544,7 +623,12 @@ def is_wired(
     runtime: str | None = None,
 ) -> bool:
     """Подключён ли скрипт `spec` на событии для инструмента `tool` в документе настроек."""
-    groups = _groups(document)
+    root_key = (
+        ANTIGRAVITY_HOOK_BLOCK
+        if runtime == "antigravity"
+        else _container_key(document)
+    )
+    groups = _groups(document, root_key=root_key)
     if isinstance(groups, str):
         return False
     expected_event, expected_tool = (spec.event, tool)
@@ -554,19 +638,20 @@ def is_wired(
         ].native_event_tool(spec.event, tool)
     return any(
         matcher_covers(matcher, expected_tool) and script_name(handler) == spec.script
-        for event, matcher, handler in _triples(groups)
+        for event, matcher, handler in _triples(groups, root_key=root_key)
         if event == expected_event
     )
 
 
 def installed_bindings(document: JsonObject, script: str) -> list[tuple[str, str, str]]:
     """Return event, matcher and managed-entry digest for the configured script."""
-    groups = _groups(document)
+    root_key = _container_key(document)
+    groups = _groups(document, root_key=root_key)
     if isinstance(groups, str):
         raise ValueError(groups)
     return [
         (event, matcher, entry_digest(event, matcher, handler))
-        for event, matcher, handler in _triples(groups)
+        for event, matcher, handler in _triples(groups, root_key=root_key)
         if script_name(handler) == script
     ]
 
