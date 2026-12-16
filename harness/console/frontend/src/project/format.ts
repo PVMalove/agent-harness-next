@@ -45,6 +45,21 @@ export const CAPABILITY_TEXT: Readonly<Record<string, readonly [string, string, 
     "Workflow и роли; добавляет orchestration.json",
     "Всё из workflow плюс роли и координатор; добавляет orchestration.json. Выбирайте для backend-проекта с автоматизацией этапов.",
   ],
+  "standards-core": [
+    "Стандарты",
+    "Архитектура, общие стандарты и шаблоны",
+    "Поставляет базовые стандарты архитектуры, общих технологий, шаблоны и standards.schema.json в .harness/standards/.",
+  ],
+  "standards-python": [
+    "Стандарты Python",
+    "Нормы Python поверх standards-core",
+    "Расширяет standards-core стандартами Python в .harness/standards/python/.",
+  ],
+  "standards-csharp": [
+    "Стандарты C#",
+    "Нормы C# поверх standards-core",
+    "Расширяет standards-core стандартами C# в .harness/standards/csharp/.",
+  ],
 };
 
 /** The local check of a typed path: no Git, no .harness, nothing is sent. */
