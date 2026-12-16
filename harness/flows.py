@@ -89,6 +89,11 @@ def _is_name(value: object) -> bool:
     return isinstance(value, str) and NAME_PATTERN.fullmatch(value) is not None
 
 
+def _member(value: object, allowed: AbstractSet[str] | Mapping[str, object]) -> bool:
+    """Строка из `allowed`; нестроковое значение — не член и не роняет проверку `in`."""
+    return isinstance(value, str) and value in allowed
+
+
 def _is_relative_path(value: object) -> bool:
     if not isinstance(value, str) or not value.strip():
         return False
@@ -121,7 +126,7 @@ def _validate_resources(value: object) -> tuple[list[str], set[str]]:
     for name, resource in entries.items():
         where = f"resources.{name}"
         problems.extend(_unexpected(where, resource, _RESOURCE_KEYS))
-        if resource.get("kind") not in RESOURCE_KINDS:
+        if not _member(resource.get("kind"), RESOURCE_KINDS):
             problems.append(f"{where}.kind: must be one of {', '.join(sorted(RESOURCE_KINDS))}")
         source = resource.get("source")
         if not isinstance(source, dict):
@@ -177,15 +182,15 @@ def _validate_stage(
 ) -> tuple[list[str], list[str], bool]:
     """Проверить стадию: (проблемы, цели-стадии переходов, есть ли корректный `max_visits`)."""
     kind = stage.get("kind")
-    if kind not in _OUTCOMES:
+    if not isinstance(kind, str) or kind not in _OUTCOMES:
         return [f"{where}.kind: must be one of gate, role"], [], False
     problems = _unexpected(where, stage, _STAGE_KEYS[kind])
     if kind == "role":
-        if stage.get("role") not in roles:
+        if not _member(stage.get("role"), roles):
             problems.append(f"{where}.role: unknown role {_quoted(stage.get('role'))}")
-        if "profile" in stage and stage["profile"] not in profiles:
+        if "profile" in stage and not _member(stage["profile"], profiles):
             problems.append(f"{where}.profile: unknown profile {_quoted(stage['profile'])}")
-    elif stage.get("gate") not in GATES:
+    elif not _member(stage.get("gate"), GATES):
         problems.append(
             f"{where}.gate: unknown gate {_quoted(stage.get('gate'))} "
             f"(allowed: {', '.join(sorted(GATES))})"
@@ -208,9 +213,9 @@ def _validate_stage(
                 f"{where}.on: invalid transition {_quoted(outcome)} "
                 f"(allowed: {', '.join(sorted(allowed))})"
             )
-        elif target in stage_ids:
+        elif _member(target, stage_ids):
             targets.append(str(target))
-        elif target not in TERMINALS:
+        elif not _member(target, TERMINALS):
             problems.append(f"{where}.on.{outcome}: invalid transition target {_quoted(target)}")
     success = SUCCESS_OUTCOME[kind]
     if success not in transitions:
@@ -256,7 +261,7 @@ def _validate_flow(
     start = flow.get("start")
     if "start" not in flow:
         problems.append(f"{where}.start: missing")
-    elif start not in stages:
+    elif not _member(start, stages):
         problems.append(f"{where}.start: invalid start stage {_quoted(start)}")
     edges: dict[str, list[str]] = {}
     limited: set[str] = set()
@@ -316,7 +321,7 @@ def validate_config(data: object, roles: AbstractSet[str]) -> list[str]:
         problems.append("flows: must not be empty")
     if "default_flow" not in data:
         problems.append("default_flow: missing")
-    elif data["default_flow"] not in flows:
+    elif not _member(data["default_flow"], flows):
         problems.append(f"default_flow: unknown flow {_quoted(data['default_flow'])}")
     if not roles and _has_role_stage(flows):
         problems.append(NO_ROLES_PROBLEM)

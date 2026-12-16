@@ -157,3 +157,11 @@ def test_update_keeps_an_existing_flow_file_byte_for_byte(repo: Path) -> None:
     result = harness("update", str(repo))
     assert result.returncode == 0, result.stderr
     assert (repo / FLOWS).read_bytes() == original
+
+
+def test_the_schema_is_installed_next_to_the_flow_file(installed: Path) -> None:
+    """`"$schema": "./flows.schema.json"` из `.harness/flows.json` указывает на установленный файл."""
+    source = Path(__file__).resolve().parents[2] / "harness/project/flows.schema.json"
+    assert (installed / ".harness/flows.schema.json").read_bytes() == source.read_bytes()
+    lock = json.loads((installed / ".harness/harness.lock").read_text(encoding="utf-8"))
+    assert ".harness/flows.schema.json" in lock["files"]

@@ -219,6 +219,56 @@ def test_validate_config_rejects_each_invalid_rule(change, expected: str) -> Non
     assert expected in flows.validate_config(_mutated(change), ROLES)
 
 
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        pytest.param(
+            lambda c: c.update(default_flow=["standard"]),
+            'default_flow: unknown flow ["standard"]',
+            id="default-flow",
+        ),
+        pytest.param(
+            lambda c: c["flows"]["standard"].update(start=["architect"]),
+            'flows.standard.start: invalid start stage ["architect"]',
+            id="start",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(role=["developer"]),
+            'flows.standard.stages.developer.role: unknown role ["developer"]',
+            id="role",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["architect"].update(profile=["backend"]),
+            'flows.standard.stages.architect.profile: unknown profile ["backend"]',
+            id="profile",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"]["on"].update(completed=["review"]),
+            'flows.standard.stages.developer.on.completed: invalid transition target ["review"]',
+            id="transition-target",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(kind=["role"]),
+            "flows.standard.stages.developer.kind: must be one of gate, role",
+            id="stage-kind",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["approve"].update(gate=["human-approval"]),
+            'flows.standard.stages.approve.gate: unknown gate ["human-approval"] '
+            "(allowed: human-approval)",
+            id="gate",
+        ),
+        pytest.param(
+            lambda c: c["resources"]["tdd"].update(kind=["skill"]),
+            "resources.tdd.kind: must be one of agent, rule, skill",
+            id="resource-kind",
+        ),
+    ],
+)
+def test_validate_config_rejects_non_string_values(change, expected: str) -> None:  # type: ignore[no-untyped-def]
+    assert expected in flows.validate_config(_mutated(change), ROLES)
+
+
 def test_validate_config_collects_every_problem_at_once() -> None:
     config = _valid()
     config["version"] = 3
