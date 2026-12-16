@@ -17,6 +17,7 @@ from harness.health.runtime_contract import (
     RUNTIME_HOOK_DRIVER_BY_RUNTIME,
 )
 from harness.orchestration import hook_policy
+from tests.conftest import find_bash
 
 ROOT = Path(__file__).resolve().parents[2]
 ANTIGRAVITY_TEMPLATE = ROOT / "harness/project/antigravity-hooks.json.tmpl"
@@ -97,6 +98,18 @@ def test_antigravity_driver_detect_normalize_and_render() -> None:
         "reason": "Create a feature branch first.",
     }
     assert b"blocked detail" in stderr
+
+    ask_out, _, ask_code = render_output(
+        "antigravity",
+        b"",
+        b"",
+        {"decision": "ask", "remedy": "Confirm action."},
+    )
+    assert ask_code == 0
+    assert json.loads(ask_out.decode("utf-8")) == {
+        "decision": "ask",
+        "reason": "Confirm action.",
+    }
 
     allow_out, _, allow_code = render_output(
         "antigravity", b"ignored", b"", {"decision": "allow"}
@@ -225,7 +238,7 @@ def test_antigravity_scratch_hook_allows_pr_body_without_claude_project_dir(
         }
     )
     ok_proc = subprocess.run(
-        ["bash", str(hook)],
+        [find_bash(), str(hook)],
         input=allowed_payload,
         text=True,
         capture_output=True,
@@ -251,7 +264,7 @@ def test_antigravity_scratch_hook_allows_pr_body_without_claude_project_dir(
         }
     )
     deny_proc = subprocess.run(
-        ["bash", str(hook)],
+        [find_bash(), str(hook)],
         input=denied_payload,
         text=True,
         capture_output=True,

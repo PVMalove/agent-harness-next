@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
 from typing import cast
+from unittest import mock
+
+import pytest
 
 from harness.adapters import antigravity_worker, worker_write_probe
 from harness.adapters.worker_common import Brief
+from harness.orchestration import worktree_session
 from harness.orchestration.adapters import antigravity as antigravity_observable
 
 
@@ -193,3 +198,181 @@ def test_observable_adapter_tool_normalization_and_option_selection() -> None:
         )
         == "reject_once"
     )
+
+
+def test_worker_helpers_resolve_tools_directories_and_staging_guards(tmp_path: Path) -> None:
+    brief = _brief(tmp_path)
+    brief["allowed_tools"] = ["Read", "run_command", "Agent(test-author)", 123]  # type: ignore[list-item]
+    brief["runtime_access"] = {
+        "filesystem": [
+            {"resource": "cache", "access": "write", "path": str(tmp_path / "cache")},
+            {"resource": "repo", "access": "read", "path": str(tmp_path / "repo")},
+        ]
+    }
+    assert antigravity_worker.supervised(brief) is True
+    assert antigravity_worker.is_read_only(cast(Brief, {"allowed_tools": "bad"})) is True
+    tools = antigravity_worker.allowed_antigravity_tools(brief)
+    assert {"read_file", "list_dir", "run_command"} <= tools
+    assert antigravity_worker.check_directories(brief) == [tmp_path / "cache"]
+
+    fake_bin = tmp_path / "agy"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    assert antigravity_worker.resolve_agy(str(fake_bin)) == str(fake_bin)
+    with pytest.raises(ValueError, match="not found"):
+        antigravity_worker.resolve_agy(str(tmp_path / "missing-agy"))
+    with mock.patch("shutil.which", return_value=None):
+        with mock.patch.object(Path, "home", return_value=tmp_path):
+            with pytest.raises(ValueError, match="not found on PATH"):
+                antigravity_worker.resolve_agy("agy-missing")
+            local_bin = tmp_path / ".local" / "bin" / "agy-local"
+            local_bin.parent.mkdir(parents=True)
+            local_bin.write_text("", encoding="utf-8")
+            assert antigravity_worker.resolve_agy("agy-local") == str(local_bin)
+
+    assert antigravity_worker._extract_tool_name({"toolCallId": "edit_file__1"}) == "edit_file"
+    assert antigravity_worker._extract_tool_name({}) == ""
+    assert antigravity_worker._extract_shell_command({"args": {"command": "pytest"}}) == "pytest"
+    assert antigravity_worker._extract_shell_command({"title": "echo hi"}) == "echo hi"
+    paths = antigravity_worker._extract_tool_paths(
+        {
+            "rawInput": {"Path": "a.py"},
+            "args": {"TargetFile": "b.py"},
+            "locations": [{"path": "c.py"}],
+            "content": [{"path": "d.py"}],
+        }
+    )
+    assert paths == ["a.py", "b.py", "c.py", "d.py"]
+
+    assert antigravity_worker._extract_observed_model({"model": "gemini-4-neon-high"}) == "gemini-4-neon-high"
+    assert antigravity_worker._extract_observed_model({}) == ""
+
+    probe_cmd = antigravity_worker.native_write_probe(brief, tmp_path, [tmp_path / "cache"])
+    assert "worker_write_probe.py" in probe_cmd
+
+
+def test_serve_turn_handles_task_permissions_notifications_and_errors(tmp_path: Path) -> None:
+    fake_server = tmp_path / "fake_agy_task_perms.py"
+    fake_server.write_text(
+        """
+import json, sys
+
+turns = 0
+for line in sys.stdin:
+    msg = json.loads(line)
+    req_id = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {
+            "sessionId": "sess-agy-2",
+            "models": {"currentModelId": "gemini-4-neon-high"},
+        }}), flush=True)
+    elif method == "session/prompt":
+        turns += 1
+        if turns == 1:
+            print(json.dumps({"jsonrpc": "2.0", "id": "p-1", "method": "session/request_permission", "params": {
+                "options": [{"optionId": "proceed_once", "kind": "allow_once"}, {"optionId": "cancel", "kind": "reject_once"}],
+                "toolCall": {"name": "run_command", "rawInput": {"CommandLine": "probe-cmd"}},
+            }}), flush=True)
+            assert json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"] == "proceed_once"
+            print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "update": {"sessionUpdate": "tool_call_update", "status": "completed", "rawOutput": """ + json.dumps(worker_write_probe.SUCCESS) + """}
+            }}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
+        else:
+            # Allowed tool during task turn.
+            print(json.dumps({"jsonrpc": "2.0", "id": "t-allow", "method": "session/request_permission", "params": {
+                "options": [{"optionId": "proceed_once", "kind": "allow_once"}, {"optionId": "cancel", "kind": "reject_once"}],
+                "toolCall": {"name": "read_file", "rawInput": {"Path": "README.md"}},
+            }}), flush=True)
+            assert json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"] == "proceed_once"
+            # Disallowed tool during task turn.
+            print(json.dumps({"jsonrpc": "2.0", "id": "t-deny", "method": "session/request_permission", "params": {
+                "options": [{"optionId": "proceed_once", "kind": "allow_once"}, {"optionId": "cancel", "kind": "reject_once"}],
+                "toolCall": {"name": "web_fetch", "rawInput": {"url": "https://example.invalid"}},
+            }}), flush=True)
+            assert json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"] == "cancel"
+            # Unsupported host request must receive -32601.
+            print(json.dumps({"jsonrpc": "2.0", "id": "t-unk", "method": "host/unknown", "params": {}}), flush=True)
+            assert json.loads(sys.stdin.readline())["error"]["code"] == -32601
+            # Various notifications.
+            print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "hidden"}}
+            }}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "update": {"sessionUpdate": "tool_call", "name": "read_file"}
+            }}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "update": {"sessionUpdate": "tool_call_update", "name": "read_file", "status": "completed"}
+            }}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": "task complete"}}
+            }}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    brief = _brief(tmp_path)
+    events: list[dict[str, str]] = []
+    receipt = tmp_path / "receipt2.json"
+    job: antigravity_worker.Job = {
+        "command": [sys.executable, "-u", str(fake_server)],
+        "probe": "probe-cmd",
+        "prompt": "run task",
+        "brief": brief,
+        "worktree": str(tmp_path),
+    }
+    code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
+    assert code == 0
+    assert any(e["kind"] == "tool" and e["text"] == "read_file" for e in events)
+    assert any(e["kind"] == "tool-result" and "completed" in e["text"] for e in events)
+    assert any(e["kind"] == "output" and e["text"] == "task complete" for e in events)
+    assert not any("hidden" in e.get("text", "") for e in events)
+
+
+def test_serve_turn_reports_early_exit_failure_in_receipt(tmp_path: Path) -> None:
+    crashing = tmp_path / "crash_agy.py"
+    crashing.write_text("import sys; sys.stderr.write('boom\\n'); raise SystemExit(7)\n", encoding="utf-8")
+    brief = _brief(tmp_path)
+    events: list[dict[str, str]] = []
+    receipt = tmp_path / "crash-receipt.json"
+    job: antigravity_worker.Job = {
+        "command": [sys.executable, "-u", str(crashing)],
+        "probe": "probe-cmd",
+        "prompt": "run task",
+        "brief": brief,
+        "worktree": str(tmp_path),
+    }
+    code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
+    assert code != 0
+    saved = json.loads(receipt.read_text(encoding="utf-8"))
+    assert saved["ready"] is False
+    assert "exited with 7" in str(saved.get("error", ""))
+
+
+def test_worktree_session_prepares_antigravity_command(tmp_path: Path) -> None:
+    wt = tmp_path / "wt"
+    d1 = tmp_path / "state"
+    cmd = worktree_session._antigravity_command(wt, [wt, d1, d1], "check now")
+    assert cmd == ["agy", "--add-dir", str(wt), "--add-dir", str(d1), "-i", "check now"]
+
+    repo = tmp_path / "repo"
+    (repo / ".harness" / "orchestration" / "state").mkdir(parents=True)
+    (repo / ".harness" / ".sandboxes" / "scratch" / "inbox").mkdir(parents=True)
+    wt.mkdir(parents=True)
+    args = argparse.Namespace(
+        repo=str(repo),
+        worktree=str(wt),
+        runtime="antigravity",
+        launch=False,
+        state_dir=None,
+        network_access=None,
+    )
+    with mock.patch.object(worktree_session, "_session_worktree", return_value=wt):
+        result = worktree_session.prepare_session(args)
+    assert result["worktree"] == str(wt)
+    argv = result["argv"]
+    assert isinstance(argv, list) and argv[0] == "agy"
+    assert "--add-dir" in argv
+
