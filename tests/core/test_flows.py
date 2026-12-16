@@ -1,0 +1,322 @@
+"""Контракт `.harness/flows.json`: валидатор, выбор flow и зеркало JSON Schema (`harness/flows.py`)."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from harness import flows, skill_profiles
+from harness.json_types import JsonObject
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+ROLES = frozenset({"architect", "developer", "code-review"})
+
+
+def _valid() -> JsonObject:
+    return {
+        "$schema": "./flows.schema.json",
+        "version": 1,
+        "default_flow": "standard",
+        "resources": {
+            "tdd": {"kind": "skill", "source": {"type": "local", "path": ".harness/skills/tdd"}},
+        },
+        "profiles": {"backend": {"resources": ["tdd"]}},
+        "flows": {
+            "standard": {
+                "start": "architect",
+                "stages": {
+                    "architect": {
+                        "kind": "role",
+                        "role": "architect",
+                        "profile": "backend",
+                        "max_visits": 3,
+                        "on": {"completed": "approve"},
+                    },
+                    "approve": {
+                        "kind": "gate",
+                        "gate": "human-approval",
+                        "max_visits": 3,
+                        "on": {"approved": "developer", "rejected": "architect"},
+                    },
+                    "developer": {
+                        "kind": "role",
+                        "role": "developer",
+                        "max_visits": 3,
+                        "on": {"completed": "review"},
+                    },
+                    "review": {
+                        "kind": "role",
+                        "role": "code-review",
+                        "max_visits": 3,
+                        "on": {"completed": "end", "changes_requested": "developer"},
+                    },
+                },
+            },
+            "quick": {
+                "start": "developer",
+                "stages": {
+                    "developer": {"kind": "role", "role": "developer", "on": {"completed": "halt"}},
+                },
+            },
+        },
+    }
+
+
+def _stages(config: JsonObject) -> JsonObject:
+    stages: JsonObject = config["flows"]["standard"]["stages"]
+    return stages
+
+
+def test_validate_config_accepts_the_reference_file() -> None:
+    assert flows.validate_config(_valid(), ROLES) == []
+
+
+def _mutated(change) -> dict[str, object]:  # type: ignore[no-untyped-def]
+    config = copy.deepcopy(_valid())
+    change(config)
+    return config
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(role="tester"),
+            "flows.standard.stages.developer.role: unknown role 'tester'",
+            id="unknown-role",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["architect"].update(profile="frontend"),
+            "flows.standard.stages.architect.profile: unknown profile 'frontend'",
+            id="unknown-profile",
+        ),
+        pytest.param(
+            lambda c: c["profiles"]["backend"].update(resources=["tdd", "lint"]),
+            "profiles.backend.resources: unknown resource 'lint'",
+            id="unknown-resource",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["review"]["on"].update(merged="end"),
+            "flows.standard.stages.review.on: invalid transition 'merged' "
+            "(allowed: blocked, changes_requested, completed, failed)",
+            id="invalid-transition-outcome",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["review"]["on"].update(completed="deploy"),
+            "flows.standard.stages.review.on.completed: invalid transition target 'deploy'",
+            id="invalid-transition-target",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(on={"failed": "halt"}),
+            "flows.standard.stages.developer.on: success outcome 'completed' requires a transition",
+            id="missing-success-transition",
+        ),
+        pytest.param(
+            lambda c: c["flows"]["standard"].update(start="planner"),
+            "flows.standard.start: invalid start stage 'planner'",
+            id="invalid-start",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].pop("max_visits"),
+            "flows.standard.stages.developer: stage on a cycle requires max_visits",
+            id="missing-loop-limit",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(max_visits=0),
+            "flows.standard.stages.developer.max_visits: max_visits must be an integer 1..100",
+            id="zero-loop-limit",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(max_visits=101),
+            "flows.standard.stages.developer.max_visits: max_visits must be an integer 1..100",
+            id="too-large-loop-limit",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["developer"].update(max_visits=True),
+            "flows.standard.stages.developer.max_visits: max_visits must be an integer 1..100",
+            id="bool-loop-limit",
+        ),
+        pytest.param(
+            lambda c: _stages(c).update(
+                orphan={"kind": "role", "role": "developer", "on": {"completed": "end"}}
+            ),
+            "flows.standard.stages.orphan: unreachable stage",
+            id="unreachable-stage",
+        ),
+        pytest.param(
+            lambda c: c.update(version=2),
+            "version: unsupported version 2 (supported: 1)",
+            id="unsupported-version",
+        ),
+        pytest.param(
+            lambda c: c.update(version=True),
+            "version: unsupported version true (supported: 1)",
+            id="bool-version",
+        ),
+        pytest.param(
+            lambda c: c.pop("version"),
+            "version: missing (supported: 1)",
+            id="missing-version",
+        ),
+        pytest.param(
+            lambda c: c.pop("default_flow"),
+            "default_flow: missing",
+            id="missing-default",
+        ),
+        pytest.param(
+            lambda c: c.update(default_flow="nightly"),
+            "default_flow: unknown flow 'nightly'",
+            id="unknown-default",
+        ),
+        pytest.param(
+            lambda c: c.update(extra=1),
+            "flows.json: unexpected key 'extra'",
+            id="unexpected-top-level-key",
+        ),
+        pytest.param(
+            lambda c: c["resources"]["tdd"].update(kind="hook"),
+            "resources.tdd.kind: must be one of agent, rule, skill",
+            id="unknown-resource-kind",
+        ),
+        pytest.param(
+            lambda c: c["resources"]["tdd"]["source"].update(path="../outside"),
+            "resources.tdd.source.path: must be a relative path inside the project",
+            id="resource-path-escape",
+        ),
+        pytest.param(
+            lambda c: c["resources"]["tdd"]["source"].update(path="/etc/skills"),
+            "resources.tdd.source.path: must be a relative path inside the project",
+            id="resource-path-absolute",
+        ),
+        pytest.param(
+            lambda c: c["resources"]["tdd"]["source"].update(type="git"),
+            "resources.tdd.source.type: must be 'local'",
+            id="resource-source-git",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["approve"].update(gate="auto-approval"),
+            "flows.standard.stages.approve.gate: unknown gate 'auto-approval' "
+            "(allowed: human-approval)",
+            id="unknown-gate",
+        ),
+        pytest.param(
+            lambda c: _stages(c)["approve"]["on"].update(completed="end"),
+            "flows.standard.stages.approve.on: invalid transition 'completed' "
+            "(allowed: approved, rejected)",
+            id="role-outcome-on-gate",
+        ),
+        pytest.param(
+            lambda c: _stages(c).update(end={"kind": "role", "role": "developer"}),
+            "flows.standard.stages: reserved name 'end'",
+            id="reserved-stage-name",
+        ),
+    ],
+)
+def test_validate_config_rejects_each_invalid_rule(change, expected: str) -> None:  # type: ignore[no-untyped-def]
+    assert expected in flows.validate_config(_mutated(change), ROLES)
+
+
+def test_validate_config_collects_every_problem_at_once() -> None:
+    config = _valid()
+    config["version"] = 3
+    _stages(config)["developer"]["role"] = "tester"
+    config["flows"]["standard"]["start"] = "planner"
+    problems = flows.validate_config(config, ROLES)
+    assert "version: unsupported version 3 (supported: 1)" in problems
+    assert "flows.standard.stages.developer.role: unknown role 'tester'" in problems
+    assert "flows.standard.start: invalid start stage 'planner'" in problems
+
+
+def test_validate_config_names_missing_role_manifests_once() -> None:
+    problems = flows.validate_config(_valid(), frozenset())
+    assert problems.count(flows.NO_ROLES_PROBLEM) == 1
+    assert "flows.quick.stages.developer.role: unknown role 'developer'" in problems
+
+
+def test_validate_config_rejects_a_non_object() -> None:
+    assert flows.validate_config(["flows"], ROLES) == ["flows.json: must be a JSON object"]
+
+
+def _write(repo: Path, config: object) -> None:
+    (repo / ".harness").mkdir(parents=True, exist_ok=True)
+    (repo / flows.CONFIG_REL).write_text(json.dumps(config), encoding="utf-8")
+
+
+def _install_roles(repo: Path) -> None:
+    roles = repo / ".harness/orchestration/roles"
+    roles.mkdir(parents=True)
+    for name in (*ROLES, "common"):
+        (roles / f"{name}.md").write_text("# role\n", encoding="utf-8")
+
+
+def test_select_flow_without_a_file_keeps_the_builtin_pipeline(tmp_path: Path) -> None:
+    assert flows.select_flow(tmp_path, None) is None
+    assert flows.check(tmp_path) is None
+
+
+def test_select_flow_without_a_file_rejects_an_explicit_flow(tmp_path: Path) -> None:
+    with pytest.raises(flows.FlowConfigError, match="quick"):
+        flows.select_flow(tmp_path, "quick")
+
+
+def test_select_flow_prefers_the_explicit_flow_over_the_default(tmp_path: Path) -> None:
+    _install_roles(tmp_path)
+    _write(tmp_path, _valid())
+    default = flows.select_flow(tmp_path, None)
+    explicit = flows.select_flow(tmp_path, "quick")
+    assert default is not None and (default.name, default.selected_by) == ("standard", "default")
+    assert explicit is not None and (explicit.name, explicit.selected_by) == ("quick", "explicit")
+    assert explicit.flow["start"] == "developer"
+
+
+def test_select_flow_validates_the_file_even_with_an_explicit_flow(tmp_path: Path) -> None:
+    _install_roles(tmp_path)
+    config = _valid()
+    config["default_flow"] = "nightly"
+    _write(tmp_path, config)
+    with pytest.raises(flows.FlowConfigError, match="default_flow: unknown flow 'nightly'"):
+        flows.select_flow(tmp_path, "quick")
+
+
+def test_select_flow_rejects_an_unknown_explicit_flow(tmp_path: Path) -> None:
+    _install_roles(tmp_path)
+    _write(tmp_path, _valid())
+    with pytest.raises(flows.FlowConfigError, match="unknown flow 'nightly'"):
+        flows.select_flow(tmp_path, "nightly")
+
+
+def test_check_reports_invalid_json(tmp_path: Path) -> None:
+    (tmp_path / ".harness").mkdir()
+    (tmp_path / flows.CONFIG_REL).write_text("{", encoding="utf-8")
+    problems = flows.check(tmp_path)
+    assert problems is not None and problems[0].startswith("flows.json: invalid JSON")
+
+
+def test_hand_written_validator_mirrors_the_json_schema() -> None:
+    schema = json.loads(
+        (_REPO_ROOT / "harness/project/flows.schema.json").read_text(encoding="utf-8")
+    )
+    definitions = schema["definitions"]
+    assert schema["additionalProperties"] is False
+    assert set(schema["properties"]) == flows.TOP_LEVEL_KEYS
+    assert set(schema["required"]) == {"version", "default_flow", "flows"}
+    assert schema["properties"]["version"]["const"] == flows.SUPPORTED_VERSION
+    assert definitions["name"]["pattern"] == skill_profiles.NAME_PATTERN.pattern
+    assert set(definitions["resource"]["properties"]["kind"]["enum"]) == flows.RESOURCE_KINDS
+    assert set(definitions["gateStage"]["properties"]["gate"]["enum"]) == flows.GATES
+    assert set(definitions["roleStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(
+        flows.ROLE_OUTCOMES
+    )
+    assert set(definitions["gateStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(
+        flows.GATE_OUTCOMES
+    )
+    assert set(definitions["roleStage"]["properties"]) == flows.ROLE_STAGE_KEYS
+    assert set(definitions["gateStage"]["properties"]) == flows.GATE_STAGE_KEYS
+    assert set(definitions["flow"]["properties"]) == flows.FLOW_KEYS
+    assert definitions["flow"]["properties"]["stages"]["maxProperties"] == flows.MAX_STAGES
+    visits = definitions["maxVisits"]
+    assert (visits["minimum"], visits["maximum"]) == (1, flows.MAX_VISITS)
+    assert set(definitions["target"]["anyOf"][1]["enum"]) == flows.TERMINALS
