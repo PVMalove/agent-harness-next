@@ -688,3 +688,12 @@ detection = "`assess_risk` in `harness/orchestration/workflow/risk.py` checks `_
 recovery = "abandon the follow-up batch and create a superseding batch (batch create --supersedes) so batch_base falls back to the integration base, then run verification, risk, review, QA and publish again"
 test = "tests/fmea/test_verification_route_empty_risk_diff_recovery.py::test_verification_route_empty_risk_diff_recovers_with_superseding_batch"
 residual_risk = "a follow-up batch for an out-of-band commit still cannot register that commit without a superseding batch"
+
+[[failure_mode]]
+id = "b859759a-4b6c-4b96-a11e-b1c9715f6a28"
+title = "antigravity-write-probe-unverified"
+mode = "`antigravity_worker.py` exits during `_run_probe_turn` because the Antigravity CLI probe command failed with a non-zero exit code (for example exit code 127 or Errno 30 Read-only file system under Antigravity terminal sandbox) or ended without printing the write-probe success marker."
+detection = "`_run_probe_turn` in `harness/adapters/antigravity_worker.py` inspects `rawOutput.exit_code`, redacted `tool_call_update` output, `agent_message_chunk` text, observed tool names, and `stopReason`, raises `WriteProbeError`, and prints `FMEA: b859759a-4b6c-4b96-a11e-b1c9715f6a28 (antigravity-write-probe-unverified)` with the redacted diagnostics."
+recovery = "inspect the redacted probe diagnostics (exit_code, tool_output, cli_message), disable Antigravity terminal sandbox or grant write access to the reported worktree, inbox, and .git directories for the selected --agy-bin profile, and retry the dispatch"
+test = "tests/fmea/test_antigravity_write_probe_unverified_recovery.py::test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers"
+residual_risk = "a profile-level Antigravity terminal sandbox or quota refusal in an external --agy-bin wrapper still blocks startup until the operator updates that profile or switches runtime."

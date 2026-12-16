@@ -376,3 +376,117 @@ def test_worktree_session_prepares_antigravity_command(tmp_path: Path) -> None:
     assert isinstance(argv, list) and argv[0] == "agy"
     assert "--add-dir" in argv
 
+
+def test_serve_turn_probe_nonzero_exit_code_reports_redacted_diagnostics_and_fmea(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_server = tmp_path / "fake_agy_probe_127.py"
+    fake_server.write_text(
+        """
+import json, sys
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    req_id = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {
+            "sessionId": "sess-agy-127",
+            "models": {"currentModelId": "gemini-4-neon-high"},
+        }}), flush=True)
+    elif method == "session/prompt":
+        print(json.dumps({"jsonrpc": "2.0", "id": "p-1", "method": "session/request_permission", "params": {
+            "options": [{"optionId": "proceed_once", "kind": "allow_once"}],
+            "toolCall": {"name": "run_command", "rawInput": {"CommandLine": "probe-cmd"}},
+        }}), flush=True)
+        assert json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"] == "proceed_once"
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "name": "run_command",
+                "status": "completed",
+                "rawOutput": {
+                    "exit_code": 127,
+                    "output": "bash: line 1: /repo/.harness/.venv/bin/python: No such file or directory",
+                },
+            }
+        }}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    brief = _brief(tmp_path)
+    receipt = tmp_path / "probe-127-receipt.json"
+    job: antigravity_worker.Job = {
+        "command": [sys.executable, "-u", str(fake_server)],
+        "probe": "probe-cmd",
+        "prompt": "run task",
+        "brief": brief,
+        "worktree": str(tmp_path),
+    }
+    code = antigravity_worker.serve_turn(job, emit=None, receipt=receipt)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "exit_code=127" in err
+    assert "No such file or directory" in err
+    fmea_id, fmea_title = antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA
+    assert f"REMEDY: {antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY}" in err
+    assert f"FMEA: {fmea_id} ({fmea_title})" in err
+    saved = json.loads(receipt.read_text(encoding="utf-8"))
+    assert saved["ready"] is False
+    assert saved["fmea"] == fmea_id
+
+
+def test_serve_turn_probe_uncalled_includes_redacted_cli_message_and_stop_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_server = tmp_path / "fake_agy_probe_uncalled.py"
+    fake_server.write_text(
+        """
+import json, sys
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    req_id = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {
+            "sessionId": "sess-agy-uncalled",
+            "models": {"currentModelId": "gemini-4-neon-high"},
+        }}), flush=True)
+    elif method == "session/prompt":
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"text": "Quota refused for token sk-supersecretvalue123456"},
+            }
+        }}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    brief = _brief(tmp_path)
+    receipt = tmp_path / "probe-uncalled-receipt.json"
+    job: antigravity_worker.Job = {
+        "command": [sys.executable, "-u", str(fake_server)],
+        "probe": "probe-cmd",
+        "prompt": "run task",
+        "brief": brief,
+        "worktree": str(tmp_path),
+    }
+    code = antigravity_worker.serve_turn(job, emit=None, receipt=receipt)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "probe_called=False" in err
+    assert "probe_verified=False" in err
+    assert "stop_reason='end_turn'" in err
+    assert "Quota refused for token <redacted>" in err
+    assert "sk-supersecretvalue123456" not in err
+    fmea_id, fmea_title = antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA
+    assert f"FMEA: {fmea_id} ({fmea_title})" in err
+
+

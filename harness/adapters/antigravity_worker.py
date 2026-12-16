@@ -48,6 +48,20 @@ STARTUP_CHECK_SECONDS = 20
 WRITE_PROBE_TIMEOUT_SECONDS = 45
 POST_READY_CHECK_SECONDS = 3
 STDERR_TAIL_LINES = 40
+ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA = (
+    "b859759a-4b6c-4b96-a11e-b1c9715f6a28",
+    "antigravity-write-probe-unverified",
+)
+ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY = (
+    "inspect the redacted probe diagnostics (exit_code, tool_output, cli_message), "
+    "disable Antigravity terminal sandbox or grant write access to the reported "
+    "worktree, inbox, and .git directories for the selected --agy-bin profile, "
+    "and retry the dispatch"
+)
+
+
+class WriteProbeError(ValueError):
+    """Raised when the Antigravity ACP write-probe turn fails or stays unverified."""
 
 HARNESS_WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 ANTIGRAVITY_WRITE_TOOLS = frozenset({"write_file", "edit_file"})
@@ -600,6 +614,9 @@ def _run_probe_turn(
     probe_called = False
     probe_verified = False
     probe_refusal: list[str] = []
+    observed_tools: list[str] = []
+    probe_outputs: list[str] = []
+    probe_messages: list[str] = []
 
     def handle_request(message: dict[str, object]) -> dict[str, object] | None:
         if message.get("method") != "session/request_permission":
@@ -629,34 +646,55 @@ def _run_probe_turn(
         if not isinstance(update, dict):
             return
         update_type = update.get("sessionUpdate")
-        if update_type == "tool_call":
-            if _extract_tool_name(update) in ANTIGRAVITY_SHELL_TOOLS:
+        if update_type == "agent_message_chunk":
+            chunk = _extract_update_text(update.get("content"))
+            if chunk and len(probe_messages) < 32:
+                probe_messages.append(chunk)
+        elif update_type == "tool_call":
+            tool_name = _extract_tool_name(update)
+            if tool_name and tool_name not in observed_tools and len(observed_tools) < 8:
+                observed_tools.append(tool_name)
+            if tool_name in ANTIGRAVITY_SHELL_TOOLS:
                 probe_called = True
         elif update_type == "tool_call_update":
             text = _extract_update_text(update.get("content"))
             raw_output = update.get("rawOutput")
+            exit_code: int | None = None
             if isinstance(raw_output, str):
                 text = f"{text}\n{raw_output}" if text else raw_output
             elif isinstance(raw_output, dict):
+                raw_code = raw_output.get("exit_code")
+                if isinstance(raw_code, int) and not isinstance(raw_code, bool):
+                    exit_code = raw_code
                 for key in ("stdout", "stderr", "output", "text"):
                     val = raw_output.get(key)
                     if isinstance(val, str):
                         text = f"{text}\n{val}" if text else val
             lines = text.splitlines()
-            if worker_write_probe.SUCCESS in lines and update.get("status") != "failed":
+            if (
+                worker_write_probe.SUCCESS in lines
+                and update.get("status") != "failed"
+                and (exit_code is None or exit_code == 0)
+            ):
                 probe_verified = True
             for line in lines:
                 if line.startswith("write probe refused: "):
                     probe_refusal.append(line)
-            if update.get("status") == "failed" and not probe_refusal:
-                detail = worker_write_probe.safe_detail(text) or "tool_call_update failed"
-                probe_refusal.append(detail)
+            if text.strip():
+                probe_outputs.append(worker_write_probe.safe_detail(text, limit=300))
+            failed_exit = exit_code is not None and exit_code != 0
+            if (update.get("status") == "failed" or failed_exit) and not probe_refusal:
+                detail = worker_write_probe.safe_detail(text, limit=300) or "tool_call_update failed"
+                if failed_exit:
+                    probe_refusal.append(f"exit_code={exit_code}: {detail}")
+                else:
+                    probe_refusal.append(detail)
 
     probe_prompt = (
         "Run exactly this command once using your native run_command tool. "
         "Then end this turn.\n" + probe_command
     )
-    client.request(
+    turn_result = client.request(
         "session/prompt",
         {"sessionId": session_id, "prompt": [{"type": "text", "text": probe_prompt}]},
         timeout=WRITE_PROBE_TIMEOUT_SECONDS,
@@ -664,11 +702,27 @@ def _run_probe_turn(
         on_request=handle_request,
     )
     if probe_refusal:
-        detail = worker_write_probe.safe_detail("; ".join(probe_refusal))
-        raise ValueError(f"native write probe failed: {detail[:1200]}")
+        detail = worker_write_probe.safe_detail("; ".join(probe_refusal), limit=1000, keep_head=True)
+        raise WriteProbeError(f"native write probe failed: {detail}")
     if not probe_called or not probe_verified:
-        raise ValueError(
-            "Antigravity CLI did not prove native write access via worker_write_probe.py"
+        diag: list[str] = [
+            f"probe_called={probe_called}",
+            f"probe_verified={probe_verified}",
+        ]
+        stop_reason = turn_result.get("stopReason")
+        if isinstance(stop_reason, str) and stop_reason:
+            diag.append(f"stop_reason={stop_reason!r}")
+        if observed_tools:
+            diag.append(f"tools={','.join(observed_tools)}")
+        if probe_outputs:
+            diag.append(f"tool_output={probe_outputs[-1]!r}")
+        if probe_messages:
+            joined = worker_write_probe.safe_detail("".join(probe_messages), limit=300, keep_head=True)
+            if joined:
+                diag.append(f"cli_message={joined!r}")
+        raise WriteProbeError(
+            "Antigravity CLI did not prove native write access via worker_write_probe.py "
+            f"({'; '.join(diag)})"
         )
 
 
@@ -835,10 +889,33 @@ def serve_turn(
         TypeError,
         subprocess.SubprocessError,
     ) as exc:
-        safe_error = worker_write_probe.safe_detail(str(exc)) or "worker failed"
+        is_write_probe_failure = isinstance(exc, WriteProbeError)
+        safe_error = (
+            worker_write_probe.safe_detail(
+                str(exc),
+                limit=1200 if is_write_probe_failure else worker_write_probe.DETAIL_CHARACTERS,
+                keep_head=is_write_probe_failure,
+            )
+            or "worker failed"
+        )
         if receipt is not None and not receipt.exists():
-            write_receipt(receipt, {"ready": False, "error": safe_error})
+            receipt_payload: dict[str, object] = {"ready": False, "error": safe_error}
+            if is_write_probe_failure:
+                receipt_payload["fmea"] = ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA[0]
+            write_receipt(receipt, receipt_payload)
         print(f"antigravity worker failed: {safe_error}", file=sys.stderr, flush=True)
+        if is_write_probe_failure:
+            print(
+                f"REMEDY: {ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY}",
+                file=sys.stderr,
+                flush=True,
+            )
+            print(
+                f"FMEA: {ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA[0]} "
+                f"({ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA[1]})",
+                file=sys.stderr,
+                flush=True,
+            )
         return exit_status(exc.code) if isinstance(exc, WorkerExited) else 1
     finally:
         if client is not None:
