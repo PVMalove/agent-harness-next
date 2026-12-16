@@ -16,6 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.adapters import worktree_profile_lock
 from harness.health.project_files import DISCOVERY_LINKS, git_command
 from harness.json_types import JsonObject
 from harness.skill_profiles import (
@@ -200,9 +201,20 @@ def _skip_worktree_flag(worktree: Path, relative: str) -> bool | None:
 
 
 def _state_path(worktree: Path) -> Path:
-    """Файл исходного состояния в собственном git-каталоге worktree: Git его не показывает."""
-    git_dir = _git_output(worktree, CHECKOUT_REMEDY, "rev-parse", "--absolute-git-dir").strip()
-    return Path(git_dir) / STATE_NAME
+    """Файл исходного состояния в собственном git-каталоге worktree: Git его не показывает.
+
+    Отказ, если к worktree применён профиль ресурсов `harness worktree-profile` (#1165): его
+    корни — каталоги с управляемыми ссылками, и переключение корня целиком их сломало бы.
+    """
+    git_dir = Path(
+        _git_output(worktree, CHECKOUT_REMEDY, "rev-parse", "--absolute-git-dir").strip()
+    )
+    if (git_dir / worktree_profile_lock.MANIFEST_NAME).exists():
+        raise WorktreeSkillsError(
+            f"harness worktree-profile applied a resource profile to '{worktree}'",
+            remedy=f"run harness worktree-profile <repo> {worktree} --reset and repeat the command",
+        )
+    return git_dir / STATE_NAME
 
 
 def _write_state(path: Path, links: dict[str, LinkState]) -> None:

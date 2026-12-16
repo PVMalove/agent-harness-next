@@ -104,6 +104,42 @@ def skip_reason(brief: Mapping[str, object], environ: Mapping[str, str]) -> str 
     return None
 
 
+def require_profile_settled(main: Path, worktree: Path, *, role_profile: bool) -> None:
+    """Refuse a launch while a worktree profile switch runs or after an interrupted one (#1165).
+
+    Only reads the switch files of `worktree_profile_lock`. A role profile session switches whole
+    discovery roots, so `role_profile=True` also refuses a worktree with an applied profile.
+    """
+    # Imported here: the coordinator loads this module by path to restore sessions, without the
+    # adapter directory on sys.path.
+    if __package__:
+        from . import worktree_profile_lock as profile_lock
+    else:
+        import worktree_profile_lock as profile_lock  # type: ignore[import-not-found,no-redef]
+
+    git_directory = profile_lock.git_dir(worktree)
+    if git_directory is None:
+        return
+    command = f"harness worktree-profile {main} {worktree}"
+    if profile_lock.busy(git_directory):
+        raise SkillSessionError(
+            f"a worktree profile switch is in progress in '{worktree}'",
+            remedy=f"wait until {command} finishes, then send the dispatch again",
+        )
+    if (git_directory / profile_lock.JOURNAL_NAME).exists():
+        raise SkillSessionError(
+            f"an interrupted worktree profile switch left "
+            f"'{git_directory / profile_lock.JOURNAL_NAME}'",
+            remedy=f"run {command} --recover, then send the dispatch again",
+        )
+    if role_profile and (git_directory / profile_lock.MANIFEST_NAME).exists():
+        raise SkillSessionError(
+            f"worktree '{worktree}' has an applied resource profile, and the role skill "
+            "profile of the brief switches whole discovery roots",
+            remedy=f"run {command} --reset, then send the dispatch again",
+        )
+
+
 def verify_brief(main: Path, brief: Mapping[str, object]) -> None:
     """Check a brief's snapshot without writing; a dry run refuses what a launch would refuse."""
     if "skill_profile" in brief:

@@ -146,8 +146,8 @@ def _validate_profiles(value: object, resources: AbstractSet[str]) -> tuple[list
         where = f"profiles.{name}"
         problems.extend(_unexpected(where, profile, _PROFILE_KEYS))
         items = profile.get("resources")
-        if not isinstance(items, list) or not items:
-            problems.append(f"{where}.resources: must be a non-empty array of resource ids")
+        if not isinstance(items, list):
+            problems.append(f"{where}.resources: must be an array of resource ids")
             continue
         seen: set[str] = set()
         for item in items:

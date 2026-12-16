@@ -27,6 +27,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `branch-delete` | Deletes the local branch of a merged ticket: the branch matches `branch_pattern`, no worktree has it checked out, and its tip is reachable from `refs/remotes/origin/*` or is the head of a merged PR/MR; a refusal names the unmet condition | yes |
 | `worktree-venv` | Links an issue worktree's `.harness/.venv` to the main checkout's venv when `uv.lock` and `pyproject.toml` match | yes |
 | `worktree-skills` | Points a user worktree's `.claude/skills` and `.agents/skills` links at the main checkout's `interactive` profile; `--clear` restores the original links | yes, in the worktree |
+| `worktree-profile` | Gives a worktree individual managed links of a `.harness/flows.json` profile's resources (`--profile`), returns the full set (`--reset`), or finishes an interrupted switch (`--recover`) | yes, in the worktree |
 | `self-update` | Moves the harness clone this CLI runs from to the latest commit of an `origin` branch (`--ref`, default `origin/HEAD`); takes no `<repo>` | yes, in the harness clone |
 | `uninstall` | Plan and full removal of harness from the project | only with `--apply` |
 | `console` | Interactive console: TUI; `--web` starts a server | through the selected commands |
@@ -166,6 +167,24 @@ when Git neither tracks nor ignores a link path. Without an `interactive` profil
 `.harness/skill-profiles.json` it reports so, exits with code 0, and leaves the links untouched.
 SessionStart does not run the command. A profile narrows the startup context, not access: an agent can
 still read any `SKILL.md`.
+
+## worktree-profile
+
+`harness worktree-profile <repo> <worktree> (--profile <name> | --reset | --recover)` manually applies
+a resource profile from `profiles` in `<repo>/.harness/flows.json` to a registered worktree. Each
+resource gets an individual managed link: a skill in `.claude/skills` and `.agents/skills`, a rule in
+`.claude/rules`, an agent in `.claude/agents`; all four roots become directories, so an empty profile
+leaves them empty. A repeated run with the same profile answers `unchanged`. `--reset` removes the
+managed links and returns the roots to their original state, and `--recover` brings an interrupted
+switch to the previous or the new profile.
+
+The answer is JSON with `status` (`applied`, `unchanged`, `reset`, `not_applied`, `recovered` or
+`refused`), `worktree`, `profile` and `links`. Before the first write the command validates the whole
+`flows.json` and refuses with code 1 and a `remedy` when the profile is unknown, a resource source is
+missing, a user entry takes the name of a future link, a root is a foreign link or a worker session
+link, Git does not ignore a link path, another switch runs, `worktree-skills` is applied to the
+worktree, or the journal of an interrupted switch belongs to another host. See
+[Worktree resource profile](../agents/worktrees.md#worktree-resource-profile) for details.
 
 ## Project memory
 
