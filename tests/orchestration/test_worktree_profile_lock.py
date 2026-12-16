@@ -116,7 +116,7 @@ def test_a_role_profile_session_is_refused_over_an_applied_worktree_profile(
 def test_an_adapter_dry_run_refuses_a_worktree_with_an_interrupted_switch(
     main: Path, worktree: Path, git_dir: Path, runtime: str
 ) -> None:
-    brief = {
+    brief: dict[str, object] = {
         "dispatch_id": "dispatch-test",
         "skill_profile": {"name": "dev", "skills": [{"name": "alpha", "sha256": skill(main, "alpha")}]},
         "skill_profile_sha256": "0" * 64,

@@ -83,7 +83,7 @@ from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
 from harness import skill_profiles
-from harness import worktree_skills
+from harness import worktree_profiles, worktree_skills
 from harness import context_budget
 from harness.seed_install import (
     FORCED_REASON as FORCED_REASON,
@@ -1968,6 +1968,26 @@ def cmd_worktree_skills(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_worktree_profile(args: argparse.Namespace) -> int:
+    """Apply a flows.json resource profile to a worktree, reset it, or recover a switch."""
+    repo, worktree = Path(args.repo), Path(args.worktree)
+    try:
+        if args.reset:
+            result = worktree_profiles.reset_profile(repo, worktree)
+        elif args.recover:
+            result = worktree_profiles.recover_profile(repo, worktree)
+        else:
+            result = worktree_profiles.apply_profile(repo, worktree, args.profile)
+    except skill_profiles.SkillProfileError as exc:
+        result = {"status": "refused", "reason": exc.message, "remedy": exc.remedy}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1
+    except OSError as exc:
+        fail(f"cannot switch the worktree profile links: {exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_self_update(args: argparse.Namespace) -> int:
     """Move this harness source checkout to the latest commit of an `origin` branch."""
     try:
@@ -2164,6 +2184,26 @@ def parser() -> argparse.ArgumentParser:
         help="restore the worktree's original discovery links and index flags",
     )
     worktree_skills.set_defaults(func=cmd_worktree_skills)
+
+    worktree_profile = commands.add_parser(
+        "worktree-profile",
+        help="give a worktree individual discovery links of a .harness/flows.json resource profile",
+    )
+    worktree_profile.add_argument("repo")
+    worktree_profile.add_argument("worktree")
+    profile_action = worktree_profile.add_mutually_exclusive_group(required=True)
+    profile_action.add_argument("--profile", help="the profile from .harness/flows.json to apply")
+    profile_action.add_argument(
+        "--reset",
+        action="store_true",
+        help="remove the managed links and return the discovery roots to their original state",
+    )
+    profile_action.add_argument(
+        "--recover",
+        action="store_true",
+        help="finish an interrupted switch: keep the new profile or roll back to the previous one",
+    )
+    worktree_profile.set_defaults(func=cmd_worktree_profile)
 
     self_update = commands.add_parser(
         "self-update",
