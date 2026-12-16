@@ -54,6 +54,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Стартовый контекст сверх бюджета занимает окно модели до начала работы; проверка показывает итоги и крупнейшие источники.",
         "A start context over budget fills the model window before work begins; the check shows totals and the largest sources.",
     ),
+    "files.flows": (
+        "Ошибка в графе flow проекта ломает выбор стадий задачи; без файла действует встроенный pipeline.",
+        "An error in the project flow graph breaks the choice of task stages; without the file the built-in pipeline applies.",
+    ),
     "files.overlay_locks": (
         "Overlay-локи фиксируют локальные правки поверх пакета; рассогласованный лок теряет правки при update.",
         "Overlay locks record local edits over the package; an inconsistent lock loses those edits on update.",
@@ -344,6 +348,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "files.skill_registry": ("Реестр скиллов", "Skill registry"),
     "files.skill_profiles": ("Профили скиллов", "Skill profiles"),
     "files.context_budget": ("Бюджет стартового контекста", "Start context budget"),
+    "files.flows": ("Flow проекта", "Project flows"),
     "files.overlay_locks": ("Блокировки оверлеев", "Overlay locks"),
     "files.integrations": ("Интеграции", "Integrations"),
     "files.verification_routing": ("Маршрутизация проверок", "Verification routing"),
