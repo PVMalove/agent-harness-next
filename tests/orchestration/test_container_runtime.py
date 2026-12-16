@@ -215,6 +215,7 @@ def test_container_review_starts_with_focus_and_can_read_the_pinned_package(
             "worker_common.py",
             "worker_write_probe.py",
             "skill_session.py",
+            "worktree_profile_lock.py",
         ):
             shutil.copyfile(source_adapters / name, adapter.parent / name)
         engine = ScriptedEngine(tmp_path / "engine", "podman")

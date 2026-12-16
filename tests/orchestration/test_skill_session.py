@@ -429,6 +429,7 @@ ADAPTER_FILES = (
     "worker_common.py",
     "worker_write_probe.py",
     "skill_session.py",
+    "worktree_profile_lock.py",
 )
 ISOLATED_RUN = """\
 import json, runpy, sys
