@@ -186,6 +186,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Без включённой песочницы в ~/.gemini/settings.json инструменты Gemini CLI работают без изоляции.",
         "Without sandboxing enabled in ~/.gemini/settings.json Gemini CLI tools run without isolation.",
     ),
+    "environment.antigravity_sandbox": (
+        "Без настроенной терминальной песочницы в ~/.gemini/antigravity-cli/settings.json команды Antigravity CLI работают без изоляции или без доступа к сокету runtime.",
+        "Without terminal sandboxing configured in ~/.gemini/antigravity-cli/settings.json Antigravity CLI commands run without isolation or cannot reach the runtime socket.",
+    ),
     "environment.codex_uv_cache": (
         "Если sandbox Codex не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
         "If the Codex sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
@@ -197,6 +201,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
     "environment.gemini_uv_cache": (
         "Если sandbox Gemini CLI не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
         "If the Gemini CLI sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+    ),
+    "environment.antigravity_uv_cache": (
+        "Если терминальная песочница Antigravity CLI не может писать в кэш uv, установка зависимостей и QA внутри неё падают.",
+        "If the Antigravity CLI terminal sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
     ),
     "environment.long_paths": (
         "Без длинных путей Windows не открывает файлы глубже 260 символов, и checkout или тесты падают.",
@@ -369,9 +377,17 @@ TITLES: dict[str, tuple[str, str]] = {
     "environment.codex_sandbox": ("Песочница Codex", "Codex sandbox"),
     "environment.claude_sandbox": ("Песочница Claude Code", "Claude Code sandbox"),
     "environment.gemini_sandbox": ("Песочница Gemini CLI", "Gemini CLI sandbox"),
+    "environment.antigravity_sandbox": (
+        "Песочница Antigravity CLI",
+        "Antigravity CLI sandbox",
+    ),
     "environment.codex_uv_cache": ("Кэш uv для Codex", "uv cache for Codex"),
     "environment.claude_uv_cache": ("Кэш uv для Claude Code", "uv cache for Claude Code"),
     "environment.gemini_uv_cache": ("Кэш uv для Gemini CLI", "uv cache for Gemini CLI"),
+    "environment.antigravity_uv_cache": (
+        "Кэш uv для Antigravity CLI",
+        "uv cache for Antigravity CLI",
+    ),
     "environment.long_paths": ("Длинные пути", "Long paths"),
     "environment.path_length": ("Длина путей", "Path length"),
     "environment.pytest_temp": ("Временный каталог pytest", "pytest temporary directory"),

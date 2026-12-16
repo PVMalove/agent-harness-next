@@ -682,6 +682,7 @@ _ADAPTERS = (
     ".harness/adapters/claude_worker.py",
     ".harness/adapters/codex_worker.py",
     ".harness/adapters/gemini_worker.py",
+    ".harness/adapters/antigravity_worker.py",
 )
 
 
@@ -716,11 +717,17 @@ def check_adapters(context: HealthContext) -> CheckResult:
         id=check_id,
         group="orchestration",
         status="ok",
-        message=f"адаптеры claude, codex и gemini совпадают с версией harness {version}",
+        message=f"адаптеры claude, codex, gemini и antigravity совпадают с версией harness {version}",
     )
 
 
-_WORKER_BINARIES = ("claude", "codex", "gemini")
+_WORKER_BINARY_BY_RUNTIME: dict[str, str] = {
+    "claude": "claude",
+    "codex": "codex",
+    "gemini": "gemini",
+    "antigravity": "agy",
+}
+_WORKER_BINARIES = ("claude", "codex", "gemini", "agy")
 
 
 _IMAGE_TIMEOUT_SECONDS = 10
@@ -766,7 +773,11 @@ def _external_needs(repo: Path) -> tuple[set[str], dict[str, set[str]]]:
             if isinstance(runtimes, dict)
             else []
         )
-        binaries.update(name for name in names if name in _WORKER_BINARIES)
+        binaries.update(
+            _WORKER_BINARY_BY_RUNTIME[name]
+            for name in names
+            if name in _WORKER_BINARY_BY_RUNTIME
+        )
     return binaries, images
 
 
@@ -786,9 +797,9 @@ def _role_container(policy: object, role: str) -> dict[str, object]:
 
 
 def _find_binary(name: str, search_path: str) -> str | None:
-    """`name` on the serve PATH; `claude` also in `~/.local/bin`, as its adapter looks (#1123)."""
+    """`name` on the serve PATH; `claude`/`agy` also in `~/.local/bin`, as their adapters look."""
     found = shutil.which(name, path=search_path)
-    if found is None and name == "claude":
+    if found is None and name in ("claude", "agy"):
         found = shutil.which(name, path=str(Path.home() / ".local" / "bin"))
     return found
 

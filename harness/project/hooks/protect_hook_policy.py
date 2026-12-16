@@ -216,7 +216,7 @@ def classify(real: str) -> Optional[str]:
     if len(parts) >= 2 and parts[-2] == ".claude":
         if fnmatch.fnmatchcase(parts[-1], "settings*.json"):
             return CONFIG
-    if parts[-2:] == [".codex", "hooks.json"]:
+    if parts[-2:] in ([".codex", "hooks.json"], [".agents", "hooks.json"]):
         return CONFIG
     for index in range(len(parts) - 1):
         if parts[index] in (".claude", ".codex") and parts[index + 1] == "hooks":

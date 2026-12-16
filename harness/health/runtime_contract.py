@@ -15,6 +15,9 @@ FRONTMATTER_INVOCATION = "disable-model-invocation"
 CODEX_INVOCATION = "policy.allow_implicit_invocation"
 CODEX_HOOKS = ".codex/hooks.json"
 GEMINI_SETTINGS = ".gemini/settings.json"
+ANTIGRAVITY_HOOKS = ".agents/hooks.json"
+ANTIGRAVITY_HOOK_BLOCK = "agent-harness-guards"
+ANTIGRAVITY_RUNTIME_EVENTS_BLOCK = "agent-harness-runtime-events"
 ISOLATION_VERIFIED = "verified"
 ISOLATION_NOT_GUARANTEED = "not_guaranteed"
 
@@ -156,6 +159,23 @@ NATIVE_ADAPTERS = (
         ),
     ),
     NativeAdapter(
+        "antigravity",
+        ANTIGRAVITY_HOOKS,
+        ".agents/skills",
+        FRONTMATTER_INVOCATION,
+        {"session_start": "SessionStart", "stop": "Stop"},
+        flat_hooks=True,
+        guard_config=ANTIGRAVITY_HOOKS,
+        invocation_hides_metadata=True,
+        profile_isolation=ProfileIsolation(ISOLATION_VERIFIED),
+        start_context=StartContext(
+            "AGENTS.md",
+            expand_imports=False,
+            agents_dir=None,
+            outside_context_paths=("~/.gemini/config/skills",),
+        ),
+    ),
+    NativeAdapter(
         "cursor",
         ".cursor/hooks.json",
         ".agents/skills",
@@ -219,6 +239,21 @@ GEMINI_SUPPORT: frozenset[EventTool] = frozenset(
     }
 )
 
+ANTIGRAVITY_CANONICAL_TO_NATIVE: tuple[tuple[EventTool, EventTool], ...] = (
+    (("PreToolUse", "Bash"), ("PreToolUse", "run_command")),
+    (("PreToolUse", "Write"), ("PreToolUse", "write_file")),
+    (("PreToolUse", "Edit"), ("PreToolUse", "edit_file")),
+)
+
+ANTIGRAVITY_SUPPORT: frozenset[EventTool] = frozenset(
+    {
+        ("PreToolUse", "Bash"),
+        ("PreToolUse", "Write"),
+        ("PreToolUse", "Edit"),
+        ("Stop", "*"),
+    }
+)
+
 CODEX_HOOK_SUPPORT: frozenset[EventTool] = frozenset(
     {
         ("PreToolUse", "Bash"),
@@ -278,6 +313,18 @@ RUNTIME_HOOK_DRIVERS: tuple[RuntimeHookDriver, ...] = (
         ),
         support=GEMINI_SUPPORT,
         canonical_to_native=GEMINI_CANONICAL_TO_NATIVE,
+    ),
+    RuntimeHookDriver(
+        runtime="antigravity",
+        config=NATIVE_ADAPTER_BY_RUNTIME["antigravity"].guard_path(),
+        template="antigravity-hooks.json.tmpl",
+        integration_id="engineering-suite-antigravity-hooks",
+        verify=(
+            "Trust the project workspace in Antigravity CLI, open a fresh session and confirm "
+            "a guarded action (e.g. a direct commit to the base branch) is blocked by .agents/hooks.json."
+        ),
+        support=ANTIGRAVITY_SUPPORT,
+        canonical_to_native=ANTIGRAVITY_CANONICAL_TO_NATIVE,
     ),
 )
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from harness.configuration import reject_secrets
 from harness.configuration_store import _atomic, _lock, _unlock
 from harness.health.runtime_contract import (
+    ANTIGRAVITY_RUNTIME_EVENTS_BLOCK,
     CANONICAL_EVENTS,
     NATIVE_ADAPTERS,
     NativeAdapter,
@@ -90,23 +91,39 @@ def _manifest(repo: Path) -> tuple[list[str], dict[str, list[str]]]:
     return runtimes, events
 
 
+def _hooks_key(adapter: NativeAdapter) -> str:
+    return (
+        ANTIGRAVITY_RUNTIME_EVENTS_BLOCK
+        if adapter.runtime == "antigravity"
+        else "hooks"
+    )
+
+
 def _render(
     adapter: NativeAdapter,
     document: JsonObject,
     events: dict[str, list[str]],
     previous: set[str],
 ) -> tuple[JsonObject, set[str]]:
-    hooks = document.get("hooks", {})
+    container_key = _hooks_key(adapter)
+    hooks = document.get(container_key, {})
     if not isinstance(hooks, dict):
-        raise ValueError(f"{adapter.config} hooks must be an object")
+        raise ValueError(f"{adapter.config} {container_key} must be an object")
     result = dict(hooks)
     owned: set[str] = set()
     for canonical, native in adapter.events.items():
         entries = hooks.get(native, [])
         if not isinstance(entries, list):
-            raise ValueError(f"{adapter.config} hooks.{native} must be a list")
+            raise ValueError(
+                f"{adapter.config} {container_key}.{native} must be a list"
+            )
         wanted = {
-            command: adapter.hook(command) for command in events.get(canonical, [])
+            command: (
+                {"type": "command", "command": command}
+                if adapter.runtime == "antigravity"
+                else adapter.hook(command)
+            )
+            for command in events.get(canonical, [])
         }
         wanted_ids = {_fingerprint(native, entry) for entry in wanted.values()}
         present: set[str] = set()
@@ -136,7 +153,12 @@ def _render(
             result[native] = merged
         elif entries:
             result.pop(native, None)
-    native_config = {**document, "hooks": result}
+    if adapter.runtime == "antigravity":
+        native_config = {k: v for k, v in document.items() if k != container_key}
+        if result:
+            native_config[container_key] = result
+        return native_config, owned
+    native_config = {**document, container_key: result}
     if adapter.flat_hooks:
         native_config.setdefault("version", 1)
     return native_config, owned
@@ -169,11 +191,20 @@ def _sync(repo: Path, *, release: bool) -> list[str]:
         if not previous and not any(desired.values()):
             continue
         path = _path(repo, Path(adapter.config))
-        default = {"version": 1} if adapter.flat_hooks else {}
+        default: JsonObject = (
+            {"version": 1}
+            if adapter.flat_hooks and adapter.runtime != "antigravity"
+            else {}
+        )
         before = _read(path, default)
         document, owned = _render(adapter, before, desired, set(previous))
+        empty: JsonObject = (
+            {}
+            if adapter.runtime == "antigravity"
+            else {**default, "hooks": {}}
+        )
         if before != document and (path.exists() or owned):
-            changes.append((path, document, {**default, "hooks": {}}))
+            changes.append((path, document, empty))
         if owned:
             next_ownership[adapter.runtime] = sorted(owned)
             journal[adapter.runtime] = sorted(set(previous) | owned)

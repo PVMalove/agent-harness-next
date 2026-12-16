@@ -84,6 +84,7 @@ def test_the_composition_of_each_runtime_follows_a3(tmp_path: Path) -> None:
         ("claude", "full"),
         ("codex", "full"),
         ("gemini", "full"),
+        ("antigravity", "full"),
     ]
     meta = estimate_tokens
     assert _rows(_cell(measurement, "claude", "full")) == [
@@ -158,7 +159,9 @@ def test_profiles_give_a_cell_per_runtime_and_scope_with_the_window_share(
 
     scopes = ["full", "interactive", "worker.default", "worker.roles.developer"]
     assert [(cell.runtime, cell.scope) for cell in measurement.cells] == [
-        (runtime, scope) for runtime in ("claude", "codex", "gemini") for scope in scopes
+        (runtime, scope)
+        for runtime in ("claude", "codex", "gemini", "antigravity")
+        for scope in scopes
     ]
     wide = _cell(measurement, "codex", "worker.roles.developer")
     assert wide.profile == "wide"
@@ -174,11 +177,12 @@ def test_profiles_give_a_cell_per_runtime_and_scope_with_the_window_share(
         _cell(measurement, "claude", "worker.roles.developer"),
         wide,
         _cell(measurement, "gemini", "worker.roles.developer"),
+        _cell(measurement, "antigravity", "worker.roles.developer"),
     )
     payload = context_budget.to_json(measurement)
     assert payload["context_window_tokens"] == 200000
     cells = payload["cells"]
-    assert isinstance(cells, list) and len(cells) == 12
+    assert isinstance(cells, list) and len(cells) == 16
     first = cells[0]
     assert first["window_share_percent"] == round(first["total_tokens"] * 100 / 200000, 1)
     assert "профиль wide" in context_budget.render_text(measurement)
@@ -190,7 +194,7 @@ def test_an_invalid_config_measures_only_the_full_set(tmp_path: Path) -> None:
 
     measurement = context_budget.measure(tmp_path, orchestration_enabled=False, home=None)
 
-    assert [cell.scope for cell in measurement.cells] == ["full", "full", "full"]
+    assert [cell.scope for cell in measurement.cells] == ["full", "full", "full", "full"]
     assert measurement.config_problems
     assert "не учтены" in context_budget.render_text(measurement)
 
@@ -264,8 +268,10 @@ def test_the_command_prints_a_stable_table_and_json_without_writing(
         ("claude", "full"),
         ("codex", "full"),
         ("gemini", "full"),
+        ("antigravity", "full"),
     ]
     assert [item["status"] for item in payload["outside_project"]] == [
+        "measured",
         "measured",
         "measured",
         "measured",
