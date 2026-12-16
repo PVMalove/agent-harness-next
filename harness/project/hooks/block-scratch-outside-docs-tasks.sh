@@ -30,12 +30,14 @@ except (json.JSONDecodeError, KeyError, TypeError):
 if not isinstance(value, str):
     raise SystemExit(1)
 
-project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or (
+    payload.get("cwd") if isinstance(payload.get("cwd"), str) else ""
+)
 if project_dir:
     try:
-        p = Path(value)
         proj = Path(project_dir).resolve()
-        resolved = p.resolve()
+        p = Path(value)
+        resolved = (p if p.is_absolute() else proj / p).resolve()
         if not resolved.is_relative_to(proj):
             sys.stdout.write(str(resolved))
             # The runtime memory directory, <config>/projects/<slug>/memory/, sits outside

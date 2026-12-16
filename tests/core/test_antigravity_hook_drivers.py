@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -198,3 +200,66 @@ def test_antigravity_runtime_events_and_sensitive_path(tmp_path: Path) -> None:
     after = json.loads(hooks_file.read_text(encoding="utf-8"))
     assert "agent-harness-runtime-events" not in after
     assert ANTIGRAVITY_HOOK_BLOCK in after
+
+
+def test_antigravity_scratch_hook_allows_pr_body_without_claude_project_dir(
+    tmp_path: Path,
+) -> None:
+    hook = ROOT / "harness/project/hooks/block-scratch-outside-docs-tasks.sh"
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+
+    allowed_payload = json.dumps(
+        {
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "cwd": str(tmp_path),
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "write_file",
+                "args": {
+                    "Path": str(
+                        tmp_path / ".harness/.sandboxes/pr_body/pr-body-1519-demo.md"
+                    )
+                },
+            },
+        }
+    )
+    ok_proc = subprocess.run(
+        ["bash", str(hook)],
+        input=allowed_payload,
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+    )
+    assert ok_proc.returncode == 0, ok_proc.stderr
+    assert json.loads(ok_proc.stdout) == {}
+
+    denied_payload = json.dumps(
+        {
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "cwd": str(tmp_path),
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "write_file",
+                "args": {
+                    "Path": str(tmp_path / "docs/tasks/pr-body-1519-demo.md")
+                },
+            },
+        }
+    )
+    deny_proc = subprocess.run(
+        ["bash", str(hook)],
+        input=denied_payload,
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+    )
+    assert deny_proc.returncode == 0
+    verdict = json.loads(deny_proc.stdout)
+    assert verdict["decision"] == "deny"
+
