@@ -63,7 +63,14 @@ harness worktree-profile <repo> <worktree> --recover          # finish an interr
   `.claude/skills` (Claude Code) and `.agents/skills` (Codex), a rule in `.claude/rules`, an agent in
   `.claude/agents`. Codex does not read `.claude/agents`, so only Claude Code sees agent resources.
   All four roots become ordinary directories, so an explicitly empty profile (`"resources": []`)
-  leaves them empty and never falls back to the full set.
+  leaves them empty: the command creates no link to the full set.
+- **Claude Code limitation.** What Claude Code discovers with a directory root is not verified.
+  The ADR 0044 check (hypothesis H4, Claude Code 2.1.332) showed that when a linked worktree has no
+  `.claude/skills`, Claude Code finds the main checkout's full skill set through Git. The case where
+  `.claude/skills` is an existing empty directory or a directory of individual links was not
+  checked, so `harness health` still reports profile isolation for Claude Code as not guaranteed
+  (`ISOLATION_NOT_GUARANTEED`). For Codex, the same check confirmed that it takes skills from the
+  worktree's own `.agents/skills`.
 - **Foreign entries stay.** The command removes and creates only the links listed in its manifest
   in the worktree's Git directory. A user file or link with the name of a future link, a foreign
   root link, or a path Git does not ignore stops the command before the first write.
