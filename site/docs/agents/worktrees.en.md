@@ -45,3 +45,48 @@ A worker prepares the issue worktree without touching the main checkout's enviro
 - **Python checks** (`make lint` and the brief's pytest commands): the coordinator runs `harness worktree-venv <repo> <worktree>` once. A worktree checkout, rebase or merge gives `pyproject.toml` and `uv.lock` a new mtime without changing them; never re-sync the linked venv for that, and never shift file mtimes to hide it. In the harness repository, `make` runs `scripts/sync_dev_venv.py` instead of `uv sync`: for a linked venv it compares both files with the main checkout and does not sync, and when they differ it refuses with the remedy (a venv of the worktree).
 - **Browser e2e (Playwright):** under the sandbox the home cache (`~/.cache/ms-playwright`) is read-only, so `playwright install` fails there. Set `PLAYWRIGHT_BROWSERS_PATH` to the main checkout's `.harness/.sandboxes/cache/ms-playwright`; for `npm ci`, `~/.npm` is read-only too, so pass `npm_config_cache=<main>/.harness/.sandboxes/cache/npm`. Build the frontend before every e2e run: a spec on an older build reports old failures. In the harness repository, `npm run test:e2e` in `harness/console/frontend` does all three: it builds `dist`, picks the browser directory, installs Chromium (a no-op when it is there), and runs Playwright with the arguments after `--`.
 - **Network for a first install:** `registry.npmjs.org` for `npm ci`; `cdn.playwright.dev` and `storage.googleapis.com` (Chrome for Testing) for Chromium. Add them to the sandbox's allowed domains for that command. Without them, the worker reports the e2e check as `not_run` and names the blocked host.
+
+## Worktree resource profile { #worktree-resource-profile }
+
+You can manually apply a resource profile from `profiles` in the main checkout's
+`.harness/flows.json` to a registered worktree, so that an agent there discovers only the selected
+skills, rules and agents. Neither `git worktree add`, nor Git hooks, nor SessionStart apply a
+profile: without the command a worktree keeps the full set.
+
+```bash
+harness worktree-profile <repo> <worktree> --profile <name>   # apply or switch a profile
+harness worktree-profile <repo> <worktree> --reset            # return the full set
+harness worktree-profile <repo> <worktree> --recover          # finish an interrupted switch
+```
+
+- **Individual links.** Each profile resource gets its own managed link: a skill in
+  `.claude/skills` (Claude Code) and `.agents/skills` (Codex), a rule in `.claude/rules`, an agent in
+  `.claude/agents`. Codex does not read `.claude/agents`, so only Claude Code sees agent resources.
+  All four roots become ordinary directories, so an explicitly empty profile (`"resources": []`)
+  leaves them empty: the command creates no link to the full set.
+- **Claude Code limitation.** What Claude Code discovers with a directory root is not verified.
+  The ADR 0044 check (hypothesis H4, Claude Code 2.1.332) showed that when a linked worktree has no
+  `.claude/skills`, Claude Code finds the main checkout's full skill set through Git. The case where
+  `.claude/skills` is an existing empty directory or a directory of individual links was not
+  checked, so `harness health` still reports profile isolation for Claude Code as not guaranteed
+  (`ISOLATION_NOT_GUARANTEED`). For Codex, the same check confirmed that it takes skills from the
+  worktree's own `.agents/skills`.
+- **Foreign entries stay.** The command removes and creates only the links listed in its manifest
+  in the worktree's Git directory. A user file or link with the name of a future link, a foreign
+  root link, or a path Git does not ignore stops the command before the first write.
+- **Reset.** `--reset` removes the managed links and returns each root to its original state: the
+  `../.harness/skills` link comes back, an empty directory the command created is removed, and a
+  directory with user entries stays. When a root that was a link holds user entries, the reset
+  refuses and asks you to move them.
+- **Switch under a lock.** While the command switches a profile, a worker launch in that worktree
+  is refused. An interrupted switch leaves a journal: the next run of the command on the same host
+  brings the worktree to the previous or the new profile by itself, and a journal of another host
+  requires an explicit `--recover`. A worker does not start in a worktree with a journal either and
+  names `--recover`.
+- **Compatibility.** `worktree-profile` and `worktree-skills` refuse each other: remove one profile
+  first (`--reset` or `--clear`), then apply the other. A worker with a role skill profile from its
+  brief does not start in a worktree with an applied resource profile.
+
+Do not switch a profile while a worker runs in the worktree. A profile narrows what an agent
+discovers; it is not a sandbox and does not restrict access to the filesystem, the network, or
+global runtime resources.

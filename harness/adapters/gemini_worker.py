@@ -1011,6 +1011,9 @@ def start(args: argparse.Namespace) -> int:
             file=sys.stderr,
             flush=True,
         )
+    skill_session.require_profile_settled(
+        repo, worktree, role_profile=skip is None and "skill_profile" in brief
+    )
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)

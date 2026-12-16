@@ -80,6 +80,25 @@ def _mutated(change) -> dict[str, object]:  # type: ignore[no-untyped-def]
     return config
 
 
+def test_validate_config_accepts_an_explicitly_empty_profile() -> None:
+    config = _mutated(lambda c: c["profiles"].update(bare={"resources": []}))
+    assert flows.validate_config(config, ROLES) == []
+
+
+@pytest.mark.parametrize(
+    ("resources", "expected"),
+    [
+        pytest.param(["tdd", "tdd"], "profiles.backend.resources: duplicate 'tdd'", id="duplicate"),
+        pytest.param("tdd", "profiles.backend.resources: must be an array of resource ids", id="string"),
+    ],
+)
+def test_validate_config_still_rejects_a_malformed_resource_list(
+    resources: object, expected: str
+) -> None:
+    config = _mutated(lambda c: c["profiles"]["backend"].update(resources=resources))
+    assert expected in flows.validate_config(config, ROLES)
+
+
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
@@ -356,6 +375,7 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
     assert schema["properties"]["version"]["const"] == flows.SUPPORTED_VERSION
     assert definitions["name"]["pattern"] == skill_profiles.NAME_PATTERN.pattern
     assert set(definitions["resource"]["properties"]["kind"]["enum"]) == flows.RESOURCE_KINDS
+    assert "minItems" not in definitions["profile"]["properties"]["resources"]
     assert set(definitions["gateStage"]["properties"]["gate"]["enum"]) == flows.GATES
     assert set(definitions["roleStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(
         flows.ROLE_OUTCOMES
