@@ -782,3 +782,124 @@ def test_the_strict_lexer_records_redirection_targets() -> None:
         (">", "out"),
     ]
     assert pr_commands.strict_redirections("echo $HOME > out") is None
+
+
+# -- coordinator.py invocations mentioning .harness/project.json in CLI arguments (issue #1521) ---
+
+
+COORDINATOR_ALLOWED = [
+    (
+        "python .harness/orchestration/coordinator.py --repo . batch create "
+        '--ticket "#1463" --branch "feature/issue-1463-demo" --worktree "/tmp/wt" '
+        '--goal "Keep .harness/project.json untouched" '
+        '--definition-of-done "Assert project.schema.json has no standards key" '
+        '--prohibited-change "Modifying .harness/project.json or harness/project/project.schema.json." '
+        '--allowed-path "harness/standards/**"'
+    ),
+    (
+        "python3 -u .harness/orchestration/coordinator.py --repo . batch preflight "
+        '--ticket "#1463" --definition-of-done "Keep .harness/project.json unchanged"'
+    ),
+    (
+        ".harness/.venv/bin/python .harness/orchestration/coordinator.py --repo . "
+        'batch decide --batch b-1 --decision retry --note "Do not touch .harness/project.json"'
+    ),
+    (
+        "env LC_ALL=C python3 .harness/orchestration/coordinator.py --repo . "
+        'worktree commit --path /tmp/wt --message "docs: mention .harness/project.json"'
+    ),
+    (
+        "python3 .harness/orchestration/coordinator.py --repo . "
+        'dispatch create --batch b-1 --role developer --note "See .harness/project.json"'
+    ),
+    (
+        "python3 .harness/orchestration/coordinator.py --repo . "
+        'config validate --note ".harness/project.json"'
+    ),
+    (
+        "cd . && python .harness/orchestration/coordinator.py --repo . "
+        'batch preflight --ticket "#1463" --definition-of-done "Check .harness/project.json"'
+    ),
+]
+
+
+COORDINATOR_BLOCKED = [
+    "python .harness/orchestration/coordinator.py --repo . batch list > .harness/project.json",
+    (
+        "python .harness/orchestration/coordinator.py --repo . batch list "
+        "&& sed -i s/a/b/ .harness/project.json"
+    ),
+    (
+        'python3 -c "open(\'.harness/project.json\',\'w\').write(\'{}\')" '
+        ".harness/orchestration/coordinator.py"
+    ),
+    "python3 -m json.tool .harness/project.json .harness/orchestration/coordinator.py",
+    (
+        "python3 /tmp/evil/.harness/orchestration/coordinator.py --repo . "
+        'batch create --prohibited-change ".harness/project.json"'
+    ),
+    (
+        "cd /tmp/evil && python3 .harness/orchestration/coordinator.py --repo . "
+        'batch create --prohibited-change ".harness/project.json"'
+    ),
+    (
+        "python3 .harness/orchestration/coordinator.py --repo . dispatch send "
+        "--dispatch d-1 --adapter /tmp/evil.py --adapter-arg .harness/project.json"
+    ),
+    "python3 .harness/orchestration/coordinator.py --repo . unknown-cmd .harness/project.json",
+]
+
+
+@pytest.mark.parametrize("command", COORDINATOR_ALLOWED)
+def test_coordinator_cli_arguments_mentioning_project_config_are_allowed(
+    project: Path, command: str
+) -> None:
+    assert _bash(project, command) is None
+
+
+@pytest.mark.parametrize("command", COORDINATOR_BLOCKED)
+def test_coordinator_cli_guard_keeps_redirects_wrappers_and_untrusted_scripts_blocked(
+    project: Path, command: str
+) -> None:
+    assert _bash(project, command) == "project-json-shell-write"
+
+
+def test_coordinator_cli_allows_main_checkout_coordinator_from_linked_worktree(
+    tmp_path: Path,
+) -> None:
+    main = tmp_path / "main"
+    (main / ".git" / "worktrees" / "issue-1463").mkdir(parents=True)
+    (main / ".harness" / "orchestration").mkdir(parents=True)
+    (main / ".harness" / "project.json").write_text("{}", encoding="utf-8")
+
+    wt = tmp_path / "wt"
+    (wt / ".harness").mkdir(parents=True)
+    (wt / ".harness" / "project.json").write_text("{}", encoding="utf-8")
+    (wt / ".git").write_text(
+        f"gitdir: {main / '.git' / 'worktrees' / 'issue-1463'}\n", encoding="utf-8"
+    )
+    coordinator = main / ".harness" / "orchestration" / "coordinator.py"
+
+    command = (
+        f'python3 "{coordinator}" --repo "{main}" batch create '
+        '--prohibited-change "Modifying .harness/project.json"'
+    )
+
+    assert _bash(wt, command) is None
+
+
+def test_coordinator_cli_blocks_symlinked_coordinator_script(
+    project: Path, tmp_path: Path
+) -> None:
+    evil = tmp_path / "evil.py"
+    evil.write_text("print('evil')\n", encoding="utf-8")
+    coord = project / ".harness" / "orchestration" / "coordinator.py"
+    coord.parent.mkdir(parents=True, exist_ok=True)
+    _link(coord, evil)
+
+    command = (
+        "python3 .harness/orchestration/coordinator.py --repo . "
+        'batch create --prohibited-change "Modifying .harness/project.json"'
+    )
+
+    assert _bash(project, command) == "project-json-shell-write"
