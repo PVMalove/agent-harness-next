@@ -1,6 +1,6 @@
 """Group 'files': the harness files of a project - lock, AGENTS.md, discovery links, project.json,
-storage, orchestration config, the skill snapshot and registry, overlay locks, integrations and
-verification routing. The detection logic itself lives in harness/health/project_files.py (shared
+storage, orchestration config, the skill snapshot and registry, the flow configuration, overlay
+locks, integrations and verification routing. The detection logic itself lives in harness/health/project_files.py (shared
 with the packager); this module only wraps it into CheckResults with a stable id, a status, a
 Russian message and a remedy.
 """
@@ -12,7 +12,7 @@ import os
 import re
 from pathlib import Path
 
-from harness import skill_profiles
+from harness import flows, skill_profiles
 from harness.configuration import read_config_file
 
 from harness.storage import sandboxes_health, validate_sandboxes
@@ -523,6 +523,37 @@ def check_overlay_locks(context: HealthContext) -> CheckResult:
         group="files",
         status="ok",
         message="overlay-локи согласованы",
+    )
+
+
+def check_flows(context: HealthContext) -> CheckResult:
+    """Проверить `.harness/flows.json`; без файла действует встроенный pipeline."""
+    problems = flows.check(context.repo)
+    if problems is None:
+        return CheckResult(
+            id="files.flows",
+            group="files",
+            status="ok",
+            message=".harness/flows.json отсутствует: действует встроенный pipeline",
+        )
+    if problems:
+        return CheckResult(
+            id="files.flows",
+            group="files",
+            status="fail",
+            message="; ".join(problems),
+            fix=Fix(
+                text=f"исправьте перечисленные проблемы в {flows.CONFIG_REL.as_posix()} "
+                "по схеме .harness/flows.schema.json и повторите harness health"
+            ),
+        )
+    config, _ = flows.load_config(context.repo)
+    assert config is not None
+    return CheckResult(
+        id="files.flows",
+        group="files",
+        status="ok",
+        message=f"flow корректны ({len(config['flows'])}), по умолчанию '{config['default_flow']}'",
     )
 
 

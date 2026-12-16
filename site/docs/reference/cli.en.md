@@ -19,6 +19,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `parsers status/install` | Project graph parsers: bundle state and language installation | `install` — yes; `status` — no |
 | `health` | Diagnostics of the installation and the environment | only with `--fix` |
 | `context-budget` | Estimates the start context per runtime and profile | no |
+| `flows` | Validates `.harness/flows.json` and prints the selected flow; `--flow` takes precedence over `default_flow` | no |
 | `ticket-status` | Moves a spec's ticket to a task-board column: replaces its `status::*` label on GitHub, GitLab or in the local tracker when the transition is allowed | only for the local `.scratch/` tracker |
 | `list` | List of installed skills | no |
 | `cleanup` | Plan and removal of disposable `.harness` data and abandoned container resources | only with `--apply` |
@@ -138,6 +139,16 @@ not provider billing. The "outside the project" row shows the user's global prof
 (`~/.claude/CLAUDE.md`, `~/.claude/skills`, `~/.agents/skills`) and is excluded from the total. MCP is
 not measured. `--json` prints the same structure. The command writes nothing and exits with code 0 even
 over budget; the `files.context_budget` check of `harness health` compares the totals with the budget.
+
+## flows
+
+`harness flows <repo> [--flow NAME]` validates [`.harness/flows.json`](../getting-started/settings/index.md#flows)
+before any run. Without the file the command prints `{"source": "builtin"}`: the built-in pipeline
+applies. With the file it first validates the whole file, then selects the flow from `--flow`, or
+`default_flow` without the flag, and prints JSON with `flow`, `selected_by` (`explicit` or
+`default`), `start` and `stages`. A schema error, an unknown flow, or `--flow` without the file ends
+the command with a non-zero code and the list of every problem found. The command writes nothing;
+the `files.flows` check in `harness health` reports the same result.
 
 ## worktree-skills
 

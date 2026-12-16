@@ -747,3 +747,67 @@ def test_validate_project_data_rejects_empty_qa_command_and_non_finite_story_poi
             sp_problems,
         )
         assert any("story_points.hours" in p for p in sp_problems)
+
+
+_FLOW_CONFIG: dict[str, object] = {
+    "version": 1,
+    "default_flow": "standard",
+    "flows": {
+        "standard": {
+            "start": "developer",
+            "stages": {"developer": {"kind": "role", "role": "developer", "on": {"completed": "end"}}},
+        }
+    },
+}
+
+
+def _flow_repo(repo: Path, config: object, *, roles: bool = True) -> Path:
+    (repo / ".harness").mkdir(parents=True, exist_ok=True)
+    (repo / ".harness/flows.json").write_text(json.dumps(config), encoding="utf-8")
+    if roles:
+        roles_dir = repo / ".harness/orchestration/roles"
+        roles_dir.mkdir(parents=True)
+        (roles_dir / "developer.md").write_text("# developer\n", encoding="utf-8")
+    return repo
+
+
+def test_check_flows_ok_without_the_file_keeps_the_builtin_pipeline(tmp_path: Path) -> None:
+    result = checks.check_flows(_context(tmp_path, lock=_NO_CAPABILITY_LOCK))
+
+    assert (result.id, result.group, result.status) == ("files.flows", "files", "ok")
+    assert "встроенный pipeline" in result.message
+
+
+def test_check_flows_ok_on_a_valid_file(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, _FLOW_CONFIG)
+
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+
+    assert result.status == "ok"
+    assert "standard" in result.message
+
+
+def test_check_flows_fails_on_an_invalid_file(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, {**_FLOW_CONFIG, "default_flow": "nightly"})
+
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+
+    assert result.status == "fail"
+    assert "default_flow: unknown flow 'nightly'" in result.message
+    assert result.fix is not None and ".harness/flows.json" in result.fix.text
+
+
+def test_check_flows_fails_without_role_manifests(tmp_path: Path) -> None:
+    repo = _flow_repo(tmp_path, _FLOW_CONFIG, roles=False)
+
+    result = checks.check_flows(_context(repo, lock=_NO_CAPABILITY_LOCK))
+
+    assert result.status == "fail"
+    assert "backend-orchestration" in result.message
+
+
+def test_check_flows_is_registered_after_the_context_budget() -> None:
+    from harness.health import registry
+
+    ids = [check_id for check_id, _ in registry.REGISTRY]
+    assert ids[ids.index("files.context_budget") + 1] == "files.flows"

@@ -1,0 +1,375 @@
+"""Контракт `.harness/flows.json`: каталог ресурсов, профили и графы flow (тикет #1164).
+
+Файл необязателен. Без него harness работает по встроенному pipeline, а `select_flow` и `check`
+возвращают None. Harness файл не создаёт и не перезаписывает: `init`, `adopt` и `update` его не
+сеют. Модуль только описывает и проверяет граф; исполнение графа сюда не входит.
+
+Модуль импортирует только stdlib, `harness.errors`, `harness.json_types` и `harness.skill_profiles`
+и ставится ресурсом engineering-suite, поэтому `harness health` работает и без
+`harness.orchestration`. JSON Schema для редакторов лежит в `harness/project/flows.schema.json`;
+рукописный валидатор повторяет её, `tests/core/test_flows.py` держит их согласованными.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import AbstractSet
+
+from harness.errors import HarnessError
+from harness.json_types import JsonObject
+from harness.skill_profiles import NAME_PATTERN, disk_roles
+
+CONFIG_REL = Path(".harness/flows.json")
+SUPPORTED_VERSION = 1
+TOP_LEVEL_KEYS = frozenset(
+    {"$schema", "version", "default_flow", "resources", "profiles", "flows"}
+)
+RESOURCE_KINDS = frozenset({"skill", "rule", "agent"})
+GATES = frozenset({"human-approval"})
+ROLE_OUTCOMES = ("completed", "changes_requested", "blocked", "failed")
+GATE_OUTCOMES = ("approved", "rejected")
+SUCCESS_OUTCOME = {"role": "completed", "gate": "approved"}
+TERMINALS = frozenset({"end", "halt"})
+FLOW_KEYS = frozenset({"start", "stages"})
+ROLE_STAGE_KEYS = frozenset({"kind", "role", "profile", "on", "max_visits"})
+GATE_STAGE_KEYS = frozenset({"kind", "gate", "on", "max_visits"})
+MAX_STAGES = 64
+MAX_VISITS = 100
+NO_ROLES_PROBLEM = (
+    "flows: role stages need the role manifests of backend-orchestration "
+    "(.harness/orchestration/roles/*.md not found)"
+)
+REMEDY = "fix the listed problems in .harness/flows.json and repeat the command"
+
+_ROOT = "flows.json"
+_RESOURCE_KEYS = frozenset({"kind", "source"})
+_SOURCE_KEYS = frozenset({"type", "path"})
+_PROFILE_KEYS = frozenset({"resources"})
+_OUTCOMES = {"role": ROLE_OUTCOMES, "gate": GATE_OUTCOMES}
+_STAGE_KEYS = {"role": ROLE_STAGE_KEYS, "gate": GATE_STAGE_KEYS}
+
+
+class FlowConfigError(HarnessError):
+    """Конфигурация flow некорректна или выбор flow невозможен; запуск не начинается."""
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Выбранный flow: имя, способ выбора (`explicit` | `default`) и данные flow из файла."""
+
+    name: str
+    selected_by: str
+    flow: JsonObject
+
+
+def load_config(repo: Path) -> tuple[JsonObject | None, list[str]]:
+    """Прочитать `.harness/flows.json`: (None, []) без файла, иначе (данные, проблемы чтения)."""
+    path = repo / CONFIG_REL
+    if not path.exists() and not path.is_symlink():
+        return None, []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, [f"{_ROOT}: cannot read: {type(exc).__name__}: {exc}"]
+    except (ValueError, RecursionError) as exc:
+        return None, [f"{_ROOT}: invalid JSON: {exc}"]
+    if not isinstance(data, dict):
+        return None, [f"{_ROOT}: must be a JSON object"]
+    return data, []
+
+
+def _unexpected(where: str, value: Mapping[str, object], allowed: AbstractSet[str]) -> list[str]:
+    return [f"{where}: unexpected key '{key}'" for key in sorted(set(value) - allowed)]
+
+
+def _is_name(value: object) -> bool:
+    return isinstance(value, str) and NAME_PATTERN.fullmatch(value) is not None
+
+
+def _member(value: object, allowed: AbstractSet[str] | Mapping[str, object]) -> bool:
+    """Строка из `allowed`; нестроковое значение — не член и не роняет проверку `in`."""
+    return isinstance(value, str) and value in allowed
+
+
+def _is_relative_path(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    posix = PurePosixPath(value.replace("\\", "/"))
+    return (
+        not posix.is_absolute()
+        and not PureWindowsPath(value).anchor
+        and ".." not in posix.parts
+    )
+
+
+def _named_objects(where: str, value: object) -> tuple[list[str], dict[str, dict[str, object]]]:
+    """Проверить объект `{имя: объект}`: вернуть проблемы и записи с корректными именами."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be an object"], {}
+    problems: list[str] = []
+    entries: dict[str, dict[str, object]] = {}
+    for name, entry in value.items():
+        if not _is_name(name):
+            problems.append(f"{where}: invalid name {name!r}")
+        elif not isinstance(entry, dict):
+            problems.append(f"{where}.{name}: must be an object")
+        else:
+            entries[name] = entry
+    return problems, entries
+
+
+def _validate_resources(value: object) -> tuple[list[str], set[str]]:
+    problems, entries = _named_objects("resources", value)
+    for name, resource in entries.items():
+        where = f"resources.{name}"
+        problems.extend(_unexpected(where, resource, _RESOURCE_KEYS))
+        if not _member(resource.get("kind"), RESOURCE_KINDS):
+            problems.append(f"{where}.kind: must be one of {', '.join(sorted(RESOURCE_KINDS))}")
+        source = resource.get("source")
+        if not isinstance(source, dict):
+            problems.append(f"{where}.source: must be an object")
+            continue
+        problems.extend(_unexpected(f"{where}.source", source, _SOURCE_KEYS))
+        if source.get("type") != "local":
+            problems.append(f"{where}.source.type: must be 'local'")
+        if not _is_relative_path(source.get("path")):
+            problems.append(f"{where}.source.path: must be a relative path inside the project")
+    return problems, set(entries)
+
+
+def _validate_profiles(value: object, resources: AbstractSet[str]) -> tuple[list[str], set[str]]:
+    problems, entries = _named_objects("profiles", value)
+    for name, profile in entries.items():
+        where = f"profiles.{name}"
+        problems.extend(_unexpected(where, profile, _PROFILE_KEYS))
+        items = profile.get("resources")
+        if not isinstance(items, list) or not items:
+            problems.append(f"{where}.resources: must be a non-empty array of resource ids")
+            continue
+        seen: set[str] = set()
+        for item in items:
+            if not isinstance(item, str):
+                problems.append(f"{where}.resources: invalid name {item!r}")
+                continue
+            if item in seen:
+                problems.append(f"{where}.resources: duplicate '{item}'")
+            elif item not in resources:
+                problems.append(f"{where}.resources: unknown resource '{item}'")
+            seen.add(item)
+    return problems, set(entries)
+
+
+def _validate_version(data: Mapping[str, object]) -> list[str]:
+    if "version" not in data:
+        return [f"version: missing (supported: {SUPPORTED_VERSION})"]
+    value = data["version"]
+    if isinstance(value, bool) or value != SUPPORTED_VERSION or not isinstance(value, int):
+        return [
+            f"version: unsupported version {json.dumps(value)} (supported: {SUPPORTED_VERSION})"
+        ]
+    return []
+
+
+def _validate_stage(
+    where: str,
+    stage: dict[str, object],
+    stage_ids: AbstractSet[str],
+    roles: AbstractSet[str],
+    profiles: AbstractSet[str],
+) -> tuple[list[str], list[str], bool]:
+    """Проверить стадию: (проблемы, цели-стадии переходов, есть ли корректный `max_visits`)."""
+    kind = stage.get("kind")
+    if not isinstance(kind, str) or kind not in _OUTCOMES:
+        return [f"{where}.kind: must be one of gate, role"], [], False
+    problems = _unexpected(where, stage, _STAGE_KEYS[kind])
+    if kind == "role":
+        if not _member(stage.get("role"), roles):
+            problems.append(f"{where}.role: unknown role {_quoted(stage.get('role'))}")
+        if "profile" in stage and not _member(stage["profile"], profiles):
+            problems.append(f"{where}.profile: unknown profile {_quoted(stage['profile'])}")
+    elif not _member(stage.get("gate"), GATES):
+        problems.append(
+            f"{where}.gate: unknown gate {_quoted(stage.get('gate'))} "
+            f"(allowed: {', '.join(sorted(GATES))})"
+        )
+    has_limit = "max_visits" in stage
+    if has_limit:
+        limit = stage["max_visits"]
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_VISITS:
+            problems.append(
+                f"{where}.max_visits: max_visits must be an integer 1..{MAX_VISITS}"
+            )
+    transitions = stage.get("on", {})
+    if not isinstance(transitions, dict):
+        return [*problems, f"{where}.on: must be an object"], [], has_limit
+    allowed = _OUTCOMES[kind]
+    targets: list[str] = []
+    for outcome, target in transitions.items():
+        if outcome not in allowed:
+            problems.append(
+                f"{where}.on: invalid transition {_quoted(outcome)} "
+                f"(allowed: {', '.join(sorted(allowed))})"
+            )
+        elif _member(target, stage_ids):
+            targets.append(str(target))
+        elif not _member(target, TERMINALS):
+            problems.append(f"{where}.on.{outcome}: invalid transition target {_quoted(target)}")
+    success = SUCCESS_OUTCOME[kind]
+    if success not in transitions:
+        problems.append(f"{where}.on: success outcome '{success}' requires a transition")
+    return problems, targets, has_limit
+
+
+def _quoted(value: object) -> str:
+    return f"'{value}'" if isinstance(value, str) else json.dumps(value)
+
+
+def _reachable(start: str, edges: Mapping[str, list[str]]) -> set[str]:
+    seen: set[str] = set()
+    queue = list(edges.get(start, []))
+    while queue:
+        node = queue.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        queue.extend(edges.get(node, []))
+    return seen
+
+
+def _validate_flow(
+    name: str,
+    flow: dict[str, object],
+    roles: AbstractSet[str],
+    profiles: AbstractSet[str],
+) -> list[str]:
+    where = f"flows.{name}"
+    problems = _unexpected(where, flow, FLOW_KEYS)
+    stage_problems, stages = _named_objects(f"{where}.stages", flow.get("stages"))
+    problems.extend(stage_problems)
+    raw_stages = flow.get("stages")
+    if isinstance(raw_stages, dict):
+        if not raw_stages:
+            problems.append(f"{where}.stages: must not be empty")
+        if len(raw_stages) > MAX_STAGES:
+            problems.append(f"{where}.stages: at most {MAX_STAGES} stages")
+    for reserved in sorted(TERMINALS & set(stages)):
+        problems.append(f"{where}.stages: reserved name '{reserved}'")
+        del stages[reserved]
+    start = flow.get("start")
+    if "start" not in flow:
+        problems.append(f"{where}.start: missing")
+    elif not _member(start, stages):
+        problems.append(f"{where}.start: invalid start stage {_quoted(start)}")
+    edges: dict[str, list[str]] = {}
+    limited: set[str] = set()
+    for stage_id, stage in stages.items():
+        stage_where = f"{where}.stages.{stage_id}"
+        found, targets, has_limit = _validate_stage(
+            stage_where, stage, set(stages), roles, profiles
+        )
+        problems.extend(found)
+        edges[stage_id] = targets
+        if has_limit:
+            limited.add(stage_id)
+    if isinstance(start, str) and start in stages:
+        reachable = {start} | _reachable(start, edges)
+        problems.extend(
+            f"{where}.stages.{stage_id}: unreachable stage"
+            for stage_id in stages
+            if stage_id not in reachable
+        )
+    problems.extend(
+        f"{where}.stages.{stage_id}: stage on a cycle requires max_visits"
+        for stage_id in stages
+        if stage_id not in limited and stage_id in _reachable(stage_id, edges)
+    )
+    return problems
+
+
+def _has_role_stage(flows: Mapping[str, dict[str, object]]) -> bool:
+    for flow in flows.values():
+        stages = flow.get("stages")
+        if isinstance(stages, dict) and any(
+            isinstance(stage, dict) and stage.get("kind") == "role" for stage in stages.values()
+        ):
+            return True
+    return False
+
+
+def validate_config(data: object, roles: AbstractSet[str]) -> list[str]:
+    """Собрать все нарушения контракта `.harness/flows.json` сразу, без остановки на первом.
+
+    `roles` — установленные роли (`skill_profiles.disk_roles`). Пустое множество при role-стадиях
+    даёт одну явную ошибку об отсутствии role manifests и ошибку `unknown role` по каждой стадии.
+    """
+    if not isinstance(data, dict):
+        return [f"{_ROOT}: must be a JSON object"]
+    problems = _unexpected(_ROOT, data, TOP_LEVEL_KEYS)
+    if "$schema" in data and not isinstance(data["$schema"], str):
+        problems.append("$schema: must be a string")
+    problems.extend(_validate_version(data))
+    resource_problems, resources = _validate_resources(data.get("resources", {}))
+    problems.extend(resource_problems)
+    profile_problems, profiles = _validate_profiles(data.get("profiles", {}), resources)
+    problems.extend(profile_problems)
+    flow_problems, flows = _named_objects("flows", data.get("flows"))
+    problems.extend(flow_problems)
+    if isinstance(data.get("flows"), dict) and not data["flows"]:
+        problems.append("flows: must not be empty")
+    if "default_flow" not in data:
+        problems.append("default_flow: missing")
+    elif not _member(data["default_flow"], flows):
+        problems.append(f"default_flow: unknown flow {_quoted(data['default_flow'])}")
+    if not roles and _has_role_stage(flows):
+        problems.append(NO_ROLES_PROBLEM)
+    for name, flow in flows.items():
+        problems.extend(_validate_flow(name, flow, roles, profiles))
+    return problems
+
+
+def _raise(problems: list[str]) -> None:
+    raise FlowConfigError(
+        "invalid .harness/flows.json:\n  - " + "\n  - ".join(problems), remedy=REMEDY
+    )
+
+
+def check(repo: Path) -> list[str] | None:
+    """Проблемы `.harness/flows.json` для `harness health`; None без файла."""
+    config, problems = load_config(repo)
+    if config is None and not problems:
+        return None
+    return problems or validate_config(config, disk_roles(repo))
+
+
+def select_flow(repo: Path, requested: str | None) -> Selection | None:
+    """Выбрать flow до запуска: явный `requested` важнее `default_flow`.
+
+    Без файла и без `requested` возвращает None — действует встроенный pipeline. Иначе сначала
+    валидирует весь файл, поэтому явный выбор не обходит проверку `default_flow`.
+    """
+    config, problems = load_config(repo)
+    if config is None and not problems:
+        if requested is None:
+            return None
+        raise FlowConfigError(
+            f"flow '{requested}' is requested, but .harness/flows.json does not exist",
+            remedy="create .harness/flows.json with that flow or run without --flow",
+        )
+    problems = problems or validate_config(config, disk_roles(repo))
+    if problems or config is None:
+        _raise(problems)
+    assert config is not None
+    flows: dict[str, JsonObject] = config["flows"]
+    if requested is None:
+        name = str(config["default_flow"])
+        return Selection(name=name, selected_by="default", flow=flows[name])
+    if requested not in flows:
+        known = ", ".join(sorted(flows))
+        raise FlowConfigError(
+            f"unknown flow '{requested}' (defined: {known})",
+            remedy="pass a flow defined in .harness/flows.json",
+        )
+    return Selection(name=requested, selected_by="explicit", flow=flows[requested])

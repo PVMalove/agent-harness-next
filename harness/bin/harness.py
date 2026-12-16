@@ -1336,6 +1336,29 @@ def cmd_workflow_overlays(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_flows(args: argparse.Namespace) -> int:
+    from harness import flows
+
+    repo = Path(args.repo).expanduser().resolve()
+    try:
+        selection = flows.select_flow(repo, args.flow)
+    except flows.FlowConfigError as exc:
+        fail(f"{exc.message}\n{exc.remedy}")
+    if selection is None:
+        report: dict[str, object] = {"source": "builtin"}
+    else:
+        report = {
+            "source": flows.CONFIG_REL.as_posix(),
+            "version": flows.SUPPORTED_VERSION,
+            "flow": selection.name,
+            "selected_by": selection.selected_by,
+            "start": selection.flow["start"],
+            "stages": selection.flow["stages"],
+        }
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0
+
+
 def installed_capabilities(repo: Path) -> set[str]:
     lock = load_lock(repo) or {}
     catalog = capabilities()
@@ -2195,6 +2218,13 @@ def parser() -> argparse.ArgumentParser:
     overlays.add_argument("--manifest")
     overlays.add_argument("--apply", action="store_true")
     overlays.set_defaults(func=cmd_workflow_overlays)
+
+    flows_parser = commands.add_parser(
+        "flows", help="validate .harness/flows.json and show the selected flow"
+    )
+    flows_parser.add_argument("repo")
+    flows_parser.add_argument("--flow", help="flow to select instead of default_flow")
+    flows_parser.set_defaults(func=cmd_flows)
 
     catalogs = commands.add_parser("catalogs", help="list project catalog sources and presets")
     catalogs.add_argument("repo")
