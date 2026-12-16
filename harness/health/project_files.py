@@ -36,6 +36,9 @@ DISCOVERY_LINKS = {
 }
 ORCHESTRATION_CONFIG_REL = Path(".harness/orchestration.json")
 ORCHESTRATION_SCHEMA_REL = Path(".harness/orchestration/orchestration.schema.json")
+STANDARDS_CONFIG_REL = Path(".harness/standards.json")
+STANDARDS_INDEX_REL = Path(".harness/standards/INDEX.md")
+STANDARDS_LOCAL_LOCK_REL = Path(".harness/overlays/standards-local.lock")
 BACKEND_ORCHESTRATION_CAPABILITY = "backend-orchestration"
 # Capabilities whose install writes seed files (`harness init|adopt|update` seed step).
 SEED_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
