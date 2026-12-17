@@ -211,9 +211,9 @@ def test_validate_config_still_rejects_a_malformed_resource_list(
             id="resource-path-absolute",
         ),
         pytest.param(
-            lambda c: c["resources"]["tdd"]["source"].update(type="git"),
-            "resources.tdd.source.type: must be 'local'",
-            id="resource-source-git",
+            lambda c: c["resources"]["tdd"]["source"].update(type="http"),
+            "resources.tdd.source.type: must be one of git, installed, local",
+            id="resource-source-unknown-type",
         ),
         pytest.param(
             lambda c: _stages(c)["approve"].update(gate="auto-approval"),
@@ -286,6 +286,148 @@ def test_validate_config_rejects_each_invalid_rule(change, expected: str) -> Non
 )
 def test_validate_config_rejects_non_string_values(change, expected: str) -> None:  # type: ignore[no-untyped-def]
     assert expected in flows.validate_config(_mutated(change), ROLES)
+
+
+_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def _with_source(source: JsonObject) -> dict[str, object]:
+    return _mutated(lambda c: c["resources"]["tdd"].update(source=source))
+
+
+def _git(**overrides: object) -> JsonObject:
+    source: JsonObject = {
+        "type": "git",
+        "url": "https://example.com/team/skills.git",
+        "commit": _COMMIT,
+        "path": "skills/tdd",
+    }
+    source.update(overrides)
+    return source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param({"type": "installed", "name": "tdd"}, id="installed"),
+        pytest.param(_git(), id="git-https"),
+        pytest.param(_git(commit="ab" * 32), id="git-sha256"),
+        pytest.param(_git(url="ssh://git@example.com/team/skills.git"), id="git-ssh"),
+        pytest.param(_git(url="git@example.com:team/skills.git"), id="git-scp"),
+        pytest.param(_git(url="file:///srv/git/skills.git"), id="git-file"),
+    ],
+)
+def test_validate_config_accepts_installed_and_pinned_git_sources(source: JsonObject) -> None:
+    assert flows.validate_config(_with_source(source), ROLES) == []
+
+
+_URL_FIELD = "resources.tdd.source.url"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            _git(commit="0123abc"),
+            "resources.tdd.source.commit: must be a full 40- or 64-character lowercase hex commit ID",
+            id="short-commit",
+        ),
+        pytest.param(
+            _git(commit=_COMMIT.upper()),
+            "resources.tdd.source.commit: must be a full 40- or 64-character lowercase hex commit ID",
+            id="uppercase-commit",
+        ),
+        pytest.param(
+            _git(commit="main"),
+            "resources.tdd.source.commit: must be a full 40- or 64-character lowercase hex commit ID",
+            id="branch-commit",
+        ),
+        pytest.param(
+            _git(path="../skills"),
+            "resources.tdd.source.path: must be a relative path inside the repository",
+            id="git-path-escape",
+        ),
+        pytest.param(
+            _git(path="."),
+            "resources.tdd.source.path: must be a relative path inside the repository",
+            id="git-path-root",
+        ),
+        pytest.param(
+            _git(path="/skills"),
+            "resources.tdd.source.path: must be a relative path inside the repository",
+            id="git-path-absolute",
+        ),
+        pytest.param(
+            _git(url="ext::sh -c touch% /tmp/pwned"),
+            f"{_URL_FIELD}: must use https://, ssh://, file:// or user@host:path",
+            id="ext-transport",
+        ),
+        pytest.param(
+            _git(url="-oProxyCommand=touch /tmp/pwned"),
+            f"{_URL_FIELD}: must use https://, ssh://, file:// or user@host:path",
+            id="option-url",
+        ),
+        pytest.param(
+            _git(url="http://example.com/skills.git"),
+            f"{_URL_FIELD}: must use https://, ssh://, file:// or user@host:path",
+            id="plain-http",
+        ),
+        pytest.param(
+            _git(url="https://ghp_secret@example.com/skills.git"),
+            f"{_URL_FIELD}: credentials are not allowed in the URL",
+            id="https-token",
+        ),
+        pytest.param(
+            _git(url="https://user:pass@example.com/skills.git"),
+            f"{_URL_FIELD}: credentials are not allowed in the URL",
+            id="https-password",
+        ),
+        pytest.param(
+            _git(url="ssh://git:pass@example.com/skills.git"),
+            f"{_URL_FIELD}: credentials are not allowed in the URL",
+            id="ssh-password",
+        ),
+        pytest.param(
+            _git(url="https://example.com/skills.git?token=secret"),
+            f"{_URL_FIELD}: query and fragment are not allowed in the URL",
+            id="query",
+        ),
+        pytest.param(
+            _git(url="https://example.com/skills.git#main"),
+            f"{_URL_FIELD}: query and fragment are not allowed in the URL",
+            id="fragment",
+        ),
+        pytest.param(
+            {**_git(), "branch": "main"},
+            "resources.tdd.source: unexpected key 'branch'",
+            id="git-extra-key",
+        ),
+        pytest.param(
+            {"type": "installed", "name": "Bad Name"},
+            "resources.tdd.source.name: must match ^[a-z0-9][a-z0-9_-]*$",
+            id="installed-bad-name",
+        ),
+        pytest.param(
+            {"type": "installed", "name": "tdd", "path": "x"},
+            "resources.tdd.source: unexpected key 'path'",
+            id="installed-extra-key",
+        ),
+        pytest.param(
+            {"type": "local", "path": "skills/tdd", "commit": _COMMIT},
+            "resources.tdd.source: unexpected key 'commit'",
+            id="local-extra-key",
+        ),
+    ],
+)
+def test_validate_config_rejects_an_unsafe_resource_source(source: JsonObject, expected: str) -> None:
+    assert expected in flows.validate_config(_with_source(source), ROLES)
+
+
+def test_validate_config_never_repeats_url_credentials() -> None:
+    problems = flows.validate_config(
+        _with_source(_git(url="https://ghp_secret@example.com/skills.git")), ROLES
+    )
+    assert problems and all("ghp_secret" not in problem for problem in problems)
 
 
 def test_validate_config_collects_every_problem_at_once() -> None:
@@ -375,6 +517,17 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
     assert schema["properties"]["version"]["const"] == flows.SUPPORTED_VERSION
     assert definitions["name"]["pattern"] == skill_profiles.NAME_PATTERN.pattern
     assert set(definitions["resource"]["properties"]["kind"]["enum"]) == flows.RESOURCE_KINDS
+    variants = definitions["resource"]["properties"]["source"]["oneOf"]
+    sources = {
+        variant["properties"]["type"]["const"]: variant for variant in variants
+    }
+    assert set(sources) == set(flows.SOURCE_KEYS)
+    for source_type, variant in sources.items():
+        assert variant["additionalProperties"] is False
+        assert set(variant["properties"]) == flows.SOURCE_KEYS[source_type]
+        assert set(variant["required"]) == flows.SOURCE_KEYS[source_type]
+    assert sources["git"]["properties"]["commit"]["pattern"] == flows.COMMIT_PATTERN.pattern
+    assert sources["installed"]["properties"]["name"]["$ref"] == "#/definitions/name"
     assert "minItems" not in definitions["profile"]["properties"]["resources"]
     assert set(definitions["gateStage"]["properties"]["gate"]["enum"]) == flows.GATES
     assert set(definitions["roleStage"]["properties"]["on"]["propertyNames"]["enum"]) == set(

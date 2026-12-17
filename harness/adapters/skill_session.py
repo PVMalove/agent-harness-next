@@ -103,6 +103,8 @@ def require_profile_settled(main: Path, worktree: Path, *, role_profile: bool) -
 
     Only reads the switch files of `worktree_profile_lock`. A role profile session switches whole
     discovery roots, so `role_profile=True` also refuses a worktree with an applied profile.
+    Otherwise an applied profile must name its resource snapshot (#1166), the snapshot must be
+    intact, and every managed link must point at its recorded target.
     """
     # Imported here: the coordinator loads this module by path to restore sessions, without the
     # adapter directory on sys.path.
@@ -126,11 +128,44 @@ def require_profile_settled(main: Path, worktree: Path, *, role_profile: bool) -
             f"'{git_directory / profile_lock.JOURNAL_NAME}'",
             remedy=f"run {command} --recover, then send the dispatch again",
         )
-    if role_profile and (git_directory / profile_lock.MANIFEST_NAME).exists():
+    manifest_path = git_directory / profile_lock.MANIFEST_NAME
+    if not manifest_path.exists():
+        return
+    if role_profile:
         raise SkillSessionError(
             f"worktree '{worktree}' has an applied resource profile, and the role skill "
             "profile of the brief switches whole discovery roots",
             remedy=f"run {command} --reset, then send the dispatch again",
+        )
+    try:
+        manifest = profile_lock.read(manifest_path)
+    except profile_lock.StateError as exc:
+        raise SkillSessionError(
+            str(exc), remedy=f"restore '{manifest_path}' or run {command} --reset"
+        ) from None
+    assert manifest is not None
+    reapply = f"{command} --profile {manifest.get('profile')}"
+    snapshot = manifest.get("snapshot")
+    if not isinstance(snapshot, str):
+        raise SkillSessionError(
+            f"the resource profile of '{worktree}' has no snapshot id",
+            remedy=f"run {reapply}, then send the dispatch again",
+        )
+    root = main.resolve() / profile_lock.SNAPSHOTS_REL / snapshot
+    problems = profile_lock.verify_snapshot(root.parent, snapshot)
+    links = manifest.get("links")
+    for relative, target in (links.items() if isinstance(links, dict) else []):
+        if not (
+            isinstance(target, str)
+            and Path(target).is_relative_to(root)
+            and _link_target(worktree / relative) == target
+        ):
+            problems.append(f"managed link '{relative}' does not point at its recorded target")
+    if problems:
+        raise SkillSessionError(
+            f"the resource snapshot {snapshot} of '{worktree}' is not intact: {problems[0]}",
+            remedy=f"run {reapply} (it restores a snapshot with the same bytes) or "
+            f"{command} --reset, then send the dispatch again",
         )
 
 

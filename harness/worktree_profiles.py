@@ -7,6 +7,10 @@ resource gets its own managed link in the worktree discovery roots: a skill in `
 instead of the full set. Entries that harness did not create stay untouched; a name conflict stops
 the command before the first write.
 
+The managed links point into an immutable snapshot of the profile's resources
+(`harness/resource_snapshots.py`, #1166), so a later change of a source never changes what the
+worktree sees; the manifest records the snapshot id.
+
 The switch runs under the lock and journal of `harness/adapters/worktree_profile_lock.py`; the
 manifest in the worktree's own Git directory lists only the managed links and the original state of
 each root, and `--reset` returns exactly that state. The command never runs by itself: neither
@@ -15,8 +19,6 @@ each root, and `--reset` returns exactly that state. The command never runs by i
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import socket
 from collections.abc import Iterator, Mapping
@@ -24,13 +26,12 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from harness import flows
+from harness import resource_snapshots
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.json_types import JsonObject
 from harness.skill_profiles import (
     SKILLS_LINK_TARGET,
     SkillProfileError,
-    disk_roles,
     is_managed_discovery_target,
 )
 from harness.worktree_skills import STATE_NAME as SKILLS_STATE_NAME
@@ -38,7 +39,6 @@ from harness.worktree_skills import _git, _link_target, _linked_worktree
 
 SKILL_ROOTS = (".claude/skills", ".agents/skills")
 ROOTS = (*SKILL_ROOTS, ".claude/rules", ".claude/agents")
-KIND_ROOTS = {"skill": SKILL_ROOTS, "rule": (".claude/rules",), "agent": (".claude/agents",)}
 SESSIONS_REL = ".harness/.sandboxes/skill-sessions"
 
 
@@ -47,24 +47,34 @@ class WorktreeProfileError(SkillProfileError):
 
 
 def apply_profile(repo: Path, worktree: Path, name: str) -> JsonObject:
-    """Give the worktree the managed links of profile `name`; every check runs before a write."""
+    """Give the worktree the managed links of profile `name`; every check runs before a write.
+
+    The links point into the profile's immutable snapshot. The worktree lock is taken before the
+    store lock, and both stay held until the manifest names the snapshot, so a prune never removes
+    it in between.
+    """
     main, target = _linked_worktree(repo, worktree)
-    links, digest = _profile_links(main, name)
-    with _switch(main, target) as git_dir:
+    with _switch(main, target) as git_dir, resource_snapshots.store_lock(main):
+        prepared = resource_snapshots.prepare_profile(main, name)
+        links = prepared.links
+        extra: JsonObject = {"profile": name, "snapshot": prepared.snapshot}
+        if prepared.restored:
+            extra["restored"] = list(prepared.restored)
         current = _manifest(git_dir)
         roots = current["roots"] if current else {root: _root_state(target, root) for root in ROOTS}
         old_links: dict[str, str] = dict(current["links"]) if current else {}
         _check_apply(main, target, old_links, links)
         wanted: JsonObject = {
             "profile": name,
-            "flows_sha256": digest,
+            "flows_sha256": prepared.flows_sha256,
+            "snapshot": prepared.snapshot,
             "roots": roots,
             "links": links,
         }
         if current == {**wanted, "schema": profile_lock.SCHEMA} and _settled(target, links):
-            return _answer("unchanged", target, profile=name, links=sorted(links))
+            return _answer("unchanged", target, **extra, links=sorted(links))
         _transact(target, git_dir, "apply", current, wanted)
-    return _answer("applied", target, profile=name, links=sorted(links))
+    return _answer("applied", target, **extra, links=sorted(links))
 
 
 def reset_profile(repo: Path, worktree: Path) -> JsonObject:
@@ -104,55 +114,6 @@ def _answer(status: str, worktree: Path, **extra: object) -> JsonObject:
 
 def _command(main: Path, worktree: Path) -> str:
     return f"harness worktree-profile {main} {worktree}"
-
-
-def _profile_links(main: Path, name: str) -> tuple[dict[str, str], str]:
-    """The managed links of a profile `{root/basename: absolute source}` and the flows.json digest."""
-    config, problems = flows.load_config(main)
-    if config is None and not problems:
-        raise WorktreeProfileError(
-            f"'{main / flows.CONFIG_REL}' does not exist",
-            remedy="define the profile in .harness/flows.json and repeat the command",
-        )
-    problems = problems or flows.validate_config(config, disk_roles(main))
-    if problems or config is None:
-        raise WorktreeProfileError(
-            "invalid .harness/flows.json: " + "; ".join(problems), remedy=flows.REMEDY
-        )
-    profiles: dict[str, JsonObject] = config.get("profiles", {})
-    if name not in profiles:
-        raise WorktreeProfileError(
-            f"unknown profile '{name}' (defined: {', '.join(sorted(profiles)) or 'none'})",
-            remedy="pass a profile defined in .harness/flows.json",
-        )
-    resources: dict[str, JsonObject] = config["resources"]
-    links: dict[str, str] = {}
-    for resource_id in profiles[name]["resources"]:
-        kind = str(resources[resource_id]["kind"])
-        relative = str(resources[resource_id]["source"]["path"]).replace("\\", "/")
-        source = main / relative
-        if not _valid_source(kind, source):
-            expected = "a directory with SKILL.md" if kind == "skill" else "a .md file"
-            raise WorktreeProfileError(
-                f"resource '{resource_id}': '{source}' is not {expected}",
-                remedy="fix source.path in .harness/flows.json or install the resource",
-            )
-        for root in KIND_ROOTS[kind]:
-            link = f"{root}/{PurePosixPath(relative).name}"
-            if link in links:
-                raise WorktreeProfileError(
-                    f"two resources of profile '{name}' share the link name '{link}'",
-                    remedy="keep one resource per file name in a profile",
-                )
-            links[link] = str(source)
-    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return links, hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def _valid_source(kind: str, source: Path) -> bool:
-    if kind == "skill":
-        return source.is_dir() and (source / "SKILL.md").is_file()
-    return source.is_file() and source.suffix == ".md"
 
 
 @contextmanager

@@ -75,6 +75,14 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def skill_text(name: str, body: str = "Body.") -> str:
+    return f"---\nname: {name}\ndescription: The {name} skill.\n---\n{body}\n"
+
+
+def store(main: Path) -> Path:
+    return main / ".harness/.sandboxes/resource-snapshots"
+
+
 @pytest.fixture
 def main(tmp_path: Path) -> Path:
     repo = tmp_path / "main"
@@ -85,10 +93,13 @@ def main(tmp_path: Path) -> Path:
     (repo / ".gitignore").write_text("/.harness/\n/.agents/\n/.claude/*\n", encoding="utf-8")
     git(repo, "add", ".")
     git(repo, "commit", "-m", "test: initial fixture")
-    _write(repo / ".harness/skills/alpha/SKILL.md", "---\nname: alpha\n---\nBody.\n")
-    _write(repo / ".harness/skills/beta/SKILL.md", "---\nname: beta\n---\nBody.\n")
+    _write(repo / ".harness/skills/alpha/SKILL.md", skill_text("alpha"))
+    _write(repo / ".harness/skills/beta/SKILL.md", skill_text("beta"))
     _write(repo / ".harness/rules/style.md", "# Style\n")
-    _write(repo / ".harness/agents/helper.md", "# Helper\n")
+    _write(
+        repo / ".harness/agents/helper.md",
+        "---\nname: helper\ndescription: Helps.\n---\n# Helper\n",
+    )
     local = {"type": "local"}
     config = {
         "version": 1,
@@ -158,16 +169,17 @@ def test_apply_creates_an_individual_link_per_resource_and_a_repeat_changes_noth
     code, answer = run_cli(str(main), str(worktree), "--profile", "full")
 
     assert (code, answer["status"], answer["links"]) == (0, "applied", FULL_LINKS)
+    held = store(main) / str(answer["snapshot"])
     assert snapshot(worktree) == {
         ".claude/skills": "dir",
-        ".claude/skills/alpha": f"-> {main}/.harness/skills/alpha",
+        ".claude/skills/alpha": f"-> {held}/skills/alpha",
         ".agents/skills": "dir",
-        ".agents/skills/alpha": f"-> {main}/.harness/skills/alpha",
+        ".agents/skills/alpha": f"-> {held}/skills/alpha",
         ".claude/rules": "dir",
         ".claude/rules/seed.md": "file",
-        ".claude/rules/style.md": f"-> {main}/.harness/rules/style.md",
+        ".claude/rules/style.md": f"-> {held}/rules/style.md",
         ".claude/agents": "dir",
-        ".claude/agents/helper.md": f"-> {main}/.harness/agents/helper.md",
+        ".claude/agents/helper.md": f"-> {held}/agents/helper.md",
     }
     assert git(worktree, "status", "--porcelain") == ""
 
@@ -177,6 +189,58 @@ def test_apply_creates_an_individual_link_per_resource_and_a_repeat_changes_noth
         {**answer, "status": "unchanged"},
     )
     assert snapshot(worktree) == before
+
+
+def test_a_source_change_never_alters_the_applied_snapshot_and_a_repeat_takes_a_new_one(
+    main: Path, worktree: Path
+) -> None:
+    code, first = run_cli(str(main), str(worktree), "--profile", "full")
+    assert code == 0
+    linked = worktree / ".claude/skills/alpha/SKILL.md"
+    original = linked.read_text(encoding="utf-8")
+
+    _write(main / ".harness/skills/alpha/SKILL.md", skill_text("alpha", "Edited."))
+
+    assert linked.read_text(encoding="utf-8") == original
+    code, second = run_cli(str(main), str(worktree), "--profile", "full")
+    assert (code, second["status"]) == (0, "applied")
+    assert second["snapshot"] != first["snapshot"]
+    assert "Edited." in linked.read_text(encoding="utf-8")
+    assert (store(main) / str(first["snapshot"]) / "skills/alpha/SKILL.md").read_text(
+        encoding="utf-8"
+    ) == original
+
+
+def test_a_snapshot_is_read_only_so_an_edit_through_the_link_fails(
+    main: Path, worktree: Path
+) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root ignores file permissions")
+    assert run_cli(str(main), str(worktree), "--profile", "full")[0] == 0
+
+    with pytest.raises(PermissionError):
+        (worktree / ".claude/skills/alpha/SKILL.md").write_text("changed", encoding="utf-8")
+    with pytest.raises(PermissionError):
+        (worktree / ".claude/skills/alpha/extra.md").write_text("new", encoding="utf-8")
+
+
+def test_a_local_source_that_resolves_outside_the_project_is_refused_before_any_write(
+    main: Path, worktree: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside-skill"
+    _write(outside / "SKILL.md", skill_text("alpha"))
+    alpha = main / ".harness/skills/alpha"
+    (alpha / "SKILL.md").unlink()
+    alpha.rmdir()
+    os.symlink(outside, alpha, target_is_directory=True)
+    before = snapshot(worktree)
+
+    code, answer = run_cli(str(main), str(worktree), "--profile", "full")
+
+    assert (code, answer["status"]) == (1, "refused")
+    assert "resolves outside the project" in str(answer["reason"])
+    assert snapshot(worktree) == before
+    assert state_files(worktree) == ["harness-worktree-profile.lock"]
 
 
 def test_an_explicitly_empty_profile_leaves_empty_roots_instead_of_the_full_set(
