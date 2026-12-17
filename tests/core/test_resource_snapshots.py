@@ -246,6 +246,165 @@ def test_two_resources_with_one_link_name_are_refused(main: Path, worktree: Path
     assert "share the link name '.claude/skills/alpha'" in refused(main, worktree)
 
 
+@pytest.fixture
+def upstream(tmp_path: Path) -> Path:
+    """A Git repository with one skill, one rule and a root LICENSE, reachable by file://."""
+    repo = tmp_path / "upstream"
+    repo.mkdir()
+    git(repo, "init", "-b", "trunk")
+    git(repo, "config", "user.name", "Upstream")
+    git(repo, "config", "user.email", "upstream@example.invalid")
+    _write(repo / "LICENSE", "MIT License\n")
+    _write(repo / "skills/gamma/SKILL.md", skill_text("gamma"))
+    _write(repo / "skills/gamma/run.sh", "#!/bin/sh\n")
+    (repo / "skills/gamma/run.sh").chmod(0o755)
+    _write(repo / "rules/house.md", "# House\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "feat: first")
+    return repo
+
+
+def commit_all(repo: Path, message: str) -> str:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def git_resource(kind: str, repo: Path, commit: str, path: str) -> dict[str, object]:
+    return {
+        "kind": kind,
+        "source": {"type": "git", "url": f"file://{repo}", "commit": commit, "path": path},
+    }
+
+
+def test_a_pinned_git_commit_gives_the_snapshot_with_its_license_and_provenance(
+    main: Path, worktree: Path, upstream: Path
+) -> None:
+    pinned = git(upstream, "rev-parse", "HEAD")
+    _write(upstream / "skills/gamma/SKILL.md", skill_text("gamma", "Newer."))
+    commit_all(upstream, "feat: newer")
+    configure(
+        main,
+        {
+            "gamma": git_resource("skill", upstream, pinned, "skills/gamma"),
+            "house": git_resource("rule", upstream, pinned, "rules/house.md"),
+        },
+        {"work": ["gamma", "house"]},
+    )
+
+    code, answer = apply(main, worktree)
+
+    assert code == 0, answer
+    root = store(main) / str(answer["snapshot"])
+    assert (root / "skills/gamma/SKILL.md").read_text(encoding="utf-8") == skill_text("gamma")
+    assert os.access(root / "skills/gamma/run.sh", os.X_OK)
+    assert (root / "licenses/gamma/LICENSE").read_text(encoding="utf-8") == "MIT License\n"
+    provenance = json.loads((root / "provenance.json").read_bytes())
+    gamma = next(entry for entry in provenance["resources"] if entry["id"] == "gamma")
+    assert gamma["source"] == {
+        "type": "git",
+        "url": f"file://{upstream}",
+        "commit": pinned,
+        "path": "skills/gamma",
+    }
+    assert set(gamma["licenses"]) == {"licenses/gamma/LICENSE"}
+    assert (worktree / ".claude/rules/house.md").read_text(encoding="utf-8") == "# House\n"
+
+
+def test_a_git_resource_is_reproducible_from_the_cache(
+    main: Path, worktree: Path, upstream: Path
+) -> None:
+    pinned = git(upstream, "rev-parse", "HEAD")
+    configure(main, {"gamma": git_resource("skill", upstream, pinned, "skills/gamma")}, {"work": ["gamma"]})
+    first = apply(main, worktree)[1]["snapshot"]
+    assert run_cli(str(main), str(worktree), "--reset")[0] == 0
+    upstream.rename(upstream.with_name("moved"))
+
+    code, answer = apply(main, worktree)
+
+    assert (code, answer["snapshot"]) == (0, first)
+
+
+def test_a_missing_git_path_is_refused(main: Path, worktree: Path, upstream: Path) -> None:
+    pinned = git(upstream, "rev-parse", "HEAD")
+    configure(main, {"gone": git_resource("skill", upstream, pinned, "skills/gone")}, {"work": ["gone"]})
+
+    reason = refused(main, worktree)
+    assert "missing resource 'gone'" in reason and pinned in reason
+
+
+def test_an_unknown_commit_makes_the_source_unavailable(
+    main: Path, worktree: Path, upstream: Path
+) -> None:
+    configure(
+        main, {"gamma": git_resource("skill", upstream, "f" * 40, "skills/gamma")}, {"work": ["gamma"]}
+    )
+
+    assert "source unavailable" in refused(main, worktree)
+
+
+def test_an_unreachable_repository_makes_the_source_unavailable(
+    main: Path, worktree: Path, tmp_path: Path
+) -> None:
+    configure(
+        main,
+        {"gamma": git_resource("skill", tmp_path / "nowhere", "a" * 40, "skills/gamma")},
+        {"work": ["gamma"]},
+    )
+
+    reason = refused(main, worktree)
+    assert "source unavailable" in reason and f"file://{tmp_path / 'nowhere'}" in reason
+
+
+def test_the_unavailable_source_diagnostic_drops_url_userinfo() -> None:
+    from harness import resource_snapshots
+
+    text = "fatal: unable to access 'https://user:token@example.com/x.git/': 403"
+    assert resource_snapshots.redact(text) == (
+        "fatal: unable to access 'https://example.com/x.git/': 403"
+    )
+
+
+def test_a_git_submodule_is_refused(main: Path, worktree: Path, upstream: Path) -> None:
+    head = git(upstream, "rev-parse", "HEAD")
+    git(upstream, "update-index", "--add", "--cacheinfo", f"160000,{head},skills/gamma/vendor")
+    git(upstream, "commit", "-m", "feat: submodule")
+    pinned = git(upstream, "rev-parse", "HEAD")
+    configure(main, {"gamma": git_resource("skill", upstream, pinned, "skills/gamma")}, {"work": ["gamma"]})
+
+    assert "Git submodules are not supported" in refused(main, worktree)
+
+
+def test_a_git_lfs_pointer_is_refused(main: Path, worktree: Path, upstream: Path) -> None:
+    _write(
+        upstream / "skills/gamma/model.bin",
+        "version https://git-lfs.github.com/spec/v1\noid sha256:" + "0" * 64 + "\nsize 1\n",
+    )
+    pinned = commit_all(upstream, "feat: lfs pointer")
+    configure(main, {"gamma": git_resource("skill", upstream, pinned, "skills/gamma")}, {"work": ["gamma"]})
+
+    assert "Git LFS is not supported" in refused(main, worktree)
+
+
+def test_a_git_lfs_attribute_is_refused(main: Path, worktree: Path, upstream: Path) -> None:
+    _write(upstream / ".gitattributes", "*.dat filter=lfs diff=lfs merge=lfs -text\n")
+    _write(upstream / "skills/gamma/table.dat", "plain bytes\n")
+    pinned = commit_all(upstream, "feat: lfs attribute")
+    configure(main, {"gamma": git_resource("skill", upstream, pinned, "skills/gamma")}, {"work": ["gamma"]})
+
+    assert "Git LFS is not supported" in refused(main, worktree)
+
+
+def test_a_symbolic_link_in_a_git_resource_is_refused(
+    main: Path, worktree: Path, upstream: Path
+) -> None:
+    os.symlink("SKILL.md", upstream / "skills/gamma/alias.md")
+    pinned = commit_all(upstream, "feat: link")
+    configure(main, {"gamma": git_resource("skill", upstream, pinned, "skills/gamma")}, {"work": ["gamma"]})
+
+    assert "symbolic links in a Git resource are not supported" in refused(main, worktree)
+
+
 def test_a_sibling_reference_outside_the_profile_is_refused(main: Path, worktree: Path) -> None:
     _write(main / ".harness/skills/alpha/SKILL.md", skill_text("alpha", "See ../beta/SKILL.md."))
     configure(

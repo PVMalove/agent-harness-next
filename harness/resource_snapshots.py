@@ -16,8 +16,10 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import stat
+import subprocess
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -49,6 +51,18 @@ INSTALLED_PATHS = {
 }
 RUNTIMES = {"skill": "Claude Code and Codex", "rule": "Claude Code", "agent": "Claude Code"}
 SOURCE_REMEDY = "fix the resource source in .harness/flows.json or the resource itself and repeat"
+GIT_CACHE_REL = ".harness/.sandboxes/cache/resource-sources"
+GIT_TIMEOUT_SECONDS = 600
+# Git may use only the transports `flows.url_problems` accepts; `ext::` and the rest stay off.
+_PROTOCOLS = (
+    "-c", "protocol.allow=never",
+    "-c", "protocol.https.allow=always",
+    "-c", "protocol.ssh.allow=always",
+    "-c", "protocol.file.allow=always",
+)
+_USERINFO = re.compile(r"(?<=://)[^/@\s]+@")
+_LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
+_LICENSE = re.compile(r"^(?:LICEN[CS]E|COPYING|NOTICE)", re.IGNORECASE)
 
 
 class ResourceSnapshotError(SkillProfileError):
@@ -193,10 +207,7 @@ def _collect(main: Path, resource_id: str, resource: JsonObject) -> Resource:
     kind = str(resource["kind"])
     source: JsonObject = resource["source"]
     if source["type"] == "git":
-        raise ResourceSnapshotError(
-            f"resource '{resource_id}': Git sources are not supported yet",
-            remedy=SOURCE_REMEDY,
-        )
+        return _git_resource(main, resource_id, kind, source)
     if source["type"] == "installed":
         name = str(source["name"]) + ("" if kind == "skill" else ".md")
         relative = INSTALLED_PATHS[kind].format(name=source["name"])
@@ -264,6 +275,142 @@ def _directory_files(main: Path, resource_id: str, root: Path) -> dict[str, File
                 path = _contained(main, resource_id, path)
             files[(base / entry).relative_to(root).as_posix()] = _read(path)
     return files
+
+
+def redact(text: str) -> str:
+    """Drop the userinfo of every `scheme://user[:secret]@` URL in a diagnostic."""
+    return _USERINFO.sub("", text)
+
+
+def _git_run(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    """Run Git without a prompt and with only the transports a Git source may use."""
+    argv = ["git", "-c", f"safe.directory={cwd}", *_PROTOCOLS, "-C", str(cwd), *arguments]
+    try:
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            check=False,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(argv, 1, b"", f"git unavailable: {exc}".encode())
+
+
+def _last_line(result: subprocess.CompletedProcess[bytes]) -> str:
+    lines = result.stderr.decode("utf-8", "replace").strip().splitlines()
+    return redact(lines[-1]) if lines else f"git exited with {result.returncode}"
+
+
+def _has_commit(cache: Path, commit: str) -> bool:
+    return not _git_run(cache, "cat-file", "-e", f"{commit}^{{commit}}").returncode
+
+
+def _fetch(main: Path, resource_id: str, url: str, commit: str) -> Path:
+    """The bare cache that holds `commit`: fetch the commit, else every branch, at most once."""
+    cache = main / GIT_CACHE_REL / f"{hashlib.sha256(url.encode()).hexdigest()[:16]}.git"
+    if not (cache / "HEAD").is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        initialized = _git_run(cache, "init", "--bare", "-q")
+        if initialized.returncode:
+            raise _unavailable(resource_id, url, commit, _last_line(initialized))
+    if _has_commit(cache, commit):
+        return cache
+    result = _git_run(
+        cache, "fetch", "--no-tags", "--depth", "1", "--", url, f"{commit}:refs/harness/{commit}"
+    )
+    if result.returncode:
+        result = _git_run(cache, "fetch", "--no-tags", "--", url, "+refs/heads/*:refs/harness/heads/*")
+    if result.returncode:
+        raise _unavailable(resource_id, url, commit, _last_line(result))
+    if not _has_commit(cache, commit):
+        raise _unavailable(resource_id, url, commit, "the commit is not on any branch")
+    return cache
+
+
+def _unavailable(resource_id: str, url: str, commit: str, detail: str) -> ResourceSnapshotError:
+    return ResourceSnapshotError(
+        f"resource '{resource_id}': source unavailable: {redact(url)} at {commit}: {detail}",
+        remedy="check the URL, the commit and the Git credential helper, then repeat the command",
+    )
+
+
+def _git_entries(cache: Path, commit: str, path: str | None) -> list[tuple[str, str, str, str]]:
+    """`(mode, type, oid, path)` under `path` at `commit`, recursively; the root level for None."""
+    selection = ["-r", commit, "--", path] if path is not None else [commit]
+    result = _git_run(cache, "ls-tree", "-z", "--full-tree", *selection)
+    entries: list[tuple[str, str, str, str]] = []
+    for record in result.stdout.decode("utf-8", "surrogateescape").split("\0"):
+        if not record:
+            continue
+        meta, _, path = record.partition("\t")
+        mode, kind, oid = meta.split(" ")
+        entries.append((mode, kind, oid, path))
+    return entries
+
+
+def _git_resource(main: Path, resource_id: str, kind: str, source: JsonObject) -> Resource:
+    """Read a Git resource at its pinned commit; refuse submodules, links and Git LFS."""
+    url, commit = str(source["url"]), str(source["commit"])
+    path = str(source["path"]).replace("\\", "/").strip("/")
+    cache = _fetch(main, resource_id, url, commit)
+    name = PurePosixPath(path).name
+    link = f"{KIND_DIRS[kind]}/{name}"
+    entries = [
+        entry
+        for entry in _git_entries(cache, commit, path)
+        if entry[3] == path or entry[3].startswith(path + "/")
+    ]
+    if not entries:
+        raise ResourceSnapshotError(
+            f"missing resource '{resource_id}': '{path}' does not exist at {commit}",
+            remedy="fix source.path or source.commit in .harness/flows.json",
+        )
+    files: dict[str, FileEntry] = {}
+    for mode, _kind, oid, entry_path in entries:
+        inside = entry_path[len(path) + 1 :]
+        parts = PurePosixPath(inside).parts
+        if "__pycache__" in parts or inside.endswith(".pyc"):
+            continue
+        if mode == "160000":
+            raise _git_refused(resource_id, entry_path, "Git submodules are not supported")
+        if mode == "120000":
+            raise _git_refused(
+                resource_id, entry_path, "symbolic links in a Git resource are not supported"
+            )
+        data = _git_run(cache, "cat-file", "blob", oid).stdout
+        if data.startswith(_LFS_POINTER):
+            raise _git_refused(resource_id, entry_path, "Git LFS is not supported")
+        key = f"{link}/{inside}" if inside else link
+        files[key] = FileEntry(data, mode == "100755")
+    _refuse_lfs_attributes(cache, resource_id, commit, [entry[3] for entry in entries])
+    if kind == "skill" and f"{link}/SKILL.md" not in files:
+        raise _git_refused(resource_id, path, "is not a directory with SKILL.md")
+    if kind != "skill" and (set(files) != {link} or not name.endswith(".md")):
+        raise _git_refused(resource_id, path, "is not a .md file")
+    licenses = {
+        f"licenses/{resource_id}/{entry_path}": FileEntry(
+            _git_run(cache, "cat-file", "blob", oid).stdout, mode == "100755"
+        )
+        for mode, entry_kind, oid, entry_path in _git_entries(cache, commit, None)
+        if entry_kind == "blob" and mode in {"100644", "100755"} and _LICENSE.match(entry_path)
+    }
+    return Resource(resource_id, kind, name, dict(source), files, licenses)
+
+
+def _refuse_lfs_attributes(cache: Path, resource_id: str, commit: str, paths: list[str]) -> None:
+    result = _git_run(cache, "check-attr", "-z", "--source", commit, "filter", "--", *paths)
+    fields = result.stdout.decode("utf-8", "surrogateescape").split("\0")
+    for index in range(0, len(fields) - 2, 3):
+        if fields[index + 2] == "lfs":
+            raise _git_refused(resource_id, fields[index], "Git LFS is not supported")
+
+
+def _git_refused(resource_id: str, path: str, problem: str) -> ResourceSnapshotError:
+    return ResourceSnapshotError(
+        f"resource '{resource_id}': '{path}': {problem}",
+        remedy="pin a commit whose resource holds only plain files, or vendor the files locally",
+    )
 
 
 def _read(path: Path) -> FileEntry:
