@@ -61,6 +61,7 @@ PROJECT_JSON_ALLOWED_FIELDS = frozenset(PROJECT_JSON_REQUIRED_FIELDS) | {
     "test_author",
     "hook_policy",
     "pr_checklist",
+    "release",
 }
 STORY_POINTS_REQUIRED_FIELDS = (
     "scale",
@@ -873,6 +874,37 @@ def validate_project_json(repo: Path, problems: list[str]) -> None:
     validate_project_data(data, problems)
 
 
+def release_detection_warning(repo: Path) -> str | None:
+    """Предупредить, если автоопределение файла версии в корне неоднозначно или сломано.
+
+    Возвращает `None`, когда `.harness/project.json` отсутствует, не разбирается или задаёт
+    `release.version_files`: тогда автоопределение не используется.
+    """
+    from harness.release import ReleaseError, detect_version_files
+    from harness.release.config import parse_release
+
+    try:
+        raw = read_config_file(repo / ".harness/project.json")
+        if raw is None:
+            return None
+        data = json.loads(raw)
+        if not isinstance(data, dict) or parse_release(data).version_files is not None:
+            return None
+    except JSON_READ_ERRORS:
+        return None
+    try:
+        candidates = detect_version_files(repo)
+    except ReleaseError as exc:
+        return f"автоопределение файла версии остановлено: {exc}"
+    if len(candidates) > 1:
+        return (
+            "в корне репозитория несколько файлов версии: "
+            + ", ".join(candidates)
+            + "; задайте release.version_files в .harness/project.json"
+        )
+    return None
+
+
 def validate_project_data(data: object, problems: list[str]) -> None:
     """Validate an in-memory draft using the same contract as the health check."""
     if not isinstance(data, dict):
@@ -895,7 +927,15 @@ def validate_project_data(data: object, problems: list[str]) -> None:
         except ValueError as exc:
             problems.append(f".harness/project.json {exc}")
 
-    missing = [field for field in PROJECT_JSON_REQUIRED_FIELDS if field not in data]
+    if "release" in data:
+        from harness.release.config import parse_release
+
+        try:
+            parse_release(data)
+        except ValueError as exc:
+            problems.append(f".harness/project.json {exc}")
+
+    missing =[field for field in PROJECT_JSON_REQUIRED_FIELDS if field not in data]
     if missing:
         problems.append(
             f".harness/project.json missing required field(s): {', '.join(missing)}"

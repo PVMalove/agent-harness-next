@@ -85,7 +85,8 @@
       "context_budget.py",
       "project/skill-profiles.schema.json",
       "health",
-      "memory"
+      "memory",
+      "release"
     ]
   },
   "backend-orchestration": {

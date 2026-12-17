@@ -6,6 +6,7 @@ from pathlib import Path
 
 from harness.configuration import parse_config_json, read_config_file
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
+from harness.release.config import ReleaseConfig, parse_release
 
 
 def _configuration_data(raw: bytes | None, label: str) -> JsonObject:
@@ -35,3 +36,12 @@ def _configuration_object(path: Path, label: str) -> JsonObject:
 
 def _project(repo: Path) -> JsonObject:
     return _configuration_object(repo / ".harness/project.json", "project config")
+
+
+def _release(repo: Path) -> ReleaseConfig:
+    try:
+        return parse_release(_project(repo))
+    except ValueError:
+        raise CoordinatorError(
+            "invalid release in project config", remedy="repair the configuration"
+        ) from None
