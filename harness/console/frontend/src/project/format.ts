@@ -48,7 +48,7 @@ export const CAPABILITY_TEXT: Readonly<Record<string, readonly [string, string, 
   "standards-core": [
     "Стандарты",
     "Архитектура, общие стандарты и шаблоны",
-    "Поставляет базовые стандарты архитектуры, общих технологий, шаблоны и standards.schema.json в .harness/standards/.",
+    "Устанавливает базовые стандарты и шаблоны в .harness/standards/, а схему в .harness/standards.schema.json.",
   ],
   "standards-python": [
     "Стандарты Python",

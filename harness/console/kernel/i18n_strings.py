@@ -1451,7 +1451,7 @@ EN.update(
         "Полный закреплённый upstream-набор скиллов. Не содержит workflow project.json; подходит, когда нужны только скиллы.": "The full pinned upstream skill set. Has no project.json workflow; fits when only skills are needed.",
         "Workflow задач, QA и code-review; создаёт project.json. Нужен для мастера project.json; без ролей оркестрации.": "Task, QA and code-review workflow; creates project.json. Needed for the project.json wizard; no orchestration roles.",
         "Всё из workflow плюс роли и координатор; добавляет orchestration.json. Выбирайте для backend-проекта с автоматизацией этапов.": "Everything from workflow plus roles and the coordinator; adds orchestration.json. Choose it for a backend project with stage automation.",
-        "Поставляет базовые стандарты архитектуры, общих технологий, шаблоны и standards.schema.json в .harness/standards/.": "Installs core architecture, common technology standards, templates and standards.schema.json into .harness/standards/.",
+        "Устанавливает базовые стандарты и шаблоны в .harness/standards/, а схему в .harness/standards.schema.json.": "Installs core standards and templates in .harness/standards/ and the schema at .harness/standards.schema.json.",
         "Расширяет standards-core стандартами Python в .harness/standards/python/.": "Extends standards-core with Python standards in .harness/standards/python/.",
         "Расширяет standards-core стандартами C# в .harness/standards/csharp/.": "Extends standards-core with C# standards in .harness/standards/csharp/.",
         "Конфликты": "Conflicts",

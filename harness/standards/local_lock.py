@@ -442,6 +442,16 @@ def validate_local_lock(
         str(entry["path"]): entry
         for entry in cast(list[dict[str, object]], standards_raw)
     }
+    if len(actual_by_path) != len(standards_raw):
+        return (
+            ValidationIssue(
+                severity="error",
+                code="invalid_local_lock",
+                path=lock_rel,
+                hint=hint,
+                message=f"{lock_rel} contains duplicate standard paths",
+            ),
+        )
     expected_by_path = {str(entry["path"]): entry for entry in expected_entries}
 
     for path_key in sorted(set(expected_by_path) - set(actual_by_path)):

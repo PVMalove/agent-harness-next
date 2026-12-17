@@ -184,6 +184,17 @@ def test_health_detects_missing_local_lock_and_stale_extension_read_only(
     locked = _check_map(registry.run(tmp_path))["standards.catalog"]
     assert locked.status == "ok"  # type: ignore[attr-defined]
 
+    lock_path = tmp_path / ".harness/overlays/standards-local.lock"
+    original = lock_path.read_text(encoding="utf-8")
+    payload = json.loads(original)
+    entries = payload["standards"]
+    entries.insert(0, {**entries[0], "sha256": "0" * 64})
+    lock_path.write_text(json.dumps(payload), encoding="utf-8")
+    duplicate = _check_map(registry.run(tmp_path))["standards.catalog"]
+    assert duplicate.status == "fail"  # type: ignore[attr-defined]
+    assert "invalid_local_lock" in duplicate.message  # type: ignore[attr-defined]
+    lock_path.write_text(original, encoding="utf-8")
+
     # Mutate base file -> standards.catalog warns with stale_extension and verify-local command.
     base_file.write_text(
         base_file.read_text(encoding="utf-8") + "\n<!-- base drift -->\n",

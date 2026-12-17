@@ -1940,6 +1940,11 @@ def cmd_update(args: argparse.Namespace) -> int:
         fix_hint="re-run with --force or --force-managed-files",
     )
     written.extend(seed_capability_extras(repo, args, selected))
+    standards = set(STANDARDS_CAPABILITIES)
+    if standards.intersection(lock.get("capabilities") or []) and standards.isdisjoint(selected):
+        index = repo / STANDARDS_INDEX_REL
+        if not index.parent.is_symlink():
+            index.unlink(missing_ok=True)
     _sync_standards_index(repo, selected, warn_stale=True)
     record_runtime_events(repo, [])
     print(f"updated agent-harness to {version()} in {repo}")

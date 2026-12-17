@@ -347,3 +347,28 @@ def test_update_cleanup_and_uninstall_preserve_local_standards_and_config(
     ).read_text(encoding="utf-8") == local_text
     assert not (backup_dir / ".harness/standards/INDEX.md").exists()
     assert not (repo / ".harness").exists()
+
+
+def test_update_removes_index_only_when_disabling_standards(tmp_path: Path) -> None:
+    repo = _init_git_repo(tmp_path / "disable")
+    result = _run_harness(
+        "init",
+        str(repo),
+        "--capability",
+        "engineering-suite",
+        "--capability",
+        "standards-core",
+    )
+    assert result.returncode == 0, result.stderr
+    index = repo / ".harness/standards/INDEX.md"
+    assert index.is_file()
+    local = index.parent / "local/example.md"
+    local.parent.mkdir(exist_ok=True)
+    local.write_text("example", encoding="utf-8")
+    result = _run_harness("update", str(repo), "--capability", "engineering-suite")
+    assert result.returncode == 0, result.stderr
+    assert not index.exists()
+    assert local.read_text(encoding="utf-8") == "example"
+    index.write_text("unmanaged", encoding="utf-8")
+    assert _run_harness("update", str(repo)).returncode == 0
+    assert index.read_text(encoding="utf-8") == "unmanaged"
