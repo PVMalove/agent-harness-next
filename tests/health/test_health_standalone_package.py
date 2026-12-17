@@ -128,6 +128,7 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "files.seed_baseline",
         "files.agents_md",
         "files.discovery_links",
+        "files.worktree_profile",
         "files.project_json",
         "files.sandboxes",
         "files.orchestration_config",

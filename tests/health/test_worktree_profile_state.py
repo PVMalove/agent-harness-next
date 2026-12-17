@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,15 +16,9 @@ import pytest
 from harness import worktree_profiles
 from harness.adapters import worktree_profile_lock
 from harness.health import worktree_profile
+from tests.health._helpers import make_profile_checkouts
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks without Developer Mode")
-
-
-def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    )
-    return result.stdout.strip()
 
 
 def _write(path: Path, text: str) -> None:
@@ -34,46 +27,18 @@ def _write(path: Path, text: str) -> None:
 
 
 @pytest.fixture
-def main(tmp_path: Path) -> Path:
-    repo = tmp_path / "main"
-    repo.mkdir()
-    git(repo, "init", "-b", "main")
-    git(repo, "config", "user.name", "Test")
-    git(repo, "config", "user.email", "test@example.invalid")
-    (repo / ".gitignore").write_text("/.harness/\n/.agents/\n/.claude/*\n", encoding="utf-8")
-    git(repo, "add", ".")
-    git(repo, "commit", "-m", "test: initial fixture")
-    _write(repo / ".harness/skills/alpha/SKILL.md", "---\nname: alpha\n---\nBody.\n")
-    _write(repo / ".harness/rules/style.md", "# Style\n")
-    local = {"type": "local"}
-    config = {
-        "version": 1,
-        "default_flow": "manual",
-        "resources": {
-            "alpha": {"kind": "skill", "source": {**local, "path": ".harness/skills/alpha"}},
-            "style": {"kind": "rule", "source": {**local, "path": ".harness/rules/style.md"}},
-        },
-        "profiles": {"full": {"resources": ["alpha", "style"]}},
-        "flows": {
-            "manual": {
-                "start": "approve",
-                "stages": {
-                    "approve": {"kind": "gate", "gate": "human-approval", "on": {"approved": "end"}}
-                },
-            }
-        },
-    }
-    _write(repo / ".harness/flows.json", json.dumps(config))
-    return repo.resolve()
+def checkouts(tmp_path: Path) -> tuple[Path, Path]:
+    return make_profile_checkouts(tmp_path)
 
 
 @pytest.fixture
-def worktree(main: Path, tmp_path: Path) -> Path:
-    path = tmp_path / "user-worktree"
-    git(main, "worktree", "add", "-b", "feature/demo", str(path), "main")
-    (path / ".claude").mkdir()
-    os.symlink("../.harness/skills", path / ".claude/skills", target_is_directory=True)
-    return path.resolve()
+def main(checkouts: tuple[Path, Path]) -> Path:
+    return checkouts[0]
+
+
+@pytest.fixture
+def worktree(checkouts: tuple[Path, Path]) -> Path:
+    return checkouts[1]
 
 
 @pytest.fixture

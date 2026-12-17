@@ -17,6 +17,7 @@ from harness.configuration import read_config_file
 
 from harness.storage import sandboxes_health, validate_sandboxes
 
+from .. import worktree_profile
 from ..context import HealthContext
 from ..model import CheckResult, Fix
 from ..project_files import (
@@ -34,6 +35,7 @@ from ..project_files import (
     validate_project_json,
     verification_routing_health,
 )
+from .skills import isolation_warnings
 
 _TEMPLATE_MARKER = re.compile(r"{{[^{}\n]+}}")
 _FENCED_CODE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
@@ -231,11 +233,16 @@ def broken_discovery_links(repo: Path) -> list[str]:
     """One human-readable problem per discovery link that is missing, foreign, or unresolvable.
 
     The expected target is the `interactive` profile of the resolved file, else the whole skill
-    set (ADR 0044). A missing link under a read-only parent is not reported (the installer skips it too)."""
+    set (ADR 0044). A missing link under a read-only parent is not reported (the installer skips it too).
+    A root that belongs to a worktree resource profile is a directory, not a link:
+    `files.worktree_profile` checks it instead (#1167)."""
     broken: list[str] = []
     target = skill_profiles.expected_discovery_target(repo)
     native_target = native_link_target(target)
+    owned = worktree_profile.owned_roots(worktree_profile.inspect(repo))
     for relative in DISCOVERY_LINKS:
+        if relative in owned:
+            continue
         path = repo / relative
         if not path.is_symlink() or os.readlink(path) != native_target:
             if (
@@ -273,11 +280,105 @@ def check_discovery_links(context: HealthContext) -> CheckResult:
                 command=context.harness_command("update", str(context.repo)),
             ),
         )
+    message = "discovery-ссылки скиллов исправны"
+    owned = worktree_profile.owned_roots(worktree_profile.inspect(context.repo))
+    if owned:
+        message += (
+            f"; корни {', '.join(sorted(owned, reverse=True))} принадлежат профилю ресурсов "
+            "worktree (см. files.worktree_profile)"
+        )
     return CheckResult(
-        id="files.discovery_links",
+        id="files.discovery_links", group="files", status="ok", message=message
+    )
+
+
+_PROFILE_CHECK_ID = "files.worktree_profile"
+
+
+def _external_roots_note() -> str:
+    """Skill roots outside the project that runtimes read besides the profile; never isolated."""
+    roots = ", ".join(
+        f"{path} ({', '.join(runtimes)}) — {'есть' if exists else 'нет'}"
+        for path, runtimes, exists in worktree_profile.external_roots()
+    )
+    note = (
+        f"внешние корни discovery вне профиля: {roots}; профиль их не фильтрует "
+        "и не изолирует runtime"
+    )
+    return "; ".join([note, *isolation_warnings()])
+
+
+def check_worktree_profile(context: HealthContext) -> CheckResult:
+    """Resource profile of a linked worktree (#1167): full set, settled, foreign entries, damage.
+
+    Health only reads the profile; the remedy is a `harness worktree-profile` command to run by
+    hand, never a `--fix` action."""
+    state = worktree_profile.inspect(context.repo)
+    if state.state == "none":
+        return CheckResult(
+            id=_PROFILE_CHECK_ID,
+            group="files",
+            status="skipped",
+            message="профиль ресурсов не применён: runtime находит полный набор ресурсов",
+        )
+    main = str(state.main or context.repo)
+    command = ("worktree-profile", main, str(context.repo))
+    note = _external_roots_note()
+    if state.state == "interrupted":
+        return CheckResult(
+            id=_PROFILE_CHECK_ID,
+            group="files",
+            status="fail",
+            message=f"переключение профиля ресурсов прервано ({state.detail}); {note}",
+            fix=Fix(
+                text="завершите прерванное переключение явно: останется прежний или новый "
+                "профиль, без смеси",
+                command=context.harness_command(*command, "--recover"),
+            ),
+        )
+    if state.state == "unreadable":
+        return CheckResult(
+            id=_PROFILE_CHECK_ID,
+            group="files",
+            status="fail",
+            message=f"manifest профиля ресурсов не читается ({state.detail}); {note}",
+            fix=Fix(
+                text="восстановите manifest или удалите управляемые ссылки профиля вручную "
+                "и удалите manifest"
+            ),
+        )
+    profile = state.profile or ""
+    if state.damaged:
+        return CheckResult(
+            id=_PROFILE_CHECK_ID,
+            group="files",
+            status="fail",
+            message=f"профиль ресурсов '{profile}' повреждён: "
+            + "; ".join(state.damaged)
+            + f"; {note}",
+            fix=Fix(
+                text="примените профиль заново: команда восстановит управляемые ссылки",
+                command=context.harness_command(*command, "--profile", profile),
+            ),
+        )
+    if state.foreign:
+        return CheckResult(
+            id=_PROFILE_CHECK_ID,
+            group="files",
+            status="warn",
+            message=f"в корнях профиля ресурсов '{profile}' есть записи вне профиля: "
+            + ", ".join(state.foreign)
+            + f"; агент видит их вместе с профилем; {note}",
+            fix=Fix(
+                text="перенесите записи или добавьте их в профиль в .harness/flows.json"
+            ),
+        )
+    return CheckResult(
+        id=_PROFILE_CHECK_ID,
         group="files",
         status="ok",
-        message="discovery-ссылки скиллов исправны",
+        message=f"профиль ресурсов '{profile}' применён, управляемых ссылок: "
+        f"{len(state.links)}; {note}",
     )
 
 
