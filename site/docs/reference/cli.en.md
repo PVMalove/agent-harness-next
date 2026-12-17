@@ -28,6 +28,7 @@ repository at that path and copies a verifiable snapshot into it.
 | `worktree-venv` | Links an issue worktree's `.harness/.venv` to the main checkout's venv when `uv.lock` and `pyproject.toml` match | yes |
 | `worktree-skills` | Points a user worktree's `.claude/skills` and `.agents/skills` links at the main checkout's `interactive` profile; `--clear` restores the original links | yes, in the worktree |
 | `worktree-profile` | Gives a worktree individual managed links of a `.harness/flows.json` profile's resources (`--profile`), returns the full set (`--reset`), or finishes an interrupted switch (`--recover`) | yes, in the worktree |
+| `resource-snapshots` | Lists the immutable resource snapshots of worktree profiles with their holders; `--prune` removes those nothing holds | only with `--prune` |
 | `self-update` | Moves the harness clone this CLI runs from to the latest commit of an `origin` branch (`--ref`, default `origin/HEAD`); takes no `<repo>` | yes, in the harness clone |
 | `uninstall` | Plan and full removal of harness from the project | only with `--apply` |
 | `console` | Interactive console: TUI; `--web` starts a server | through the selected commands |
@@ -178,13 +179,35 @@ leaves them empty. A repeated run with the same profile answers `unchanged`. `--
 managed links and returns the roots to their original state, and `--recover` brings an interrupted
 switch to the previous or the new profile.
 
+The links point not at the source but at an immutable snapshot of the profile's resources in
+`<repo>/.harness/.sandboxes/resource-snapshots/<id>/`, so editing a source does not change what the
+agent sees until the profile is applied again. Applying it again after a source change creates a new
+snapshot and answers `applied`.
+
 The answer is JSON with `status` (`applied`, `unchanged`, `reset`, `not_applied`, `recovered` or
-`refused`), `worktree`, `profile` and `links`. Before the first write the command validates the whole
-`flows.json` and refuses with code 1 and a `remedy` when the profile is unknown, a resource source is
-missing, a user entry takes the name of a future link, a root is a foreign link or a worker session
-link, Git does not ignore a link path, another switch runs, `worktree-skills` is applied to the
-worktree, or the journal of an interrupted switch belongs to another host. See
+`refused`), `worktree`, `profile`, `snapshot` (the snapshot id) and `links`; the `restored` field
+lists a damaged snapshot that the command restored from the same bytes. Before the first write the
+command validates the whole `flows.json` and refuses with code 1 and a `remedy` when the profile is
+unknown, a resource is missing, a local path leaves the project after link resolution, the runtime
+cannot load a resource, two resources give one link name, a skill references a sibling skill outside
+the profile, a Git source is unavailable or holds a submodule, a symbolic link or Git LFS, a user
+entry takes the name of a future link, a root is a foreign link or a worker session link, Git does
+not ignore a link path, another switch runs, `worktree-skills` is applied to the worktree, or the
+journal of an interrupted switch belongs to another host. See
 [Worktree resource profile](../agents/worktrees.md#worktree-resource-profile) for details.
+
+## resource-snapshots
+
+`harness resource-snapshots <repo> [--prune]` lists the worktree profile resource snapshots in
+`<repo>/.harness/.sandboxes/resource-snapshots/`. The answer is JSON with `store` and `snapshots`:
+each snapshot has an `id`, a `status` (`ok`, `corrupted` or `missing`) and `holders`, the worktrees
+(`worktree:<name>`) and runs (`run:<name>`) that keep it. An applied worktree profile keeps its
+snapshot, also for a worktree whose directory was deleted, and so do the journal of an interrupted
+switch and a run pin.
+
+`--prune` removes snapshots that nothing holds and leftovers of an interrupted build, and adds a
+`removed` field to the answer. When a manifest, journal or pin cannot be read, the command refuses
+with code 1 and a `remedy` and removes nothing. `harness cleanup` leaves snapshots alone.
 
 ## Project memory
 

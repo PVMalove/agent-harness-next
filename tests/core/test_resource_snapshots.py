@@ -10,11 +10,23 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from tests.core.test_worktree_profiles import _write, git, run_cli, skill_text, snapshot, store
+from harness.adapters import worktree_profile_lock
+from harness.json_types import JsonObject
+from tests.core.test_worktree_profiles import (
+    REPO_ROOT,
+    _write,
+    git,
+    run_cli,
+    skill_text,
+    snapshot,
+    store,
+)
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks without Developer Mode")
 
@@ -415,3 +427,121 @@ def test_a_sibling_reference_outside_the_profile_is_refused(main: Path, worktree
 
     assert "requires skill 'beta', which profile 'work' does not include" in refused(main, worktree)
     assert apply(main, worktree, "both")[0] == 0
+
+
+def snapshots_cli(main: Path, *args: str) -> tuple[int, JsonObject]:
+    result = subprocess.run(
+        [sys.executable, "-m", "harness.bin.harness", "resource-snapshots", str(main), *args],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        check=False,
+    )
+    return result.returncode, json.loads(result.stdout)
+
+
+def two_profiles(main: Path) -> None:
+    configure(
+        main,
+        {"alpha": local("skill", ".harness/skills/alpha"), "beta": local("skill", ".harness/skills/beta")},
+        {"work": ["alpha"], "other": ["beta"]},
+    )
+
+
+def admin_dir(worktree: Path) -> Path:
+    return Path(git(worktree, "rev-parse", "--absolute-git-dir"))
+
+
+def test_prune_keeps_the_applied_snapshot_and_removes_one_no_profile_holds(
+    main: Path, worktree: Path
+) -> None:
+    two_profiles(main)
+    first = str(apply(main, worktree, "work")[1]["snapshot"])
+    second = str(apply(main, worktree, "other")[1]["snapshot"])
+    (store(main) / ".partial-leftover").mkdir()
+
+    code, answer = snapshots_cli(main, "--prune")
+
+    assert code == 0, answer
+    assert answer["removed"] == [".partial-leftover", first]
+    assert [entry["id"] for entry in answer["snapshots"]] == [second]
+    assert answer["snapshots"][0]["status"] == "ok"
+    assert answer["snapshots"][0]["holders"] == [f"worktree:{admin_dir(worktree).name}"]
+    assert (worktree / ".claude/skills/beta/SKILL.md").is_file()
+
+
+def test_prune_keeps_a_snapshot_an_interrupted_switch_still_names(
+    main: Path, worktree: Path
+) -> None:
+    two_profiles(main)
+    first = str(apply(main, worktree, "work")[1]["snapshot"])
+    apply(main, worktree, "other")
+    journal = admin_dir(worktree) / worktree_profile_lock.JOURNAL_NAME
+    worktree_profile_lock.write(journal, {"operation": "apply", "from": {"snapshot": first}, "to": None})
+
+    assert first not in snapshots_cli(main, "--prune")[1]["removed"]
+    journal.unlink()
+    assert first in snapshots_cli(main, "--prune")[1]["removed"]
+
+
+def test_prune_keeps_a_snapshot_a_run_pinned_until_it_is_released(
+    main: Path, worktree: Path
+) -> None:
+    from harness import resource_snapshots
+
+    two_profiles(main)
+    first = str(apply(main, worktree, "work")[1]["snapshot"])
+    resource_snapshots.pin(main, "run-1", [first])
+    apply(main, worktree, "other")
+
+    code, answer = snapshots_cli(main, "--prune")
+    assert (code, answer["removed"]) == (0, [])
+    holders = {entry["id"]: entry["holders"] for entry in answer["snapshots"]}
+    assert holders[first] == ["run:run-1"]
+
+    resource_snapshots.release(main, "run-1")
+    assert snapshots_cli(main, "--prune")[1]["removed"] == [first]
+
+
+def test_pin_refuses_a_missing_snapshot(main: Path) -> None:
+    from harness import resource_snapshots
+
+    with pytest.raises(resource_snapshots.ResourceSnapshotError, match="is missing"):
+        resource_snapshots.pin(main, "run-1", ["0" * 64])
+
+
+def test_prune_removes_the_snapshot_of_a_reset_profile(main: Path, worktree: Path) -> None:
+    two_profiles(main)
+    first = str(apply(main, worktree, "work")[1]["snapshot"])
+    assert run_cli(str(main), str(worktree), "--reset")[0] == 0
+
+    assert snapshots_cli(main, "--prune")[1]["removed"] == [first]
+
+
+def test_an_unreadable_manifest_refuses_prune_without_removing_anything(
+    main: Path, worktree: Path
+) -> None:
+    two_profiles(main)
+    apply(main, worktree, "work")
+    apply(main, worktree, "other")
+    before = sorted(path.name for path in store(main).iterdir())
+    (admin_dir(worktree) / worktree_profile_lock.MANIFEST_NAME).write_text("{", encoding="utf-8")
+
+    code, answer = snapshots_cli(main, "--prune")
+
+    assert (code, answer["status"]) == (1, "refused")
+    assert sorted(path.name for path in store(main).iterdir()) == before
+
+
+def test_the_listing_marks_a_corrupted_snapshot(main: Path, worktree: Path) -> None:
+    two_profiles(main)
+    held = store(main) / str(apply(main, worktree, "work")[1]["snapshot"])
+    (held / "skills/alpha").chmod(0o755)
+    (held / "skills/alpha/SKILL.md").unlink()
+
+    code, answer = snapshots_cli(main)
+
+    assert code == 0 and "removed" not in answer
+    assert answer["snapshots"] == [
+        {"id": held.name, "status": "corrupted", "holders": [f"worktree:{admin_dir(worktree).name}"]}
+    ]

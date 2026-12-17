@@ -51,6 +51,8 @@ INSTALLED_PATHS = {
 }
 RUNTIMES = {"skill": "Claude Code and Codex", "rule": "Claude Code", "agent": "Claude Code"}
 SOURCE_REMEDY = "fix the resource source in .harness/flows.json or the resource itself and repeat"
+REFS_DIR = "refs"
+HOLDER_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 GIT_CACHE_REL = ".harness/.sandboxes/cache/resource-sources"
 GIT_TIMEOUT_SECONDS = 600
 # Git may use only the transports `flows.url_problems` accepts; `ext::` and the rest stay off.
@@ -164,6 +166,119 @@ def prepare_profile(main: Path, name: str) -> PreparedProfile:
         flows_sha256=digest,
         restored=restored,
     )
+
+
+def references(main: Path) -> dict[str, list[str]]:
+    """`{snapshot id: [holder]}` of every worktree manifest, journal and run pin of the repository.
+
+    A worktree whose directory is gone still holds its snapshot through its Git admin directory.
+    An unreadable manifest, journal or pin raises ResourceSnapshotError: nothing may be pruned then.
+    """
+    main = main.resolve()
+    found = _git_run(main, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if found.returncode:
+        raise ResourceSnapshotError(
+            f"cannot find the Git directory of '{main}': {_last_line(found)}",
+            remedy="pass the main checkout of a Git repository",
+        )
+    held: dict[str, list[str]] = {}
+
+    def hold(snapshot: object, holder: str) -> None:
+        if isinstance(snapshot, str) and holder not in held.setdefault(snapshot, []):
+            held[snapshot].append(holder)
+
+    admin_root = Path(found.stdout.decode("utf-8", "replace").strip()) / "worktrees"
+    for admin in sorted(admin_root.iterdir() if admin_root.is_dir() else []):
+        holder = f"worktree:{admin.name}"
+        manifest = _read_state(admin / profile_lock.MANIFEST_NAME)
+        if manifest is not None:
+            hold(manifest.get("snapshot"), holder)
+        journal = _read_state(admin / profile_lock.JOURNAL_NAME)
+        if journal is not None:
+            for side in ("from", "to"):
+                state = journal.get(side)
+                if isinstance(state, dict):
+                    hold(state.get("snapshot"), holder)
+    pins = store_path(main) / REFS_DIR
+    for path in sorted(pins.glob("*.json") if pins.is_dir() else []):
+        pin_data = _read_state(path)
+        snapshots = pin_data.get("snapshots") if pin_data is not None else None
+        if not isinstance(snapshots, list):
+            raise ResourceSnapshotError(
+                f"'{path}' is not a snapshot pin", remedy=f"restore or delete '{path}'"
+            )
+        for snapshot in snapshots:
+            hold(snapshot, f"run:{path.stem}")
+    return held
+
+
+def _read_state(path: Path) -> dict[str, object] | None:
+    try:
+        return profile_lock.read(path)
+    except profile_lock.StateError as exc:
+        raise ResourceSnapshotError(
+            f"{exc}; the snapshots it may hold cannot be determined",
+            remedy=f"restore '{path}' or remove it by hand, then repeat the command",
+        ) from None
+
+
+def pin(main: Path, holder: str, snapshot_ids: list[str]) -> None:
+    """Hold intact snapshots for a run named `holder` until `release`; a repeat replaces the pin."""
+    if not HOLDER_PATTERN.fullmatch(holder):
+        raise ResourceSnapshotError(
+            f"invalid snapshot holder {holder!r}", remedy=f"use a name matching {HOLDER_PATTERN.pattern}"
+        )
+    with store_lock(main) as store:
+        for snapshot_id in snapshot_ids:
+            problems = profile_lock.verify_snapshot(store, snapshot_id)
+            if problems:
+                raise ResourceSnapshotError(
+                    problems[0], remedy="apply the profile again to restore the snapshot"
+                )
+        (store / REFS_DIR).mkdir(exist_ok=True)
+        profile_lock.write(
+            store / REFS_DIR / f"{holder}.json",
+            {"holder": holder, "snapshots": sorted(set(snapshot_ids))},
+        )
+
+
+def release(main: Path, holder: str) -> None:
+    """Drop the pin of run `holder`; a missing pin is not an error."""
+    if not HOLDER_PATTERN.fullmatch(holder):
+        raise ResourceSnapshotError(
+            f"invalid snapshot holder {holder!r}", remedy=f"use a name matching {HOLDER_PATTERN.pattern}"
+        )
+    with store_lock(main) as store:
+        (store / REFS_DIR / f"{holder}.json").unlink(missing_ok=True)
+
+
+def listing(main: Path, *, prune: bool = False) -> JsonObject:
+    """Every stored or referenced snapshot with its status and holders; `prune` first removes
+    snapshots no holder references and leftover `.partial-*` and `.quarantine-*` directories."""
+    with store_lock(main) as store:
+        held = references(main)
+        removed: list[str] = []
+        if prune:
+            for entry in sorted(store.iterdir()):
+                name = entry.name
+                leftover = name.startswith((".partial-", ".quarantine-"))
+                if leftover or (profile_lock.SNAPSHOT_ID.fullmatch(name) and name not in held):
+                    remove_tree(entry)
+                    removed.append(name)
+        stored = {
+            entry.name for entry in store.iterdir() if profile_lock.SNAPSHOT_ID.fullmatch(entry.name)
+        }
+        snapshots = []
+        for snapshot_id in sorted(stored | set(held)):
+            problems = profile_lock.verify_snapshot(store, snapshot_id)
+            status = "ok" if not problems else ("missing" if snapshot_id not in stored else "corrupted")
+            snapshots.append(
+                {"id": snapshot_id, "status": status, "holders": held.get(snapshot_id, [])}
+            )
+    answer: JsonObject = {"store": str(store), "snapshots": snapshots}
+    if prune:
+        answer["removed"] = removed
+    return answer
 
 
 def remove_tree(path: Path) -> None:
