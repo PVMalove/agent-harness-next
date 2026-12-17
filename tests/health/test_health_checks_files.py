@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
+from harness import worktree_profiles
+from harness.adapters import worktree_profile_lock
 from harness.health import project_files
 from harness.health.checks import files as checks
 from harness.health.context import HealthContext
+from tests.health._helpers import make_profile_checkouts
 
 _PROJECT_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "harness" / "project"
 
@@ -834,3 +838,125 @@ def test_check_flows_is_registered_after_the_context_budget() -> None:
 
     ids = [check_id for check_id, _ in registry.REGISTRY]
     assert ids[ids.index("files.context_budget") + 1] == "files.flows"
+
+
+# --- files.worktree_profile (#1167) ------------------------------------------------------------
+
+
+@pytest.fixture
+def profile_checkouts(tmp_path: Path) -> tuple[Path, Path]:
+    if os.name == "nt":
+        pytest.skip("POSIX symlinks without Developer Mode")
+    return make_profile_checkouts(tmp_path)
+
+
+def _apply(checkouts: tuple[Path, Path]) -> Path:
+    main, worktree = checkouts
+    worktree_profiles.apply_profile(main, worktree, "full")
+    return worktree
+
+
+def test_check_worktree_profile_skips_without_a_profile(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    main, worktree = profile_checkouts
+    for repo in (main, worktree):
+        result = checks.check_worktree_profile(_context(repo))
+        assert result.id == "files.worktree_profile"
+        assert result.status == "skipped"
+        assert "полный набор" in result.message
+
+
+def test_check_worktree_profile_ok_for_a_settled_profile(
+    profile_checkouts: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    (home / ".claude/skills").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    worktree = _apply(profile_checkouts)
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "ok"
+    assert "full" in result.message
+    assert "~/.claude/skills (claude) — есть" in result.message
+    assert "~/.agents/skills (codex, gemini) — нет" in result.message
+    assert "не изолирует" in result.message
+    assert "изоляция не гарантирована для runtime claude" in result.message
+
+
+def test_check_worktree_profile_warns_on_user_entries(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+    (worktree / ".claude/rules/seed.md").write_text("# User rule\n", encoding="utf-8")
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "warn"
+    assert ".claude/rules/seed.md" in result.message
+    assert result.fix is not None and result.fix.command is None
+
+
+def test_check_worktree_profile_fails_on_damage_with_a_reapply_command(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    main, _ = profile_checkouts
+    worktree = _apply(profile_checkouts)
+    (worktree / ".claude/skills/alpha").unlink()
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "fail"
+    assert ".claude/skills/alpha" in result.message
+    assert result.fix is not None and result.fix.command is not None
+    assert "worktree-profile" in result.fix.command
+    assert str(main) in result.fix.command and "--profile full" in result.fix.command
+
+
+def test_check_worktree_profile_fails_on_an_interrupted_switch(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+    git_dir = worktree_profile_lock.git_dir(worktree)
+    assert git_dir is not None
+    (git_dir / worktree_profile_lock.JOURNAL_NAME).write_text("{}", encoding="utf-8")
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "fail"
+    assert result.fix is not None and result.fix.command is not None
+    assert result.fix.command.endswith("--recover")
+
+
+def test_check_worktree_profile_fails_on_an_unreadable_manifest(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+    git_dir = worktree_profile_lock.git_dir(worktree)
+    assert git_dir is not None
+    (git_dir / worktree_profile_lock.MANIFEST_NAME).write_text("[", encoding="utf-8")
+
+    result = checks.check_worktree_profile(_context(worktree))
+
+    assert result.status == "fail"
+    assert result.fix is not None and result.fix.command is None
+
+
+def test_check_discovery_links_accepts_profile_roots(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    worktree = _apply(profile_checkouts)
+
+    result = checks.check_discovery_links(_context(worktree))
+
+    assert result.status == "ok", result.message
+    assert "files.worktree_profile" in result.message
+
+
+def test_check_discovery_links_still_fails_in_a_worktree_without_a_profile(
+    profile_checkouts: tuple[Path, Path],
+) -> None:
+    _, worktree = profile_checkouts
+
+    assert checks.check_discovery_links(_context(worktree)).status == "fail"

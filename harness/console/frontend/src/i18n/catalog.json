@@ -2362,6 +2362,10 @@
       "en": "Without verification_commands roles get no checks, and a task result is not confirmed by tests.",
       "ru": "Без verification_commands роли не получают проверок, и результат задачи не подтверждён тестами."
     },
+    "files.worktree_profile": {
+      "en": "A resource profile shows a worktree agent only its resources; a damaged profile or a user entry beside it changes what the agent finds.",
+      "ru": "Профиль ресурсов показывает агенту в worktree только его ресурсы; повреждённый профиль или запись пользователя рядом меняют то, что агент находит."
+    },
     "hooks.policy": {
       "en": "Without a recorded hook policy critical checks may differ between runtimes or not run at all.",
       "ru": "Без записанной политики хуков критичные проверки могут расходиться между runtime или не работать вовсе."
@@ -3008,6 +3012,10 @@
     "files.verification_routing": {
       "en": "Verification routing",
       "ru": "Маршрутизация проверок"
+    },
+    "files.worktree_profile": {
+      "en": "Worktree resource profile",
+      "ru": "Профиль ресурсов worktree"
     },
     "hooks.policy": {
       "en": "Hook policy",

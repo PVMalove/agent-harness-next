@@ -49,6 +49,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("files.seed_baseline", files_checks.check_seed_baseline),
     ("files.agents_md", files_checks.check_agents_md),
     ("files.discovery_links", files_checks.check_discovery_links),
+    ("files.worktree_profile", files_checks.check_worktree_profile),
     ("files.project_json", files_checks.check_project_json),
     ("files.sandboxes", files_checks.check_sandboxes),
     ("files.orchestration_config", files_checks.check_orchestration_config),
