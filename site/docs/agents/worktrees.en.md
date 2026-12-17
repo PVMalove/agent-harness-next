@@ -95,6 +95,22 @@ harness worktree-profile <repo> <worktree> --recover          # finish an interr
 - **Compatibility.** `worktree-profile` and `worktree-skills` refuse each other: remove one profile
   first (`--reset` or `--clear`), then apply the other. A worker with a role skill profile from its
   brief does not start in a worktree with an applied resource profile.
+- **Install and update.** `harness init`, `adopt` and `update` in a worktree with a profile leave the
+  `.claude/skills` and `.agents/skills` roots alone and do not change `.harness/flows.json`. The
+  command refuses before the first write when a profile switch was interrupted (run `--recover`
+  first), the manifest cannot be read, or an install path matches a managed profile link: otherwise
+  the write would go through the link into a main checkout file. In the last case run `--reset`,
+  repeat the command, and apply the profile again. `harness update` of the main checkout leaves the
+  roots of a linked worktree alone; when it removed a resource source, `harness health` in the
+  worktree reports a damaged profile.
+- **Diagnostics.** The `files.worktree_profile` check in `harness health` tells four cases apart:
+  `skipped` — no profile is applied and runtimes find the full set; `ok` — the profile is settled;
+  `warn` — the profile roots hold user entries that the agent sees along with the profile; `fail` —
+  the profile is damaged (the fix names the reapply command), a switch was interrupted
+  (`--recover`), or the manifest cannot be read. With an applied profile the check lists the external
+  discovery roots (`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/config/skills`) and whether
+  each exists: the profile does not filter them and does not isolate a runtime. In a worktree with a
+  profile, `files.discovery_links` does not require links to the full set.
 
 Do not switch a profile while a worker runs in the worktree. A profile narrows what an agent
 discovers; it is not a sandbox and does not restrict access to the filesystem, the network, or

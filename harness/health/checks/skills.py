@@ -46,7 +46,7 @@ def _drift_fix(context: HealthContext) -> Fix:
     )
 
 
-def _isolation_warnings() -> list[str]:
+def isolation_warnings() -> list[str]:
     return [
         f"изоляция не гарантирована для runtime {adapter.runtime}: "
         f"{adapter.profile_isolation.reason}"
@@ -94,7 +94,7 @@ def check_skill_profiles(context: HealthContext) -> CheckResult:
     if divergent:
         problems.append(_drift_message(divergent))
     if resolution.resolved.get("profiles"):
-        problems.extend(_isolation_warnings())
+        problems.extend(isolation_warnings())
     if problems:
         return CheckResult(
             id=CHECK_ID,

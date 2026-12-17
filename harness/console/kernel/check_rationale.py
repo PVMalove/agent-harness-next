@@ -26,6 +26,10 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Через discovery-ссылки runtime находит скиллы проекта; битая ссылка скрывает скиллы от агента.",
         "Runtimes find the project's skills through the discovery links; a broken link hides skills from the agent.",
     ),
+    "files.worktree_profile": (
+        "Профиль ресурсов показывает агенту в worktree только его ресурсы; повреждённый профиль или запись пользователя рядом меняют то, что агент находит.",
+        "A resource profile shows a worktree agent only its resources; a damaged profile or a user entry beside it changes what the agent finds.",
+    ),
     "files.project_json": (
         "project.json задаёт трекер, ветки и QA-команды; некорректный файл ломает рабочий процесс задач.",
         "project.json sets the tracker, branches and QA commands; an invalid file breaks the task workflow.",
@@ -341,6 +345,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "files.seed_baseline": ("Baseline seed-файлов", "Seed file baseline"),
     "files.agents_md": ("Инструкция AGENTS.md", "AGENTS.md instructions"),
     "files.discovery_links": ("Ссылки обнаружения скиллов", "Skill discovery links"),
+    "files.worktree_profile": ("Профиль ресурсов worktree", "Worktree resource profile"),
     "files.project_json": ("Настройки project.json", "project.json settings"),
     "files.sandboxes": ("Каталог песочниц", "Sandboxes directory"),
     "files.orchestration_config": ("Настройки оркестрации", "Orchestration settings"),
