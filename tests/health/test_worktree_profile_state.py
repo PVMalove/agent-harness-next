@@ -107,8 +107,18 @@ def test_a_managed_link_replaced_by_a_file_is_damage(applied: Path) -> None:
     assert ".claude/rules/style.md" not in state.foreign
 
 
-def test_a_removed_link_source_is_damage(main: Path, applied: Path) -> None:
+def test_a_removed_project_source_keeps_the_snapshot_profile_settled(
+    main: Path, applied: Path
+) -> None:
     (main / ".harness/rules/style.md").unlink()
+
+    assert worktree_profile.inspect(applied).damaged == ()
+
+
+def test_a_removed_snapshot_entry_is_damage(applied: Path) -> None:
+    target = Path(worktree_profile.inspect(applied).links[".claude/rules/style.md"])
+    target.parent.chmod(0o755)
+    target.unlink()
 
     assert worktree_profile.inspect(applied).damaged != ()
 
