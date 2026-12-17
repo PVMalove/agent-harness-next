@@ -83,7 +83,7 @@ from harness.storage import storage_path
 from harness.runtime_adapters import adapter_problem, is_adapter
 from harness import skill_invocation
 from harness import skill_profiles
-from harness import worktree_profiles, worktree_skills
+from harness import resource_snapshots, worktree_profiles, worktree_skills
 from harness import context_budget
 from harness.seed_install import (
     FORCED_REASON as FORCED_REASON,
@@ -2345,6 +2345,20 @@ def cmd_worktree_profile(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_resource_snapshots(args: argparse.Namespace) -> int:
+    """List the resource snapshots of a main checkout, or prune those no profile or run holds."""
+    try:
+        result = resource_snapshots.listing(Path(args.repo), prune=args.prune)
+    except skill_profiles.SkillProfileError as exc:
+        result = {"status": "refused", "reason": exc.message, "remedy": exc.remedy}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1
+    except OSError as exc:
+        fail(f"cannot read the resource snapshot store: {exc}")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_self_update(args: argparse.Namespace) -> int:
     """Move this harness source checkout to the latest commit of an `origin` branch."""
     try:
@@ -2561,6 +2575,18 @@ def parser() -> argparse.ArgumentParser:
         help="finish an interrupted switch: keep the new profile or roll back to the previous one",
     )
     worktree_profile.set_defaults(func=cmd_worktree_profile)
+
+    snapshots = commands.add_parser(
+        "resource-snapshots",
+        help="list the immutable resource snapshots of worktree profiles, or prune unused ones",
+    )
+    snapshots.add_argument("repo")
+    snapshots.add_argument(
+        "--prune",
+        action="store_true",
+        help="remove snapshots no worktree profile, interrupted switch or run pin references",
+    )
+    snapshots.set_defaults(func=cmd_resource_snapshots)
 
     self_update = commands.add_parser(
         "self-update",

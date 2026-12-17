@@ -179,12 +179,16 @@ def relative_path(value: object, *, label: str) -> Path:
 
 def frontmatter_metadata(path: Path) -> tuple[str, str]:
     """Извлечь имя и описание навыка из YAML-заголовка файла SKILL.md."""
-    text = path.read_text(encoding="utf-8")
+    return frontmatter_text_metadata(path.read_text(encoding="utf-8"), str(path))
+
+
+def frontmatter_text_metadata(text: str, where: str) -> tuple[str, str]:
+    """Извлечь имя и описание из YAML-заголовка текста; `where` называет источник в ошибке."""
     if not text.startswith("---\n"):
-        raise ValueError(f"missing YAML frontmatter: {path}")
+        raise ValueError(f"missing YAML frontmatter: {where}")
     sections = text.split("---", 2)
     if len(sections) < 3:
-        raise ValueError(f"unterminated YAML frontmatter: {path}")
+        raise ValueError(f"unterminated YAML frontmatter: {where}")
     frontmatter = sections[1]
 
     fields: dict[str, str] = {}
@@ -212,7 +216,7 @@ def frontmatter_metadata(path: Path) -> tuple[str, str]:
     name = fields.get("name", "")
     description = fields.get("description", "")
     if not name or not description:
-        raise ValueError(f"missing frontmatter name or description: {path}")
+        raise ValueError(f"missing frontmatter name or description: {where}")
     return name, description
 
 

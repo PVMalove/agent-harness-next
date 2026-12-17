@@ -154,7 +154,7 @@ def make_profile_checkouts(tmp_path: Path) -> tuple[Path, Path]:
     (main / ".gitignore").write_text("/.harness/\n/.agents/\n/.claude/*\n", encoding="utf-8")
     _git(main, "add", ".")
     _git(main, "commit", "-m", "test: initial fixture")
-    _write(main / ".harness/skills/alpha/SKILL.md", "---\nname: alpha\n---\nBody.\n")
+    _write(main / ".harness/skills/alpha/SKILL.md", "---\nname: alpha\ndescription: Alpha.\n---\nBody.\n")
     _write(main / ".harness/rules/style.md", "# Style\n")
     _write(main / ".harness/flows.json", json.dumps(PROFILE_FLOWS))
     worktree = tmp_path / "user-worktree"

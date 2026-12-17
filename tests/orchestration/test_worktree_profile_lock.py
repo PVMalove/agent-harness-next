@@ -6,15 +6,19 @@ The checks run on a real main checkout and its linked worktree; the lock is held
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import types
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from harness import resource_snapshots, worktree_profiles
 from harness.adapters import skill_session, worktree_profile_lock
+from tests.core.test_worktree_profiles import _write, skill_text
 from tests.orchestration.test_skill_session import run_adapter, skill
 
 def git(checkout: Path, *args: str) -> str:
@@ -157,18 +161,146 @@ def test_a_launch_after_an_interrupted_switch_names_the_recovery(
     assert f"harness worktree-profile {main} {worktree} --recover" in refused.value.remedy
 
 
+@pytest.fixture
+def profiled(tmp_path: Path) -> tuple[Path, Path]:
+    """A main checkout with a one-skill flows.json profile applied to its linked worktree."""
+    if os.name == "nt":
+        pytest.skip("POSIX symlinks without Developer Mode")
+    repo = tmp_path / "profiled"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.invalid")
+    (repo / ".gitignore").write_text("/.harness/\n/.agents/\n/.claude/*\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "test: fixture")
+    _write(repo / ".harness/skills/alpha/SKILL.md", skill_text("alpha"))
+    config = {
+        "version": 1,
+        "default_flow": "manual",
+        "resources": {
+            "alpha": {"kind": "skill", "source": {"type": "local", "path": ".harness/skills/alpha"}}
+        },
+        "profiles": {"work": {"resources": ["alpha"]}},
+        "flows": {
+            "manual": {
+                "start": "approve",
+                "stages": {
+                    "approve": {"kind": "gate", "gate": "human-approval", "on": {"approved": "end"}}
+                },
+            }
+        },
+    }
+    _write(repo / ".harness/flows.json", json.dumps(config))
+    path = tmp_path / "profiled-worktree"
+    git(repo, "worktree", "add", "-b", "feature/issue-2-demo", str(path), "main")
+    main, worktree = repo.resolve(), path.resolve()
+    assert worktree_profiles.apply_profile(main, worktree, "work")["status"] == "applied"
+    return main, worktree
+
+
+def snapshot_root(main: Path, worktree: Path) -> Path:
+    found = worktree_profile_lock.git_dir(worktree)
+    assert found is not None
+    manifest = worktree_profile_lock.read(found / worktree_profile_lock.MANIFEST_NAME)
+    assert manifest is not None
+    return main / worktree_profile_lock.SNAPSHOTS_REL / str(manifest["snapshot"])
+
+
+def refusal(main: Path, worktree: Path) -> skill_session.SkillSessionError:
+    with pytest.raises(skill_session.SkillSessionError) as refused:
+        skill_session.require_profile_settled(main, worktree, role_profile=False)
+    return refused.value
+
+
 def test_a_role_profile_session_is_refused_over_an_applied_worktree_profile(
-    main: Path, worktree: Path, git_dir: Path
+    profiled: tuple[Path, Path],
 ) -> None:
-    worktree_profile_lock.write(
-        git_dir / worktree_profile_lock.MANIFEST_NAME, {"profile": "bare", "links": {}}
-    )
+    main, worktree = profiled
 
     skill_session.require_profile_settled(main, worktree, role_profile=False)
     with pytest.raises(skill_session.SkillSessionError) as refused:
         skill_session.require_profile_settled(main, worktree, role_profile=True)
 
     assert f"harness worktree-profile {main} {worktree} --reset" in refused.value.remedy
+
+
+def test_a_manifest_without_a_snapshot_id_asks_to_apply_the_profile_again(
+    main: Path, worktree: Path, git_dir: Path
+) -> None:
+    worktree_profile_lock.write(
+        git_dir / worktree_profile_lock.MANIFEST_NAME, {"profile": "bare", "links": {}, "roots": {}}
+    )
+
+    refused = refusal(main, worktree)
+
+    assert "no snapshot id" in refused.message
+    assert f"harness worktree-profile {main} {worktree} --profile bare" in refused.remedy
+
+
+def corrupt_file(root: Path) -> None:
+    target = root / "skills/alpha/SKILL.md"
+    target.parent.chmod(0o755)
+    target.chmod(0o644)
+    target.write_text("tampered\n", encoding="utf-8")
+
+
+def delete_file(root: Path) -> None:
+    (root / "skills/alpha").chmod(0o755)
+    (root / "skills/alpha/SKILL.md").unlink()
+
+
+def delete_snapshot(root: Path) -> None:
+    resource_snapshots.remove_tree(root)
+
+
+@pytest.mark.parametrize(
+    ("damage", "expected"),
+    [
+        pytest.param(corrupt_file, "'skills/alpha/SKILL.md' was changed", id="changed-file"),
+        pytest.param(delete_file, "missing file 'skills/alpha/SKILL.md'", id="deleted-file"),
+        pytest.param(delete_snapshot, "is missing", id="deleted-snapshot"),
+    ],
+)
+def test_a_damaged_snapshot_blocks_the_launch_until_the_profile_is_applied_again(
+    profiled: tuple[Path, Path], damage: Callable[[Path], None], expected: str
+) -> None:
+    main, worktree = profiled
+    root = snapshot_root(main, worktree)
+    damage(root)
+
+    refused = refusal(main, worktree)
+
+    assert root.name in refused.message and expected in refused.message
+    assert "--profile work" in refused.remedy and "--reset" in refused.remedy
+    answer = worktree_profiles.apply_profile(main, worktree, "work")
+    assert answer["snapshot"] == root.name
+    assert (root / "skills/alpha/SKILL.md").read_text(encoding="utf-8") == skill_text("alpha")
+    skill_session.require_profile_settled(main, worktree, role_profile=False)
+
+
+def test_a_restored_snapshot_is_named_in_the_apply_answer(profiled: tuple[Path, Path]) -> None:
+    main, worktree = profiled
+    root = snapshot_root(main, worktree)
+    corrupt_file(root)
+
+    answer = worktree_profiles.apply_profile(main, worktree, "work")
+
+    assert answer["restored"] == [root.name]
+
+
+def test_a_managed_link_moved_away_from_its_target_blocks_the_launch(
+    profiled: tuple[Path, Path], tmp_path: Path
+) -> None:
+    main, worktree = profiled
+    _write(tmp_path / "elsewhere/SKILL.md", skill_text("alpha"))
+    link = worktree / ".claude/skills/alpha"
+    link.unlink()
+    os.symlink(tmp_path / "elsewhere", link, target_is_directory=True)
+
+    refused = refusal(main, worktree)
+
+    assert "'.claude/skills/alpha' does not point at its recorded target" in refused.message
 
 
 RUNTIMES = ["claude", "codex", "gemini", "antigravity"]

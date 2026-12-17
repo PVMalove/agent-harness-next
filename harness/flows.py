@@ -13,10 +13,12 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import AbstractSet
+from urllib.parse import urlsplit
 
 from harness.errors import HarnessError
 from harness.json_types import JsonObject
@@ -44,9 +46,18 @@ NO_ROLES_PROBLEM = (
 )
 REMEDY = "fix the listed problems in .harness/flows.json and repeat the command"
 
+SOURCE_KEYS: Mapping[str, frozenset[str]] = {
+    "local": frozenset({"type", "path"}),
+    "installed": frozenset({"type", "name"}),
+    "git": frozenset({"type", "url", "commit", "path"}),
+}
+COMMIT_PATTERN = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
+URL_SCHEMES = frozenset({"https", "ssh", "file"})
+# scp-форма Git: `user@host:path`; пользователь и хост не начинаются с `-`, путь — не `//`.
+_SCP_URL = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:(?!/)\S+$")
+
 _ROOT = "flows.json"
 _RESOURCE_KEYS = frozenset({"kind", "source"})
-_SOURCE_KEYS = frozenset({"type", "path"})
 _PROFILE_KEYS = frozenset({"resources"})
 _OUTCOMES = {"role": ROLE_OUTCOMES, "gate": GATE_OUTCOMES}
 _STAGE_KEYS = {"role": ROLE_STAGE_KEYS, "gate": GATE_STAGE_KEYS}
@@ -132,12 +143,60 @@ def _validate_resources(value: object) -> tuple[list[str], set[str]]:
         if not isinstance(source, dict):
             problems.append(f"{where}.source: must be an object")
             continue
-        problems.extend(_unexpected(f"{where}.source", source, _SOURCE_KEYS))
-        if source.get("type") != "local":
-            problems.append(f"{where}.source.type: must be 'local'")
-        if not _is_relative_path(source.get("path")):
-            problems.append(f"{where}.source.path: must be a relative path inside the project")
+        problems.extend(_validate_source(f"{where}.source", source))
     return problems, set(entries)
+
+
+def _validate_source(where: str, source: dict[str, object]) -> list[str]:
+    """Проверить источник ресурса по его `type`; сообщения не повторяют значение URL."""
+    source_type = source.get("type")
+    if not _member(source_type, SOURCE_KEYS):
+        return [f"{where}.type: must be one of {', '.join(sorted(SOURCE_KEYS))}"]
+    problems = _unexpected(where, source, SOURCE_KEYS[str(source_type)])
+    if source_type == "local":
+        if not _is_relative_path(source.get("path")):
+            problems.append(f"{where}.path: must be a relative path inside the project")
+    elif source_type == "installed":
+        if not _is_name(source.get("name")):
+            problems.append(f"{where}.name: must match {NAME_PATTERN.pattern}")
+    else:
+        commit = source.get("commit")
+        if not isinstance(commit, str) or COMMIT_PATTERN.fullmatch(commit) is None:
+            problems.append(
+                f"{where}.commit: must be a full 40- or 64-character lowercase hex commit ID"
+            )
+        path = source.get("path")
+        if not _is_relative_path(path) or not PurePosixPath(str(path)).parts:
+            problems.append(f"{where}.path: must be a relative path inside the repository")
+        problems.extend(f"{where}.url: {problem}" for problem in url_problems(source.get("url")))
+    return problems
+
+
+def url_problems(url: object) -> list[str]:
+    """Нарушения URL Git-источника: схема, учётные данные, query и fragment.
+
+    Сообщения называют только нарушение и никогда не повторяют URL: в нём может быть секрет.
+    """
+    if not isinstance(url, str) or not url or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        return ["must use https://, ssh://, file:// or user@host:path"]
+    if "://" not in url:
+        return [] if _SCP_URL.fullmatch(url) else [
+            "must use https://, ssh://, file:// or user@host:path"
+        ]
+    try:
+        parts = urlsplit(url)
+        password = parts.password
+    except ValueError:
+        return ["must use https://, ssh://, file:// or user@host:path"]
+    if parts.scheme not in URL_SCHEMES or (parts.scheme != "file" and not parts.hostname):
+        return ["must use https://, ssh://, file:// or user@host:path"]
+    problems: list[str] = []
+    has_userinfo = "@" in parts.netloc
+    if password is not None or (has_userinfo and parts.scheme != "ssh"):
+        problems.append("credentials are not allowed in the URL")
+    if parts.query or parts.fragment or "?" in url or "#" in url:
+        problems.append("query and fragment are not allowed in the URL")
+    return problems
 
 
 def _validate_profiles(value: object, resources: AbstractSet[str]) -> tuple[list[str], set[str]]:

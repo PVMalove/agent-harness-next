@@ -115,8 +115,19 @@ coordinator works.
 ```
 
 - `version` is required and equals `1`; the validator rejects any other value.
-- `resources` is the resource catalog: `kind` is `skill`, `rule` or `agent`, and `source` is only
-  `{"type": "local", "path": ...}` with a path inside the project.
+- `resources` is the resource catalog: `kind` is `skill`, `rule` or `agent`, and `source` is one of
+  three kinds:
+  - `{"type": "local", "path": ...}` is a path inside the project. The path must stay inside the
+    project after symbolic links are resolved; otherwise the profile is not applied.
+  - `{"type": "installed", "name": ...}` is an installed resource of the main checkout:
+    `.harness/skills/<name>/`, `.claude/rules/<name>.md` or `.claude/agents/<name>.md`.
+  - `{"type": "git", "url": ..., "commit": ..., "path": ...}` is a resource from a Git repository,
+    pinned by a full commit ID of 40 or 64 lowercase hexadecimal characters. A branch, a tag or a
+    short ID is rejected. `path` is the resource path inside the repository, without `..`. `url`
+    accepts only `https://`, `ssh://`, `file://` and the `user@host:path` form; the validator rejects
+    a login, password or token in the URL, as well as a query or fragment. The configured Git
+    credential helper performs authentication, so secrets never reach `flows.json`. Git submodules
+    and Git LFS are not supported.
 - `profiles` are named resource sets; every id must exist in `resources`, and duplicates are
   rejected. An empty array `"resources": []` defines an explicitly empty profile: applying it to a
   worktree shows the agent no resources and never falls back to the full set.

@@ -64,6 +64,15 @@ harness worktree-profile <repo> <worktree> --recover          # finish an interr
   `.claude/agents`. Codex does not read `.claude/agents`, so only Claude Code sees agent resources.
   All four roots become ordinary directories, so an explicitly empty profile (`"resources": []`)
   leaves them empty: the command creates no link to the full set.
+- **Immutable snapshot.** The links point not at the source but into a snapshot of the profile's
+  resources in `.harness/.sandboxes/resource-snapshots/<id>/` of the main checkout. The snapshot is
+  read-only and keeps `provenance.json` with the source and the SHA-256 of every file, and for a Git
+  source also the license files from the repository root. Editing a source does not change what the
+  agent sees: a new snapshot appears only with another `--profile`. Before a worker launch the
+  snapshot is checked: a deleted or changed file, a missing snapshot or a link away from its recorded
+  target stops the launch. Another `--profile` restores the snapshot from the same bytes.
+- **Snapshot cleanup.** `harness resource-snapshots <repo> --prune` removes only snapshots that no
+  applied profile, interrupted-switch journal or run pin holds.
 - **Claude Code limitation.** What Claude Code discovers with a directory root is not verified.
   The ADR 0044 check (hypothesis H4, Claude Code 2.1.332) showed that when a linked worktree has no
   `.claude/skills`, Claude Code finds the main checkout's full skill set through Git. The case where
