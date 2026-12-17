@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -111,3 +112,53 @@ def read_tool_invocations(log: Path) -> list[list[str]]:
     if not log.is_file():
         return []
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+PROFILE_FLOWS: dict[str, object] = {
+    "version": 1,
+    "default_flow": "manual",
+    "resources": {
+        "alpha": {"kind": "skill", "source": {"type": "local", "path": ".harness/skills/alpha"}},
+        "style": {"kind": "rule", "source": {"type": "local", "path": ".harness/rules/style.md"}},
+    },
+    "profiles": {"full": {"resources": ["alpha", "style"]}},
+    "flows": {
+        "manual": {
+            "start": "approve",
+            "stages": {
+                "approve": {"kind": "gate", "gate": "human-approval", "on": {"approved": "end"}}
+            },
+        }
+    },
+}
+
+
+def make_profile_checkouts(tmp_path: Path) -> tuple[Path, Path]:
+    """A main checkout with a `full` resource profile and its linked worktree without a profile.
+
+    The worktree starts like a harness checkout: `.claude/skills` is the full-set link."""
+    main = tmp_path / "main"
+    main.mkdir()
+    _git(main, "init", "-b", "main")
+    _git(main, "config", "user.name", "Test")
+    _git(main, "config", "user.email", "test@example.invalid")
+    (main / ".gitignore").write_text("/.harness/\n/.agents/\n/.claude/*\n", encoding="utf-8")
+    _git(main, "add", ".")
+    _git(main, "commit", "-m", "test: initial fixture")
+    _write(main / ".harness/skills/alpha/SKILL.md", "---\nname: alpha\n---\nBody.\n")
+    _write(main / ".harness/rules/style.md", "# Style\n")
+    _write(main / ".harness/flows.json", json.dumps(PROFILE_FLOWS))
+    worktree = tmp_path / "user-worktree"
+    _git(main, "worktree", "add", "-b", "feature/demo", str(worktree), "main")
+    (worktree / ".claude").mkdir()
+    os.symlink("../.harness/skills", worktree / ".claude/skills", target_is_directory=True)
+    return main.resolve(), worktree.resolve()

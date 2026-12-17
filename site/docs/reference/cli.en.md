@@ -186,6 +186,12 @@ link, Git does not ignore a link path, another switch runs, `worktree-skills` is
 worktree, or the journal of an interrupted switch belongs to another host. See
 [Worktree resource profile](../agents/worktrees.md#worktree-resource-profile) for details.
 
+The `files.worktree_profile` check in `harness health` shows the profile state: `skipped` without a
+profile, `ok` for a settled profile, `warn` for user entries in the profile roots, and `fail` for a
+damaged profile, an interrupted switch, or an unreadable manifest. In a worktree with a profile,
+`files.discovery_links` does not require the `.claude/skills` and `.agents/skills` links, and
+`harness init`, `adopt` and `update` leave these roots as they are.
+
 ## Project memory
 
 `harness memory` works offline and makes no network calls.

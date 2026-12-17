@@ -185,6 +185,12 @@ SessionStart команду не запускает. Профиль сокращ
 журнал прерванного переключения принадлежит другому хосту. Подробности — в разделе
 [«Профиль ресурсов в worktree»](../agents/worktrees.md#worktree-resource-profile).
 
+Состояние профиля показывает проверка `files.worktree_profile` в `harness health`: `skipped` без
+профиля, `ok` для исправного профиля, `warn` для записей пользователя в корнях профиля и `fail` для
+повреждённого профиля, прерванного переключения или нечитаемого manifest. В worktree с профилем
+`files.discovery_links` не требует ссылок `.claude/skills` и `.agents/skills`, а `harness init`,
+`adopt` и `update` оставляют эти корни как есть.
+
 ## Память проекта
 
 `harness memory` работает офлайн и не делает сетевых вызовов.
