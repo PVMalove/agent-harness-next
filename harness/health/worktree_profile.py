@@ -65,12 +65,12 @@ def inspect(repo: Path) -> ProfileState:
         return ProfileState(
             "unreadable", repo, main, detail=f"'{manifest_path}' is not a profile manifest"
         )
-    links = {str(key): str(value) for key, value in manifest["links"].items()}
+    profile, links = manifest
     return ProfileState(
         "applied",
         repo,
         main,
-        profile=manifest["profile"],
+        profile=profile,
         links=links,
         damaged=_damaged(repo, links),
         foreign=_foreign(repo, links),
@@ -118,20 +118,20 @@ def _git_dirs(repo: Path) -> tuple[Path, Path] | None:
     return git_dir, common
 
 
-def _read_manifest(path: Path) -> dict[str, object] | None:
+def _read_manifest(path: Path) -> tuple[str, dict[str, str]] | None:
+    """The profile name and managed links of a manifest; None when it is not one."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return None
-    if not (
-        isinstance(data, dict)
-        and data.get("schema") == SCHEMA
-        and isinstance(data.get("profile"), str)
-        and isinstance(data.get("links"), dict)
-        and isinstance(data.get("roots"), dict)
-    ):
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         return None
-    return data
+    profile, links = data.get("profile"), data.get("links")
+    if not (isinstance(profile, str) and isinstance(links, dict)):
+        return None
+    if not isinstance(data.get("roots"), dict):
+        return None
+    return profile, {str(key): str(value) for key, value in links.items()}
 
 
 def _link_target(path: Path) -> str | None:
