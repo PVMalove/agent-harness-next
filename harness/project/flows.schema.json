@@ -59,19 +59,62 @@
           "enum": ["skill", "rule", "agent"]
         },
         "source": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["type", "path"],
-          "properties": {
-            "type": {
-              "const": "local"
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "path"],
+              "properties": {
+                "type": {
+                  "const": "local"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Project-relative path without '..' and without an absolute prefix; after symlink resolution it must stay inside the project."
+                }
+              }
             },
-            "path": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Project-relative path without '..' and without an absolute prefix."
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "name"],
+              "properties": {
+                "type": {
+                  "const": "installed"
+                },
+                "name": {
+                  "$ref": "#/definitions/name",
+                  "description": "Installed resource of the main checkout: .harness/skills/<name>/, .claude/rules/<name>.md or .claude/agents/<name>.md."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "url", "commit", "path"],
+              "properties": {
+                "type": {
+                  "const": "git"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "https://, ssh://, file:// or user@host:path; no credentials, query or fragment."
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+                  "description": "Full lowercase commit ID; branches, tags and short IDs are rejected."
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Repository-relative resource path without '..', '.' and an absolute prefix."
+                }
+              }
             }
-          }
+          ]
         }
       }
     },
