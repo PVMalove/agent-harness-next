@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A16 · Observability](A16-observability.md)
+
 Developers need local traces, metrics and logs.
 
 - [OB01 · OpenTelemetry Collector Backpressure and Loss](observability/OB01-opentelemetry-collector-backpressure-and-loss.md)

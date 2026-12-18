@@ -1,11 +1,8 @@
 ---
 id: A02
 title: Repository Layout
-audience:
-  - architect
-  - code-review
-languages:
-  - any
+audience: [architect, code-review]
+languages: [any]
 technologies: []
 tier: core
 maturity: example
@@ -13,12 +10,15 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related:
-  - A03
+related: [A03]
 ---
 # Repository Layout
 
 ## Scope
+
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A03 · Layers and Dependency Rule](A03-layers-and-dependency-rule.md)
 
 Several deployable units share a repository.
 

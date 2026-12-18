@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A26 · Containerization and Runtime](../architecture/A26-containerization-and-runtime.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S14 · Service Tests with xUnit](S14-testing-xunit.md)
+- [S15 · Quality Gate](S15-quality-gate.md)
+
 One .NET service deploys multiple process roles.
 
 ## Implementation Rules

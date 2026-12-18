@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A16 · Observability](../architecture/A16-observability.md)
+- [A30 · Structured Logging and Correlation](../architecture/A30-structured-logging-and-correlation.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [S25 · OpenTelemetry .NET](S25-opentelemetry-dotnet.md)
+
 Serilog emits logs from ASP.NET Core and workers.
 
 ## Implementation Rules

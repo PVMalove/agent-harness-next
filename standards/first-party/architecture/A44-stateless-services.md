@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A39 · Caching Strategy](A39-caching-strategy.md)
+
 Any healthy replica can receive the next request.
 
 - [DB04 · SQLite WAL and Single-Writer Capacity](databases/sql/DB04-sqlite-wal-and-single-writer-capacity.md)

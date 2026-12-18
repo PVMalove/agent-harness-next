@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A64 · OIDC Token Exchange and Zero Trust](../architecture/A64-oidc-token-exchange-and-zero-trust.md)
+- [A14 · Service Security](../architecture/A14-service-security.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
+
 A .NET service validates OIDC credentials and delegates access.
 
 ## Implementation Rules

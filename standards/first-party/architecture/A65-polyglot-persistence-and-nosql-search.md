@@ -20,6 +20,15 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DB05 · MongoDB Causal Sessions and Read Visibility](databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
+- [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
+- [DB07 · pgvector Recall and Filtered Nearest Neighbors](databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
+- [DB08 · Qdrant Payload Indexes and Embedding Migration](databases/vector/DB08-qdrant-payload-indexes-and-embedding-migration.md)
+- [T05 · OpenSearch Point-in-Time Pagination](technologies/T05-opensearch-point-in-time-pagination.md)
+- [A46 · Read Models and Query Scaling](A46-read-models-and-query-scaling.md)
+
 A service adds document and search stores for specialized reads.
 
 - [DB07 · pgvector Recall and Filtered Nearest Neighbors](databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)

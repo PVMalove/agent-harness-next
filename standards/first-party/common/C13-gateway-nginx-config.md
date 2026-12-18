@@ -23,6 +23,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A51 · HTTP Edge and Gateway](../architecture/A51-http-edge-and-gateway.md)
+- [A14 · Service Security](../architecture/A14-service-security.md)
+
 A shared NGINX gateway applies method-specific limits before routing.
 
 ## Implementation Rules

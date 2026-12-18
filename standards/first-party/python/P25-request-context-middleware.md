@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A30 · Structured Logging and Correlation](../architecture/A30-structured-logging-and-correlation.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+- [P20 · Input Validation with Pydantic](P20-pydantic-dto-validation.md)
+
 An ASGI app serves overlapping requests.
 
 ## Implementation Rules

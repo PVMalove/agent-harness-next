@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](../technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
+- [SD02 · Cascading Failure and Retry Amplification](SD02-cascading-failure-and-retry-amplification.md)
+
 A shared service handles interactive requests and
 expensive exports.
 Protect completion of useful work during overload

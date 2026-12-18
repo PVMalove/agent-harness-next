@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A04 · Domain Model](../architecture/A04-domain-model.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S02 · Domain Entities](S02-domain-entities.md)
+- [S03 · Result Type](S03-result-type.md)
+
 Different aggregate identifiers share a primitive
 representation.
 

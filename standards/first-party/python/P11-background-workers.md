@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A12 · Messaging and Workflow](../architecture/A12-messaging-and-workflow.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
+- [P18 · Redis Streams with redis-py](P18-redis-py-asyncio.md)
+
 A Python worker processes leased jobs outside the API process.
 
 ## Implementation Rules

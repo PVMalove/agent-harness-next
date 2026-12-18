@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
+- [A55 · Bulkhead Isolation](../architecture/A55-bulkhead-isolation.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S01 · Solution Layout](S01-solution-layout.md)
+
 A .NET worker consumes concurrent jobs with scoped services.
 
 ## Implementation Rules

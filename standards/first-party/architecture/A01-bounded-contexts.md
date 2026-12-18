@@ -20,6 +20,13 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [N02 · Technology and Operations Reading Map](navigation/N02-reading-map.md)
+- [A02 · Repository Layout](A02-repository-layout.md)
+- [A03 · Layers and Dependency Rule](A03-layers-and-dependency-rule.md)
+- [A37 · Modular Monolith](A37-modular-monolith.md)
+
 A business term has different meanings in two workflows.
 
 ## Normative Rules

@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A35 · Alerting and Dashboards](../architecture/A35-alerting-and-dashboards.md)
+- [A36 · Local Observability Stack](../architecture/A36-local-observability-stack.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
+
 A .NET service joins the shared monitoring overlay.
 
 ## Implementation Rules

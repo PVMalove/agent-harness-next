@@ -23,6 +23,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A20 · Hexagonal Ports and Adapters](A20-hexagonal-ports-and-adapters.md)
+
 A process constructs clients, handlers and per-operation resources.
 
 ## Normative Rules

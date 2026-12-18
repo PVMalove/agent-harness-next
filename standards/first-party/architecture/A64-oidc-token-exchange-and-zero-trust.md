@@ -20,6 +20,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A14 · Service Security](A14-service-security.md)
+- [A61 · BFF and Client Edge](A61-bff-and-client-edge.md)
+
 Services exchange delegated identity across trust boundaries.
 
 ## Normative Rules

@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
+- [A19 · Decision Records](../architecture/A19-decision-records.md)
+
 Decide whether a change has enough evidence for review.
 
 ## Implementation Rules

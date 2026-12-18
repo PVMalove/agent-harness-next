@@ -24,6 +24,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A03 · Layers and Dependency Rule](../architecture/A03-layers-and-dependency-rule.md)
+- [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
+- [C09 · Observability Checklist](C09-observability-checklist.md)
+
 Use the Standards axis when reviewing a change to a service, worker or
 shared library.
 

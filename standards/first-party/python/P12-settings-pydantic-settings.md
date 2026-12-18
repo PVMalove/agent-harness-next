@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A14 · Service Security](../architecture/A14-service-security.md)
+- [A24 · Configuration and Secrets](../architecture/A24-configuration-and-secrets.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P01 · Project Layout](P01-project-layout.md)
+
 A service loads settings and database credentials.
 
 ## Implementation Rules

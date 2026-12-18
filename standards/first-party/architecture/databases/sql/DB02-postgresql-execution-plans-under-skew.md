@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
+
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](../../technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [DB07 · pgvector Recall and Filtered Nearest Neighbors](../vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
+
 A tenant-specific query meets its latency target on
 average but stalls for the largest accounts.
 Compare work done by the plan with the cardinality

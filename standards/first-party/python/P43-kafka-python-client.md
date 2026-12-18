@@ -21,6 +21,14 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [BR02 · Kafka Replay and External Side Effects](../architecture/brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [T07 · Flink Event Time and Watermark Progress](../architecture/technologies/T07-flink-event-time-and-watermark-progress.md)
+- [A59 · Event Streaming with Kafka](../architecture/A59-event-streaming-kafka.md)
+- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A Python consumer processes a Kafka partition.
 
 This design has no verified implementation in the reference set.

@@ -22,6 +22,14 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [S06 · Unit of Work with EF Core](S06-unit-of-work-efcore.md)
+- [S47 · Kafka Delivery with Confluent.Kafka](S47-kafka-dotnet-client.md)
+- [S57 · Outbox Retention and PostgreSQL Tuning](S57-outbox-retention-and-pg-tuning-dotnet.md)
+- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 An EF Core relay publishes staged records.
 
 ## Implementation Rules

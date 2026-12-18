@@ -20,6 +20,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [OB03 · Multiwindow SLO Burn Rate Alerts](observability/OB03-multiwindow-slo-burn-rate-alerts.md)
+- [A48 · Service-Level Objectives](A48-service-level-objectives.md)
+
 An operator must detect and diagnose service degradation.
 
 ## Normative Rules

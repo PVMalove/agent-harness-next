@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A04 · Domain Model](../architecture/A04-domain-model.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P03 · Result Type](P03-result-type.md)
+- [P04 · Commands, Queries and Handlers](P04-commands-queries-handlers.md)
+
 An entity owns identity and emits domain events.
 
 ## Implementation Rules

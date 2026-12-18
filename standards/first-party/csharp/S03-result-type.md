@@ -22,6 +22,14 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
+- [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
+- [S20 · DTO Validation](S20-dto-validation.md)
+- [A06 · Result and Errors](../architecture/A06-result-and-errors.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A command can fail for an expected business reason.
 
 ## Implementation Rules

@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
+
+- [DO02 · Canary Analysis and Release Decisions](../../devops/DO02-canary-analysis-and-release-decisions.md)
+- [OB04 · Latency Histograms and Fleet Percentiles](../../observability/OB04-latency-histograms-and-fleet-percentiles.md)
+
 A deployment changes tail latency for one SQL Server
 statement.
 Use Query Store history to separate a plan change

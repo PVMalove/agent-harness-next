@@ -20,6 +20,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
+- [A72 · Capacity Estimation and Sizing](A72-capacity-estimation-and-sizing.md)
+
 Tail latency or memory use rises under a repeatable workload.
 
 - [DB03 · SQL Server Query Store and Plan Regression](databases/sql/DB03-sql-server-query-store-and-plan-regression.md)

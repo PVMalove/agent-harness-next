@@ -19,6 +19,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A58 · Sharding and Partitioning](../architecture/A58-sharding-and-partitioning.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P05 · Asynchronous SQLAlchemy Mapping](P05-sqlalchemy-orm.md)
+- [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
+
 PostgreSQL partitions or independent shards store tenant data.
 
 This design has no verified implementation in the reference set.

@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [DO01 · Build Provenance and Artifact Promotion](DO01-build-provenance-and-artifact-promotion.md)
+- [SD04 · Regional Disaster Recovery and Write Fencing](../system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
+
 Multiple delivery jobs manage infrastructure through
 shared Terraform state.
 Prevent concurrent writers and recover safely when a

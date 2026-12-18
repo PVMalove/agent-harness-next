@@ -21,6 +21,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
+- [DO04 · Terraform State Ownership and Interrupted Applies](devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
+- [A34 · Health and Readiness](A34-health-and-readiness.md)
+
 Kubernetes manages replicas and rollout order.
 
 - [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)

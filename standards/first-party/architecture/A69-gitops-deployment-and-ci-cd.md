@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DO02 · Canary Analysis and Release Decisions](devops/DO02-canary-analysis-and-release-decisions.md)
+- [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
+- [A60 · Container Orchestration with Kubernetes](A60-container-orchestration-kubernetes.md)
+
 CI promotes a release to a reconciled environment.
 
 - [DO01 · Build Provenance and Artifact Promotion](devops/DO01-build-provenance-and-artifact-promotion.md)

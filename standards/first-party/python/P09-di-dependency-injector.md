@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P01 · Project Layout](P01-project-layout.md)
+- [P12 · Configuration with Pydantic Settings](P12-settings-pydantic-settings.md)
+
 A service uses dependency-injector for composition.
 
 ## Implementation Rules

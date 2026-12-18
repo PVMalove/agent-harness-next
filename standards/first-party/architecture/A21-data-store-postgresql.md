@@ -21,6 +21,13 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DB01 · MySQL InnoDB Deadlocks and Transaction Replay](databases/sql/DB01-mysql-innodb-deadlocks-and-transaction-replay.md)
+- [DB03 · SQL Server Query Store and Plan Regression](databases/sql/DB03-sql-server-query-store-and-plan-regression.md)
+- [DB04 · SQLite WAL and Single-Writer Capacity](databases/sql/DB04-sqlite-wal-and-single-writer-capacity.md)
+- [A11 · Concurrency Control](A11-concurrency-control.md)
+
 A service stores authoritative records in PostgreSQL.
 
 - [DB02 · PostgreSQL Execution Plans under Skew](databases/sql/DB02-postgresql-execution-plans-under-skew.md)

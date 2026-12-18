@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [DO02 · Canary Analysis and Release Decisions](DO02-canary-analysis-and-release-decisions.md)
+- [DO03 · Kubernetes Rolling Capacity and Rollback](DO03-kubernetes-rolling-capacity-and-rollback.md)
+
 Several environments release a container built by CI.
 Make the production decision depend on the verified
 artifact and the build that produced it, even if a

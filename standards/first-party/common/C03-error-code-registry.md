@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A06 · Result and Errors](../architecture/A06-result-and-errors.md)
+- [A07 · HTTP Contract](../architecture/A07-http-contract.md)
+
 A domain or application rejection crosses a service boundary.
 
 ## Implementation Rules

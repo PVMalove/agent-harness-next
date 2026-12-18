@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [OB03 · Multiwindow SLO Burn Rate Alerts](OB03-multiwindow-slo-burn-rate-alerts.md)
+- [T04 · ClickHouse MergeTree Layout and Insert Batching](../technologies/T04-clickhouse-mergetree-layout-and-insert-batching.md)
+
 Replicas expose request latency and the service needs
 a fleet-level percentile and the fraction of requests
 inside a latency objective.

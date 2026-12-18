@@ -21,6 +21,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A34 · Health and Readiness](A34-health-and-readiness.md)
+
 A service ships API, worker and migration processes.
 
 ## Normative Rules

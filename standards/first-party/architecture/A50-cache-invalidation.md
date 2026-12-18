@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [CA01 · Redis Eviction and Origin Capacity](cache/CA01-redis-eviction-and-origin-capacity.md)
+- [CA03 · HTTP Shared Caches and Private Representations](cache/CA03-http-shared-caches-and-private-representations.md)
+- [A39 · Caching Strategy](A39-caching-strategy.md)
+
 A write changes a cached representation.
 
 - [CA02 · Client-Side Cache Invalidation and Reconnection](cache/CA02-client-side-cache-invalidation-and-reconnection.md)

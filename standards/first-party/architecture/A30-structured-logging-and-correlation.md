@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A31 · Distributed Tracing](A31-distributed-tracing.md)
+
 Operators trace a request through logs from several processes.
 
 ## Normative Rules

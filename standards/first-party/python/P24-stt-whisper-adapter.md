@@ -22,6 +22,11 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A29 · External Integrations](../architecture/A29-external-integrations.md) · [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P22 · Telegram Updates with aiogram](P22-telegram-aiogram.md) · [P23 · S3 Object Storage](P23-object-storage-s3-client.md)
+
 A worker invokes Whisper for audio transcription.
 
 ## Implementation Rules

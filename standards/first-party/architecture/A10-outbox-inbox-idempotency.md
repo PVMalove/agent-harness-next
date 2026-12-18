@@ -20,6 +20,13 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [BR01 · RabbitMQ Quorum Queues and Majority Loss](brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
+- [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [A09 · Unit of Work](A09-unit-of-work.md)
+
 A committed change must reach another process despite crashes.
 
 - [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)

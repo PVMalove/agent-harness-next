@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A50 · Cache Invalidation](../architecture/A50-cache-invalidation.md)
+- [A39 · Caching Strategy](../architecture/A39-caching-strategy.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S33 · Redis Caching Decorator](S33-caching-decorator-redis.md)
+
 Cached DTOs evolve and expire across many .NET replicas.
 
 ## Implementation Rules

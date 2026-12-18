@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [CA02 · Client-Side Cache Invalidation and Reconnection](cache/CA02-client-side-cache-invalidation-and-reconnection.md)
+- [T12 · Bloom Filter Sizing and Safe Negative Lookups](technologies/T12-bloom-filter-sizing-and-safe-negative-lookups.md)
+- [A56 · Cache Stampede Protection](A56-cache-stampede-protection.md)
+- [A50 · Cache Invalidation](A50-cache-invalidation.md)
+
 Repeated reads justify caching a derived view.
 
 - [CA01 · Redis Eviction and Origin Capacity](cache/CA01-redis-eviction-and-origin-capacity.md)

@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
+
+- [A65 · Polyglot Persistence and NoSQL Search](../../A65-polyglot-persistence-and-nosql-search.md)
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](../../system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
+
 A user updates a document and immediately reads from
 a different replica.
 Define whether the next operation must observe the

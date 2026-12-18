@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A22 · Redis Caches and Streams](../architecture/A22-cache-and-streams-redis.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S10 · RabbitMQ Messaging](S10-messaging-rabbitmq.md)
+- [S11 · Background Services](S11-background-services.md)
+
 A .NET process uses StackExchange.Redis.
 
 ## Implementation Rules

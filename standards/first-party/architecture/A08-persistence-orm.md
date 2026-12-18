@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A11 · Concurrency Control](A11-concurrency-control.md)
+
 An ORM maps stored rows to domain state.
 
 ## Normative Rules

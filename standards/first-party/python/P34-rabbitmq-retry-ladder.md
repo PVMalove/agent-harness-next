@@ -24,6 +24,14 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [BR01 · RabbitMQ Quorum Queues and Majority Loss](../architecture/brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
+- [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
+- [A45 · Resilience Patterns](../architecture/A45-resilience-patterns.md)
+- [A23 · Reliable Delivery with RabbitMQ](../architecture/A23-message-broker-rabbitmq.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A RabbitMQ consumer delays transient failures.
 
 ## Implementation Rules

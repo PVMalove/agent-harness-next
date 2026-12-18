@@ -20,6 +20,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
+- [A21 · PostgreSQL as a System of Record](A21-data-store-postgresql.md)
+
 A schema changes during a rolling release.
 
 ## Normative Rules

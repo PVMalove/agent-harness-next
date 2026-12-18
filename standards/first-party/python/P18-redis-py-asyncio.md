@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A22 · Redis Caches and Streams](../architecture/A22-cache-and-streams-redis.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
+- [P11 · Background Workers](P11-background-workers.md)
+
 An asyncio worker reads Redis Streams.
 
 ## Implementation Rules

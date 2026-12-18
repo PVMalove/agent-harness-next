@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A02 · Repository Layout](../architecture/A02-repository-layout.md)
+- [A03 · Layers and Dependency Rule](../architecture/A03-layers-and-dependency-rule.md)
+
 Audit a new service before adding projects or modules.
 
 ## Implementation Rules

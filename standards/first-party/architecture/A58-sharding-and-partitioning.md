@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [T03 · Cassandra Partition Keys and Clustering Order](technologies/T03-cassandra-partition-keys-and-clustering-order.md)
+- [T09 · UUIDv7 Encoding and Distributed Identifier Generation](technologies/T09-uuidv7-encoding-and-distributed-identifier-generation.md)
+- [A68 · Distributed Systems Invariants](A68-distributed-systems-invariants.md)
+
 One database no longer meets measured capacity targets.
 
 - [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)

@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DB01 · MySQL InnoDB Deadlocks and Transaction Replay](databases/sql/DB01-mysql-innodb-deadlocks-and-transaction-replay.md)
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
+- [A21 · PostgreSQL as a System of Record](A21-data-store-postgresql.md)
+
 Two writers can change the same row.
 
 - [DB01 · MySQL InnoDB Deadlocks and Transaction Replay](databases/sql/DB01-mysql-innodb-deadlocks-and-transaction-replay.md)

@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A42 · Repository and Specification](../architecture/A42-repository-and-specification.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S05 · EF Core Persistence](S05-efcore-persistence.md)
+- [S06 · Unit of Work with EF Core](S06-unit-of-work-efcore.md)
+
 Multiple EF Core reads share a selection criterion.
 
 ## Implementation Rules

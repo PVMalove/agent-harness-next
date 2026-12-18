@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,7 @@ def test_standards_language_capability_extends_core_and_deduplicates() -> None:
         ["standards-python", "standards-csharp"],
     ],
 )
-def test_shipped_smoke_standards_validate_cleanly_for_each_slice(
+def test_shipped_standards_and_reading_maps_validate_for_each_slice(
     tmp_path: Path, selected: list[str]
 ) -> None:
     files = package_files(selected)
@@ -91,11 +92,38 @@ def test_shipped_smoke_standards_validate_cleanly_for_each_slice(
     assert report.ok, report.errors
     assert report.warnings == ()
 
+    root = tmp_path / ".harness/standards"
+    documents = {p for p in root.rglob("*.md") if "_templates" not in p.parts}
+    maps = {p.stem.split("-", 1)[0]: p for p in documents if p.parent.name == "navigation"}
+    expected = {"N01", "N02"}
+    if "standards-python" in selected:
+        expected.add("N03")
+    if "standards-csharp" in selected:
+        expected.add("N04")
+    assert set(maps) == expected
+    destinations: set[Path] = set()
+    for path in documents:
+        body = path.read_text(encoding="utf-8")
+        assert len(body.splitlines()) <= BASE_MAX_LINES, path
+        links = {
+            (path.parent / target).resolve()
+            for target in re.findall(r"\]\(([^)]+)\)", body)
+            if not target.startswith("https://")
+        }
+        for link in links:
+            assert link.is_relative_to(root) and link.is_file(), (path, link)
+        if path.parent.name == "navigation":
+            destinations.update(links)
+        else:
+            assert links.intersection(maps.values()), path
+    assert documents - set(maps.values()) <= destinations
+
 
 @pytest.mark.parametrize(
     ("category", "prefix", "count"),
     [
         ("architecture", "A", 73),
+        ("architecture/technologies", "T", 12),
         ("architecture/databases", "DB", 8),
         ("architecture/brokers", "BR", 3),
         ("architecture/cache", "CA", 3),

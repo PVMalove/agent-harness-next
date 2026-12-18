@@ -20,6 +20,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [C07 · Definition of Done](../common/C07-definition-of-done.md)
+- [P14 · Service Tests with pytest](P14-testing-pytest.md)
+- [P21 · Service Roles in Docker Compose](P21-docker-compose-python-services.md)
+- [P36 · Locust Load Tests](P36-locust-load-tests.md)
+
 CI checks a Python workspace.
 
 ## Implementation Rules

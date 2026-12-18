@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A47 · Consistency Model](A47-consistency-model.md)
+
 A client subscribes to live state changes.
 
 ## Normative Rules

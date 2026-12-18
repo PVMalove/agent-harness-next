@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A07 · HTTP Contract](../architecture/A07-http-contract.md)
+- [A66 · Keyset Pagination and Batching](../architecture/A66-keyset-pagination-and-batching.md)
+
 Specify HTTP examples before implementing a new endpoint or changing
 a wire contract.
 

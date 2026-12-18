@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A35 · Alerting and Dashboards](../architecture/A35-alerting-and-dashboards.md)
+- [A36 · Local Observability Stack](../architecture/A36-local-observability-stack.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
+
 Compose optionally starts a Python monitoring stack.
 
 ## Implementation Rules

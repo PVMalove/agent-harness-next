@@ -23,6 +23,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A14 · Service Security](A14-service-security.md)
+
 Hosts load configuration and credentials at startup or rotation.
 
 ## Normative Rules

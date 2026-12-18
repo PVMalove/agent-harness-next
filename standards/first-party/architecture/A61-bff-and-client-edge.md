@@ -23,6 +23,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A51 · HTTP Edge and Gateway](A51-http-edge-and-gateway.md)
+
 Web and native clients need different representations or
 credentials.
 

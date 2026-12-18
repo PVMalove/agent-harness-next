@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A08 · Persistence with an ORM](../architecture/A08-persistence-orm.md)
+- [A27 · Schema Migrations](../architecture/A27-schema-migrations.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S05 · EF Core Persistence](S05-efcore-persistence.md)
+
 An EF Core model evolves across releases.
 
 ## Implementation Rules

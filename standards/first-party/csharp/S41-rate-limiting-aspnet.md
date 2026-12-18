@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](../architecture/technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
+- [SD01 · Admission Control and Tenant Fairness](../architecture/system-design/SD01-admission-control-and-tenant-fairness.md)
+- [A51 · HTTP Edge and Gateway](../architecture/A51-http-edge-and-gateway.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 ASP.NET Core limits public requests behind a proxy.
 
 ## Implementation Rules

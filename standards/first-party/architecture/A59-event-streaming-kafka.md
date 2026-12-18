@@ -21,6 +21,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [T07 · Flink Event Time and Watermark Progress](technologies/T07-flink-event-time-and-watermark-progress.md)
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [A10 · Outbox, Inbox and Idempotency](A10-outbox-inbox-idempotency.md)
+
 Independent consumers replay an ordered event history.
 
 - [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)

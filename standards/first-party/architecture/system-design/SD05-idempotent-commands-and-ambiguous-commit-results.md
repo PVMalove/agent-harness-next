@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [BR02 · Kafka Replay and External Side Effects](../brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](../technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+
 A client can retry a write after losing its response.
 Specify what constitutes the same request and which
 durable outcome the service can safely return without

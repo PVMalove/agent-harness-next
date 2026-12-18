@@ -25,6 +25,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A04 · Domain Model](../architecture/A04-domain-model.md)
+- [A09 · Unit of Work](../architecture/A09-unit-of-work.md)
+
 Implement one behavior across the existing three zones.
 
 ## Implementation Rules

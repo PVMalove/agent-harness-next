@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A43 · Scaling Strategy and Proportionality](../architecture/A43-scaling-strategy-and-proportionality.md)
+- [A66 · Keyset Pagination and Batching](../architecture/A66-keyset-pagination-and-batching.md)
+
 A feature changes query count, payload size, concurrency or a remote
 call path.
 

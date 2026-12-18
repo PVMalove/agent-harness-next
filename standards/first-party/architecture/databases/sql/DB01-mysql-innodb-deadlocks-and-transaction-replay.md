@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
+
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](../../system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
+- [DB02 · PostgreSQL Execution Plans under Skew](DB02-postgresql-execution-plans-under-skew.md)
+
 Two multi-row updates touch the same inventory keys
 in opposite order.
 Use this procedure when InnoDB selects a deadlock

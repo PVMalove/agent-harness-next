@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A18 · Proportionate Reliability](../architecture/A18-proportionate-reliability.md)
+- [A43 · Scaling Strategy and Proportionality](../architecture/A43-scaling-strategy-and-proportionality.md)
+
 Review a proposal that changes boundaries, consistency or
 infrastructure.
 

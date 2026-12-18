@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
+
+- [DB08 · Qdrant Payload Indexes and Embedding Migration](DB08-qdrant-payload-indexes-and-embedding-migration.md)
+- [T05 · OpenSearch Point-in-Time Pagination](../../technologies/T05-opensearch-point-in-time-pagination.md)
+
 A PostgreSQL search feature needs approximate
 retrieval under selective business filters.
 Establish an exact baseline before choosing an index

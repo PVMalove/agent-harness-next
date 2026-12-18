@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [OB02 · Trace Sampling and Distributed Collector Routing](observability/OB02-trace-sampling-and-distributed-collector-routing.md)
+- [OB01 · OpenTelemetry Collector Backpressure and Loss](observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
+- [A32 · Async Trace Propagation](A32-async-trace-propagation.md)
+
 An HTTP or RPC operation calls another service.
 
 - [OB02 · Trace Sampling and Distributed Collector Routing](observability/OB02-trace-sampling-and-distributed-collector-routing.md)

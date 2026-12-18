@@ -19,6 +19,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A52 · Load and Capacity Testing](../architecture/A52-load-and-capacity-testing.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P14 · Service Tests with pytest](P14-testing-pytest.md)
+- [P15 · Quality Gate](P15-quality-gate.md)
+
 Locust exercises a Python service under a defined SLO.
 
 This design has no verified implementation in the reference set.

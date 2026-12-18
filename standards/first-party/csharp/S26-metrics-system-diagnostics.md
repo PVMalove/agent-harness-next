@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A33 · Metrics and Cardinality](../architecture/A33-metrics-and-cardinality.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
+- [S25 · OpenTelemetry .NET](S25-opentelemetry-dotnet.md)
+
 A host emits System.Diagnostics.Metrics measurements.
 
 ## Implementation Rules

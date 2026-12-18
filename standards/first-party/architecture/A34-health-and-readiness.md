@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A49 · Availability and Recovery](A49-availability-and-recovery.md)
+
 A scheduler decides whether to route traffic or restart a process.
 
 ## Normative Rules

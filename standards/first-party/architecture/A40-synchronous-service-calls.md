@@ -23,6 +23,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A45 · Resilience Patterns](A45-resilience-patterns.md)
+
 A remote response is necessary before a caller can finish.
 
 ## Normative Rules

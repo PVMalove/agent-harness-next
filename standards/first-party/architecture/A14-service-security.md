@@ -23,6 +23,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A64 · OIDC Token Exchange and Zero Trust](A64-oidc-token-exchange-and-zero-trust.md)
+- [C13 · NGINX Gateway Configuration](../common/C13-gateway-nginx-config.md)
+
 A user request crosses a service boundary.
 
 ## Normative Rules

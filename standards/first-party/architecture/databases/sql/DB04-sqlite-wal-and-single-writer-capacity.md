@@ -18,6 +18,10 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
+
+- [SD04 · Regional Disaster Recovery and Write Fencing](../../system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
+
 An embedded service or edge process needs durable
 state on one machine.
 Choose SQLite only when one active writer per

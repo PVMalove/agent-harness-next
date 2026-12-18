@@ -21,6 +21,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [T02 · Redis Lua for Atomic Conditional Updates](technologies/T02-redis-lua-for-atomic-conditional-updates.md)
+- [A50 · Cache Invalidation](A50-cache-invalidation.md)
+
 Many callers miss the same expensive cache key.
 
 ## Normative Rules

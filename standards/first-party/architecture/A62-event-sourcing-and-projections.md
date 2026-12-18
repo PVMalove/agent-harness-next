@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A46 · Read Models and Query Scaling](A46-read-models-and-query-scaling.md)
+
 The sequence of business transitions must be reproducible.
 
 ## Normative Rules

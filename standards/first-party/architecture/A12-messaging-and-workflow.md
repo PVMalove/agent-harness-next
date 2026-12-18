@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [BR03 · NATS JetStream Pull Consumers and Redelivery](brokers/BR03-nats-jetstream-pull-consumers-and-redelivery.md)
+- [T07 · Flink Event Time and Watermark Progress](technologies/T07-flink-event-time-and-watermark-progress.md)
+- [A63 · Distributed Saga and Compensation](A63-distributed-saga-and-compensation.md)
+
 Work crosses a process or service boundary.
 
 - [BR03 · NATS JetStream Pull Consumers and Redelivery](brokers/BR03-nats-jetstream-pull-consumers-and-redelivery.md)

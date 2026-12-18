@@ -22,6 +22,14 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [P04 · Commands, Queries and Handlers](P04-commands-queries-handlers.md)
+- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+- [P20 · Input Validation with Pydantic](P20-pydantic-dto-validation.md)
+- [A06 · Result and Errors](../architecture/A06-result-and-errors.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A use case can return an expected rejection.
 
 ## Implementation Rules

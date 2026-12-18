@@ -19,6 +19,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A19 · Decision Records](../architecture/A19-decision-records.md)
+- [A49 · Availability and Recovery](../architecture/A49-availability-and-recovery.md)
+
 A production incident motivates a proposed design change.
 
 This template is a proposal.

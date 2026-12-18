@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A45 · Resilience Patterns](A45-resilience-patterns.md)
+
 Repeated failures consume the caller’s remaining capacity.
 
 ## Normative Rules

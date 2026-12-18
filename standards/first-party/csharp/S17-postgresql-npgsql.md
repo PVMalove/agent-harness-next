@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
+- [A11 · Concurrency Control](../architecture/A11-concurrency-control.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S05 · EF Core Persistence](S05-efcore-persistence.md)
+
 Npgsql connects EF Core to PostgreSQL.
 
 ## Implementation Rules

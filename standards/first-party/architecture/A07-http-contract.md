@@ -20,6 +20,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [C04 · API Contract Examples](../common/C04-api-contract-examples.md)
+- [A28 · Boundary Validation and DTOs](A28-boundary-validation-and-dto.md)
+- [A51 · HTTP Edge and Gateway](A51-http-edge-and-gateway.md)
+
 HTTP clients rely on a stable response shape.
 
 ## Normative Rules

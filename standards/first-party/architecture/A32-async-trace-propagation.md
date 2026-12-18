@@ -23,6 +23,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A10 · Outbox, Inbox and Idempotency](A10-outbox-inbox-idempotency.md)
+
 A relay publishes a message after its initiating request has ended.
 
 ## Normative Rules

@@ -20,6 +20,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [C07 · Definition of Done](../common/C07-definition-of-done.md)
+- [S14 · Service Tests with xUnit](S14-testing-xunit.md)
+- [S21 · Service Roles in Docker Compose](S21-docker-compose-dotnet-services.md)
+- [S40 · Load Testing](S40-load-testing-csharp.md)
+
 A .NET solution enters CI.
 
 ## Implementation Rules

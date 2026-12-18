@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
+- [C16 · Architecture Guardrails Checklist](../common/C16-architecture-guardrails-checklist.md)
+- [S01 · Solution Layout](S01-solution-layout.md)
+- [S09 · Dependency Injection with Microsoft.Extensions](S09-di-microsoft-extensions.md)
+
 An xUnit test guards boundaries across .NET assemblies.
 
 ## Implementation Rules

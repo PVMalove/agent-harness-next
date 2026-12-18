@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A01 · Bounded Contexts](A01-bounded-contexts.md)
+
 Related domains can share one release and process.
 
 ## Normative Rules

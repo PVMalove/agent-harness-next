@@ -22,6 +22,14 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+- [P04 · Commands, Queries and Handlers](P04-commands-queries-handlers.md)
+- [P09 · Composition with Dependency Injector](P09-di-dependency-injector.md)
+- [A02 · Repository Layout](../architecture/A02-repository-layout.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A uv workspace builds services and libraries.
 
 ## Implementation Rules

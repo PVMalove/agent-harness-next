@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A12 · Messaging and Workflow](A12-messaging-and-workflow.md)
+
 Checkout spans independent inventory, payment and order stores.
 
 ## Normative Rules

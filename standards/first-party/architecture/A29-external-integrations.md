@@ -23,6 +23,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A45 · Resilience Patterns](A45-resilience-patterns.md)
+
 An external provider handles storage, speech or notifications.
 
 ## Normative Rules

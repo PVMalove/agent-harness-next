@@ -18,6 +18,12 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](../technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [T07 · Flink Event Time and Watermark Progress](../technologies/T07-flink-event-time-and-watermark-progress.md)
+- [BR01 · RabbitMQ Quorum Queues and Majority Loss](BR01-rabbitmq-quorum-queues-and-majority-loss.md)
+
 An event stream feeds a relational projection and
 downstream events.
 The design must explain what happens when processing

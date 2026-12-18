@@ -20,6 +20,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [C03 · Error Code Registry](../common/C03-error-code-registry.md)
+- [A07 · HTTP Contract](A07-http-contract.md)
+
 A caller must distinguish business rejection from infrastructure
 failure.
 

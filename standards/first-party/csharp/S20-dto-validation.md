@@ -23,6 +23,15 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
+- [S49 · Typed CQRS Handlers with Scrutor](S49-cqrs-without-mediatr-scrutor.md)
+- [S03 · Result Type](S03-result-type.md)
+- [A28 · Boundary Validation and DTOs](../architecture/A28-boundary-validation-and-dto.md)
+- [A07 · HTTP Contract](../architecture/A07-http-contract.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A C# transport record enters a command handler.
 
 ## Implementation Rules

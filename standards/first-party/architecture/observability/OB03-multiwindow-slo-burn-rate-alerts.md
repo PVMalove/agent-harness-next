@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [OB04 · Latency Histograms and Fleet Percentiles](OB04-latency-histograms-and-fleet-percentiles.md)
+- [DO02 · Canary Analysis and Release Decisions](../devops/DO02-canary-analysis-and-release-decisions.md)
+
 A service has a request-based availability objective.
 Page when current failures consume the budget rapidly
 and create a lower-urgency action for sustained slower

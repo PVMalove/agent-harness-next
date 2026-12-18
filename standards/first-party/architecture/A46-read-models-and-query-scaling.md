@@ -20,6 +20,13 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DB07 · pgvector Recall and Filtered Nearest Neighbors](databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
+- [T04 · ClickHouse MergeTree Layout and Insert Batching](technologies/T04-clickhouse-mergetree-layout-and-insert-batching.md)
+- [T05 · OpenSearch Point-in-Time Pagination](technologies/T05-opensearch-point-in-time-pagination.md)
+- [A47 · Consistency Model](A47-consistency-model.md)
+
 A measured read bottleneck persists after query and index tuning.
 
 - [DB08 · Qdrant Payload Indexes and Embedding Migration](databases/vector/DB08-qdrant-payload-indexes-and-embedding-migration.md)

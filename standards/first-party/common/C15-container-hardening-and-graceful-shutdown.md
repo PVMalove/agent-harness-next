@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A26 · Containerization and Runtime](../architecture/A26-containerization-and-runtime.md)
+- [A60 · Container Orchestration with Kubernetes](../architecture/A60-container-orchestration-kubernetes.md)
+
 A workload has a termination deadline and handles live requests or
 leased work.
 

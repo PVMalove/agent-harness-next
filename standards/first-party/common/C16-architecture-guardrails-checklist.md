@@ -26,6 +26,12 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A03 · Layers and Dependency Rule](../architecture/A03-layers-and-dependency-rule.md)
+- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
+- [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
+
 Automate a stable dependency rule in the project test suite.
 
 ## Implementation Rules

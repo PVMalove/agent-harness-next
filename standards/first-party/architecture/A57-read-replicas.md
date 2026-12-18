@@ -23,6 +23,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [DB05 · MongoDB Causal Sessions and Read Visibility](databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
+- [A47 · Consistency Model](A47-consistency-model.md)
+
 Read replicas serve queries that tolerate delay.
 
 ## Normative Rules

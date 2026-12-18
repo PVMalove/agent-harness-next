@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A28 · Boundary Validation and DTOs](../architecture/A28-boundary-validation-and-dto.md)
+- [A07 · HTTP Contract](../architecture/A07-http-contract.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+
 Pydantic v2 validates external input.
 
 ## Implementation Rules

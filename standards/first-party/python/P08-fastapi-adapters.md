@@ -22,6 +22,15 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [P20 · Input Validation with Pydantic](P20-pydantic-dto-validation.md)
+- [P04 · Commands, Queries and Handlers](P04-commands-queries-handlers.md)
+- [P03 · Result Type](P03-result-type.md)
+- [P09 · Composition with Dependency Injector](P09-di-dependency-injector.md)
+- [A07 · HTTP Contract](../architecture/A07-http-contract.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 FastAPI receives an HTTP request.
 
 ## Implementation Rules

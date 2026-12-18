@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [SD02 · Cascading Failure and Retry Amplification](../architecture/system-design/SD02-cascading-failure-and-retry-amplification.md)
+- [CA03 · HTTP Shared Caches and Private Representations](../architecture/cache/CA03-http-shared-caches-and-private-representations.md)
+- [A61 · BFF and Client Edge](../architecture/A61-bff-and-client-edge.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 An ASP.NET Core storefront combines web and native traffic.
 
 ## Implementation Rules

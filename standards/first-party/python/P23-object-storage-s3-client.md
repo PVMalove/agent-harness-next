@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A25 · Object Storage](../architecture/A25-object-storage.md)
+- [A29 · External Integrations](../architecture/A29-external-integrations.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P22 · Telegram Updates with aiogram](P22-telegram-aiogram.md)
+
 A Python adapter uploads large files to S3-compatible storage.
 
 ## Implementation Rules

@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S01 · Solution Layout](S01-solution-layout.md)
+- [S12 · Configuration and Secrets](S12-configuration-and-secrets.md)
+
 Microsoft.Extensions.DependencyInjection composes a
 process.
 

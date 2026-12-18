@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A18 · Proportionate Reliability](A18-proportionate-reliability.md)
+
 A durable decision changes ownership, interfaces or operational risk.
 
 ## Normative Rules

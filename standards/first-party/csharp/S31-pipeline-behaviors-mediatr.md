@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
+- [A28 · Boundary Validation and DTOs](../architecture/A28-boundary-validation-and-dto.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S02 · Domain Entities](S02-domain-entities.md)
+
 A project already uses MediatR for local dispatch.
 
 ## Implementation Rules

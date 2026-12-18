@@ -22,6 +22,11 @@ implements:
 
 ## Scope
 
+[N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+
+- [A03 · Layers and Dependency Rule](../architecture/A03-layers-and-dependency-rule.md)
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
+
 Name a use case so a maintainer can locate its contract, handler,
 endpoint and tests from one operation name.
 

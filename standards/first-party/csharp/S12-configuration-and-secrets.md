@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A14 · Service Security](../architecture/A14-service-security.md)
+- [A24 · Configuration and Secrets](../architecture/A24-configuration-and-secrets.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S01 · Solution Layout](S01-solution-layout.md)
+
 A .NET host reads configuration from several providers.
 
 ## Implementation Rules

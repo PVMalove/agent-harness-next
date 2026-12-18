@@ -25,6 +25,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [DO03 · Kubernetes Rolling Capacity and Rollback](../architecture/devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
+- [DO02 · Canary Analysis and Release Decisions](../architecture/devops/DO02-canary-analysis-and-release-decisions.md)
+- [A60 · Container Orchestration with Kubernetes](../architecture/A60-container-orchestration-kubernetes.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A .NET host runs under Helm and Argo CD.
 
 ## Implementation Rules

@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A08 · Persistence with an ORM](../architecture/A08-persistence-orm.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S06 · Unit of Work with EF Core](S06-unit-of-work-efcore.md)
+- [S07 · EF Core Migrations](S07-migrations-efcore.md)
+
 EF Core persists aggregate data.
 
 ## Implementation Rules

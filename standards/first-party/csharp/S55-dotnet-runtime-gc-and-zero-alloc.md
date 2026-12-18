@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A72 · Capacity Estimation and Sizing](../architecture/A72-capacity-estimation-and-sizing.md)
+- [A73 · Runtime Profiling and Diagnostics](../architecture/A73-runtime-profiling-and-diagnostics.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
+
 A .NET service approaches CPU or memory limits.
 
 ## Implementation Rules

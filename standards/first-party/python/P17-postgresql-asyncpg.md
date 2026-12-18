@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
+- [A11 · Concurrency Control](../architecture/A11-concurrency-control.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P05 · Asynchronous SQLAlchemy Mapping](P05-sqlalchemy-orm.md)
+
 An asyncpg-backed repository competes for rows.
 
 ## Implementation Rules

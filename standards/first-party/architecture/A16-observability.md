@@ -20,6 +20,14 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [OB01 · OpenTelemetry Collector Backpressure and Loss](observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
+- [OB02 · Trace Sampling and Distributed Collector Routing](observability/OB02-trace-sampling-and-distributed-collector-routing.md)
+- [OB03 · Multiwindow SLO Burn Rate Alerts](observability/OB03-multiwindow-slo-burn-rate-alerts.md)
+- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
+- [A30 · Structured Logging and Correlation](A30-structured-logging-and-correlation.md)
+
 A request spans multiple hosts.
 
 ## Normative Rules

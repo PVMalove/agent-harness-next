@@ -17,6 +17,8 @@ related: [C06]
 
 ## Scope
 
+[N04 · C# map](navigation/N04-reading-map.md) · [A02 · Layout](../architecture/A02-repository-layout.md) · [S56 · Architecture tests](S56-architecture-tests-reflection-dotnet.md)
+
 A .NET service has several hosts and reusable libraries.
 
 ## Implementation Rules

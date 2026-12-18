@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A67 · Database Maintenance and Retention](../architecture/A67-database-maintenance-and-retention.md)
+- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S05 · EF Core Persistence](S05-efcore-persistence.md)
+
 A PostgreSQL-backed .NET outbox accumulates completed records.
 
 ## Implementation Rules

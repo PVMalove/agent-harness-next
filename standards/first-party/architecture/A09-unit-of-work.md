@@ -23,6 +23,11 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
+- [A10 · Outbox, Inbox and Idempotency](A10-outbox-inbox-idempotency.md)
+
 A command updates several records in one store.
 
 ## Normative Rules

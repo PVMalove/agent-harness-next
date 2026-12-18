@@ -22,6 +22,14 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
+- [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
+- [P29 · Outbox Trace Context](P29-outbox-trace-context-python.md)
+- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A SQLAlchemy consumer handles a delivered event.
 
 ## Implementation Rules

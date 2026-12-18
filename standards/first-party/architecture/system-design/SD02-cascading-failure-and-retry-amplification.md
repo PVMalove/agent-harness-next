@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [T08 · gRPC Request Hedging and Attempt Budgets](../technologies/T08-grpc-request-hedging-and-attempt-budgets.md)
+- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](../technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
+
 A dependency slows down while several layers retry
 independently.
 Prevent recovery traffic from consuming the capacity

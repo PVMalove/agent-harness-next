@@ -22,6 +22,14 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+- [P03 · Result Type](P03-result-type.md)
+- [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 An API translates a request into a local operation.
 
 ## Implementation Rules

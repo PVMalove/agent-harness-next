@@ -21,6 +21,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A21 · PostgreSQL as a System of Record](A21-data-store-postgresql.md)
+
 High churn creates dead tuples and large delivery tables.
 
 ## Normative Rules

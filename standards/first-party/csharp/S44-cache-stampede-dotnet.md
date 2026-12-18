@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [T02 · Redis Lua for Atomic Conditional Updates](../architecture/technologies/T02-redis-lua-for-atomic-conditional-updates.md)
+- [CA02 · Client-Side Cache Invalidation and Reconnection](../architecture/cache/CA02-client-side-cache-invalidation-and-reconnection.md)
+- [A56 · Cache Stampede Protection](../architecture/A56-cache-stampede-protection.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 Concurrent .NET callers refresh the same missing key.
 
 ## Implementation Rules

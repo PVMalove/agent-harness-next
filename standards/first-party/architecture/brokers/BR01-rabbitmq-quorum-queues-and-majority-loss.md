@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [BR02 · Kafka Replay and External Side Effects](BR02-kafka-replay-and-external-side-effects.md)
+- [BR03 · NATS JetStream Pull Consumers and Redelivery](BR03-nats-jetstream-pull-consumers-and-redelivery.md)
+
 A durable work queue must survive a broker failure.
 Separate the replication guarantee for a confirmed
 publication from routing, consumer acknowledgement

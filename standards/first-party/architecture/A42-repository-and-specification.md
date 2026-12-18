@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A08 · Persistence with an ORM](A08-persistence-orm.md)
+
 Several use cases select aggregates by reusable criteria.
 
 ## Normative Rules

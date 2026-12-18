@@ -23,6 +23,16 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
+- [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
+- [S09 · Dependency Injection with Microsoft.Extensions](S09-di-microsoft-extensions.md)
+- [S20 · DTO Validation](S20-dto-validation.md)
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
+- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
 A .NET service registers handlers without MediatR.
 
 ## Implementation Rules

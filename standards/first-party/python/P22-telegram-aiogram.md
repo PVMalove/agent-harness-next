@@ -22,6 +22,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A29 · External Integrations](../architecture/A29-external-integrations.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [P23 · S3 Object Storage](P23-object-storage-s3-client.md)
+- [P24 · Speech Recognition with Whisper](P24-stt-whisper-adapter.md)
+
 An aiogram adapter receives Telegram updates.
 
 ## Implementation Rules

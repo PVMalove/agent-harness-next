@@ -20,6 +20,10 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [A07 · HTTP Contract](A07-http-contract.md)
+
 A public HTTP representation changes while old clients remain
 active.
 

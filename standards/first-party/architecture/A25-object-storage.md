@@ -21,6 +21,12 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [T11 · HLS Segment Publication and Playlist Consistency](technologies/T11-hls-segment-publication-and-playlist-consistency.md)
+- [CA03 · HTTP Shared Caches and Private Representations](cache/CA03-http-shared-caches-and-private-representations.md)
+- [A29 · External Integrations](A29-external-integrations.md)
+
 A service accepts large user objects.
 
 ## Normative Rules

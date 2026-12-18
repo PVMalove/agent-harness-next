@@ -24,6 +24,13 @@ related:
 
 ## Scope
 
+[N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
+
+- [A25 · Object Storage](../architecture/A25-object-storage.md)
+- [A29 · External Integrations](../architecture/A29-external-integrations.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [S22 · Telegram and External Clients](S22-telegram-and-external-clients.md)
+
 A .NET storage port accepts an upload stream.
 
 ## Implementation Rules

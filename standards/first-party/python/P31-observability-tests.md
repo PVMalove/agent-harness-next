@@ -23,6 +23,13 @@ related:
 
 ## Scope
 
+[N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
+
+- [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
+- [A33 · Metrics and Cardinality](../architecture/A33-metrics-and-cardinality.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
+
 A test suite checks logs, spans and metrics.
 
 ## Implementation Rules

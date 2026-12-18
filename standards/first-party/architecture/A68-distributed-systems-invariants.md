@@ -20,6 +20,14 @@ related:
 
 ## Scope
 
+[N01 · System Design Reading Map](navigation/N01-reading-map.md)
+
+- [SD03 · Cell-Based Architecture and Failure Isolation](system-design/SD03-cell-based-architecture-and-failure-isolation.md)
+- [SD04 · Regional Disaster Recovery and Write Fencing](system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
+- [T09 · UUIDv7 Encoding and Distributed Identifier Generation](technologies/T09-uuidv7-encoding-and-distributed-identifier-generation.md)
+- [A47 · Consistency Model](A47-consistency-model.md)
+
 A delayed writer can outlive its distributed lease.
 
 ## Normative Rules

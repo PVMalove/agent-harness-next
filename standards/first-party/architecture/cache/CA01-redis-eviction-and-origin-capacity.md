@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [CA02 · Client-Side Cache Invalidation and Reconnection](CA02-client-side-cache-invalidation-and-reconnection.md)
+- [T12 · Bloom Filter Sizing and Safe Negative Lookups](../technologies/T12-bloom-filter-sizing-and-safe-negative-lookups.md)
+
 A shared cache approaches its memory limit.
 Choose an eviction policy only after classifying which
 values can disappear and estimating the load that

@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [OB01 · OpenTelemetry Collector Backpressure and Loss](OB01-opentelemetry-collector-backpressure-and-loss.md)
+- [OB04 · Latency Histograms and Fleet Percentiles](OB04-latency-histograms-and-fleet-percentiles.md)
+
 A high-volume service cannot retain every trace.
 Decide which traces are required for diagnosis, how much
 sampling state fits in memory and where decisions occur.

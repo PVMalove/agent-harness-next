@@ -18,6 +18,11 @@ related:
 
 ## Scope
 
+[N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
+
+- [SD01 · Admission Control and Tenant Fairness](../system-design/SD01-admission-control-and-tenant-fairness.md)
+- [DO02 · Canary Analysis and Release Decisions](DO02-canary-analysis-and-release-decisions.md)
+
 A Deployment replaces long-running API replicas.
 Budget the overlap between old, new and terminating
 processes before changing rollout speed or
