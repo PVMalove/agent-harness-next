@@ -110,7 +110,7 @@ pub const EXTENSION_FIELDS: [&str; 7] = [
 ];
 
 /// `RecoveryRoute`.
-pub const RECOVERY_ROUTES: [&str; 18] = [
+pub const RECOVERY_ROUTES: [&str; 19] = [
     "developer-retry",
     "same-candidate-rerun",
     "verification",
@@ -129,6 +129,7 @@ pub const RECOVERY_ROUTES: [&str; 18] = [
     "rewind",
     "accept-conditional",
     "scope-extension",
+    "diagnose-retry",
 ];
 
 /// `RetryReason`.
@@ -282,7 +283,7 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 8] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 9] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
@@ -291,6 +292,7 @@ pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 8] = [
     "verification-plan-failure",
     "review-late-findings",
     "review-deferred-evidence",
+    "cause-confirmation-required",
 ];
 
 /// `AUTO_STOP_FIELDS`, sorted.
