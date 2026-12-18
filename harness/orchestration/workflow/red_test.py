@@ -96,10 +96,11 @@ def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None)
             f"red_test.path {path!r} lies outside the project test paths {test_paths}",
             "commit the reproducing test inside the project's test_paths and report its path",
         )
-    if not valid_test_id(test_id) or not str(test_id).startswith(path):
+    # A bare prefix lets "tests/x.py/../../src/y.py::t" address a file outside red_test.path.
+    if not valid_test_id(test_id) or (test_id != path and not str(test_id).startswith(f"{path}::")):
         raise _refuse(
             f"red_test.test_id {test_id!r} is not a test id of {path!r}",
-            "report the test id the project's test_runner takes, starting with red_test.path",
+            "report red_test.path itself or red_test.path followed by '::' and the test node",
         )
     cause = report["root_cause"]
     if (

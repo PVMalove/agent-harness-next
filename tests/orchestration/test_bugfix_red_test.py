@@ -55,6 +55,26 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
 
         self.assertIn("outside the project test paths", refused.exception.message)
 
+    def test_red_test_id_escaping_its_path_through_dot_dot_is_refused_at_submit(self) -> None:
+        batch_id = cast(str, self._create_bugfix_batch()["batch_id"])
+        brief = self._diagnostician(batch_id)
+        commit = self._commit_test(RED_BODY)
+
+        with self.assertRaises(CoordinatorError) as refused:
+            self._submit(
+                brief["dispatch_id"],
+                self._diagnostician_report(
+                    brief,
+                    commit,
+                    red_test={
+                        "path": TEST_FILE,
+                        "test_id": f"{TEST_FILE}/../../services/check.py::t",
+                    },
+                ),
+            )
+
+        self.assertIn(f"is not a test id of {TEST_FILE!r}", refused.exception.message)
+
     def test_red_test_fields_are_refused_in_another_role_report(self) -> None:
         batch_id = cast(str, self._create_batch()["batch_id"])
         brief = cast(JsonObject, self._dispatch(batch_id, "architect")["brief"])
