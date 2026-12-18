@@ -76,7 +76,8 @@
     "environmental-restart",
     "rewind",
     "accept-conditional",
-    "scope-extension"
+    "scope-extension",
+    "diagnose-retry"
   ],
   "RETRY_REASONS": [
     "verification-infrastructure",
@@ -214,7 +215,8 @@
     "carried-items-not-closed",
     "verification-plan-failure",
     "review-late-findings",
-    "review-deferred-evidence"
+    "review-deferred-evidence",
+    "cause-confirmation-required"
   ],
   "AUTO_STOP_FIELDS": [
     "category",

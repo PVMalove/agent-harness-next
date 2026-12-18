@@ -585,6 +585,14 @@ def build_parser(
         "--reason", required=True, help="evidence that no implementation is required"
     )
     batch_not_required.set_defaults(handler=handlers.mark_batch_not_required)
+    batch_red_test = batch_commands.add_parser(
+        "red-test",
+        help="run the red_test of the pending diagnostician report of a bugfix batch in a "
+        "clean-room checkout of its commit and record the result (ADR 0052)",
+    )
+    _common(batch_red_test)
+    batch_red_test.add_argument("--batch", required=True)
+    batch_red_test.set_defaults(handler=handlers.run_red_test)
     decide = batch_commands.add_parser("decide")
     _common(decide)
     decide.add_argument("--batch", required=True)
@@ -653,6 +661,12 @@ def build_parser(
         "--commit-plan-file",
         help="an architect report the policy accepts: the architect's commit plan, pinned when "
         "it lies inside allowed_paths and covers every definition-of-done item",
+    )
+    auto_decide.add_argument(
+        "--ticket-rca-file",
+        help="a diagnostician report the policy confirms: a JSON file {ticket, labels, "
+        "root_cause} the session wrote from the bug ticket; the cause is confirmed only when "
+        "the ticket has rca::done and its root cause equals the reported one",
     )
     auto_decide.add_argument(
         "--bug-ticket",

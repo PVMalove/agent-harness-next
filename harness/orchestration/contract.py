@@ -958,8 +958,9 @@ def _policy_problem(
 REPO_MAP_TIER_ORDER = ("minimal", "full")
 REPO_MAP_POLICY_ROLES = ("architect", "developer", "code-review")
 # Work roles that own no verification gate: the architect runs only decision-specific checks
-# (roles/architect.md), so it must never receive the batch's full QA suite in its brief.
-NO_GATE_WORK_ROLES = frozenset({"architect"})
+# (roles/architect.md), so it must never receive the batch's full QA suite in its brief. The
+# diagnostician's full suite would fail on its own red test (roles/diagnostician.md).
+NO_GATE_WORK_ROLES = frozenset({"architect", "diagnostician"})
 # Work roles with a focused verification list of their own (``role_verification_commands``): they
 # never receive the full QA gate.
 FOCUSED_GATE_WORK_ROLES = frozenset({"developer", "rebaser", "code-review"})

@@ -102,6 +102,7 @@
       "unrecognized": "reject",
       "values": {
         "architect": "Dispatch the architect role.",
+        "diagnose": "Dispatch the diagnostician role: the first role of a bugfix batch, and its retry after a red_test that is not red (ADR 0052).",
         "developer-retry": "Dispatch a developer that continues or replaces the candidate after a retry decision.",
         "verification": "Dispatch the read-only verification role on a registered blocked developer candidate.",
         "code-review": "Dispatch the code-review role on the assessed candidate.",
@@ -160,6 +161,7 @@
         "conflict-resolver": "Writer that resolves a textual conflict with the integration target.",
         "database-migrations": "Writer specialised in database migrations.",
         "developer": "Writer that implements the plan, retries a candidate or publishes it.",
+        "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
         "messaging-integration": "Writer specialised in messaging integrations.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
@@ -229,7 +231,8 @@
         "pause": "Audit record only: the automatic policy paused the batch with a recovery event; a human resumes or rewinds it.",
         "startup-evidence": "Audit record only: binds the startup evidence point of a restart or of the first rate-limit resume of a dispatch to the batch transition.",
         "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry.",
-        "bugfix-stage": "Audit record only: the stage of a bugfix batch moved; decision.bugfix_stage names the move, and a rewind its human approval and reason (ADR 0052)."
+        "bugfix-stage": "Audit record only: the stage of a bugfix batch moved; decision.bugfix_stage names the move, and a rewind its human approval and reason (ADR 0052).",
+        "red-test": "Audit record only: batch red-test ran the red_test of a pending diagnostician report in a clean-room checkout of its commit and recorded the result; only red lets the confirm-cause accept pass (ADR 0052)."
       },
       "groups": {
         "continuation": [
@@ -304,7 +307,8 @@
         "environmental-restart": "A proven startup failure resumes in the same batch with a new same-contract dispatch.",
         "rewind": "A human selects an earlier reached gate.",
         "accept-conditional": "A conditional accept after an infrastructure failure leaves an open condition.",
-        "scope-extension": "An approved append-only scope extension adds the reported paths to the same batch; the policy approves it under approval_policy auto, a human otherwise."
+        "scope-extension": "An approved append-only scope extension adds the reported paths to the same batch; the policy approves it under approval_policy auto, a human otherwise.",
+        "diagnose-retry": "A new diagnostician dispatch of a bugfix batch after a red_test that is not red or a rejected root cause; it spends one developer retry."
       }
     },
     "recovery.environment_reason": {
@@ -389,7 +393,8 @@
         "carried-items-not-closed": "A developer-retry report marks carried items not_closed with reasons; a retry cannot close them, so a human decides override-warning or retry.",
         "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it.",
         "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect.",
-        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry."
+        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry.",
+        "cause-confirmation-required": "The confirm-cause decision of a bugfix batch needs a human: a hotfix, no ticket RCA labeled rca::done, a reported root cause that differs from the ticket RCA, or no red red_test record."
       },
       "groups": {
         "budget-exhausted": [
@@ -419,7 +424,8 @@
           "carried-items-not-closed",
           "verification-plan-failure",
           "review-late-findings",
-          "review-deferred-evidence"
+          "review-deferred-evidence",
+          "cause-confirmation-required"
         ]
       }
     },

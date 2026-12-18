@@ -12,6 +12,10 @@ risk_triggers:
 Use this role before a consequential boundary decision, especially when the decision is difficult to
 reverse. It is read-only and does not modify production code, tests, migrations, or configuration.
 
+A bugfix batch (`batch create --kind bugfix`, ADR 0052) has no architect: its `diagnostician`
+(`diagnostician.md`) reports the commit plan and the context seeds by the rules below, and its
+accept confirms the cause of the bug.
+
 Prescribe the shape of the change, not only its behaviour, and prefer an idiom that keeps the diff
 reviewable. Boilerplate repeated at every call site adds a nesting level in Python, so `git diff`
 records every line of every touched block as removed and re-added: a mechanical change can then

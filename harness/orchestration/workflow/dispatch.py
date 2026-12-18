@@ -131,8 +131,9 @@ from harness.orchestration.workflow.decisions import (
     _review_severity,
 )
 from harness.orchestration.workflow.history import (
-    _accepted_architect,
     _accepted_qa_for_candidate,
+    coding_gate,
+    is_bugfix,
     _context_package_freshness,
     _context_package_quality_warning,
     _context_package_summary,
@@ -290,19 +291,30 @@ def _developer_commit_plan(
     return [dict(entry) for entry in pinned]
 
 
+# The diagnostician report fields a developer of a bugfix batch receives in accepted_design.
+DIAGNOSIS_DESIGN_FIELDS = ("red_test", "root_cause")
+
+
 def _accepted_design(root: Path, batch: JsonObject) -> JsonObject | None:
-    """The accepted architect report a developer works from, pinned by its integrity hash.
+    """The accepted planning report a developer works from, pinned by its integrity hash: the
+    architect's, or the diagnostician's of a bugfix batch with its red test and root cause.
 
     The developer takes its seam from this design instead of a coordinator retelling (#1015).
-    A batch without an accepted architect report of its own carries none.
+    A batch without an accepted planning report of its own carries none.
     """
-    for item in plan_rules.decided_entries(batch, "architect", ACCEPTED_DECISIONS):
+    for item in plan_rules.decided_entries(
+        batch, plan_rules.planning_role(batch), ACCEPTED_DECISIONS
+    ):
         report = _pending_report(root, batch, item)
-        return {
+        design: JsonObject = {
             "dispatch_id": item["dispatch_id"],
             "report_sha256": item["report_sha256"],
             "output": report["output"],
         }
+        for field in DIAGNOSIS_DESIGN_FIELDS:
+            if isinstance(report.get(field), dict):
+                design[field] = report[field]
+        return design
     return None
 
 
@@ -543,10 +555,10 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
                     "dispatch does not match the coordinator-prepared next action",
                     remedy=f"preflight the planned writer {batch_writer_role(batch)}",
                 )
-            if not _accepted_architect(batch):
+            refusal = coding_gate(batch, args.role)
+            if refusal is not None:
                 raise CoordinatorError(
-                    "writer preflight requires an accepted architect report",
-                    remedy="accept the architect completion report for this batch",
+                    f"writer preflight refused: {refusal[0]}", remedy=refusal[1]
                 )
             if (
                 batch.get("state") != "awaiting-approval"
@@ -1147,6 +1159,22 @@ def _execution_section(
     }
 
 
+def _diagnostician_write_paths(repo: Path, config: object) -> list[str]:
+    """The write paths of a diagnostician: the project's ``test_paths`` (ADR 0052, section 2).
+    Its red test needs a ``test_runner`` the coordinator can run."""
+    project = getattr(config, "project_snapshot", None)
+    if not isinstance(project, dict):
+        project = core_config._project(repo)
+    paths = project.get("test_paths")
+    if not isinstance(paths, list) or not paths or not project.get("test_runner"):
+        raise CoordinatorError(
+            "a diagnostician dispatch needs test_paths and test_runner in .harness/project.json",
+            remedy="declare test_paths and test_runner in .harness/project.json, then repeat "
+            "dispatch create",
+        )
+    return [str(path) for path in paths]
+
+
 def create_dispatch(args: argparse.Namespace) -> JsonObject:
     """Propose a dispatch or create its approved immutable brief.
 
@@ -1220,8 +1248,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 )
         next_action = batch.get("next_action")
         writer_role = batch_writer_role(batch)
+        # A bugfix batch starts with the diagnostician, never the architect (ADR 0052).
+        planning = "diagnostician" if is_bugfix(batch) else "architect"
         required = {
-            None: {("architect", "work"), (writer_role, "work")},
+            None: {(planning, "work"), (writer_role, "work")},
+            "diagnose": {("diagnostician", "work")},
             "developer": {(writer_role, "work")},
             "code-review": {("code-review", "work")},
             # A low-risk candidate goes straight to QA, but the fixed pipeline may still review it.
@@ -1230,7 +1261,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             "developer-retry": {(writer_role, "work")},
             "verification": {("verification", "work")},
             # A retried architect report gets a new architect, never a developer.
-            "architect": {("architect", "work")},
+            "architect": {("architect", "work")} if planning == "architect" else set(),
             # Issue #534: the conflict-resolver is reached only through `integration resolve`.
             resolver_state.RESOLVER_NEXT_ACTION: {
                 (resolver_state.RESOLVER_ROLE, "work")
@@ -1252,17 +1283,16 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 f"action {next_action!r}",
                 fmea=FmeaId.DISPATCH_NOT_NEXT_ACTION,
             )
-        # The architect step cannot be skipped, whatever the entry point: no coding dispatch exists
-        # for a batch whose architect report has not been accepted.
-        if (
-            role_name in BATCH_WRITER_ROLES
-            and purpose == "work"
-            and not _accepted_architect(batch)
-        ):
-            raise CoordinatorError(
-                f"a {role_name} dispatch requires an accepted architect report for the same batch",
-                remedy=f"accept an architect completion report for this batch before dispatching {role_name}",
-            )
+        # The planning step cannot be skipped, whatever the entry point: no coding dispatch exists
+        # for a batch whose architect report (or, in a bugfix batch, confirm-cause decision) has
+        # not been accepted.
+        refusal = (
+            coding_gate(batch, role_name)
+            if role_name in BATCH_WRITER_ROLES and purpose == "work"
+            else None
+        )
+        if refusal is not None:
+            raise CoordinatorError(refusal[0], remedy=refusal[1])
         role, ceiling, profile_id, model, effort, transport, resolved_runtime = (
             _resolve_assignment(
                 repo,
@@ -1278,6 +1308,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         write_paths = (
             (effective_allowed_paths(batch) or ceiling) if role["mode"] == "write" else []
         )
+        if role_name == "diagnostician":
+            write_paths = _diagnostician_write_paths(repo, config)
         if not paths_inside(write_paths, ceiling):
             raise CoordinatorError(
                 f"batch allowed_paths {write_paths} exceed the {role_name} write ceiling {ceiling}",
@@ -1473,6 +1505,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             snapshot_commit = _latest_developer_candidate(repo, root, batch)
         if role_name in {
             "architect",
+            "diagnostician",
             *BATCH_WRITER_ROLES,
             "verification",
             "code-review",

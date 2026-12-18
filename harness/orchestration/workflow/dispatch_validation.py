@@ -230,6 +230,7 @@ def _validate_identity_and_context_package(
     package_sha = dispatch.get("context_package_sha256")
     if dispatch["role"] in {
         "architect",
+        "diagnostician",
         *BATCH_WRITER_ROLES,
         "verification",
         "code-review",
@@ -394,11 +395,19 @@ def _validate_batch_parity_and_assignment(
         else batch.get("allowed_paths", ceiling)
     )
     expected_paths = recorded_scope if dispatch["access"] == "write" else []
+    if dispatch["role"] == "diagnostician":
+        # The diagnostician writes only in the project's test paths (ADR 0052, section 2).
+        project = pinned["project"] if pinned is not None else _project(repo)
+        expected_paths = list(project.get("test_paths") or [])
     design = dispatch.get("accepted_design")
+    core_design = {"dispatch_id", "report_sha256", "output"}
     if design is not None and (
         not isinstance(design, dict)
-        or set(design) != {"dispatch_id", "report_sha256", "output"}
-        or not all(isinstance(value, str) and value for value in design.values())
+        or not core_design <= set(design) <= core_design | {"red_test", "root_cause"}
+        or not all(isinstance(design[key], str) and design[key] for key in core_design)
+        or not all(
+            isinstance(design[key], dict) for key in set(design) - core_design
+        )
     ):
         raise CoordinatorError(
             "dispatch record accepted_design is malformed",

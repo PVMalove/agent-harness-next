@@ -132,30 +132,43 @@ def move_bugfix_stage(
     ledger = LifecycleLedger(root)
     with _ledger_lock(ledger):
         batch = _load_batch(root, batch_id)
-        stage = batch.get("bugfix_stage")
-        bugfix = batch.get("bugfix")
-        if not isinstance(stage, str) or not isinstance(bugfix, dict):
-            raise CoordinatorError(
-                f"batch {batch_id} is not a bugfix batch",
-                remedy="move a stage only in a batch created with `batch create --kind bugfix`",
-            )
-        try:
-            moved = BugfixStageMachine.move(stage, to_stage, str(bugfix["target"]))
-        except LedgerError as exc:
-            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-        entry: JsonObject = {"from_stage": stage, "move": moved, "to_stage": to_stage}
-        if moved == "rewind":
-            entry.update(
-                {
-                    "approved_at": (approver or {}).get("approved_at"),
-                    "approved_by": (approver or {}).get("approved_by"),
-                    "reason": reason,
-                }
-            )
-        decision: JsonObject = {
-            "decision": BUGFIX_STAGE_DECISION,
-            "bugfix_stage": entry,
-        }
-        after = {**batch, "bugfix_stage": to_stage}
-        _replace_record(ledger, BatchRecord.from_dict(after), decision=decision)
-    return after
+        return move_stage_locked(ledger, batch, to_stage, approver=approver, reason=reason)
+
+
+def move_stage_locked(
+    ledger: LifecycleLedger,
+    batch: JsonObject,
+    to_stage: str,
+    *,
+    approver: JsonObject | None,
+    reason: str | None,
+) -> JsonObject:
+    """``move_bugfix_stage`` for a caller that already holds the ledger lock and the current
+    record ``batch``; ``batch`` itself gets the new stage."""
+    stage = batch.get("bugfix_stage")
+    bugfix = batch.get("bugfix")
+    if not isinstance(stage, str) or not isinstance(bugfix, dict):
+        raise CoordinatorError(
+            f"batch {batch.get('batch_id')} is not a bugfix batch",
+            remedy="move a stage only in a batch created with `batch create --kind bugfix`",
+        )
+    try:
+        moved = BugfixStageMachine.move(stage, to_stage, str(bugfix["target"]))
+    except LedgerError as exc:
+        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    entry: JsonObject = {"from_stage": stage, "move": moved, "to_stage": to_stage}
+    if moved == "rewind":
+        entry.update(
+            {
+                "approved_at": (approver or {}).get("approved_at"),
+                "approved_by": (approver or {}).get("approved_by"),
+                "reason": reason,
+            }
+        )
+    decision: JsonObject = {
+        "decision": BUGFIX_STAGE_DECISION,
+        "bugfix_stage": entry,
+    }
+    batch["bugfix_stage"] = to_stage
+    _replace_record(ledger, BatchRecord.from_dict(batch), decision=decision)
+    return batch

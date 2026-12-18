@@ -155,6 +155,7 @@ class RecoveryRoute(StrEnum):
     REWIND = "rewind"
     ACCEPT_CONDITIONAL = "accept-conditional"
     SCOPE_EXTENSION = "scope-extension"
+    DIAGNOSE_RETRY = "diagnose-retry"
 
 
 class BatchState(StrEnum):
@@ -238,7 +239,7 @@ DECISIONS = {
 ACCEPTED_DECISIONS = frozenset({"accept", "override-warning", "accept-conditional"})
 # Every decision kind the coordinator records: `batch decide` records DECISIONS, the coordinator
 # records the others itself in coordinator_decisions, and `pause`, `startup-evidence`,
-# `report-relay`, `mark-delete` and `bugfix-stage` appear only as the decision detail of a batch
+# `report-relay`, `mark-delete`, `bugfix-stage` and `red-test` appear only as the decision detail of a batch
 # transition audit record.
 COORDINATOR_DECISIONS = (
     "accept",
@@ -265,6 +266,7 @@ COORDINATOR_DECISIONS = (
     "startup-evidence",
     "report-relay",
     "bugfix-stage",
+    "red-test",
 )
 # coordinator_decisions entries the budgets count by these exact spellings: continuations and
 # rate-limit resumes per dispatch, developer retries per batch and infrastructure retries per
@@ -344,6 +346,8 @@ RECOVERY_ROUTES = tuple(RecoveryRoute)
 # default for implementation, retry and publication.
 NEXT_ACTION_DISPATCH_ROLE = {
     "architect": "architect",
+    # ADR 0052, section 2: the first role of a bugfix batch, and its retry after a green red_test.
+    "diagnose": "diagnostician",
     "developer-retry": "developer",
     "verification": "verification",
     "code-review": "code-review",
@@ -360,7 +364,7 @@ BATCH_WRITER_ROLES = ("developer", *SPECIALIST_WRITER_ROLES)
 # at once (#1251; test_role_contracts checks the classes against each other).
 # Roles that write in the issue worktree itself; other roles run in the checkout they select.
 ISSUE_WORKTREE_WRITER_ROLES = frozenset(
-    {"architect", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
+    {"architect", "diagnostician", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
 )
 # Roles whose worker must start in the issue worktree (runtime attestation).
 WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | {"code-review"}
@@ -368,6 +372,9 @@ WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | {"code-rev
 RISK_ASSESSED_ROLES = frozenset(
     {*BATCH_WRITER_ROLES, "verification", "conflict-resolver", "rebaser"}
 )
+# The roles whose accepted report plans the coding work of a batch: `architect` for an ordinary
+# batch, `diagnostician` for a bugfix batch (ADR 0052, section 2).
+PLANNING_ROLES = ("architect", "diagnostician")
 
 
 def batch_writer_role(batch: Mapping[str, object]) -> str:
@@ -643,7 +650,16 @@ REPORT_OPTIONAL_FIELDS = {
     "commit_plan",
     "scope_extension",
     "context_seeds",
+    "red_test",
+    "root_cause",
 }
+# The diagnostician report fields (ADR 0052, section 2): the reproducing test the coordinator runs,
+# and the root cause the confirm-cause decision confirms. Only a diagnostician report carries them.
+RED_TEST_FIELDS = frozenset({"path", "test_id"})
+ROOT_CAUSE_FIELDS = frozenset({"source", "statement", "node"})
+ROOT_CAUSE_SOURCES = ("ticket-rca", "diagnosed")
+# The result of `batch red-test`: only `red` lets the confirm-cause decision accept the report.
+RED_TEST_RESULTS = ("red", "green", "not-runnable", "unavailable")
 # Per-stage evidence of a clean-room QA run (issue #618): the preparation commands, then the gate, in
 # one checkout. ``qa_stages`` is present only when the project declares ``qa_preparation``; a report
 # without it is a verification-only run and keeps its earlier shape.
@@ -916,6 +932,7 @@ AUTO_STOP_REASONS = {
         "verification-plan-failure",
         "review-late-findings",
         "review-deferred-evidence",
+        "cause-confirmation-required",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(
