@@ -104,6 +104,10 @@ throughput.
 
 ## Verification
 
+Repeat the initial workload after the stress phase. Report recovery time
+together with peak throughput. Keep failed checks and dropped iterations in
+the result even if later samples succeed.
+
 Attach the build, scenario, arrival rate, dropped iterations, success
 count, 401 and 429 counts and resource charts.
 A fast response consisting of authorization failures cannot establish

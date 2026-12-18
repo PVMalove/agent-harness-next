@@ -107,6 +107,10 @@ Adding every package to every project through shared build props.
 
 ## Verification
 
+Add a forbidden host reference to a temporary fixture. Confirm that the
+dependency check fails even if the service never resolves that type. Remove
+the edge and repeat the build from an empty output directory.
+
 Run dotnet build on the solution and inspect direct and transitive project references.
 Run S56 from Infrastructure.Tests for each executable. Prove the API has no broker or admin client dependency.
 Start each worker without the other worker's credentials. Run the migrator with a separate identity.

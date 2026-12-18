@@ -91,6 +91,11 @@ by a worker.
 
 ## Verification Signals
 
+Fail the migration job in a staging deployment. Confirm that a new API image
+cannot receive traffic against the incompatible schema. Restore the previous
+digest and verify that it can still read rows written before the failed
+migration.
+
 Run a real job through each worker image.
 Check the release values replace mutable image tags and a non-web worker
 starts without the web runtime.

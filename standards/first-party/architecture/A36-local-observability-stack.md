@@ -22,6 +22,8 @@ related:
 
 Developers need local traces, metrics and logs.
 
+- [OB01 · OpenTelemetry Collector Backpressure and Loss](observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
+
 ## Normative Rules
 
 1. Make observability a separate Compose overlay.

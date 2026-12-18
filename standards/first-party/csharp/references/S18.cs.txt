@@ -1,7 +1,7 @@
 using StackExchange.Redis;
-static async Task Read(IDatabase db, Func<StreamEntry, Task> persist)
+static async Task Read(IDatabase db, string consumerId, Func<StreamEntry, Task> persist)
 {
-    var batch = await db.StreamReadGroupAsync("jobs", "handlers", "worker-1", ">", count: 8);
+    var batch = await db.StreamReadGroupAsync("jobs", "handlers", consumerId, ">", count: 8);
     foreach (var item in batch)
     {
         await persist(item);

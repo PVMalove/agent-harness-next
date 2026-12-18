@@ -22,6 +22,8 @@ related:
 
 Any healthy replica can receive the next request.
 
+- [DB04 · SQLite WAL and Single-Writer Capacity](databases/sql/DB04-sqlite-wal-and-single-writer-capacity.md)
+
 ## Normative Rules
 
 1. Inventory every value needed after a restart.

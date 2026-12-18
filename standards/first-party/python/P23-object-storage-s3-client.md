@@ -38,6 +38,10 @@ A Python adapter uploads large files to S3-compatible storage.
 
 ## Good Example
 
+Cancellation of asyncio.to_thread does not stop the underlying upload.
+Keep the stream alive and the permit held until the SDK completes.
+Configure SDK timeouts and reconcile interrupted uploads by key.
+
 An accepted upload can leave bytes behind if the metadata
 transaction fails.
 Store a pending reference or schedule orphan cleanup.

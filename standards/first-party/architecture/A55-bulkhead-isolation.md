@@ -22,6 +22,8 @@ related:
 
 Slow work on one dependency can starve unrelated traffic.
 
+- [SD01 · Admission Control and Tenant Fairness](system-design/SD01-admission-control-and-tenant-fairness.md)
+
 ## Normative Rules
 
 1. Separate process failure domains before adding in-process
@@ -91,6 +93,10 @@ propagate cancellation through each branch.
 Reserved capacity protects critical traffic but can sit idle.
 
 ## Verification Signals
+
+Release the slow dependency after repeatedly cancelling queued work. Verify
+that every permit becomes available again. Repeat the original workload to
+detect a leak hidden by the initial concurrency allowance.
 
 Exhaust one dependency while sending control traffic to another.
 Check that waiting, rejected and running work stay within limits

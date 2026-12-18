@@ -8,7 +8,7 @@ static async Task Drain(
 {
     var id = Guid.NewGuid();
     var now = clock.GetUtcNow();
-    var until = now + publishTimeout * limit + margin;
+    var until = now + publishTimeout * limit + flushBudget + margin;
     var batch = await rows.ClaimAsync(limit, now, id, until, cancellationToken);
     var processed = new List<OutboxMessage>(batch.Count);
     try
@@ -16,7 +16,9 @@ static async Task Drain(
         foreach (var row in batch)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            processed.Add(await publish(row, cancellationToken));
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(publishTimeout);
+            processed.Add(await publish(row, attempt.Token));
         }
     }
     catch

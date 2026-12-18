@@ -22,6 +22,8 @@ related:
 
 Tail latency or memory use rises under a repeatable workload.
 
+- [DB03 · SQL Server Query Store and Plan Regression](databases/sql/DB03-sql-server-query-store-and-plan-regression.md)
+
 ## Normative Rules
 
 1. Start with one reproducible symptom and a time window.

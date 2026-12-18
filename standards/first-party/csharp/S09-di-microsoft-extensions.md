@@ -95,6 +95,10 @@ creating a second singleton graph.
 
 ## Verification
 
+Simulate a constructor failure after opening a scope. Check that earlier
+disposable services are released. Resolve the same handler in a fresh scope
+to prove that the failure did not poison a shared instance.
+
 Compare context identities within and across scopes.
 Fail the test if resolving a handler from the root
 silently retains a scoped dependency.

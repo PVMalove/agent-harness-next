@@ -22,6 +22,8 @@ related:
 
 Two writers can change the same row.
 
+- [DB01 · MySQL InnoDB Deadlocks and Transaction Replay](databases/sql/DB01-mysql-innodb-deadlocks-and-transaction-replay.md)
+
 ## Normative Rules
 
 1. Write the invariant and enumerate competing actors.

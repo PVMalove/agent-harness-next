@@ -23,6 +23,8 @@ related:
 
 A broker transports commands that must survive restart.
 
+- [BR01 · RabbitMQ Quorum Queues and Majority Loss](brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
+
 ## Normative Rules
 
 1. Specify exchange type, binding key, queue durability,

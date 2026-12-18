@@ -25,6 +25,8 @@ related:
 
 Repeated reads justify caching a derived view.
 
+- [CA01 · Redis Eviction and Origin Capacity](cache/CA01-redis-eviction-and-origin-capacity.md)
+
 ## Normative Rules
 
 1. Name the origin of truth, key dimensions, freshness bound,

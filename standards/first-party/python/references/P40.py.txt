@@ -1,8 +1,11 @@
+from hashlib import sha256
 from secrets import token_hex
 from random import randint
 
 async def refresh(redis, key, load):
-    lock = key + ":lock"
+    tag = sha256(key.encode()).hexdigest()
+    key = f"view:{{{tag}}}:data"
+    lock = f"view:{{{tag}}}:lock"
     token = token_hex(16)
     if not await redis.set(lock, token, nx=True, px=5000):
         return False

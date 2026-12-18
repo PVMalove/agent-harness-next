@@ -22,6 +22,8 @@ related:
 
 Work crosses a process or service boundary.
 
+- [BR03 · NATS JetStream Pull Consumers and Redelivery](brokers/BR03-nats-jetstream-pull-consumers-and-redelivery.md)
+
 ## Normative Rules
 
 1. List each message with its owner, correlation key, business key and

@@ -22,6 +22,8 @@ related:
 
 Release approval depends on capacity under realistic demand.
 
+- [DO02 · Canary Analysis and Release Decisions](devops/DO02-canary-analysis-and-release-decisions.md)
+
 ## Normative Rules
 
 1. Select endpoint-level success and percentile thresholds before a
@@ -90,6 +92,11 @@ Open arrival models expose queue growth but need spare generator
 capacity.
 
 ## Verification Signals
+
+After the peak step, restore the baseline arrival rate. Record how long
+queue depth, error rate and tail latency take to return to baseline. A
+system that meets a short burst target but never drains cannot sustain
+repeated bursts.
 
 Include dropped iterations and counts by response class.
 Break a threshold deliberately.

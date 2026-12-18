@@ -22,6 +22,8 @@ related:
 
 A service needs a tested recovery plan.
 
+- [SD04 · Regional Disaster Recovery and Write Fencing](system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
+
 ## Normative Rules
 
 1. Translate availability into a downtime allowance over a named period.

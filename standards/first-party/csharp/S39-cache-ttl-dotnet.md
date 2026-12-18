@@ -99,6 +99,10 @@ incompatible values.
 
 ## Verification
 
+Replay an old invalidation after a newer value has been stored. Confirm that
+it cannot restore an older representation. Track subsequent origin calls to
+identify a loop of redundant cache misses.
+
 Pause a fill across a write and inspect the next hit.
 Advance the clock and verify that the entry expires even when
 invalidation is lost.

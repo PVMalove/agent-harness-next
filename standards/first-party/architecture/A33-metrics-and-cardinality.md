@@ -22,6 +22,8 @@ related:
 
 Metrics must remain affordable as traffic grows.
 
+- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
+
 ## Normative Rules
 
 1. Define a finite label vocabulary before registering a metric.
@@ -90,6 +92,10 @@ Coarse dimensions limit drill-down but keep series counts
 predictable.
 
 ## Verification Signals
+
+Restart one exporter while counting a fixed number of requests. Inspect the
+rate across the reset and compare with the independent request count. Check
+that ratios use the same label population on both sides.
 
 Record the series count before and after random path parameters
 and unmatched URLs.

@@ -1,7 +1,9 @@
 using Confluent.Kafka;
-static async Task Consume(IConsumer<string, byte[]> client, Func<byte[], Task> apply, CancellationToken ct)
+// Use EnableAutoCommit = false. Stop this loop on processing or commit failure.
+// apply persists an inbox key and business changes in the same transaction.
+static async Task Consume(IConsumer<string, byte[]> client, Func<ConsumeResult<string, byte[]>, CancellationToken, Task> apply, CancellationToken ct)
 {
     var record = client.Consume(ct);
-    await apply(record.Message.Value);
+    await apply(record, ct);
     client.Commit(record);
 }

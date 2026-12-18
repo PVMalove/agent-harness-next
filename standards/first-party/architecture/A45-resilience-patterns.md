@@ -25,6 +25,8 @@ related:
 
 A dependency becomes slow or intermittently unavailable.
 
+- [SD02 · Cascading Failure and Retry Amplification](system-design/SD02-cascading-failure-and-retry-amplification.md)
+
 ## Normative Rules
 
 1. Allocate connect, per-attempt and total request budgets.

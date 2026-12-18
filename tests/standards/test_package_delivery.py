@@ -94,12 +94,25 @@ def test_shipped_smoke_standards_validate_cleanly_for_each_slice(
 
 @pytest.mark.parametrize(
     ("category", "prefix", "count"),
-    [("architecture", "A", 73), ("common", "C", 18), ("python", "P", 44), ("csharp", "S", 58)],
+    [
+        ("architecture", "A", 73),
+        ("architecture/databases", "DB", 8),
+        ("architecture/brokers", "BR", 3),
+        ("architecture/cache", "CA", 3),
+        ("architecture/system-design", "SD", 5),
+        ("architecture/devops", "DO", 4),
+        ("architecture/observability", "OB", 4),
+        ("common", "C", 18),
+        ("python", "P", 44),
+        ("csharp", "S", 58),
+    ],
 )
 def test_supplied_standards_are_complete_and_bounded(
     category: str, prefix: str, count: int
 ) -> None:
-    paths = sorted((ROOT / "standards/first-party" / category).glob("*.md"))
+    folder = ROOT / "standards/first-party" / category
+    pattern = "*/*.md" if category == "architecture/databases" else "*.md"
+    paths = sorted(folder.glob(pattern), key=lambda path: path.name)
     assert [path.stem.split("-", 1)[0] for path in paths] == [
         f"{prefix}{number:02d}" for number in range(1, count + 1)
     ]

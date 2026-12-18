@@ -36,6 +36,9 @@ Test it before adoption.
 
 ## Good Example
 
+Disable automatic commits. Use the serial example only when every
+earlier record in that partition has a durable outcome.
+
 A worker may parallelize different partitions.
 Within a partition a completed later record cannot advance past
 unfinished work.

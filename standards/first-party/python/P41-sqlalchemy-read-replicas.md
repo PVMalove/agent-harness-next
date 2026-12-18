@@ -35,6 +35,9 @@ Test it before adoption.
 
 ## Good Example
 
+Treat negative or missing lag as unavailable evidence. Acquire a
+fallback permit before redirecting a stale-tolerant read to the writer.
+
 A caller that just changed a resource needs a fresh view.
 Route it to the writer unless the follower proves it has reached
 the required revision.

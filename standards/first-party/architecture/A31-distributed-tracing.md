@@ -22,6 +22,8 @@ related:
 
 An HTTP or RPC operation calls another service.
 
+- [OB02 · Trace Sampling and Distributed Collector Routing](observability/OB02-trace-sampling-and-distributed-collector-routing.md)
+
 ## Normative Rules
 
 1. Instrument the incoming request, database operation and outgoing call

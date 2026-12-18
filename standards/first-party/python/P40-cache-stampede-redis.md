@@ -36,6 +36,9 @@ Test it before adoption.
 
 ## Good Example
 
+The adapter below assumes local coalescing and a bounded loader.
+Its hash tag covers both keys. A failed loader leaves a finite lease.
+
 For Redis Cluster derive the data and lease keys from a common hash tag.
 If a remote writer wins, wait for a bounded interval and read the
 refreshed value.

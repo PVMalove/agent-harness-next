@@ -22,6 +22,8 @@ related:
 
 One database no longer meets measured capacity targets.
 
+- [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
+
 ## Normative Rules
 
 1. Separate database partitioning from service-level sharding.

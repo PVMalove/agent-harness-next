@@ -34,6 +34,9 @@ Concurrent .NET callers refresh the same missing key.
 
 ## Good Example
 
+Use a unique owner token for each lease acquisition. The Lua fragment
+assumes a nonempty, canonical hash tag shared by both keys.
+
 A slow loader outlives its lease and another replica fills the
 entry.
 The original loader must lose its right to publish or delete the

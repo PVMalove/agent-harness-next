@@ -43,6 +43,10 @@ A command stages persistence and outbox records.
 
 ## Good Example
 
+Scope each replay key to the authorized caller and operation.
+Compare original command inputs before requesting quotes and again
+under the lock. See [SD05](../architecture/system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md).
+
 After quoting, a concurrent edit can make the cart stale.
 Discard stale quotes and return the defined conflict instead of
 silently changing the price.

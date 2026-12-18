@@ -104,6 +104,10 @@ Asserting on a process-wide cumulative counter left by previous tests.
 
 ## Verification
 
+Restart the exporter during a request and wait for the next export interval.
+Confirm that the request still completes and inspect the missing span count
+through a separate diagnostic path.
+
 Run the tests twice in a single interpreter.
 Assert no duplicate metric registration, no residual context, one access
 event per request and zero in-flight work after cancellation.

@@ -38,8 +38,9 @@ credentials.
 For web traffic use an HttpOnly session cookie, CSRF checks and
 authenticated encryption for server-side session material.
 For mobile traffic validate bearer credentials.
-Split essential data from optional enrichment and cap read retries
-at five percent.
+Split essential data from optional enrichment.
+Size the retry budget from measured headroom.
+The example allows five retries per hundred original calls.
 
 ## Example
 

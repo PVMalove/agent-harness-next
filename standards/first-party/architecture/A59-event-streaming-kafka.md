@@ -23,6 +23,8 @@ related:
 
 Independent consumers replay an ordered event history.
 
+- [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)
+
 ## Normative Rules
 
 1. Define event ID, partition key, schema version, consumer group and

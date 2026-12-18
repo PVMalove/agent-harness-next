@@ -35,6 +35,10 @@ Confluent.Kafka transports integration events.
 
 ## Good Example
 
+Disable automatic offset commits. The example processes one record
+at a time and stops on failure. Restart from committed progress before
+processing later offsets in that partition.
+
 If offset 41 fails while 42 completes, the next committed position
 cannot advance past 41.
 Replayed work at 42 must encounter its existing inbox entry.

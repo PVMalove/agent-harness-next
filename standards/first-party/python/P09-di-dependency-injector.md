@@ -94,6 +94,10 @@ request.
 
 ## Verification
 
+Override a provider for one test and restore the original provider in
+teardown. Start the next request with a fresh graph and verify that neither
+the override nor its open resources survived.
+
 Start the same host twice in one test process and check each resource
 closes once.
 Resolve two handlers concurrently.

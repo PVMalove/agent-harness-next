@@ -23,6 +23,8 @@ related:
 
 A service stores authoritative records in PostgreSQL.
 
+- [DB02 · PostgreSQL Execution Plans under Skew](databases/sql/DB02-postgresql-execution-plans-under-skew.md)
+
 ## Normative Rules
 
 1. List the owning service, migration identity and runtime identities

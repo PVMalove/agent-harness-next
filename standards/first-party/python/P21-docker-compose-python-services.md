@@ -96,6 +96,10 @@ Executing a migration from the import path of every web worker.
 
 ## Verification
 
+Force the migration process to exit with a nonzero status. Check that
+dependent roles stay stopped. Inspect the job output, restore a compatible
+migration and rerun it against the partially initialized volume.
+
 Build without a host environment, start the roles on an empty volume and
 repeat with existing data.
 Confirm the migration exits, the API becomes ready and termination does

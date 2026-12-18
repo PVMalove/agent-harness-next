@@ -22,6 +22,8 @@ related:
 
 An ingress proxy fronts multiple services.
 
+- [CA03 · HTTP Shared Caches and Private Representations](cache/CA03-http-shared-caches-and-private-representations.md)
+
 ## Normative Rules
 
 1. Separate public client routes, health traffic and internal RPC.

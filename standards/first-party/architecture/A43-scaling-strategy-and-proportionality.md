@@ -22,6 +22,8 @@ related:
 
 A team proposes a new scaling mechanism.
 
+- [SD03 · Cell-Based Architecture and Failure Isolation](system-design/SD03-cell-based-architecture-and-failure-isolation.md)
+
 ## Normative Rules
 
 1. Measure the workload at the target service level.

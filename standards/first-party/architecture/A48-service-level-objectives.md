@@ -22,6 +22,8 @@ related:
 
 A team defines reliability targets for a user journey.
 
+- [OB03 · Multiwindow SLO Burn Rate Alerts](observability/OB03-multiwindow-slo-burn-rate-alerts.md)
+
 ## Normative Rules
 
 1. Write an SLI as a ratio of good events to explicitly eligible events

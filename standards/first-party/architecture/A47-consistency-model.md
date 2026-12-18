@@ -22,6 +22,8 @@ related:
 
 Different operations tolerate different degrees of staleness.
 
+- [DB05 · MongoDB Causal Sessions and Read Visibility](databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
+
 ## Normative Rules
 
 1. For every operation state what must be current, how old a

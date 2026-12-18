@@ -35,6 +35,10 @@ A worker invokes Whisper for audio transcription.
 
 ## Good Example
 
+Cancelling an await on a background thread cannot stop native inference.
+Use an isolated process for a hard execution limit and release its
+working directory only after the process has stopped.
+
 A worker fetches audio by private object key, decodes in an isolated
 directory and cleans temporary files on exit.
 Invalid audio is a terminal input rejection.

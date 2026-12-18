@@ -22,6 +22,8 @@ related:
 
 A write changes a cached representation.
 
+- [CA02 · Client-Side Cache Invalidation and Reconnection](cache/CA02-client-side-cache-invalidation-and-reconnection.md)
+
 ## Normative Rules
 
 1. Identify every cached representation affected by a write.

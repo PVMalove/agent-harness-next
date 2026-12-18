@@ -95,6 +95,11 @@ eligibility filters.
 
 ## Verification
 
+Use a tenant predicate that excludes every invoice and verify an empty
+result. Introduce an expression the provider cannot translate. The query
+must fail the test before a developer replaces filtering with an unbounded
+in-memory scan.
+
 Inspect generated SQL on the production provider.
 Check tenant exclusion, equal sort keys and empty
 filters before measuring the query plan.

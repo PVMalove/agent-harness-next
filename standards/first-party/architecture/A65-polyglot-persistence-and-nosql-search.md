@@ -22,6 +22,8 @@ related:
 
 A service adds document and search stores for specialized reads.
 
+- [DB07 · pgvector Recall and Filtered Nearest Neighbors](databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
+
 ## Normative Rules
 
 1. Choose one write owner.

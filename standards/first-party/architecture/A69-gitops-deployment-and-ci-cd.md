@@ -22,6 +22,9 @@ related:
 
 CI promotes a release to a reconciled environment.
 
+- [DO01 · Build Provenance and Artifact Promotion](devops/DO01-build-provenance-and-artifact-promotion.md)
+- [DO04 · Terraform State Ownership and Interrupted Applies](devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
+
 ## Normative Rules
 
 1. Use the same deployment group identity across Compose, Kubernetes

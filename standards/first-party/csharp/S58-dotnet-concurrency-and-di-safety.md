@@ -97,6 +97,10 @@ dependency in a global Lazy.
 
 ## Verification
 
+Repeat the test after a handler throws during disposal. Verify that siblings
+finish or observe cancellation before their own scopes close. Read the queue
+again to prove that a failed task did not strand the remaining work.
+
 Synchronize both reads at a barrier and cancel one.
 Check context identities, disposal order and the absence of background
 access after scope exit.

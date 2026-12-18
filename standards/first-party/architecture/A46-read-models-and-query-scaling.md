@@ -22,6 +22,8 @@ related:
 
 A measured read bottleneck persists after query and index tuning.
 
+- [DB08 · Qdrant Payload Indexes and Embedding Migration](databases/vector/DB08-qdrant-payload-indexes-and-embedding-migration.md)
+
 ## Normative Rules
 
 1. Start with a local projection over the write store.

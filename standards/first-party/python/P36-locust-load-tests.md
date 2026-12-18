@@ -96,6 +96,10 @@ Treating an empty run as a successful performance test.
 
 ## Verification
 
+After removing the delay, repeat the initial workload with the same user
+count. Compare achieved request rate as well as p95. A closed workload can
+issue fewer requests during an outage and hide saturation.
+
 Run a healthy case, an empty case and an injected slow endpoint.
 Check nonzero exit on missing observations or threshold failure.
 Separate invalid credentials and quota responses from valid business
