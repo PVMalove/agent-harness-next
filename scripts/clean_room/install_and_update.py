@@ -268,7 +268,7 @@ def run(ctx: SimpleNamespace) -> None:
             "--pr-base-branch",
             "main",
             "--branch-pattern",
-            "^release/rel-[0-9]+-.+",
+            "^task/rel-[0-9]+-.+",
             "--qa-gate-command",
             "echo test",
         ]
