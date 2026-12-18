@@ -16,6 +16,7 @@ from .fragments import (
     validate_fragment,
     write_fragment,
 )
+from .pull_request import ChangedFile, check_pull_request
 from .versions import (
     PROVIDERS,
     SEMVER_PATTERN,
@@ -42,6 +43,7 @@ __all__ = [
     "VERSION_FILE_PATTERN",
     "AmbiguousVersionFilesError",
     "AssembledRelease",
+    "ChangedFile",
     "ChangelogFormat",
     "DivergentVersionsError",
     "Fragment",
@@ -56,6 +58,7 @@ __all__ = [
     "VersionProvider",
     "VersionResolution",
     "assemble_release",
+    "check_pull_request",
     "detect_version_files",
     "next_version",
     "parse_fragment",
