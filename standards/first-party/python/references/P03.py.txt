@@ -1,16 +1,14 @@
-from dataclasses import dataclass
-from typing import Generic, TypeVar
+from kernel_domain.errors import Error
+from kernel_domain.result import Result
 
-T = TypeVar("T")
-@dataclass(frozen=True)
-class Ok(Generic[T]):
-    value: T
 
-@dataclass(frozen=True)
-class Error:
-    code: str
+def update_flag(allowed: bool, changed: bool, denial: Error) -> Result[bool]:
+    if not allowed:
+        return Result[bool].fail(denial)
+    return Result[bool].ok(changed)
 
-def match_result(result: Ok[int] | Error) -> str:
-    match result:
-        case Ok(value): return str(value)
-        case Error(code): return code
+
+def describe(outcome: Result[bool]) -> str:
+    if outcome.is_err:
+        return outcome.error.code
+    return "changed" if outcome.value else "unchanged"

@@ -1,8 +1,12 @@
 ---
 id: C16
 title: Architecture Guardrails Checklist
-audience: [architect, developer, code-review]
-languages: [any]
+audience:
+  - architect
+  - developer
+  - code-review
+languages:
+  - any
 technologies: []
 tier: core
 maturity: example
@@ -10,29 +14,87 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/common/references/C16.py.txt
     kind: code
-implements: [A03, A13, A17]
+  - repo: PVMalove/agent-harness-next
+    path: standards/first-party/common/references/C16.cs.txt
+    kind: code
+implements:
+  - A03
+  - A13
+  - A17
 ---
 # Architecture Guardrails Checklist
 
 ## Scope
 
-A build enforces architectural boundaries.
+Automate a stable dependency rule in the project test suite.
 
 ## Implementation Rules
 
 1. Inspect compiled references or parsed imports.
-2. Verify worker isolation, dependency lifetimes and an injectable time source.
+2. Check Domain and Application separately, prevent sibling adapter
+   dependencies, isolate workers from web frameworks and validate every
+   host graph offline.
+3. Inject a time source wherever time influences an outcome.
 
 ## Good Example
 
-Block domain-to-infrastructure references and web framework imports in a queue worker. Resolve all command handlers and advance a fake clock through expiry.
+Block domain-to-infrastructure references and web framework imports in a
+queue worker.
+Resolve all command handlers and advance a fake clock through expiry.
 
-[View Python example for C16](references/C16.py.txt)
+[Python](references/C16.py.txt) · [C#](references/C16.cs.txt)
+
+### Changing the persistence provider
+
+#### Arrange
+
+List the public signatures reached from a command handler.
+Include nested types in results and exceptions.
+
+#### Exercise the boundary
+
+Substitute a second store implementation in composition.
+Check whether any handler now needs a provider import.
+
+#### Inspect the outcome
+
+Compile the application alone.
+If a query exposes a provider expression, replace it with a named query
+contract and test both adapters.
+
+### A03 · Layers and Dependency Rule
+
+A repository contract can belong to the domain when the aggregate owns
+the abstraction.
+Application-specific readers and integration ports belong to
+Application.
+Neither boundary may expose an ORM session, transport DTO or provider
+exception as its protocol.
+A host must not import a sibling host.
+Use the host-neutral telemetry package for non-web processes.
+
+Fail the build if a domain import reaches infrastructure, even through a
+barrel module.
+
+### A13 · Dependency Injection
+
+An outbox host needs messaging and storage.
+An account administration worker needs the provider client.
+Build both dependency graphs without opening a network connection.
+Create the producer on first use.
+
+Validate each host independently with its own settings.
+Removing the provider secret from the outbox host must not prevent
+startup.
 
 ## Anti-Pattern
 
-Checking directory names alone while a transitive reference imports a web host.
+Checking directory names alone while a transitive reference imports a
+web host.
 
 ## Verification
 
-Add a forbidden reference in a fixture and verify a diagnostic naming both layers. Run a valid fixture to detect false positives.
+Include one violating fixture and one valid fixture.
+Check both direct and resolved dependency graphs.
+Make CI print the offending source, target and rule.
+Confirm test-only dependencies stay out of production hosts.

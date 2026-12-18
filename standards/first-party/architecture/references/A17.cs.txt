@@ -1,0 +1,12 @@
+using System.Reflection;
+using Xunit;
+public static class DomainRules
+{
+    public static void Check(Assembly domain)
+    {
+        string[] forbidden = ["Microsoft.AspNetCore", "Microsoft.EntityFrameworkCore", "Store.Identity.Infrastructure"];
+        foreach (var r in domain.GetReferencedAssemblies())
+            Assert.DoesNotContain(forbidden, prefix =>
+                r.Name == prefix || r.Name!.StartsWith(prefix + ".", StringShadowComparison.Ordinal));
+    }
+}

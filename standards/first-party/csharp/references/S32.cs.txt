@@ -1,8 +1,29 @@
-public readonly record struct OrderId(Guid Value);
-public readonly record struct CustomerId(Guid Value);
+using CSharpFunctionalExtensions;
+using Microsoft.EntityFrameworkCore;
+
+public sealed record OrderId
+{
+    public Guid Value { get; }
+    private OrderId(Guid value) => Value = value;
+
+    public static Result<OrderId, DomainError> Create(Guid value) =>
+        value == Guid.Empty
+            ? Result.Failure<OrderId, DomainError>(
+                DomainError.Validation("empty_order_id", "Order ID is required.", "orderId"))
+            : Result.Success<OrderId, DomainError>(new OrderId(value));
+}
+
+// Infrastructure mapping. Corrupt persisted values must fail materialization.
 public static class OrderMapping
 {
-    public static void Configure(Microsoft.EntityFrameworkCore.ModelBuilder model) =>
+    private static OrderId Restore(Guid value)
+    {
+        var result = OrderId.Create(value);
+        if (result.IsFailure) throw new InvalidOperationException("Invalid stored order ID.");
+        return result.Value;
+    }
+
+    public static void Configure(ModelBuilder model) =>
         model.Entity<Order>().Property(x => x.Id)
-            .HasConversion(id => id.Value, value => new OrderId(value));
+            .HasConversion(id => id.Value, value => Restore(value));
 }

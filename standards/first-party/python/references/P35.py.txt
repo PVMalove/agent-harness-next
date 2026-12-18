@@ -1,12 +1,38 @@
-from hashlib import sha256
+import asyncio
 import json
+from hashlib import sha256
 
-async def page(cache, origin, tenant, filters):
-    data = json.dumps([tenant, filters], sort_keys=True, separators=(",", ":"))
+from redis.exceptions import RedisError
+
+
+async def page(cache, origin, slots, tenant, filters):
+    # slots is a shared asyncio.Semaphore sized for the origin.
+    async def load():
+        async with asyncio.timeout(2):
+            async with slots:
+                return await origin.page(tenant, filters)
+
+    if filters.get("cursor") is not None:
+        return await load()
+    normalized = dict(filters)
+    for field in ("query", "category"):
+        if isinstance(normalized.get(field), str):
+            normalized[field] = normalized[field].strip().casefold()
+    # Input filters include price bounds, sort and limit in JSON-safe wire types.
+    data = json.dumps([tenant, normalized], sort_keys=True, separators=(",", ":"))
     key = "products:v2:" + sha256(data.encode()).hexdigest()
-    cached = await cache.get(key)
-    if cached is not None:
-        return json.loads(cached)
-    value = await origin.page(tenant, filters)
-    await cache.set(key, json.dumps(value), ex=45)
+    try:
+        cached = await cache.get(key)
+        if cached is not None:
+            value = json.loads(cached)
+            if isinstance(value, dict) and isinstance(value.get("items"), list):
+                return value
+    except (RedisError, ValueError):
+        pass
+
+    value = await load()
+    try:
+        await cache.set(key, json.dumps(value), ex=45)
+    except RedisError:
+        pass  # The origin read already succeeded.
     return value

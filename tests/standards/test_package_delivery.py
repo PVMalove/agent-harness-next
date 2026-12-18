@@ -12,7 +12,7 @@ from harness.package_snapshot import (
     capabilities,
     package_files,
 )
-from harness.standards import validate_standards
+from harness.standards import BASE_MAX_LINES, validate_standards
 
 
 def test_existing_capabilities_do_not_include_standards_without_opt_in() -> None:
@@ -92,14 +92,18 @@ def test_shipped_smoke_standards_validate_cleanly_for_each_slice(
     assert report.warnings == ()
 
 
-def test_smoke_standard_documents_are_minimal_and_bounded() -> None:
-    expected = (
-        ROOT / "standards/first-party/architecture/A01-bounded-contexts.md",
-        ROOT / "standards/first-party/common/C01-folder-structure-checklist.md",
-        ROOT / "standards/first-party/python/P01-project-layout.md",
-        ROOT / "standards/first-party/csharp/S18-redis-stackexchange.md",
-    )
-    for path in expected:
-        assert path.is_file(), path
-        line_count = len(path.read_text(encoding="utf-8").splitlines())
-        assert line_count <= 60, f"{path} has {line_count} lines"
+@pytest.mark.parametrize(
+    ("category", "prefix", "count"),
+    [("architecture", "A", 73), ("common", "C", 18), ("python", "P", 44), ("csharp", "S", 58)],
+)
+def test_supplied_standards_are_complete_and_bounded(
+    category: str, prefix: str, count: int
+) -> None:
+    paths = sorted((ROOT / "standards/first-party" / category).glob("*.md"))
+    assert [path.stem.split("-", 1)[0] for path in paths] == [
+        f"{prefix}{number:02d}" for number in range(1, count + 1)
+    ]
+    for path in paths:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert f"id: {path.stem.split('-', 1)[0]}" in lines
+        assert len(lines) <= BASE_MAX_LINES, f"{path} has {len(lines)} lines"

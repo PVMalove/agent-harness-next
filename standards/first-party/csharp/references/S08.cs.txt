@@ -1,7 +1,43 @@
-app.MapGet("/orders/{id:guid}", async Task<IResult> (Guid id, IOrderQuery query, CancellationToken ct) =>
+using Microsoft.AspNetCore.Mvc;
+
+// Hosts/Identity.Host.Api/Endpoints/Deactivation/RequestDeactivation/
+// Shared host types: IEndpoint, AuthenticatedIdentityActor and IdentityHttpResults.
+// The actor binder reads the verified principal. The status endpoint uses the same route prefix.
+internal sealed class RequestDeactivationEndpoint : IEndpoint
 {
-    var order = await query.Find(id, ct);
-    return order is null
-        ? Results.NotFound(new { error = new { code = "order_missing" } })
-        : Results.Ok(new { data = order, meta = new { } });
-});
+    private sealed record AcceptedOperation(Guid OperationId, Guid UserId, string Status);
+
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        app.MapPatch("/api/v1/users/{userId:guid}/deactivate",
+            static async Task<IResult> (
+                Guid userId,
+                AuthenticatedIdentityActor actor,
+                HttpContext http,
+                [FromServices] ICommandHandler<RequestDeactivationCommand, Guid> handler,
+                [FromServices] IdentityHttpResults results,
+                CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                var command = new RequestDeactivationCommand(userId, actor.ActorId);
+                var result = await handler.Handle(command, cancellationToken);
+                if (result.IsFailure)
+                    return results.FromDomainError(result.Error);
+
+                var response = new AcceptedOperation(result.Value, userId, "pending");
+                var statusUrl = $"/api/v1/users/{userId:D}/deactivation-operations/{response.OperationId:D}";
+                return Results.Accepted(statusUrl, new ApiResponse<AcceptedOperation>(response));
+            })
+            .WithName("RequestUserDeactivation")
+            .WithTags("Deactivation")
+            .RequireAuthorization(IdentityAuthSchemes.AdminScheme)
+            .RequireRateLimiting(RatePolicies.StrictWrite)
+            .Produces<ApiResponse<AcceptedOperation>>(202)
+            .Produces<ErrorResponse>(400)
+            .Produces(401)
+            .Produces(403)
+            .Produces<ErrorResponse>(404)
+            .Produces<ErrorResponse>(409)
+            .ProducesProblem(429);
+    }
+}

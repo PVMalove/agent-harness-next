@@ -1,16 +1,21 @@
 ---
 id: A26
 title: Containerization and Runtime
-audience: [architect, code-review]
-languages: [any]
-technologies: [docker]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
+technologies:
+  - docker
 tier: core
 maturity: example
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A34]
+related:
+  - A34
 ---
 # Containerization and Runtime
 
@@ -20,12 +25,18 @@ A service ships API, worker and migration processes.
 
 ## Normative Rules
 
-1. Build a reproducible image and select each role with an explicit entry point.
-2. Model dependencies and health checks in Compose.
+1. Build explicit runtime targets for API, worker and migration roles
+   from one service build.
+2. Pin production images and separate build dependencies from runtime
+   artifacts.
 
 ## Boundary Constraints
 
-Run migrations once under a separate identity. Each long-running role must handle termination.
+For each host compare Docker target, Compose service, chart workload and
+CI build job.
+Use a one-shot migration role.
+A process that starts an empty polling loop is not evidence that the
+business worker runs.
 
 ## Example
 
@@ -39,13 +50,50 @@ services:
     command: ["orders", "worker"]
 ```
 
+### Restart with an empty filesystem
+
+#### Arrange
+
+Start a fresh container using the published image and role
+configuration.
+Complete one operation and retain its ID.
+
+#### Exercise the boundary
+
+Replace the container without copying its writable layer.
+Reconnect to the durable stores and query that operation.
+
+#### Inspect the outcome
+
+Check that acknowledged state survives replacement and transient files
+can be regenerated without rerunning business commands.
+
+### S21 · C# — Service Roles in Docker Compose
+
+Build each role from a named target.
+Assign a separate command and environment per container.
+Gate schema consumers on successful migration and keep dependency
+readiness checks explicit.
+
+### P21 · Python — Service Roles in Docker Compose
+
+Build one service context from the pinned Python runtime and uv lock.
+Copy the package inputs required by the workspace before dependency
+resolution.
+Keep development tools out of the runtime image.
+Select API, background worker and one-shot migrator as separate Compose
+services with independent commands and credentials.
+
 ## Trade-offs
 
-A shared image avoids version skew but may include dependencies unused by a worker.
+A shared image avoids version skew but may include dependencies unused
+by a worker.
 
 ## Verification Signals
 
-Start a clean stack, stop a busy worker and verify safe redelivery on restart.
+Run a real job through each worker image.
+Check the release values replace mutable image tags and a non-web worker
+starts without the web runtime.
 
 ## Anti-Patterns
 

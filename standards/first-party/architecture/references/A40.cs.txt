@@ -1,0 +1,10 @@
+// Reserve time for local validation and response mapping. Durations are illustrative.
+static async Task<QuoteReply> ReadQuotes(Quotes.QuotesClient client, QuoteRequest batch,
+    TimeSpan remaining, TimeProvider clock, CancellationToken cancellationToken)
+{
+    double ms = Math.Min(200, remaining.TotalMilliseconds - 50);
+    if (ms <= 0) throw new TimeoutException();
+    return await client.GetQuoteAsync(batch,
+        deadline: clock.GetUtcNow().UtcDateTime.AddMilliseconds(ms),
+        cancellationToken: cancellationToken);
+}

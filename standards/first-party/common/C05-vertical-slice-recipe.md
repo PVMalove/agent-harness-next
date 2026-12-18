@@ -1,8 +1,12 @@
 ---
 id: C05
 title: Vertical Slice Recipe
-audience: [architect, developer, code-review]
-languages: [any]
+audience:
+  - architect
+  - developer
+  - code-review
+languages:
+  - any
 technologies: []
 tier: core
 maturity: example
@@ -10,29 +14,92 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/common/references/C05.py.txt
     kind: code
-implements: [A04, A09]
+  - repo: PVMalove/agent-harness-next
+    path: standards/first-party/common/references/C05.cs.txt
+    kind: code
+implements:
+  - A04
+  - A09
 ---
 # Vertical Slice Recipe
 
 ## Scope
 
-A team delivers one observable behavior.
+Implement one behavior across the existing three zones.
 
 ## Implementation Rules
 
-1. Start from a failing invariant test.
-2. Add the command and port, implement persistence, then expose the adapter and exercise the full route.
+1. Write the rejected and accepted cases first.
+2. Model the transition in Domain.
+3. Add the typed command and handler in Application.
+4. Define the smallest port, implement it in Infrastructure and expose
+   the operation in the chosen Host.
+5. Wire the handler at composition.
 
 ## Good Example
 
-For CancelOrder, reject a shipped order in the aggregate. Commit the cancellation and its event together. Return the registered conflict code for rejection.
+For CancelOrder, reject a shipped order in the aggregate.
+Commit the cancellation and its event together.
+Return the registered conflict code for rejection.
 
-[View Python example for C05](references/C05.py.txt)
+[Python](references/C05.py.txt) · [C#](references/C05.cs.txt)
+
+### Restoring a reservation
+
+#### Arrange
+
+Persist a snapshot with five available units at revision ten.
+Append a reservation of two at revision eleven.
+
+#### Exercise the boundary
+
+Restore through eleven and reject a request for four.
+Save the aggregate without further changes.
+
+#### Inspect the outcome
+
+Expect three units, revision eleven and no new events.
+A revision increment indicates that restoration or rejection entered the
+pending list.
+
+### A04 · Domain Model
+
+Create validates new input.
+Restore reads a snapshot and an optional event tail.
+A transition validates the current state before it appends a pending
+event.
+Drain pending events into the transaction once.
+
+Compare restoration with a fresh event replay.
+A second save without a transition must append no events.
+
+### A09 · Unit of Work
+
+For checkout, read a snapshot, close the read scope, request all quotes
+in one call and open a new write scope.
+Lock and compare the cart revision.
+Persist order, replay key, cart and outbox together.
+
+Block the quote service and sample active database transactions.
+The waiting call must hold no write lock.
+Edit the cart during the wait and reject stale quotes.
+
+### Review against A04
+
+Classify each field as identity, immutable value or mutable aggregate
+state.
+Keep creation, restoration and event application as distinct operations.
+
+Large aggregates simplify checks but increase write conflicts.
 
 ## Anti-Pattern
 
-Shipping a controller and database column before deciding which states permit cancellation.
+Shipping a controller and database column before deciding which states
+permit cancellation.
 
 ## Verification
 
-Run the rejection through both the handler and HTTP. Check that neither changes a shipped order or emits an event.
+Verify rejection leaves state and outbox untouched.
+Observe a successful commit through a fresh connection, then replay the
+same input and inspect delivery.
+Keep the public response independent of storage types.

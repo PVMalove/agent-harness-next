@@ -21,13 +21,85 @@ A .NET service has several hosts and reusable libraries.
 
 ## Implementation Rules
 
-1. Use one project per boundary.
-2. Keep build policy in Directory.Build.props and dependency versions in Directory.Packages.props.
-3. Reference the domain from application and wire infrastructure only at composition.
+1. Use one solution under backend/. Pin the SDK in global.json and keep common target, nullable and analyzer settings in Directory.Build.props. Put central package versions in Directory.Packages.props.
+2. Group the projects of one service under `services/<Service>/src/{Core,Infrastructure,Hosts}`. Use the solution prefix and service name consistently. Do not flatten these zones into peer projects under src/.
+3. Keep the domain free of EF Core and ASP.NET Core. Reference it from Application. Give each outbound adapter its own project when it needs a different dependency or credential boundary.
+4. Build one executable per process. Compose only the dependencies that the process needs. Keep migrations and broker delivery out of the HTTP entry point.
+5. Put service tests beside src/. Reserve backend/tests/ for cross-service and shared infrastructure tests.
+
 
 ## Good Example
 
-[View C# example for S01](references/S01.cs.txt)
+Replace Store with the solution prefix. The Identity example separates database access, external account administration and broker delivery.
+
+```text
+backend/
+├── README.md
+├── Store.sln
+├── global.json
+├── Directory.Build.props
+├── Directory.Packages.props
+├── libs/
+│   ├── Store.Kernel.Domain/
+│   ├── Store.Kernel.Platform/
+│   ├── Store.Contracts.Grpc/
+│   ├── Store.Order.Contracts/
+│   ├── Store.Persistence.Postgres/
+│   ├── Store.Persistence.SqlServer/
+│   ├── Store.Messaging.Kafka/
+│   ├── Store.Messaging.RabbitMq/
+│   ├── Store.Security.Identity/
+│   ├── Store.Observability.Core/
+│   ├── Store.Observability/
+│   └── Store.TestSupport/
+├── services/
+│   └── Identity/
+│       ├── README.md
+│       ├── Dockerfile
+│       ├── keycloak/
+│       ├── k8s/
+│       ├── helm/
+│       ├── ci/
+│       ├── src/
+│       │   ├── Core/
+│       │   │   ├── Store.Identity.Domain/
+│       │   │   │   ├── Aggregates/
+│       │   │   │   ├── DomainEvents/
+│       │   │   │   ├── Repositories/
+│       │   │   │   ├── Snapshots/
+│       │   │   │   ├── UnitOfWork/
+│       │   │   │   └── ValueObjects/
+│       │   │   └── Store.Identity.Application/
+│       │   │       ├── Abstractions/
+│       │   │       ├── Deactivation/
+│       │   │       ├── Decorators/
+│       │   │       ├── Profile/
+│       │   │       └── Inject.cs
+│       │   ├── Infrastructure/
+│       │   │   ├── Store.Identity.Persistence.Postgres/
+│       │   │   ├── Store.Identity.Keycloak/
+│       │   │   └── Store.Identity.Infrastructure/
+│       │   └── Hosts/
+│       │       ├── Store.Identity.Host.Api/
+│       │       ├── Store.Identity.Host.Migrator/
+│       │       ├── Store.Identity.Host.OutboxWorker/
+│       │       └── Store.Identity.Host.KeycloakWorker/
+│       └── tests/
+│           ├── Store.Identity.Domain.Tests/
+│           ├── Store.Identity.Application.Tests/
+│           └── Store.Identity.Infrastructure.Tests/
+├── tests/
+├── observability/
+└── loadtests/k6/
+```
+
+The platform libraries depend on contracts, never on service implementations.
+Kernel.Domain supplies domain primitives. Kernel.Platform supplies handler contracts, transport mappings and delivery protocols.
+Use Observability.Core for workers and jobs. The web package adds middleware and metrics endpoints.
+Do not create unused hosts or adapters by copying this tree.
+
+[Check the host reference graph](references/S01.cs.txt)
+
 
 ## Anti-Pattern
 
@@ -35,4 +107,7 @@ Adding every package to every project through shared build props.
 
 ## Verification
 
-Build the solution in a clean checkout. Inspect transitive dependencies and confirm the domain compiles without the web host.
+Run dotnet build on the solution and inspect direct and transitive project references.
+Run S56 from Infrastructure.Tests for each executable. Prove the API has no broker or admin client dependency.
+Start each worker without the other worker's credentials. Run the migrator with a separate identity.
+Compare the Docker targets, chart workloads and CI jobs against the actual host list.

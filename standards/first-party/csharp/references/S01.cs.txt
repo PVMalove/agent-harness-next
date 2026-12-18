@@ -1,5 +1,24 @@
-using System.Xml.Linq;
-var domain = XDocument.Load("Orders.Domain.csproj");
-var refs = domain.Descendants("ProjectReference");
-if (refs.Any(r => r.Attribute("Include")?.Value.Contains("Infrastructure") == true))
-    throw new InvalidOperationException("Domain must not reference infrastructure");
+using System.Reflection;
+using Xunit;
+
+// Pass marker types from the actual host assemblies to this assertion.
+public static class HostBoundary
+{
+    public static void Check(Assembly host, params string[] forbidden)
+    {
+        foreach (var reference in host.GetReferencedAssemblies())
+        {
+            string name = reference.Name ?? throw new InvalidOperationException();
+            Assert.DoesNotContain(forbidden, prefix =>
+                name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal));
+        }
+    }
+
+    public static void Identity(Assembly api, Assembly migrator, Assembly outbox, Assembly admin)
+    {
+        Check(api, "RabbitMQ", "Store.Messaging", "Store.Identity.Keycloak", "FluentValidation");
+        Check(migrator, "Microsoft.AspNetCore", "RabbitMQ", "Store.Identity.Keycloak");
+        Check(outbox, "Microsoft.AspNetCore", "Store.Identity.Keycloak");
+        Check(admin, "Microsoft.AspNetCore", "RabbitMQ", "Store.Messaging");
+    }
+}

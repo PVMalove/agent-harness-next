@@ -7,4 +7,4 @@ class Reserve:
 
 async def endpoint(dto, handler):
     command: Reserve = dto.to_command()
-    return await handler.handle(command)
+    return await handler.execute(command)

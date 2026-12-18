@@ -1,8 +1,11 @@
 ---
 id: S06
 title: C# — Unit of Work with EF Core
-audience: [developer, code-review]
-languages: [csharp]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
 technologies: []
 tier: core
 maturity: reference
@@ -10,8 +13,10 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S06.cs.txt
     kind: code
-implements: [A09]
-related: [C06]
+implements:
+  - A09
+related:
+  - C06
 ---
 # C# — Unit of Work with EF Core
 
@@ -21,18 +26,75 @@ A command stages persistence and outbox records.
 
 ## Implementation Rules
 
-1. Use one scoped DbContext as the unit of work or wrap it behind IUnitOfWork.
-2. Commit entity changes and durable outbox intent atomically.
-3. Run optional local callbacks after commit.
+1. Put the narrow unit-of-work contract next to its owner. Expose
+   CommitAsync, RollbackAsync and IAsyncDisposable. Do not leak
+   IDbTransaction, DbContext or connection ownership to Application.
+2. Use a service-specific factory for each attempt. Load the state,
+   run the domain operation, persist accepted changes and append
+   integration events through the same transaction.
+3. For checkout, read a cart snapshot and release the read
+   transaction. Fetch one batch of quotes outside the database. Open
+   the write transaction, lock the cart and compare its revision
+   before using those quotes.
+4. Persist order, replay key, cart update and delivery intent before
+   the one commit. On failure roll back or dispose the incomplete
+   operation. A post-commit notification cannot substitute for a
+   durable event.
 
 ## Good Example
 
-[View C# example for S06](references/S06.cs.txt)
+After quoting, a concurrent edit can make the cart stale.
+Discard stale quotes and return the defined conflict instead of
+silently changing the price.
+
+[Separate network work from the atomic write](references/S06.cs.txt)
+
+### Failure between writes
+
+#### Arrange
+
+Prepare a balance change and its audit or outbox row on the same
+connection.
+Capture both baseline counts.
+
+#### Exercise the boundary
+
+Force an error after the first statement and before commit.
+Dispose the failed scope and open another connection.
+
+#### Inspect the outcome
+
+Both counts must match the baseline.
+Repeat without the fault and expect both changes to become visible
+together.
+
+### A09 · Unit of Work
+
+For checkout, read a snapshot, close the read scope, request all
+quotes in one call and open a new write scope.
+Lock and compare the cart revision.
+Persist order, replay key, cart and outbox together.
+
+Block the quote service and sample active database transactions.
+The waiting call must hold no write lock.
+Edit the cart during the wait and reject stale quotes.
+
+### Review against A09
+
+Draw the first and last database operation on the request timeline.
+Assign commit authority to exactly one handler or transactional
+port.
+Document disposal on every early return.
+
+Short transactions reduce lock time but require a separate delivery
+step.
 
 ## Anti-Pattern
 
-Calling SaveChanges inside each repository and publishing before the final save.
+Calling SaveChanges inside each repository and publishing before the
+final save.
 
 ## Verification
 
-Force an outbox constraint violation and read through a new context. Neither the order nor event may exist.
+Force an outbox constraint violation and read through a new context.
+Neither the order nor event may exist.

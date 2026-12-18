@@ -1,14 +1,19 @@
 ---
 id: P36
 title: Python — Locust Load Tests
-audience: [developer, code-review]
-languages: [python]
+audience:
+  - developer
+  - code-review
+languages:
+  - python
 technologies: []
 tier: highload
 maturity: theory-only
 evidence: []
-implements: [A52]
-related: [C06]
+implements:
+  - A52
+related:
+  - C06
 ---
 # Python — Locust Load Tests
 
@@ -16,16 +21,74 @@ related: [C06]
 
 Locust exercises a Python service under a defined SLO.
 
-This design has no verified implementation in the reference set. Test it before adoption.
+This design has no verified implementation in the reference set.
+Test it before adoption.
 
 ## Implementation Rules
 
-1. Model realistic task weights and think time.
-2. Group dynamic URLs by route and make CI exit nonzero when error or latency limits fail.
+1. Use this Locust design only for an explicitly selected Python
+   experiment.
+2. Keep the k6 release gate in C17.
+3. Model the request mix, credentials, wait time and stable route
+   names.
+4. Define failure and latency limits before starting the run.
 
 ## Good Example
 
+A scenario with a fixed number of users measures a closed workload.
+Record achieved requests per second and generator saturation.
+Do not compare its raw iteration count to an open arrival model
+without adjusting the workload.
+
 [View Python example for P36](references/P36.py.txt)
+
+### Misleading latency improvement
+
+#### Arrange
+
+Establish a steady arrival rate and record achieved throughput
+including failures.
+Keep a histogram of all completed attempts.
+
+#### Exercise the boundary
+
+Increase arrivals past saturation and compare client timeouts with
+server completions.
+Inspect dropped iterations at the load generator.
+
+#### Inspect the outcome
+
+Report the first step that violates the objective.
+A shorter successful-request percentile can hide a rising fraction of
+abandoned work.
+
+### A52 · Load and Capacity Testing
+
+Separate application saturation from edge rejection.
+A single load generator without valid credentials can measure only 401
+and 429 latency.
+Validate expected business responses before interpreting latency
+charts.
+
+Include dropped iterations and counts by response class.
+Break a threshold deliberately.
+Confirm the release job fails and the report identifies which route
+and workload caused it.
+
+### Review against A52
+
+Select endpoint-level success and percentile thresholds before a run.
+Record the build, data volume, offered arrival rate, warm-up interval,
+credentials and client IP distribution.
+
+Open arrival models expose queue growth but need spare generator
+capacity.
+
+### Regression check
+
+Run headless with fixed users, spawn rate and duration.
+Inject slow responses and verify CI fails even at zero transport
+errors.
 
 ## Anti-Pattern
 
@@ -33,4 +96,7 @@ Treating an empty run as a successful performance test.
 
 ## Verification
 
-Run headless with fixed users, spawn rate and duration. Inject slow responses and verify CI fails even at zero transport errors.
+Run a healthy case, an empty case and an injected slow endpoint.
+Check nonzero exit on missing observations or threshold failure.
+Separate invalid credentials and quota responses from valid business
+completions.

@@ -1,17 +1,16 @@
 import asyncio
 from fastapi import FastAPI, Response
 
-def probes(db, broker):
+def probes(db, read_store):
     app = FastAPI()
-    @app.get("/live")
+    @app.get("/health/live")
     async def live():
         return Response(status_code=204)
-    @app.get("/ready")
+    @app.get("/health/ready")
     async def ready():
         try:
             async with asyncio.timeout(1):
-                await db.ping()
-                await broker.ping()
+                await asyncio.gather(db.ping(), read_store.ping())
         except (TimeoutError, ConnectionError):
             return Response(status_code=503)
         return Response(status_code=204)

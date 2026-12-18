@@ -1,16 +1,21 @@
 ---
 id: A21
 title: PostgreSQL as a System of Record
-audience: [architect, code-review]
-languages: [any]
-technologies: [postgresql]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
+technologies:
+  - postgresql
 tier: core
 maturity: example
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A11]
+related:
+  - A11
 ---
 # PostgreSQL as a System of Record
 
@@ -20,12 +25,17 @@ A service stores authoritative records in PostgreSQL.
 
 ## Normative Rules
 
-1. Give the service its own database or protected schema.
-2. Select isolation from the invariant and index the actual predicate and order.
+1. List the owning service, migration identity and runtime identities
+   for each database.
+2. Choose isolation per invariant and record how serialization failures
+   restart the complete operation.
 
 ## Boundary Constraints
 
-Only the owner runs DDL. Other services must use contracts instead of cross-schema writes.
+Choose indexes from the equality prefix, sort order and continuation
+predicate of the real query.
+Compare estimated and actual rows on representative data.
+Budget the sum of all host connection pools.
 
 ## Example
 
@@ -34,13 +44,59 @@ CREATE INDEX orders_customer_recent
 ON orders (customer_id, created_at DESC, id DESC);
 ```
 
+### Contended claim query
+
+#### Arrange
+
+Seed ready jobs with identical timestamps and a deterministic ID tie
+breaker.
+Hold the first row lock in session A.
+
+#### Exercise the boundary
+
+Claim a bounded batch in session B and inspect its plan and lock waits.
+Commit the claim before leaving the database.
+
+#### Inspect the outcome
+
+Release A and poll again.
+Previously skipped work remains eligible and committed claims cannot be
+stolen before expiry.
+
+### S17 · C# — PostgreSQL with Npgsql
+
+Reuse a configured NpgsqlDataSource per connection pool.
+Dispose commands, readers and connections promptly.
+Bind typed parameters and keep all transactional commands on one
+connection.
+
+### P17 · Python — PostgreSQL with asyncpg
+
+Build the PostgreSQL async engine once per host using
+postgresql+asyncpg.
+Budget pool_size and max_overflow across processes.
+Configure acquisition and statement timeouts separately.
+Use parameterized conditional writes and inspect the returned row.
+Acquire transaction advisory locks only inside the owning transaction.
+
+### C08 · Technology Roles Matrix
+
+Identify the write owner and allowed readers.
+State durability, ordering, tenant scope, recovery source and behavior
+on outage.
+Select a supported existing adapter before adding a second library for
+the same capability.
+
 ## Trade-offs
 
-Stronger isolation can abort transactions. Retry the whole operation only when safe.
+Stronger isolation can abort transactions.
+Retry the whole operation only when safe.
 
 ## Verification Signals
 
-Inspect a representative query plan and race two inserts for the same business key. Expect one winner.
+Connect with runtime credentials and prove that schema mutation fails.
+Test the critical uniqueness or conservation rule with concurrent
+sessions.
 
 ## Anti-Patterns
 

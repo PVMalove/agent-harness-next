@@ -1,8 +1,11 @@
 ---
 id: A10
 title: Outbox, Inbox and Idempotency
-audience: [architect, code-review]
-languages: [any]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
 technologies: []
 tier: core
 maturity: example
@@ -10,7 +13,8 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A09]
+related:
+  - A09
 ---
 # Outbox, Inbox and Idempotency
 
@@ -20,12 +24,16 @@ A committed change must reach another process despite crashes.
 
 ## Normative Rules
 
-1. Store the event ID and payload with the change.
-2. Publish from a relay and mark delivery only after confirmation.
+1. Choose the producer event ID, consumer identity and replay window.
+2. Store the serialized event, trace carrier and business change in the
+   same transaction.
 
 ## Boundary Constraints
 
-The consumer must commit its inbox key and local effect together before acknowledgement.
+A relay claims committed records with a lease.
+On a partial interruption it completes only the processed prefix.
+For a consumer, a unique key over consumer and event ID guards the same
+transaction as the business effect.
 
 ## Example
 
@@ -40,15 +48,54 @@ UPDATE accounts SET balance = balance - :amount
 WHERE id = :account AND EXISTS (SELECT 1 FROM accepted);
 ```
 
-If no row changes, distinguish a duplicate from a missing account before acknowledging the delivery.
+If no row changes, distinguish a duplicate from a missing account before
+acknowledging the delivery.
+
+### Lost delivery acknowledgement
+
+#### Arrange
+
+Use a stable message ID across attempts and persist the consumer key
+alongside the business effect.
+
+#### Exercise the boundary
+
+Drop the connection after commit but before acknowledgement.
+Deliver the same envelope to another instance.
+
+#### Inspect the outcome
+
+Compare the consumer key, business row and outgoing records.
+Only transport attempts increase on replay.
+
+### S10 · C# — RabbitMQ Messaging
+
+Declare exchanges, bindings and queue arguments consistently across
+producers and consumers.
+Await publisher confirms and handle unroutable messages.
+Acknowledge a delivery only after the local transaction commits.
+
+### P10 · Python — Messaging with aio-pika
+
+Declare durable exchanges, queues and bindings during resource
+initialization.
+Use a confirmed channel with mandatory returns, persistent delivery and
+a stable message ID.
+Bound prefetch per consumer.
+Commit the inbox effect before ACK.
+On retry confirm the replacement publication before acknowledging the
+original.
 
 ## Trade-offs
 
-At-least-once delivery costs inbox space. Retain keys for the full replay window.
+At-least-once delivery costs inbox space.
+Retain keys for the full replay window.
 
 ## Verification Signals
 
-Stop the relay after broker acceptance and replay the event. Expect one debit.
+Test a producer crash before commit, a relay crash after broker
+acceptance and a consumer crash before ACK.
+Count committed effects separately from delivery attempts.
 
 ## Anti-Patterns
 

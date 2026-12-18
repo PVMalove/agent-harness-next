@@ -1,0 +1,10 @@
+// Proposed experiment. The comparison worker has read-only credentials.
+using System.Threading.Channels;
+static async Task<View> Read(Request request, ILegacy legacy, ChannelWriter<ShadowComparison> shadow,
+    CancellationToken cancellationToken)
+{
+    var current = await legacy.ReadAsync(request, cancellationToken);
+    var sample = new ShadowComparison(request.Redacted(), current.Normalized());
+    if (!shadow.TryWrite(sample)) Metrics.ShadowDropped.Add(1);
+    return current;
+}

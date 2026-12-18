@@ -1,8 +1,11 @@
 ---
 id: A43
 title: Scaling Strategy and Proportionality
-audience: [architect, code-review]
-languages: [any]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
 technologies: []
 tier: production
 maturity: example
@@ -10,7 +13,8 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A72]
+related:
+  - A72
 ---
 # Scaling Strategy and Proportionality
 
@@ -20,12 +24,17 @@ A team proposes a new scaling mechanism.
 
 ## Normative Rules
 
-1. Measure peak requests per second, data growth, p99 latency and saturation.
-2. Identify the first exhausted resource before changing topology.
+1. Measure the workload at the target service level.
+2. Identify whether CPU, storage, contention, network fan-out or a pool
+   sets the first limit.
+3. Record the simpler intervention attempted first.
 
 ## Boundary Constraints
 
-Set project thresholds from the workload and objectives. Require a simpler alternative and a rollback trigger.
+Fix an unindexed filter or unbounded query before introducing a replica.
+Use a projection for a different read shape.
+Shard only when a single tuned store cannot satisfy the measured
+requirement.
 
 ## Example
 
@@ -35,13 +44,63 @@ Target: p99 below 250 ms at 350 requests/s
 First experiment: index the dominant query and repeat
 ```
 
+### Finding the limiting resource
+
+#### Arrange
+
+Record completed requests, queue time, CPU and pool waits at a fixed
+offered rate.
+Keep the request mix unchanged.
+
+#### Exercise the boundary
+
+Add one application replica without increasing the database allowance.
+Check whether work moves from an application queue to a connection
+queue.
+
+#### Inspect the outcome
+
+Keep the change only if useful throughput or latency improves within the
+resource budget.
+Otherwise isolate the shared bottleneck.
+
+### C11 · Performance Checklist
+
+Write down page size, request mix, expected SQL and RPC counts and pool
+limits.
+Check the query plan, response compression and connection reuse.
+Measure both common and worst supported inputs.
+Keep waits and retries inside the end-to-end budget.
+
+### C12 · Common Design Mistakes
+
+Identify the measured constraint first.
+Check whether a simpler indexed query, bounded batch or isolated worker
+would address it.
+For every added store or broker name the owner, recovery procedure and
+trigger for removal.
+
+### A72 · Capacity Estimation and Sizing
+
+Estimate storage from daily writes, bytes per record, indexes, retention
+and replicas.
+Include native buffers, thread stacks and telemetry queues beside the
+managed heap.
+Model a node failure and a rolling deployment overlap.
+
+Reconcile the estimate with load-test observations.
+Increase replicas to the HPA ceiling and check the database retains
+operational headroom for probes, migrations and failover.
+
 ## Trade-offs
 
 Spare capacity absorbs bursts but costs money when idle.
 
 ## Verification Signals
 
-Repeat a representative peak after one change. Compare throughput at the same error and latency targets.
+Run the same dataset and arrival profile before and after the change.
+Check p99, error rate, saturation, cost and recovery complexity
+together.
 
 ## Anti-Patterns
 

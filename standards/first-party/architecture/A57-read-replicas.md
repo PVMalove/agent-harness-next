@@ -1,8 +1,11 @@
 ---
 id: A57
 title: Read Replicas
-audience: [architect, code-review]
-languages: [any]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
 technologies: []
 tier: highload
 maturity: reference
@@ -10,7 +13,11 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/architecture/references/A57.py.txt
     kind: code
-related: [A47]
+  - repo: PVMalove/agent-harness-next
+    path: standards/first-party/architecture/references/A57.cs.txt
+    kind: code
+related:
+  - A47
 ---
 # Read Replicas
 
@@ -20,16 +27,65 @@ Read replicas serve queries that tolerate delay.
 
 ## Normative Rules
 
-1. Route only eligible reads to healthy replicas.
-2. Check replay lag against the query budget and cap primary fallback.
+1. Classify each query by consistency requirement.
+2. Measure replica freshness per shard.
+3. Treat missing, stale or failed lag observations as ineligible for a
+   bounded-staleness query.
 
 ## Boundary Constraints
 
-Read before write and strict read-after-write flows must use authoritative state unless a replica proves the required position.
+Send write prerequisites and read-your-write requests to the writer.
+Protect primary fallback with a separate concurrency quota and reject
+excess requests instead of moving all follower traffic to the primary.
 
 ## Example
 
-[View Python example for A57](references/A57.py.txt)
+[Python](references/A57.py.txt) · [C#](references/A57.cs.txt)
+
+### Lagging replica
+
+#### Arrange
+
+Write a record on the primary and retain the commit position.
+Pause replay before that position on a test replica.
+
+#### Exercise the boundary
+
+Route a strict lookup and an ordinary list request.
+Mark the lag sample unknown and repeat both requests.
+
+#### Inspect the outcome
+
+Record selected destinations and returned versions.
+Unknown lag cannot satisfy a freshness guarantee that requires proof of
+replay.
+
+### S45 · C# — EF Core Read Replicas
+
+Use separate context factories for primary and replica reads.
+Route strict reads to the primary.
+Bound fallback traffic when replica lag exceeds the allowed window or
+cannot be measured.
+
+### P41 · Python — SQLAlchemy Read Replicas
+
+Build distinct SQLAlchemy engines and session factories for the writer
+and follower.
+Choose a route before opening a session.
+Treat unknown lag as unsafe for bounded reads.
+Send mutations and strict reads to the primary and protect fallback with
+a quota.
+
+### A47 · Consistency Model
+
+A search result can display delayed availability.
+Reservation rechecks the current quantity on the writer.
+After accepting a change, expose an operation status or a revision until
+the read model catches up.
+
+Pause the projection and submit the same request twice.
+Verify that a stale view can never authorize a second debit, reservation
+or access grant.
 
 ## Trade-offs
 
@@ -37,7 +93,9 @@ Followers increase read capacity but add lag and failover decisions.
 
 ## Verification Signals
 
-Freeze replication and issue both a browse and a reservation. Verify bounded fallback and authoritative reservation data.
+Stop replication for one shard.
+Check another shard remains eligible and measure primary concurrency
+during the outage and recovery.
 
 ## Anti-Patterns
 

@@ -1,31 +1,43 @@
 ---
 id: C17
 title: k6 Load Test Recipe
-audience: [architect, developer, code-review]
-languages: [any]
-technologies: [k6]
+audience:
+  - architect
+  - developer
+  - code-review
+languages:
+  - any
+technologies:
+  - k6
 tier: highload
 maturity: example
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-implements: [A52, A48]
+implements:
+  - A52
+  - A48
 ---
 # k6 Load Test Recipe
 
 ## Scope
 
-CI executes a Grafana k6 scenario.
+A release uses Grafana k6 to gate a user journey.
 
 ## Implementation Rules
 
-1. Model authenticated arrival rates, warm-up and data distribution.
-2. Set thresholds for p95, p99, failures and dropped iterations before execution.
+1. Choose authenticated routes, expected response codes, user
+   distribution, warm-up and steady-state phases.
+2. Set route-specific p95, p99 and failure thresholds.
+3. Check the load generator can sustain the arrival rate and that the
+   gateway admits legitimate traffic.
 
 ## Good Example
 
-For an illustrative read SLO, set http_req_duration thresholds to p(95)<250 and p(99)<500 in milliseconds. Refresh test JWTs and report quota rejections separately.
+For an illustrative read SLO, set http_req_duration thresholds to
+p(95)<250 and p(99)<500 in milliseconds.
+Refresh test JWTs and report quota rejections separately.
 
 ```javascript
 import http from "k6/http"
@@ -41,10 +53,58 @@ export default function () {
 }
 ```
 
+### Misleading latency improvement
+
+#### Arrange
+
+Establish a steady arrival rate and record achieved throughput including
+failures.
+Keep a histogram of all completed attempts.
+
+#### Exercise the boundary
+
+Increase arrivals past saturation and compare client timeouts with
+server completions.
+Inspect dropped iterations at the load generator.
+
+#### Inspect the outcome
+
+Report the first step that violates the objective.
+A shorter successful-request percentile can hide a rising fraction of
+abandoned work.
+
+### A52 · Load and Capacity Testing
+
+Separate application saturation from edge rejection.
+A single load generator without valid credentials can measure only 401
+and 429 latency.
+Validate expected business responses before interpreting latency charts.
+
+Include dropped iterations and counts by response class.
+Break a threshold deliberately.
+Confirm the release job fails and the report identifies which route and
+workload caused it.
+
+### A48 · Service-Level Objectives
+
+For a search freshness promise, include projection delay and cache
+lifetime.
+Ten seconds of indexing lag followed by sixty seconds of cache life can
+expose a seventy-second-old view.
+State whether the limits are worst-case or measured percentiles.
+
+Recompute the error budget with timeouts included.
+Feed a fast and a slow breach to the alert rules and verify k6 measures
+the same operations.
+
 ## Anti-Pattern
 
-Counting every 429 as a successful fast read or reporting only aggregate throughput.
+Counting every 429 as a successful fast read or reporting only aggregate
+throughput.
 
 ## Verification
 
-Force a latency breach. Verify a nonzero k6 exit and retain scenario, revision, arrival rate and percentile summary without credentials.
+Attach the build, scenario, arrival rate, dropped iterations, success
+count, 401 and 429 counts and resource charts.
+A fast response consisting of authorization failures cannot establish
+capacity.

@@ -1,17 +1,25 @@
 ---
 id: S10
 title: C# — RabbitMQ Messaging
-audience: [developer, code-review]
-languages: [csharp]
-technologies: [rabbitmq]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
+technologies:
+  - rabbitmq
 tier: core
 maturity: reference
 evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S10.cs.txt
     kind: code
-implements: [A10, A12, A23]
-related: [C06]
+implements:
+  - A10
+  - A12
+  - A23
+related:
+  - C06
 ---
 # C# — RabbitMQ Messaging
 
@@ -21,18 +29,77 @@ A RabbitMQ adapter publishes and consumes durable commands.
 
 ## Implementation Rules
 
-1. Configure durable topology and persistent messages.
-2. Wait for confirms and handle returns.
-3. Acknowledge each delivery on its original channel only after the consumer commits.
+1. Declare exchanges, bindings and queue arguments consistently across
+   producers and consumers.
+2. Await publisher confirms and handle unroutable messages.
+3. Acknowledge a delivery only after the local transaction commits.
 
 ## Good Example
 
+A consumer writes an inbox key and updates inventory.
+If its channel closes before acknowledgement, redelivery sees the
+committed key and skips the update.
+
 [View C# example for S10](references/S10.cs.txt)
+
+### Lost delivery acknowledgement
+
+#### Arrange
+
+Use a stable message ID across attempts and persist the consumer key
+alongside the business effect.
+
+#### Exercise the boundary
+
+Drop the connection after commit but before acknowledgement.
+Deliver the same envelope to another instance.
+
+#### Inspect the outcome
+
+Compare the consumer key, business row and outgoing records.
+Only transport attempts increase on replay.
+
+### A10 · Outbox, Inbox and Idempotency
+
+A relay claims committed records with a lease.
+On a partial interruption it completes only the processed prefix.
+For a consumer, a unique key over consumer and event ID guards the same
+transaction as the business effect.
+
+Test a producer crash before commit, a relay crash after broker
+acceptance and a consumer crash before ACK.
+Count committed effects separately from delivery attempts.
+
+### A12 · Messaging and Workflow
+
+When checkout depends on replies, persist the expected phase before
+issuing the next command.
+Save timeouts with a generation number so obsolete timers cannot cancel
+a later phase.
+
+Delay an authorization until after compensation.
+Verify the owner reconciles the late result instead of issuing a second
+capture.
+
+### A23 · Reliable Delivery with RabbitMQ
+
+A mandatory return means routing failed even if the broker confirms
+receipt.
+Persist the failure or retry schedule.
+At the receiver commit the inbox transaction before ACK and limit
+outstanding deliveries with prefetch.
+
+Test a missing binding, a lost confirmation, a poison payload and a
+restart with unacknowledged work.
+Inspect both the business table and the final dead-letter queue.
 
 ## Anti-Pattern
 
-Sharing a channel across concurrent publishers without serialization or assuming confirms imply routing.
+Sharing a channel across concurrent publishers without serialization or
+assuming confirms imply routing.
 
 ## Verification
 
-Enable publisher confirmations and tracking on the test channel. Remove a binding and check a mandatory return leaves the event pending.
+Break the binding, then disconnect after commit.
+Inspect return handling, redelivery count and the number of distinct
+inventory effects.

@@ -1,16 +1,21 @@
 ---
 id: A23
 title: Reliable Delivery with RabbitMQ
-audience: [architect, code-review]
-languages: [any]
-technologies: [rabbitmq]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
+technologies:
+  - rabbitmq
 tier: core
 maturity: example
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A10]
+related:
+  - A10
 ---
 # Reliable Delivery with RabbitMQ
 
@@ -20,12 +25,18 @@ A broker transports commands that must survive restart.
 
 ## Normative Rules
 
-1. Declare durable RabbitMQ topology.
-2. Publish persistent messages with confirms and handle mandatory returns.
+1. Specify exchange type, binding key, queue durability,
+   dead-letter routing and retry stages.
+2. Define the producer confirmation boundary independently from
+   the consumer acknowledgement boundary.
 
 ## Boundary Constraints
 
-A confirm cannot prove that a queue accepted an unroutable message. Acknowledge consumption after commit.
+A mandatory return means routing failed even if the broker
+confirms receipt.
+Persist the failure or retry schedule.
+At the receiver commit the inbox transaction before ACK and limit
+outstanding deliveries with prefetch.
 
 ## Example
 
@@ -35,13 +46,54 @@ publish mandatory -> routed and confirmed -> mark delivered
 consume -> commit inbox and effect -> ACK
 ```
 
+### Unroutable publication
+
+#### Arrange
+
+Publish a uniquely identified message with mandatory routing to a
+test exchange.
+Remove its queue binding first.
+
+#### Exercise the boundary
+
+Observe the returned message separately from publisher
+confirmation.
+Keep the source record eligible for repair.
+
+#### Inspect the outcome
+
+Restore the binding and replay with the original identity.
+Confirm the intended queue receives the message and the source
+completion is recorded.
+
+### S10 · C# — RabbitMQ Messaging
+
+Declare exchanges, bindings and queue arguments consistently
+across producers and consumers.
+Await publisher confirms and handle unroutable messages.
+Acknowledge a delivery only after the local transaction commits.
+
+### P10 · Python — Messaging with aio-pika
+
+Declare durable exchanges, queues and bindings during resource
+initialization.
+Use a confirmed channel with mandatory returns, persistent
+delivery and a stable message ID.
+Bound prefetch per consumer.
+Commit the inbox effect before ACK.
+On retry confirm the replacement publication before acknowledging
+the original.
+
 ## Trade-offs
 
-Confirmation batches improve throughput but increase outstanding delivery state.
+Confirmation batches improve throughput but increase outstanding
+delivery state.
 
 ## Verification Signals
 
-Remove the binding and publish a mandatory command. The relay must retain the returned item.
+Test a missing binding, a lost confirmation, a poison payload and
+a restart with unacknowledged work.
+Inspect both the business table and the final dead-letter queue.
 
 ## Anti-Patterns
 

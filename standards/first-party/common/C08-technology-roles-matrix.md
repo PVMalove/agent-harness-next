@@ -1,8 +1,12 @@
 ---
 id: C08
 title: Technology Roles Matrix
-audience: [architect, developer, code-review]
-languages: [any]
+audience:
+  - architect
+  - developer
+  - code-review
+languages:
+  - any
 technologies: []
 tier: core
 maturity: example
@@ -10,34 +14,91 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-implements: [A21, A53, A65]
+implements:
+  - A21
+  - A53
+  - A65
 ---
 # Technology Roles Matrix
 
 ## Scope
 
-A design introduces a storage or transport dependency.
+Assign a technology to an explicit role before adding a client or
+deployment dependency.
 
 ## Implementation Rules
 
-1. Assign one authoritative owner and one recovery path per data set.
-2. Record retention, ordering and permissible loss.
+1. Identify the write owner and allowed readers.
+2. State durability, ordering, tenant scope, recovery source and
+   behavior on outage.
+3. Select a supported existing adapter before adding a second library
+   for the same capability.
 
 ## Good Example
 
-PostgreSQL or SQL Server owns transactions. MongoDB serves projections and OpenSearch serves search. Redis stores expiring views, RabbitMQ routes jobs, Kafka retains ordered partitions and S3 stores object bytes. Use gRPC for bounded calls and WebSocket for hints.
+| Technology | Permitted role | Reject | Rule |
+| --- | --- | --- | --- |
+| PostgreSQL, SQL Server | Owned transactional state or event stream | Peer writes to the owner's tables | A09, A21, A62 |
+| MongoDB | Versioned document projection | Overwriting a newer view on replay | A65 |
+| OpenSearch | Search through a read alias | Treating a stale hit as authorization | A46, A65 |
+| Redis | Expiring read view, bounded local stream, protected session | Silent memory fallback on lost identity | A22, A39 |
+| RabbitMQ | Routed delivery with confirms and consumer ACK | ACK before business commit | A23 |
+| Kafka | Replayable partition history | Committing across an unfinished offset | A59 |
+| S3 or MinIO | Private object bytes | Public object keys as access control | A25 |
+| gRPC | Bounded synchronous batch | Remote loop inside a write transaction | A40 |
+| WebSocket | Authorized change notification | Assuming no reconnect gap | A15 |
+| Keycloak | Identity provider and scoped delegation | Admin credentials in the API host | A64 |
+| NGINX | Forwarding and differentiated quotas | Trusting arbitrary actor headers | A51 |
+| Helm and Argo CD | Versioned rollout of one deployment group | Unpinned production images | A69 |
 
-```text
-product revision 42 -> PostgreSQL -> outbox -> Kafka
-Kafka -> product view in MongoDB
-Kafka -> search document in OpenSearch
-Redis key: product:tenant7:93:v42
-```
+### Choosing replay semantics
+
+#### Arrange
+
+Specify whether a new subscriber must reconstruct the last day of
+changes or only process newly assigned jobs.
+
+#### Exercise the boundary
+
+Add the subscriber after existing consumers finish.
+Attempt recovery from a recorded position without disturbing their
+progress.
+
+#### Inspect the outcome
+
+Check retention, ordering scope and independent consumer positions.
+If history is gone, identify the durable source required for rebuilding.
+
+### A21 · PostgreSQL as a System of Record
+
+Choose indexes from the equality prefix, sort order and continuation
+predicate of the real query.
+Compare estimated and actual rows on representative data.
+Budget the sum of all host connection pools.
+
+Connect with runtime credentials and prove that schema mutation fails.
+Test the critical uniqueness or conservation rule with concurrent
+sessions.
+
+### A53 · Messaging Transport Selection
+
+Use Kafka partitions for replayable service events, RabbitMQ exchanges
+for routed work, Redis Streams for bounded local jobs and Pub/Sub for
+disposable hints.
+Use gRPC for a bounded synchronous decision rather than emulating a
+request with an unbounded broker wait.
+
+Pause a consumer, restart it at an older position and inspect duplicate
+handling.
+Record what is impossible to replay and which snapshot repairs it.
 
 ## Anti-Pattern
 
-Treating cache eviction as a business delete or a broker acknowledgement as a database commit.
+Treating cache eviction as a business delete or a broker acknowledgement
+as a database commit.
 
 ## Verification
 
-Remove each derived store in a test environment. Identify the rebuild source and verify that the owner still enforces invariants.
+Trace a write to every derived store.
+Block access to the source database from a peer service.
+Verify a replay or snapshot can restore each claimed rebuildable view.

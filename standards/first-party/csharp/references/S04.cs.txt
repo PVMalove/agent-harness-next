@@ -1,10 +1,29 @@
-public interface ICommandHandler<TCommand, TResult>
+using CSharpFunctionalExtensions;
+
+// Core/Identity.Application/Deactivation/RequestDeactivationCommand.cs
+public sealed record RequestDeactivationCommand(Guid UserId, Guid ActorId) : ICommand<Guid>;
+
+// Core/Identity.Application/Abstractions/IIdentityDeactivationStore.cs
+public interface IIdentityDeactivationStore
 {
-    Task<TResult> Handle(TCommand command, CancellationToken ct);
+    Task<Result<Guid, DomainError>> RequestDeactivationAsync(
+        Guid userId, Guid actorId, CancellationToken cancellationToken);
 }
-public sealed record Reserve(Guid ProductId, int Units);
-public sealed class ReserveEndpoint(ICommandHandler<Reserve, bool> handler)
+
+// Core/Identity.Application/Deactivation/RequestDeactivationCommandHandler.cs
+public sealed class RequestDeactivationCommandHandler(
+    IIdentityDeactivationStore store,
+    IIdentityProfileCacheInvalidator profiles) : ICommandHandler<RequestDeactivationCommand, Guid>
 {
-    public Task<bool> Execute(Guid id, int units, CancellationToken ct) =>
-        handler.Handle(new Reserve(id, units), ct);
+    public async Task<Result<Guid, DomainError>> Handle(
+        RequestDeactivationCommand command, CancellationToken cancellationToken)
+    {
+        var pending = await store.RequestDeactivationAsync(
+            command.UserId, command.ActorId, cancellationToken);
+        if (pending.IsFailure)
+            return pending;
+
+        profiles.Invalidate(command.UserId);
+        return pending;
+    }
 }

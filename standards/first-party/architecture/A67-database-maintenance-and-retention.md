@@ -1,16 +1,21 @@
 ---
 id: A67
 title: Database Maintenance and Retention
-audience: [architect, code-review]
-languages: [any]
-technologies: [postgresql]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
+technologies:
+  - postgresql
 tier: production
 maturity: reference
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A21]
+related:
+  - A21
 ---
 # Database Maintenance and Retention
 
@@ -20,12 +25,18 @@ High churn creates dead tuples and large delivery tables.
 
 ## Normative Rules
 
-1. Monitor dead tuples, transaction age and vacuum lag.
-2. Prune completed records in short indexed batches after the replay horizon.
+1. Set retention by data role.
+2. Preserve inbox keys through the maximum replay window, outbox
+   rows until confirmed, and leases until no active owner can use
+   them.
 
 ## Boundary Constraints
 
-Protect active leases and pending rows. Tune fillfactor and autovacuum per table from observed update patterns.
+Track transaction age, dead tuples, index growth and vacuum
+progress.
+Tune fillfactor only for a measured update pattern.
+Delete eligible rows in short ordered batches using an indexed
+predicate and skip locked rows.
 
 ## Example
 
@@ -36,13 +47,55 @@ DELETE FROM outbox WHERE id IN (
 );
 ```
 
+### Retention during backlog
+
+#### Arrange
+
+Seed an old pending delivery, a leased delivery and completed
+records immediately around the cutoff.
+Hold a competing claim open.
+
+#### Exercise the boundary
+
+Run one bounded pruning batch and interrupt the next.
+Measure lock waits, deleted rows and replication delay.
+
+#### Inspect the outcome
+
+Resume safely from eligible rows.
+Pending work and deduplication evidence inside the replay horizon
+must survive every batch.
+
+### S57 · C# — Outbox Retention and PostgreSQL Tuning
+
+Filter retention by terminal state and completion time.
+Delete bounded batches through an indexed predicate.
+Monitor dead tuples, vacuum progress and replica lag before raising
+cleanup throughput.
+
+### A21 · PostgreSQL as a System of Record
+
+Choose indexes from the equality prefix, sort order and continuation
+predicate of the real query.
+Compare estimated and actual rows on representative data.
+Budget the sum of all host connection pools.
+
+Connect with runtime credentials and prove that schema mutation
+fails.
+Test the critical uniqueness or conservation rule with concurrent
+sessions.
+
 ## Trade-offs
 
-Lower fillfactor reserves space for HOT updates but increases table size.
+Lower fillfactor reserves space for HOT updates but increases table
+size.
 
 ## Verification Signals
 
-Run cleanup twice while publishing. Inspect oldest pending age, dead tuples and transaction duration.
+Run pruning beside delivery and replay.
+Compare deleted IDs against the eligibility predicate.
+Sample lock duration and verify vacuum can progress after each
+batch.
 
 ## Anti-Patterns
 

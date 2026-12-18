@@ -1,8 +1,11 @@
 ---
 id: S58
 title: C# — .NET Concurrency and DI Safety
-audience: [developer, code-review]
-languages: [csharp]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
 technologies: []
 tier: production
 maturity: reference
@@ -10,8 +13,11 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S58.cs.txt
     kind: code
-implements: [A13, A55]
-related: [C06]
+implements:
+  - A13
+  - A55
+related:
+  - C06
 ---
 # C# — .NET Concurrency and DI Safety
 
@@ -21,18 +27,76 @@ A .NET worker consumes concurrent jobs with scoped services.
 
 ## Implementation Rules
 
-1. Use bounded Channels for backpressure and create a scope per operation.
-2. Await each ValueTask once.
-3. Read IOptionsMonitor at a documented boundary and keep scoped objects out of singleton Lazy instances.
+1. Keep singleton services free of request state.
+2. Resolve scoped dependencies per concurrent operation.
+3. Await all operations before disposing their owning scopes and
+   propagate cancellation through each branch.
 
 ## Good Example
 
+Two parallel reads using one scoped DbContext can overlap before either
+materializes.
+Serialize them for one transaction or use independent scopes when
+separate snapshots are acceptable.
+
 [View C# example for S58](references/S58.cs.txt)
+
+### Two deliveries in parallel
+
+#### Arrange
+
+Instrument the scoped transaction object with a test identity.
+Resolve the handler and repository within one delivery.
+
+#### Exercise the boundary
+
+Hold the first delivery open while starting a second.
+Cancel the first during an awaited store call.
+
+#### Inspect the outcome
+
+The first scope releases its resources independently.
+Both components in the second scope still share their own active
+transaction.
+
+### A13 · Dependency Injection
+
+An outbox host needs messaging and storage.
+An account administration worker needs the provider client.
+Build both dependency graphs without opening a network connection.
+Create the producer on first use.
+
+Validate each host independently with its own settings.
+Removing the provider secret from the outbox host must not prevent
+startup.
+
+### A55 · Bulkhead Isolation
+
+An API can continue accepting account reads while an administration
+worker cannot reach its provider.
+Isolate worker credentials, host dependencies and connection pools.
+Apply a short bounded wait and 503 when a dependency's permits run out.
+
+Exhaust one dependency while sending control traffic to another.
+Check that waiting, rejected and running work stay within limits after
+cancellations.
+
+### Review against A13
+
+List each process and the resources it owns.
+Allocate long-lived pools once, per-operation state within the
+operation, and short-lived handlers at composition.
+
+Explicit constructors expose dependencies at the cost of additional
+wiring.
 
 ## Anti-Pattern
 
-Blocking on Task.Result while holding a pool thread or caching a scoped dependency in a global Lazy.
+Blocking on Task.Result while holding a pool thread or caching a scoped
+dependency in a global Lazy.
 
 ## Verification
 
-Fill the channel and cancel a waiting writer. Check bounded memory, scope disposal, stable thread pool queue length and new settings on the next job.
+Synchronize both reads at a barrier and cancel one.
+Check context identities, disposal order and the absence of background
+access after scope exit.

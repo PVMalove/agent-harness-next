@@ -1,8 +1,11 @@
 ---
 id: S55
 title: C# — .NET Garbage Collection and Allocation Costs
-audience: [developer, code-review]
-languages: [csharp]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
 technologies: []
 tier: highload
 maturity: reference
@@ -10,8 +13,11 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S55.cs.txt
     kind: code
-implements: [A72, A73]
-related: [C06]
+implements:
+  - A72
+  - A73
+related:
+  - C06
 ---
 # C# — .NET Garbage Collection and Allocation Costs
 
@@ -21,18 +27,78 @@ A .NET service approaches CPU or memory limits.
 
 ## Implementation Rules
 
-1. Profile allocation and GC pauses before changing Server GC or DATAS.
-2. Budget managed and native memory against cgroups.
-3. Prefer source-generated logging and TagList on measured hot paths.
+1. Measure allocation rate, pause duration and live heap under the
+   deployed CPU and memory limits.
+2. Compare GC modes for the actual process role.
+3. Optimize measured hot paths and preserve buffer ownership.
 
 ## Good Example
 
+A short migrator and a busy API have different lifetimes.
+Compare peak working set and completion time for the job separately from
+sustained API throughput and tail latency.
+
 [View C# example for S55](references/S55.cs.txt)
+
+### Slow requests with low CPU
+
+#### Arrange
+
+Capture request rate, queue duration, pool waits and thread or task
+stacks over the same interval.
+Record runtime resource limits.
+
+#### Exercise the boundary
+
+Compare a slow interval with a healthy interval under the same traffic.
+Look for repeated waits on one shared resource before tuning memory.
+
+#### Inspect the outcome
+
+Change only the suspected constraint and replay the workload.
+Confirm that useful throughput improves without transferring the queue
+to another dependency.
+
+### A72 · Capacity Estimation and Sizing
+
+Estimate storage from daily writes, bytes per record, indexes, retention
+and replicas.
+Include native buffers, thread stacks and telemetry queues beside the
+managed heap.
+Model a node failure and a rolling deployment overlap.
+
+Reconcile the estimate with load-test observations.
+Increase replicas to the HPA ceiling and check the database retains
+operational headroom for probes, migrations and failover.
+
+### A73 · Runtime Profiling and Diagnostics
+
+Use a CPU profile for sustained computation, a heap comparison for
+retained memory and thread stacks for blocking.
+Check cpu.stat for throttling and memory.events for OOM evidence.
+Exit 137 alone does not identify the cause.
+
+Repeat the same load with one change.
+Compare useful throughput, p99, GC pauses and queue depth.
+Restrict access to captured dumps and remove them according to the
+incident policy.
+
+### Review against A72
+
+Compute peak operations from user actions, fan-out and retry allowance.
+Estimate mean concurrency from arrival rate and service time in
+consistent units.
+Budget database pools across all replicas and processes.
+
+Conservative margins reduce overload risk but reserve idle resources.
 
 ## Anti-Pattern
 
-Assuming an allocation-free path from source inspection or copying a 0x4B heap percentage without checking native headroom.
+Assuming an allocation-free path from source inspection or copying a
+0x4B heap percentage without checking native headroom.
 
 ## Verification
 
-Collect dotnet-counters and dotnet-trace before and after one change. Compare bytes per operation and p99 with EF command logging at Warning.
+Repeat a fixed workload with one runtime change.
+Inspect retained objects after load subsides and check that pooled data
+cannot leak across requests.

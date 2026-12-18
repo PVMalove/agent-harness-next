@@ -1,14 +1,36 @@
-public sealed class RetryWindow
+// One instance per downstream budget. Illustrative policy: one retry per 20 calls.
+public sealed class RetryWindow(TimeProvider clock, TimeSpan window)
 {
     private readonly object sync = new();
-    private long calls, retries;
-    public void Original() { lock (sync) calls++; }
+    private readonly Queue<long> calls = new();
+    private readonly Queue<long> retries = new();
+
+    private void Trim(Queue<long> events, long now)
+    {
+        while (events.TryPeek(out var first) && clock.GetElapsedTime(first, now) >= window)
+            events.Dequeue();
+    }
+
+    public void Original()
+    {
+        lock (sync)
+        {
+            var now = clock.GetTimestamp();
+            Trim(calls, now);
+            Trim(retries, now);
+            calls.Enqueue(now);
+        }
+    }
+
     public bool TryRetry()
     {
         lock (sync)
         {
-            if (retries >= calls / 20) return false;
-            retries++;
+            var now = clock.GetTimestamp();
+            Trim(calls, now);
+            Trim(retries, now);
+            if (retries.Count >= calls.Count / 20) return false;
+            retries.Enqueue(now);
             return true;
         }
     }

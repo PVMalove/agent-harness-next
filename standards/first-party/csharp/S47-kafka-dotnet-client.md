@@ -1,17 +1,24 @@
 ---
 id: S47
 title: C# — Kafka Delivery with Confluent.Kafka
-audience: [developer, code-review]
-languages: [csharp]
-technologies: [kafka]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
+technologies:
+  - kafka
 tier: highload
 maturity: reference
 evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S47.cs.txt
     kind: code
-implements: [A59, A10]
-related: [C06]
+implements:
+  - A59
+  - A10
+related:
+  - C06
 ---
 # C# — Kafka Delivery with Confluent.Kafka
 
@@ -21,18 +28,76 @@ Confluent.Kafka transports integration events.
 
 ## Implementation Rules
 
-1. Reuse a lazily created producer.
-2. Attach W3C headers and a stable partition key.
-3. Disable automatic consumer commits and store the next offset only after durable effects.
+1. Use an aggregate key for partition affinity.
+2. Await the delivery report before marking an outbox row sent.
+3. Commit consumed offsets only through a contiguous prefix of durable
+   work per partition.
 
 ## Good Example
 
+If offset 41 fails while 42 completes, the next committed position
+cannot advance past 41.
+Replayed work at 42 must encounter its existing inbox entry.
+
 [View C# example for S47](references/S47.cs.txt)
+
+### A gap in processed offsets
+
+#### Arrange
+
+Read offsets ten through twelve from one partition.
+Complete ten and twelve while holding eleven uncommitted.
+
+#### Exercise the boundary
+
+Checkpoint the next unread position and revoke the assignment.
+Let a replacement member resume from that position.
+
+#### Inspect the outcome
+
+The replacement starts at eleven.
+Processing twelve again must be safe and the durable checkpoint can
+advance to thirteen only after both effects exist.
+
+### A59 · Event Streaming with Kafka
+
+Store the inbox effect before advancing the contiguous processed offset.
+A poison event needs a confirmed dead-letter record with original topic,
+partition, offset and reason.
+Preserve the event ID on replay.
+
+Crash before offset commit, force a rebalance and fail the dead-letter
+publish.
+Verify duplicates are harmless and an unresolved gap stops advancement.
+
+### A10 · Outbox, Inbox and Idempotency
+
+A relay claims committed records with a lease.
+On a partial interruption it completes only the processed prefix.
+For a consumer, a unique key over consumer and event ID guards the same
+transaction as the business effect.
+
+Test a producer crash before commit, a relay crash after broker
+acceptance and a consumer crash before ACK.
+Count committed effects separately from delivery attempts.
+
+### Review against A59
+
+Define event ID, partition key, schema version, consumer group and
+replay horizon.
+Preserve trace headers.
+Treat each partition as an independent ordered stream.
+
+More partitions increase parallelism but preserve order only within each
+partition.
 
 ## Anti-Pattern
 
-Advancing offsets after scheduling an unobserved task or dropping poison messages silently.
+Advancing offsets after scheduling an unobserved task or dropping poison
+messages silently.
 
 ## Verification
 
-Restart after local commit. Verify inbox deduplication, trace continuity and confirmed publication to a versioned .dlq.v1 topic before skipping bad input.
+Trigger partition revocation with work in flight.
+Inspect committed offsets, duplicate effects and recovery by the next
+group member.

@@ -1,31 +1,45 @@
 ---
 id: C13
 title: NGINX Gateway Configuration
-audience: [architect, developer, code-review]
-languages: [any]
-technologies: [nginx]
+audience:
+  - architect
+  - developer
+  - code-review
+languages:
+  - any
+technologies:
+  - nginx
 tier: production
 maturity: example
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-implements: [A51, A14]
+implements:
+  - A51
+  - A14
 ---
 # NGINX Gateway Configuration
 
 ## Scope
 
-NGINX handles requests from untrusted clients.
+A shared NGINX gateway applies method-specific limits before routing.
 
 ## Implementation Rules
 
-1. Define limit_req_zone per traffic class.
-2. Use map to select method keys and remove untrusted identity headers before proxying.
+1. Identify trusted proxy hops before resolving the client address.
+2. Define separate limit_req_zone keys for login, reads and writes.
+3. Use map to exclude other methods from a zone.
+4. Set 429 explicitly, provide retry advice and strip incoming identity
+   overrides.
 
 ## Good Example
 
-In the http block, map login POSTs to a trusted client address and other methods to an empty key. Apply limit_req to that zone, set limit_req_status 429 and add Retry-After on the rejection path. Clear X-Actor-Id before proxying.
+In the http block, map login POSTs to a trusted client address and other
+methods to an empty key.
+Apply limit_req to that zone, set limit_req_status 429 and add
+Retry-After on the rejection path.
+Clear X-Actor-Id before proxying.
 
 ```nginx
 map $request_method $login_key {
@@ -48,10 +62,43 @@ server {
 }
 ```
 
+### Shared client address
+
+#### Arrange
+
+Place two authenticated callers behind one trusted proxy.
+Choose one expensive route and one independent lightweight route.
+
+#### Exercise the boundary
+
+Exhaust the first caller's expensive allowance.
+Repeat with a forged forwarding header from outside the trusted proxy
+chain.
+
+#### Inspect the outcome
+
+Check denied status and retry advice.
+Confirm which partition each request entered and whether the other
+caller retained its assigned capacity.
+
+### A51 · HTTP Edge and Gateway
+
+Apply forwarded headers before selecting rate partitions.
+Distinguish cacheable reads, search, strict writes, file upload and
+webhook ingestion.
+Return retry advice only for the quota that rejected the request.
+
+Send traffic for two clients behind a proxy.
+Exhaust search quota, then check login and checkout independently.
+Repeat with a forged forwarding chain from an untrusted peer.
+
 ## Anti-Pattern
 
 Using a caller-supplied forwarding chain as the quota key.
 
 ## Verification
 
-Run nginx -t. Exceed the POST budget and inspect the 429 headers. Confirm a GET remains available and the upstream sees no forged actor.
+Run nginx -t on the rendered configuration.
+Send a forged actor header, concurrent requests through two trusted
+addresses and an unrelated read.
+Check upstream headers, limits and Retry-After separately.

@@ -1,8 +1,11 @@
 ---
 id: A55
 title: Bulkhead Isolation
-audience: [architect, code-review]
-languages: [any]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
 technologies: []
 tier: production
 maturity: reference
@@ -10,7 +13,8 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A54]
+related:
+  - A54
 ---
 # Bulkhead Isolation
 
@@ -20,12 +24,19 @@ Slow work on one dependency can starve unrelated traffic.
 
 ## Normative Rules
 
-1. Allocate independent concurrency limits and bounded queues per dependency.
-2. Reject excess work early with a controlled 503.
+1. Separate process failure domains before adding in-process
+   limits.
+2. Give each scarce store, search client and background queue an
+   explicit capacity budget.
 
 ## Boundary Constraints
 
-Separate worker hosts and connection pools when shared capacity defeats isolation. Release permits on cancellation.
+An API can continue accepting account reads while an
+administration worker cannot reach its provider.
+Isolate worker credentials, host dependencies and connection
+pools.
+Apply a short bounded wait and 503 when a dependency's permits run
+out.
 
 ## Example
 
@@ -34,13 +45,56 @@ search: {max_in_flight: 8, queue: 0, on_full: 503}
 checkout: {max_in_flight: 24, queue: 4, on_full: 503}
 ```
 
+### One dependency monopolizes capacity
+
+#### Arrange
+
+Block requests to the slow provider while issuing low-cost
+requests to an unrelated provider.
+Track permits and waiting callers separately.
+
+#### Exercise the boundary
+
+Fill the slow queue and cancel a waiter before releasing any
+in-flight operation.
+Measure response times on the healthy path.
+
+#### Inspect the outcome
+
+The slow provider sheds excess work and eventually regains every
+permit.
+Inspect shared pools if the unrelated route also stalls.
+
+### S43 · C# — Dependency Isolation
+
+Allocate separate concurrency budgets per constrained dependency.
+Bound queue length and waiting time.
+Release the permit only after the protected operation finishes.
+
+### P39 · Python — Bulkheads with asyncio
+
+Allocate asyncio.Semaphore capacity separately per dependency.
+Bound the upstream queue as well as acquisition time.
+Match HTTPX and SQLAlchemy pools to the permitted concurrency.
+Release acquired permits in finally and propagate task
+cancellation.
+
+### S58 · C# — .NET Concurrency and DI Safety
+
+Keep singleton services free of request state.
+Resolve scoped dependencies per concurrent operation.
+Await all operations before disposing their owning scopes and
+propagate cancellation through each branch.
+
 ## Trade-offs
 
 Reserved capacity protects critical traffic but can sit idle.
 
 ## Verification Signals
 
-Stall search until its quota fills. Check that order writes still meet their latency objective.
+Exhaust one dependency while sending control traffic to another.
+Check that waiting, rejected and running work stay within limits
+after cancellations.
 
 ## Anti-Patterns
 

@@ -1,5 +1,12 @@
 def next_stage(deaths, permanent=False):
     delays = ("delay.5s", "delay.30s", "delay.120s")
-    attempts = sum(d["count"] for d in deaths
-                   if d["reason"] == "expired" and d["queue"] in delays)
-    return "orders.dlq" if permanent or attempts >= len(delays) else delays[attempts]
+    stage = 0
+    for entry in deaths or ():
+        if not isinstance(entry, dict):
+            continue
+        queue = entry.get("queue")
+        if queue in delays:
+            stage = max(stage, delays.index(queue) + 1)
+    if permanent or stage == len(delays):
+        return "orders.dlq"
+    return delays[stage]

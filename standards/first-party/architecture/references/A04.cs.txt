@@ -1,0 +1,10 @@
+using CSharpFunctionalExtensions;
+public sealed record Quantity
+{
+    public int Units { get; }
+    private Quantity(int units) => Units = units;
+    public static Result<Quantity, DomainError> Create(int units) =>
+        units > 0 ? Result.Success<Quantity, DomainError>(new Quantity(units))
+        : Result.Failure<Quantity, DomainError>(
+            DomainError.Validation("invalid_quantity", "Quantity must be positive.", "units"));
+}

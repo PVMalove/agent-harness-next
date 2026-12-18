@@ -1,8 +1,11 @@
 ---
 id: A61
 title: BFF and Client Edge
-audience: [architect, code-review]
-languages: [any]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
 technologies: []
 tier: production
 maturity: reference
@@ -10,34 +13,87 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/architecture/references/A61.py.txt
     kind: code
-related: [A51]
+  - repo: PVMalove/agent-harness-next
+    path: standards/first-party/architecture/references/A61.cs.txt
+    kind: code
+related:
+  - A51
 ---
 # BFF and Client Edge
 
 ## Scope
 
-Web and native clients need different representations or credentials.
+Web and native clients need different representations or
+credentials.
 
 ## Normative Rules
 
-1. Aggregate reads within one deadline.
-2. Limit additional retry traffic to 5% of original calls in the specified window.
+1. Put client-specific session management and aggregation at the
+   edge.
+2. Keep order rules, prices and resource authorization with the
+   owning services.
 
 ## Boundary Constraints
 
-Use protected cookies, CSRF checks and authenticated session encryption for web clients. Validate native bearer tokens separately.
+For web traffic use an HttpOnly session cookie, CSRF checks and
+authenticated encryption for server-side session material.
+For mobile traffic validate bearer credentials.
+Split essential data from optional enrichment and cap read retries
+at five percent.
 
 ## Example
 
-[View Python example for A61](references/A61.py.txt)
+[Python](references/A61.py.txt) · [C#](references/A61.cs.txt)
+
+### Partial page assembly
+
+#### Arrange
+
+Identify the components required for a valid page and optional
+sections that may degrade.
+Allocate a common request deadline.
+
+#### Exercise the boundary
+
+Delay an optional dependency, then repeat with a required dependency
+delayed.
+Record the response and downstream attempt count.
+
+#### Inspect the outcome
+
+Only the documented optional section can disappear on timeout.
+Required failures use the public error contract and stop remaining
+unnecessary work.
+
+### S52 · C# — ASP.NET Core Storefront BFF
+
+Separate browser session handling from mobile bearer authentication.
+Exchange credentials for the downstream audience.
+Bound fan-out by the incoming deadline and charge retries to a
+shared rolling budget.
+
+### A51 · HTTP Edge and Gateway
+
+Apply forwarded headers before selecting rate partitions.
+Distinguish cacheable reads, search, strict writes, file upload and
+webhook ingestion.
+Return retry advice only for the quota that rejected the request.
+
+Send traffic for two clients behind a proxy.
+Exhaust search quota, then check login and checkout independently.
+Repeat with a forged forwarding chain from an untrusted peer.
 
 ## Trade-offs
 
-Client-specific edges reduce round trips but duplicate compatibility work.
+Client-specific edges reduce round trips but duplicate compatibility
+work.
 
 ## Verification Signals
 
-For 200 original calls, allow at most 10 retries. Reject a cookie mutation without CSRF proof.
+Make an optional dependency fail, then fail a required authorization
+check.
+Only the former permits a degraded response.
+Count original reads and retries over the same window.
 
 ## Anti-Patterns
 

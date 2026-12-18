@@ -1,8 +1,29 @@
 using CSharpFunctionalExtensions;
-public sealed record Error(string Code);
-public static class Quantities
+
+// DomainError is the shared domain error type. HTTP is deliberately absent.
+public sealed record OperationId
 {
-    public static Result<int, Error> Parse(int value) => value > 0
-        ? Result.Success<int, Error>(value)
-        : Result.Failure<int, Error>(new Error("invalid_quantity"));
+    public Guid Value { get; }
+    private OperationId(Guid value) => Value = value;
+
+    public static Result<OperationId, DomainError> Create(Guid value)
+    {
+        if (value == Guid.Empty)
+            return Result.Failure<OperationId, DomainError>(
+                DomainError.Validation("invalid_operation_id", "An operation ID is required.", "operationId"));
+
+        return Result.Success<OperationId, DomainError>(new OperationId(value));
+    }
+}
+
+public static class OperationProjection
+{
+    public static Result<string, DomainError> ToRouteSegment(Guid raw)
+    {
+        var parsed = OperationId.Create(raw);
+        if (parsed.IsFailure)
+            return Result.Failure<string, DomainError>(parsed.Error);
+
+        return Result.Success<string, DomainError>(parsed.Value.Value.ToString("D"));
+    }
 }

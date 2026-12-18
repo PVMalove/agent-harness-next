@@ -1,8 +1,11 @@
 ---
 id: S53
 title: C# — OIDC, JWKS and Token Exchange
-audience: [developer, code-review]
-languages: [csharp]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
 technologies: []
 tier: production
 maturity: reference
@@ -10,8 +13,11 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S53.cs.txt
     kind: code
-implements: [A64, A14]
-related: [C06]
+implements:
+  - A64
+  - A14
+related:
+  - C06
 ---
 # C# — OIDC, JWKS and Token Exchange
 
@@ -21,18 +27,79 @@ A .NET service validates OIDC credentials and delegates access.
 
 ## Implementation Rules
 
-1. Use trusted metadata and JWKS with issuer, audience, algorithm and lifetime validation.
-2. Exchange tokens for the specific resource.
-3. Bind an internal HMAC proof to owner, operation, timestamp and a single-use nonce.
+1. Validate issuer, audience, lifetime and signature before using
+   claims.
+2. Cache discovery metadata and signing keys through the configured
+   authority.
+3. Exchange the validated token only for an allowed target audience.
 
 ## Good Example
 
+Rotating a signing key may require a bounded metadata refresh.
+If the key still cannot be resolved, reject the token before invoking
+the downstream service.
+
 [View C# example for S53](references/S53.cs.txt)
+
+### Issuer key rotation
+
+#### Arrange
+
+Start with a cached validation key and a trusted issuer.
+Rotate to a new signing key while existing tokens remain in flight.
+
+#### Exercise the boundary
+
+Present a token with the new key ID and a second token naming an unknown
+issuer.
+Observe discovery and exchange calls.
+
+#### Inspect the outcome
+
+Refresh only trusted metadata within the configured limits.
+Reject unresolved credentials before exchange and verify the audience of
+the issued token.
+
+### A64 · OIDC Token Exchange and Zero Trust
+
+For delegation exchange credentials for a narrower audience.
+Validate the target and authorized party.
+For a signed ownership barrier verify the agreed canonical fields,
+compare the MAC in constant time and enforce freshness separately.
+
+Rotate keys under concurrent requests.
+Reject wrong audience, untrusted issuer, expired delegated access and a
+modified barrier.
+Check key refresh traffic stays bounded.
+
+### A14 · Service Security
+
+Separate browser session validation from delegated service credentials.
+Verify signed tokens locally against trusted issuer keys.
+Bind any owner proof to the intended operation and reject replay under
+the project's nonce policy.
+
+Test a valid signature with the wrong audience, an absent scope and a
+forged actor header.
+Reject all before data mutation.
+
+### Review against A64
+
+Derive the trust boundary from issuer, audience, authorized party and
+operation.
+Verify signed access tokens locally using a bounded cache of trusted
+keys.
+Serialize refreshes for unknown keys.
+
+Local key caches reduce latency but require bounded refresh on rotation.
 
 ## Anti-Pattern
 
-Selecting a JWKS endpoint from an unverified token or using an owner proof instead of audience validation.
+Selecting a JWKS endpoint from an unverified token or using an owner
+proof instead of audience validation.
 
 ## Verification
 
-Supply signing keys from the configured authority. Rotate a key and reject wrong audience, expired credentials and a repeated HMAC-SHA256 nonce.
+Exercise a wrong audience, expired token and key rotation.
+Check that the outbound token is scoped to its recipient and absent from
+traces.

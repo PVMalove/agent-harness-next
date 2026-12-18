@@ -1,16 +1,21 @@
 ---
 id: A60
 title: Container Orchestration with Kubernetes
-audience: [architect, code-review]
-languages: [any]
-technologies: [kubernetes]
+audience:
+  - architect
+  - code-review
+languages:
+  - any
+technologies:
+  - kubernetes
 tier: production
 maturity: reference
 evidence:
   - repo: PVMalove/agent-harness-next
     path: issues/834
     kind: spec
-related: [A34]
+related:
+  - A34
 ---
 # Container Orchestration with Kubernetes
 
@@ -20,12 +25,16 @@ Kubernetes manages replicas and rollout order.
 
 ## Normative Rules
 
-1. Set resource requests, startup and readiness probes, and a shutdown budget.
-2. Apply migrations in a serialized PreSync job.
+1. Map each long-running host to a workload and each migration to a
+   one-shot PreSync job.
+2. Define readiness, liveness and startup budgets separately.
 
 ## Boundary Constraints
 
-Use NetworkPolicy for traffic boundaries. Coordinate HPA limits, topology spread and a disruption budget with available capacity.
+Plan HPA maximum replicas against pool capacity.
+Set resource requests, placement constraints, disruption budgets and
+default-deny network policies with required egress.
+Include preStop time in the termination budget.
 
 ## Example
 
@@ -36,13 +45,57 @@ spec:
     matchLabels: {app: orders}
 ```
 
+### Termination during rollout
+
+#### Arrange
+
+Observe a ready pod with an active request and an in-flight delivery.
+Start a rolling replacement under normal traffic.
+
+#### Exercise the boundary
+
+Trigger termination and record endpoint withdrawal, last accepted
+request and worker shutdown.
+Compare the total with the grace period.
+
+#### Inspect the outcome
+
+Admitted work completes or remains recoverable.
+Inspect connection peaks while retiring and replacement pods overlap.
+
+### S48 · C# — Kubernetes Deployment
+
+Render independent workloads for API and background roles.
+Run schema work through a migration job.
+Match probes, resource requests and shutdown deadlines to each host.
+
+### P44 · Python — Service Deployment on Kubernetes
+
+Define separate API, migration and worker workloads.
+Match probes to the actual FastAPI routes, set resource requests and
+bound HPA maximum replicas by the shared pool budget.
+Mount only the role's secrets.
+Reserve termination time for preStop and resource cleanup.
+
+### C15 · Container Hardening and Graceful Shutdown
+
+Drop unused capabilities and run the production container as a non-root
+user.
+Mount explicit writable locations.
+On termination stop intake, remove readiness, drain bounded work, flush
+completed outcomes and release resources.
+Count preStop time in the grace period.
+
 ## Trade-offs
 
-Strict placement protects against node failure but can leave pods pending.
+Strict placement protects against node failure but can leave pods
+pending.
 
 ## Verification Signals
 
-Drain a node during rollout. Confirm that ready capacity stays sufficient and in-flight work finishes before termination.
+Render production values and compare workloads with image targets.
+Drain a node during rollout, stop a worker mid-job and check a missing
+egress rule fails observably.
 
 ## Anti-Patterns
 

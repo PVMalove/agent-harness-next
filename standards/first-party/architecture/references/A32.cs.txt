@@ -1,0 +1,16 @@
+using System.Diagnostics;
+static async Task Relay(OutboxRow row, ActivitySource source, IBroker broker,
+    CancellationToken cancellationToken)
+{
+    bool valid = ActivityContext.TryParse(row.TraceParent, row.TraceState, out var parent);
+    using var span = source.StartActivity("publish_message", ActivityKind.Producer, parent);
+    var headers = new Dictionary<string, string>();
+    var id = span?.Id ?? (valid ? row.TraceParent : null);
+    if (id is not null)
+    {
+        headers["traceparent"] = id;
+        if ((span?.TraceStateString ?? row.TraceState) is string state)
+            headers["tracestate"] = state;
+    }
+    await broker.SendAsync(row.Body, headers, cancellationToken);
+}

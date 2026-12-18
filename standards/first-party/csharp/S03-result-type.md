@@ -1,8 +1,11 @@
 ---
 id: S03
 title: C# — Result Type
-audience: [developer, code-review]
-languages: [csharp]
+audience:
+  - developer
+  - code-review
+languages:
+  - csharp
 technologies: []
 tier: core
 maturity: reference
@@ -10,8 +13,10 @@ evidence:
   - repo: PVMalove/agent-harness-next
     path: standards/first-party/csharp/references/S03.cs.txt
     kind: code
-implements: [A06]
-related: [C06]
+implements:
+  - A06
+related:
+  - C06
 ---
 # C# — Result Type
 
@@ -21,13 +26,62 @@ A command can fail for an expected business reason.
 
 ## Implementation Rules
 
-1. Use a typed Result and stable Error codes.
-2. Keep technical exceptions distinct from domain failures.
-3. Translate results at the transport boundary.
+1. Represent an expected rejection with a DomainError from the owning
+   domain or application error catalog. Give it a stable Code, safe
+   Description, ErrorType and, for field errors, InvalidField.
+2. Return `CSharpFunctionalExtensions.Result<T, DomainError>` for a value
+   and `UnitResult<DomainError>` for a command without a payload. Use
+   IsFailure before accessing Error and read Value only on success.
+3. Preserve the original error when mapping a successful domain object
+   to a view. A missing record and a rejected transition are separate
+   outcomes. Never turn either into a default Guid or a Boolean.
+4. Let unexpected storage faults and caller cancellation propagate to
+   their technical boundaries. Map expected errors to HTTP once in the
+   host, using the shared error mapper in S08.
 
 ## Good Example
 
-[View C# example for S03](references/S03.cs.txt)
+For account deactivation the success value is the operation ID.
+The account may still be active until reconciliation finishes.
+A missing user maps to NotFound.
+An operation incompatible with the current state maps to Conflict.
+A timeout while loading the user establishes neither condition.
+
+[Construct a typed identifier and propagate its error](references/S03.cs.txt)
+
+The command in S04 consumes typed results.
+S20 validates the command before dispatch.
+S08 converts the result into a wire response.
+
+### A successful empty value
+
+#### Arrange
+
+Use a command that reports whether it changed a preference.
+Set the preference twice to the same value.
+
+#### Exercise the boundary
+
+Compare the second result with a forbidden change and an unavailable
+store.
+Only one of these outcomes is an expected rejection.
+
+#### Inspect the outcome
+
+Check the success flag before reading the payload.
+Preserve false on the second call, the rejection code on denial and the
+exception on outage.
+
+### A06 · Result and Errors
+
+A repeat that the contract defines as idempotent can return the original
+ID or a successful unchanged flag.
+A conflicting reuse of a key returns a typed rejection.
+A lost response leaves the outcome unknown.
+
+Pass a successful false value through the adapter.
+Verify it is not classified as a failure.
+Change the display language and verify the machine code stays stable.
 
 ## Anti-Pattern
 
@@ -35,4 +89,12 @@ Catching a database timeout and returning a product_missing error.
 
 ## Verification
 
-Verify both result branches and check that a failing repository produces the technical failure response.
+Pass an empty identifier and assert the exact code, field and error type
+without parsing the description.
+Pass a valid identifier and compare the returned value to the input.
+Simulate a missing user, a state conflict, a storage exception and
+cancellation.
+Verify each takes a distinct path.
+For an idempotent operation, document whether a repeat yields the
+original operation ID or a conflict.
+Do not infer that choice from a Boolean.
