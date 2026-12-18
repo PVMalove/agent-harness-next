@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import re
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from harness.health.isolated_runner import command_for, valid_test_id
 from harness.orchestration.core import config as core_config
@@ -83,8 +83,14 @@ def validate_report(report: JsonObject, dispatch: JsonObject, repo: Path | None)
             "report red_test as an object with exactly path and test_id",
         )
     path, test_id = red_test["path"], red_test["test_id"]
-    if not isinstance(path, str) or not any(
-        fnmatchcase(path, pattern) for pattern in test_paths
+    # fnmatchcase lets "tests/../src/x.py" match "tests/**"; only a normalized relative path counts.
+    if (
+        not isinstance(path, str)
+        or path != PurePosixPath(path).as_posix()
+        or "\\" in path
+        or path.startswith("/")
+        or ".." in PurePosixPath(path).parts
+        or not any(fnmatchcase(path, pattern) for pattern in test_paths)
     ):
         raise _refuse(
             f"red_test.path {path!r} lies outside the project test paths {test_paths}",
