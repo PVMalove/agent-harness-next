@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import cast
 from unittest import mock
 
@@ -32,7 +33,9 @@ class BugfixBatchBase(CoordinatorRetryRoutingBase):
         project = self.repo / ".harness" / "project.json"
         data = json.loads(project.read_text(encoding="utf-8"))
         data["test_paths"] = ["tests/**"]
-        data["test_runner"] = {"command": ["python3", "-m", "pytest", "{test_id}"]}
+        data["test_runner"] = {
+            "command": [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "{test_id}"]
+        }
         project.write_text(json.dumps(data), encoding="utf-8")
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-m", "diagnostician")
@@ -91,3 +94,19 @@ class BugfixBatchBase(CoordinatorRetryRoutingBase):
         }
         fields.update(overrides)
         return self._base_report(brief, "diagnostician", **fields)
+
+    def _red_test(self, batch_id: str) -> JsonObject:
+        return coordinator.run_red_test(self._args(batch=batch_id))
+
+    def _submitted_diagnosis(self, body: str, target: str = TARGET) -> tuple[str, JsonObject]:
+        """A bugfix batch whose diagnostician committed ``body`` as the red test and reported it."""
+        batch_id = cast(str, self._create_bugfix_batch(target)["batch_id"])
+        brief = self._diagnostician(batch_id)
+        commit = self._commit_test(body)
+        self._submit(brief["dispatch_id"], self._diagnostician_report(brief, commit))
+        return batch_id, brief
+
+
+RED_BODY = "def test_bug():\n    assert 1 + 1 == 3\n"
+GREEN_BODY = "def test_bug():\n    assert 1 + 1 == 2\n"
+BROKEN_BODY = "import module_that_does_not_exist\n\n\ndef test_bug():\n    pass\n"

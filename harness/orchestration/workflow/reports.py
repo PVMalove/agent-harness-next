@@ -34,6 +34,7 @@ from harness.orchestration.core.config import (
     _reject_sensitive,
 )
 from harness.orchestration.core.constants import (
+    PLANNING_ROLES,
     BATCH_WRITER_ROLES,
     CHECKPOINT_INPUT_FIELDS,
     CHECKPOINT_NO_CONTEXT_PACKAGE,
@@ -129,6 +130,7 @@ from harness.orchestration.workflow import carried_items
 from harness.orchestration.workflow import failure_domains
 from harness.orchestration.workflow.fix_forward import FixForwardHistory
 from harness.orchestration.workflow import commit_plan as plan_rules
+from harness.orchestration.workflow import red_test
 from harness.orchestration.workflow import rebase
 from harness.orchestration.workflow import rebaser
 from harness.orchestration.workflow import resolver_state
@@ -1699,9 +1701,9 @@ def _validate_reported_commit_plan(
         return
     from harness.orchestration.workflow import commit_plan as plan_rules
 
-    if dispatch.get("role") != "architect":
+    if dispatch.get("role") not in PLANNING_ROLES:
         raise CoordinatorError(
-            "only an architect completion report carries commit_plan",
+            "only an architect or diagnostician completion report carries commit_plan",
             remedy="drop commit_plan from the completion report",
         )
     plan = plan_rules.pinned_plan(
@@ -1761,9 +1763,9 @@ def _validate_context_seeds(
             f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID
         )
 
-    if dispatch.get("role") != "architect":
+    if dispatch.get("role") not in PLANNING_ROLES:
         raise refuse(
-            "only an architect completion report carries context_seeds",
+            "only an architect or diagnostician completion report carries context_seeds",
             "drop context_seeds from the completion report",
         )
     seeds = report["context_seeds"]
@@ -1889,6 +1891,7 @@ def _validate_report(
     _validate_incomplete_items(report, role)
     _validate_reported_commit_plan(report, dispatch, allowed_paths)
     _validate_context_seeds(report, dispatch, repo)
+    red_test.validate_report(report, dispatch, repo)
     for field in ("output", "next_coordinator_action"):
         if not _non_empty(report[field]):
             raise CoordinatorError(

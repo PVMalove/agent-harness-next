@@ -585,6 +585,14 @@ def build_parser(
         "--reason", required=True, help="evidence that no implementation is required"
     )
     batch_not_required.set_defaults(handler=handlers.mark_batch_not_required)
+    batch_red_test = batch_commands.add_parser(
+        "red-test",
+        help="run the red_test of the pending diagnostician report of a bugfix batch in a "
+        "clean-room checkout of its commit and record the result (ADR 0052)",
+    )
+    _common(batch_red_test)
+    batch_red_test.add_argument("--batch", required=True)
+    batch_red_test.set_defaults(handler=handlers.run_red_test)
     decide = batch_commands.add_parser("decide")
     _common(decide)
     decide.add_argument("--batch", required=True)

@@ -8,6 +8,7 @@ read-only role on the same candidate; anything about the code itself goes back t
 from __future__ import annotations
 
 import argparse
+import hashlib
 from functools import partial
 from pathlib import Path
 from typing import cast
@@ -30,6 +31,7 @@ from harness.orchestration.core.report_evidence import (
     evidence_is_none,
 )
 from harness.orchestration.core.constants import (
+    PLANNING_ROLES,
     BATCH_WRITER_ROLES,
     batch_writer_role,
     FailureDomain,
@@ -92,6 +94,7 @@ from harness.orchestration.workflow.failure_domains import Failure
 from harness.orchestration.workflow import commit_plan as plan_rules
 from harness.orchestration.workflow import rebase
 from harness.orchestration.workflow import rebaser
+from harness.orchestration.workflow import red_test
 from harness.orchestration.workflow import resolver_state
 from harness.orchestration.workflow import supersede
 from harness.orchestration.workflow import scope_extension
@@ -529,6 +532,9 @@ def spends_developer_budget(routing: JsonObject) -> bool:
     that is not a ``tooling-retry`` and whose failure domain is ``code_test`` (or has none).
 
     The one predicate ``batch decide`` and the auto policy share, so the budget stops agree."""
+    if routing["route"] == RecoveryRoute.DIAGNOSE_RETRY:
+        # A new diagnosis of a bugfix batch spends the developer budget (ADR 0052).
+        return True
     return (
         routing["next_action"] == "developer-retry"
         and routing["route"] != "tooling-retry"
@@ -545,12 +551,20 @@ def _developer_retry_count(batch: JsonObject) -> int:
         1
         for decision in batch.get("coordinator_decisions", [])
         if decision.get("decision") in DEVELOPER_RETRY_DECISIONS
-        and decision.get("next_role") == batch_writer_role(batch)
-        and not (
-            isinstance(decision.get("routing"), dict)
-            and decision["routing"].get("route") == "tooling-retry"
+        and (
+            (
+                decision.get("next_role") == batch_writer_role(batch)
+                and not (
+                    isinstance(decision.get("routing"), dict)
+                    and decision["routing"].get("route") == "tooling-retry"
+                )
+                and _spends_developer_retry(decision.get("routing"))
+            )
+            or (
+                isinstance(decision.get("routing"), dict)
+                and decision["routing"].get("route") == RecoveryRoute.DIAGNOSE_RETRY
+            )
         )
-        and _spends_developer_retry(decision.get("routing"))
     )
 
 
@@ -924,6 +938,8 @@ def _retry_routing(
             if stage == "developer"
             else rebaser.REBASE_NEXT_ACTION
             if stage == rebaser.REBASER_ROLE
+            else "diagnose"
+            if stage == "diagnostician"
             else stage
         )
         route = RecoveryRoute.TOOLING_RETRY
@@ -945,6 +961,12 @@ def _retry_routing(
     elif stage == "architect":
         next_action, route = "architect", RecoveryRoute.ARCHITECT_RETRY
         outcome_sentence = "a new architect dispatch runs; no developer starts before an architect report is accepted"
+    elif stage == "diagnostician":
+        next_action, route = "diagnose", RecoveryRoute.DIAGNOSE_RETRY
+        outcome_sentence = (
+            "a new diagnostician dispatch runs and spends one developer retry; no developer "
+            "starts before a confirm-cause decision is accepted"
+        )
     elif (
         stage == resolver_state.RESOLVER_ROLE
         and (report.get("resolver") or {}).get("cause") != "task-defect"
@@ -999,6 +1021,7 @@ def _retry_routing(
         "reason_category": RetryReason(category),
         "next_role": {
             "developer-retry": "developer",
+            "diagnose": "diagnostician",
             resolver_state.RESOLVER_NEXT_ACTION: resolver_state.RESOLVER_ROLE,
             rebaser.REBASE_NEXT_ACTION: rebaser.REBASER_ROLE,
         }.get(next_action, next_action),
@@ -1294,7 +1317,7 @@ def _pinned_commit_plan(
             if args.decision == "accept"
             else None
         )
-    if args.decision != "accept" or report.get("role") != "architect":
+    if args.decision != "accept" or report.get("role") not in PLANNING_ROLES:
         raise CoordinatorError(
             "--commit-plan-file is only valid when accepting an architect report",
             remedy="drop --commit-plan-file, or pass it with --decision accept on the pending architect report",
@@ -1309,7 +1332,7 @@ def accepted_commit_plan(
     own ``commit_plan``; when both are given they must agree. ``None`` when neither is."""
     reported = (
         _pin_commit_plan(batch, {"commit_plan": report["commit_plan"]})
-        if report.get("role") == "architect" and "commit_plan" in report
+        if report.get("role") in PLANNING_ROLES and "commit_plan" in report
         else None
     )
     if document is None:
@@ -1628,6 +1651,12 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 "a non-completed role report cannot be accepted or warning-overridden",
                 remedy="only accept or warning-override a completed role report",
             )
+        red_record = (
+            red_test.require_red(batch, pending[0])
+            if report.get("role") == red_test.ROLE
+            and args.decision in {"accept", "override-warning", "accept-conditional"}
+            else None
+        )
         if getattr(args, "narrowed", False) and args.decision != "retry":
             raise CoordinatorError(
                 "--narrowed is only valid with --decision retry",
@@ -1910,6 +1939,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         if pinned_plan is not None:
             batch["commit_plan"] = pinned_plan
             decision["commit_plan_sha256"] = plan_rules.plan_sha256(pinned_plan)
+        if red_record is not None:
+            # The accept of a diagnostician report is the confirm-cause decision (ADR 0052).
+            decision["cause_confirmation"] = cause_confirmation(
+                red_record, getattr(args, "_cause_confirmation", None)
+            )
         if (
             developer_scope
             and args.decision == "override-warning"
@@ -2005,6 +2039,9 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 resolver_state.record_resolution(
                     ledger, repo, root, batch, report, config
                 )
+            elif report["role"] == red_test.ROLE:
+                # The confirmed cause starts the first developer at the reported commit.
+                batch["next_action"] = "developer"
             elif report["role"] == "architect":
                 # A superseding batch whose start commit needs a rebase starts with a
                 # developer-retry (issue #506); every other batch with the initial developer.
@@ -2077,9 +2114,58 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             if batch.get("state") == "paused"
             else _decision_audit(pending[0], decision, approver),
         )
+        _move_bugfix_stage_after(ledger, batch, report, decision, routing)
         if args.decision == "abandon":
             _discard_batch_leftovers(repo, ledger, batch, abandoned)
     return batch
+
+
+def cause_confirmation(red_record: JsonObject, auto: JsonObject | None) -> JsonObject:
+    """``decision.cause_confirmation`` of an accepted diagnostician report: a human accept, or
+    the auto policy's accept with its ticket-RCA evidence (``auto``)."""
+    confirmation: JsonObject = {
+        "mode": "human",
+        "red_test_check": hashlib.sha256(
+            utils._canonical(red_record).encode("utf-8")
+        ).hexdigest(),
+        "rca_match": None,
+    }
+    if auto is not None:
+        confirmation.update({"mode": "auto", **auto})
+    return confirmation
+
+
+def _move_bugfix_stage_after(
+    ledger: LifecycleLedger,
+    batch: JsonObject,
+    report: JsonObject,
+    decision: JsonObject,
+    routing: JsonObject | None,
+) -> None:
+    """Move the bugfix stage after a decision on a diagnostician report: its accept confirms the
+    cause (``confirm-cause`` to ``developer``); a human retry of a red report rewinds the stage to
+    ``diagnose`` with the decision's approval and note (ADR 0052)."""
+    if report.get("role") != red_test.ROLE or batch.get("bugfix_stage") != "confirm-cause":
+        return
+    from harness.orchestration.workflow.bugfix import move_stage_locked
+
+    if "cause_confirmation" in decision:
+        move_stage_locked(ledger, batch, "developer", approver=None, reason=None)
+    elif (
+        isinstance(routing, dict)
+        and routing.get("route") == RecoveryRoute.DIAGNOSE_RETRY
+        and not str(decision["approved_by"]).startswith("policy:")
+    ):
+        move_stage_locked(
+            ledger,
+            batch,
+            "diagnose",
+            approver={
+                "approved_by": decision["approved_by"],
+                "approved_at": decision["approved_at"],
+            },
+            reason=str(decision["note"]),
+        )
 
 
 def _decision_audit(
