@@ -54,8 +54,7 @@ required durability contract.
 ```lua
 local n = tonumber(ARGV[1])
 local left = tonumber(redis.call('GET', KEYS[1]))
-if not n or n < 1 or n % 1 
-= 0 then return -1 end
+if not n or n < 1 or n % 1 ~= 0 then return -1 end
 if not left or left < n then return 0 end
 redis.call('DECRBY', KEYS[1], ARGV[1])
 return 1
