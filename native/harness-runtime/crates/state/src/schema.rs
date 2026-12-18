@@ -131,18 +131,20 @@ macro_rules! execution_state_column {
     };
 }
 
-/// The bugfix columns of a batch (ADR 0052, section 1): `kind` names `BATCH_KINDS`, and a batch
-/// with a kind, and only such a batch, names its stage of `BUGFIX_STAGES`. The same text creates
-/// the columns and adds them to a store of version 8.
+/// The bugfix columns of a batch (ADR 0052, section 1): a batch of the kind `bugfix`, and only
+/// such a batch, names its stage of `BUGFIX_STAGES`. `kind` is shared with the resolver batch
+/// (`kind: resolver`), so its column has no closed list of its own. The same text creates the
+/// columns and adds them to a store of version 8.
 macro_rules! batch_kind_column {
     () => {
-        "kind TEXT CHECK (kind IS NULL OR kind IN ('bugfix'))"
+        "kind TEXT"
     };
 }
 
 macro_rules! batch_bugfix_stage_column {
     () => {
-        "bugfix_stage TEXT CHECK ((kind IS NULL) = (bugfix_stage IS NULL) AND (bugfix_stage IS NULL
+        "bugfix_stage TEXT CHECK ((COALESCE(kind, '') = 'bugfix') = (bugfix_stage IS NOT NULL)
+        AND (bugfix_stage IS NULL
         OR bugfix_stage IN ('diagnose', 'confirm-cause', 'developer', 'code-review', 'changelog',
                             'qa', 'publish', 'release-gate')))"
     };

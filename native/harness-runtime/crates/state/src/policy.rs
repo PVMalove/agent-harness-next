@@ -945,6 +945,8 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
         "communication_policy",
         "allowed_paths",
         "writer_role",
+        // ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
+        "bugfix",
     ] {
         if batch.contains_key(key) != plan.contains_key(key) {
             return fail("batch record is incomplete");
@@ -957,10 +959,12 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
                 .as_str()
                 .is_some_and(|role| BATCH_WRITER_ROLES.contains(&role))
         })
+        || field(batch, "bugfix") != field(plan, "bugfix")
+        || (field(batch, "kind").as_str() == Some("bugfix"))
+            != (field(plan, "kind").as_str() == Some("bugfix"))
     {
         return fail("batch record does not match its immutable plan");
     }
-    crate::bugfix::check_plan(batch, plan)?;
     let current: Vec<&str> = PLAN_FIELDS.to_vec();
     let before_scope: Vec<&str> = PLAN_FIELDS
         .iter()

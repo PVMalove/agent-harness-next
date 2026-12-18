@@ -1,21 +1,21 @@
-//! The bugfix batch (ADR 0052, section 1): its shape, its stage machine and its binding to the
-//! immutable plan. `harness/orchestration/ledger/state_machine.py` (`BugfixStageMachine`) and
+//! The bugfix batch (ADR 0052, section 1): its shape and its stage machine; `policy.rs`
+//! (`immutable_plan`) binds `kind` and `bugfix` to the immutable plan. `harness/orchestration/ledger/state_machine.py` (`BugfixStageMachine`) and
 //! `ledger/records.py` hold the same rules; a batch without `kind` passes every check unchanged.
 
 use serde_json::{Map, Value};
 
 use crate::vocabulary::{
-    BATCH_KINDS, BUGFIX_ADVANCE_FIELDS, BUGFIX_FIELDS, BUGFIX_HOTFIX_TARGET_PREFIX,
-    BUGFIX_QA_SCOPES, BUGFIX_REWIND_FIELDS, BUGFIX_REWIND_STAGES, BUGFIX_STAGES,
-    BUGFIX_TARGET_PREFIXES, CLOSED_BATCH_STATES,
+    BATCH_KINDS, BUGFIX_ADVANCE_FIELDS, BUGFIX_FIELDS, BUGFIX_QA_SCOPES, BUGFIX_REWIND_FIELDS,
+    BUGFIX_REWIND_STAGES, BUGFIX_STAGES, BUGFIX_TARGET_PREFIXES, CLOSED_BATCH_STATES,
 };
 
 type Object = Map<String, Value>;
 /// A failed check names what is wrong, in the words of the Python validator.
 type Check = std::result::Result<(), String>;
 
-/// The fields a bugfix batch names together, or an ordinary batch none of.
-const BUGFIX_RECORD_FIELDS: [&str; 3] = ["kind", "bugfix", "bugfix_stage"];
+/// `BUGFIX_HOTFIX_TARGET_PREFIX`: the target prefix of a hotfix (ADR 0053), whose stages end at
+/// `release-gate`.
+pub const BUGFIX_HOTFIX_TARGET_PREFIX: &str = "release/";
 
 fn fail<T>(message: impl Into<String>) -> std::result::Result<T, String> {
     Err(message.into())
@@ -72,28 +72,32 @@ fn target_of(record: &Object) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-/// The shape of a batch: an ordinary batch names none of the bugfix fields, a bugfix batch names
-/// all three with their closed vocabularies.
+/// Whether `batch` names `kind: bugfix`. Another `kind` (a resolver batch) is no bugfix field.
+fn is_bugfix_kind(batch: &Object) -> bool {
+    batch
+        .get("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| BATCH_KINDS.contains(&kind))
+}
+
+/// The shape of a batch: an ordinary batch names neither `kind: bugfix` nor `bugfix` nor
+/// `bugfix_stage`, a bugfix batch names all three with their closed vocabularies.
 ///
 /// # Errors
 /// The first field that breaks the shape.
 pub fn check_shape(batch: &Object) -> Check {
-    let present = BUGFIX_RECORD_FIELDS
-        .iter()
-        .filter(|key| batch.contains_key(**key))
-        .count();
-    if present == 0 {
+    let present = [
+        is_bugfix_kind(batch),
+        batch.contains_key("bugfix"),
+        batch.contains_key("bugfix_stage"),
+    ];
+    if !present.contains(&true) {
         return Ok(());
     }
-    if present != BUGFIX_RECORD_FIELDS.len() {
-        return fail("batch kind, bugfix and bugfix_stage are present together or not at all");
-    }
-    if !batch
-        .get("kind")
-        .and_then(Value::as_str)
-        .is_some_and(|kind| BATCH_KINDS.contains(&kind))
-    {
-        return fail("batch kind is not a known batch kind");
+    if present.contains(&false) {
+        return fail(
+            "batch kind 'bugfix', bugfix and bugfix_stage are present together or not at all",
+        );
     }
     let Some(bugfix) = batch.get("bugfix").and_then(Value::as_object) else {
         return fail("batch bugfix is not an object");
@@ -143,14 +147,17 @@ fn non_empty_text(value: Option<&Value>) -> bool {
         .is_some_and(|text| !text.trim().is_empty())
 }
 
-/// A replaced batch: `kind` and `bugfix` never change, and a change of `bugfix_stage` is one move
-/// of the stage machine that `decision.bugfix_stage` names; an unchanged stage carries no such
-/// key.
+/// A replaced batch: `kind: bugfix` and `bugfix` never change, and a change of `bugfix_stage` is
+/// one move of the stage machine that `decision.bugfix_stage` names; an unchanged stage carries
+/// no such key. Another `kind` (a resolver batch) is no bugfix field.
 ///
 /// # Errors
 /// The first rule the replacement breaks.
 pub fn check_replace(before: &Object, after: &Object, decision: Option<&Value>) -> Check {
-    if before.get("kind") != after.get("kind") || before.get("bugfix") != after.get("bugfix") {
+    if before.get("bugfix") != after.get("bugfix")
+        || ((is_bugfix_kind(before) || is_bugfix_kind(after))
+            && before.get("kind") != after.get("kind"))
+    {
         return fail("batch kind and bugfix are immutable");
     }
     check_shape(after)?;
@@ -205,22 +212,6 @@ pub fn check_replace(before: &Object, after: &Object, decision: Option<&Value>) 
     Ok(())
 }
 
-/// A batch and its immutable plan name the same `kind` and `bugfix`, or neither names them.
-///
-/// # Errors
-/// A field present in one record only, or with another value.
-pub fn check_plan(batch: &Object, plan: &Object) -> Check {
-    for key in ["kind", "bugfix"] {
-        if batch.contains_key(key) != plan.contains_key(key) {
-            return fail("batch record is incomplete");
-        }
-        if batch.get(key) != plan.get(key) {
-            return fail("batch record does not match its immutable plan");
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,22 +248,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    fn object(value: Value) -> Object {
-        value.as_object().cloned().unwrap_or_default()
-    }
-
-    #[test]
-    fn a_plan_names_the_kind_and_bugfix_of_its_batch_or_neither() {
-        let bugfix = serde_json::json!({"qa_scope": "full", "target": "integration/x"});
-        let batch = object(serde_json::json!({"kind": "bugfix", "bugfix": bugfix}));
-        assert_eq!(check_plan(&batch, &batch.clone()), Ok(()));
-        assert_eq!(check_plan(&Object::new(), &Object::new()), Ok(()));
-        assert!(check_plan(&batch, &Object::new()).is_err());
-        let other = object(serde_json::json!({"kind": "bugfix",
-            "bugfix": {"qa_scope": "ticket-impact", "target": "integration/x"}}));
-        assert!(check_plan(&batch, &other).is_err());
     }
 
     #[test]

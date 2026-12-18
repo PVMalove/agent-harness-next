@@ -669,4 +669,11 @@ fn the_bugfix_columns_of_a_batch_hold_only_the_closed_vocabularies_together() {
             [],
         )
         .unwrap();
+    // A resolver batch shares `kind` and has no bugfix stage.
+    connection
+        .execute(
+            "INSERT INTO batch (id, state, body_json, kind) VALUES ('resolver', 'active', '{}', 'resolver')",
+            [],
+        )
+        .unwrap();
 }

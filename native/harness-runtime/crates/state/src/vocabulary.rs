@@ -56,8 +56,8 @@ pub const BATCH_WRITER_ROLES: [&str; 3] =
 /// `kind` is an ordinary batch.
 pub const BATCH_KINDS: [&str; 1] = ["bugfix"];
 
-/// `BugfixStage`: the stages of a bugfix batch, in their order (ADR 0052, section 1). A target of
-/// `BUGFIX_HOTFIX_TARGET_PREFIX` passes every stage; another target stops before `release-gate`.
+/// `BugfixStage`: the stages of a bugfix batch, in their order (ADR 0052, section 1). A hotfix
+/// target passes every stage; another target stops before `release-gate` (`bugfix::stages`).
 pub const BUGFIX_STAGES: [&str; 8] = [
     "diagnose",
     "confirm-cause",
@@ -77,10 +77,6 @@ pub const BUGFIX_QA_SCOPES: [&str; 2] = ["ticket-impact", "full"];
 
 /// `BUGFIX_TARGET_PREFIXES`: the branch prefixes a bugfix target starts with.
 pub const BUGFIX_TARGET_PREFIXES: [&str; 2] = ["integration/", "release/"];
-
-/// `BUGFIX_HOTFIX_TARGET_PREFIX`: the target prefix of a hotfix, whose stages end at
-/// `release-gate`.
-pub const BUGFIX_HOTFIX_TARGET_PREFIX: &str = "release/";
 
 /// `BUGFIX_STAGE_MOVES`: the moves of a bugfix stage.
 pub const BUGFIX_STAGE_MOVES: [&str; 2] = ["advance", "rewind"];
