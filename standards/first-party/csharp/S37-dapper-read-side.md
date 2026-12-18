@@ -41,24 +41,31 @@ is zero.
 
 [View C# example for S37](references/S37.cs.txt)
 
-### Filtering before paging
+### Nullable columns in a summary query
 
 #### Arrange
 
-Insert records for two tenants with equal sort timestamps.
-Make the first physical rows belong to the other tenant.
+Insert one order with no associated optional delivery
+record and another with a delivery timestamp.
+Give both orders equal totals and distinct identifiers.
 
 #### Exercise the boundary
 
-Request two pages with an optional status filter.
-Inspect where tenant restriction, ordering and the row
-limit execute.
+Execute the parameterized projection against the real
+database.
+Repeat with a nonexistent order ID and a cancelled
+command.
+Inspect the returned record before HTTP mapping.
 
 #### Inspect the outcome
 
-Concatenate returned IDs and compare with a scoped
-reference query.
-Short pages can reveal filtering after materialization.
+The missing delivery is a nullable field on an existing
+order.
+The absent order yields no row.
+Cancellation must remain distinguishable from both
+cases.
+Confirm that the connection returns to its pool after
+the exception.
 
 ### A05 · Local CQRS
 

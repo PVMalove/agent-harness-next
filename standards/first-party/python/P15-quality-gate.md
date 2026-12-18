@@ -42,23 +42,30 @@ behavioral coverage.
 
 [View Python example for P15](references/P15.py.txt)
 
-### Catching a missing commit
+### Tests importing the wrong checkout
 
 #### Arrange
 
-Arrange a persisted aggregate through a fixture and invoke its
-handler in a separate scope.
+Build the current package and create an isolated
+environment for its tests.
+Record the interpreter, lockfile and module origin used
+by the test command.
 
 #### Exercise the boundary
 
-Suppress the commit in a test double or mutation.
-Compare the returned response with a fresh database read.
+Start the runner outside the repository with a clean
+import path.
+Compare the imported module location with the workspace
+member or installed wheel that the test intends to
+exercise.
 
 #### Inspect the outcome
 
-An invariant test may still pass.
-The adapter test must detect missing durable state without depending
-on test order.
+A local checkout left on the import path can mask an
+omitted package.
+Confirm that a missing module fails during collection
+and that the restored build executes the expected test
+count with the pinned interpreter.
 
 ### A17 · Testing Strategy
 

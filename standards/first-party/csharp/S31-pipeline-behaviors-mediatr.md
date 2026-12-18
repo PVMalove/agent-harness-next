@@ -39,24 +39,30 @@ only on success.
 
 [View C# example for S31](references/S31.cs.txt)
 
-### Read after a write
+### Replacing a validation behavior
 
 #### Arrange
 
-Create an order and retain the ID and revision returned by the
-command.
-Hold the projector one revision behind.
+Resolve the closed command handler through the
+production registration method.
+Record validation, transaction entry, handler entry,
+commit and disposal in a test sink.
 
 #### Exercise the boundary
 
-Query the detail view immediately.
-Select the documented strict path or expose the older revision under
-the agreed lag policy.
+Send a rejected command and then a valid one.
+Throw inside the handler on a third call.
+Repeat with a query that must never open the write
+transaction.
 
 #### Inspect the outcome
 
-Resume projection and compare the view with the committed order.
-A query must never repair the order by dispatching the command again.
+The rejected command reaches validation exactly once.
+Success records a single commit.
+The exception leaves no committed write and releases
+the scope.
+If the first trace contains two validations, inspect
+registration for both a behavior and a decorator.
 
 ### A05 · Local CQRS
 

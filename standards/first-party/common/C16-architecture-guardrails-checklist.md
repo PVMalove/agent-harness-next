@@ -44,23 +44,30 @@ Resolve all command handlers and advance a fake clock through expiry.
 
 [Python](references/C16.py.txt) · [C#](references/C16.cs.txt)
 
-### Changing the persistence provider
+### A dependency hidden behind a library
 
 #### Arrange
 
-List the public signatures reached from a command handler.
-Include nested types in results and exceptions.
+Create a fixture where a service domain references a
+shared utility.
+Give that utility a dependency on a host package.
+Keep the domain source free of direct host imports.
 
 #### Exercise the boundary
 
-Substitute a second store implementation in composition.
-Check whether any handler now needs a provider import.
+Run the graph check from the service root.
+Compare direct edges with the transitive path and
+repeat after moving the utility method into a provider
+adapter.
 
 #### Inspect the outcome
 
-Compile the application alone.
-If a query exposes a provider expression, replace it with a named query
-contract and test both adapters.
+The first report identifies the entire path through the
+utility.
+The corrected graph leaves the domain independent of
+host packages.
+Keep a second permitted fixture so the rule cannot pass
+by rejecting every shared library.
 
 ### A03 · Layers and Dependency Rule
 

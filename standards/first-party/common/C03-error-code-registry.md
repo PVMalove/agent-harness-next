@@ -45,24 +45,30 @@ stock_exhausted:
   recovery: refresh_stock
 ```
 
-### A successful empty value
+### Renaming an error description
 
 #### Arrange
 
-Use a command that reports whether it changed a preference.
-Set the preference twice to the same value.
+Register a stable code for a quantity rejection and
+record its owning operation, public field and expected
+transport status.
+Save a representative response before editing the
+catalog.
 
 #### Exercise the boundary
 
-Compare the second result with a forbidden change and an unavailable
-store.
-Only one of these outcomes is an expected rejection.
+Translate the message and repeat the request through
+each exposed transport.
+Try adding a second entry with the same code but a
+different meaning.
 
 #### Inspect the outcome
 
-Check the success flag before reading the payload.
-Preserve false on the second call, the rejection code on denial and the
-exception on outage.
+The existing client still selects the quantity field
+and the correct recovery action.
+Reject the duplicate entry during review.
+If the recovery action changes, assign a separate code
+and document compatibility for existing consumers.
 
 ### A06 · Result and Errors
 

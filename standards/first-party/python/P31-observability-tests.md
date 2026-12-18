@@ -42,24 +42,29 @@ the event ID.
 
 [View Python example for P31](references/P31.py.txt)
 
-### Diagnosing a slow request
+### A trace with a failed dependency
 
 #### Arrange
 
-Tag a test request with a known correlation ID and capture the baseline
-latency distribution for its route.
+Configure an in-memory exporter and a test log sink
+before the application starts.
+Give the request a known trace parent and simulate a
+failed downstream call.
 
 #### Exercise the boundary
 
-Delay one downstream call without changing the response.
-Follow the slow trace to the dependency and locate the matching
-completion log.
+Send a second successful request through the same
+client.
+Flush the exporter and group the completed spans, log
+records and request counts by operation.
 
 #### Inspect the outcome
 
-The route histogram shifts and the dependency span accounts for the
-extra time.
-No request ID appears as a metric label.
+The failure is visible on the first trace.
+The second request has independent context and a
+successful outcome.
+Check that the request counter increments twice even if
+only one trace is sampled.
 
 ### A17 · Testing Strategy
 

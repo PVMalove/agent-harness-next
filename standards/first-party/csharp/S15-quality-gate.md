@@ -39,24 +39,30 @@ composition checks for each role.
 
 [View C# example for S15](references/S15.cs.txt)
 
-### Catching a missing commit
+### A green run with missing tests
 
 #### Arrange
 
-Arrange a persisted aggregate through a fixture and
-invoke its handler in a separate scope.
+Record the test projects and expected assemblies from
+the solution.
+Run the release build in a clean workspace and retain
+the test result files per project.
 
 #### Exercise the boundary
 
-Suppress the commit in a test double or mutation.
-Compare the returned response with a fresh database
-read.
+Change a test filter in an isolated run so that one
+assembly discovers no tests.
+Compare the process exit status with the suite counts
+and the produced result files.
 
 #### Inspect the outcome
 
-An invariant test may still pass.
-The adapter test must detect missing durable state
-without depending on test order.
+The release check catches the missing suite even when
+the runner returns success.
+Repair discovery or the filter and rerun the original
+command.
+Never report a previous configuration's results as
+evidence for this build.
 
 ### A17 · Testing Strategy
 

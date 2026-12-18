@@ -42,25 +42,31 @@ during shutdown.
 
 [View Python example for P11](references/P11.py.txt)
 
-### Late workflow reply
+### Cancellation during polling
 
 #### Arrange
 
-Persist a pending operation and its deadline before publishing the
-request.
-Correlate the response with this operation.
+Start the event loop with a controlled async store and
+a worker blocked in a cancellable wait.
+Capture the current task list and the connection pool
+checkout count.
 
 #### Exercise the boundary
 
-Deliver a timeout and then a success in reverse processing order on
-two workers.
-Serialize the state transitions.
+Request shutdown while the worker is idle.
+Repeat with an item in flight and a suspended database
+operation.
+Await worker termination before closing shared
+resources.
 
 #### Inspect the outcome
 
-Read terminal state and emitted instructions together.
-A late reply may require reconciliation but cannot silently repeat a
-completed step.
+Cancellation reaches the transaction cleanup path.
+No task retains a checked-out connection after
+shutdown.
+An interrupted item remains eligible for redelivery and
+the next process can distinguish it from completed
+work.
 
 ### A12 · Messaging and Workflow
 

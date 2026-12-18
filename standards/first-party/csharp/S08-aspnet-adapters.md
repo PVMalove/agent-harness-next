@@ -66,24 +66,30 @@ Use the actual host contract for binding errors.
 The Python DTO convention of 422 does not change the .NET domain error
 mapping.
 
-### Rejected creation
+### Deactivation with a mismatched actor
 
 #### Arrange
 
-Capture a successful creation response and a failure caused by an
-invalid field.
-Record status, content type and body separately.
+Seed a user and authenticate an administrator with a different ID.
+Substitute the command handler with a recorder that returns a known
+operation ID.
+Start the real route through a loopback host.
 
 #### Exercise the boundary
 
-Repeat with another locale and with an unexpected exception.
-Parse the response using the same client code as the original attempt.
+Send PATCH for the user and inspect the command.
+Repeat without the administrator policy, then send an invalid route
+GUID.
+Capture the response headers and the dispatch count after each
+attempt.
 
 #### Inspect the outcome
 
-The field and machine code survive translation.
-The exception response exposes a correlation identifier and no
-implementation details.
+Only the authorized request with a valid route reaches the handler.
+The target matches the route and the actor matches the principal.
+Follow the Location header and check that it contains the operation
+ID.
+Pending work must not produce a completed response.
 
 ## Anti-Pattern
 

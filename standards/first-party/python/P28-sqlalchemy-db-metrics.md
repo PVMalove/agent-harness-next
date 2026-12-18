@@ -43,24 +43,28 @@ dimensions.
 
 [View Python example for P28](references/P28.py.txt)
 
-### Unbounded dimensions
+### A cancelled database query
 
 #### Arrange
 
-Send a fixed set of route and outcome combinations with many
-distinct resource IDs.
-Capture series counts before and after.
+Attach the SQLAlchemy listeners once to a test engine.
+Record pool occupancy, active statements and duration
+observations before executing a controlled slow query.
 
 #### Exercise the boundary
 
-Compare the route template to the raw request path in exported
-attributes.
-Check exception reasons for embedded free text.
+Cancel the waiting task and return its connection
+through the normal cleanup path.
+Run a short successful query on the same pool and
+collect a second snapshot.
 
 #### Inspect the outcome
 
-Series growth should follow the route and outcome combinations.
-Move individual resource identifiers to logs or sampled spans.
+The active gauge returns to its baseline.
+The successful statement contributes exactly one
+duration sample.
+Check the cancellation path for abandoned timing state
+and inspect exported labels for raw SQL and parameters.
 
 ### A33 · Metrics and Cardinality
 

@@ -41,62 +41,70 @@ key to an order lookup by accident.
 
 [View C# example for S32](references/S32.cs.txt)
 
-### Restoring a reservation
+### Materializing an order key
 
 #### Arrange
 
-Persist a snapshot with five available units at
-revision ten.
-Append a reservation of two at revision eleven.
+Choose a nonempty GUID and construct an OrderId through its factory.
+Create a CustomerId with the same underlying value.
+The order lookup takes OrderId as its only key parameter.
 
-#### Exercise the boundary
+Register the converter in the infrastructure model configuration.
+Create the database using the same provider as the service.
+Inspect the column type and primary key constraint before inserting data.
 
-Restore through eleven and reject a request for
-four.
-Save the aggregate without further changes.
+#### Write and reload
+
+1. Construct an order and attach the typed identifier.
+2. Save the order and dispose the writing context.
+3. Read the raw column through a parameterized provider command.
+4. Load the order through a fresh context using the typed key.
+5. Compare the reloaded key with the factory result by value.
+
+A fresh context forces EF Core to execute the conversion from storage.
+A tracked entity could return its original ID and hide a broken converter.
 
 #### Inspect the outcome
 
-Expect three units, revision eleven and no new
-events.
-A revision increment indicates that restoration or
-rejection entered the pending list.
+The raw column contains the original GUID.
+The reloaded OrderId compares equal to the factory result.
+Use a second identifier when checking the generated SQL predicate.
+The database should receive one parameter in the provider's native type.
 
-### A04 · Domain Model
+### A04 · Distinguish input errors from corrupt state
 
-Create validates new input.
-Restore reads a snapshot and an optional event tail.
-A transition validates the current state before it
-appends a pending event.
-Drain pending events into the transaction once.
+Reject Guid.Empty before constructing the command.
+Map the factory failure to a field error at the request boundary.
+Skip the repository call when the identifier is invalid.
 
-Compare restoration with a fresh event replay.
-A second save without a transition must append no
-events.
+An empty GUID already stored in the database is a different failure.
+The mapping in the example checks the factory result on materialization.
+A failed conversion stops the read and identifies invalid persisted data.
+Do not generate a replacement ID during a read.
+Changing an identity would break references to the stored aggregate.
 
-### Review against A04
+### Null and default values
 
-Classify each field as identity, immutable value or
-mutable aggregate state.
-Keep creation, restoration and event application as
-distinct operations.
+The example uses a sealed record class with a private constructor.
+Its default reference is null.
+A required route or body field must reject a missing value before dispatch.
+Enable nullable analysis and declare the key property as required in the model.
 
-Large aggregates simplify checks but increase write
-conflicts.
-
-### Regression check
-
-Round-trip an ID through the provider.
-Confirm a customer ID cannot bind to the order
-parameter and reject default(OrderId).
+If a project uses a record struct, default construction can bypass a factory.
+Check that path explicitly before accepting the primitive at a boundary.
+Test both the missing field and the all-zero value on the wire.
 
 ## Anti-Pattern
 
-Accepting two positional Guid arguments and relying
-on reviewers to detect a swap.
+Accepting order and customer keys as two positional Guid arguments.
+A caller can swap the keys and still compile.
+An implicit conversion back to Guid also weakens the type check.
 
 ## Verification
 
-Test an empty input, a valid round trip through the
-provider and equality after reloading into a
-separate context.
+Run a provider integration test against the saved row and inspect the query.
+Confirm that loading an unknown valid key gives a missing result.
+Check that an invalid request fails before SQL execution.
+Use a mapping test to reject a corrupt stored key.
+Keep a compile-time fixture for the swapped-argument case if the project
+already tests its public API signatures.

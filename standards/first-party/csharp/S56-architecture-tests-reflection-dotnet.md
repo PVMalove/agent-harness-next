@@ -40,24 +40,29 @@ Verify both the build graph and the compiled assembly.
 
 [View C# example for S56](references/S56.cs.txt)
 
-### Changing the persistence provider
+### Unused references in a domain assembly
 
 #### Arrange
 
-List the public signatures reached from a command
-handler.
-Include nested types in results and exceptions.
+Build a fixture with a domain project and a host
+project.
+Add an unused project reference from the domain to the
+host, with no reverse reference in the fixture.
 
 #### Exercise the boundary
 
-Substitute a second store implementation in composition.
-Check whether any handler now needs a provider import.
+Run the project graph rule and the compiled reference
+rule separately.
+Then expose one host type from a domain method
+signature, rebuild and repeat.
 
 #### Inspect the outcome
 
-Compile the application alone.
-If a query exposes a provider expression, replace it
-with a named query contract and test both adapters.
+The project rule catches both revisions.
+Reflection may only see the second violation because
+unused references can disappear during compilation.
+Confirm the diagnostic includes the offending assembly
+names and excludes unrelated test dependencies.
 
 ### A17 · Testing Strategy
 

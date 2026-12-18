@@ -42,23 +42,32 @@ Provider unavailability can enter the bounded retry policy.
 
 [View Python example for P24](references/P24.py.txt)
 
-### Ambiguous provider timeout
+### Lease expiry during transcription
 
 #### Arrange
 
-Send a request with a stable operation key and arrange for the provider
-to accept it before the connection drops.
+Create one transcription job for a private audio
+object.
+Use a temporary directory per attempt and replace the
+model with a controllable async adapter.
+Pause attempt A after decoding.
 
 #### Exercise the boundary
 
-Read the remote receipt or status by the same key.
-If lookup is unavailable, keep the operation explicitly unresolved.
+Advance the lease clock until attempt B claims the same
+job.
+Let B write a transcript before releasing A.
+Give the two attempts distinct transcript text to make
+stale overwrites visible.
 
 #### Inspect the outcome
 
-Reconcile before resubmission.
-Compare provider receipts and local completion records to exclude a
-second external effect.
+The stored transcript belongs to B and the job is
+complete.
+The conditional write for A affects zero rows.
+Both temporary directories disappear after cleanup.
+Check that no audio bytes or transcript text reached
+application logs.
 
 ### A29 · External Integrations
 

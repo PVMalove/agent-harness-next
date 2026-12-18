@@ -45,24 +45,29 @@ Summing counts can skip a stage or send work backwards.
 
 [View Python example for P34](references/P34.py.txt)
 
-### Unroutable publication
+### Retry history in reverse order
 
 #### Arrange
 
-Publish a uniquely identified message with mandatory routing to a test
-exchange.
-Remove its queue binding first.
+Prepare a delivery with delay.30s followed by delay.5s
+in x-death.
+Give the older queue a large compressed count.
+Include an unrelated queue and a malformed element.
 
 #### Exercise the boundary
 
-Observe the returned message separately from publisher confirmation.
-Keep the source record eligible for repair.
+Call next_stage on the history and its reverse.
+Fail the first attempt to publish the selected retry.
+Repeat with delay.120s already present in the history.
 
 #### Inspect the outcome
 
-Restore the binding and replay with the original identity.
-Confirm the intended queue receives the message and the source
-completion is recorded.
+Both orders select delay.120s.
+A failed publication leaves the original delivery
+recoverable.
+The exhausted history selects orders.dlq.
+Verify the configured binding before rejecting without
+requeue so that terminal messages remain inspectable.
 
 ### A45 · Resilience Patterns
 

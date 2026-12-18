@@ -44,23 +44,28 @@ Return the registered conflict code for rejection.
 
 [Python](references/C05.py.txt) · [C#](references/C05.cs.txt)
 
-### Restoring a reservation
+### Cancellation races with shipment
 
 #### Arrange
 
-Persist a snapshot with five available units at revision ten.
-Append a reservation of two at revision eleven.
+Load the same unshipped order in two independent scopes.
+Prepare a cancellation command in the first scope and allow shipment to
+commit in the second.
 
 #### Exercise the boundary
 
-Restore through eleven and reject a request for four.
-Save the aggregate without further changes.
+Resume cancellation using the earlier version.
+Inspect the conflict path and repeat the command against current state.
+Compare the response with the result of cancelling an unshipped control
+order.
 
 #### Inspect the outcome
 
-Expect three units, revision eleven and no new events.
-A revision increment indicates that restoration or rejection entered the
-pending list.
+The shipped order retains its shipment and produces no cancellation
+event.
+The control order has one committed cancellation and one corresponding
+outgoing record.
+Check these facts through a fresh reader.
 
 ### A04 · Domain Model
 

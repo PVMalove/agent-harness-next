@@ -58,23 +58,29 @@ GetDeactivationOperationEndpoint -> GetDeactivationOperationQuery
 
 [Implement the command and its application port](references/S04.cs.txt)
 
-### Read after a write
+### Operation accepted before revocation
 
 #### Arrange
 
-Create an order and retain the ID and revision returned by the command.
-Hold the projector one revision behind.
+Arrange a target account and a distinct administrator.
+Configure the write port to persist a pending operation
+and return its identifier.
+Leave the external account worker stopped.
 
 #### Exercise the boundary
 
-Query the detail view immediately.
-Select the documented strict path or expose the older revision under the
-agreed lag policy.
+Execute the command and pass the returned identifier to
+the status query.
+Start the worker and repeat the query after it commits
+the provider outcome.
 
 #### Inspect the outcome
 
-Resume projection and compare the view with the committed order.
-A query must never repair the order by dispatching the command again.
+The command returns after persistence.
+The first query reports pending.
+The next query reflects the durable worker result.
+Inspect the port calls to prove that querying status
+never schedules another revocation.
 
 ### A05 · Local CQRS
 

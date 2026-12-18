@@ -41,26 +41,29 @@ An expired lease may allow another worker to resume.
 
 [View C# example for S11](references/S11.cs.txt)
 
-### Late workflow reply
+### Cancellation between claim and dispatch
 
 #### Arrange
 
-Persist a pending operation and its deadline before
-publishing the request.
-Correlate the response with this operation.
+Start the worker against a test store with one pending
+record.
+Use a barrier in the outbound adapter so the test can
+observe the claim before delivery finishes.
 
 #### Exercise the boundary
 
-Deliver a timeout and then a success in reverse
-processing order on two workers.
-Serialize the state transitions.
+Signal host shutdown while the adapter waits.
+Allow the shutdown deadline to expire and start a
+replacement worker against the same store.
 
 #### Inspect the outcome
 
-Read terminal state and emitted instructions
-together.
-A late reply may require reconciliation but cannot
-silently repeat a completed step.
+The first process stops accepting work.
+The replacement can recover an unfinished claim after
+expiry.
+Compare the delivery key across attempts and verify
+that completion is recorded only after the adapter
+confirms success.
 
 ### A12 · Messaging and Workflow
 

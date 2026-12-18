@@ -54,23 +54,28 @@ ordering.
 
 [Register the deactivation pipeline](references/S49.cs.txt)
 
-### Read after a write
+### Closed handler registration
 
 #### Arrange
 
-Create an order and retain the ID and revision returned by the command.
-Hold the projector one revision behind.
+Choose a command that returns a value, a command without a
+payload and a query.
+Resolve each closed interface from a new service scope after
+the application registration method runs.
 
 #### Exercise the boundary
 
-Query the detail view immediately.
-Select the documented strict path or expose the older revision under the
-agreed lag policy.
+Record decorator entry and exit around each concrete handler.
+Feed invalid input to the value command and throw from a test
+port on a separate valid call.
 
 #### Inspect the outcome
 
-Resume projection and compare the view with the committed order.
-A query must never repair the order by dispatching the command again.
+The validation rejection must stop before the port.
+The exception must unwind through the registered outer layers
+once.
+Check that assembly scanning did not discover decorators as
+additional concrete handlers.
 
 ### A05 · Local CQRS
 

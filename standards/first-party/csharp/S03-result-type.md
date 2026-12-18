@@ -53,24 +53,32 @@ The command in S04 consumes typed results.
 S20 validates the command before dispatch.
 S08 converts the result into a wire response.
 
-### A successful empty value
+### A rejected operation identifier
 
 #### Arrange
 
-Use a command that reports whether it changed a preference.
-Set the preference twice to the same value.
+Create a domain error with a stable validation code, a
+safe description and an invalid field.
+Construct a failed typed result using this error.
+Prepare a second result containing a valid operation
+identifier.
 
 #### Exercise the boundary
 
-Compare the second result with a forbidden change and an unavailable
-store.
-Only one of these outcomes is an expected rejection.
+Project the identifier to a route segment through the
+function in the example.
+Repeat with Guid.Empty.
+Set a breakpoint in the success mapping and count how
+often it executes.
 
 #### Inspect the outcome
 
-Check the success flag before reading the payload.
-Preserve false on the second call, the rejection code on denial and the
-exception on outage.
+The valid identifier yields its canonical string.
+The failed branch keeps the original code and field
+without reading Value.
+No HTTP status enters the value object.
+Repeat with a changed description to catch accidental
+branching on localized text.
 
 ### A06 · Result and Errors
 
