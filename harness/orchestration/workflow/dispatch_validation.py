@@ -230,6 +230,7 @@ def _validate_identity_and_context_package(
     package_sha = dispatch.get("context_package_sha256")
     if dispatch["role"] in {
         "architect",
+        "diagnostician",
         *BATCH_WRITER_ROLES,
         "verification",
         "code-review",
@@ -394,6 +395,10 @@ def _validate_batch_parity_and_assignment(
         else batch.get("allowed_paths", ceiling)
     )
     expected_paths = recorded_scope if dispatch["access"] == "write" else []
+    if dispatch["role"] == "diagnostician":
+        # The diagnostician writes only in the project's test paths (ADR 0052, section 2).
+        project = pinned["project"] if pinned is not None else _project(repo)
+        expected_paths = list(project.get("test_paths") or [])
     design = dispatch.get("accepted_design")
     if design is not None and (
         not isinstance(design, dict)

@@ -113,8 +113,8 @@ from harness.orchestration.workflow.decisions import (
     _record_abandon,
 )
 from harness.orchestration.workflow.history import (
-    _accepted_architect,
     _settled,
+    coding_gate,
     _validate_batch_integrity,
 )
 
@@ -871,16 +871,20 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
             )
         next_action = batch.get("next_action")
         if not isinstance(next_action, str):
-            if latest.get("role") == batch_writer_role(batch) and _accepted_architect(
-                batch
+            if (
+                latest.get("role") == batch_writer_role(batch)
+                and coding_gate(batch, batch_writer_role(batch)) is None
             ):
                 next_action = (
                     "publish" if latest.get("purpose") == "publish" else "developer"
                 )
+            elif latest.get("role") == "diagnostician":
+                next_action = "diagnose"
             else:
                 next_action = latest.get("role")
         if not isinstance(next_action, str) or next_action not in {
             "architect",
+            "diagnose",
             "developer",
             "developer-retry",
             "verification",
