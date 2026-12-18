@@ -2,6 +2,8 @@
 # PreToolUse(Bash): "Zero Direct Commits" from .harness/instructions/git-workflow.md, enforced deterministically.
 # direct_commits.py checks each git commit/push in the checkout it runs in (git -C/--work-tree/
 # --git-dir, a preceding cd, the payload cwd, then CLAUDE_PROJECT_DIR) and each push target ref.
+# Protected: master, main, base_branch, integration/* and release/*; a push that only creates an
+# absent integration/* or release/X.Y is allowed.
 # Only its exit 0 with the word `allow` lets the command run, so a missing interpreter, any
 # nonzero status or a partial copy of the helper blocks (fail closed).
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the

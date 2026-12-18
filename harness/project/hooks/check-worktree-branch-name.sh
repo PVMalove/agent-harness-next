@@ -1,6 +1,7 @@
 #!/bin/bash
 # PreToolUse(EnterWorktree): same branch_pattern convention as check-branch-name.sh,
-# extended to the native worktree tool (.harness/instructions/worktrees.md).
+# extended to the native worktree tool (.harness/instructions/worktrees.md). The release branch
+# of line X.Y (`release/X.Y`) is accepted without branch_pattern and without a tracker lookup.
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
 # JSON verdict and the exit code of the hook policy. Without Python or the helpers the script below
 # decides alone.
@@ -10,6 +11,10 @@ INPUT=$(cat)
 # Entering an existing worktree by path, or letting the tool assign a random name, isn't ticket
 # branch creation - only check when a name was explicitly given.
 NAME=$(echo "$INPUT" | grep -oE '"name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
+
+if printf '%s' "$NAME" | grep -qxE 'release/[0-9]+\.[0-9]+'; then
+  exit 0
+fi
 
 if [ -n "$NAME" ]; then
   REPO_DIR="${CLAUDE_PROJECT_DIR:-.}"
