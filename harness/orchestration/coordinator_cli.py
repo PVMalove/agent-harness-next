@@ -663,6 +663,12 @@ def build_parser(
         "it lies inside allowed_paths and covers every definition-of-done item",
     )
     auto_decide.add_argument(
+        "--ticket-rca-file",
+        help="a diagnostician report the policy confirms: a JSON file {ticket, labels, "
+        "root_cause} the session wrote from the bug ticket; the cause is confirmed only when "
+        "the ticket has rca::done and its root cause equals the reported one",
+    )
+    auto_decide.add_argument(
         "--bug-ticket",
         help="the tracker ticket of the tool that blocked the role; required for a tooling-retry",
     )

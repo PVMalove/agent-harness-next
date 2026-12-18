@@ -157,6 +157,9 @@ def _auto_accept_policy(
         or dispatch.get("purpose") == "publish"
         # A conflict resolution changes code the target never reviewed: a human decides it.
         or dispatch.get("role") == resolver_state.RESOLVER_ROLE
+        # The accept of a diagnostician report confirms the cause: only a human, or
+        # `batch auto-decide` under its own conditions, decides it (ADR 0052).
+        or dispatch.get("role") == red_test.ROLE
         # A not-covered definition-of-done item is never clean; a justified divergence is.
         or plan_rules.not_covered(report)
         # Nor is a review that left a carried item omitted, unverified or open (issue #499).

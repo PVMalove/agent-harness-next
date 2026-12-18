@@ -291,19 +291,30 @@ def _developer_commit_plan(
     return [dict(entry) for entry in pinned]
 
 
+# The diagnostician report fields a developer of a bugfix batch receives in accepted_design.
+DIAGNOSIS_DESIGN_FIELDS = ("red_test", "root_cause")
+
+
 def _accepted_design(root: Path, batch: JsonObject) -> JsonObject | None:
-    """The accepted architect report a developer works from, pinned by its integrity hash.
+    """The accepted planning report a developer works from, pinned by its integrity hash: the
+    architect's, or the diagnostician's of a bugfix batch with its red test and root cause.
 
     The developer takes its seam from this design instead of a coordinator retelling (#1015).
-    A batch without an accepted architect report of its own carries none.
+    A batch without an accepted planning report of its own carries none.
     """
-    for item in plan_rules.decided_entries(batch, "architect", ACCEPTED_DECISIONS):
+    for item in plan_rules.decided_entries(
+        batch, plan_rules.planning_role(batch), ACCEPTED_DECISIONS
+    ):
         report = _pending_report(root, batch, item)
-        return {
+        design: JsonObject = {
             "dispatch_id": item["dispatch_id"],
             "report_sha256": item["report_sha256"],
             "output": report["output"],
         }
+        for field in DIAGNOSIS_DESIGN_FIELDS:
+            if isinstance(report.get(field), dict):
+                design[field] = report[field]
+        return design
     return None
 
 

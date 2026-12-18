@@ -98,3 +98,4 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
         self.assertEqual(batch["next_action"], "developer")
         developer = self._dispatch(batch_id, "developer")["brief"]
         self.assertEqual(developer["snapshot_commit"], record["commit_sha"])
+        self.assertEqual(developer["accepted_design"]["red_test"]["test_id"], record["test_id"])
