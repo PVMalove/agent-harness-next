@@ -1,7 +1,7 @@
 # Маршрут bugfix: отдельная машина стадий batch
 
-**Статус: ACCEPTED (2026-12-17).** Спецификация `docs/tasks/bugfix-route/bugfix-route.md`; эпик и
-тикеты назначит `/publish-epic`. Дополняет [ADR 0023](0023-incremental-verification.md) (поправка
+**Статус: ACCEPTED (2026-12-17). Разделы 4 и 6 частично заменены ADR 0053.** Эпик #1531,
+спецификация `docs/tasks/issue-1531-bugfix-route/issue-1531-bugfix-route.md`. Дополняет [ADR 0023](0023-incremental-verification.md) (поправка
 2026-12-17) и [ADR 0026](0026-harness-next-consolidation.md) (Release Gate, раздел 4).
 
 ## Контекст системы
@@ -60,6 +60,21 @@ QA batch bugfix по умолчанию использует выбор `ticket-
 подтверждённого merge hotfix `/to-pull-requests` предлагает Sync-PR (`pr::sync`) из `base_branch`
 в каждую открытую `integration/*`. Каждый PR открывается только после отдельного «да» человека,
 merge остаётся ручным.
+
+### Поправка 2026-12-17 (ADR 0053): цель hotfix, версия и Sync-PR
+
+Модель релизов задаёт [ADR 0053](0053-release-model.md); поправка меняет разделы 4 и 6.
+
+- **Раздел 4.** Метка `type::hotfix` ведёт в release-ветку `release/X.Y` выпущенной линии, а не в
+  `base_branch`. По умолчанию это последняя выпущенная линия; ветку при первом hotfix создают от
+  последнего тега `vX.Y.Z` после подтверждения человека. `type::bug` по-прежнему ведёт в
+  integration-ветку эпика. Стадия `changelog` пишет фрагмент changelog `changelog.d/<issue>.md` и не
+  правит `CHANGELOG.md` и `harness/VERSION`. Target Version эпика не используется: версию вычисляет
+  выпуск релиза.
+- **Раздел 5.** Пару hotfix в release-ветке подтверждает выбор `ticket-impact`; полный прогон
+  требуется на выпуске релиза из неё.
+- **Раздел 6.** После выпуска релиза из release-ветки Sync-PR идёт из неё в `base_branch`, а после
+  его merge — из `base_branch` в каждую открытую `integration/*`.
 
 ## Отклонённые варианты
 

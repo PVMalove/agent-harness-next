@@ -118,14 +118,9 @@ _Avoid_: таск-трекер команды, remote, хостинг кода.
 после merge состояние тикета проверяют, поскольку GitLab может отключить или изменить closing pattern.
 _Avoid_: project-level base branch, ветка реализации отдельного тикета.
 
-**Target Version эпика** (`## Target Version`):
-Версия SemVer, которую выпустит интеграционный PR эпика. Записана в теле эпика и дочерних тикетов и
-задаёт секцию `CHANGELOG.md`, куда маршрут bugfix пишет записи integration-ветки.
-_Avoid_: версия ветки, `harness/VERSION` integration-ветки, `[Unreleased]`.
-
 **PR тикета** (`pr::ticket`):
-PR или MR issue-ветки одного тикета: в `integration/*` своего эпика или, у тикета без эпика,
-прямо в `base_branch`. Наследует `type::*` тикета.
+PR или MR issue-ветки одного тикета: в `integration/*` своего эпика, у hotfix — в release-ветку
+линии, у прочих тикетов без эпика — в `base_branch`. Наследует `type::*` тикета.
 _Avoid_: feature-PR, обычный PR.
 
 **Интеграционный PR** (`pr::integration`):
@@ -135,15 +130,32 @@ PR или MR, head которого — ветка `integration/*`, в `base_bra
 _Avoid_: release-PR (слово «release» занято Release Gate), merge integration.
 
 **Sync-PR** (`pr::sync`):
-PR или MR из `base_branch` в открытую ветку `integration/*`, который переносит туда уже влитый
-hotfix. Метку `type::*` не получает и никакой тикет не закрывает.
+PR или MR, который переносит выпущенные изменения дальше по цепочке: из release-ветки в
+`base_branch`, затем из `base_branch` в каждую открытую `integration/*`. Метку `type::*` не
+получает и никакой тикет не закрывает.
 _Avoid_: back-merge, интеграционный PR (у него head — `integration/*`), rebase integration-ветки.
 
 **Hotfix** (`type::hotfix`):
-Баг-тикет, чей PR идёт прямо в `base_branch` и выпускает patch-версию: `X.Y.Z+1` в
-`harness/VERSION` и одноимённая секция в `CHANGELOG.md`. Пара hotfix допускается к merge только
-после полного прогона.
-_Avoid_: срочный фикс в integration-ветку, отдельная hotfix-ветка.
+Баг-тикет выпущенной линии. Его PR идёт в release-ветку этой линии и выходит со следующей
+patch-версией вместе с другими hotfix этой линии.
+_Avoid_: фикс прямо в `base_branch`, отдельный релиз на каждый фикс.
+
+**Фрагмент changelog** (`changelog.d/<issue>.md`):
+Запись об изменении одного тикета: уровень SemVer (`patch`, `minor`, `major`), категория Keep a
+Changelog и текст. PR тикета добавляет фрагмент и не правит `CHANGELOG.md`; выпуск релиза собирает
+фрагменты в секцию версии.
+_Avoid_: запись в `[Unreleased]`, changeset.
+
+**Release-ветка** (`release/X.Y`):
+Защищённая ветка выпущенной линии `X.Y`. Создаётся от последнего тега `vX.Y.Z` при первом hotfix
+этой линии и копит hotfix до выпуска следующей patch-версии.
+_Avoid_: support-ветка, hotfix-ветка, LTS-ветка.
+
+**Выпуск релиза** (release cut):
+PR, который собирает фрагменты ветки в секцию `CHANGELOG.md`, поднимает `harness/VERSION` до
+вычисленной версии и после merge получает тег `vX.Y.Z`. Версия — `harness/VERSION` ветки плюс
+наибольший уровень её фрагментов. Требует полного прогона.
+_Avoid_: интеграционный PR, ручная правка `CHANGELOG.md`.
 
 **Режим отказа** (запись FMEA):
 Строка каталога FMEA: GUID `id`, `title`, описание отказа, признак, сценарий восстановления
@@ -785,8 +797,8 @@ _Avoid_: merge gate, release QA, QA-gate (проверка кода в checkout,
 
 **Выбор `ticket-impact`**:
 Выбор тестов QA batch bugfix: тесты diff тикета плюс тесты, затронутые по ChangeImpact. При
-неизвестном влиянии расширяется до полного набора. Подтверждает пару только в `integration/*`,
-пару в `base_branch` не подтверждает.
+неизвестном влиянии расширяется до полного набора. Подтверждает пару в `integration/*` и в
+release-ветке; пару в `base_branch` и выпуск релиза не подтверждает.
 _Avoid_: `focused` (без тестов diff), `ticket-diff` (без влияния), «scoped QA».
 
 **Harness Next**:

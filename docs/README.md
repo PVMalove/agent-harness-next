@@ -42,6 +42,8 @@
 | [Постраничное чтение store](./adr/0049-runtime-store-paged-read.md) | ADR 0049: поле `page` запроса `state.read` (minor 10) читает коллекцию по страницам, поэтому `audit` длинной истории читается без отказа `answer_too_large`; старый runtime читает её целиком. |
 | [ACP-транспорт адаптеров Gemini CLI](./adr/0050-gemini-acp-adapter.md) | ADR 0050: единый NDJSON-транспорт `gemini --acp` с `--policy` и `session/request_permission` (без `--yolo`), контейнерная аттестация ADR 0025 и внешний `gemini_test_author.py` (подтверждено на `@google/gemini-cli` `0.73.0`). |
 | [Драйверы hooks для нескольких runtime](./adr/0051-runtime-hook-drivers.md) | ADR 0051: декларативный слой `RuntimeHookDriver` и stdlib-модуль `hook_drivers.py` для `claude`, `codex` и `gemini`, матрица `GEMINI_SUPPORT` без `mark-qa-gate-passed.sh` и доверие каталогу через `trustedFolders.json`. |
+| [Маршрут bugfix](./adr/0052-bugfix-route.md) | ADR 0052: batch bugfix со своей машиной стадий, роль `diagnostician` с воспроизводящим тестом вместо architect, цель по метке `type::hotfix`/`type::bug`, patch-релиз hotfix, Target Version эпика, выбор `ticket-impact` и Sync-PR. |
+| [Модель релизов](./adr/0053-release-model.md) | ADR 0053: фрагменты `changelog.d/<issue>.md` вместо правок `CHANGELOG.md` в PR тикета, версия при выпуске релиза из `harness/VERSION` ветки, release-ветки `release/X.Y` для hotfix и цепочка Sync-PR. |
 
 Порядок выпуска описан в [releases.md](../site/docs/agents/releases.md), рабочий процесс — в
 [git-workflow.md](../harness/project/instructions/git-workflow.md). Дизайн публичного сайта и макеты — в

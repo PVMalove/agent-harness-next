@@ -2161,6 +2161,54 @@
     {
       "choices": [],
       "default": null,
+      "description": "Version files that share one SemVer version: VERSION, pyproject.toml, package.json, Cargo.toml, gradle.properties or *.csproj, as repository-relative paths. Setting it disables auto-detection.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "version_files",
+      "minimum": null,
+      "path": [
+        "release",
+        "version_files"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Repository-relative path of the Keep a Changelog file.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "changelog",
+      "minimum": null,
+      "path": [
+        "release",
+        "changelog"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Repository-relative directory of changelog fragments.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "fragments_dir",
+      "minimum": null,
+      "path": [
+        "release",
+        "fragments_dir"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
       "description": "Selected runtime ID. An unavailable protected adapter gives an explicit refusal, never a runtime fallback.",
       "file": "project.json",
       "group": "project",
