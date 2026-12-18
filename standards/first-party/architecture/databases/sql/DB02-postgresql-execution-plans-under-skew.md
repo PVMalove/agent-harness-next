@@ -30,6 +30,11 @@ expected by the planner.
 
 See [A21 · PostgreSQL as a System of Record](../../A21-data-store-postgresql.md).
 
+- [PG01 · PostgreSQL Multicolumn B-Tree Indexes](postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md)
+- [PG02 · PostgreSQL Partial Index Predicates](postgresql/PG02-postgresql-partial-index-predicates.md)
+- [PG03 · PostgreSQL Concurrent Index Creation](postgresql/PG03-postgresql-concurrent-index-creation.md)
+- [PG06 · PostgreSQL ANALYZE and Column Statistics](postgresql/PG06-postgresql-analyze-and-column-statistics.md)
+
 ## Normative Rules
 
 - The reviewer must preserve parameter values, data

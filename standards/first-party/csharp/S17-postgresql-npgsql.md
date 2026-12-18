@@ -33,6 +33,9 @@ related:
 
 Npgsql connects EF Core to PostgreSQL.
 
+- [PG07 · PostgreSQL SELECT FOR UPDATE](../architecture/databases/sql/postgresql/PG07-postgresql-select-for-update.md)
+- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](../architecture/databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
+
 ## Implementation Rules
 
 1. Reuse a configured NpgsqlDataSource per connection pool.

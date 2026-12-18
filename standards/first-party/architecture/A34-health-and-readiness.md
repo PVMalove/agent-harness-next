@@ -26,6 +26,8 @@ related:
 
 A scheduler decides whether to route traffic or restart a process.
 
+- [KO01 · Kubernetes Probe Configuration](devops/kubernetes/KO01-kubernetes-probe-configuration.md)
+
 ## Normative Rules
 
 1. Define which failure needs a restart, which failure should remove

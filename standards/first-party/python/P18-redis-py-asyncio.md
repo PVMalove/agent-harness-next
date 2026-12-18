@@ -32,6 +32,8 @@ related:
 
 An asyncio worker reads Redis Streams.
 
+- [RC03 · Redis Streams XAUTOCLAIM Recovery](../architecture/cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
+
 ## Implementation Rules
 
 1. Own one redis.asyncio pool per host and close it on shutdown.

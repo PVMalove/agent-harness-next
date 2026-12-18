@@ -30,6 +30,12 @@ Two writers can change the same row.
 
 - [DB01 · MySQL InnoDB Deadlocks and Transaction Replay](databases/sql/DB01-mysql-innodb-deadlocks-and-transaction-replay.md)
 
+- [PG07 · PostgreSQL SELECT FOR UPDATE](databases/sql/postgresql/PG07-postgresql-select-for-update.md)
+- [PG09 · PostgreSQL Serializable Transactions](databases/sql/postgresql/PG09-postgresql-serializable-transactions.md)
+- [MY02 · InnoDB Locking Reads with FOR UPDATE](databases/sql/mysql/MY02-innodb-locking-reads-with-for-update.md)
+- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](databases/sql/sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
+- [SL02 · SQLite BEGIN IMMEDIATE and Busy Handling](databases/sql/sqlite/SL02-sqlite-begin-immediate-and-busy-handling.md)
+
 ## Normative Rules
 
 1. Write the invariant and enumerate competing actors.

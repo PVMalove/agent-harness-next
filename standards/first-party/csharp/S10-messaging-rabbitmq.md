@@ -34,6 +34,9 @@ related:
 
 A RabbitMQ adapter publishes and consumes durable commands.
 
+- [MQ01 · RabbitMQ Publisher Confirms](../architecture/brokers/rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
+- [MQ02 · RabbitMQ Consumer Prefetch](../architecture/brokers/rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
+
 ## Implementation Rules
 
 1. Declare exchanges, bindings and queue arguments consistently across

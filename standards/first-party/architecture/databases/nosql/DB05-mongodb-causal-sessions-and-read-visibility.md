@@ -31,6 +31,9 @@ dependency.
 
 See [A47 · Consistency Model](../../A47-consistency-model.md).
 
+- [MG01 · MongoDB Compound Index Key Order](mongodb/MG01-mongodb-compound-index-key-order.md)
+- [MG02 · MongoDB TTL Index Expiration](mongodb/MG02-mongodb-ttl-index-expiration.md)
+
 ## Normative Rules
 
 - The application must keep causally related

@@ -32,6 +32,9 @@ related:
 
 A Prometheus rule evaluates a service objective.
 
+- [MT01 · Prometheus Recording Rules](../architecture/observability/prometheus/MT01-prometheus-recording-rules.md)
+- [MT02 · Prometheus Alert State and Label Identity](../architecture/observability/prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+
 ## Implementation Rules
 
 1. Define each alert from a named SLI and window.

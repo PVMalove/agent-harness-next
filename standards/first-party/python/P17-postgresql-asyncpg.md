@@ -33,6 +33,9 @@ related:
 
 An asyncpg-backed repository competes for rows.
 
+- [PG07 · PostgreSQL SELECT FOR UPDATE](../architecture/databases/sql/postgresql/PG07-postgresql-select-for-update.md)
+- [PG09 · PostgreSQL Serializable Transactions](../architecture/databases/sql/postgresql/PG09-postgresql-serializable-transactions.md)
+
 ## Implementation Rules
 
 1. Build the PostgreSQL async engine once per host using

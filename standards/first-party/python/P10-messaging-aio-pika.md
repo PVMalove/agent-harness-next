@@ -34,6 +34,9 @@ related:
 
 aio-pika sends durable commands.
 
+- [MQ01 · RabbitMQ Publisher Confirms](../architecture/brokers/rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
+- [MQ02 · RabbitMQ Consumer Prefetch](../architecture/brokers/rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
+
 ## Implementation Rules
 
 1. Declare durable exchanges, queues and bindings during resource

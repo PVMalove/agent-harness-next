@@ -30,6 +30,9 @@ misses send to the backing store.
 
 See [A39 · Caching Strategy](../A39-caching-strategy.md).
 
+- [RC01 · Redis Expiration and Conditional TTL Updates](redis/RC01-redis-expiration-and-conditional-ttl-updates.md)
+- [RC02 · Redis SCAN Cursor Iteration](redis/RC02-redis-scan-cursor-iteration.md)
+
 ## Normative Rules
 
 - The owner must separate disposable query data from

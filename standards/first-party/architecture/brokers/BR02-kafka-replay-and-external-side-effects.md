@@ -32,6 +32,9 @@ recording progress.
 
 See [A59 · Event Streaming with Kafka](../A59-event-streaming-kafka.md).
 
+- [KF01 · Kafka Idempotent Producer Configuration](kafka/KF01-kafka-idempotent-producer-configuration.md)
+- [KF02 · Kafka Consumer Poll and Offset Control](kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+
 ## Normative Rules
 
 - The consumer must disable automatic progress

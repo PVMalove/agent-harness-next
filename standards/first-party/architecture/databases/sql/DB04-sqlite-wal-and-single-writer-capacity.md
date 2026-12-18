@@ -29,6 +29,10 @@ database can sustain the required commit rate.
 
 See [A44 · Stateless Services](../../A44-stateless-services.md).
 
+- [SL01 · SQLite Covering Indexes and Query Plans](sqlite/SL01-sqlite-covering-indexes-and-query-plans.md)
+- [SL02 · SQLite BEGIN IMMEDIATE and Busy Handling](sqlite/SL02-sqlite-begin-immediate-and-busy-handling.md)
+- [SL03 · SQLite VACUUM and File Compaction](sqlite/SL03-sqlite-vacuum-and-file-compaction.md)
+
 ## Normative Rules
 
 - The process must keep the database and WAL on

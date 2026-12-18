@@ -30,6 +30,9 @@ or trading recall for latency.
 
 See [A65 · Polyglot Persistence and NoSQL Search](../../A65-polyglot-persistence-and-nosql-search.md).
 
+- [VX01 · pgvector HNSW Graph Indexes](pgvector/VX01-pgvector-hnsw-graph-indexes.md)
+- [VX02 · pgvector IVFFlat Lists and Probes](pgvector/VX02-pgvector-ivfflat-lists-and-probes.md)
+
 ## Normative Rules
 
 - The search owner must record model version,

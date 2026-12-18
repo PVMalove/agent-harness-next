@@ -34,6 +34,9 @@ related:
 
 Confluent.Kafka transports integration events.
 
+- [KF01 · Kafka Idempotent Producer Configuration](../architecture/brokers/kafka/KF01-kafka-idempotent-producer-configuration.md)
+- [KF02 · Kafka Consumer Poll and Offset Control](../architecture/brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+
 ## Implementation Rules
 
 1. Use an aggregate key for partition affinity.

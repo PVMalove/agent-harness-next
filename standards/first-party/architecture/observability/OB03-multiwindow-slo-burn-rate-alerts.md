@@ -30,6 +30,9 @@ consumption.
 
 See [A48 · Service-Level Objectives](../A48-service-level-objectives.md).
 
+- [MT01 · Prometheus Recording Rules](prometheus/MT01-prometheus-recording-rules.md)
+- [MT02 · Prometheus Alert State and Label Identity](prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+
 ## Normative Rules
 
 - The service owner must define eligible requests,

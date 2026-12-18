@@ -31,6 +31,8 @@ related:
 
 A FastAPI host exposes probes.
 
+- [KO01 · Kubernetes Probe Configuration](../architecture/devops/kubernetes/KO01-kubernetes-probe-configuration.md)
+
 ## Implementation Rules
 
 1. Mount /health/live and /health/ready in the HTTP host.

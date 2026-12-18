@@ -27,6 +27,9 @@ related:
 
 An operator must detect and diagnose service degradation.
 
+- [MT01 · Prometheus Recording Rules](observability/prometheus/MT01-prometheus-recording-rules.md)
+- [MT02 · Prometheus Alert State and Label Identity](observability/prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+
 ## Normative Rules
 
 1. Map each SLO to a signal, alert condition, observation window, owner

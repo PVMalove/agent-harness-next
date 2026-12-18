@@ -30,6 +30,11 @@ from more executions, larger inputs or blocking.
 
 See [A73 · Runtime Profiling and Diagnostics](../../A73-runtime-profiling-and-diagnostics.md).
 
+- [MS01 · SQL Server Nonclustered Indexes with INCLUDE](sql-server/MS01-sql-server-nonclustered-indexes-with-include.md)
+- [MS02 · SQL Server Filtered Indexes](sql-server/MS02-sql-server-filtered-indexes.md)
+- [MS03 · SQL Server Index Maintenance Decisions](sql-server/MS03-sql-server-index-maintenance-decisions.md)
+- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
+
 ## Normative Rules
 
 - The operator must verify that Query Store is

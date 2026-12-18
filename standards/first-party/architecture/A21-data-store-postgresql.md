@@ -32,6 +32,12 @@ A service stores authoritative records in PostgreSQL.
 
 - [DB02 · PostgreSQL Execution Plans under Skew](databases/sql/DB02-postgresql-execution-plans-under-skew.md)
 
+- [PG01 · PostgreSQL Multicolumn B-Tree Indexes](databases/sql/postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md)
+- [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
+- [PG07 · PostgreSQL SELECT FOR UPDATE](databases/sql/postgresql/PG07-postgresql-select-for-update.md)
+- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
+- [PG10 · PostgreSQL Range Partitioning and Pruning](databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md)
+
 ## Normative Rules
 
 1. List the owning service, migration identity and runtime identities

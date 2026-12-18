@@ -30,6 +30,8 @@ One database no longer meets measured capacity targets.
 
 - [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
 
+- [PG10 · PostgreSQL Range Partitioning and Pruning](databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md)
+
 ## Normative Rules
 
 1. Separate database partitioning from service-level sharding.

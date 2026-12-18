@@ -30,6 +30,10 @@ and completion of the business operation.
 
 See [A23 · Reliable Delivery with RabbitMQ](../A23-message-broker-rabbitmq.md).
 
+- [MQ01 · RabbitMQ Publisher Confirms](rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
+- [MQ02 · RabbitMQ Consumer Prefetch](rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
+- [MQ03 · RabbitMQ Dead-Letter Routing](rabbitmq/MQ03-rabbitmq-dead-letter-routing.md)
+
 ## Normative Rules
 
 - The operator must place voting members across

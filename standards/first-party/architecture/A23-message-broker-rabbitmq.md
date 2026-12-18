@@ -30,6 +30,10 @@ A broker transports commands that must survive restart.
 
 - [BR01 · RabbitMQ Quorum Queues and Majority Loss](brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
 
+- [MQ01 · RabbitMQ Publisher Confirms](brokers/rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
+- [MQ02 · RabbitMQ Consumer Prefetch](brokers/rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
+- [MQ03 · RabbitMQ Dead-Letter Routing](brokers/rabbitmq/MQ03-rabbitmq-dead-letter-routing.md)
+
 ## Normative Rules
 
 1. Specify exchange type, binding key, queue durability,

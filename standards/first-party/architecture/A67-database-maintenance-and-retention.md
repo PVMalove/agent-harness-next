@@ -27,6 +27,13 @@ related:
 
 High churn creates dead tuples and large delivery tables.
 
+- [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
+- [PG05 · PostgreSQL Autovacuum Thresholds](databases/sql/postgresql/PG05-postgresql-autovacuum-thresholds.md)
+- [PG06 · PostgreSQL ANALYZE and Column Statistics](databases/sql/postgresql/PG06-postgresql-analyze-and-column-statistics.md)
+- [MY03 · InnoDB Purge Lag and Undo History](databases/sql/mysql/MY03-innodb-purge-lag-and-undo-history.md)
+- [MS03 · SQL Server Index Maintenance Decisions](databases/sql/sql-server/MS03-sql-server-index-maintenance-decisions.md)
+- [SL03 · SQLite VACUUM and File Compaction](databases/sql/sqlite/SL03-sqlite-vacuum-and-file-compaction.md)
+
 ## Normative Rules
 
 1. Set retention by data role.

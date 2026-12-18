@@ -95,7 +95,7 @@ def test_shipped_standards_and_reading_maps_validate_for_each_slice(
     root = tmp_path / ".harness/standards"
     documents = {p for p in root.rglob("*.md") if "_templates" not in p.parts}
     maps = {p.stem.split("-", 1)[0]: p for p in documents if p.parent.name == "navigation"}
-    expected = {"N01", "N02"}
+    expected = {"N01", "N02", "N05"}
     if "standards-python" in selected:
         expected.add("N03")
     if "standards-csharp" in selected:
@@ -125,6 +125,17 @@ def test_shipped_standards_and_reading_maps_validate_for_each_slice(
         ("architecture", "A", 73),
         ("architecture/technologies", "T", 12),
         ("architecture/databases", "DB", 8),
+        ("architecture/databases/sql/postgresql", "PG", 10),
+        ("architecture/databases/sql/mysql", "MY", 3),
+        ("architecture/databases/sql/sql-server", "MS", 4),
+        ("architecture/databases/sql/sqlite", "SL", 3),
+        ("architecture/databases/nosql/mongodb", "MG", 2),
+        ("architecture/databases/vector/pgvector", "VX", 2),
+        ("architecture/brokers/rabbitmq", "MQ", 3),
+        ("architecture/brokers/kafka", "KF", 2),
+        ("architecture/cache/redis", "RC", 3),
+        ("architecture/devops/kubernetes", "KO", 2),
+        ("architecture/observability/prometheus", "MT", 2),
         ("architecture/brokers", "BR", 3),
         ("architecture/cache", "CA", 3),
         ("architecture/system-design", "SD", 5),

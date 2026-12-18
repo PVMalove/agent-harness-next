@@ -19,6 +19,8 @@ implements: [A03]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../architecture/navigation/N05-reading-map.md)
+
 Trace a .NET operation from the executable host through its typed use case to the adapter.
 Start from the actual project reference graph and assembly registrations.
 

@@ -30,6 +30,9 @@ autoscaling limits.
 
 See [A60 · Container Orchestration with Kubernetes](../A60-container-orchestration-kubernetes.md).
 
+- [KO01 · Kubernetes Probe Configuration](kubernetes/KO01-kubernetes-probe-configuration.md)
+- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
+
 ## Normative Rules
 
 - The operator must specify readiness, minimum

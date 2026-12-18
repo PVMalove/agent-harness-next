@@ -33,6 +33,10 @@ related:
 
 A PostgreSQL-backed .NET outbox accumulates completed records.
 
+- [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](../architecture/databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
+- [PG05 · PostgreSQL Autovacuum Thresholds](../architecture/databases/sql/postgresql/PG05-postgresql-autovacuum-thresholds.md)
+- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](../architecture/databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
+
 ## Implementation Rules
 
 1. Filter retention by terminal state and completion time.

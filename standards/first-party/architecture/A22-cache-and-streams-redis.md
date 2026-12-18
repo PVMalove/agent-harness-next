@@ -31,6 +31,10 @@ related:
 
 Redis carries temporary state, jobs or notifications.
 
+- [RC01 · Redis Expiration and Conditional TTL Updates](cache/redis/RC01-redis-expiration-and-conditional-ttl-updates.md)
+- [RC02 · Redis SCAN Cursor Iteration](cache/redis/RC02-redis-scan-cursor-iteration.md)
+- [RC03 · Redis Streams XAUTOCLAIM Recovery](cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
+
 ## Normative Rules
 
 1. Classify each Redis key as a reconstructible view, a temporary

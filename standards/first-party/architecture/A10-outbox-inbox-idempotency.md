@@ -31,6 +31,9 @@ A committed change must reach another process despite crashes.
 
 - [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
 
+- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
+- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](databases/sql/sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
+
 ## Normative Rules
 
 1. Choose the producer event ID, consumer identity and replay window.

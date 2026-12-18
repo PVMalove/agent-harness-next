@@ -31,6 +31,9 @@ Independent consumers replay an ordered event history.
 
 - [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)
 
+- [KF01 · Kafka Idempotent Producer Configuration](brokers/kafka/KF01-kafka-idempotent-producer-configuration.md)
+- [KF02 · Kafka Consumer Poll and Offset Control](brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+
 ## Normative Rules
 
 1. Define event ID, partition key, schema version, consumer group and

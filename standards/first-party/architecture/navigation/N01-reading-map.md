@@ -103,7 +103,7 @@ Use N02 to select the concrete broker implementation.
 
 - [A17 · Testing Strategy](../A17-testing-strategy.md) · [A19 · Decision Records](../A19-decision-records.md) · [C06 · Standards Review Checklist](../../common/C06-standards-review-checklist.md)
 - [C07 · Definition of Done](../../common/C07-definition-of-done.md) · [C08 · Technology Roles Matrix](../../common/C08-technology-roles-matrix.md) · [C16 · Architecture Guardrails Checklist](../../common/C16-architecture-guardrails-checklist.md)
-- [C18 · Postmortem and RFC Template](../../common/C18-postmortem-and-rfc-template.md) · [N02 · Technology and Operations Reading Map](N02-reading-map.md)
+- [C18 · Postmortem and RFC Template](../../common/C18-postmortem-and-rfc-template.md) · [N02 · Technology and Operations Reading Map](N02-reading-map.md) · [N05 · Database and Infrastructure Operations](N05-reading-map.md)
 
 ## Trade-offs
 

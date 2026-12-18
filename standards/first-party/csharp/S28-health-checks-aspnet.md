@@ -32,6 +32,8 @@ related:
 ASP.NET Core distinguishes process health from traffic
 admission.
 
+- [KO01 · Kubernetes Probe Configuration](../architecture/devops/kubernetes/KO01-kubernetes-probe-configuration.md)
+
 ## Implementation Rules
 
 1. Register checks with role-specific tags.

@@ -32,6 +32,8 @@ related:
 
 A .NET process uses StackExchange.Redis.
 
+- [RC03 · Redis Streams XAUTOCLAIM Recovery](../architecture/cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
+
 ## Implementation Rules
 
 1. Create the stream group at a deliberate starting

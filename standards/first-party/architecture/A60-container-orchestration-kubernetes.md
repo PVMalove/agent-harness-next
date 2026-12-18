@@ -31,6 +31,8 @@ Kubernetes manages replicas and rollout order.
 
 - [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
 
+- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](devops/kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
+
 ## Normative Rules
 
 1. Map each long-running host to a workload and each migration to a

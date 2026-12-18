@@ -34,6 +34,8 @@ A Python consumer processes a Kafka partition.
 This design has no verified implementation in the reference set.
 Test it before adoption.
 
+- [KF02 · Kafka Consumer Poll and Offset Control](../architecture/brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+
 ## Implementation Rules
 
 1. Specify the event key and partition ordering contract before
