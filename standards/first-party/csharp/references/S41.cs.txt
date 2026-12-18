@@ -1,0 +1,25 @@
+using Microsoft.AspNetCore.RateLimiting;
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddFixedWindowLimiter("login", w =>
+    {
+        w.PermitLimit = 20;
+        w.Window = TimeSpan.FromSeconds(10);
+        w.QueueLimit = 0;
+    });
+    o.OnRejected = async (ctx, ct) =>
+    {
+        if (ctx.Lease.TryGetMetadata(System.Threading.RateLimiting.MetadataName.RetryAfter, out var delay))
+        {
+            ctx.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(delay.TotalSeconds)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        await Results.Problem(statusCode: 429).ExecuteAsync(ctx.HttpContext);
+    };
+});
+var app = builder.Build();
+app.UseForwardedHeaders();
+app.UseRouting();
+app.UseRateLimiter();
+app.MapPost("/login", Login).RequireRateLimiting("login");

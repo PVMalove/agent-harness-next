@@ -1,0 +1,10 @@
+public interface ICommandHandler<TCommand, TResult>
+{
+    Task<TResult> Handle(TCommand command, CancellationToken ct);
+}
+public sealed record Reserve(Guid ProductId, int Units);
+public sealed class ReserveEndpoint(ICommandHandler<Reserve, bool> handler)
+{
+    public Task<bool> Execute(Guid id, int units, CancellationToken ct) =>
+        handler.Handle(new Reserve(id, units), ct);
+}

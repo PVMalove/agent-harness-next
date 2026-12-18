@@ -1,0 +1,20 @@
+from dataclasses import dataclass, field
+from uuid import UUID
+
+@dataclass(frozen=True)
+class Units:
+    count: int
+    def __post_init__(self):
+        if self.count <= 0:
+            raise ValueError("invalid_quantity")
+
+@dataclass(eq=False)
+class Stock:
+    id: UUID
+    available: int
+    events: list[tuple[UUID, int]] = field(default_factory=list)
+    def reserve(self, amount: Units) -> None:
+        if amount.count > self.available:
+            raise ValueError("insufficient_stock")
+        self.available -= amount.count
+        self.events.append((self.id, amount.count))

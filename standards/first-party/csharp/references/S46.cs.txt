@@ -1,0 +1,8 @@
+using System.Text;
+static int Bucket(string canonicalKey)
+{
+    uint hash = 2166136261;
+    foreach (byte b in Encoding.UTF8.GetBytes(canonicalKey))
+        hash = unchecked((hash ^ b) * 16777619u);
+    return (int)(hash % 8);
+}

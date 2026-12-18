@@ -1,0 +1,14 @@
+public sealed record Reserved(int Units);
+public sealed class Stock
+{
+    public int Available { get; private set; }
+    private Stock(int units) => Available = units;
+    public static Stock Create(int units) => units >= 0
+        ? new Stock(units) : throw new ArgumentOutOfRangeException(nameof(units));
+    public Reserved? Reserve(int units)
+    {
+        if (units <= 0 || units > Available) return null;
+        Available -= units;
+        return new Reserved(units);
+    }
+}

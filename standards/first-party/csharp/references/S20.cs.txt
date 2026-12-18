@@ -1,0 +1,10 @@
+using FluentValidation;
+public sealed record ReserveRequest(Guid ProductId, int Units);
+public sealed class ReserveValidator : AbstractValidator<ReserveRequest>
+{
+    public ReserveValidator()
+    {
+        RuleFor(x => x.ProductId).NotEmpty();
+        RuleFor(x => x.Units).InclusiveBetween(1, 100);
+    }
+}

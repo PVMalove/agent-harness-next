@@ -1,0 +1,6 @@
+static async Task SaveAsync(OrdersDb db, Order order, OutboxRow row, CancellationToken ct)
+{
+    db.Orders.Add(order);
+    db.Outbox.Add(row);
+    await db.SaveChangesAsync(ct); // One relational transaction.
+}

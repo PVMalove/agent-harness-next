@@ -1,0 +1,4 @@
+def route(read, replica, primary):
+    if read.eventual and replica.healthy and replica.lag <= read.max_lag:
+        return replica
+    return primary.reserve_or_reject()

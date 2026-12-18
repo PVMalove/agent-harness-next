@@ -1,0 +1,4 @@
+def choose_session(primary, replica, *, strict, lag, max_lag):
+    if strict or lag is None or lag > max_lag:
+        return primary
+    return replica

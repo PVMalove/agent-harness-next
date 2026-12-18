@@ -1,0 +1,10 @@
+using Microsoft.IdentityModel.Tokens;
+static TokenValidationParameters Policy(string issuer, string audience) => new()
+{
+    ValidateIssuer = true, ValidIssuer = issuer,
+    ValidateAudience = true, ValidAudience = audience,
+    ValidateLifetime = true, RequireExpirationTime = true,
+    RequireSignedTokens = true, ValidateIssuerSigningKey = true,
+    ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+    ClockSkew = TimeSpan.FromSeconds(30)
+};

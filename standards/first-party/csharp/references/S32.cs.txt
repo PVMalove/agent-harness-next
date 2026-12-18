@@ -1,0 +1,8 @@
+public readonly record struct OrderId(Guid Value);
+public readonly record struct CustomerId(Guid Value);
+public static class OrderMapping
+{
+    public static void Configure(Microsoft.EntityFrameworkCore.ModelBuilder model) =>
+        model.Entity<Order>().Property(x => x.Id)
+            .HasConversion(id => id.Value, value => new OrderId(value));
+}

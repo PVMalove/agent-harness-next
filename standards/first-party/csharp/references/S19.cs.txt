@@ -1,0 +1,9 @@
+static async Task Drain(ILeasedOutbox rows, IBroker broker, CancellationToken ct)
+{
+    var lease = await rows.ClaimAsync(50, ct);
+    foreach (var item in lease.Items)
+    {
+        await broker.PublishConfirmedAsync(item.Id, item.Payload, ct);
+        await rows.MarkSentAsync(item.Id, lease.Token, ct);
+    }
+}

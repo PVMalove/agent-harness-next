@@ -1,0 +1,12 @@
+from hashlib import sha256
+import json
+
+async def page(cache, origin, tenant, filters):
+    data = json.dumps([tenant, filters], sort_keys=True, separators=(",", ":"))
+    key = "products:v2:" + sha256(data.encode()).hexdigest()
+    cached = await cache.get(key)
+    if cached is not None:
+        return json.loads(cached)
+    value = await origin.page(tenant, filters)
+    await cache.set(key, json.dumps(value), ex=45)
+    return value

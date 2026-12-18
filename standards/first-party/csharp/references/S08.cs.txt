@@ -1,0 +1,7 @@
+app.MapGet("/orders/{id:guid}", async Task<IResult> (Guid id, IOrderQuery query, CancellationToken ct) =>
+{
+    var order = await query.Find(id, ct);
+    return order is null
+        ? Results.NotFound(new { error = new { code = "order_missing" } })
+        : Results.Ok(new { data = order, meta = new { } });
+});

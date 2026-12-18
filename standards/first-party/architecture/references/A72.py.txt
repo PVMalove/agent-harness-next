@@ -1,0 +1,4 @@
+def connections(replicas, processes, per_pool, reserved):
+    return replicas * processes * per_pool + reserved
+
+assert connections(4, 2, 8, 6) == 70

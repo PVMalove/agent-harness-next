@@ -1,0 +1,10 @@
+import json, logging
+from contextvars import ContextVar
+
+request_id = ContextVar("request_id", default=None)
+class JsonFormatter(logging.Formatter):
+    def format(self, record):
+        return json.dumps(dict(timestamp=self.formatTime(record), level=record.levelname,
+            logger=record.name, message=record.getMessage(), service="orders",
+            request_id=request_id.get(), trace_id=getattr(record, "trace_id", None),
+            span_id=getattr(record, "span_id", None)))

@@ -1,0 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+static Task<int> Prune(OrdersDb db, DateTime cutoff, CancellationToken ct) =>
+    db.Database.ExecuteSqlInterpolatedAsync($"""
+        DELETE FROM outbox WHERE id IN (
+          SELECT id FROM outbox WHERE state = 'sent' AND sent_at < {cutoff}
+          AND lease_token IS NULL ORDER BY sent_at, id LIMIT 500 FOR UPDATE SKIP LOCKED
+        )
+        """, ct);

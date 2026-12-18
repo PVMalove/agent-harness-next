@@ -36,11 +36,11 @@ def test_standards_core_and_csharp_deliver_selected_slice_only() -> None:
         files[".harness/standards.schema.json"]
         == (PACKAGE / "project" / "standards.schema.json").read_bytes()
     )
-    assert ".harness/standards/architecture/A01-service-boundaries.md" in files
-    assert ".harness/standards/common/M01-postgresql-transactions.md" in files
+    assert ".harness/standards/architecture/A01-bounded-contexts.md" in files
+    assert ".harness/standards/common/C01-folder-structure-checklist.md" in files
     assert ".harness/standards/_templates/architect-doc.md" in files
     assert ".harness/standards/_templates/developer-doc.md" in files
-    assert ".harness/standards/csharp/CS01-redis-caching.md" in files
+    assert ".harness/standards/csharp/S18-redis-stackexchange.md" in files
 
     assert not any(path.startswith(".harness/standards/python/") for path in files)
     assert ".harness/standards/INDEX.md" not in files
@@ -64,7 +64,8 @@ def test_standards_language_capability_extends_core_and_deduplicates() -> None:
     )
 
     py_files = package_files(["standards-python"])
-    assert ".harness/standards/python/P01-boundary-validation.md" in py_files
+    assert ".harness/standards/python/P01-project-layout.md" in py_files
+    assert ".harness/standards/python/references/P01.py.txt" in py_files
     assert not any(path.startswith(".harness/standards/csharp/") for path in py_files)
 
 
@@ -93,10 +94,10 @@ def test_shipped_smoke_standards_validate_cleanly_for_each_slice(
 
 def test_smoke_standard_documents_are_minimal_and_bounded() -> None:
     expected = (
-        ROOT / "standards/first-party/architecture/A01-service-boundaries.md",
-        ROOT / "standards/first-party/common/M01-postgresql-transactions.md",
-        ROOT / "standards/first-party/python/P01-boundary-validation.md",
-        ROOT / "standards/first-party/csharp/CS01-redis-caching.md",
+        ROOT / "standards/first-party/architecture/A01-bounded-contexts.md",
+        ROOT / "standards/first-party/common/C01-folder-structure-checklist.md",
+        ROOT / "standards/first-party/python/P01-project-layout.md",
+        ROOT / "standards/first-party/csharp/S18-redis-stackexchange.md",
     )
     for path in expected:
         assert path.is_file(), path

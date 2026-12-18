@@ -1,0 +1,5 @@
+using System.Xml.Linq;
+var domain = XDocument.Load("Orders.Domain.csproj");
+var refs = domain.Descendants("ProjectReference");
+if (refs.Any(r => r.Attribute("Include")?.Value.Contains("Infrastructure") == true))
+    throw new InvalidOperationException("Domain must not reference infrastructure");

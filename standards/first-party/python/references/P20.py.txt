@@ -1,0 +1,12 @@
+from dataclasses import dataclass
+from pydantic import BaseModel, ConfigDict, Field
+
+@dataclass(frozen=True)
+class Buy:
+    quantity: int
+
+class BuyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int = Field(strict=True, gt=0, le=100)
+    def to_command(self) -> Buy:
+        return Buy(self.quantity)

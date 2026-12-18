@@ -1,0 +1,7 @@
+using Microsoft.EntityFrameworkCore;
+static async Task Bootstrap(OrdersDb db, CancellationToken ct)
+{
+    if (db.Database.HasPendingModelChanges())
+        throw new InvalidOperationException("Missing migration");
+    await db.Database.MigrateAsync(ct);
+}

@@ -137,11 +137,12 @@ def run(ctx: SimpleNamespace) -> None:
     demo_files = cast(dict[str, str], demo_lock["files"])
     required_locked = (
         ".harness/standards.schema.json",
-        ".harness/standards/architecture/A01-service-boundaries.md",
-        ".harness/standards/common/M01-postgresql-transactions.md",
+        ".harness/standards/architecture/A01-bounded-contexts.md",
+        ".harness/standards/common/C01-folder-structure-checklist.md",
         ".harness/standards/_templates/architect-doc.md",
         ".harness/standards/_templates/developer-doc.md",
-        ".harness/standards/csharp/CS01-redis-caching.md",
+        ".harness/standards/csharp/S18-redis-stackexchange.md",
+        ".harness/standards/csharp/references/S18.cs.txt",
     )
     for rel in required_locked:
         if rel not in demo_files or not (demo_repo / rel).is_file():
@@ -176,14 +177,14 @@ def run(ctx: SimpleNamespace) -> None:
         + "\n",
         encoding="utf-8",
     )
-    base_file = demo_repo / ".harness/standards/csharp/CS01-redis-caching.md"
+    base_file = demo_repo / ".harness/standards/csharp/S18-redis-stackexchange.md"
     base_sha = _sha256(base_file)
-    local_file = demo_repo / ".harness/standards/local/CS01-redis-caching.md"
+    local_file = demo_repo / ".harness/standards/local/S18.md"
     local_file.parent.mkdir(parents=True, exist_ok=True)
     local_file.write_text(
         "---\n"
-        "id: CS01-redis-caching\n"
-        "title: C# Redis Caching\n"
+        "id: S18\n"
+        "title: C# Redis Streams\n"
         "audience:\n"
         "  - developer\n"
         "  - code-review\n"
@@ -195,12 +196,12 @@ def run(ctx: SimpleNamespace) -> None:
         "maturity: theory-only\n"
         "evidence: []\n"
         "overrides:\n"
-        "  id: CS01-redis-caching\n"
+        "  id: S18\n"
         "  mode: extend\n"
         f"  base_sha256: {base_sha}\n"
         "---\n"
         "## Additional Rules\n\n"
-        "- Service cache keys must include tenant prefix `t:`.\n",
+        "- Service stream keys must include tenant prefix `t:`.\n",
         encoding="utf-8",
     )
 
@@ -214,14 +215,14 @@ def run(ctx: SimpleNamespace) -> None:
     index_path = demo_repo / ".harness/standards/INDEX.md"
     expected_index = index_path.read_text(encoding="utf-8")
     for token in (
-        "A01-service-boundaries",
-        "M01-postgresql-transactions",
-        "CS01-redis-caching",
+        "A01-bounded-contexts",
+        "C01-folder-structure-checklist",
+        "S18-redis-stackexchange.md",
         "local (extend)",
     ):
         if token not in expected_index:
             sys.exit(f"INDEX.md missing expected token {token!r}")
-    if "P01-boundary-validation" in expected_index:
+    if "P01-project-layout" in expected_index:
         sys.exit("INDEX.md unexpectedly included Python standard for csharp-only slice")
     if "stale_extension" in expected_index:
         sys.exit("INDEX.md unexpectedly marked fresh local extend as stale_extension")
@@ -267,7 +268,7 @@ def run(ctx: SimpleNamespace) -> None:
     if "verify-local" not in str(stale_fix.get("command", "")):
         sys.exit(f"expected verify-local fix command for stale_extension, got {stale_fix!r}")
 
-    run_ok(HARNESS + ["standards", "verify-local", str(demo_repo), "CS01-redis-caching"])
+    run_ok(HARNESS + ["standards", "verify-local", str(demo_repo), "S18"])
     updated_lock = json.loads(local_lock_path.read_text(encoding="utf-8"))
     if updated_lock["standards"][0]["overrides"]["base_sha256"] != new_base_sha:
         sys.exit("verify-local did not update base_sha256 in standards-local.lock")

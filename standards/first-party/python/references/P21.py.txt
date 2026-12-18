@@ -1,0 +1,8 @@
+import asyncio
+from importlib import import_module
+import sys
+
+ROLES = {"api": "orders.api", "worker": "orders.worker", "bootstrap": "orders.migrate"}
+if __name__ == "__main__":
+    role, = sys.argv[1:]
+    asyncio.run(import_module(ROLES[role]).main())

@@ -1,0 +1,10 @@
+builder.Services.AddScoped<IProductReader, SqlProductReader>();
+builder.Services.Decorate<IProductReader, CachedProductReader>();
+builder.Services.AddSingleton(new SemaphoreSlim(12, 12));
+
+static async Task<T> Origin<T>(SemaphoreSlim quota, Func<Task<T>> read, CancellationToken ct)
+{
+    if (!await quota.WaitAsync(0, ct)) throw new CapacityExceededException();
+    try { return await read(); }
+    finally { quota.Release(); }
+}

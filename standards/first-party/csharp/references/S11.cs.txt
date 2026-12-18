@@ -1,0 +1,13 @@
+public sealed class Relay(IServiceScopeFactory scopes) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var jobs = scope.ServiceProvider.GetRequiredService<IRelay>();
+            await jobs.DrainBatch(stoppingToken);
+        }
+    }
+}

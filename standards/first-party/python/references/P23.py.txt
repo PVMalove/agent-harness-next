@@ -1,0 +1,8 @@
+import asyncio
+from uuid import UUID, uuid4
+
+async def store(client, bucket, tenant: UUID, stream, slots):
+    key = f"{tenant.hex}/{uuid4().hex}"
+    async with slots:
+        await asyncio.to_thread(client.upload_fileobj, stream, bucket, key)
+    return key

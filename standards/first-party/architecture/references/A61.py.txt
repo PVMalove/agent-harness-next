@@ -1,0 +1,2 @@
+def admit_retry(originals, retries):
+    return (retries + 1) * 20 <= originals

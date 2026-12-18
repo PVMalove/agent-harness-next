@@ -1,0 +1,11 @@
+from typing import Protocol
+
+class Stock(Protocol):
+    async def available(self, sku: str) -> int: ...
+
+class FixedStock:
+    async def available(self, sku: str) -> int:
+        return 4
+
+async def can_supply(stock: Stock, sku: str, units: int) -> bool:
+    return 0 < units <= await stock.available(sku)

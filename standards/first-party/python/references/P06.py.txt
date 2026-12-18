@@ -1,0 +1,8 @@
+async def place(factory, command, notify):
+    async with factory() as uow:
+        order = await uow.orders.load(command.id)
+        uow.track(order)
+        order.place()
+        await uow.stage_events()
+        await uow.commit()
+    notify.invalidate(command.id)

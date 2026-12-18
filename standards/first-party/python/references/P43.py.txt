@@ -1,0 +1,5 @@
+async def process_one(record, db, consumer):
+    async with db.transaction() as tx:
+        if await tx.claim(record.event_id):
+            await tx.apply(record.value)
+    await consumer.commit_next(record.topic, record.partition, record.offset + 1)

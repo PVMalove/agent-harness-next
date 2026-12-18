@@ -1,0 +1,10 @@
+using System.Diagnostics;
+app.Use(async (ctx, next) =>
+{
+    var raw = ctx.Request.Headers["X-Request-ID"].ToString();
+    var id = Guid.TryParseExact(raw, "N", out var parsed) ? parsed.ToString("N") : Guid.NewGuid().ToString("N");
+    ctx.Response.Headers["X-Request-ID"] = id;
+    using var scope = app.Logger.BeginScope(new Dictionary<string, object?>
+        { ["request_id"] = id, ["trace_id"] = Activity.Current?.TraceId.ToString() });
+    await next(ctx);
+});

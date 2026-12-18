@@ -1,0 +1,8 @@
+using MongoDB.Driver;
+static Task<UpdateResult> Advance(IMongoCollection<StockView> views, StockView next, CancellationToken ct)
+{
+    var update = Builders<StockView>.Update.Set(x => x.Quantity, next.Quantity)
+        .Set(x => x.Revision, next.Revision);
+    return views.WithWriteConcern(WriteConcern.WMajority).UpdateOneAsync(
+        x => x.Id == next.Id && x.Revision < next.Revision, update, cancellationToken: ct);
+}

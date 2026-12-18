@@ -1,0 +1,2 @@
+def test_domain_dependencies(domain_imports):
+    assert not (domain_imports & {"fastapi", "sqlalchemy", "infra"})

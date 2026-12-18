@@ -1,0 +1,4 @@
+def compare(request, legacy, shadow):
+    result = legacy.read(request)
+    enqueue_comparison(redact(request), normalize(result), shadow)
+    return result

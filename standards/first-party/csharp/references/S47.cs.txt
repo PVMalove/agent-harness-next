@@ -1,0 +1,7 @@
+using Confluent.Kafka;
+static async Task Consume(IConsumer<string, byte[]> client, Func<byte[], Task> apply, CancellationToken ct)
+{
+    var record = client.Consume(ct);
+    await apply(record.Message.Value);
+    client.Commit(record);
+}

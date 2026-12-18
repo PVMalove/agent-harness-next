@@ -1,0 +1,16 @@
+from dataclasses import dataclass
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
+@dataclass(frozen=True)
+class Ok(Generic[T]):
+    value: T
+
+@dataclass(frozen=True)
+class Error:
+    code: str
+
+def match_result(result: Ok[int] | Error) -> str:
+    match result:
+        case Ok(value): return str(value)
+        case Error(code): return code

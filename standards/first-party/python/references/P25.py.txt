@@ -1,0 +1,15 @@
+from contextvars import ContextVar
+from uuid import uuid4
+import re
+
+request_id = ContextVar("request_id", default=None)
+async def handle(app, scope, receive, send):
+    if scope["type"] != "http":
+        return await app(scope, receive, send)
+    raw = dict(scope["headers"]).get(b"x-request-id", b"")
+    key = raw.decode("ascii") if re.fullmatch(rb"[a-zA-Z0-9_-]{1,64}", raw) else uuid4().hex
+    token = request_id.set(key)
+    try:
+        await app(scope, receive, send)
+    finally:
+        request_id.reset(token)

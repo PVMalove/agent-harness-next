@@ -1,0 +1,10 @@
+using Minio;
+using Minio.DataModel.Args;
+static async Task<string> Put(IMinioClient client, Stream body, long length, Guid tenant, CancellationToken ct)
+{
+    var key = $"{tenant:N}/{Guid.NewGuid():N}";
+    var request = new PutObjectArgs().WithBucket("uploads").WithObject(key)
+        .WithStreamData(body).WithObjectSize(length);
+    await client.PutObjectAsync(request, ct);
+    return key;
+}

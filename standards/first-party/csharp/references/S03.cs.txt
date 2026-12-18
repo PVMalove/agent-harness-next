@@ -1,0 +1,8 @@
+using CSharpFunctionalExtensions;
+public sealed record Error(string Code);
+public static class Quantities
+{
+    public static Result<int, Error> Parse(int value) => value > 0
+        ? Result.Success<int, Error>(value)
+        : Result.Failure<int, Error>(new Error("invalid_quantity"));
+}

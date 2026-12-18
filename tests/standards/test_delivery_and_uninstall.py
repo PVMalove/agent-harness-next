@@ -76,19 +76,19 @@ def _sha256(path: Path) -> str:
 def _local_extend_text(base_sha: str, *, inline: bool = False) -> str:
     if inline:
         overrides = (
-            f"overrides: {{id: CS01-redis-caching, mode: extend, base_sha256: {base_sha}}}"
+            f"overrides: {{id: S18, mode: extend, base_sha256: {base_sha}}}"
         )
     else:
         overrides = (
             "overrides:\n"
-            "  id: CS01-redis-caching\n"
+            "  id: S18\n"
             "  mode: extend\n"
             f"  base_sha256: {base_sha}"
         )
     return (
         "---\n"
-        "id: CS01-redis-caching\n"
-        "title: C# Redis Caching\n"
+        "id: S18\n"
+        "title: C# Redis Streams\n"
         "audience:\n"
         "  - developer\n"
         "languages:\n"
@@ -101,7 +101,7 @@ def _local_extend_text(base_sha: str, *, inline: bool = False) -> str:
         f"{overrides}\n"
         "---\n"
         "## Additional Rules\n\n"
-        "- Service cache keys must include tenant prefix `t:`.\n"
+        "- Service stream keys must include tenant prefix `t:`.\n"
     )
 
 
@@ -120,8 +120,8 @@ def test_init_and_adopt_deliver_standards_and_generate_index(tmp_path: Path) -> 
     assert installed.returncode == 0, installed.stderr
 
     lock = json.loads((repo / ".harness/harness.lock").read_text(encoding="utf-8"))
-    assert ".harness/standards/architecture/A01-service-boundaries.md" in lock["files"]
-    assert ".harness/standards/csharp/CS01-redis-caching.md" in lock["files"]
+    assert ".harness/standards/architecture/A01-bounded-contexts.md" in lock["files"]
+    assert ".harness/standards/csharp/S18-redis-stackexchange.md" in lock["files"]
     assert ".harness/standards.schema.json" in lock["files"]
     assert ".harness/standards/INDEX.md" not in lock["files"]
     assert (repo / ".harness/standards/INDEX.md").is_file()
@@ -140,7 +140,7 @@ def test_init_and_adopt_deliver_standards_and_generate_index(tmp_path: Path) -> 
     )
     assert adopted.returncode == 0, adopted.stderr
     assert (adopt_repo / ".harness/standards/INDEX.md").is_file()
-    assert (adopt_repo / ".harness/standards/python/P01-boundary-validation.md").is_file()
+    assert (adopt_repo / ".harness/standards/python/P01-project-layout.md").is_file()
     assert not (adopt_repo / ".harness/standards/csharp").exists()
 
 
@@ -173,9 +173,9 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
         + "\n",
         encoding="utf-8",
     )
-    base_file = repo / ".harness/standards/csharp/CS01-redis-caching.md"
+    base_file = repo / ".harness/standards/csharp/S18-redis-stackexchange.md"
     old_sha = _sha256(base_file)
-    local_file = repo / ".harness/standards/local/CS01-redis-caching.md"
+    local_file = repo / ".harness/standards/local/S18.md"
     local_file.parent.mkdir(parents=True, exist_ok=True)
     local_file.write_text(_local_extend_text(old_sha), encoding="utf-8")
 
@@ -184,7 +184,7 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
         "validate",
         str(repo),
         "--file",
-        ".harness/standards/local/CS01-redis-caching.md",
+        ".harness/standards/local/S18.md",
     )
     assert val_file.returncode == 0, val_file.stderr
 
@@ -198,13 +198,13 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
     assert lock_data["source"] == {"type": "project-local"}
     assert lock_data["standards"] == [
         {
-            "id": "CS01-redis-caching",
-            "path": ".harness/standards/local/CS01-redis-caching.md",
+            "id": "S18",
+            "path": ".harness/standards/local/S18.md",
             "sha256": _sha256(local_file),
             "overrides": {
-                "id": "CS01-redis-caching",
+                "id": "S18",
                 "mode": "extend",
-                "base_path": ".harness/standards/csharp/CS01-redis-caching.md",
+                "base_path": ".harness/standards/csharp/S18-redis-stackexchange.md",
                 "base_sha256": old_sha,
             },
         }
@@ -218,8 +218,8 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
     assert indexed.returncode == 0, indexed.stderr
     index_text = (repo / ".harness/standards/INDEX.md").read_text(encoding="utf-8")
     assert "local (extend)" in index_text
-    assert "CS01-redis-caching" in index_text
-    assert "M01-postgresql-transactions" in index_text
+    assert "S18-redis-stackexchange.md" in index_text
+    assert "C01-folder-structure-checklist" in index_text
     assert "stale_extension" not in index_text
 
     # Mutate base file: lock-local must NOT silently rewrite base_sha256.
@@ -242,11 +242,11 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
 
     # verify-local updates frontmatter base_sha256, local lock, and INDEX.md.
     verified = _run_harness(
-        "standards", "verify-local", str(repo), "CS01-redis-caching"
+        "standards", "verify-local", str(repo), "S18"
     )
     assert verified.returncode == 0, verified.stderr
     assert new_sha in local_file.read_text(encoding="utf-8")
-    assert "Service cache keys must include tenant prefix `t:`." in local_file.read_text(
+    assert "Service stream keys must include tenant prefix `t:`." in local_file.read_text(
         encoding="utf-8"
     )
     lock_verified = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -259,7 +259,7 @@ def test_standards_cli_validate_lock_local_and_verify_local_flow(tmp_path: Path)
     # Short form with inline overrides mapping: `harness standards verify-local <id>`.
     local_file.write_text(_local_extend_text(old_sha, inline=True), encoding="utf-8")
     verified_short = _run_harness(
-        "standards", "verify-local", "CS01-redis-caching", cwd=repo
+        "standards", "verify-local", "S18", cwd=repo
     )
     assert verified_short.returncode == 0, verified_short.stderr
     assert new_sha in local_file.read_text(encoding="utf-8")
@@ -298,8 +298,8 @@ def test_update_cleanup_and_uninstall_preserve_local_standards_and_config(
         + "\n"
     )
     config_path.write_text(config_text, encoding="utf-8")
-    base_file = repo / ".harness/standards/csharp/CS01-redis-caching.md"
-    local_file = repo / ".harness/standards/local/CS01-redis-caching.md"
+    base_file = repo / ".harness/standards/csharp/S18-redis-stackexchange.md"
+    local_file = repo / ".harness/standards/local/S18.md"
     local_file.parent.mkdir(parents=True, exist_ok=True)
     local_text = _local_extend_text(_sha256(base_file))
     local_file.write_text(local_text, encoding="utf-8")
@@ -330,11 +330,11 @@ def test_update_cleanup_and_uninstall_preserve_local_standards_and_config(
     uninstall_plan = plan_uninstall(repo)
     assert uninstall_plan["blocked"] is None
     assert ".harness/standards.json" in uninstall_plan["backup"]
-    assert ".harness/standards/local/CS01-redis-caching.md" in uninstall_plan["backup"]
+    assert ".harness/standards/local/S18.md" in uninstall_plan["backup"]
     assert ".harness/overlays/standards-local.lock" in uninstall_plan["backup"]
     assert ".harness/standards/INDEX.md" not in uninstall_plan["backup"]
     assert (
-        ".harness/standards/csharp/CS01-redis-caching.md"
+        ".harness/standards/csharp/S18-redis-stackexchange.md"
         not in uninstall_plan["backup"]
     )
 
@@ -343,7 +343,7 @@ def test_update_cleanup_and_uninstall_preserve_local_standards_and_config(
     backup_dir = Path(result["backup_dir"] or "")
     assert (backup_dir / ".harness/standards.json").read_text(encoding="utf-8") == config_text
     assert (
-        backup_dir / ".harness/standards/local/CS01-redis-caching.md"
+        backup_dir / ".harness/standards/local/S18.md"
     ).read_text(encoding="utf-8") == local_text
     assert not (backup_dir / ".harness/standards/INDEX.md").exists()
     assert not (repo / ".harness").exists()

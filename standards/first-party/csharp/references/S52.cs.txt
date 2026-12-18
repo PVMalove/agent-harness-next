@@ -1,0 +1,15 @@
+public sealed class RetryWindow
+{
+    private readonly object sync = new();
+    private long calls, retries;
+    public void Original() { lock (sync) calls++; }
+    public bool TryRetry()
+    {
+        lock (sync)
+        {
+            if (retries >= calls / 20) return false;
+            retries++;
+            return true;
+        }
+    }
+}

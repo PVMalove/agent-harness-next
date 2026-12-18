@@ -1,0 +1,5 @@
+builder.Services.Scan(scan => scan.FromAssemblyOf<Reserve>()
+    .AddClasses(c => c.AssignableTo(typeof(ICommandHandler<,>)))
+    .AsImplementedInterfaces().WithScopedLifetime());
+builder.Services.Decorate(typeof(ICommandHandler<,>), typeof(ValidationHandler<,>));
+builder.Services.Decorate(typeof(ICommandHandler<,>), typeof(MetricsHandler<,>));

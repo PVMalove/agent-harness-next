@@ -1,0 +1,6 @@
+builder.Services.AddGrpcClient<Quotes.QuotesClient>(o => o.Address = new Uri("https://quotes.internal"));
+static async Task<QuoteReply> Read(Quotes.QuotesClient client, QuoteRequest input, TimeProvider time, CancellationToken ct)
+{
+    return await client.GetQuoteAsync(input, deadline: time.GetUtcNow().UtcDateTime.AddMilliseconds(300),
+                                      cancellationToken: ct);
+}

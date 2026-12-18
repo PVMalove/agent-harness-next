@@ -1,0 +1,9 @@
+from fastapi import APIRouter, Depends
+
+def build_routes(resolve_query):
+    router = APIRouter()
+    @router.get("/orders/{order_id}")
+    async def read(order_id: int, query=Depends(resolve_query)):
+        order = await query.get(order_id)
+        return {"data": order, "meta": {}}
+    return router

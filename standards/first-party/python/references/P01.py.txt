@@ -1,0 +1,11 @@
+from pathlib import Path
+import tomllib
+
+root = Path("backend")
+config = tomllib.loads((root / "pyproject.toml").read_text())
+for pattern in config["tool"]["uv"]["workspace"]["members"]:
+    members = list(root.glob(pattern))
+    assert members, pattern
+    for member in members:
+        assert (member / "pyproject.toml").is_file(), member
+        assert (member / "src").is_dir(), member

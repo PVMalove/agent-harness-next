@@ -1,0 +1,7 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseCheck>("db", tags: ["ready"], timeout: TimeSpan.FromSeconds(1))
+    .AddCheck<BrokerCheck>("broker", tags: ["ready"], timeout: TimeSpan.FromSeconds(1));
+var app = builder.Build();
+app.MapHealthChecks("/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });

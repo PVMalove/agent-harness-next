@@ -1,0 +1,10 @@
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Reserve:
+    sku: str
+    quantity: int
+
+async def endpoint(dto, handler):
+    command: Reserve = dto.to_command()
+    return await handler.handle(command)

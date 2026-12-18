@@ -1,0 +1,9 @@
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Quantity:
+    units: int
+
+    def __post_init__(self):
+        if self.units < 1:
+            raise ValueError("invalid_quantity")
