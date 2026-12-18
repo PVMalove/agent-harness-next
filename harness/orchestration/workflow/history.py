@@ -1111,6 +1111,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         "communication_policy",
         "allowed_paths",
         "writer_role",
+        # ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
+        "bugfix",
     ):
         if (field in batch) != (field in plan):
             raise CoordinatorError(
@@ -1123,6 +1125,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         batch.get("allowed_paths") != plan.get("allowed_paths")
         or batch.get("writer_role") != plan.get("writer_role")
         or batch_writer_role(batch) not in BATCH_WRITER_ROLES
+        or batch.get("bugfix") != plan.get("bugfix")
+        or (batch.get("kind") == "bugfix") != (plan.get("kind") == "bugfix")
     ):
         raise CoordinatorError(
             "batch record does not match its immutable plan",

@@ -12,8 +12,14 @@ from typing import ClassVar, Protocol, cast
 
 from ...errors import HarnessError
 from ..core.constants import (
+    BATCH_KINDS,
+    BUGFIX_FIELDS,
+    BUGFIX_HOTFIX_TARGET_PREFIX,
+    BUGFIX_QA_SCOPES,
+    BUGFIX_TARGET_PREFIXES,
     INTEGRATION_SOURCE_BRANCH,
     BatchState,
+    BugfixStage,
     DispatchState,
 )
 
@@ -107,9 +113,69 @@ def _parse_state[T: StrEnum](value: object, vocabulary: type[T]) -> T:
     )
 
 
+# The fields a bugfix batch names together and an ordinary batch none of (ADR 0052, section 1).
+# ``kind`` is shared: a resolver batch names ``kind: resolver`` and stays an ordinary record here.
+BUGFIX_RECORD_FIELDS = ("kind", "bugfix", "bugfix_stage")
+BUGFIX_SHAPE_REMEDY = (
+    "create the bugfix batch with `batch create --kind bugfix --target <integration/|release/...>`; "
+    "never edit kind, bugfix or bugfix_stage by hand"
+)
+
+
+def valid_bugfix_target(target: object) -> bool:
+    """A branch of ``BUGFIX_TARGET_PREFIXES`` with a name after its prefix."""
+    return isinstance(target, str) and any(
+        target.startswith(prefix) and len(target) > len(prefix)
+        for prefix in BUGFIX_TARGET_PREFIXES
+    )
+
+
+def bugfix_stages(target: str) -> tuple[BugfixStage, ...]:
+    """The stages of a bugfix batch for ``target``: a hotfix passes ``release-gate``, a bug
+    stops before it."""
+    stages = tuple(BugfixStage)
+    return stages if target.startswith(BUGFIX_HOTFIX_TARGET_PREFIX) else stages[:-1]
+
+
+def _refuse_bugfix_shape(message: str) -> None:
+    raise LedgerError(message, remedy=BUGFIX_SHAPE_REMEDY)
+
+
+def validate_bugfix_shape(value: JsonObject) -> None:
+    """An ordinary batch names neither ``kind: bugfix`` nor ``bugfix`` nor ``bugfix_stage``; a
+    bugfix batch names all three with their closed vocabularies. ``state/src/bugfix.rs`` (``check_shape``) holds the same rule."""
+    present = [
+        value.get("kind") in BATCH_KINDS,
+        "bugfix" in value,
+        "bugfix_stage" in value,
+    ]
+    if not any(present):
+        return
+    if not all(present):
+        _refuse_bugfix_shape(
+            "batch kind 'bugfix', bugfix and bugfix_stage are present together or not at all"
+        )
+    bugfix = value.get("bugfix")
+    if not isinstance(bugfix, dict):
+        _refuse_bugfix_shape("batch bugfix is not an object")
+        return
+    if set(bugfix) != BUGFIX_FIELDS:
+        _refuse_bugfix_shape("batch bugfix must hold exactly qa_scope and target")
+    if bugfix.get("qa_scope") not in BUGFIX_QA_SCOPES:
+        _refuse_bugfix_shape("batch bugfix qa_scope is not a known QA scope")
+    target = bugfix.get("target")
+    if not valid_bugfix_target(target):
+        _refuse_bugfix_shape(
+            "batch bugfix target must be an integration/<name> or release/<name> branch"
+        )
+    if value.get("bugfix_stage") not in bugfix_stages(cast(str, target)):
+        _refuse_bugfix_shape("batch bugfix_stage is not a stage of its target")
+
+
 def _validate_record_state(directory: str, value: JsonObject) -> None:
     if directory == "batches":
         _parse_state(value.get("state"), BatchState)
+        validate_bugfix_shape(value)
         entries = value.get("dispatches", [])
         for entry in entries if isinstance(entries, list) else []:
             if isinstance(entry, dict) and "state" in entry:

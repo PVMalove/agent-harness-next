@@ -170,6 +170,44 @@ class BatchState(StrEnum):
     DELETING = "deleting"
 
 
+# ADR 0052, section 1: the kinds a batch names as its ``kind``; a batch without one is ordinary.
+BATCH_KINDS = ("bugfix",)
+
+
+class BugfixStage(StrEnum):
+    """The stages of a bugfix batch, in their order (ADR 0052, section 1). The batch lifecycle
+    (``BatchState``) stays shared; the stage is a separate field beside it."""
+
+    DIAGNOSE = "diagnose"
+    CONFIRM_CAUSE = "confirm-cause"
+    DEVELOPER = "developer"
+    CODE_REVIEW = "code-review"
+    CHANGELOG = "changelog"
+    QA = "qa"
+    PUBLISH = "publish"
+    RELEASE_GATE = "release-gate"
+
+
+# The only stages a bugfix batch moves back to, each with an audited human approval.
+BUGFIX_REWIND_STAGES = (BugfixStage.DIAGNOSE.value, BugfixStage.DEVELOPER.value)
+# ``qa_scope`` of a bugfix batch; ``ticket-impact`` is the default (ADR 0052, section 5).
+BUGFIX_QA_SCOPES = ("ticket-impact", "full")
+# The branch prefixes of a bugfix target. A ``release/`` target is a hotfix whose stages end at
+# ``release-gate`` (ADR 0053); an ``integration/`` target is a bug without that stage.
+BUGFIX_TARGET_PREFIXES = ("integration/", "release/")
+BUGFIX_HOTFIX_TARGET_PREFIX = "release/"
+BUGFIX_STAGE_MOVES = ("advance", "rewind")
+# The fields of the ``bugfix`` object of a batch and its plan.
+BUGFIX_FIELDS = frozenset({"qa_scope", "target"})
+# The fields of ``decision.bugfix_stage`` that binds one move of a bugfix stage.
+BUGFIX_ADVANCE_FIELDS = frozenset({"from_stage", "move", "to_stage"})
+BUGFIX_REWIND_FIELDS = frozenset(
+    {"approved_at", "approved_by", "from_stage", "move", "reason", "to_stage"}
+)
+# The ``hello`` capability of a runtime whose store has the schema version 9.
+BUGFIX_STORE_FEATURE = "state.bugfix"
+
+
 class DispatchState(StrEnum):
     PROPOSED = "proposed"
     APPROVED = "approved"
@@ -200,8 +238,8 @@ DECISIONS = {
 ACCEPTED_DECISIONS = frozenset({"accept", "override-warning", "accept-conditional"})
 # Every decision kind the coordinator records: `batch decide` records DECISIONS, the coordinator
 # records the others itself in coordinator_decisions, and `pause`, `startup-evidence`,
-# `report-relay` and `mark-delete` appear only as the decision detail of a batch transition audit
-# record.
+# `report-relay`, `mark-delete` and `bugfix-stage` appear only as the decision detail of a batch
+# transition audit record.
 COORDINATOR_DECISIONS = (
     "accept",
     "accept-conditional",
@@ -226,6 +264,7 @@ COORDINATOR_DECISIONS = (
     "pause",
     "startup-evidence",
     "report-relay",
+    "bugfix-stage",
 )
 # coordinator_decisions entries the budgets count by these exact spellings: continuations and
 # rate-limit resumes per dispatch, developer retries per batch and infrastructure retries per
