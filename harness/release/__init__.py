@@ -3,6 +3,18 @@
 from __future__ import annotations
 
 from .config import RELEASE_PATH_PATTERN, VERSION_FILE_PATTERN, ReleaseConfig, parse_release
+from .fragments import (
+    BUMPS,
+    CATEGORIES,
+    Fragment,
+    FragmentError,
+    NoFragmentsError,
+    next_version,
+    parse_fragment,
+    read_fragments,
+    validate_fragment,
+    write_fragment,
+)
 from .versions import (
     PROVIDERS,
     SEMVER_PATTERN,
@@ -20,12 +32,17 @@ from .versions import (
 )
 
 __all__ = [
+    "BUMPS",
+    "CATEGORIES",
     "PROVIDERS",
     "RELEASE_PATH_PATTERN",
     "SEMVER_PATTERN",
     "VERSION_FILE_PATTERN",
     "AmbiguousVersionFilesError",
     "DivergentVersionsError",
+    "Fragment",
+    "FragmentError",
+    "NoFragmentsError",
     "NoVersionFileError",
     "ReleaseConfig",
     "ReleaseError",
@@ -34,7 +51,12 @@ __all__ = [
     "VersionProvider",
     "VersionResolution",
     "detect_version_files",
+    "next_version",
+    "parse_fragment",
     "parse_release",
     "provider_for",
+    "read_fragments",
     "resolve_version_files",
+    "validate_fragment",
+    "write_fragment",
 ]
