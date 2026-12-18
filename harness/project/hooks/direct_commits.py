@@ -2,10 +2,11 @@
 """Zero Direct Commits: каждый `git commit`/`git push` проверяется в том checkout, где он выполнится.
 
 `python direct_commits.py < payload.json` печатает `allow` и завершается с кодом 0, если ни один
-вызов commit/push не идёт из защищённой ветки (`master`, `main`, `base_branch`, `integration/*`)
-и ни один push не обновляет защищённый реф. Иначе причина выводится в stderr, код — 2.
-Исключения для /publish-epic: push, который только создаёт отсутствующие на remote `integration/*`,
-и отдельный коммит документов прожарки в ещё не опубликованную `integration/*`.
+вызов commit/push не идёт из защищённой ветки (`master`, `main`, `base_branch`, `integration/*`,
+`release/*`) и ни один push не обновляет защищённый реф. Иначе причина выводится в stderr, код — 2.
+Исключения: push, который только создаёт отсутствующие на remote `integration/*` (/publish-epic)
+или `release/X.Y` (release-ветка линии), и отдельный коммит документов прожарки в ещё не
+опубликованную `integration/*`.
 
 Вызовы находит разбор `pr_commands.parse`: упоминание commit/push в аргументах печатающих
 команд, в кавычках и в теле heredoc вызовом не считается. Checkout вызова — каталог запуска
@@ -65,6 +66,8 @@ COMMIT_MESSAGE_OPTIONS = frozenset({"-m", "--message", "-F", "--file"})
 COMMIT_FLAGS = frozenset({"-q", "--quiet", "-s", "--signoff"})
 # Push options that update every matching branch, protected ones included.
 PUSH_EVERY_BRANCH_OPTIONS = frozenset({"--all", "--branches", "--mirror"})
+# The release branch of line X.Y: the only `release/*` name a push may create.
+RELEASE_LINE = re.compile(r"release/[0-9]+\.[0-9]+")
 # Bound of every git call, `ls-remote` included: a git that does not answer blocks (fail closed).
 GIT_TIMEOUT_SECONDS = 20
 UNPARSED = (
@@ -307,10 +310,16 @@ def _git_call(args: list[str], cwd: Path | None) -> Call | None:
 
 
 def _protected(branch: str, base_branch: str) -> bool:
-    """Защищённая ли ветка: master, main, base_branch проекта или integration/*."""
+    """Защищённая ли ветка: master, main, base_branch проекта, integration/* или release/*."""
     return branch in {"master", "main", base_branch} - {""} or branch.startswith(
-        "integration/"
+        ("integration/", "release/")
     )
+
+
+def _push_may_create(branch: str) -> bool:
+    """Защищённая ветка, которую push может создать, пока её нет на remote:
+    `integration/*` (/publish-epic) или `release/X.Y`."""
+    return branch.startswith("integration/") or bool(RELEASE_LINE.fullmatch(branch))
 
 
 def _push_destinations(call: Call) -> tuple[str, list[str]]:
@@ -335,7 +344,7 @@ def _push_block_reason(call: Call, base_branch: str) -> str:
             f"запрещён; укажи целевую ветку явно и {ISSUE_BRANCH}"
         )
     for dest in destinations:
-        if not dest.startswith("integration/"):
+        if not _push_may_create(dest):
             if _protected(dest, base_branch):
                 return (
                     f"Zero Direct Commits: push с целевым рефом '{dest}' "
@@ -357,15 +366,14 @@ def _push_block_reason(call: Call, base_branch: str) -> str:
     return ""
 
 
-def _creates_integration_only(call: Call) -> bool:
-    """Push только создаёт `integration/*`: его можно выполнить из защищённой ветки (/publish-epic).
+def _creates_protected_only(call: Call) -> bool:
+    """Push только создаёт `integration/*` или `release/X.Y`: его можно выполнить из защищённой
+    ветки (/publish-epic, release-ветка линии).
 
     Отсутствие этих веток на remote проверяет `_push_block_reason`, вызванный раньше.
     """
     _, destinations = _push_destinations(call)
-    return bool(destinations) and all(
-        dest.startswith("integration/") for dest in destinations
-    )
+    return bool(destinations) and all(map(_push_may_create, destinations))
 
 
 def _ls_remote(call: Call, remote: str, branch: str) -> int | None:
@@ -438,7 +446,7 @@ def block_reason(command: str, start: Path, project: Path) -> str:
             reason = _push_block_reason(call, base_branch)
             if reason:
                 return reason
-            if _creates_integration_only(call):
+            if _creates_protected_only(call):
                 continue
         result = _git(call, "rev-parse", "--abbrev-ref", "HEAD")
         if result is None:
