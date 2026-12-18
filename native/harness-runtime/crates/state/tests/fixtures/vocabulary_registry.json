@@ -305,5 +305,51 @@
     "scope_preflight",
     "harness_runtime_sha256",
     "communication_policy"
+  ],
+  "BATCH_KINDS": [
+    "bugfix"
+  ],
+  "BUGFIX_STAGES": [
+    "diagnose",
+    "confirm-cause",
+    "developer",
+    "code-review",
+    "changelog",
+    "qa",
+    "publish",
+    "release-gate"
+  ],
+  "BUGFIX_REWIND_STAGES": [
+    "diagnose",
+    "developer"
+  ],
+  "BUGFIX_QA_SCOPES": [
+    "ticket-impact",
+    "full"
+  ],
+  "BUGFIX_TARGET_PREFIXES": [
+    "integration/",
+    "release/"
+  ],
+  "BUGFIX_STAGE_MOVES": [
+    "advance",
+    "rewind"
+  ],
+  "BUGFIX_FIELDS": [
+    "qa_scope",
+    "target"
+  ],
+  "BUGFIX_ADVANCE_FIELDS": [
+    "from_stage",
+    "move",
+    "to_stage"
+  ],
+  "BUGFIX_REWIND_FIELDS": [
+    "approved_at",
+    "approved_by",
+    "from_stage",
+    "move",
+    "reason",
+    "to_stage"
   ]
 }

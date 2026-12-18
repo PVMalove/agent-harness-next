@@ -52,6 +52,55 @@ pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "aba
 pub const BATCH_WRITER_ROLES: [&str; 3] =
     ["developer", "database-migrations", "messaging-integration"];
 
+/// `BATCH_KINDS`: the kinds a batch names as its `kind` (ADR 0052, section 1). A batch without
+/// `kind` is an ordinary batch.
+pub const BATCH_KINDS: [&str; 1] = ["bugfix"];
+
+/// `BugfixStage`: the stages of a bugfix batch, in their order (ADR 0052, section 1). A target of
+/// `BUGFIX_HOTFIX_TARGET_PREFIX` passes every stage; another target stops before `release-gate`.
+pub const BUGFIX_STAGES: [&str; 8] = [
+    "diagnose",
+    "confirm-cause",
+    "developer",
+    "code-review",
+    "changelog",
+    "qa",
+    "publish",
+    "release-gate",
+];
+
+/// `BUGFIX_REWIND_STAGES`: the only stages a bugfix batch moves back to.
+pub const BUGFIX_REWIND_STAGES: [&str; 2] = ["diagnose", "developer"];
+
+/// `BUGFIX_QA_SCOPES`: the QA scopes of a bugfix batch.
+pub const BUGFIX_QA_SCOPES: [&str; 2] = ["ticket-impact", "full"];
+
+/// `BUGFIX_TARGET_PREFIXES`: the branch prefixes a bugfix target starts with.
+pub const BUGFIX_TARGET_PREFIXES: [&str; 2] = ["integration/", "release/"];
+
+/// `BUGFIX_HOTFIX_TARGET_PREFIX`: the target prefix of a hotfix, whose stages end at
+/// `release-gate`.
+pub const BUGFIX_HOTFIX_TARGET_PREFIX: &str = "release/";
+
+/// `BUGFIX_STAGE_MOVES`: the moves of a bugfix stage.
+pub const BUGFIX_STAGE_MOVES: [&str; 2] = ["advance", "rewind"];
+
+/// `BUGFIX_FIELDS`: the fields of the `bugfix` object of a batch and its plan, sorted.
+pub const BUGFIX_FIELDS: [&str; 2] = ["qa_scope", "target"];
+
+/// `BUGFIX_ADVANCE_FIELDS`: the fields of `decision.bugfix_stage` for an advance, sorted.
+pub const BUGFIX_ADVANCE_FIELDS: [&str; 3] = ["from_stage", "move", "to_stage"];
+
+/// `BUGFIX_REWIND_FIELDS`: the fields of `decision.bugfix_stage` for a rewind, sorted.
+pub const BUGFIX_REWIND_FIELDS: [&str; 6] = [
+    "approved_at",
+    "approved_by",
+    "from_stage",
+    "move",
+    "reason",
+    "to_stage",
+];
+
 /// `EXTENSION_FIELDS` of `core/scope.py`: the fields of one `scope_extensions` entry (issue
 /// #1330, ADR 0045), sorted.
 pub const EXTENSION_FIELDS: [&str; 7] = [

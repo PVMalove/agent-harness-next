@@ -342,6 +342,8 @@ fn downgrade_to_version_one(store: &Path) {
              ALTER TABLE record DROP COLUMN revision;
              DROP INDEX dispatch_batch_id;
              DROP INDEX record_collection;
+             ALTER TABLE batch DROP COLUMN bugfix_stage;
+             ALTER TABLE batch DROP COLUMN kind;
              DROP TABLE operations;
              DROP TABLE audit_checkpoint;
              CREATE TABLE audit_checkpoint (seq INTEGER NOT NULL, chain_sha256 TEXT NOT NULL) STRICT;

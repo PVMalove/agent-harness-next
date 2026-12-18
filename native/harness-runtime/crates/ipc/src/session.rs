@@ -77,7 +77,7 @@ impl Feature {
 /// The features `hello` lists, in this order, before the supervisor's. `Session::handle` serves
 /// the operations of this table and of `supervisor::FEATURES` only; a unit test checks that it
 /// routes each of them.
-const FEATURES: [Feature; 15] = [
+const FEATURES: [Feature; 16] = [
     // The owners of the runtime (ADR 0031): every runtime answers them, a manual one too.
     Feature::always("status"),
     Feature::always("shutdown"),
@@ -89,6 +89,9 @@ const FEATURES: [Feature; 15] = [
     Feature::of_store("qa.lane.inspect"),
     // The recovery records of a batch (ADR 0026): its operational hold and its intent.
     Feature::store_capability("state.recovery"),
+    // The bugfix batch of ADR 0052: the store of this runtime has the schema version 9, whose
+    // batch carries `kind` and `bugfix_stage`, so Python may create a bugfix batch.
+    Feature::store_capability("state.bugfix"),
     // The verdict on the stored QA evidence of a Release Gate pair (ADR 0021, section 7).
     Feature::of_store("qa.evidence.verify"),
     // The managed issue worktrees that a sandboxed coordinator cannot create or remove itself
@@ -1283,6 +1286,7 @@ mod tests {
             "state.validate",
             "qa.lane.inspect",
             "state.recovery",
+            "state.bugfix",
             "qa.evidence.verify",
             "worktree.create",
             "worktree.remove",

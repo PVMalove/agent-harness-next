@@ -960,6 +960,7 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
     {
         return fail("batch record does not match its immutable plan");
     }
+    crate::bugfix::check_plan(batch, plan)?;
     let current: Vec<&str> = PLAN_FIELDS.to_vec();
     let before_scope: Vec<&str> = PLAN_FIELDS
         .iter()
@@ -1047,6 +1048,7 @@ pub fn validate_batches(records: &Records<'_>) -> Result<()> {
             .and_then(|()| startup_evidence(records, batch))
             .and_then(|()| operational_fields(batch))
             .and_then(|()| scope_extensions(batch))
+            .and_then(|()| crate::bugfix::check_shape(batch))
             .and_then(|()| immutable_plan(records, batch));
         if let Err(reason) = checked {
             return Err(Error::refused(
