@@ -163,6 +163,12 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
         ],
         "PLAN_FIELDS": constants.PLAN_FIELDS,
         "BATCH_WRITER_ROLES": constants.BATCH_WRITER_ROLES,
+        "BATCH_KINDS": constants.BATCH_KINDS,
+        "BUGFIX_STAGES": tuple(constants.BugfixStage),
+        "BUGFIX_REWIND_STAGES": constants.BUGFIX_REWIND_STAGES,
+        "BUGFIX_QA_SCOPES": constants.BUGFIX_QA_SCOPES,
+        "BUGFIX_TARGET_PREFIXES": constants.BUGFIX_TARGET_PREFIXES,
+        "BUGFIX_STAGE_MOVES": constants.BUGFIX_STAGE_MOVES,
     }
     for name, source in ordered.items():
         assert _rust_list(name) == [str(item) for item in source], name
@@ -182,6 +188,9 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
         "STARTUP_EVIDENCE_FIELDS": startup.FIELDS,
         "EXTENSION_FIELDS": scope.EXTENSION_FIELDS,
         "PRESERVED_PROGRESS_FIELDS": _preserved_progress_fields(),
+        "BUGFIX_FIELDS": constants.BUGFIX_FIELDS,
+        "BUGFIX_ADVANCE_FIELDS": constants.BUGFIX_ADVANCE_FIELDS,
+        "BUGFIX_REWIND_FIELDS": constants.BUGFIX_REWIND_FIELDS,
     }
     for name, source in sets.items():
         assert _rust_list(name) == sorted(source), name
@@ -199,6 +208,25 @@ def test_the_shared_vocabulary_registry_equals_the_rust_vocabularies() -> None:
     registry = json.loads((FIXTURES / "vocabulary_registry.json").read_text(encoding="utf-8"))
 
     assert registry == {name: _rust_list(name) for name in _rust_names()}
+
+
+def test_the_rust_bugfix_module_names_the_hotfix_target_prefix() -> None:
+    rust = (STATE_CRATE / "src/bugfix.rs").read_text(encoding="utf-8")
+
+    assert (
+        "pub const BUGFIX_HOTFIX_TARGET_PREFIX: &str = "
+        f'"{constants.BUGFIX_HOTFIX_TARGET_PREFIX}";'
+    ) in rust
+
+
+def test_the_store_schema_checks_the_bugfix_vocabularies() -> None:
+    """The CHECK of the batch columns of schema version 9 lists the Python vocabularies."""
+    schema = (STATE_CRATE / "src/schema.rs").read_text(encoding="utf-8")
+
+    kinds = " ".join(schema.split())
+    assert all(f"COALESCE(kind, '') = '{kind}'" in kinds for kind in constants.BATCH_KINDS)
+    stages = ", ".join(f"'{stage}'" for stage in constants.BugfixStage)
+    assert stages in " ".join(schema.replace('"', " ").split())
 
 
 def test_the_rust_policy_names_the_approver_of_the_automatic_policy() -> None:

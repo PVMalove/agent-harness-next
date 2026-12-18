@@ -41,7 +41,7 @@ from .records import (
     store_is_authority,
 )
 from .recovery_chain import event_audit
-from .state_machine import BatchStateMachine
+from .state_machine import BatchStateMachine, BugfixStageMachine
 
 
 def read_ledger_json(path: Path, label: str) -> JsonObject:
@@ -379,6 +379,8 @@ class LedgerStorage:
     ) -> None:
         if not artifact:
             _validate_record_state(path.parent.name, value)
+            if path.parent.name == "batches":
+                BugfixStageMachine.validate_new(value)
         generation, relative = self.selected_path(path)
         if not artifact:
             refuse_live_status_write(generation, relative, value)
@@ -464,6 +466,8 @@ class LedgerStorage:
         )
         if relative.startswith("batches/"):
             self.validate_batch_transition(generation, before, value)
+            # ADR 0052, section 1: on both backends a bugfix stage moves only with its decision.
+            BugfixStageMachine.validate_transition(before, value, decision)
             events = cast(list[JsonObject], value.get("recovery_events", []))
             if len(events) > len(
                 cast(list[JsonObject], before.get("recovery_events", []))

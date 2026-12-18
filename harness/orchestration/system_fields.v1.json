@@ -53,6 +53,49 @@
       },
       "transition_contract": "harness.orchestration.ledger.lifecycle:LifecycleLedger._validate_batch_transition"
     },
+    "batch.kind": {
+      "description": "Kind of a batch (ADR 0052, section 1): batch create --kind records it, and a batch without it is an ordinary batch whose records and behavior do not change.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "bugfix": "A bugfix batch: it records its bugfix target and QA scope and moves through the bugfix stages beside the shared batch state."
+      }
+    },
+    "batch.bugfix_stage": {
+      "description": "Stage of a bugfix batch (ADR 0052, section 1), in order; a batch moves only to the next stage of its target or rewinds to diagnose or developer with a recorded human approval. A release/ target passes release-gate; an integration/ target ends at publish.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "diagnose": "The first stage of a new bugfix batch: the cause of the bug is diagnosed.",
+        "confirm-cause": "The diagnosed cause is confirmed before any fix.",
+        "developer": "The fix is implemented test-first.",
+        "code-review": "The fix is reviewed.",
+        "changelog": "The changelog entry of the fix is written.",
+        "qa": "The QA gate runs in the batch QA scope.",
+        "publish": "The fix is published to its target; the last stage of a bug.",
+        "release-gate": "Hotfix only: the release gate of the release/ target; the last stage of a hotfix."
+      },
+      "transition_contract": "harness.orchestration.ledger.state_machine:BugfixStageMachine.validate_transition"
+    },
+    "batch.bugfix_qa_scope": {
+      "description": "QA scope of a bugfix batch that batch create --qa-scope records in its bugfix object.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "ticket-impact",
+      "values": {
+        "ticket-impact": "QA runs the checks the fix impacts.",
+        "full": "QA runs the full project gate."
+      }
+    },
+    "batch.bugfix_stage_move": {
+      "description": "Move of a bugfix stage that decision.bugfix_stage of a batch transition audit record names.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "advance": "The stage moved to the next stage of its target.",
+        "rewind": "The stage moved back to diagnose or developer with a recorded human approval and reason."
+      }
+    },
     "batch.next_action": {
       "description": "The next pipeline step a batch records after a decision; it selects the role and purpose of the next dispatch.",
       "automatic_decisions": true,
@@ -185,7 +228,8 @@
         "rewind": "batch rewind: a human returned the batch to an earlier gate; a recovery event binds the approval and Git history is unchanged.",
         "pause": "Audit record only: the automatic policy paused the batch with a recovery event; a human resumes or rewinds it.",
         "startup-evidence": "Audit record only: binds the startup evidence point of a restart or of the first rate-limit resume of a dispatch to the batch transition.",
-        "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry."
+        "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry.",
+        "bugfix-stage": "Audit record only: the stage of a bugfix batch moved; decision.bugfix_stage names the move, and a rewind its human approval and reason (ADR 0052)."
       },
       "groups": {
         "continuation": [

@@ -7,10 +7,15 @@ from pathlib import Path
 from typing import cast
 
 from ..core.constants import (
+    BATCH_KINDS,
+    BUGFIX_ADVANCE_FIELDS,
+    BUGFIX_REWIND_FIELDS,
+    BUGFIX_REWIND_STAGES,
     DELETABLE_BATCH_STATES,
     OPEN_DISPATCH_STATUSES,
     TERMINAL_BATCH_STATES,
     BatchState,
+    BugfixStage,
 )
 from ..core.utils import sealed
 from .records import (
@@ -19,6 +24,8 @@ from .records import (
     LedgerError,
     _parse_state,
     _validate_record_state,
+    bugfix_stages,
+    validate_bugfix_shape,
 )
 
 
@@ -375,3 +382,114 @@ class BatchStateMachine:
                     "ledger requires an immutable approved dispatch before activating a batch",
                     remedy=f"approve dispatch {dispatch_id!r} (state=approved with coordinator_approval) before activating this batch",
                 )
+
+
+BUGFIX_MOVE_REMEDY = (
+    "move a bugfix stage one stage forward, or rewind it to 'diagnose' or 'developer' with a "
+    "recorded human approval and reason, through the coordinator's stage decision"
+)
+
+
+class BugfixStageMachine:
+    """Pure validator of the stage of a bugfix batch (ADR 0052, section 1).
+
+    ``state/src/bugfix.rs`` holds the same rules for the runtime store. Every check passes a
+    batch without ``kind`` unchanged; ``BatchStateMachine`` keeps the shared lifecycle."""
+
+    @staticmethod
+    def stages(target: str) -> tuple[BugfixStage, ...]:
+        return bugfix_stages(target)
+
+    @classmethod
+    def move(cls, from_stage: str, to_stage: str, target: str) -> str:
+        """``advance`` to the next stage of ``target``, or ``rewind`` to an earlier stage of
+        ``BUGFIX_REWIND_STAGES``; any other move is refused."""
+        order = [stage.value for stage in cls.stages(target)]
+        if from_stage not in order or to_stage not in order:
+            raise LedgerError(
+                f"bugfix_stage cannot move from {from_stage!r} to {to_stage!r} for the target "
+                f"{target!r}",
+                remedy=BUGFIX_MOVE_REMEDY,
+            )
+        before, after = order.index(from_stage), order.index(to_stage)
+        if after == before + 1:
+            return "advance"
+        if after < before and to_stage in BUGFIX_REWIND_STAGES:
+            return "rewind"
+        raise LedgerError(
+            f"bugfix_stage cannot move from {from_stage!r} to {to_stage!r}: only the next stage "
+            "or a rewind to 'diagnose' or 'developer' is allowed",
+            remedy=BUGFIX_MOVE_REMEDY,
+        )
+
+    @staticmethod
+    def validate_new(record: JsonObject) -> None:
+        """A new batch has a well-formed shape, and a bugfix batch starts at ``diagnose``."""
+        validate_bugfix_shape(record)
+        if "bugfix_stage" in record and record["bugfix_stage"] != BugfixStage.DIAGNOSE:
+            raise LedgerError(
+                "a new bugfix batch starts at the stage 'diagnose'",
+                remedy="create the bugfix batch through `batch create --kind bugfix`",
+            )
+
+    @classmethod
+    def validate_transition(
+        cls, before: JsonObject, after: JsonObject, decision: JsonObject | None
+    ) -> None:
+        """``kind: bugfix`` and ``bugfix`` never change, and a change of ``bugfix_stage`` is one
+        move of the machine that ``decision["bugfix_stage"]`` names; an unchanged stage carries
+        none. Another ``kind`` (a resolver batch) is not a bugfix field."""
+        bugfix_kind = BATCH_KINDS[0]
+        if before.get("bugfix") != after.get("bugfix") or (
+            bugfix_kind in (before.get("kind"), after.get("kind"))
+            and before.get("kind") != after.get("kind")
+        ):
+            raise LedgerError(
+                "batch kind and bugfix are immutable",
+                remedy="keep kind and bugfix as batch create recorded them; start a new batch "
+                "for another target or QA scope",
+            )
+        validate_bugfix_shape(after)
+        stage_decision = (
+            decision.get("bugfix_stage") if isinstance(decision, dict) else None
+        )
+        has_stage_decision = isinstance(decision, dict) and "bugfix_stage" in decision
+        from_stage, to_stage = before.get("bugfix_stage"), after.get("bugfix_stage")
+        if from_stage == to_stage:
+            if has_stage_decision:
+                raise LedgerError(
+                    "decision bugfix_stage names a move the batch did not make",
+                    remedy=BUGFIX_MOVE_REMEDY,
+                )
+            return
+        if before.get("state") in TERMINAL_BATCH_STATES:
+            raise LedgerError(
+                f"a closed batch never moves its bugfix_stage: {before.get('batch_id')} is "
+                f"{before.get('state')!r}",
+                remedy="continue the work in a new batch (`batch create --supersedes`)",
+            )
+        bugfix = cast(JsonObject, after["bugfix"])
+        moved = cls.move(
+            cast(str, from_stage), cast(str, to_stage), cast(str, bugfix["target"])
+        )
+        fields = BUGFIX_ADVANCE_FIELDS if moved == "advance" else BUGFIX_REWIND_FIELDS
+        well_formed = (
+            isinstance(stage_decision, dict)
+            and set(stage_decision) == fields
+            and stage_decision.get("from_stage") == from_stage
+            and stage_decision.get("to_stage") == to_stage
+            and stage_decision.get("move") == moved
+            and (
+                moved == "advance"
+                or all(
+                    isinstance(text := stage_decision.get(key), str) and text.strip()
+                    for key in ("approved_at", "approved_by", "reason")
+                )
+            )
+        )
+        if not well_formed:
+            raise LedgerError(
+                f"decision bugfix_stage does not record the {moved} from {from_stage!r} to "
+                f"{to_stage!r}",
+                remedy=BUGFIX_MOVE_REMEDY,
+            )
