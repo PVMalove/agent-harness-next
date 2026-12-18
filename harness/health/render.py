@@ -28,6 +28,7 @@ GROUP_LABELS_RU: dict[str, str] = {
     "files": "Файлы харнесса",
     "repo_map": "Repo Map",
     "memory": "Память проекта",
+    "standards": "Стандарты проекта",
     "environment": "Окружение",
     "hooks": "Hooks проекта",
     "directories": "Каталоги харнесса",

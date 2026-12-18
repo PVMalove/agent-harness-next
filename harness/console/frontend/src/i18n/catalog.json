@@ -271,6 +271,7 @@
     "Английский язык": "English language",
     "Аренда QA lane, с": "QA lane lease, s",
     "Архитектор": "Architect",
+    "Архитектура, общие стандарты и шаблоны": "Architecture, common standards and templates",
     "Аттестация всех воркеров": "Attestation of every worker",
     "Базовая ветка": "Base branch",
     "Без runtime оркестрация не работает. Запустите его вне песочницы агента:": "Orchestration does not work without the runtime. Start it outside the agent sandbox:",
@@ -814,6 +815,8 @@
     "Номер спеки": "Spec number",
     "Номер тикета": "Ticket number",
     "Нормализация ядра: сначала превью diff": "Core normalization: diff preview first",
+    "Нормы C# поверх standards-core": "C# guidelines on top of standards-core",
+    "Нормы Python поверх standards-core": "Python guidelines on top of standards-core",
     "Нужен абсолютный путь": "An absolute path is needed",
     "Нужна для": "Required by",
     "Нужно превью плана очистки: запустите команду из TUI": "Needs a cleanup plan preview: run the command from the TUI",
@@ -1215,6 +1218,8 @@
     "Расхождений нет": "No differences",
     "Расхождений нет: показывать нечего.": "No differences: nothing to show.",
     "Расхождения": "Drift",
+    "Расширяет standards-core стандартами C# в .harness/standards/csharp/.": "Extends standards-core with C# standards in .harness/standards/csharp/.",
+    "Расширяет standards-core стандартами Python в .harness/standards/python/.": "Extends standards-core with Python standards in .harness/standards/python/.",
     "Ревизия": "Revision",
     "Ревью": "Review",
     "Ревью выполняется вручную.": "Review is done by hand.",
@@ -1410,6 +1415,13 @@
     "Стадии и отчёты": "Stages and reports",
     "Стадии, completion reports и хронология batch из ledger.": "Stages, completion reports and the batch timeline from the ledger.",
     "Стадий ещё нет: ни один dispatch не записан в ledger": "No stages yet: the ledger records no dispatch",
+    "Стандарты": "Standards",
+    "Стандарты C#": "C# standards",
+    "Стандарты C# — нормы C# поверх standards-core": "C# standards — C# guidelines on top of standards-core",
+    "Стандарты Python": "Python standards",
+    "Стандарты Python — нормы Python поверх standards-core": "Python standards — Python guidelines on top of standards-core",
+    "Стандарты проекта": "Project standards",
+    "Стандарты — архитектура, общие стандарты и шаблоны": "Standards — architecture, common standards and templates",
     "Старейшая не завершённая": "Oldest unfinished",
     "Старейшее ожидание": "Oldest wait",
     "Старение работы": "Work aging",
@@ -1497,6 +1509,7 @@
     "Уровень": "Tier",
     "Усилие": "Effort",
     "Успешно разобраны": "Parsed successfully",
+    "Устанавливает базовые стандарты и шаблоны в .harness/standards/, а схему в .harness/standards.schema.json.": "Installs core standards and templates in .harness/standards/ and the schema at .harness/standards.schema.json.",
     "Установите его через «Открыть проект».": "Install it through “Open project”.",
     "Установить": "Install",
     "Установить выбранные": "Install selected",
@@ -2106,6 +2119,7 @@
     "memory": "Память проекта",
     "orchestration": "Оркестрация",
     "repo_map": "Repo Map",
+    "standards": "Стандарты проекта",
     "tracker": "Трекер задач"
   },
   "rationales": {
@@ -2380,6 +2394,18 @@
     "repo_map.tier": {
       "en": "Dispatches get their context from the Repo Map; an incomplete map gives roles a wrong picture of the code.",
       "ru": "Dispatch получает контекст из Repo Map; неполная карта даёт роли неверное представление о коде."
+    },
+    "standards.catalog": {
+      "en": "The standards catalog and .harness/overlays/standards-local.lock verify document integrity and warn on stale_extension when a base standard changes.",
+      "ru": "Каталог стандартов и .harness/overlays/standards-local.lock проверяют целостность документов и предупреждают о stale_extension при обновлении базы."
+    },
+    "standards.config": {
+      "en": ".harness/standards.json selects project languages, technologies and scale_profile; a schema error breaks standards filtering.",
+      "ru": "Файл .harness/standards.json задаёт языки, технологии и scale_profile проекта; ошибка в схеме ломает отбор стандартов."
+    },
+    "standards.index": {
+      "en": "Agents discover active standards through .harness/standards/INDEX.md; a stale index hides local overlays and profile updates.",
+      "ru": "Агенты находят актуальные стандарты через .harness/standards/INDEX.md; устаревший индекс скрывает локальные оверлеи и изменения профиля."
     },
     "tracker.auth": {
       "en": "Without tracker CLI authentication issues, PRs and comments cannot be created.",
@@ -2983,6 +3009,18 @@
     "repo_map.tier": {
       "en": "Repo Map tier",
       "ru": "Уровень Repo Map"
+    },
+    "standards.catalog": {
+      "en": "Standards catalog",
+      "ru": "Каталог стандартов"
+    },
+    "standards.config": {
+      "en": "Standards configuration",
+      "ru": "Конфигурация стандартов"
+    },
+    "standards.index": {
+      "en": "Standards index",
+      "ru": "Индекс стандартов"
     },
     "tracker.auth": {
       "en": "Tracker sign-in",

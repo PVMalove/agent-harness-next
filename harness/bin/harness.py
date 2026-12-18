@@ -85,6 +85,14 @@ from harness import skill_profiles
 from harness import worktree_skills
 from harness import context_budget
 from harness.seed_links import propose_contract_links, print_contract_proposals
+from harness.standards import (
+    generate_index as generate_standards_index,
+    load_config as load_standards_config,
+    lock_local_standards,
+    validate_document_file as validate_standard_document_file,
+    validate_standards,
+    verify_local_standard,
+)
 from harness.health import registry as health_registry
 from harness.health import render as health_render
 from harness.health import report_json as health_report_json
@@ -111,6 +119,10 @@ from harness.health.project_files import (
     JSON_READ_ERRORS,
     LOCK_REL,
     REGISTRY_REL,
+    STANDARDS_CAPABILITIES,
+    STANDARDS_CONFIG_REL,
+    STANDARDS_INDEX_REL,
+    STANDARDS_LOCAL_LOCK_REL,
     TEST_PATH_PATTERN,
     TRACKER_FIELDS,
     TRACKER_HOST_PATTERN,
@@ -1347,6 +1359,46 @@ def seed_capability_extras(
     )
 
 
+_SUPPLIED_STANDARDS_SUBDIRS = (
+    "architecture",
+    "common",
+    "python",
+    "csharp",
+    "_templates",
+)
+
+
+def _prune_empty_supplied_standards_dirs(repo: Path) -> None:
+    """Удалить только пустые поставляемые подкаталоги `.harness/standards/`, не трогая `local/`."""
+    standards_root = repo / ".harness/standards"
+    if not standards_root.is_dir():
+        return
+    for name in _SUPPLIED_STANDARDS_SUBDIRS:
+        subdir = standards_root / name
+        if subdir.is_dir() and not subdir.is_symlink() and not any(subdir.iterdir()):
+            subdir.rmdir()
+
+
+def _sync_standards_index(
+    repo: Path, selected: list[str], *, warn_stale: bool = False
+) -> None:
+    """Перегенерировать `.harness/standards/INDEX.md`, если выбрана хотя бы одна capability стандартов."""
+    if not any(cap in STANDARDS_CAPABILITIES for cap in selected):
+        return
+    result = generate_standards_index(repo)
+    if warn_stale:
+        for warning in result.report.warnings:
+            if warning.code != "stale_extension":
+                continue
+            target_id = warning.standard_id or ""
+            hint = f"harness standards verify-local {repo} {target_id}".strip()
+            print(
+                f"[WARN] {warning.code} ({warning.path or target_id}): "
+                f"{warning.message}; run: {hint}",
+                file=sys.stderr,
+            )
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     """Инициализировать harness в новом проекте."""
     repo = Path(args.repo).expanduser().resolve()
@@ -1405,6 +1457,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         )
     )
     written.extend(seed_capability_extras(repo, args, selected))
+    _sync_standards_index(repo, selected)
     print(f"installed agent-harness {version()} in {repo}")
     print(f"capabilities: {', '.join(selected)}")
     print(f"managed files: {len(written)}")
@@ -1762,6 +1815,7 @@ def cmd_adopt(args: argparse.Namespace) -> int:
         fix_hint="re-run with --replace-conflicts",
     )
     written.extend(seed_capability_extras(repo, args, selected))
+    _sync_standards_index(repo, selected)
     print(f"adopted agent-harness {version()} in {repo}")
     print(f"preserved project-owned skill names outside: {', '.join(selected_names)}")
     print(f"managed files: {len(written)}")
@@ -1872,6 +1926,7 @@ def cmd_update(args: argparse.Namespace) -> int:
             continue
         if path.is_file():
             path.unlink()
+    _prune_empty_supplied_standards_dirs(repo)
 
     written = write_snapshot(repo, selected, force=force_managed, explicit=explicit)
     profiles = skill_profiles.build(
@@ -1885,6 +1940,12 @@ def cmd_update(args: argparse.Namespace) -> int:
         fix_hint="re-run with --force or --force-managed-files",
     )
     written.extend(seed_capability_extras(repo, args, selected))
+    standards = set(STANDARDS_CAPABILITIES)
+    if standards.intersection(lock.get("capabilities") or []) and standards.isdisjoint(selected):
+        index = repo / STANDARDS_INDEX_REL
+        if not index.parent.is_symlink():
+            index.unlink(missing_ok=True)
+    _sync_standards_index(repo, selected, warn_stale=True)
     record_runtime_events(repo, [])
     print(f"updated agent-harness to {version()} in {repo}")
     print(f"managed files: {len(written)}")
@@ -1915,6 +1976,113 @@ def cmd_fmea(args: argparse.Namespace) -> int:
     return 0
 
 
+def _format_standard_issue(issue: object) -> dict[str, object]:
+    return {
+        "severity": getattr(issue, "severity"),
+        "code": getattr(issue, "code"),
+        "path": getattr(issue, "path"),
+        "standard_id": getattr(issue, "standard_id"),
+        "message": getattr(issue, "message"),
+        "hint": getattr(issue, "hint"),
+    }
+
+
+def cmd_standards(args: argparse.Namespace) -> int:
+    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local."""
+    operation = args.standards_operation
+    if operation == "verify-local":
+        if args.standard_id is None:
+            repo = Path(".").expanduser().resolve()
+            standard_id = str(args.repo_or_id)
+        else:
+            repo = Path(args.repo_or_id).expanduser().resolve()
+            standard_id = str(args.standard_id)
+        verified = verify_local_standard(repo, standard_id)
+        print(
+            f"verified {verified.standard_id}: base_sha256={verified.new_base_sha256[:12]} "
+            f"({verified.local_path.relative_to(repo).as_posix()})"
+        )
+        print(f"updated {STANDARDS_LOCAL_LOCK_REL.as_posix()} and {STANDARDS_INDEX_REL.as_posix()}")
+        return 0
+
+    repo = Path(args.repo).expanduser().resolve()
+    if operation == "index":
+        index_result = generate_standards_index(repo)
+        print(
+            f"wrote {STANDARDS_INDEX_REL.as_posix()} ({index_result.row_count} standards)"
+        )
+        for warning in index_result.report.warnings:
+            hint_suffix = f"; run: {warning.hint}" if warning.hint else ""
+            print(
+                f"[WARN] {warning.code} ({warning.path or warning.standard_id or '<catalog>'}): "
+                f"{warning.message}{hint_suffix}",
+                file=sys.stderr,
+            )
+        return 0
+
+    if operation == "lock-local":
+        lock_result = lock_local_standards(repo)
+        print(
+            f"wrote {STANDARDS_LOCAL_LOCK_REL.as_posix()} "
+            f"({lock_result.standard_count} local standards)"
+        )
+        for warning in lock_result.report.warnings:
+            hint_suffix = f"; run: {warning.hint}" if warning.hint else ""
+            print(
+                f"[WARN] {warning.code} ({warning.path or warning.standard_id or '<catalog>'}): "
+                f"{warning.message}{hint_suffix}",
+                file=sys.stderr,
+            )
+        return 0
+
+    if operation == "validate":
+        if args.file:
+            candidate = Path(args.file)
+            if not candidate.is_absolute() and not candidate.exists():
+                candidate = repo / candidate
+            config = (
+                load_standards_config(repo)
+                if (repo / STANDARDS_CONFIG_REL).is_file()
+                else None
+            )
+            standards_root = repo / ".harness/standards"
+            report = validate_standard_document_file(
+                candidate,
+                config=config,
+                standards_root=standards_root if standards_root.is_dir() else None,
+            )
+        else:
+            report = validate_standards(repo)
+
+        if args.json:
+            payload = {
+                "ok": report.ok,
+                "errors": [_format_standard_issue(item) for item in report.errors],
+                "warnings": [_format_standard_issue(item) for item in report.warnings],
+            }
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            for item in report.errors:
+                print(
+                    f"[ERROR] {item.code} ({item.path or '<config>'}): {item.message}",
+                    file=sys.stderr,
+                )
+            for item in report.warnings:
+                hint_suffix = f"; run: {item.hint}" if item.hint else ""
+                print(
+                    f"[WARN] {item.code} ({item.path or item.standard_id or '<catalog>'}): "
+                    f"{item.message}{hint_suffix}",
+                    file=sys.stderr,
+                )
+            if report.ok:
+                print(
+                    f"standards valid (errors=0, warnings={len(report.warnings)})"
+                )
+        return 0 if report.ok else 1
+
+    fail(f"unknown standards operation: {operation}")
+
+
 def cmd_lock_project_skills(args: argparse.Namespace) -> int:
     """Зафиксировать хэши файлов локальных проектных скиллов в overlay-lock файле."""
     repo = Path(args.repo).expanduser().resolve()
@@ -1928,7 +2096,7 @@ def cmd_lock_project_skills(args: argparse.Namespace) -> int:
         for path in sorted(overlay_root.iterdir()):
             if not path.is_file() or not path.name.endswith((".lock", ".lock.json")):
                 continue
-            if path.name == "project-local.lock":
+            if path.name in ("project-local.lock", STANDARDS_LOCAL_LOCK_REL.name):
                 continue
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
@@ -2559,6 +2727,45 @@ def parser() -> argparse.ArgumentParser:
             memory_command.add_argument("--max-noise", type=float, default=0.7)
             memory_command.add_argument("--json", action="store_true")
         memory_command.set_defaults(func=cmd_memory)
+
+    standards = commands.add_parser(
+        "standards", help="normative standards index, validation, and local overlay lock"
+    )
+    standards_commands = standards.add_subparsers(
+        dest="standards_operation", required=True
+    )
+    standards_index = standards_commands.add_parser(
+        "index", help="generate deterministic .harness/standards/INDEX.md"
+    )
+    standards_index.add_argument("repo", nargs="?", default=".")
+    standards_index.set_defaults(func=cmd_standards)
+
+    standards_validate = standards_commands.add_parser(
+        "validate", help="validate .harness/standards.json and standard documents"
+    )
+    standards_validate.add_argument("repo", nargs="?", default=".")
+    standards_validate.add_argument("--file", help="validate a single standard markdown file")
+    standards_validate.add_argument("--json", action="store_true")
+    standards_validate.set_defaults(func=cmd_standards)
+
+    standards_lock = standards_commands.add_parser(
+        "lock-local", help="record local standards hashes in .harness/overlays/standards-local.lock"
+    )
+    standards_lock.add_argument("repo", nargs="?", default=".")
+    standards_lock.set_defaults(func=cmd_standards)
+
+    standards_verify = standards_commands.add_parser(
+        "verify-local",
+        help="update local overlay base_sha256, refresh standards-local.lock, and rebuild INDEX.md",
+    )
+    standards_verify.add_argument(
+        "repo_or_id",
+        help="target repository path (when standard_id is also given) or standard id for current directory",
+    )
+    standards_verify.add_argument(
+        "standard_id", nargs="?", default=None, help="standard id to verify"
+    )
+    standards_verify.set_defaults(func=cmd_standards)
 
     parsers = commands.add_parser(
         "parsers", help="Repo Map parsers (tree-sitter grammars) for project languages"

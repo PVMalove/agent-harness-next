@@ -39,6 +39,7 @@ ORCHESTRATION_SCHEMA_REL = Path(".harness/orchestration/orchestration.schema.jso
 STANDARDS_CONFIG_REL = Path(".harness/standards.json")
 STANDARDS_INDEX_REL = Path(".harness/standards/INDEX.md")
 STANDARDS_LOCAL_LOCK_REL = Path(".harness/overlays/standards-local.lock")
+STANDARDS_CAPABILITIES = ("standards-core", "standards-python", "standards-csharp")
 BACKEND_ORCHESTRATION_CAPABILITY = "backend-orchestration"
 # Capabilities whose install writes seed files (`harness init|adopt|update` seed step).
 SEED_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
@@ -367,7 +368,9 @@ def validate_overlay_locks(repo: Path, lock: JsonObject, problems: list[str]) ->
         else sorted(
             path
             for path in overlay_root.iterdir()
-            if path.is_file() and path.name.endswith((".lock", ".lock.json"))
+            if path.is_file()
+            and path.name.endswith((".lock", ".lock.json"))
+            and path.name != STANDARDS_LOCAL_LOCK_REL.name
         )
     )
     locked_names: set[str] = set()
