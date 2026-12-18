@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
 
 import pytest
 
 from harness.release import (
+    KEEP_A_CHANGELOG,
+    AssembledRelease,
+    ChangelogFormat,
     FragmentError,
+    KeepAChangelog,
+    NoFragmentsError,
+    ReleaseConfig,
     ReleaseError,
+    assemble_release,
     next_version,
     parse_fragment,
     read_fragments,
@@ -99,3 +107,87 @@ def test_changelog_fragment_next_version_takes_highest_bump(bumps: list[str], ex
 def test_changelog_fragment_next_version_rejects_invalid_input(current: str, bumps: list[str]) -> None:
     with pytest.raises(ReleaseError):
         next_version(current, bumps)
+
+
+CHANGELOG = (
+    "# Changelog\n"
+    "\n"
+    "Все заметные изменения.\n"
+    "\n"
+    "## [2.2.3] - 2026-12-01\n"
+    "\n"
+    "### Fixed\n"
+    "\n"
+    "- **[Старое]:** Запись. (#1)\n"
+)
+
+
+def _release_repo(tmp_path: Path) -> Path:
+    (tmp_path / "VERSION").write_text("2.2.3\n", encoding="utf-8")
+    (tmp_path / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+    fragments = tmp_path / "changelog.d"
+    fragments.mkdir()
+    (fragments / "README.md").write_text("# Фрагменты\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_changelog_fragment_assemble_raises_minor(tmp_path: Path) -> None:
+    from scripts.build_release import release_notes
+
+    repo = _release_repo(tmp_path)
+    fragments = repo / "changelog.d"
+    write_fragment(fragments, 101, "patch", "Fixed", "- **[Исправление]:** Текст. (#101)")
+    write_fragment(fragments, 102, "minor", "Added", "- **[Новое]:** Текст. (#102)")
+
+    result = assemble_release(repo, ReleaseConfig(), datetime.date(2026, 12, 18))
+
+    assert isinstance(result, AssembledRelease)
+    assert result.version == "2.3.0"
+    assert result.removed == ("changelog.d/101.md", "changelog.d/102.md")
+    text = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## [2.3.0] - 2026-12-18" in text
+    assert text.index("## [2.3.0]") < text.index("## [2.2.3]")
+    notes = release_notes(text, "2.3.0")
+    assert "### Added" in notes and "### Fixed" in notes
+    assert "### Changed" not in notes
+    assert notes.index("### Added") < notes.index("### Fixed")
+    assert sorted(path.name for path in fragments.iterdir()) == ["README.md"]
+    assert (repo / "VERSION").read_text(encoding="utf-8") == "2.2.3\n"
+
+
+def test_changelog_fragment_assemble_without_fragments_raises(tmp_path: Path) -> None:
+    repo = _release_repo(tmp_path)
+
+    with pytest.raises(NoFragmentsError):
+        assemble_release(repo, ReleaseConfig(), datetime.date(2026, 12, 18))
+    assert (repo / "CHANGELOG.md").read_text(encoding="utf-8") == CHANGELOG
+
+
+@pytest.mark.parametrize(("bump", "category", "bad"), [("huge", "Fixed", "huge"), ("patch", "Misc", "Misc")])
+def test_changelog_fragment_assemble_names_invalid_file(tmp_path: Path, bump: str, category: str, bad: str) -> None:
+    repo = _release_repo(tmp_path)
+    (repo / "changelog.d" / "1537.md").write_text(_fragment(bump, category, "- Текст. (#1537)"), encoding="utf-8")
+
+    with pytest.raises(FragmentError, match=rf"1537\.md.*{bad}"):
+        assemble_release(repo, ReleaseConfig(), datetime.date(2026, 12, 18))
+    assert (repo / "changelog.d" / "1537.md").exists()
+
+
+def test_changelog_fragment_assemble_refuses_existing_section(tmp_path: Path) -> None:
+    repo = _release_repo(tmp_path)
+    write_fragment(repo / "changelog.d", 7, "patch", "Fixed", "- Текст. (#7)")
+    (repo / "VERSION").write_text("2.2.2\n", encoding="utf-8")
+
+    with pytest.raises(ReleaseError, match=r"2\.2\.3"):
+        assemble_release(repo, ReleaseConfig(), datetime.date(2026, 12, 18))
+    assert (repo / "changelog.d" / "7.md").exists()
+
+
+def test_changelog_fragment_keep_a_changelog_appends_without_versions() -> None:
+    fragment = parse_fragment(_fragment("patch", "Security", "- Текст. (#5)"), "5.md")
+    changelog_format: ChangelogFormat = KEEP_A_CHANGELOG
+
+    text = changelog_format.assemble("# Changelog\n", "0.1.0", datetime.date(2026, 1, 2), [fragment])
+
+    assert isinstance(KEEP_A_CHANGELOG, KeepAChangelog)
+    assert text == "# Changelog\n\n## [0.1.0] - 2026-01-02\n\n### Security\n\n- Текст. (#5)\n"

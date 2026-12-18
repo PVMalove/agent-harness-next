@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .changelog import KEEP_A_CHANGELOG, AssembledRelease, ChangelogFormat, KeepAChangelog, assemble_release
 from .config import RELEASE_PATH_PATTERN, VERSION_FILE_PATTERN, ReleaseConfig, parse_release
 from .fragments import (
     BUMPS,
@@ -34,14 +35,18 @@ from .versions import (
 __all__ = [
     "BUMPS",
     "CATEGORIES",
+    "KEEP_A_CHANGELOG",
     "PROVIDERS",
     "RELEASE_PATH_PATTERN",
     "SEMVER_PATTERN",
     "VERSION_FILE_PATTERN",
     "AmbiguousVersionFilesError",
+    "AssembledRelease",
+    "ChangelogFormat",
     "DivergentVersionsError",
     "Fragment",
     "FragmentError",
+    "KeepAChangelog",
     "NoFragmentsError",
     "NoVersionFileError",
     "ReleaseConfig",
@@ -50,6 +55,7 @@ __all__ = [
     "VersionNotFoundError",
     "VersionProvider",
     "VersionResolution",
+    "assemble_release",
     "detect_version_files",
     "next_version",
     "parse_fragment",
