@@ -303,6 +303,20 @@ def build_parser(
         help="branch on origin this batch's base is fetched and pinned against; falls back to the project's base_branch for epic-less tasks",
     )
     create.add_argument(
+        "--kind",
+        choices=defaults.BATCH_KINDS,
+        help="batch kind; bugfix records --target and --qa-scope and starts at the diagnose stage (ADR 0052)",
+    )
+    create.add_argument(
+        "--target",
+        help="bugfix target: integration/<name> for a bug or release/<X.Y> for a hotfix; the batch base is fetched from it",
+    )
+    create.add_argument(
+        "--qa-scope",
+        choices=defaults.BUGFIX_QA_SCOPES,
+        help="QA scope of a bugfix batch (default: ticket-impact)",
+    )
+    create.add_argument(
         "--goal", help="approved local ticket goal frozen in the immutable batch plan"
     )
     create.add_argument(

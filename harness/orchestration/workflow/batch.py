@@ -99,6 +99,7 @@ from harness.orchestration.ledger.repository import (
 )
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
+from harness.orchestration.workflow import bugfix
 from harness.orchestration.workflow import supersede
 from harness.orchestration.workflow.batch_progress import batch_progress
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
@@ -539,6 +540,12 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     require_committable_worktree(repo, worktree)
     writer_role = _planned_writer(args)
     _reject_role_ceiling_overflow(repo, config, allowed_paths, writer_role)
+    # ADR 0052, section 5: a bugfix batch takes its base from its target, and only a runtime
+    # whose store has the schema version 9 may hold it. A batch without --kind skips both.
+    planned_bugfix = bugfix.bugfix_plan(args, integration_ref)
+    if planned_bugfix is not None:
+        integration_ref = planned_bugfix[0]
+        bugfix.require_bugfix_store(repo)
     # Nullable for epic-less tasks: falls back to the project's base_branch, the same field
     # `_validate_branch` falls back to, rather than inventing a second convention.
     fetch_ref = (
@@ -610,6 +617,8 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     }
     if getattr(args, "writer_role", None) is not None:
         record["writer_role"] = writer_role
+    if planned_bugfix is not None:
+        record.update(bugfix.bugfix_fields(planned_bugfix[1]))
     # Frozen like the command lists, and only when configured: a legacy batch keeps its shape.
     if isinstance(config.get("retry_verification"), dict):
         record["retry_verification"] = config["retry_verification"]
@@ -651,6 +660,12 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
                     **{field: record[field] for field in PLAN_FIELDS},
                     "goal": record["goal"],
                     **({"writer_role": writer_role} if "writer_role" in record else {}),
+                    # ADR 0052, section 1: the kind and the bugfix object are immutable.
+                    **(
+                        {"kind": record["kind"], "bugfix": record["bugfix"]}
+                        if "bugfix" in record
+                        else {}
+                    ),
                     # The link is immutable: integrity compares it with the batch's own copy.
                     **(
                         {"supersedes": record["supersedes"]}

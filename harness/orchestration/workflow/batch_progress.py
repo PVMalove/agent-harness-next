@@ -116,4 +116,11 @@ def batch_progress(batch: JsonObject) -> JsonObject:
     fixed = set(order) | {CODE_REVIEW, QA, PUBLISH}
     order += [role for role in groups if role not in fixed]
     order += tail + [PUBLISH]
-    return {"segments": [_segment(role, groups.get(role, []), batch) for role in order]}
+    progress: JsonObject = {
+        "segments": [_segment(role, groups.get(role, []), batch) for role in order]
+    }
+    # ADR 0052, section 1: a bugfix batch shows its kind and stage; another batch is unchanged.
+    if "bugfix_stage" in batch:
+        progress["kind"] = batch.get("kind")
+        progress["bugfix_stage"] = batch["bugfix_stage"]
+    return progress
