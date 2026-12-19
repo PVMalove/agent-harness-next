@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - csharp
-technologies: []
+technologies: [opentelemetry]
 tier: production
 maturity: reference
 evidence:

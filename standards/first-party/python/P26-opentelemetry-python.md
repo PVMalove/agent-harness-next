@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - python
-technologies: []
+technologies: [opentelemetry]
 tier: production
 maturity: example
 evidence:

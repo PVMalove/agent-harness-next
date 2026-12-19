@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from harness.package_snapshot import (
     capabilities,
     package_files,
 )
-from harness.standards import BASE_MAX_LINES, validate_standards
+from harness.standards import BASE_MAX_LINES, generate_index, validate_standards
 
 
 def test_existing_capabilities_do_not_include_standards_without_opt_in() -> None:
@@ -182,3 +183,25 @@ def test_supplied_standards_are_complete_and_bounded(
         lines = path.read_text(encoding="utf-8").splitlines()
         assert f"id: {path.stem.split('-', 1)[0]}" in lines
         assert len(lines) <= BASE_MAX_LINES, f"{path} has {len(lines)} lines"
+
+
+def test_core_index_filters_engine_guides_by_builtin_technology(tmp_path: Path) -> None:
+    for rel, content in package_files(["standards-core"]).items():
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    config = tmp_path / ".harness/standards.json"
+    for technology, visible, hidden in (
+        ("clickhouse", ("CH01", "T04"), ("MY01", "T03")),
+        ("mysql", ("DB01", "MY01"), ("CH01", "T04")),
+        ("pgvector", ("DB07", "VX01"), ("PG01", "MY01")),
+        ("postgresql", ("PG01", "VX01"), ("T04", "SL01")),
+    ):
+        config.write_text(
+            json.dumps({"technologies": [technology], "scale_profile": "highload"}),
+            encoding="utf-8",
+        )
+        content_text = generate_index(tmp_path).content
+        assert all(f"| {doc_id}:" in content_text for doc_id in visible), technology
+        assert all(f"| {doc_id}:" not in content_text for doc_id in hidden), technology

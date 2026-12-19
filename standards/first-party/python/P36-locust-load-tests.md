@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - python
-technologies: []
+technologies: [locust]
 tier: highload
 maturity: theory-only
 evidence: []

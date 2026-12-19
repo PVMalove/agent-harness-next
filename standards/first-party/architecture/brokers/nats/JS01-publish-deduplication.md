@@ -6,7 +6,7 @@ audience:
   - developer
   - code-review
 languages: [any]
-technologies: []
+technologies: [nats-jetstream]
 tier: production
 maturity: theory-only
 evidence: []

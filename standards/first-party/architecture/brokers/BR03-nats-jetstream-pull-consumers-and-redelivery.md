@@ -7,7 +7,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: []
+technologies: [nats-jetstream]
 tier: highload
 maturity: theory-only
 evidence: []

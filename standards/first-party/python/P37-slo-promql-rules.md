@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - python
-technologies: []
+technologies: [prometheus]
 tier: production
 maturity: example
 evidence:

@@ -7,7 +7,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: []
+technologies: [sqlite]
 tier: production
 maturity: theory-only
 evidence: []

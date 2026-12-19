@@ -6,7 +6,7 @@ audience:
   - developer
   - code-review
 languages: [any]
-technologies: []
+technologies: [opentelemetry]
 tier: production
 maturity: theory-only
 evidence: []

@@ -7,7 +7,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: []
+technologies: [mysql]
 tier: production
 maturity: theory-only
 evidence: []

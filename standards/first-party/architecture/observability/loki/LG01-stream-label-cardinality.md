@@ -6,7 +6,7 @@ audience:
   - developer
   - code-review
 languages: [any]
-technologies: [lgtm]
+technologies: [lgtm, loki]
 tier: production
 maturity: theory-only
 evidence: []

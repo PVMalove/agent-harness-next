@@ -7,7 +7,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: [postgresql]
+technologies: [postgresql, pgvector]
 tier: highload
 maturity: theory-only
 evidence: []

@@ -7,7 +7,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: []
+technologies: [opentelemetry]
 tier: highload
 maturity: theory-only
 evidence: []

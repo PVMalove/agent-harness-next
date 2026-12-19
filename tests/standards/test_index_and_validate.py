@@ -342,7 +342,7 @@ def test_generate_index_does_not_corrupt_existing_index_on_error(
             doc_id="P01-bad",
             title="Bad Tech",
             languages="[python]",
-            technologies="[clickhouse]",
+            technologies="[unknown-store]",
         ),
     )
 

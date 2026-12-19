@@ -81,7 +81,8 @@ def test_project_schema_has_no_standards_key() -> None:
         ({"languages": []}, False),
         ({"languages": ["go"]}, False),
         ({"languages": ["python", "python"]}, False),
-        ({"technologies": ["clickhouse"]}, False),
+        ({"technologies": ["unknown-store"]}, False),
+        ({"technologies": ["clickhouse", "nats-jetstream", "pgvector"]}, True),
         (
             {
                 "technologies": ["custom-mq"],
@@ -127,7 +128,10 @@ def test_schema_and_python_validator_parity(
 
 def test_known_enums_match_contract() -> None:
     assert KNOWN_LANGUAGES == ("any", "python", "csharp")
-    assert len(KNOWN_TECHNOLOGIES) == 18
+    schema = json.loads(STANDARDS_SCHEMA_PATH.read_text(encoding="utf-8"))
+    technologies = schema["properties"]["technologies"]["items"]["enum"]
+    assert tuple(technologies) == KNOWN_TECHNOLOGIES
+    assert len(set(technologies)) == 36
     assert KNOWN_SCALE_PROFILES == ("core", "production", "highload")
     assert KNOWN_ARCHITECTURES == ("monolith", "modular-monolith", "microservices")
 
@@ -182,7 +186,7 @@ def test_load_config_valid_file_and_technology_helpers(tmp_path: Path) -> None:
     assert active_technologies(config) == frozenset({"postgresql", "redis", "acme-bus"})
     assert "acme-bus" in allowed_technologies(config)
     assert "kafka" in allowed_technologies(config)
-    assert "clickhouse" not in allowed_technologies(config)
+    assert "unknown-store" not in allowed_technologies(config)
 
 
 def test_load_config_invalid_json_raises_standards_error_with_target_remedy(
@@ -204,7 +208,7 @@ def test_parse_config_collects_multiple_errors_in_single_pass() -> None:
         {
             "unknown": 1,
             "languages": ["go"],
-            "technologies": ["clickhouse"],
+            "technologies": ["unknown-store"],
             "scale_profile": "mega",
         }
     )

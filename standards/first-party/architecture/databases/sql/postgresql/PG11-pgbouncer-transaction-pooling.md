@@ -6,7 +6,7 @@ audience:
   - developer
   - code-review
 languages: [any]
-technologies: [postgresql]
+technologies: [postgresql, pgbouncer]
 tier: production
 maturity: theory-only
 evidence: []

@@ -61,6 +61,24 @@ deployment dependency.
 | Kubernetes | Workload scheduling and rollout | Unlimited surge replicas | A60 |
 | LGTM | Correlated logs, traces and metrics | Public telemetry endpoints | A36 |
 | k6 | Release load test | Accepting a run with unreported drops | A52, C17 |
+| MySQL | Transactional state | Replaying only the last statement after a deadlock | DB01 |
+| SQLite | Local transactional file | Assuming concurrent writers scale independently | DB04 |
+| Cassandra | Partition-local reads | Unbounded partitions | T03 |
+| ClickHouse | Analytical scans | One tiny part per event | CH01 |
+| NATS JetStream | Durable pull delivery | Assuming permanent publish deduplication | BR03, JS01 |
+| Flink | Stateful stream processing | Assuming a checkpoint protects every external effect | FL01 |
+| DynamoDB | Keyed access | Hot keys without a capacity plan | DB06 |
+| Qdrant | Filtered vector retrieval | Mixing incompatible embeddings | DB08 |
+| pgvector | Similarity search in PostgreSQL | Ignoring recall after filtering | DB07 |
+| Envoy | Upstream isolation | Unlimited retries during overload | T10 |
+| OpenTelemetry | Context and telemetry transport | Trusting baggage for authorization | OT01 |
+| Prometheus | Aggregated service metrics | Per-request labels | MT03 |
+| Terraform | Managed infrastructure state | Concurrent uncoordinated writers | DO04 |
+| HLS | Segmented media playback | Publishing references to missing segments | T11 |
+| PgBouncer | Connection multiplexing | Session state across pooled transactions | PG11 |
+| Loki | Log streams | Indexing request IDs | LG01 |
+| Locust | User workload simulation | Inferring arrival rate from user count | A52 |
+| TLS | Authenticated transport | Bypassing peer verification during rotation | DO05 |
 
 ### Choosing replay semantics
 
@@ -80,28 +98,12 @@ progress.
 Check retention, ordering scope and independent consumer positions.
 If history is gone, identify the durable source required for rebuilding.
 
-### A21 · PostgreSQL as a System of Record
+### Filtering the catalog
 
-Choose indexes from the equality prefix, sort order and continuation
-predicate of the real query.
-Compare estimated and actual rows on representative data.
-Budget the sum of all host connection pools.
-
-Connect with runtime credentials and prove that schema mutation fails.
-Test the critical uniqueness or conservation rule with concurrent
-sessions.
-
-### A53 · Messaging Transport Selection
-
-Use Kafka partitions for replayable service events, RabbitMQ exchanges
-for routed work, Redis Streams for bounded local jobs and Pub/Sub for
-disposable hints.
-Use gRPC for a bounded synchronous decision rather than emulating a
-request with an unbounded broker wait.
-
-Pause a consumer, restart it at an older position and inspect duplicate
-handling.
-Record what is impossible to replay and which snapshot repairs it.
+Use the built-in slugs from the installed standards schema.
+For example, select `mysql` and `nats-jetstream` in `technologies`.
+A single matching tag admits a document if language and tier also match.
+Use `custom_technologies` for project-specific additions.
 
 ## Anti-Pattern
 

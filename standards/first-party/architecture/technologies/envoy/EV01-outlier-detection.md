@@ -6,7 +6,7 @@ audience:
   - developer
   - code-review
 languages: [any]
-technologies: []
+technologies: [envoy]
 tier: production
 maturity: theory-only
 evidence: []
