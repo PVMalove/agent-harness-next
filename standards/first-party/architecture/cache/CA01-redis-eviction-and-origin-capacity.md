@@ -20,18 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A39 · Caching Strategy](../A39-caching-strategy.md)
 - [CA02 · Client-Side Cache Invalidation and Reconnection](CA02-client-side-cache-invalidation-and-reconnection.md)
+- [RC01 · Redis Expiration and Conditional TTL Updates](redis/RC01-redis-expiration-and-conditional-ttl-updates.md)
+- [RC02 · Redis SCAN Cursor Iteration](redis/RC02-redis-scan-cursor-iteration.md)
 - [T12 · Bloom Filter Sizing and Safe Negative Lookups](../technologies/T12-bloom-filter-sizing-and-safe-negative-lookups.md)
 
 A shared cache approaches its memory limit.
 Choose an eviction policy only after classifying which
 values can disappear and estimating the load that
 misses send to the backing store.
-
-See [A39 · Caching Strategy](../A39-caching-strategy.md).
-
-- [RC01 · Redis Expiration and Conditional TTL Updates](redis/RC01-redis-expiration-and-conditional-ttl-updates.md)
-- [RC02 · Redis SCAN Cursor Iteration](redis/RC02-redis-scan-cursor-iteration.md)
 
 ## Normative Rules
 
@@ -46,8 +44,7 @@ See [A39 · Caching Strategy](../A39-caching-strategy.md).
 ## Boundary Constraints
 
 An allkeys policy can evict entries without a TTL.
-A volatile policy has only expiring keys as
-candidates.
+A volatile policy has only expiring keys as candidates.
 When no eligible keys exist a write requiring more
 memory can fail.
 A TTL bounds age but does not guarantee residency
@@ -86,6 +83,12 @@ misses when no safe stale value exists.
 Restore fill traffic gradually after memory use
 stabilizes.
 Verify that hot keys regain useful residency.
+
+| Condition | Choice |
+| --- | --- |
+| Reconstructible hot entries | Evaluate allkeys-lru |
+| Frequency dominates recency | Evaluate allkeys-lfu |
+| Eviction forbidden | Handle noeviction write errors |
 
 ## Trade-offs
 

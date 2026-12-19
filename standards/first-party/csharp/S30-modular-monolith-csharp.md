@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A37 · Modular Monolith](../architecture/A37-modular-monolith.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S01 · Solution Layout](S01-solution-layout.md)
 - [S09 · Dependency Injection with Microsoft.Extensions](S09-di-microsoft-extensions.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A modular monolith shares one .NET process.
 

@@ -16,12 +16,12 @@ related: [DB07, VX01, DB08]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Choose an inverted file index when the dataset contains enough
 representative vectors to train clusters and memory consumption
 matters.
 Establish exact retrieval quality before choosing the number of lists.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

@@ -24,10 +24,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
 - [P03 · Result Type](P03-result-type.md)
 - [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
-- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
+- [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An API translates a request into a local operation.
@@ -74,13 +74,13 @@ A query must never repair the order by dispatching the command again.
 
 ### A05 · Local CQRS
 
-A deactivation command returns an operation ID.
-A status query accepts that ID and returns the current view.
-Neither operation needs a broker or a mediator for local dispatch.
+Register command and query handlers by concrete Python request
+type. Keep the asynchronous dispatch entry point responsible for
+awaiting the selected callable.
 
-Trace the query dependency graph.
-Reject an import of a write repository, commit path or outbox
-publisher in the read path.
+Dispatch a subclass and an unknown request. Verify lookup follows
+the declared policy and never invokes two handlers for one
+request.
 
 ### Review against A05
 

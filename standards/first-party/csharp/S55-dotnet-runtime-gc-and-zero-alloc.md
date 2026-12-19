@@ -27,8 +27,8 @@ related:
 
 - [A72 · Capacity Estimation and Sizing](../architecture/A72-capacity-estimation-and-sizing.md)
 - [A73 · Runtime Profiling and Diagnostics](../architecture/A73-runtime-profiling-and-diagnostics.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET service approaches CPU or memory limits.
 
@@ -38,6 +38,14 @@ A .NET service approaches CPU or memory limits.
    deployed CPU and memory limits.
 2. Compare GC modes for the actual process role.
 3. Optimize measured hot paths and preserve buffer ownership.
+
+4. Compare Server GC with DATAS against a fixed workload and memory limit.
+   Record heap size, pause time and throughput before changing GC settings.
+   A 0x4B heap percentage means 75 percent. Reserve native memory too.
+5. Use LoggerMessage for hot paths and a TagList with bounded dimensions.
+   Set Microsoft.EntityFrameworkCore.Database.Command to Warning
+   when full command logging adds measurable overhead.
+6. Inspect dotnet-counters first and capture dotnet-trace for hot stacks.
 
 ## Good Example
 

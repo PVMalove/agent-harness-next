@@ -20,15 +20,14 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [BR02 · Kafka Replay and External Side Effects](../brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [A10 · Outbox, Inbox and Idempotency](../A10-outbox-inbox-idempotency.md)
 - [T07 · Flink Event Time and Watermark Progress](T07-flink-event-time-and-watermark-progress.md)
+- [BR02 · Kafka Replay and External Side Effects](../brokers/BR02-kafka-replay-and-external-side-effects.md)
 
 Stream committed changes from PostgreSQL into a
 projection using a logical replication slot.
 Plan the initial snapshot, durable checkpoint and
 recovery of retained WAL as one protocol.
-
-See [A10 · Outbox, Inbox and Idempotency](../A10-outbox-inbox-idempotency.md).
 
 ## Normative Rules
 

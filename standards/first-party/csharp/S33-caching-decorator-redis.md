@@ -26,10 +26,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [A39 · Caching Strategy](../architecture/A39-caching-strategy.md)
 - [A22 · Redis Caches and Streams](../architecture/A22-cache-and-streams-redis.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A39 · Caching Strategy](../architecture/A39-caching-strategy.md)
 - [S39 · Cache TTL .NET](S39-cache-ttl-dotnet.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A Scrutor decorator caches a derived query in Redis.
 

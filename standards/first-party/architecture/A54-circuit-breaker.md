@@ -106,6 +106,9 @@ Race callers at the expiry boundary.
 Count real downstream attempts and rejected calls.
 Ensure cancellation cannot leave a permanent half-open reservation.
 
+[Catalog evidence, A54](https://github.com/PVMalove/agent-harness-next/issues/834)
+Check how a half-open probe owns admission and releases it after failure.
+
 ## Anti-Patterns
 
 Letting every waiting caller probe at once.

@@ -20,14 +20,13 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A31 · Distributed Tracing](../A31-distributed-tracing.md)
 - [OB01 · OpenTelemetry Collector Backpressure and Loss](OB01-opentelemetry-collector-backpressure-and-loss.md)
 - [OB04 · Latency Histograms and Fleet Percentiles](OB04-latency-histograms-and-fleet-percentiles.md)
 
 A high-volume service cannot retain every trace.
 Decide which traces are required for diagnosis, how much
 sampling state fits in memory and where decisions occur.
-
-See [A31 · Distributed Tracing](../A31-distributed-tracing.md).
 
 ## Normative Rules
 
@@ -82,6 +81,12 @@ together.
 Preserve a baseline of ordinary requests for comparison.
 Roll back an expensive policy if collector pressure
 causes broader signal loss.
+
+| Condition | Choice |
+| --- | --- |
+| Early volume control | Head sampling |
+| Decide after finding errors | Tail sampling |
+| Tail decision across collectors | Route by trace ID |
 
 ## Trade-offs
 

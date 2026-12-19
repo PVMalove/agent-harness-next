@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A45 · Resilience Patterns](../A45-resilience-patterns.md)
 - [T08 · gRPC Request Hedging and Attempt Budgets](../technologies/T08-grpc-request-hedging-and-attempt-budgets.md)
 - [T10 · Envoy Upstream Circuit Breaking and Pool Limits](../technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
 
@@ -28,8 +29,6 @@ independently.
 Prevent recovery traffic from consuming the capacity
 required to serve new work and restore the
 dependency.
-
-See [A45 · Resilience Patterns](../A45-resilience-patterns.md).
 
 ## Normative Rules
 

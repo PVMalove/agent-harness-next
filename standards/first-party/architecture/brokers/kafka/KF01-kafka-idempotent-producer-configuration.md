@@ -16,11 +16,11 @@ related: [BR02, KF02, A59]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Reduce duplicate log entries caused by producer retries.
 Separate transport-level idempotence from duplicate application
 submissions and external side effects.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

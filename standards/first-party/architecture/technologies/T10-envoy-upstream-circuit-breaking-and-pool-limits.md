@@ -20,15 +20,15 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [SD01 · Admission Control and Tenant Fairness](../system-design/SD01-admission-control-and-tenant-fairness.md)
+- [A55 · Bulkhead Isolation](../A55-bulkhead-isolation.md)
 - [T08 · gRPC Request Hedging and Attempt Budgets](T08-grpc-request-hedging-and-attempt-budgets.md)
+- [EV01 · Envoy Outlier Detection](envoy/EV01-outlier-detection.md)
+- [SD01 · Admission Control and Tenant Fairness](../system-design/SD01-admission-control-and-tenant-fairness.md)
 
 Use per-cluster resource limits in a proxy to reject excess
 work before upstream connections and pending requests
 consume all proxy capacity.
 Size them with application concurrency and replica count.
-
-See [A55 · Bulkhead Isolation](../A55-bulkhead-isolation.md).
 
 ## Normative Rules
 

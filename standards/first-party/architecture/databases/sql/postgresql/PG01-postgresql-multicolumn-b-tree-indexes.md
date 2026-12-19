@@ -16,12 +16,12 @@ related: [DB02, PG02, PG03]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Design an access path for a frequent equality lookup
 followed by a range or ordered page.
 Capture the projection, predicates, ordering and expected
 page size before choosing columns.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

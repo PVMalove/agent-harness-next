@@ -103,6 +103,9 @@ Replay the final polled update by webhook, interrupt a worker after
 admission and retain keys through the provider retry window.
 Confirm one effect and no loss on restart.
 
+[Catalog evidence, A71](https://github.com/PVMalove/agent-harness-next/issues/834)
+Reject an invalid provider secret before storing a webhook update.
+
 ## Anti-Patterns
 
 Acknowledging a callback before durable admission.

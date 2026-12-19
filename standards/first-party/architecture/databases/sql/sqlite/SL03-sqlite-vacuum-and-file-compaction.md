@@ -16,12 +16,12 @@ related: [DB04, SL02, PG04]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Compact a local database after a large purge when returning
 space to the filesystem matters.
 Inspect reusable pages before scheduling a rewrite on a device
 with limited storage.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

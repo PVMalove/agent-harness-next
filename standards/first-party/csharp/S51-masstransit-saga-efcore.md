@@ -25,10 +25,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [A63 · Distributed Saga and Compensation](../architecture/A63-distributed-saga-and-compensation.md)
 - [A12 · Messaging and Workflow](../architecture/A12-messaging-and-workflow.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A63 · Distributed Saga and Compensation](../architecture/A63-distributed-saga-and-compensation.md)
 - [S10 · RabbitMQ Messaging](S10-messaging-rabbitmq.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A MassTransit saga coordinates checkout through EF Core.
 
@@ -82,14 +82,14 @@ Verify one terminal result and no incompatible refund or release.
 
 ### A12 · Messaging and Workflow
 
-When checkout depends on replies, persist the expected phase before
-issuing the next command.
-Save timeouts with a generation number so obsolete timers cannot cancel
-a later phase.
+Persist the MassTransit saga transition before
+scheduling its next external command through the
+outbox. Correlate delayed replies by saga ID and
+expected phase.
 
-Delay an authorization until after compensation.
-Verify the owner reconciles the late result instead of issuing a second
-capture.
+Deliver a timeout after compensation completes. Verify
+the state machine cannot restart the original
+reservation.
 
 ### Review against A63
 

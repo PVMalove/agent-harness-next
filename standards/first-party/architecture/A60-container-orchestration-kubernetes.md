@@ -23,15 +23,12 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A34 · Health and Readiness](A34-health-and-readiness.md)
 - [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
 - [DO04 · Terraform State Ownership and Interrupted Applies](devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
-- [A34 · Health and Readiness](A34-health-and-readiness.md)
+- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](devops/kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
 
 Kubernetes manages replicas and rollout order.
-
-- [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
-
-- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](devops/kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
 
 ## Normative Rules
 
@@ -106,6 +103,9 @@ pending.
 Render production values and compare workloads with image targets.
 Drain a node during rollout, stop a worker mid-job and check a missing
 egress rule fails observably.
+
+[Catalog evidence, A60](https://github.com/PVMalove/agent-harness-next/issues/834)
+Check rendered ingress policy selectors against the actual service pods.
 
 ## Anti-Patterns
 

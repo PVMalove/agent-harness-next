@@ -22,14 +22,13 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A60 · Container Orchestration with Kubernetes](A60-container-orchestration-kubernetes.md)
+- [DO01 · Build Provenance and Artifact Promotion](devops/DO01-build-provenance-and-artifact-promotion.md)
 - [DO02 · Canary Analysis and Release Decisions](devops/DO02-canary-analysis-and-release-decisions.md)
 - [DO03 · Kubernetes Rolling Capacity and Rollback](devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
-- [A60 · Container Orchestration with Kubernetes](A60-container-orchestration-kubernetes.md)
+- [DO04 · Terraform State Ownership and Interrupted Applies](devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
 
 CI promotes a release to a reconciled environment.
-
-- [DO01 · Build Provenance and Artifact Promotion](devops/DO01-build-provenance-and-artifact-promotion.md)
-- [DO04 · Terraform State Ownership and Interrupted Applies](devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
 
 ## Normative Rules
 
@@ -103,6 +102,9 @@ in the cluster.
 Reconcile a clean environment, inspect all expected host roles and
 verify a Git revert restores the previous compatible image without
 reverting applied data.
+
+[Catalog evidence, A69](https://github.com/PVMalove/agent-harness-next/issues/834)
+Compare the deployment application sync policy with its selected Helm revision.
 
 ## Anti-Patterns
 

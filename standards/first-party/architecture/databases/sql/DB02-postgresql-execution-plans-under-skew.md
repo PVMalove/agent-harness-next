@@ -20,20 +20,18 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
-- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](../../technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [A21 · PostgreSQL as a System of Record](../../A21-data-store-postgresql.md)
 - [DB07 · pgvector Recall and Filtered Nearest Neighbors](../vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
+- [PG01 · PostgreSQL Multicolumn B-Tree Indexes](postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md)
+- [PG02 · PostgreSQL Partial Index Predicates](postgresql/PG02-postgresql-partial-index-predicates.md)
+- [PG03 · PostgreSQL Concurrent Index Creation](postgresql/PG03-postgresql-concurrent-index-creation.md)
+- [PG06 · PostgreSQL ANALYZE and Column Statistics](postgresql/PG06-postgresql-analyze-and-column-statistics.md)
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](../../technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
 
 A tenant-specific query meets its latency target on
 average but stalls for the largest accounts.
 Compare work done by the plan with the cardinality
 expected by the planner.
-
-See [A21 · PostgreSQL as a System of Record](../../A21-data-store-postgresql.md).
-
-- [PG01 · PostgreSQL Multicolumn B-Tree Indexes](postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md)
-- [PG02 · PostgreSQL Partial Index Predicates](postgresql/PG02-postgresql-partial-index-predicates.md)
-- [PG03 · PostgreSQL Concurrent Index Creation](postgresql/PG03-postgresql-concurrent-index-creation.md)
-- [PG06 · PostgreSQL ANALYZE and Column Statistics](postgresql/PG06-postgresql-analyze-and-column-statistics.md)
 
 ## Normative Rules
 

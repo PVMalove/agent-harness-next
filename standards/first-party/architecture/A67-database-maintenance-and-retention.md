@@ -24,15 +24,14 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A21 · PostgreSQL as a System of Record](A21-data-store-postgresql.md)
-
-High churn creates dead tuples and large delivery tables.
-
+- [MS03 · SQL Server Index Maintenance Decisions](databases/sql/sql-server/MS03-sql-server-index-maintenance-decisions.md)
+- [MY03 · InnoDB Purge Lag and Undo History](databases/sql/mysql/MY03-innodb-purge-lag-and-undo-history.md)
 - [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
 - [PG05 · PostgreSQL Autovacuum Thresholds](databases/sql/postgresql/PG05-postgresql-autovacuum-thresholds.md)
 - [PG06 · PostgreSQL ANALYZE and Column Statistics](databases/sql/postgresql/PG06-postgresql-analyze-and-column-statistics.md)
-- [MY03 · InnoDB Purge Lag and Undo History](databases/sql/mysql/MY03-innodb-purge-lag-and-undo-history.md)
-- [MS03 · SQL Server Index Maintenance Decisions](databases/sql/sql-server/MS03-sql-server-index-maintenance-decisions.md)
 - [SL03 · SQLite VACUUM and File Compaction](databases/sql/sqlite/SL03-sqlite-vacuum-and-file-compaction.md)
+
+High churn creates dead tuples and large delivery tables.
 
 ## Normative Rules
 
@@ -107,6 +106,9 @@ Run pruning beside delivery and replay.
 Compare deleted IDs against the eligibility predicate.
 Sample lock duration and verify vacuum can progress after each
 batch.
+
+[Catalog evidence, A67](https://github.com/PVMalove/agent-harness-next/issues/834)
+Measure outbox pruning batch size and verify pending deliveries survive cleanup.
 
 ## Anti-Patterns
 

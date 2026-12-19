@@ -22,12 +22,10 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
 - [A16 · Observability](A16-observability.md)
+- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
 
 Metrics must remain affordable as traffic grows.
-
-- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
 
 ## Normative Rules
 

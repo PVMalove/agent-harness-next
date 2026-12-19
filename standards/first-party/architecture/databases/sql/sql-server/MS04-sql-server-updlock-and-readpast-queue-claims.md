@@ -16,12 +16,12 @@ related: [MS02, PG08, A10]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Claim eligible jobs from a SQL Server queue without making
 every worker wait behind the first locked row.
 Define the supported isolation and database settings
 explicitly.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

@@ -20,16 +20,15 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
-- [T03 · Cassandra Partition Keys and Clustering Order](../../technologies/T03-cassandra-partition-keys-and-clustering-order.md)
+- [A58 · Sharding and Partitioning](../../A58-sharding-and-partitioning.md)
 - [SD03 · Cell-Based Architecture and Failure Isolation](../../system-design/SD03-cell-based-architecture-and-failure-isolation.md)
+- [T03 · Cassandra Partition Keys and Clustering Order](../../technologies/T03-cassandra-partition-keys-and-clustering-order.md)
 
 An append-heavy workload concentrates events on one
 tenant or day.
 Model partition key activity for the base table and
 every secondary index before provisioning more
 capacity.
-
-See [A58 · Sharding and Partitioning](../../A58-sharding-and-partitioning.md).
 
 ## Normative Rules
 

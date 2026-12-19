@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A49 · Availability and Recovery](../A49-availability-and-recovery.md)
 - [SD03 · Cell-Based Architecture and Failure Isolation](SD03-cell-based-architecture-and-failure-isolation.md)
 - [DO04 · Terraform State Ownership and Interrupted Applies](../devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
 
@@ -27,8 +28,6 @@ A stateful service needs a recovery site.
 Choose backup and restore, a pilot light, warm standby
 or active serving capacity from measured recovery
 objectives and the ownership model.
-
-See [A49 · Availability and Recovery](../A49-availability-and-recovery.md).
 
 ## Normative Rules
 

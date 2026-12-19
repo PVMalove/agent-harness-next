@@ -16,12 +16,12 @@ related: [PG04, PG06, A67]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Tune automatic maintenance for a high-churn table whose
 dead versions accumulate faster than workers remove
 them.
 Start from observed churn and completed vacuum duration.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

@@ -99,6 +99,9 @@ Replay each transition twice.
 Deliver a timeout during capture and then a late success.
 Verify one terminal result and no incompatible refund or release.
 
+[Catalog evidence, A63](https://github.com/PVMalove/agent-harness-next/issues/834)
+Trace a failed checkout through the compensation transition and its final state.
+
 ## Anti-Patterns
 
 Compensating a newer reservation with an old timeout.

@@ -24,10 +24,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
+- [A06 · Result and Errors](../architecture/A06-result-and-errors.md)
 - [P04 · Commands, Queries and Handlers](P04-commands-queries-handlers.md)
 - [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
 - [P20 · Input Validation with Pydantic](P20-pydantic-dto-validation.md)
-- [A06 · Result and Errors](../architecture/A06-result-and-errors.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A use case can return an expected rejection.
@@ -73,14 +73,14 @@ exception on outage.
 
 ### A06 · Result and Errors
 
-A repeat that the contract defines as idempotent can return the original
-ID or a successful unchanged flag.
-A conflicting reuse of a key returns a typed rejection.
-A lost response leaves the outcome unknown.
+Represent the success and failure branches with distinct
+Python types. Narrow the result before reading its value.
+Keep a successful None distinct from a missing entity
+error.
 
-Pass a successful false value through the adapter.
-Verify it is not classified as a failure.
-Change the display language and verify the machine code stays stable.
+Exercise structural matching with None, zero and an empty
+list. Require the HTTP adapter to preserve each successful
+value.
 
 ### Review against A06
 

@@ -26,9 +26,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A26 · Containerization and Runtime](../architecture/A26-containerization-and-runtime.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P14 · Service Tests with pytest](P14-testing-pytest.md)
 - [P15 · Quality Gate](P15-quality-gate.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Compose starts several Python service roles.
 

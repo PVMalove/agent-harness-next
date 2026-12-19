@@ -22,15 +22,13 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A68 · Distributed Systems Invariants](A68-distributed-systems-invariants.md)
+- [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
+- [PG10 · PostgreSQL Range Partitioning and Pruning](databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md)
 - [T03 · Cassandra Partition Keys and Clustering Order](technologies/T03-cassandra-partition-keys-and-clustering-order.md)
 - [T09 · UUIDv7 Encoding and Distributed Identifier Generation](technologies/T09-uuidv7-encoding-and-distributed-identifier-generation.md)
-- [A68 · Distributed Systems Invariants](A68-distributed-systems-invariants.md)
 
 One database no longer meets measured capacity targets.
-
-- [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
-
-- [PG10 · PostgreSQL Range Partitioning and Pruning](databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md)
 
 ## Normative Rules
 
@@ -109,6 +107,9 @@ and rebalancing.
 Re-run routing vectors on independent processes.
 Move one key under load, reject an old writer epoch and verify a
 multi-key request cannot partially commit as a local transaction.
+
+[Catalog evidence, A58](https://github.com/PVMalove/agent-harness-next/issues/834)
+Trace one inventory key through shard selection and record the mapped owner.
 
 ## Anti-Patterns
 

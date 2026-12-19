@@ -24,6 +24,7 @@ related:
 
 - [A14 · Service Security](A14-service-security.md)
 - [A61 · BFF and Client Edge](A61-bff-and-client-edge.md)
+- [KC01 · Keycloak Signing Key Rotation](technologies/keycloak/KC01-signing-key-rotation.md)
 
 Services exchange delegated identity across trust boundaries.
 
@@ -99,6 +100,9 @@ Rotate keys under concurrent requests.
 Reject wrong audience, untrusted issuer, expired delegated access
 and a modified barrier.
 Check key refresh traffic stays bounded.
+
+[Catalog evidence, A64](https://github.com/PVMalove/agent-harness-next/issues/834)
+Test ownership proof verification independently from token audience validation.
 
 ## Anti-Patterns
 

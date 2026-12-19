@@ -16,13 +16,13 @@ related: [MY02, DB01, PG01]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Build an InnoDB secondary index from the SQL emitted by the
 application.
 Start with frequent equality filters, the first range and the
 required ordering.
 Include the primary key width in the storage estimate.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

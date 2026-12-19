@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A52 · Load and Capacity Testing](../A52-load-and-capacity-testing.md)
 - [DO03 · Kubernetes Rolling Capacity and Rollback](DO03-kubernetes-rolling-capacity-and-rollback.md)
 - [OB03 · Multiwindow SLO Burn Rate Alerts](../observability/OB03-multiwindow-slo-burn-rate-alerts.md)
 - [OB04 · Latency Histograms and Fleet Percentiles](../observability/OB04-latency-histograms-and-fleet-percentiles.md)
@@ -29,8 +30,6 @@ to compare a limited candidate population with a
 concurrent control.
 Define how release automation detects harm before
 broad rollout.
-
-See [A52 · Load and Capacity Testing](../A52-load-and-capacity-testing.md).
 
 ## Normative Rules
 

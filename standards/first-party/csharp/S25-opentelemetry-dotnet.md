@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A31 · Distributed Tracing](../architecture/A31-distributed-tracing.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
 - [S26 · Metrics with System.Diagnostics](S26-metrics-system-diagnostics.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 An ASP.NET Core host exports OpenTelemetry spans.
 

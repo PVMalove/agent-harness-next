@@ -16,11 +16,11 @@ related: [MT01, OB03, A35]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Convert a stable metric condition into an actionable alert.
 Define which label set identifies the affected service and which
 values belong only in the notification text.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

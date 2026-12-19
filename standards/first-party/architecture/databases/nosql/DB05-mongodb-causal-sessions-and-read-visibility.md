@@ -20,7 +20,10 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
+- [A47 · Consistency Model](../../A47-consistency-model.md)
 - [A65 · Polyglot Persistence and NoSQL Search](../../A65-polyglot-persistence-and-nosql-search.md)
+- [MG01 · MongoDB Compound Index Key Order](mongodb/MG01-mongodb-compound-index-key-order.md)
+- [MG02 · MongoDB TTL Index Expiration](mongodb/MG02-mongodb-ttl-index-expiration.md)
 - [SD05 · Idempotent Commands and Ambiguous Commit Results](../../system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
 
 A user updates a document and immediately reads from
@@ -28,11 +31,6 @@ a different replica.
 Define whether the next operation must observe the
 acknowledged write and how the session conveys that
 dependency.
-
-See [A47 · Consistency Model](../../A47-consistency-model.md).
-
-- [MG01 · MongoDB Compound Index Key Order](mongodb/MG01-mongodb-compound-index-key-order.md)
-- [MG02 · MongoDB TTL Index Expiration](mongodb/MG02-mongodb-ttl-index-expiration.md)
 
 ## Normative Rules
 

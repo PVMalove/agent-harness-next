@@ -20,16 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A66 · Keyset Pagination and Batching](../A66-keyset-pagination-and-batching.md)
 - [DB07 · pgvector Recall and Filtered Nearest Neighbors](../databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
 - [DB08 · Qdrant Payload Indexes and Embedding Migration](../databases/vector/DB08-qdrant-payload-indexes-and-embedding-migration.md)
+- [OS01 · OpenSearch Alias-Based Reindexing](../databases/search/opensearch/OS01-alias-based-reindexing.md)
 
 Use a point in time and search_after for deep forward
 traversal of a stable search view.
 Keep the public cursor independent of internal shard
 identifiers and enforce current access on every
 request.
-
-See [A66 · Keyset Pagination and Batching](../A66-keyset-pagination-and-batching.md).
 
 ## Normative Rules
 

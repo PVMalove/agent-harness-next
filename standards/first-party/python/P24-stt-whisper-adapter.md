@@ -80,15 +80,15 @@ application logs.
 
 ### A29 · External Integrations
 
-For a long speech job claim work, commit the lease, call the model
-outside the transaction and accept the result only for the current
-owner.
-Reconcile ambiguous provider effects by stable operation ID.
+Copy an immutable audio reference into the
+transcription job. Resolve the provider model
+and file transport inside the adapter. Record
+output against the current claim.
 
-Inject a lost response after acceptance and crash before recording the
-result.
-Confirm recovery uses the existing operation instead of producing a
-second external effect.
+Interrupt transcription after provider
+acceptance. Verify retry policy distinguishes a
+known job ID from an unknown submission
+outcome.
 
 ### Review against A29
 

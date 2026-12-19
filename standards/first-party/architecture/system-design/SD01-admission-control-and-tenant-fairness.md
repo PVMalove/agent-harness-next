@@ -20,16 +20,15 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](../technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
+- [A55 · Bulkhead Isolation](../A55-bulkhead-isolation.md)
 - [SD02 · Cascading Failure and Retry Amplification](SD02-cascading-failure-and-retry-amplification.md)
+- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](../technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
 
 A shared service handles interactive requests and
 expensive exports.
 Protect completion of useful work during overload
 even when the busiest tenant sends valid requests
 within its nominal rate limit.
-
-See [A55 · Bulkhead Isolation](../A55-bulkhead-isolation.md).
 
 ## Normative Rules
 

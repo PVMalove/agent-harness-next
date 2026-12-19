@@ -27,8 +27,9 @@ related:
 
 - [A08 · Persistence with an ORM](../architecture/A08-persistence-orm.md)
 - [A27 · Schema Migrations](../architecture/A27-schema-migrations.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P05 · Asynchronous SQLAlchemy Mapping](P05-sqlalchemy-orm.md)
+- [DB10 · Expand and Contract Migrations](../architecture/databases/DB10-expand-contract-migrations.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A service upgrades its own SQLAlchemy schema.
 
@@ -72,24 +73,24 @@ images no longer require it.
 
 ### A08 · Persistence with an ORM
 
-When a bulk update bypasses the tracker, compare the expected version in
-SQL and refresh or discard any tracked copy.
-Keep conversions for owned values and identifiers in the adapter.
+Review Alembic autogenerate output against SQLAlchemy
+metadata. Replace an unintended drop and add pair with an
+explicit rename when values must survive.
 
-Compare the affected row count with the requested transition.
-Verify a stale tracked entity cannot overwrite the new version during a
-subsequent flush.
+Upgrade a populated fixture and compare original keys and
+values. Check server defaults separately from Python
+defaults.
 
 ### A27 · Schema Migrations
 
-Run one migrator under separate DDL credentials.
-Track applied revisions.
-Keep operations such as PostgreSQL CREATE INDEX CONCURRENTLY outside a
-transaction block and verify the index state after interruption.
+Run Alembic from one release job with a dedicated
+DDL identity. Record the current revision and
+expected head before bringing up FastAPI
+replicas.
 
-Interrupt a backfill after a committed batch.
-Restart it and compare old and new reads.
-Verify runtime accounts cannot run the migration themselves.
+Start an application worker without DDL
+privileges. Verify it serves the compatible
+revision and refuses an unsupported schema.
 
 ### Review against A08
 

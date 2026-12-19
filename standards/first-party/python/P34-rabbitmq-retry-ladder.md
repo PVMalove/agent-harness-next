@@ -26,10 +26,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [BR01 · RabbitMQ Quorum Queues and Majority Loss](../architecture/brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
-- [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
-- [A45 · Resilience Patterns](../architecture/A45-resilience-patterns.md)
 - [A23 · Reliable Delivery with RabbitMQ](../architecture/A23-message-broker-rabbitmq.md)
+- [A45 · Resilience Patterns](../architecture/A45-resilience-patterns.md)
+- [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
+- [BR01 · RabbitMQ Quorum Queues and Majority Loss](../architecture/brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A RabbitMQ consumer delays transient failures.
@@ -79,28 +79,28 @@ requeue so that terminal messages remain inspectable.
 
 ### A45 · Resilience Patterns
 
-Use capped exponential delay with full jitter.
-Honor a retry hint only within the caller's remaining time.
-A breaker rejects calls during an outage while a bulkhead limits
-concurrent load.
-Do not count validation failures as dependency outages.
+Let a broker delay queue own the next
+retry instead of sleeping inside an
+aio-pika handler. Separate rejected
+messages from work whose outcome is
+uncertain.
 
-Simulate a timeout after remote acceptance, a 429, a sustained 503 and
-caller cancellation.
-Observe the total elapsed time, number of sends and deduplicated
-effects.
+Stop the worker during a delay. Restart
+it and verify broker history determines
+the next attempt without an in-memory
+counter.
 
 ### A23 · Reliable Delivery with RabbitMQ
 
-A mandatory return means routing failed even if the broker confirms
-receipt.
-Persist the failure or retry schedule.
-At the receiver commit the inbox transaction before ACK and limit
-outstanding deliveries with prefetch.
+Read x-death entries by queue and reason. A
+dead letter from an expiry queue must not
+count as an independent handler rejection.
+Route terminal failures to a separate queue.
 
-Test a missing binding, a lost confirmation, a poison payload and a
-restart with unacknowledged work.
-Inspect both the business table and the final dead-letter queue.
+Replay a message with reversed history.
+Check the chosen delay and verify that the
+last attempt cannot return to the first
+rung.
 
 ## Anti-Pattern
 

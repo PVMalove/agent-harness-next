@@ -16,12 +16,12 @@ related: [MY01, MY02, PG04]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Investigate rising undo history, storage pressure or slow
 secondary index scans after sustained updates.
 Identify whether old read views or insufficient purge
 throughput prevent cleanup.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

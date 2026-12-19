@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A20 · Hexagonal Ports and Adapters](../architecture/A20-hexagonal-ports-and-adapters.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S01 · Solution Layout](S01-solution-layout.md)
 - [S09 · Dependency Injection with Microsoft.Extensions](S09-di-microsoft-extensions.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET use case calls an external store.
 

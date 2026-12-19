@@ -27,8 +27,8 @@ related:
 
 - [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
 - [A55 · Bulkhead Isolation](../architecture/A55-bulkhead-isolation.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S01 · Solution Layout](S01-solution-layout.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET worker consumes concurrent jobs with scoped services.
 
@@ -38,6 +38,13 @@ A .NET worker consumes concurrent jobs with scoped services.
 2. Resolve scoped dependencies per concurrent operation.
 3. Await all operations before disposing their owning scopes and
    propagate cancellation through each branch.
+
+4. Diagnose ThreadPool starvation with queue length, completed work and
+   thread stacks. Remove synchronous waits before increasing worker limits.
+5. Prefer Task by default. Await a ValueTask once or convert it once
+   with AsTask when several consumers must share the result.
+6. Read IOptionsMonitor.CurrentValue at the operation boundary.
+   Use Lazy for deferred client construction only with a suitable lifetime.
 
 ## Good Example
 
@@ -68,14 +75,14 @@ transaction.
 
 ### A13 · Dependency Injection
 
-An outbox host needs messaging and storage.
-An account administration worker needs the provider client.
-Build both dependency graphs without opening a network connection.
-Create the producer on first use.
+Create an asynchronous scope inside each consumer iteration.
+Await handler completion and disposal before returning a
+worker slot. Keep the singleton reader independent of scoped
+state.
 
-Validate each host independently with its own settings.
-Removing the provider secret from the outbox host must not prevent
-startup.
+Record scope identity across overlapping jobs. Cancel one
+and ensure its disposal cannot close the other job's
+context.
 
 ### A55 · Bulkhead Isolation
 

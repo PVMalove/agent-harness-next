@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A32 · Async Trace Propagation](../architecture/A32-async-trace-propagation.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
 - [P26 · OpenTelemetry](P26-opentelemetry-python.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 An outbox relay resumes tracing after process restart.
 

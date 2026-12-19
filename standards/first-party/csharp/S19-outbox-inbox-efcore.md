@@ -24,10 +24,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
+- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
 - [S06 · Unit of Work with EF Core](S06-unit-of-work-efcore.md)
 - [S47 · Kafka Delivery with Confluent.Kafka](S47-kafka-dotnet-client.md)
 - [S57 · Outbox Retention and PostgreSQL Tuning](S57-outbox-retention-and-pg-tuning-dotnet.md)
-- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An EF Core relay publishes staged records.
@@ -84,14 +84,14 @@ Only transport attempts increase on replay.
 
 ### A10 · Outbox, Inbox and Idempotency
 
-A relay claims committed records with a lease.
-On a partial interruption it completes only the processed prefix.
-For a consumer, a unique key over consumer and event ID guards the same
-transaction as the business effect.
+Attach the outbox entity to the same DbContext as the
+changed aggregate. Keep event identity stable across
+execution strategy retries. Enforce inbox uniqueness in
+the database.
 
-Test a producer crash before commit, a relay crash after broker
-acceptance and a consumer crash before ACK.
-Count committed effects separately from delivery attempts.
+Interrupt SaveChangesAsync before commit. Check both
+tables from a fresh context and replay the same
+command.
 
 ## Anti-Pattern
 

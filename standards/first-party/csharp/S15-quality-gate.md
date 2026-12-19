@@ -22,10 +22,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [C07 · Definition of Done](../common/C07-definition-of-done.md)
 - [S14 · Service Tests with xUnit](S14-testing-xunit.md)
 - [S21 · Service Roles in Docker Compose](S21-docker-compose-dotnet-services.md)
 - [S40 · Load Testing](S40-load-testing-csharp.md)
+- [C07 · Definition of Done](../common/C07-definition-of-done.md)
 
 A .NET solution enters CI.
 
@@ -73,15 +73,15 @@ evidence for this build.
 
 ### A17 · Testing Strategy
 
-Make boundaries executable.
-Inspect imports or assembly references, validate each
-host's dependency graph and include a deliberately
-invalid fixture to prove the check detects the breach.
+Run dotnet test against the intended solution
+configuration. Match discovered assemblies and
+test counts against the expected projects.
+Fail a gate that silently excludes a test
+assembly.
 
-Run the domain suite with external clients absent.
-Run the integration case against the target database
-engine, including the provider-specific concurrency
-conflict.
+Remove one project from the fixture run and
+verify discovery checks fail even when all
+remaining tests pass.
 
 ### Review against A17
 

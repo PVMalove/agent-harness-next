@@ -16,12 +16,12 @@ related: [OB04, MT02, A33]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Precompute an expensive metric expression reused by dashboards
 and alerts.
 Define the output labels and window as a stable interface so
 consumers can aggregate the result correctly.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

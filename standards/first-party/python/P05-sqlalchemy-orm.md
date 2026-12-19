@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A08 · Persistence with an ORM](../architecture/A08-persistence-orm.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
 - [P07 · Alembic Migrations](P07-migrations-alembic.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 SQLAlchemy maps rows for an asynchronous operation.
 
@@ -72,13 +72,13 @@ another write.
 
 ### A08 · Persistence with an ORM
 
-When a bulk update bypasses the tracker, compare the expected version in
-SQL and refresh or discard any tracked copy.
-Keep conversions for owned values and identifiers in the adapter.
+Load the same mapped row through two independent
+AsyncSession instances. Track the version column on each
+edit. Flush the first change before attempting the
+second.
 
-Compare the affected row count with the requested transition.
-Verify a stale tracked entity cannot overwrite the new version during a
-subsequent flush.
+Expect a stale version error on the competing flush. Roll
+back the failed session before any further query.
 
 ### Review against A08
 

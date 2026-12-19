@@ -25,15 +25,14 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [A48 · Service-Level Objectives](../architecture/A48-service-level-objectives.md)
 - [A35 · Alerting and Dashboards](../architecture/A35-alerting-and-dashboards.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+- [A48 · Service-Level Objectives](../architecture/A48-service-level-objectives.md)
 - [P14 · Service Tests with pytest](P14-testing-pytest.md)
-
-A Prometheus rule evaluates a service objective.
-
 - [MT01 · Prometheus Recording Rules](../architecture/observability/prometheus/MT01-prometheus-recording-rules.md)
 - [MT02 · Prometheus Alert State and Label Identity](../architecture/observability/prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
+
+A Prometheus rule evaluates a service objective.
 
 ## Implementation Rules
 

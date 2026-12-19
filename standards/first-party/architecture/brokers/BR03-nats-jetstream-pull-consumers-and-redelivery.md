@@ -20,15 +20,15 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A12 · Messaging and Workflow](../A12-messaging-and-workflow.md)
 - [BR01 · RabbitMQ Quorum Queues and Majority Loss](BR01-rabbitmq-quorum-queues-and-majority-loss.md)
+- [JS01 · JetStream Publish Deduplication](nats/JS01-publish-deduplication.md)
 - [SD01 · Admission Control and Tenant Fairness](../system-design/SD01-admission-control-and-tenant-fairness.md)
 
 A pool of workers pulls durable jobs from a stream.
 Choose a delivery policy that tolerates slow handlers,
 process loss and a missing acknowledgement without
 unbounded local queues.
-
-See [A12 · Messaging and Workflow](../A12-messaging-and-workflow.md).
 
 ## Normative Rules
 

@@ -16,12 +16,12 @@ related: [BR01, MQ02, MQ03]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Use publisher confirms to decide when an outbox relay can
 mark a publication accepted by the broker.
 Keep routing evidence and consumer completion as separate
 facts in the delivery protocol.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

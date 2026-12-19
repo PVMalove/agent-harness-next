@@ -25,10 +25,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [A50 · Cache Invalidation](../architecture/A50-cache-invalidation.md)
 - [A39 · Caching Strategy](../architecture/A39-caching-strategy.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A50 · Cache Invalidation](../architecture/A50-cache-invalidation.md)
 - [S33 · Redis Caching Decorator](S33-caching-decorator-redis.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Cached DTOs evolve and expire across many .NET replicas.
 
@@ -79,15 +79,15 @@ TTL-only allowance.
 
 ### A39 · Caching Strategy
 
-Use cache-aside for bounded read projections.
-A Redis timeout, malformed value or failed fill permits a controlled
-origin read only within its concurrency quota.
-A failed session lookup cannot establish identity.
-Never introduce a silent in-process substitute.
+Read the remaining Redis expiry after
+setting an entry through the .NET client.
+Distinguish a missing value from a stored
+empty payload. Apply an explicit negative
+cache lifetime.
 
-Disable Redis and drive more misses than the origin budget.
-Verify bounded parallel reads, a controlled 503 on saturation and denied
-access for unresolved sessions.
+Use an isolated key prefix and a short test
+lifetime. Verify the origin is queried again
+after expiry.
 
 ### Review against A50
 

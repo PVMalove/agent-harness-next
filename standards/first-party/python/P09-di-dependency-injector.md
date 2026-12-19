@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P01 · Project Layout](P01-project-layout.md)
 - [P12 · Configuration with Pydantic Settings](P12-settings-pydantic-settings.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A service uses dependency-injector for composition.
 
@@ -71,14 +71,14 @@ transaction.
 
 ### A13 · Dependency Injection
 
-An outbox host needs messaging and storage.
-An account administration worker needs the provider client.
-Build both dependency graphs without opening a network connection.
-Create the producer on first use.
+Wire providers in the Python composition root.
+Use a provider factory for per-operation state
+and an explicit resource lifetime for shared
+clients.
 
-Validate each host independently with its own settings.
-Removing the provider secret from the outbox host must not prevent
-startup.
+Override the repository in one fixture and reset
+the override on exit. Resolve the next handler
+and verify its dependencies are fresh.
 
 ### Review against A13
 

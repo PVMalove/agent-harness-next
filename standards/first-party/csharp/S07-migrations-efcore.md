@@ -27,8 +27,9 @@ related:
 
 - [A08 · Persistence with an ORM](../architecture/A08-persistence-orm.md)
 - [A27 · Schema Migrations](../architecture/A27-schema-migrations.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S05 · EF Core Persistence](S05-efcore-persistence.md)
+- [DB10 · Expand and Contract Migrations](../architecture/databases/DB10-expand-contract-migrations.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An EF Core model evolves across releases.
 

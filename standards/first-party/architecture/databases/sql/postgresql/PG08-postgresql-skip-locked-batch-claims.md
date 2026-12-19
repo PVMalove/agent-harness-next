@@ -16,11 +16,11 @@ related: [PG07, PG02, A10]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Distribute independent jobs among concurrent workers.
 Use a durable lease when processing must continue after the
 row locks are released.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

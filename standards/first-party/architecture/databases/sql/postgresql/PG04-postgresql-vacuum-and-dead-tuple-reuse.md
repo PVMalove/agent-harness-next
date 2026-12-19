@@ -16,12 +16,12 @@ related: [PG05, PG06, A67]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Use ordinary VACUUM to reclaim reusable space after updates
 and deletes.
 Separate tuple cleanup, planner statistics and physical file
 shrinkage when interpreting results.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

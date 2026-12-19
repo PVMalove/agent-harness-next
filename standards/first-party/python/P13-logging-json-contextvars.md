@@ -27,8 +27,8 @@ related:
 
 - [A16 · Observability](../architecture/A16-observability.md)
 - [A30 · Structured Logging and Correlation](../architecture/A30-structured-logging-and-correlation.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [P26 · OpenTelemetry](P26-opentelemetry-python.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 Concurrent Python tasks emit request logs.
 

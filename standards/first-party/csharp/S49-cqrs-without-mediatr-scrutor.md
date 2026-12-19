@@ -25,12 +25,12 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
+- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
 - [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
 - [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
 - [S09 · Dependency Injection with Microsoft.Extensions](S09-di-microsoft-extensions.md)
 - [S20 · DTO Validation](S20-dto-validation.md)
-- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
-- [A13 · Dependency Injection](../architecture/A13-dependency-injection.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET service registers handlers without MediatR.
@@ -89,13 +89,13 @@ additional concrete handlers.
 
 ### A05 · Local CQRS
 
-A deactivation command returns an operation ID.
-A status query accepts that ID and returns the current view.
-Neither operation needs a broker or a mediator for local dispatch.
+Register decorators after scanning the concrete handlers
+with Scrutor. Inspect the resolved chain for a closed
+request type. Keep transaction ownership in one
+decorator.
 
-Trace the query dependency graph.
-Reject an import of a write repository, commit path or outbox publisher
-in the read path.
+Dispatch once through the composition root. Assert one
+validation call, one handler invocation and one commit.
 
 ### A13 · Dependency Injection
 

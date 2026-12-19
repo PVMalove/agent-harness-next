@@ -20,19 +20,17 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
-- [SD05 · Idempotent Commands and Ambiguous Commit Results](../../system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
+- [A11 · Concurrency Control](../../A11-concurrency-control.md)
 - [DB02 · PostgreSQL Execution Plans under Skew](DB02-postgresql-execution-plans-under-skew.md)
+- [MY01 · MySQL Composite Secondary Indexes](mysql/MY01-mysql-composite-secondary-indexes.md)
+- [MY02 · InnoDB Locking Reads with FOR UPDATE](mysql/MY02-innodb-locking-reads-with-for-update.md)
+- [MY03 · InnoDB Purge Lag and Undo History](mysql/MY03-innodb-purge-lag-and-undo-history.md)
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](../../system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
 
 Two multi-row updates touch the same inventory keys
 in opposite order.
 Use this procedure when InnoDB selects a deadlock
 victim under concurrent writes.
-
-See [A11 · Concurrency Control](../../A11-concurrency-control.md).
-
-- [MY01 · MySQL Composite Secondary Indexes](mysql/MY01-mysql-composite-secondary-indexes.md)
-- [MY02 · InnoDB Locking Reads with FOR UPDATE](mysql/MY02-innodb-locking-reads-with-for-update.md)
-- [MY03 · InnoDB Purge Lag and Undo History](mysql/MY03-innodb-purge-lag-and-undo-history.md)
 
 ## Normative Rules
 

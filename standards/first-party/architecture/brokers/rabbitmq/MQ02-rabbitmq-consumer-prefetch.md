@@ -16,12 +16,12 @@ related: [MQ01, MQ03, A55]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Bound the number of unacknowledged deliveries held by a
 consumer.
 Size the window from handler concurrency, message size,
 processing time and the downstream resource allowance.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

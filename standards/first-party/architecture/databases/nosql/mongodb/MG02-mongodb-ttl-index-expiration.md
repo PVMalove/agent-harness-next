@@ -16,12 +16,12 @@ related: [MG01, DB05, A67]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Expire documents automatically after a date or retention
 interval.
 Use TTL for background reclamation when the application can
 enforce its own immediate visibility and access rules.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

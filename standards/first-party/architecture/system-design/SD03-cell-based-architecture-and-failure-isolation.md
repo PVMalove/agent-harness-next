@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A43 · Scaling Strategy and Proportionality](../A43-scaling-strategy-and-proportionality.md)
 - [SD04 · Regional Disaster Recovery and Write Fencing](SD04-regional-disaster-recovery-and-write-fencing.md)
 - [DO02 · Canary Analysis and Release Decisions](../devops/DO02-canary-analysis-and-release-decisions.md)
 
@@ -28,8 +29,6 @@ every tenant.
 Introduce cells when the required containment boundary
 justifies independent routing, storage, deployment and
 operational capacity.
-
-See [A43 · Scaling Strategy and Proportionality](../A43-scaling-strategy-and-proportionality.md).
 
 ## Normative Rules
 

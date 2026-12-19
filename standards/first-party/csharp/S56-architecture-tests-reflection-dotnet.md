@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
-- [C16 · Architecture Guardrails Checklist](../common/C16-architecture-guardrails-checklist.md)
 - [S01 · Solution Layout](S01-solution-layout.md)
 - [S09 · Dependency Injection with Microsoft.Extensions](S09-di-microsoft-extensions.md)
+- [C16 · Architecture Guardrails Checklist](../common/C16-architecture-guardrails-checklist.md)
 
 An xUnit test guards boundaries across .NET assemblies.
 
@@ -73,15 +73,15 @@ names and excludes unrelated test dependencies.
 
 ### A17 · Testing Strategy
 
-Make boundaries executable.
-Inspect imports or assembly references, validate each
-host's dependency graph and include a deliberately
-invalid fixture to prove the check detects the breach.
+Load the compiled worker assembly and inspect
+direct references with GetReferencedAssemblies.
+Walk a separate dependency graph when the policy
+covers transitive edges.
 
-Run the domain suite with external clients absent.
-Run the integration case against the target database
-engine, including the provider-specific concurrency
-conflict.
+Add a forbidden dependency through an
+intermediate project. Verify the graph check
+catches the case missed by the direct reference
+assertion.
 
 ### Review against A17
 
@@ -97,9 +97,10 @@ catches mapping errors that mocks hide.
 ### Regression check
 
 Run the fixture against a violating assembly.
-Inspect the resolved dependency graph as well and
-activate handlers with ValidateOnBuild and
-ValidateScopes.
+Enable ValidateOnBuild and ValidateScopes for container checks.
+Create a test scope and resolve each closed handler with
+GetRequiredService to exercise constructor and factory code.
+Use test adapters for external dependencies and dispose the scope.
 
 ## Anti-Pattern
 

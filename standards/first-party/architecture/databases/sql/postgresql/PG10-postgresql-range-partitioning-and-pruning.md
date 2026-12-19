@@ -16,12 +16,12 @@ related: [A58, A67, PG06]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Partition a large time series when common filters and
 retention align with time boundaries.
 Estimate the number of active partitions per query before
 changing the physical layout.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

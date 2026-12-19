@@ -24,10 +24,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
+- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
 - [S03 · Result Type](S03-result-type.md)
 - [S06 · Unit of Work with EF Core](S06-unit-of-work-efcore.md)
 - [S49 · Typed CQRS Handlers with Scrutor](S49-cqrs-without-mediatr-scrutor.md)
-- [A05 · Local CQRS](../architecture/A05-cqrs-local.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A service uses local CQRS.

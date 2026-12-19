@@ -25,13 +25,12 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A34 · Health and Readiness](../architecture/A34-health-and-readiness.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
 - [P26 · OpenTelemetry](P26-opentelemetry-python.md)
+- [KO01 · Kubernetes Probe Configuration](../architecture/devops/kubernetes/KO01-kubernetes-probe-configuration.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 A FastAPI host exposes probes.
-
-- [KO01 · Kubernetes Probe Configuration](../architecture/devops/kubernetes/KO01-kubernetes-probe-configuration.md)
 
 ## Implementation Rules
 

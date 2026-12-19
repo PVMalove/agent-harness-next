@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
+- [A46 · Read Models and Query Scaling](../../A46-read-models-and-query-scaling.md)
 - [DB07 · pgvector Recall and Filtered Nearest Neighbors](DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
 - [T05 · OpenSearch Point-in-Time Pagination](../../technologies/T05-opensearch-point-in-time-pagination.md)
 
@@ -27,8 +28,6 @@ A vector collection serves several tenants with different
 visibility and update rates.
 Plan the payload indexes and a reversible migration
 before changing the embedding model.
-
-See [A46 · Read Models and Query Scaling](../../A46-read-models-and-query-scaling.md).
 
 ## Normative Rules
 

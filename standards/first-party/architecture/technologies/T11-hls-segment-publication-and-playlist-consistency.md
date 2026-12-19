@@ -20,15 +20,13 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [CA03 · HTTP Shared Caches and Private Representations](../cache/CA03-http-shared-caches-and-private-representations.md)
 - [A25 · Object Storage](../A25-object-storage.md)
+- [CA03 · HTTP Shared Caches and Private Representations](../cache/CA03-http-shared-caches-and-private-representations.md)
 
 Use segmented delivery when clients select among encoded variants
 and fetch media through HTTP caches.
 Define the publication order and retention contract for media
 segments and playlists.
-
-See [A25 · Object Storage](../A25-object-storage.md).
 
 ## Normative Rules
 

@@ -16,12 +16,12 @@ related: [MS01, MS03, PG02]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Use a filtered nonclustered index for a stable subset
 such as unprocessed rows.
 Measure subset size and state transition rate before
 committing to a separate access path.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

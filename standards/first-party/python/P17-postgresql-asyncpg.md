@@ -26,15 +26,14 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
 - [A11 · Concurrency Control](../architecture/A11-concurrency-control.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
 - [P05 · Asynchronous SQLAlchemy Mapping](P05-sqlalchemy-orm.md)
-
-An asyncpg-backed repository competes for rows.
-
 - [PG07 · PostgreSQL SELECT FOR UPDATE](../architecture/databases/sql/postgresql/PG07-postgresql-select-for-update.md)
 - [PG09 · PostgreSQL Serializable Transactions](../architecture/databases/sql/postgresql/PG09-postgresql-serializable-transactions.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
+An asyncpg-backed repository competes for rows.
 
 ## Implementation Rules
 
@@ -77,14 +76,14 @@ be stolen before expiry.
 
 ### A21 · PostgreSQL as a System of Record
 
-Choose indexes from the equality prefix, sort order and continuation
-predicate of the real query.
-Compare estimated and actual rows on representative data.
-Budget the sum of all host connection pools.
+Acquire one asyncpg connection for the complete
+transaction. Use positional parameters with explicit
+PostgreSQL types for ambiguous inputs. Release the
+connection on cancellation.
 
-Connect with runtime credentials and prove that schema mutation fails.
-Test the critical uniqueness or conservation rule with concurrent
-sessions.
+Cancel a blocked statement. Acquire from the pool
+again and confirm the next borrower sees no open
+transaction.
 
 ### A11 · Concurrency Control
 

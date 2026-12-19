@@ -16,12 +16,12 @@ related: [MY01, DB01, PG07]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Serialize a read followed by dependent writes when one
 conditional statement cannot express the full rule.
 Identify the selected index and transaction isolation before
 predicting lock scope.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 
@@ -79,6 +79,12 @@ bounded policy.
 Reconcile a lost commit response separately.
 Do not keep a transaction open while returning a connection
 to its pool.
+
+| Condition | Choice |
+| --- | --- |
+| Existing unique key | Record lock |
+| Gap before a record | Gap lock |
+| Record plus preceding gap | Next-key lock |
 
 ## Trade-offs
 

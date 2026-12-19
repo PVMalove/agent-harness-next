@@ -22,13 +22,11 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A48 · Service-Level Objectives](A48-service-level-objectives.md)
 - [DO02 · Canary Analysis and Release Decisions](devops/DO02-canary-analysis-and-release-decisions.md)
 - [SD01 · Admission Control and Tenant Fairness](system-design/SD01-admission-control-and-tenant-fairness.md)
-- [A48 · Service-Level Objectives](A48-service-level-objectives.md)
 
 Release approval depends on capacity under realistic demand.
-
-- [DO02 · Canary Analysis and Release Decisions](devops/DO02-canary-analysis-and-release-decisions.md)
 
 ## Normative Rules
 
@@ -108,6 +106,9 @@ Include dropped iterations and counts by response class.
 Break a threshold deliberately.
 Confirm the release job fails and the report identifies which route
 and workload caused it.
+
+[Catalog evidence, A52](https://github.com/PVMalove/agent-harness-next/issues/834)
+Compare k6 thresholds with the reported failure rate and p99 at the same offered load.
 
 ## Anti-Patterns
 

@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A45 · Resilience Patterns](../architecture/A45-resilience-patterns.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S22 · Telegram and External Clients](S22-telegram-and-external-clients.md)
 - [S23 · S3 Object Storage](S23-object-storage-s3-client.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A typed HTTP client handles transient outages.
 

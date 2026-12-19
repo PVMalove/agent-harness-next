@@ -23,10 +23,9 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A11 · Concurrency Control](A11-concurrency-control.md)
+- [DB05 · MongoDB Causal Sessions and Read Visibility](databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
 
 Different operations tolerate different degrees of staleness.
-
-- [DB05 · MongoDB Causal Sessions and Read Visibility](databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
 
 ## Normative Rules
 

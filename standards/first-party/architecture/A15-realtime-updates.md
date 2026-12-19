@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: []
+technologies: [websocket]
 tier: core
 maturity: example
 evidence:
@@ -23,6 +23,7 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A47 · Consistency Model](A47-consistency-model.md)
+- [WS01 · WebSocket Reconnect and Resume](technologies/websocket/WS01-reconnect-and-resume.md)
 
 A client subscribes to live state changes.
 

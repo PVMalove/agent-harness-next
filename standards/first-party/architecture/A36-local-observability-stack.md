@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - any
-technologies: []
+technologies: [lgtm]
 tier: production
 maturity: example
 evidence:
@@ -23,10 +23,10 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A16 · Observability](A16-observability.md)
+- [LG01 · Loki Stream Label Cardinality](observability/loki/LG01-stream-label-cardinality.md)
+- [OB01 · OpenTelemetry Collector Backpressure and Loss](observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
 
 Developers need local traces, metrics and logs.
-
-- [OB01 · OpenTelemetry Collector Backpressure and Loss](observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
 
 ## Normative Rules
 

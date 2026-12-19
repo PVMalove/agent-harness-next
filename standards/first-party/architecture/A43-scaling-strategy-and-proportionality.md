@@ -23,10 +23,9 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A72 · Capacity Estimation and Sizing](A72-capacity-estimation-and-sizing.md)
+- [SD03 · Cell-Based Architecture and Failure Isolation](system-design/SD03-cell-based-architecture-and-failure-isolation.md)
 
 A team proposes a new scaling mechanism.
-
-- [SD03 · Cell-Based Architecture and Failure Isolation](system-design/SD03-cell-based-architecture-and-failure-isolation.md)
 
 ## Normative Rules
 

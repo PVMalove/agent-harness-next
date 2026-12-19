@@ -20,19 +20,17 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A23 · Reliable Delivery with RabbitMQ](../A23-message-broker-rabbitmq.md)
 - [BR02 · Kafka Replay and External Side Effects](BR02-kafka-replay-and-external-side-effects.md)
 - [BR03 · NATS JetStream Pull Consumers and Redelivery](BR03-nats-jetstream-pull-consumers-and-redelivery.md)
+- [MQ01 · RabbitMQ Publisher Confirms](rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
+- [MQ02 · RabbitMQ Consumer Prefetch](rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
+- [MQ03 · RabbitMQ Dead-Letter Routing](rabbitmq/MQ03-rabbitmq-dead-letter-routing.md)
 
 A durable work queue must survive a broker failure.
 Separate the replication guarantee for a confirmed
 publication from routing, consumer acknowledgement
 and completion of the business operation.
-
-See [A23 · Reliable Delivery with RabbitMQ](../A23-message-broker-rabbitmq.md).
-
-- [MQ01 · RabbitMQ Publisher Confirms](rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
-- [MQ02 · RabbitMQ Consumer Prefetch](rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
-- [MQ03 · RabbitMQ Dead-Letter Routing](rabbitmq/MQ03-rabbitmq-dead-letter-routing.md)
 
 ## Normative Rules
 

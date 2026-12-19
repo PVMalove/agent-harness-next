@@ -22,13 +22,12 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
-- [SD02 · Cascading Failure and Retry Amplification](system-design/SD02-cascading-failure-and-retry-amplification.md)
 - [A54 · Circuit Breaker](A54-circuit-breaker.md)
+- [SD01 · Admission Control and Tenant Fairness](system-design/SD01-admission-control-and-tenant-fairness.md)
+- [SD02 · Cascading Failure and Retry Amplification](system-design/SD02-cascading-failure-and-retry-amplification.md)
+- [T10 · Envoy Upstream Circuit Breaking and Pool Limits](technologies/T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
 
 Slow work on one dependency can starve unrelated traffic.
-
-- [SD01 · Admission Control and Tenant Fairness](system-design/SD01-admission-control-and-tenant-fairness.md)
 
 ## Normative Rules
 
@@ -107,6 +106,9 @@ detect a leak hidden by the initial concurrency allowance.
 Exhaust one dependency while sending control traffic to another.
 Check that waiting, rejected and running work stay within limits
 after cancellations.
+
+[Catalog evidence, A55](https://github.com/PVMalove/agent-harness-next/issues/834)
+Exhaust the search semaphore and verify unrelated handlers retain capacity.
 
 ## Anti-Patterns
 

@@ -21,14 +21,13 @@ related:
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
 - [A58 · Sharding and Partitioning](../A58-sharding-and-partitioning.md)
+- [A68 · Distributed Systems Invariants](../A68-distributed-systems-invariants.md)
 - [SD05 · Idempotent Commands and Ambiguous Commit Results](../system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
 
 Choose UUIDv7 when decentralized creation and
 approximate time locality are useful.
 Treat uniqueness, chronological ordering and authority
 to access an object as separate properties.
-
-See [A68 · Distributed Systems Invariants](../A68-distributed-systems-invariants.md).
 
 ## Normative Rules
 

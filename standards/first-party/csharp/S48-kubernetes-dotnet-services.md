@@ -27,9 +27,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [DO03 · Kubernetes Rolling Capacity and Rollback](../architecture/devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
-- [DO02 · Canary Analysis and Release Decisions](../architecture/devops/DO02-canary-analysis-and-release-decisions.md)
 - [A60 · Container Orchestration with Kubernetes](../architecture/A60-container-orchestration-kubernetes.md)
+- [DO02 · Canary Analysis and Release Decisions](../architecture/devops/DO02-canary-analysis-and-release-decisions.md)
+- [DO03 · Kubernetes Rolling Capacity and Rollback](../architecture/devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
+- [KO03 · Kubernetes Pod Disruption Budgets](../architecture/devops/kubernetes/KO03-pod-disruption-budgets.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET host runs under Helm and Argo CD.
@@ -40,6 +41,14 @@ A .NET host runs under Helm and Argo CD.
 2. Run schema work through a migration job.
 3. Match probes, resource requests and shutdown deadlines to each
    host.
+
+4. Render a PodDisruptionBudget (PDB) for voluntary evictions.
+   Check disruptionsAllowed before draining a node.
+5. Test NetworkPolicy ingress and egress with an enforcing plugin.
+   Allow required DNS and dependency traffic. Deny unrelated peers.
+6. Measure the GC heap budget alongside native allocations.
+   DOTNET_GCHeapHardLimitPercent=0x4B sets a 75 percent limit.
+   Verify headroom under the deployed container memory limit.
 
 ## Good Example
 

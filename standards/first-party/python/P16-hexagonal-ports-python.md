@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A20 · Hexagonal Ports and Adapters](../architecture/A20-hexagonal-ports-and-adapters.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P01 · Project Layout](P01-project-layout.md)
 - [P09 · Composition with Dependency Injector](P09-di-dependency-injector.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Application code needs an outbound Python port.
 

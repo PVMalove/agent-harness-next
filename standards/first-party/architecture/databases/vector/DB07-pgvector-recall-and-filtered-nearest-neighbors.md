@@ -20,18 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
+- [A65 · Polyglot Persistence and NoSQL Search](../../A65-polyglot-persistence-and-nosql-search.md)
 - [DB08 · Qdrant Payload Indexes and Embedding Migration](DB08-qdrant-payload-indexes-and-embedding-migration.md)
 - [T05 · OpenSearch Point-in-Time Pagination](../../technologies/T05-opensearch-point-in-time-pagination.md)
+- [VX01 · pgvector HNSW Graph Indexes](pgvector/VX01-pgvector-hnsw-graph-indexes.md)
+- [VX02 · pgvector IVFFlat Lists and Probes](pgvector/VX02-pgvector-ivfflat-lists-and-probes.md)
 
 A PostgreSQL search feature needs approximate
 retrieval under selective business filters.
 Establish an exact baseline before choosing an index
 or trading recall for latency.
-
-See [A65 · Polyglot Persistence and NoSQL Search](../../A65-polyglot-persistence-and-nosql-search.md).
-
-- [VX01 · pgvector HNSW Graph Indexes](pgvector/VX01-pgvector-hnsw-graph-indexes.md)
-- [VX02 · pgvector IVFFlat Lists and Probes](pgvector/VX02-pgvector-ivfflat-lists-and-probes.md)
 
 ## Normative Rules
 
@@ -85,6 +83,12 @@ For fewer eligible rows divide by the actual baseline
 size.
 Report empty baselines separately.
 Track missing results independently from latency.
+
+| Condition | Choice |
+| --- | --- |
+| Exact ranking on a small candidate set | Exact scan |
+| High recall with more build memory | HNSW |
+| Trained lists with adjustable probes | IVFFlat |
 
 ## Trade-offs
 

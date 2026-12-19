@@ -22,9 +22,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A55 · Bulkhead Isolation](../architecture/A55-bulkhead-isolation.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P35 · Cache-Aside with Redis](P35-redis-cache-aside.md)
 - [P38 · Circuit Breaker](P38-circuit-breaker-python.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Async dependencies need independent capacity.
 

@@ -23,16 +23,14 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [T07 · Flink Event Time and Watermark Progress](technologies/T07-flink-event-time-and-watermark-progress.md)
-- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
 - [A10 · Outbox, Inbox and Idempotency](A10-outbox-inbox-idempotency.md)
-
-Independent consumers replay an ordered event history.
-
 - [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)
-
 - [KF01 · Kafka Idempotent Producer Configuration](brokers/kafka/KF01-kafka-idempotent-producer-configuration.md)
 - [KF02 · Kafka Consumer Poll and Offset Control](brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+- [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [T07 · Flink Event Time and Watermark Progress](technologies/T07-flink-event-time-and-watermark-progress.md)
+
+Independent consumers replay an ordered event history.
 
 ## Normative Rules
 
@@ -110,6 +108,9 @@ partition.
 Crash before offset commit, force a rebalance and fail the dead-letter
 publish.
 Verify duplicates are harmless and an unresolved gap stops advancement.
+
+[Catalog evidence, A59](https://github.com/PVMalove/agent-harness-next/issues/834)
+Compare the poison record offset with its durable dead-letter outcome.
 
 ## Anti-Patterns
 

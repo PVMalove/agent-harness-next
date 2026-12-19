@@ -6,7 +6,7 @@ audience:
   - code-review
 languages:
   - csharp
-technologies: []
+technologies: [keycloak]
 tier: production
 maturity: reference
 evidence:
@@ -25,10 +25,11 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [A64 · OIDC Token Exchange and Zero Trust](../architecture/A64-oidc-token-exchange-and-zero-trust.md)
 - [A14 · Service Security](../architecture/A14-service-security.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A64 · OIDC Token Exchange and Zero Trust](../architecture/A64-oidc-token-exchange-and-zero-trust.md)
 - [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
+- [KC01 · Keycloak Signing Key Rotation](../architecture/technologies/keycloak/KC01-signing-key-rotation.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET service validates OIDC credentials and delegates access.
 
@@ -81,14 +82,14 @@ Check key refresh traffic stays bounded.
 
 ### A14 · Service Security
 
-Separate browser session validation from delegated service credentials.
-Verify signed tokens locally against trusted issuer keys.
-Bind any owner proof to the intended operation and reject replay under
-the project's nonce policy.
+Pin the trusted issuer and accepted audiences in
+the .NET validator. For Keycloak rotation, refresh
+issuer metadata once on an unknown key and bound
+repeated misses.
 
-Test a valid signature with the wrong audience, an absent scope and a
-forged actor header.
-Reject all before data mutation.
+Present a token for a sibling service. Check
+signature success cannot bypass the audience
+check.
 
 ### Review against A64
 

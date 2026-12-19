@@ -24,10 +24,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [S19 · EF Core Outbox and Inbox](S19-outbox-inbox-efcore.md)
-- [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
-- [S03 · Result Type](S03-result-type.md)
 - [A09 · Unit of Work](../architecture/A09-unit-of-work.md)
+- [S03 · Result Type](S03-result-type.md)
+- [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
+- [S19 · EF Core Outbox and Inbox](S19-outbox-inbox-efcore.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A command stages persistence and outbox records.

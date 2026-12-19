@@ -27,8 +27,8 @@ related:
 
 - [A14 · Service Security](../architecture/A14-service-security.md)
 - [A24 · Configuration and Secrets](../architecture/A24-configuration-and-secrets.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S01 · Solution Layout](S01-solution-layout.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET host reads configuration from several providers.
 

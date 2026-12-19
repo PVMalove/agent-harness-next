@@ -16,13 +16,13 @@ related: [PG07, A11, SD05]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Use SERIALIZABLE when concurrent decisions over a predicate
 can violate an invariant even though the writers update
 different rows.
 Check whether a database constraint can enforce the rule more
 directly.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

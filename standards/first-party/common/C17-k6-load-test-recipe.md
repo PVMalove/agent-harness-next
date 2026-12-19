@@ -25,8 +25,8 @@ implements:
 
 [N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
 
+- [A48 · Service-Level Objectives](../architecture/A48-service-level-objectives.md) · [A52 · Load and Capacity Testing](../architecture/A52-load-and-capacity-testing.md)
 - [OB03 · Multiwindow SLO Burn Rate Alerts](../architecture/observability/OB03-multiwindow-slo-burn-rate-alerts.md) · [OB04 · Latency Histograms and Fleet Percentiles](../architecture/observability/OB04-latency-histograms-and-fleet-percentiles.md)
-- [A52 · Load and Capacity Testing](../architecture/A52-load-and-capacity-testing.md) · [A48 · Service-Level Objectives](../architecture/A48-service-level-objectives.md)
 
 A release uses Grafana k6 to gate a user journey.
 

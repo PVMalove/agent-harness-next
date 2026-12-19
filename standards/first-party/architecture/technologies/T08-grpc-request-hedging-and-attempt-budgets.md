@@ -20,15 +20,14 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [SD02 · Cascading Failure and Retry Amplification](../system-design/SD02-cascading-failure-and-retry-amplification.md)
+- [A45 · Resilience Patterns](../A45-resilience-patterns.md)
 - [T10 · Envoy Upstream Circuit Breaking and Pool Limits](T10-envoy-upstream-circuit-breaking-and-pool-limits.md)
+- [SD02 · Cascading Failure and Retry Amplification](../system-design/SD02-cascading-failure-and-retry-amplification.md)
 
 Consider hedged RPCs for replay-safe reads whose tail
 latency is dominated by occasional slow backends.
 Verify support in the actual client library and load
 balancer before configuring a service policy.
-
-See [A45 · Resilience Patterns](../A45-resilience-patterns.md).
 
 ## Normative Rules
 

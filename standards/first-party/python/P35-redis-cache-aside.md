@@ -26,10 +26,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [T12 · Bloom Filter Sizing and Safe Negative Lookups](../architecture/technologies/T12-bloom-filter-sizing-and-safe-negative-lookups.md)
-- [CA01 · Redis Eviction and Origin Capacity](../architecture/cache/CA01-redis-eviction-and-origin-capacity.md)
 - [A39 · Caching Strategy](../architecture/A39-caching-strategy.md)
 - [A50 · Cache Invalidation](../architecture/A50-cache-invalidation.md)
+- [CA01 · Redis Eviction and Origin Capacity](../architecture/cache/CA01-redis-eviction-and-origin-capacity.md)
+- [T12 · Bloom Filter Sizing and Safe Negative Lookups](../architecture/technologies/T12-bloom-filter-sizing-and-safe-negative-lookups.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A read port caches a Redis response.
@@ -76,27 +76,27 @@ it cannot be represented safely.
 
 ### A39 · Caching Strategy
 
-Use cache-aside for bounded read projections.
-A Redis timeout, malformed value or failed fill permits a controlled
-origin read only within its concurrency quota.
-A failed session lookup cannot establish identity.
-Never introduce a silent in-process substitute.
+Define a cache Protocol and inject a fake
+clock into its test implementation. Normalize
+tenant, locale and query options before
+deriving the Redis key.
 
-Disable Redis and drive more misses than the origin budget.
-Verify bounded parallel reads, a controlled 503 on saturation and denied
-access for unresolved sessions.
+Exercise equivalent parameter orderings and a
+second tenant. Check the first two calls
+share an entry while the tenant change
+misses.
 
 ### A50 · Cache Invalidation
 
-For a first-page search cache, derive a key from scope, normalized
-query, filters, ordering and page size.
-Bypass cursor pages.
-For strict views guard publication with the source revision to reject a
-late fill.
+Publish invalidation only after the database
+transaction completes. Include a monotonic
+object version when a slow cache fill can race
+with a newer change.
 
-Start a fill, update the source and finish the old fill.
-Require either rejection or a stale interval within the documented
-TTL-only allowance.
+Pause a reader after its database fetch.
+Commit a newer version and invalidate. Release
+the old reader and inspect the resulting
+entry.
 
 ## Anti-Pattern
 

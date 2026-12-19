@@ -20,20 +20,18 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A59 · Event Streaming with Kafka](../A59-event-streaming-kafka.md)
+- [BR01 · RabbitMQ Quorum Queues and Majority Loss](BR01-rabbitmq-quorum-queues-and-majority-loss.md)
+- [KF01 · Kafka Idempotent Producer Configuration](kafka/KF01-kafka-idempotent-producer-configuration.md)
+- [KF02 · Kafka Consumer Poll and Offset Control](kafka/KF02-kafka-consumer-poll-and-offset-control.md)
 - [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](../technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
 - [T07 · Flink Event Time and Watermark Progress](../technologies/T07-flink-event-time-and-watermark-progress.md)
-- [BR01 · RabbitMQ Quorum Queues and Majority Loss](BR01-rabbitmq-quorum-queues-and-majority-loss.md)
 
 An event stream feeds a relational projection and
 downstream events.
 The design must explain what happens when processing
 succeeds but the consumer loses its partition before
 recording progress.
-
-See [A59 · Event Streaming with Kafka](../A59-event-streaming-kafka.md).
-
-- [KF01 · Kafka Idempotent Producer Configuration](kafka/KF01-kafka-idempotent-producer-configuration.md)
-- [KF02 · Kafka Consumer Poll and Offset Control](kafka/KF02-kafka-consumer-poll-and-offset-control.md)
 
 ## Normative Rules
 
@@ -50,8 +48,7 @@ See [A59 · Event Streaming with Kafka](../A59-event-streaming-kafka.md).
 
 Kafka transactions can coordinate consumed offsets and
 produced Kafka records.
-An independent SQL commit is outside that atomic
-boundary.
+An independent SQL commit is outside that atomic boundary.
 A transactional producer cannot prevent a repeated
 external request.
 Use a destination transaction with an inbox and an
@@ -61,8 +58,7 @@ outbox when the sink owns outgoing effects.
 
 ```text
 partition 4 reads offsets 100, 101, 102
-durable effects = 100 and 102
-next safe position = 101
+durable effects = 100 and 102 next safe position = 101
 replay = 101 followed by duplicate 102
 ```
 
@@ -89,6 +85,12 @@ revisions.
 The new owner resumes from committed progress.
 Compare final projection versions and outbound event
 keys with an uninterrupted control run.
+
+| Condition | Choice |
+| --- | --- |
+| Rebuild a view | Replay from checkpoint |
+| Duplicate external command | Durable idempotency key |
+| Kafka output plus offsets | Kafka transaction |
 
 ## Trade-offs
 

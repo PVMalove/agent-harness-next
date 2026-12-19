@@ -16,12 +16,12 @@ related: [DO03, A34, KO02]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Configure startup, readiness and liveness independently for a
 long-running HTTP process.
 Each endpoint must describe a condition for which the orchestrator
 has an appropriate response.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

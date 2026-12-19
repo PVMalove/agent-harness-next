@@ -22,10 +22,10 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A12 · Messaging and Workflow](A12-messaging-and-workflow.md)
 - [BR01 · RabbitMQ Quorum Queues and Majority Loss](brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
 - [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)
 - [BR03 · NATS JetStream Pull Consumers and Redelivery](brokers/BR03-nats-jetstream-pull-consumers-and-redelivery.md)
-- [A12 · Messaging and Workflow](A12-messaging-and-workflow.md)
 
 A team selects a messaging transport.
 
@@ -61,8 +61,7 @@ changes or only process newly assigned jobs.
 #### Exercise the boundary
 
 Add the subscriber after existing consumers finish.
-Attempt recovery from a recorded position without disturbing their
-progress.
+Attempt recovery from a recorded position without disturbing their progress.
 
 #### Inspect the outcome
 
@@ -90,16 +89,20 @@ capture.
 
 ### Design review
 
-Document ordering scope, retention, replay, throughput and failure
-semantics.
+Document ordering scope, retention, replay, throughput and failure semantics.
 Choose Kafka for replayable partitions or RabbitMQ for routed tasks.
 
-Use Redis Streams for bounded local work and Pub/Sub for transient
-hints.
+Use Redis Streams for bounded local work and Pub/Sub for transient hints.
 RPC requires a correlation key and deadline.
 
 Disconnect a subscriber for the maximum outage window.
 Confirm the promised recovery or documented loss.
+
+| Condition | Choice |
+| --- | --- |
+| Routed work with acknowledgements | RabbitMQ |
+| Partition history and independent replay | Kafka |
+| Pull delivery with stream retention | JetStream |
 
 ## Trade-offs
 

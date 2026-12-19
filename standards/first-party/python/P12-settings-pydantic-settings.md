@@ -27,8 +27,8 @@ related:
 
 - [A14 · Service Security](../architecture/A14-service-security.md)
 - [A24 · Configuration and Secrets](../architecture/A24-configuration-and-secrets.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P01 · Project Layout](P01-project-layout.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A service loads settings and database credentials.
 
@@ -71,25 +71,25 @@ longer opens a connection.
 
 ### A14 · Service Security
 
-Separate browser session validation from delegated service credentials.
-Verify signed tokens locally against trusted issuer keys.
-Bind any owner proof to the intended operation and reject replay under
-the project's nonce policy.
+Exclude credential fields from settings diagnostics. A masked
+SecretStr can still disclose its value when an adapter
+explicitly unwraps it. Limit that operation to client
+construction.
 
-Test a valid signature with the wrong audience, an absent scope and a
-forged actor header.
-Reject all before data mutation.
+Trigger a validation failure with synthetic credentials.
+Inspect both the exception output and captured structured
+logs.
 
 ### A24 · Configuration and Secrets
 
-Read reloadable values at the operation boundary.
-A singleton that captures an options monitor value once ignores
-subsequent changes.
-Build replacement clients safely before retiring active connections.
+Give Pydantic Settings an explicit environment prefix.
+Define precedence between mounted secrets and process
+variables. Reject missing production settings during
+startup.
 
-Replace the test credential without restarting the whole platform.
-Verify the next eligible operation sees the rotated value and inspect
-validation failures for disclosure.
+Construct independent settings objects before and after a
+fixture update. Check whether existing clients require
+replacement.
 
 ### Review against A14
 

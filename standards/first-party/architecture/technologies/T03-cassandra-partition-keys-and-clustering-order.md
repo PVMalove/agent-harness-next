@@ -20,15 +20,15 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [DB06 · DynamoDB Hot Keys and Write Distribution](../databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
 - [A47 · Consistency Model](../A47-consistency-model.md)
+- [A58 · Sharding and Partitioning](../A58-sharding-and-partitioning.md)
+- [CS01 · Cassandra Consistency Levels](../databases/nosql/cassandra/CS01-consistency-levels.md)
+- [DB06 · DynamoDB Hot Keys and Write Distribution](../databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
 
 Design a table for a specific ordered lookup before
 choosing partition keys.
 Start from the maximum write rate of one owner and the
 number of partitions that a single read may contact.
-
-See [A58 · Sharding and Partitioning](../A58-sharding-and-partitioning.md).
 
 ## Normative Rules
 

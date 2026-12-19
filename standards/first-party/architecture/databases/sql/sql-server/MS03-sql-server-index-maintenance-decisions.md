@@ -16,13 +16,13 @@ related: [MS01, DB03, PG04]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Decide whether to reorganize, rebuild or leave a rowstore
 index unchanged.
 Start from query impact and page density.
 Separate index layout problems from a plan regression or stale
 statistics.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 
@@ -55,7 +55,9 @@ SELECT index_id, partition_number, page_count,
        avg_fragmentation_in_percent, avg_page_space_used_in_percent
 FROM sys.dm_db_index_physical_stats(
   DB_ID(), OBJECT_ID(N'dbo.Orders'), NULL, NULL, 'SAMPLED')
-WHERE index_level = 0 AND page_count > 0;
+WHERE index_level = 0 AND page_count > 0
+  AND index_type_desc IN ('CLUSTERED INDEX', 'NONCLUSTERED INDEX')
+  AND alloc_unit_type_desc = 'IN_ROW_DATA';
 ```
 
 Verify the object exists before running the function because a
@@ -78,6 +80,9 @@ falls below the operational reserve.
 Check the actual state of a paused resumable build before
 restarting it.
 Maintain a separate plan for the required schema locks.
+
+This sample excludes heaps and off-row allocation units.
+Check the [physical statistics columns](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-db-index-physical-stats-transact-sql) before comparing partitions.
 
 ## Trade-offs
 

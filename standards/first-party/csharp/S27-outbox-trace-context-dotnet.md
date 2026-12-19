@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A32 · Async Trace Propagation](../architecture/A32-async-trace-propagation.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
 - [S25 · OpenTelemetry .NET](S25-opentelemetry-dotnet.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 A .NET outbox publishes after the request scope ends.
 

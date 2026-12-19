@@ -16,12 +16,12 @@ related: [BR02, KF01, T07]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Manage partition progress when processing time can exceed the
 consumer polling budget.
 Coordinate completion, heartbeats and assignment changes
 without committing unfinished work.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

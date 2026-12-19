@@ -16,12 +16,12 @@ related: [SL02, SL03, DB04]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Optimize a local range query that repeatedly sorts or
 retrieves wide rows.
 Capture the exact projection and parameter types used by
 the embedded application.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

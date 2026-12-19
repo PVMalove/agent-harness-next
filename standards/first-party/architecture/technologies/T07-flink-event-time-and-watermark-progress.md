@@ -20,16 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [BR02 · Kafka Replay and External Side Effects](../brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [A59 · Event Streaming with Kafka](../A59-event-streaming-kafka.md)
 - [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [BR02 · Kafka Replay and External Side Effects](../brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [FL01 · Flink Checkpoint Recovery](flink/FL01-checkpoint-recovery.md)
 
 Use event time when window membership depends on the
 source timestamp.
 Decide how to report incomplete intervals, accept
 delayed records and update already published results
 before choosing a watermark strategy.
-
-See [A59 · Event Streaming with Kafka](../A59-event-streaming-kafka.md).
 
 ## Normative Rules
 

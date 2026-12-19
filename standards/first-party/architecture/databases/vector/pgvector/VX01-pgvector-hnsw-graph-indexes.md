@@ -16,12 +16,12 @@ related: [DB07, VX02, DB08]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Use an HNSW graph for approximate nearest-neighbor retrieval when
 query latency justifies extra memory and construction work.
 Start with exact results for a representative query set and a fixed
 model version.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

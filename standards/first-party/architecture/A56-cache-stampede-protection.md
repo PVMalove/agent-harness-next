@@ -23,8 +23,8 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [T02 · Redis Lua for Atomic Conditional Updates](technologies/T02-redis-lua-for-atomic-conditional-updates.md)
 - [A50 · Cache Invalidation](A50-cache-invalidation.md)
+- [T02 · Redis Lua for Atomic Conditional Updates](technologies/T02-redis-lua-for-atomic-conditional-updates.md)
 
 Many callers miss the same expensive cache key.
 
@@ -100,6 +100,9 @@ Interrupt a leader, allow a replacement to fill, then resume the old
 task.
 Check the new value remains and one canceled waiter does not cancel the
 shared load.
+
+[Catalog evidence, A56](https://github.com/PVMalove/agent-harness-next/issues/834)
+Expire a search lease during refresh and check which writer can publish.
 
 ## Anti-Patterns
 

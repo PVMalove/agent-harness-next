@@ -26,16 +26,15 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [A67 · Database Maintenance and Retention](../architecture/A67-database-maintenance-and-retention.md)
 - [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A67 · Database Maintenance and Retention](../architecture/A67-database-maintenance-and-retention.md)
 - [S05 · EF Core Persistence](S05-efcore-persistence.md)
-
-A PostgreSQL-backed .NET outbox accumulates completed records.
-
 - [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](../architecture/databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
 - [PG05 · PostgreSQL Autovacuum Thresholds](../architecture/databases/sql/postgresql/PG05-postgresql-autovacuum-thresholds.md)
 - [PG08 · PostgreSQL SKIP LOCKED Batch Claims](../architecture/databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+
+A PostgreSQL-backed .NET outbox accumulates completed records.
 
 ## Implementation Rules
 
@@ -84,14 +83,14 @@ Sample lock duration and verify vacuum can progress after each batch.
 
 ### A21 · PostgreSQL as a System of Record
 
-Choose indexes from the equality prefix, sort order and continuation
-predicate of the real query.
-Compare estimated and actual rows on representative data.
-Budget the sum of all host connection pools.
+Delete eligible outbox rows in short PostgreSQL
+transactions. Order the batch by expiry and a stable key.
+Exclude pending deliveries and active claims from the
+predicate.
 
-Connect with runtime credentials and prove that schema mutation fails.
-Test the critical uniqueness or conservation rule with concurrent
-sessions.
+Hold an old reader open during pruning. Compare dead
+tuple growth with the next vacuum cycle after the reader
+exits.
 
 ### Review against A67
 

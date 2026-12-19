@@ -20,7 +20,9 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A46 · Read Models and Query Scaling](../A46-read-models-and-query-scaling.md)
 - [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
+- [CH01 · ClickHouse Merge Pressure and Part Count](../databases/columnar/clickhouse/CH01-merge-pressure-and-part-count.md)
 - [OB04 · Latency Histograms and Fleet Percentiles](../observability/OB04-latency-histograms-and-fleet-percentiles.md)
 
 Use a column-oriented analytical projection for large
@@ -29,8 +31,6 @@ Keep operation acceptance in the transactional
 system.
 Design the physical order from frequent filters and
 the ingestion path from sustainable merge capacity.
-
-See [A46 · Read Models and Query Scaling](../A46-read-models-and-query-scaling.md).
 
 ## Normative Rules
 

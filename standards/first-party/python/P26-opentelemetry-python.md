@@ -24,9 +24,9 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [OB02 · Trace Sampling and Distributed Collector Routing](../architecture/observability/OB02-trace-sampling-and-distributed-collector-routing.md)
-- [OB01 · OpenTelemetry Collector Backpressure and Loss](../architecture/observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
 - [A31 · Distributed Tracing](../architecture/A31-distributed-tracing.md)
+- [OB01 · OpenTelemetry Collector Backpressure and Loss](../architecture/observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
+- [OB02 · Trace Sampling and Distributed Collector Routing](../architecture/observability/OB02-trace-sampling-and-distributed-collector-routing.md)
 - [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 A Python host exports spans over OTLP.

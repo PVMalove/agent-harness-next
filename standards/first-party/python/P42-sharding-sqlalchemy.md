@@ -22,9 +22,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A58 · Sharding and Partitioning](../architecture/A58-sharding-and-partitioning.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P05 · Asynchronous SQLAlchemy Mapping](P05-sqlalchemy-orm.md)
 - [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 PostgreSQL partitions or independent shards store tenant data.
 
@@ -73,15 +73,14 @@ drained.
 
 ### A58 · Sharding and Partitioning
 
-A tenant map can route catalog requests.
-Product ownership can use pinned IDs and a deterministic hash.
-Compute all affected shards before taking locks.
-Use an explicit coordinator or reject work that cannot run in one
-shard.
+Resolve the SQLAlchemy engine before creating the
+session. Bind the operation to one shard map version.
+Reject a write whose keys resolve to independent
+engines.
 
-Re-run routing vectors on independent processes.
-Move one key under load, reject an old writer epoch and verify a
-multi-key request cannot partially commit as a local transaction.
+Change routing during a suspended request. Verify the
+old owner rejects a stale write and no implicit second
+transaction starts.
 
 ### Review against A58
 

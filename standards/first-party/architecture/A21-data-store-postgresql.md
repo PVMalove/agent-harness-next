@@ -23,20 +23,18 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A11 · Concurrency Control](A11-concurrency-control.md)
 - [DB01 · MySQL InnoDB Deadlocks and Transaction Replay](databases/sql/DB01-mysql-innodb-deadlocks-and-transaction-replay.md)
+- [DB02 · PostgreSQL Execution Plans under Skew](databases/sql/DB02-postgresql-execution-plans-under-skew.md)
 - [DB03 · SQL Server Query Store and Plan Regression](databases/sql/DB03-sql-server-query-store-and-plan-regression.md)
 - [DB04 · SQLite WAL and Single-Writer Capacity](databases/sql/DB04-sqlite-wal-and-single-writer-capacity.md)
-- [A11 · Concurrency Control](A11-concurrency-control.md)
-
-A service stores authoritative records in PostgreSQL.
-
-- [DB02 · PostgreSQL Execution Plans under Skew](databases/sql/DB02-postgresql-execution-plans-under-skew.md)
-
 - [PG01 · PostgreSQL Multicolumn B-Tree Indexes](databases/sql/postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md)
 - [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
 - [PG07 · PostgreSQL SELECT FOR UPDATE](databases/sql/postgresql/PG07-postgresql-select-for-update.md)
 - [PG08 · PostgreSQL SKIP LOCKED Batch Claims](databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
 - [PG10 · PostgreSQL Range Partitioning and Pruning](databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md)
+
+A service stores authoritative records in PostgreSQL.
 
 ## Normative Rules
 

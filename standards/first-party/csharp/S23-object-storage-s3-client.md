@@ -28,8 +28,9 @@ related:
 
 - [A25 · Object Storage](../architecture/A25-object-storage.md)
 - [A29 · External Integrations](../architecture/A29-external-integrations.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S22 · Telegram and External Clients](S22-telegram-and-external-clients.md)
+- [OBJ01 · S3 Multipart Upload Recovery](../architecture/technologies/s3/OBJ01-multipart-upload-recovery.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET storage port accepts an upload stream.
 

@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A56 · Cache Stampede Protection](../A56-cache-stampede-protection.md)
 - [T01 · Redis Sorted Sets for Bounded Ordered Indexes](T01-redis-sorted-sets-for-bounded-ordered-indexes.md)
 - [CA02 · Client-Side Cache Invalidation and Reconnection](../cache/CA02-client-side-cache-invalidation-and-reconnection.md)
 
@@ -28,8 +29,6 @@ must inspect several keys in one cluster slot.
 Define whether the result is disposable coordination state
 or a business fact that needs a durable transaction
 elsewhere.
-
-See [A56 · Cache Stampede Protection](../A56-cache-stampede-protection.md).
 
 ## Normative Rules
 

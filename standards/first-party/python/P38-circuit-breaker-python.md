@@ -22,9 +22,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A54 · Circuit Breaker](../architecture/A54-circuit-breaker.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P35 · Cache-Aside with Redis](P35-redis-cache-aside.md)
 - [P39 · Bulkheads with asyncio](P39-bulkhead-asyncio.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A dependency client needs a circuit breaker.
 

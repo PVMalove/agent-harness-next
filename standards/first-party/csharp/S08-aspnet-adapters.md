@@ -24,11 +24,11 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [S20 · DTO Validation](S20-dto-validation.md)
-- [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
-- [S03 · Result Type](S03-result-type.md)
-- [S49 · Typed CQRS Handlers with Scrutor](S49-cqrs-without-mediatr-scrutor.md)
 - [A07 · HTTP Contract](../architecture/A07-http-contract.md)
+- [S03 · Result Type](S03-result-type.md)
+- [S04 · Commands, Queries and Handlers](S04-commands-queries-handlers.md)
+- [S20 · DTO Validation](S20-dto-validation.md)
+- [S49 · Typed CQRS Handlers with Scrutor](S49-cqrs-without-mediatr-scrutor.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 ASP.NET Core exposes an application operation.

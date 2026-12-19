@@ -22,16 +22,14 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A46 · Read Models and Query Scaling](A46-read-models-and-query-scaling.md)
 - [DB05 · MongoDB Causal Sessions and Read Visibility](databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
 - [DB06 · DynamoDB Hot Keys and Write Distribution](databases/nosql/DB06-dynamodb-hot-keys-and-write-distribution.md)
 - [DB07 · pgvector Recall and Filtered Nearest Neighbors](databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
 - [DB08 · Qdrant Payload Indexes and Embedding Migration](databases/vector/DB08-qdrant-payload-indexes-and-embedding-migration.md)
 - [T05 · OpenSearch Point-in-Time Pagination](technologies/T05-opensearch-point-in-time-pagination.md)
-- [A46 · Read Models and Query Scaling](A46-read-models-and-query-scaling.md)
 
 A service adds document and search stores for specialized reads.
-
-- [DB07 · pgvector Recall and Filtered Nearest Neighbors](databases/vector/DB07-pgvector-recall-and-filtered-nearest-neighbors.md)
 
 ## Normative Rules
 
@@ -97,6 +95,12 @@ Inject duplicate, stale and out-of-order events.
 A stale projection cannot overwrite a newer record.
 Explain whether a revision gap requires replay or a fresh snapshot.
 
+| Condition | Choice |
+| --- | --- |
+| Transactional ownership | PostgreSQL |
+| Versioned document view | MongoDB |
+| Ranked text retrieval | OpenSearch |
+
 ## Trade-offs
 
 Specialized stores improve query shape but require independent recovery
@@ -106,8 +110,10 @@ and drift checks.
 
 Replay an older event, race two first inserts and fail midway through
 reindex.
-Verify no version regression, no mixed alias and no false fresh
-response.
+Verify no version regression, no mixed alias and no false fresh response.
+
+[Catalog evidence, A65](https://github.com/PVMalove/agent-harness-next/issues/834)
+Replay an older inventory projection against a newer MongoDB document.
 
 ## Anti-Patterns
 

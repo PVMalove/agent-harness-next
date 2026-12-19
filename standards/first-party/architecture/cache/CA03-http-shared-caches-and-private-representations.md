@@ -20,15 +20,14 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [T11 · HLS Segment Publication and Playlist Consistency](../technologies/T11-hls-segment-publication-and-playlist-consistency.md)
+- [A51 · HTTP Edge and Gateway](../A51-http-edge-and-gateway.md)
 - [CA02 · Client-Side Cache Invalidation and Reconnection](CA02-client-side-cache-invalidation-and-reconnection.md)
+- [T11 · HLS Segment Publication and Playlist Consistency](../technologies/T11-hls-segment-publication-and-playlist-consistency.md)
 
 An edge cache serves public catalog responses while the
 same origin also returns personalized prices.
 Define eligibility, cache keys and validators before
 enabling shared reuse.
-
-See [A51 · HTTP Edge and Gateway](../A51-http-edge-and-gateway.md).
 
 ## Normative Rules
 

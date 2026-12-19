@@ -22,9 +22,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A52 · Load and Capacity Testing](../architecture/A52-load-and-capacity-testing.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P14 · Service Tests with pytest](P14-testing-pytest.md)
 - [P15 · Quality Gate](P15-quality-gate.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Locust exercises a Python service under a defined SLO.
 
@@ -71,16 +71,16 @@ abandoned work.
 
 ### A52 · Load and Capacity Testing
 
-Separate application saturation from edge rejection.
-A single load generator without valid credentials can measure only 401
-and 429 latency.
-Validate expected business responses before interpreting latency
-charts.
+Choose a Locust workload with explicit
+user count and pacing. Record achieved
+request rate separately from user count.
+Check whether slow responses reduce
+offered traffic.
 
-Include dropped iterations and counts by response class.
-Break a threshold deliberately.
-Confirm the release job fails and the report identifies which route
-and workload caused it.
+Inject delay without changing the user
+population. Compare completed requests and
+latency before interpreting the
+percentile.
 
 ### Review against A52
 

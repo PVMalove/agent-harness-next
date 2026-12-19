@@ -26,6 +26,7 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A45 · Resilience Patterns](A45-resilience-patterns.md)
+- [GR01 · gRPC Deadline Propagation and Cancellation](technologies/grpc/GR01-deadline-propagation-and-cancellation.md)
 
 A remote response is necessary before a caller can finish.
 

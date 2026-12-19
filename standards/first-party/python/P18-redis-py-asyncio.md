@@ -26,13 +26,12 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A22 · Redis Caches and Streams](../architecture/A22-cache-and-streams-redis.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
 - [P11 · Background Workers](P11-background-workers.md)
+- [RC03 · Redis Streams XAUTOCLAIM Recovery](../architecture/cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An asyncio worker reads Redis Streams.
-
-- [RC03 · Redis Streams XAUTOCLAIM Recovery](../architecture/cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
 
 ## Implementation Rules
 
@@ -73,15 +72,15 @@ acknowledging it.
 
 ### A22 · Redis Caches and Streams
 
-On a disconnected stream consumer, inspect pending entries and reclaim
-stale deliveries before trimming.
-For Pub/Sub, recover from missed hints with a fresh snapshot.
-Never transfer this loss model to an inbox.
+Share the asynchronous Redis pool across
+requests within one event loop. Bound
+connection acquisition and command waits.
+Close owned clients during application
+shutdown.
 
-Evict a view, interrupt a session lookup and stop a stream consumer
-before ACK.
-Expect bounded reload, denied access and recoverable delivery
-respectively.
+Interrupt a network call and observe the next
+borrower. Confirm the pool does not hand out a
+connection with a pending reply.
 
 ### Review against A22
 

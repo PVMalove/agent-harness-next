@@ -16,12 +16,12 @@ related: [CA01, CA02, RC02]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Control the lifetime of derived data without extending an entry
 beyond its allowed freshness.
 Decide whether the deadline starts at the source revision, cache
 insertion or last access.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

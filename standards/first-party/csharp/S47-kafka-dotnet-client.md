@@ -26,16 +26,16 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [BR02 · Kafka Replay and External Side Effects](../architecture/brokers/BR02-kafka-replay-and-external-side-effects.md)
-- [S19 · EF Core Outbox and Inbox](S19-outbox-inbox-efcore.md)
-- [A59 · Event Streaming with Kafka](../architecture/A59-event-streaming-kafka.md)
 - [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
+- [A59 · Event Streaming with Kafka](../architecture/A59-event-streaming-kafka.md)
+- [S19 · EF Core Outbox and Inbox](S19-outbox-inbox-efcore.md)
+- [BR02 · Kafka Replay and External Side Effects](../architecture/brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [KF01 · Kafka Idempotent Producer Configuration](../architecture/brokers/kafka/KF01-kafka-idempotent-producer-configuration.md)
+- [KF02 · Kafka Consumer Poll and Offset Control](../architecture/brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+- [KF04 · Kafka Transactions and Committed Reads](../architecture/brokers/kafka/KF04-transactions-and-read-committed.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Confluent.Kafka transports integration events.
-
-- [KF01 · Kafka Idempotent Producer Configuration](../architecture/brokers/kafka/KF01-kafka-idempotent-producer-configuration.md)
-- [KF02 · Kafka Consumer Poll and Offset Control](../architecture/brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
 
 ## Implementation Rules
 
@@ -87,14 +87,14 @@ Verify duplicates are harmless and an unresolved gap stops advancement.
 
 ### A10 · Outbox, Inbox and Idempotency
 
-A relay claims committed records with a lease.
-On a partial interruption it completes only the processed prefix.
-For a consumer, a unique key over consumer and event ID guards the same
-transaction as the business effect.
+Carry the outbox ID in the Kafka envelope. Treat a
+successful delivery report as a broker result
+only. Save the relay checkpoint under its current
+lease.
 
-Test a producer crash before commit, a relay crash after broker
-acceptance and a consumer crash before ACK.
-Count committed effects separately from delivery attempts.
+Kill the publisher after ProduceAsync succeeds. On
+restart compare envelope IDs and count committed
+consumer effects.
 
 ### Review against A59
 

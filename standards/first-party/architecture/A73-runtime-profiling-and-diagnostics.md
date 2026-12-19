@@ -22,12 +22,11 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
 - [A72 · Capacity Estimation and Sizing](A72-capacity-estimation-and-sizing.md)
+- [DB03 · SQL Server Query Store and Plan Regression](databases/sql/DB03-sql-server-query-store-and-plan-regression.md)
+- [OB04 · Latency Histograms and Fleet Percentiles](observability/OB04-latency-histograms-and-fleet-percentiles.md)
 
 Tail latency or memory use rises under a repeatable workload.
-
-- [DB03 · SQL Server Query Store and Plan Regression](databases/sql/DB03-sql-server-query-store-and-plan-regression.md)
 
 ## Normative Rules
 
@@ -100,6 +99,9 @@ Repeat the same load with one change.
 Compare useful throughput, p99, GC pauses and queue depth.
 Restrict access to captured dumps and remove them according to the
 incident policy.
+
+[Catalog evidence, A73](https://github.com/PVMalove/agent-harness-next/issues/834)
+Correlate CPU, heap and GC observations with the same latency interval.
 
 ## Anti-Patterns
 

@@ -16,12 +16,12 @@ related: [PG01, PG04, A27]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Build an index on a live table while ordinary writes
 continue.
 Plan the extra scans, waits for older transactions and
 recovery of a failed build before scheduling the migration.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

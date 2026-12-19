@@ -16,12 +16,12 @@ related: [DO03, KO01, A72]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Scale a stateless workload using a metric that reflects its limiting
 resource.
 Choose minimum capacity from startup delay and maximum capacity from the
 shared resources available during rollout.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

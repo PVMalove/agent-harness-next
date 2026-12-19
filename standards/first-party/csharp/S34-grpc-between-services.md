@@ -25,9 +25,9 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
-- [T08 · gRPC Request Hedging and Attempt Budgets](../architecture/technologies/T08-grpc-request-hedging-and-attempt-budgets.md)
-- [S38 · HTTP Resilience and Retry Budgets](S38-resilience-http-resilience.md)
 - [A40 · Synchronous Service Calls](../architecture/A40-synchronous-service-calls.md)
+- [S38 · HTTP Resilience and Retry Budgets](S38-resilience-http-resilience.md)
+- [T08 · gRPC Request Hedging and Attempt Budgets](../architecture/technologies/T08-grpc-request-hedging-and-attempt-budgets.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET service calls another through gRPC.

@@ -24,11 +24,11 @@ implements:
 ## Scope
 
 [N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
+[N02 · Technology and Operations Reading Map](../architecture/navigation/N02-reading-map.md)
 
-- [N02 · Technology and Operations Reading Map](../architecture/navigation/N02-reading-map.md)
+- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
 - [A53 · Messaging Transport Selection](../architecture/A53-messaging-transport-selection.md)
 - [A65 · Polyglot Persistence and NoSQL Search](../architecture/A65-polyglot-persistence-and-nosql-search.md)
-- [A21 · PostgreSQL as a System of Record](../architecture/A21-data-store-postgresql.md)
 
 Assign a technology to an explicit role before adding a client or
 deployment dependency.
@@ -57,6 +57,10 @@ deployment dependency.
 | Keycloak | Identity provider and scoped delegation | Admin credentials in the API host | A64 |
 | NGINX | Forwarding and differentiated quotas | Trusting arbitrary actor headers | A51 |
 | Helm and Argo CD | Versioned rollout of one deployment group | Unpinned production images | A69 |
+| Docker | Reproducible service image | Mutable release tag alone | A69 |
+| Kubernetes | Workload scheduling and rollout | Unlimited surge replicas | A60 |
+| LGTM | Correlated logs, traces and metrics | Public telemetry endpoints | A36 |
+| k6 | Release load test | Accepting a run with unreported drops | A52, C17 |
 
 ### Choosing replay semantics
 

@@ -20,18 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
+- [A44 · Stateless Services](../../A44-stateless-services.md)
 - [SD04 · Regional Disaster Recovery and Write Fencing](../../system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
+- [SL01 · SQLite Covering Indexes and Query Plans](sqlite/SL01-sqlite-covering-indexes-and-query-plans.md)
+- [SL02 · SQLite BEGIN IMMEDIATE and Busy Handling](sqlite/SL02-sqlite-begin-immediate-and-busy-handling.md)
+- [SL03 · SQLite VACUUM and File Compaction](sqlite/SL03-sqlite-vacuum-and-file-compaction.md)
 
 An embedded service or edge process needs durable
 state on one machine.
 Choose SQLite only when one active writer per
 database can sustain the required commit rate.
-
-See [A44 · Stateless Services](../../A44-stateless-services.md).
-
-- [SL01 · SQLite Covering Indexes and Query Plans](sqlite/SL01-sqlite-covering-indexes-and-query-plans.md)
-- [SL02 · SQLite BEGIN IMMEDIATE and Busy Handling](sqlite/SL02-sqlite-begin-immediate-and-busy-handling.md)
-- [SL03 · SQLite VACUUM and File Compaction](sqlite/SL03-sqlite-vacuum-and-file-compaction.md)
 
 ## Normative Rules
 

@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A33 · Metrics and Cardinality](../architecture/A33-metrics-and-cardinality.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
 - [P26 · OpenTelemetry](P26-opentelemetry-python.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 An AsyncEngine needs database latency metrics.
 
@@ -75,15 +75,15 @@ and inspect exported labels for raw SQL and parameters.
 
 ### A33 · Metrics and Cardinality
 
-Track pool checkout pressure, SQL failures, active requests and
-message age alongside request duration.
-Estimate series count as the product of label cardinalities and
-histogram buckets.
+Attach SQLAlchemy execution hooks to the
+correct engine and track duration per
+operation. End timing on both success and
+failure. Avoid raw SQL in label values.
 
-Record the series count before and after random path parameters and
-unmatched URLs.
-Inspect failure and cancellation paths for gauges that never
-decrement.
+Execute the same statement with many
+parameter values. Verify the metric family
+stays bounded after cancellation and
+rollback.
 
 ### Review against A33
 

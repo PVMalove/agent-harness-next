@@ -22,9 +22,9 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A08 · Persistence with an ORM](A08-persistence-orm.md)
 - [T01 · Redis Sorted Sets for Bounded Ordered Indexes](technologies/T01-redis-sorted-sets-for-bounded-ordered-indexes.md)
 - [T05 · OpenSearch Point-in-Time Pagination](technologies/T05-opensearch-point-in-time-pagination.md)
-- [A08 · Persistence with an ORM](A08-persistence-orm.md)
 
 A list or export exceeds a safe response size.
 
@@ -105,6 +105,9 @@ page without an anchor.
 Test equal timestamps, deletion at a boundary, reversed navigation and a
 cursor from another tenant.
 Compare database round trips for one and fifty parents.
+
+[Catalog evidence, A66](https://github.com/PVMalove/agent-harness-next/issues/834)
+Round-trip a cursor and compare its sort fields with the next page predicate.
 
 ## Anti-Patterns
 

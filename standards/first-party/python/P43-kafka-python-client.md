@@ -23,18 +23,18 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [BR02 · Kafka Replay and External Side Effects](../architecture/brokers/BR02-kafka-replay-and-external-side-effects.md)
-- [T07 · Flink Event Time and Watermark Progress](../architecture/technologies/T07-flink-event-time-and-watermark-progress.md)
-- [A59 · Event Streaming with Kafka](../architecture/A59-event-streaming-kafka.md)
 - [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
+- [A59 · Event Streaming with Kafka](../architecture/A59-event-streaming-kafka.md)
+- [BR02 · Kafka Replay and External Side Effects](../architecture/brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [KF02 · Kafka Consumer Poll and Offset Control](../architecture/brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+- [KF03 · Kafka Partition Revocation](../architecture/brokers/kafka/KF03-consumer-rebalance-and-partition-revocation.md)
+- [T07 · Flink Event Time and Watermark Progress](../architecture/technologies/T07-flink-event-time-and-watermark-progress.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A Python consumer processes a Kafka partition.
 
 This design has no verified implementation in the reference set.
 Test it before adoption.
-
-- [KF02 · Kafka Consumer Poll and Offset Control](../architecture/brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
 
 ## Implementation Rules
 
@@ -77,25 +77,25 @@ advance to thirteen only after both effects exist.
 
 ### A59 · Event Streaming with Kafka
 
-Store the inbox effect before advancing the contiguous processed offset.
-A poison event needs a confirmed dead-letter record with original topic,
-partition, offset and reason.
-Preserve the event ID on replay.
+Keep the poll loop independent from slow Python
+tasks. Move completed offsets to a per-partition
+tracker. On revocation retire the assignment epoch
+before accepting later callbacks.
 
-Crash before offset commit, force a rebalance and fail the dead-letter
-publish.
-Verify duplicates are harmless and an unresolved gap stops advancement.
+Hold one coroutine open during rebalance. Check
+its completion cannot advance a reassigned
+partition.
 
 ### A10 · Outbox, Inbox and Idempotency
 
-A relay claims committed records with a lease.
-On a partial interruption it completes only the processed prefix.
-For a consumer, a unique key over consumer and event ID guards the same
-transaction as the business effect.
+Use a database uniqueness constraint for the
+Python inbox. Await the transaction exit before
+reporting a record as complete to the partition
+tracker.
 
-Test a producer crash before commit, a relay crash after broker
-acceptance and a consumer crash before ACK.
-Count committed effects separately from delivery attempts.
+Cancel the task between database commit and offset
+advancement. Replay with a new session and check
+the stored outcome.
 
 ### Review against A59
 

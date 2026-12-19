@@ -16,12 +16,12 @@ related: [MS02, MS03, DB03]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Cover a frequent read whose actual execution plan shows
 repeated key lookups.
 Separate columns that determine the seek or ordering from
 values returned only in the projection.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

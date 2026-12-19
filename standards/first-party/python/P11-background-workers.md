@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A12 · Messaging and Workflow](../architecture/A12-messaging-and-workflow.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
 - [P18 · Redis Streams with redis-py](P18-redis-py-asyncio.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A Python worker processes leased jobs outside the API process.
 
@@ -77,14 +77,14 @@ work.
 
 ### A12 · Messaging and Workflow
 
-When checkout depends on replies, persist the expected phase before
-issuing the next command.
-Save timeouts with a generation number so obsolete timers cannot
-cancel a later phase.
+Keep the worker loop responsible for acquisition and
+shutdown. Give each Python task its own context and
+cancellation boundary. Complete cleanup before acknowledging
+work.
 
-Delay an authorization until after compensation.
-Verify the owner reconciles the late result instead of issuing a
-second capture.
+Cancel a task during the dependency wait. Verify the lease
+remains recoverable and the loop does not claim another job
+during shutdown.
 
 ### Review against A12
 

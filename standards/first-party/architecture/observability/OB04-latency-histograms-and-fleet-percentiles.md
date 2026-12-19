@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A33 · Metrics and Cardinality](../A33-metrics-and-cardinality.md)
 - [OB03 · Multiwindow SLO Burn Rate Alerts](OB03-multiwindow-slo-burn-rate-alerts.md)
 - [T04 · ClickHouse MergeTree Layout and Insert Batching](../technologies/T04-clickhouse-mergetree-layout-and-insert-batching.md)
 
@@ -27,8 +28,6 @@ Replicas expose request latency and the service needs
 a fleet-level percentile and the fraction of requests
 inside a latency objective.
 This example uses Prometheus classic histograms.
-
-See [A33 · Metrics and Cardinality](../A33-metrics-and-cardinality.md).
 
 ## Normative Rules
 
@@ -85,6 +84,12 @@ scrapes.
 If percentile error is too large, add boundaries near
 the decision point and roll out a compatible metric
 revision.
+
+| Condition | Choice |
+| --- | --- |
+| Aggregate across replicas | Compatible histogram |
+| Local precomputed quantile | Summary |
+| Adaptive bucket resolution | Supported native histogram |
 
 ## Trade-offs
 

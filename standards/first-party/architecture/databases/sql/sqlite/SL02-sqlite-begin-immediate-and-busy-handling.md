@@ -16,12 +16,12 @@ related: [DB04, SL01, SL03]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Start a short read-modify-write operation when the process
 must acquire writer access before basing a decision on the
 current snapshot.
 Use ordinary reads for operations that never write.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 
@@ -78,7 +78,14 @@ Inspect connection state.
 When a read snapshot cannot be upgraded, end that
 transaction and reevaluate the entire decision in a fresh
 one.
-Never replay a committed decrement blindly.
+In rollback journal mode an active reader can block COMMIT.
+If COMMIT returns SQLITE_BUSY, the transaction stays active.
+Retry COMMIT within the deadline or explicitly roll back.
+Do not execute the decrement again in the active transaction.
+
+Hold a read transaction on another connection during COMMIT.
+Release the reader and retry COMMIT on the original connection.
+Check that the stock count changed exactly once.
 
 ## Trade-offs
 

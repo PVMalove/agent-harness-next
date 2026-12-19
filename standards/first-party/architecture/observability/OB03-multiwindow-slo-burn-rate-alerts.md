@@ -20,18 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A48 · Service-Level Objectives](../A48-service-level-objectives.md)
 - [OB04 · Latency Histograms and Fleet Percentiles](OB04-latency-histograms-and-fleet-percentiles.md)
 - [DO02 · Canary Analysis and Release Decisions](../devops/DO02-canary-analysis-and-release-decisions.md)
+- [MT01 · Prometheus Recording Rules](prometheus/MT01-prometheus-recording-rules.md)
+- [MT02 · Prometheus Alert State and Label Identity](prometheus/MT02-prometheus-alert-state-and-label-identity.md)
 
 A service has a request-based availability objective.
 Page when current failures consume the budget rapidly
 and create a lower-urgency action for sustained slower
 consumption.
-
-See [A48 · Service-Level Objectives](../A48-service-level-objectives.md).
-
-- [MT01 · Prometheus Recording Rules](prometheus/MT01-prometheus-recording-rules.md)
-- [MT02 · Prometheus Alert State and Label Identity](prometheus/MT02-prometheus-alert-state-and-label-identity.md)
 
 ## Normative Rules
 

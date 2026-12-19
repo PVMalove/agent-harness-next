@@ -99,6 +99,9 @@ Compare full replay with snapshot plus tail.
 Rebuild while publishing and check no notification or debit
 repeats.
 
+[Catalog evidence, A62](https://github.com/PVMalove/agent-harness-next/issues/834)
+Replay the aggregate history and verify the version after each applied event.
+
 ## Anti-Patterns
 
 Recomputing a past price from today’s rate during replay.

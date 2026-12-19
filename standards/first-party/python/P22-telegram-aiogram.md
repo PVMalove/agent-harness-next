@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A29 · External Integrations](../architecture/A29-external-integrations.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P23 · S3 Object Storage](P23-object-storage-s3-client.md)
 - [P24 · Speech Recognition with Whisper](P24-stt-whisper-adapter.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An aiogram adapter receives Telegram updates.
 
@@ -71,15 +71,15 @@ second external effect.
 
 ### A29 · External Integrations
 
-For a long speech job claim work, commit the lease, call the model
-outside the transaction and accept the result only for the current
-owner.
-Reconcile ambiguous provider effects by stable operation ID.
+Map an aiogram update to a small
+application command. Resolve the bot
+identity outside the domain. Preserve the
+update ID independently from a chat or
+message ID.
 
-Inject a lost response after acceptance and crash before recording the
-result.
-Confirm recovery uses the existing operation instead of producing a
-second external effect.
+Deliver the same update twice and a
+different update in the same chat. Count
+accepted operations per bot and update.
 
 ### Review against A29
 

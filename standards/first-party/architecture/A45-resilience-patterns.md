@@ -25,13 +25,12 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [T08 · gRPC Request Hedging and Attempt Budgets](technologies/T08-grpc-request-hedging-and-attempt-budgets.md)
-- [SD01 · Admission Control and Tenant Fairness](system-design/SD01-admission-control-and-tenant-fairness.md)
 - [A54 · Circuit Breaker](A54-circuit-breaker.md)
+- [SD01 · Admission Control and Tenant Fairness](system-design/SD01-admission-control-and-tenant-fairness.md)
+- [SD02 · Cascading Failure and Retry Amplification](system-design/SD02-cascading-failure-and-retry-amplification.md)
+- [T08 · gRPC Request Hedging and Attempt Budgets](technologies/T08-grpc-request-hedging-and-attempt-budgets.md)
 
 A dependency becomes slow or intermittently unavailable.
-
-- [SD02 · Cascading Failure and Retry Amplification](system-design/SD02-cascading-failure-and-retry-amplification.md)
 
 ## Normative Rules
 

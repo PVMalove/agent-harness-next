@@ -16,13 +16,13 @@ related: [DB05, MG02, DB06]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Optimize a filtered cursor over many documents.
 Start with the actual query shape including the tenant
 predicate, projection, collation, sort direction and
 page limit.
 Sample the largest tenant as well as the median one.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

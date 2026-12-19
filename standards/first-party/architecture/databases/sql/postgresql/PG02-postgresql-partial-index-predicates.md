@@ -16,12 +16,12 @@ related: [PG01, PG03, DB02]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Index only the rows used by a stable selective
 predicate.
 Good candidates have a small active subset and a much
 larger historical population.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

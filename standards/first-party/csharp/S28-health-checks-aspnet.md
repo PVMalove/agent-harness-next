@@ -25,14 +25,13 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A34 · Health and Readiness](../architecture/A34-health-and-readiness.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [S13 · Structured Logging with Serilog](S13-logging-serilog.md)
 - [S25 · OpenTelemetry .NET](S25-opentelemetry-dotnet.md)
+- [KO01 · Kubernetes Probe Configuration](../architecture/devops/kubernetes/KO01-kubernetes-probe-configuration.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 ASP.NET Core distinguishes process health from traffic
 admission.
-
-- [KO01 · Kubernetes Probe Configuration](../architecture/devops/kubernetes/KO01-kubernetes-probe-configuration.md)
 
 ## Implementation Rules
 

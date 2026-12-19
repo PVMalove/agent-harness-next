@@ -22,17 +22,15 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
+- [A09 · Unit of Work](A09-unit-of-work.md)
 - [BR01 · RabbitMQ Quorum Queues and Majority Loss](brokers/BR01-rabbitmq-quorum-queues-and-majority-loss.md)
 - [BR02 · Kafka Replay and External Side Effects](brokers/BR02-kafka-replay-and-external-side-effects.md)
+- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](databases/sql/sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
+- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
+- [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
 - [T06 · PostgreSQL Logical Decoding and CDC Checkpoints](technologies/T06-postgresql-logical-decoding-and-cdc-checkpoints.md)
-- [A09 · Unit of Work](A09-unit-of-work.md)
 
 A committed change must reach another process despite crashes.
-
-- [SD05 · Idempotent Commands and Ambiguous Commit Results](system-design/SD05-idempotent-commands-and-ambiguous-commit-results.md)
-
-- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
-- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](databases/sql/sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
 
 ## Normative Rules
 

@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S15 · Quality Gate](S15-quality-gate.md)
 - [S21 · Service Roles in Docker Compose](S21-docker-compose-dotnet-services.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An xUnit suite validates application boundaries.
 

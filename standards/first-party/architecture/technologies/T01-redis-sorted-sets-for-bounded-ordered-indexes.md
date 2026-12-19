@@ -20,8 +20,9 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [T02 · Redis Lua for Atomic Conditional Updates](T02-redis-lua-for-atomic-conditional-updates.md)
 - [A50 · Cache Invalidation](../A50-cache-invalidation.md)
+- [A66 · Keyset Pagination and Batching](../A66-keyset-pagination-and-batching.md)
+- [T02 · Redis Lua for Atomic Conditional Updates](T02-redis-lua-for-atomic-conditional-updates.md)
 
 Use a sorted set as a disposable ordered index when
 readers need a small recent range per owner.
@@ -29,8 +30,6 @@ Persist the authoritative record and revision
 elsewhere.
 Size the structure from the number of active owners and
 retained members.
-
-See [A66 · Keyset Pagination and Batching](../A66-keyset-pagination-and-batching.md).
 
 ## Normative Rules
 

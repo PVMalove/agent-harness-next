@@ -16,12 +16,12 @@ related: [PG08, PG09, A11]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Use a locking read when a decision depends on current row
 state and several statements must share that decision.
 Prefer one conditional UPDATE when it can express the
 invariant directly.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 
@@ -79,6 +79,12 @@ failed transaction.
 Reload the full decision in a new bounded attempt.
 A lost commit response requires an idempotency lookup
 before replay.
+
+| Condition | Choice |
+| --- | --- |
+| Required row under contention | FOR UPDATE |
+| Independent queue items | SKIP LOCKED |
+| Invariant across a predicate | Serializable with retry |
 
 ## Trade-offs
 

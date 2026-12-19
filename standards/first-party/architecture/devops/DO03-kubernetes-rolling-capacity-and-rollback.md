@@ -20,18 +20,16 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [SD01 · Admission Control and Tenant Fairness](../system-design/SD01-admission-control-and-tenant-fairness.md)
+- [A60 · Container Orchestration with Kubernetes](../A60-container-orchestration-kubernetes.md)
 - [DO02 · Canary Analysis and Release Decisions](DO02-canary-analysis-and-release-decisions.md)
+- [KO01 · Kubernetes Probe Configuration](kubernetes/KO01-kubernetes-probe-configuration.md)
+- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
+- [SD01 · Admission Control and Tenant Fairness](../system-design/SD01-admission-control-and-tenant-fairness.md)
 
 A Deployment replaces long-running API replicas.
 Budget the overlap between old, new and terminating
 processes before changing rollout speed or
 autoscaling limits.
-
-See [A60 · Container Orchestration with Kubernetes](../A60-container-orchestration-kubernetes.md).
-
-- [KO01 · Kubernetes Probe Configuration](kubernetes/KO01-kubernetes-probe-configuration.md)
-- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
 
 ## Normative Rules
 

@@ -22,13 +22,12 @@ related:
 
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
-- [OB03 · Multiwindow SLO Burn Rate Alerts](observability/OB03-multiwindow-slo-burn-rate-alerts.md)
 - [A48 · Service-Level Objectives](A48-service-level-objectives.md)
-
-An operator must detect and diagnose service degradation.
-
 - [MT01 · Prometheus Recording Rules](observability/prometheus/MT01-prometheus-recording-rules.md)
 - [MT02 · Prometheus Alert State and Label Identity](observability/prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+- [OB03 · Multiwindow SLO Burn Rate Alerts](observability/OB03-multiwindow-slo-burn-rate-alerts.md)
+
+An operator must detect and diagnose service degradation.
 
 ## Normative Rules
 

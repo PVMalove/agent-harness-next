@@ -20,15 +20,14 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
-- [CA01 · Redis Eviction and Origin Capacity](../cache/CA01-redis-eviction-and-origin-capacity.md)
+- [A39 · Caching Strategy](../A39-caching-strategy.md)
 - [A50 · Cache Invalidation](../A50-cache-invalidation.md)
+- [CA01 · Redis Eviction and Origin Capacity](../cache/CA01-redis-eviction-and-origin-capacity.md)
 
 Use a Bloom filter to avoid expensive lookups for absent
 keys when the application can prove the filter covers
 the relevant source generation.
 Keep the backing store authoritative.
-
-See [A39 · Caching Strategy](../A39-caching-strategy.md).
 
 ## Normative Rules
 
@@ -54,12 +53,15 @@ Never use approximate membership as authorization.
 
 ```text
 BF.RESERVE members:v3 0.01 1000000
-BF.ADD members:v3 tenant7:item42
+BF.INSERT members:v3 NOCREATE ITEMS tenant7:item42
 BF.EXISTS members:v3 tenant7:item42
 ```
 
-The example needs a server with the Bloom commands
-enabled.
+Reserve only during initialization. For live writes use
+[BF.INSERT with NOCREATE](https://redis.io/docs/latest/commands/bf.insert/) to detect loss.
+[BF.EXISTS](https://redis.io/docs/latest/commands/bf.exists/) alone returns zero for a missing key.
+Check key existence, generation readiness and membership atomically.
+Use a shared slot for metadata and filter keys in Redis Cluster.
 For one million entries and one percent target error,
 the ideal bit count is about 9.6 million bits before
 implementation overhead.
@@ -78,11 +80,16 @@ newer than the generation.
 
 If the active filter disappears or falls behind, disable
 negative shortcuts.
-Bound direct reads to protect the origin while
-rebuilding.
+Bound direct reads to protect the origin while rebuilding.
 Standard Bloom filters cannot safely delete an item by
 clearing its shared bits.
 Rebuild when obsolete entries inflate positives.
+
+| Condition | Choice |
+| --- | --- |
+| Complete current generation | Use a guarded negative |
+| Building or behind | Check the source |
+| Missing generation | Disable shortcuts and rebuild |
 
 ## Trade-offs
 

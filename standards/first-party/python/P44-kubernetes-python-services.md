@@ -22,9 +22,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [DO03 · Kubernetes Rolling Capacity and Rollback](../architecture/devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
-- [DO02 · Canary Analysis and Release Decisions](../architecture/devops/DO02-canary-analysis-and-release-decisions.md)
 - [A60 · Container Orchestration with Kubernetes](../architecture/A60-container-orchestration-kubernetes.md)
+- [DO02 · Canary Analysis and Release Decisions](../architecture/devops/DO02-canary-analysis-and-release-decisions.md)
+- [DO03 · Kubernetes Rolling Capacity and Rollback](../architecture/devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
+- [KO05 · Kubernetes Graceful Pod Termination](../architecture/devops/kubernetes/KO05-graceful-pod-termination.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Kubernetes runs FastAPI hosts and asyncio workers.
@@ -71,14 +72,14 @@ overlap.
 
 ### A60 · Container Orchestration with Kubernetes
 
-Plan HPA maximum replicas against pool capacity.
-Set resource requests, placement constraints, disruption budgets and
-default-deny network policies with required egress.
-Include preStop time in the termination budget.
+Route SIGTERM into the asyncio loop. Stop claiming work
+before awaiting active tasks. Allocate the remaining
+pod grace period between task drain and client
+shutdown.
 
-Render production values and compare workloads with image targets.
-Drain a node during rollout, stop a worker mid-job and check a
-missing egress rule fails observably.
+Terminate a busy test pod. Inspect the final claim and
+confirm that another worker can recover it only after
+expiry.
 
 ### Review against A60
 

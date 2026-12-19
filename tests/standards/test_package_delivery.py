@@ -101,6 +101,13 @@ def test_shipped_standards_and_reading_maps_validate_for_each_slice(
     if "standards-csharp" in selected:
         expected.add("N04")
     assert set(maps) == expected
+    expected_count = 217
+    if "standards-python" in selected:
+        expected_count += 45
+    if "standards-csharp" in selected:
+        expected_count += 59
+    assert len(documents) == expected_count
+    references: set[Path] = set()
     destinations: set[Path] = set()
     for path in documents:
         body = path.read_text(encoding="utf-8")
@@ -112,10 +119,12 @@ def test_shipped_standards_and_reading_maps_validate_for_each_slice(
         }
         for link in links:
             assert link.is_relative_to(root) and link.is_file(), (path, link)
+        references.update(link for link in links if link.suffix == ".txt")
         if path.parent.name == "navigation":
             destinations.update(links)
         else:
             assert links.intersection(maps.values()), path
+    assert references == set(root.rglob("references/*.txt"))
     assert documents - set(maps.values()) <= destinations
 
 
@@ -124,23 +133,37 @@ def test_shipped_standards_and_reading_maps_validate_for_each_slice(
     [
         ("architecture", "A", 73),
         ("architecture/technologies", "T", 12),
-        ("architecture/databases", "DB", 8),
-        ("architecture/databases/sql/postgresql", "PG", 10),
-        ("architecture/databases/sql/mysql", "MY", 3),
-        ("architecture/databases/sql/sql-server", "MS", 4),
-        ("architecture/databases/sql/sqlite", "SL", 3),
-        ("architecture/databases/nosql/mongodb", "MG", 2),
+        ("architecture/databases", "DB", 10),
+        ("architecture/databases/sql/postgresql", "PG", 13),
+        ("architecture/databases/sql/mysql", "MY", 7),
+        ("architecture/databases/sql/sql-server", "MS", 6),
+        ("architecture/databases/sql/sqlite", "SL", 4),
+        ("architecture/databases/nosql/mongodb", "MG", 5),
         ("architecture/databases/vector/pgvector", "VX", 2),
-        ("architecture/brokers/rabbitmq", "MQ", 3),
-        ("architecture/brokers/kafka", "KF", 2),
-        ("architecture/cache/redis", "RC", 3),
-        ("architecture/devops/kubernetes", "KO", 2),
-        ("architecture/observability/prometheus", "MT", 2),
+        ("architecture/brokers/rabbitmq", "MQ", 4),
+        ("architecture/brokers/kafka", "KF", 6),
+        ("architecture/cache/redis", "RC", 6),
+        ("architecture/devops/kubernetes", "KO", 5),
+        ("architecture/observability/prometheus", "MT", 5),
         ("architecture/brokers", "BR", 3),
         ("architecture/cache", "CA", 3),
         ("architecture/system-design", "SD", 5),
-        ("architecture/devops", "DO", 4),
+        ("architecture/devops", "DO", 6),
         ("architecture/observability", "OB", 4),
+        ("architecture/databases/nosql/cassandra", "CS", 2),
+        ("architecture/databases/columnar/clickhouse", "CH", 1),
+        ("architecture/databases/search/opensearch", "OS", 2),
+        ("architecture/brokers/nats", "JS", 1),
+        ("architecture/technologies/flink", "FL", 1),
+        ("architecture/technologies/s3", "OBJ", 1),
+        ("architecture/technologies/websocket", "WS", 1),
+        ("architecture/technologies/keycloak", "KC", 1),
+        ("architecture/technologies/envoy", "EV", 1),
+        ("architecture/devops/helm", "HM", 1),
+        ("architecture/devops/argocd", "AR", 1),
+        ("architecture/observability/opentelemetry", "OT", 2),
+        ("architecture/observability/loki", "LG", 1),
+        ("architecture/technologies/grpc", "GR", 1),
         ("common", "C", 18),
         ("python", "P", 44),
         ("csharp", "S", 58),
@@ -150,7 +173,7 @@ def test_supplied_standards_are_complete_and_bounded(
     category: str, prefix: str, count: int
 ) -> None:
     folder = ROOT / "standards/first-party" / category
-    pattern = "*/*.md" if category == "architecture/databases" else "*.md"
+    pattern = "**/DB*.md" if category == "architecture/databases" else "*.md"
     paths = sorted(folder.glob(pattern), key=lambda path: path.name)
     assert [path.stem.split("-", 1)[0] for path in paths] == [
         f"{prefix}{number:02d}" for number in range(1, count + 1)

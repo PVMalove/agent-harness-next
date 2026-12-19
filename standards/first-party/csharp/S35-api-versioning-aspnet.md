@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A41 · API Versioning](../architecture/A41-api-versioning.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S08 · ASP.NET Adapters](S08-aspnet-adapters.md)
 - [S24 · ASP.NET Core Request Context](S24-request-context-middleware-aspnet.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 An ASP.NET Core API supports two contract generations.
 

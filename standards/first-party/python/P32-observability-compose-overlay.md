@@ -8,6 +8,7 @@ languages:
   - python
 technologies:
   - docker
+  - lgtm
 tier: production
 maturity: example
 evidence:
@@ -28,8 +29,8 @@ related:
 
 - [A35 · Alerting and Dashboards](../architecture/A35-alerting-and-dashboards.md)
 - [A36 · Local Observability Stack](../architecture/A36-local-observability-stack.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 Compose optionally starts a Python monitoring stack.
 
@@ -70,23 +71,23 @@ Confirm that disabling the overlay leaves the application usable.
 
 ### A35 · Alerting and Dashboards
 
-Use traffic, failures, duration and saturation on the first dashboard.
-Link slow requests to traces and queue age to consumer throughput.
-Detect a missing scrape separately from a healthy zero error count.
+Generate a slow FastAPI request and inspect its route
+template in Prometheus. Compare the dashboard selector with
+the emitted service name. Keep query parameters out of label
+values.
 
-Simulate one failed scrape, a sustained error increase and an old dead
-letter.
-Confirm each condition has a distinct diagnosis and recovery signal.
+Change the fixture route and prove the dashboard reports a
+missing series separately from zero failures.
 
 ### A36 · Local Observability Stack
 
-Publish only the operator UI by default.
-Use service DNS inside the network and separate storage prefixes.
-Configure the Loki derived field to open the matching Tempo trace.
+Set the exporter endpoint to the Collector service name
+inside Compose. Confirm the Python worker flushes its batch
+on normal shutdown. Publish Grafana only on the intended
+interface.
 
-Start the base stack alone, then start the overlay.
-Trigger one application operation and locate its log, span and counter
-without copying a credential into the dashboard.
+Follow a fixture log from Loki to the matching Tempo span.
+Repeat with the optional overlay disabled.
 
 ### Review against A35
 

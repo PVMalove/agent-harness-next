@@ -27,8 +27,8 @@ related:
 
 - [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
 - [A33 · Metrics and Cardinality](../architecture/A33-metrics-and-cardinality.md)
-- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 - [P13 · JSON Logging with Context Variables](P13-logging-json-contextvars.md)
+- [C09 · Observability Checklist](../common/C09-observability-checklist.md)
 
 A test suite checks logs, spans and metrics.
 
@@ -75,14 +75,14 @@ only one trace is sampled.
 
 ### A17 · Testing Strategy
 
-Make boundaries executable.
-Inspect imports or assembly references, validate each host's dependency
-graph and include a deliberately invalid fixture to prove the check
-detects the breach.
+Use in-memory span export in the Python fixture.
+Capture log records and a fresh metric registry
+for each test. Flush queued spans before
+assertions.
 
-Run the domain suite with external clients absent.
-Run the integration case against the target database engine, including
-the provider-specific concurrency conflict.
+Raise inside a dependency and check the parent
+request retains its trace identity. Confirm no
+telemetry crosses the fixture boundary.
 
 ### A33 · Metrics and Cardinality
 

@@ -16,12 +16,12 @@ related: [DB02, PG05, PG01]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
+
 Refresh planner statistics after a bulk load or a
 distribution shift.
 Use plan estimates to identify the column or
 combination that needs better information.
-
-[N05 · Database and Infrastructure Operations](../../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

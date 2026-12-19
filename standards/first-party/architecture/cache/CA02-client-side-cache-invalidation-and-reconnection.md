@@ -20,6 +20,7 @@ related:
 
 [N02 · Technology and Operations Reading Map](../navigation/N02-reading-map.md)
 
+- [A50 · Cache Invalidation](../A50-cache-invalidation.md)
 - [CA01 · Redis Eviction and Origin Capacity](CA01-redis-eviction-and-origin-capacity.md)
 - [T02 · Redis Lua for Atomic Conditional Updates](../technologies/T02-redis-lua-for-atomic-conditional-updates.md)
 
@@ -28,8 +29,6 @@ values.
 Define how a reader notices changes when an
 invalidation arrives before a response or the tracking
 connection disconnects.
-
-See [A50 · Cache Invalidation](../A50-cache-invalidation.md).
 
 ## Normative Rules
 

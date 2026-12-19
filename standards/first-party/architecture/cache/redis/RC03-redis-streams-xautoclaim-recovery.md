@@ -16,12 +16,12 @@ related: [A22, BR03, RC01]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Recover pending stream messages from consumers that
 stopped before acknowledgement.
 Choose a minimum idle interval using the longest
 supported handling time and expected pauses.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

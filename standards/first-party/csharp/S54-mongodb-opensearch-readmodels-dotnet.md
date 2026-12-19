@@ -27,10 +27,10 @@ related:
 
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
+- [A46 · Read Models and Query Scaling](../architecture/A46-read-models-and-query-scaling.md)
+- [A65 · Polyglot Persistence and NoSQL Search](../architecture/A65-polyglot-persistence-and-nosql-search.md)
 - [DB05 · MongoDB Causal Sessions and Read Visibility](../architecture/databases/nosql/DB05-mongodb-causal-sessions-and-read-visibility.md)
 - [T05 · OpenSearch Point-in-Time Pagination](../architecture/technologies/T05-opensearch-point-in-time-pagination.md)
-- [A65 · Polyglot Persistence and NoSQL Search](../architecture/A65-polyglot-persistence-and-nosql-search.md)
-- [A46 · Read Models and Query Scaling](../architecture/A46-read-models-and-query-scaling.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A .NET projection targets MongoDB and OpenSearch.

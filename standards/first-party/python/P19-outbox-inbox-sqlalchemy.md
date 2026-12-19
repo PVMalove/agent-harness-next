@@ -24,10 +24,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
+- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
 - [P06 · Unit of Work with SQLAlchemy](P06-unit-of-work-sqlalchemy.md)
 - [P10 · Messaging with aio-pika](P10-messaging-aio-pika.md)
 - [P29 · Outbox Trace Context](P29-outbox-trace-context-python.md)
-- [A10 · Outbox, Inbox and Idempotency](../architecture/A10-outbox-inbox-idempotency.md)
 - [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A SQLAlchemy consumer handles a delivered event.
@@ -70,14 +70,14 @@ Only transport attempts increase on replay.
 
 ### A10 · Outbox, Inbox and Idempotency
 
-A relay claims committed records with a lease.
-On a partial interruption it completes only the processed prefix.
-For a consumer, a unique key over consumer and event ID guards the same
-transaction as the business effect.
+Add the event row inside the SQLAlchemy session.begin
+block that changes the aggregate. Flush when the event
+needs a generated key. Let the outer context own
+commit.
 
-Test a producer crash before commit, a relay crash after broker
-acceptance and a consumer crash before ACK.
-Count committed effects separately from delivery attempts.
+Raise after flush and check both rows disappear. Repeat
+successfully and inspect the event with an independent
+session.
 
 ### Review against A10
 

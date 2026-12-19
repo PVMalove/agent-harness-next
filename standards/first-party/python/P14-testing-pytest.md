@@ -25,9 +25,9 @@ related:
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
 - [A17 · Testing Strategy](../architecture/A17-testing-strategy.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [P15 · Quality Gate](P15-quality-gate.md)
 - [P21 · Service Roles in Docker Compose](P21-docker-compose-python-services.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A pytest suite covers a service change.
 

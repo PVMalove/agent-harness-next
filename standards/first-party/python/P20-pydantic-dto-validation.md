@@ -25,10 +25,10 @@ related:
 
 [N03 · Python Implementation Reading Map](navigation/N03-reading-map.md)
 
-- [A28 · Boundary Validation and DTOs](../architecture/A28-boundary-validation-and-dto.md)
 - [A07 · HTTP Contract](../architecture/A07-http-contract.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
+- [A28 · Boundary Validation and DTOs](../architecture/A28-boundary-validation-and-dto.md)
 - [P08 · FastAPI Adapters](P08-fastapi-adapters.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 Pydantic v2 validates external input.
 
@@ -73,28 +73,28 @@ diagnostics for malformed input.
 
 ### A28 · Boundary Validation and DTOs
 
-An endpoint extracts authenticated identity and binds request
-values.
-Python DTOs map into application inputs.
-The .NET profile validates the command in an application decorator.
-Both paths preserve domain checks for non-HTTP callers.
+Separate Pydantic wire aliases from
+application field names. Reject extra
+identity fields and choose strict
+conversion for values where coercion
+changes the command.
 
-Send the same malformed and semantically invalid values through each
-supported entry point.
-Assert no store call on structural rejection and no committed change
-on a domain failure.
+Pass a string for a numeric identifier and
+duplicate the actor in the body. Check
+that invalid input never reaches the
+handler.
 
 ### A07 · HTTP Contract
 
-The .NET domain mapper maps Validation and Problem to 400.
-A FastAPI DTO validation response uses 422.
-Do not change a public status to match another language profile.
-Use 401 for missing authentication, 403 for forbidden access, 404
-for absence and 409 for conflicting state.
+Translate the validated DTO into a
+command with an authenticated actor
+supplied by the FastAPI dependency. Do
+not pass the request object into
+application code.
 
-Exercise accepted, rejected and empty responses.
-Check a continuation cursor only appears on a paginated result.
-A queued operation returns 202 and a status location.
+Submit a conflicting body identity.
+Verify the command is rejected before the
+repository opens a transaction.
 
 ## Anti-Pattern
 

@@ -26,9 +26,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A52 · Load and Capacity Testing](../architecture/A52-load-and-capacity-testing.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S14 · Service Tests with xUnit](S14-testing-xunit.md)
 - [S15 · Quality Gate](S15-quality-gate.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A k6 run measures an ASP.NET Core release.
 

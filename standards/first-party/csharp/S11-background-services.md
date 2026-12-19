@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A12 · Messaging and Workflow](../architecture/A12-messaging-and-workflow.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S10 · RabbitMQ Messaging](S10-messaging-rabbitmq.md)
 - [S18 · Redis Streams with StackExchange.Redis](S18-redis-stackexchange.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A BackgroundService executes scoped jobs.
 

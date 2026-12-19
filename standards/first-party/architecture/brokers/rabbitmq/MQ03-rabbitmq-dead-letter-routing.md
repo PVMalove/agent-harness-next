@@ -16,11 +16,11 @@ related: [BR01, MQ01, A12]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Route terminal deliveries to an inspectable recovery queue.
 Define which failures are permanent, which can retry and who
 can authorize replay into the original exchange.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 

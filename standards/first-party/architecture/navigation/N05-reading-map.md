@@ -42,61 +42,64 @@ Use PG07 for a required row or PG08 for independent work on PostgreSQL.
 For SQL Server use MS04 and check the database isolation settings.
 Inspect the matching index before raising timeouts or adding workers.
 
-### PostgreSQL access paths
-- [PG01 · PostgreSQL Multicolumn B-Tree Indexes](../databases/sql/postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md)
-- [PG02 · PostgreSQL Partial Index Predicates](../databases/sql/postgresql/PG02-postgresql-partial-index-predicates.md)
-- [PG03 · PostgreSQL Concurrent Index Creation](../databases/sql/postgresql/PG03-postgresql-concurrent-index-creation.md)
+### PostgreSQL
+- Index access — [PG01](../databases/sql/postgresql/PG01-postgresql-multicolumn-b-tree-indexes.md) · [PG02](../databases/sql/postgresql/PG02-postgresql-partial-index-predicates.md) · [PG03](../databases/sql/postgresql/PG03-postgresql-concurrent-index-creation.md)
+- Maintenance — [PG04](../databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md) · [PG05](../databases/sql/postgresql/PG05-postgresql-autovacuum-thresholds.md) · [PG06](../databases/sql/postgresql/PG06-postgresql-analyze-and-column-statistics.md)
+- Concurrency — [PG07](../databases/sql/postgresql/PG07-postgresql-select-for-update.md) · [PG08](../databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md) · [PG09](../databases/sql/postgresql/PG09-postgresql-serializable-transactions.md)
+- Partitioning and pooling — [PG10](../databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md) · [PG11](../databases/sql/postgresql/PG11-pgbouncer-transaction-pooling.md)
+- WAL and recovery — [PG12](../databases/sql/postgresql/PG12-wal-retention-and-replication-slots.md) · [PG13](../databases/sql/postgresql/PG13-point-in-time-recovery.md)
+- Recovery and schema changes — [DB09](../databases/DB09-backup-restore-drills.md) · [DB10](../databases/DB10-expand-contract-migrations.md)
 
-### PostgreSQL maintenance
-- [PG04 · PostgreSQL VACUUM and Dead Tuple Reuse](../databases/sql/postgresql/PG04-postgresql-vacuum-and-dead-tuple-reuse.md)
-- [PG05 · PostgreSQL Autovacuum Thresholds](../databases/sql/postgresql/PG05-postgresql-autovacuum-thresholds.md)
-- [PG06 · PostgreSQL ANALYZE and Column Statistics](../databases/sql/postgresql/PG06-postgresql-analyze-and-column-statistics.md)
+### MySQL and SQL Server
+- InnoDB indexes and locks — [MY01](../databases/sql/mysql/MY01-mysql-composite-secondary-indexes.md) · [MY02](../databases/sql/mysql/MY02-innodb-locking-reads-with-for-update.md) · [MY04](../databases/sql/mysql/MY04-innodb-gap-and-next-key-locks.md)
+- Purge and buffer pool — [MY03](../databases/sql/mysql/MY03-innodb-purge-lag-and-undo-history.md) · [MY06](../databases/sql/mysql/MY06-buffer-pool-pressure.md)
+- Online changes and GTID — [MY05](../databases/sql/mysql/MY05-online-ddl-and-metadata-locks.md) · [MY07](../databases/sql/mysql/MY07-gtid-replica-catch-up.md)
+- SQL Server indexes — [MS01](../databases/sql/sql-server/MS01-sql-server-nonclustered-indexes-with-include.md) · [MS02](../databases/sql/sql-server/MS02-sql-server-filtered-indexes.md) · [MS03](../databases/sql/sql-server/MS03-sql-server-index-maintenance-decisions.md)
+- Queue claims and isolation — [MS04](../databases/sql/sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md) · [MS05](../databases/sql/sql-server/MS05-read-committed-snapshot-isolation.md)
+- Plan variants — [MS06](../databases/sql/sql-server/MS06-parameter-sensitive-plans.md)
 
-### PostgreSQL concurrency and partitioning
-- [PG07 · PostgreSQL SELECT FOR UPDATE](../databases/sql/postgresql/PG07-postgresql-select-for-update.md)
-- [PG08 · PostgreSQL SKIP LOCKED Batch Claims](../databases/sql/postgresql/PG08-postgresql-skip-locked-batch-claims.md)
-- [PG09 · PostgreSQL Serializable Transactions](../databases/sql/postgresql/PG09-postgresql-serializable-transactions.md)
-- [PG10 · PostgreSQL Range Partitioning and Pruning](../databases/sql/postgresql/PG10-postgresql-range-partitioning-and-pruning.md)
+### SQLite and document databases
+- SQLite reads and writes — [SL01](../databases/sql/sqlite/SL01-sqlite-covering-indexes-and-query-plans.md) · [SL02](../databases/sql/sqlite/SL02-sqlite-begin-immediate-and-busy-handling.md)
+- File maintenance — [SL03](../databases/sql/sqlite/SL03-sqlite-vacuum-and-file-compaction.md) · [SL04](../databases/sql/sqlite/SL04-wal-checkpoint-starvation.md)
+- MongoDB indexes — [MG01](../databases/nosql/mongodb/MG01-mongodb-compound-index-key-order.md) · [MG02](../databases/nosql/mongodb/MG02-mongodb-ttl-index-expiration.md)
+- Durability and routing — [MG03](../databases/nosql/mongodb/MG03-write-concern-and-majority-commit.md) · [MG04](../databases/nosql/mongodb/MG04-change-stream-resume-tokens.md) · [MG05](../databases/nosql/mongodb/MG05-shard-key-selection.md)
+- Cassandra consistency and deletion — [CS01](../databases/nosql/cassandra/CS01-consistency-levels.md) · [CS02](../databases/nosql/cassandra/CS02-tombstones-and-compaction.md)
 
-### MySQL InnoDB
-- [MY01 · MySQL Composite Secondary Indexes](../databases/sql/mysql/MY01-mysql-composite-secondary-indexes.md)
-- [MY02 · InnoDB Locking Reads with FOR UPDATE](../databases/sql/mysql/MY02-innodb-locking-reads-with-for-update.md)
-- [MY03 · InnoDB Purge Lag and Undo History](../databases/sql/mysql/MY03-innodb-purge-lag-and-undo-history.md)
+### Search and analytical storage
+- Vector indexes — [VX01](../databases/vector/pgvector/VX01-pgvector-hnsw-graph-indexes.md) · [VX02](../databases/vector/pgvector/VX02-pgvector-ivfflat-lists-and-probes.md)
+- OpenSearch generations and shards — [OS01](../databases/search/opensearch/OS01-alias-based-reindexing.md) · [OS02](../databases/search/opensearch/OS02-shard-sizing.md)
+- ClickHouse parts — [CH01](../databases/columnar/clickhouse/CH01-merge-pressure-and-part-count.md)
+- S3 uploads — [OBJ01](../technologies/s3/OBJ01-multipart-upload-recovery.md)
 
-### SQL Server
-- [MS01 · SQL Server Nonclustered Indexes with INCLUDE](../databases/sql/sql-server/MS01-sql-server-nonclustered-indexes-with-include.md)
-- [MS02 · SQL Server Filtered Indexes](../databases/sql/sql-server/MS02-sql-server-filtered-indexes.md)
-- [MS03 · SQL Server Index Maintenance Decisions](../databases/sql/sql-server/MS03-sql-server-index-maintenance-decisions.md)
-- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](../databases/sql/sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
-
-### SQLite
-- [SL01 · SQLite Covering Indexes and Query Plans](../databases/sql/sqlite/SL01-sqlite-covering-indexes-and-query-plans.md)
-- [SL02 · SQLite BEGIN IMMEDIATE and Busy Handling](../databases/sql/sqlite/SL02-sqlite-begin-immediate-and-busy-handling.md)
-- [SL03 · SQLite VACUUM and File Compaction](../databases/sql/sqlite/SL03-sqlite-vacuum-and-file-compaction.md)
-
-### MongoDB and pgvector
-- [MG01 · MongoDB Compound Index Key Order](../databases/nosql/mongodb/MG01-mongodb-compound-index-key-order.md)
-- [MG02 · MongoDB TTL Index Expiration](../databases/nosql/mongodb/MG02-mongodb-ttl-index-expiration.md)
-- [VX01 · pgvector HNSW Graph Indexes](../databases/vector/pgvector/VX01-pgvector-hnsw-graph-indexes.md)
-- [VX02 · pgvector IVFFlat Lists and Probes](../databases/vector/pgvector/VX02-pgvector-ivfflat-lists-and-probes.md)
-
-### RabbitMQ and Kafka
-- [MQ01 · RabbitMQ Publisher Confirms](../brokers/rabbitmq/MQ01-rabbitmq-publisher-confirms.md)
-- [MQ02 · RabbitMQ Consumer Prefetch](../brokers/rabbitmq/MQ02-rabbitmq-consumer-prefetch.md)
-- [MQ03 · RabbitMQ Dead-Letter Routing](../brokers/rabbitmq/MQ03-rabbitmq-dead-letter-routing.md)
-- [KF01 · Kafka Idempotent Producer Configuration](../brokers/kafka/KF01-kafka-idempotent-producer-configuration.md)
-- [KF02 · Kafka Consumer Poll and Offset Control](../brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md)
+### Delivery and stream processing
+- RabbitMQ publishing — [MQ01](../brokers/rabbitmq/MQ01-rabbitmq-publisher-confirms.md) · [MQ04](../brokers/rabbitmq/MQ04-mandatory-publishing-and-returns.md)
+- Prefetch and dead letters — [MQ02](../brokers/rabbitmq/MQ02-rabbitmq-consumer-prefetch.md) · [MQ03](../brokers/rabbitmq/MQ03-rabbitmq-dead-letter-routing.md)
+- Kafka production — [KF01](../brokers/kafka/KF01-kafka-idempotent-producer-configuration.md) · [KF05](../brokers/kafka/KF05-min-insync-replicas-and-acks.md)
+- Offsets and ownership — [KF02](../brokers/kafka/KF02-kafka-consumer-poll-and-offset-control.md) · [KF03](../brokers/kafka/KF03-consumer-rebalance-and-partition-revocation.md)
+- Transactions and compaction — [KF04](../brokers/kafka/KF04-transactions-and-read-committed.md) · [KF06](../brokers/kafka/KF06-log-compaction-and-tombstones.md)
+- JetStream duplicates — [JS01](../brokers/nats/JS01-publish-deduplication.md)
+- Flink recovery — [FL01](../technologies/flink/FL01-checkpoint-recovery.md)
 
 ### Redis
-- [RC01 · Redis Expiration and Conditional TTL Updates](../cache/redis/RC01-redis-expiration-and-conditional-ttl-updates.md)
-- [RC02 · Redis SCAN Cursor Iteration](../cache/redis/RC02-redis-scan-cursor-iteration.md)
-- [RC03 · Redis Streams XAUTOCLAIM Recovery](../cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
+- Expiration and iteration — [RC01](../cache/redis/RC01-redis-expiration-and-conditional-ttl-updates.md) · [RC02](../cache/redis/RC02-redis-scan-cursor-iteration.md)
+- Stream recovery — [RC03](../cache/redis/RC03-redis-streams-xautoclaim-recovery.md)
+- Routing and failover — [RC04](../cache/redis/RC04-cluster-slots-and-redirections.md) · [RC05](../cache/redis/RC05-sentinel-failover-and-client-recovery.md)
+- Durability — [RC06](../cache/redis/RC06-aof-rewrite-and-durability.md)
 
-### Kubernetes and Prometheus
-- [KO01 · Kubernetes Probe Configuration](../devops/kubernetes/KO01-kubernetes-probe-configuration.md)
-- [KO02 · Kubernetes Horizontal Pod Autoscaler Limits](../devops/kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
-- [MT01 · Prometheus Recording Rules](../observability/prometheus/MT01-prometheus-recording-rules.md)
-- [MT02 · Prometheus Alert State and Label Identity](../observability/prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+### Deployment and identity
+- Kubernetes health and scaling — [KO01](../devops/kubernetes/KO01-kubernetes-probe-configuration.md) · [KO02](../devops/kubernetes/KO02-kubernetes-horizontal-pod-autoscaler-limits.md)
+- Disruptions and resources — [KO03](../devops/kubernetes/KO03-pod-disruption-budgets.md) · [KO04](../devops/kubernetes/KO04-resource-requests-and-cpu-throttling.md) · [KO05](../devops/kubernetes/KO05-graceful-pod-termination.md)
+- Helm and Argo CD — [HM01](../devops/helm/HM01-values-precedence-and-rendering.md) · [AR01](../devops/argocd/AR01-sync-waves-and-health-gates.md)
+- Certificate and credential rotation — [DO05](../devops/DO05-tls-certificate-rotation.md) · [DO06](../devops/DO06-secret-rotation-and-overlapping-credentials.md)
+- Keycloak signing keys — [KC01](../technologies/keycloak/KC01-signing-key-rotation.md)
+
+### Network and telemetry
+- gRPC deadlines and WebSocket resume — [GR01](../technologies/grpc/GR01-deadline-propagation-and-cancellation.md) · [WS01](../technologies/websocket/WS01-reconnect-and-resume.md)
+- Envoy ejection — [EV01](../technologies/envoy/EV01-outlier-detection.md)
+- Prometheus rules — [MT01](../observability/prometheus/MT01-prometheus-recording-rules.md) · [MT02](../observability/prometheus/MT02-prometheus-alert-state-and-label-identity.md)
+- Metrics and export — [MT03](../observability/prometheus/MT03-label-cardinality-control.md) · [MT04](../observability/prometheus/MT04-histogram-buckets-and-quantiles.md) · [MT05](../observability/prometheus/MT05-remote-write-backpressure.md)
+- Tracing and export storage — [OT01](../observability/opentelemetry/OT01-context-propagation-across-queues.md) · [OT02](../observability/opentelemetry/OT02-persistent-export-queues.md)
+- Loki labels — [LG01](../observability/loki/LG01-stream-label-cardinality.md)
 
 ### Design and technology selection
 - [N01 · System Design Reading Map](N01-reading-map.md)

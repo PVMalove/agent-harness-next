@@ -24,12 +24,12 @@ implements:
 
 [N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
 
+- [A27 · Schema Migrations](../architecture/A27-schema-migrations.md)
+- [A69 · GitOps Deployment and CI/CD](../architecture/A69-gitops-deployment-and-ci-cd.md)
 - [DO01 · Build Provenance and Artifact Promotion](../architecture/devops/DO01-build-provenance-and-artifact-promotion.md)
 - [DO02 · Canary Analysis and Release Decisions](../architecture/devops/DO02-canary-analysis-and-release-decisions.md)
 - [DO03 · Kubernetes Rolling Capacity and Rollback](../architecture/devops/DO03-kubernetes-rolling-capacity-and-rollback.md)
 - [DO04 · Terraform State Ownership and Interrupted Applies](../architecture/devops/DO04-terraform-state-ownership-and-interrupted-applies.md)
-- [A69 · GitOps Deployment and CI/CD](../architecture/A69-gitops-deployment-and-ci-cd.md)
-- [A27 · Schema Migrations](../architecture/A27-schema-migrations.md)
 
 Promote one service group to an environment running a compatible
 previous release.

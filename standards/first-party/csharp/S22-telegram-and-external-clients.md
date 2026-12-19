@@ -25,9 +25,9 @@ related:
 [N04 · C# Implementation Reading Map](navigation/N04-reading-map.md)
 
 - [A29 · External Integrations](../architecture/A29-external-integrations.md)
-- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 - [S23 · S3 Object Storage](S23-object-storage-s3-client.md)
 - [S34 · gRPC Between Services](S34-grpc-between-services.md)
+- [C06 · Standards Review Checklist](../common/C06-standards-review-checklist.md)
 
 A typed HTTP client sends notifications to Telegram or another
 provider.

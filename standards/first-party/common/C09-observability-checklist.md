@@ -25,13 +25,13 @@ implements:
 
 [N01 · System Design Reading Map](../architecture/navigation/N01-reading-map.md)
 
+- [A16 · Observability](../architecture/A16-observability.md)
+- [A32 · Async Trace Propagation](../architecture/A32-async-trace-propagation.md)
+- [A33 · Metrics and Cardinality](../architecture/A33-metrics-and-cardinality.md)
 - [OB01 · OpenTelemetry Collector Backpressure and Loss](../architecture/observability/OB01-opentelemetry-collector-backpressure-and-loss.md)
 - [OB02 · Trace Sampling and Distributed Collector Routing](../architecture/observability/OB02-trace-sampling-and-distributed-collector-routing.md)
 - [OB03 · Multiwindow SLO Burn Rate Alerts](../architecture/observability/OB03-multiwindow-slo-burn-rate-alerts.md)
 - [OB04 · Latency Histograms and Fleet Percentiles](../architecture/observability/OB04-latency-histograms-and-fleet-percentiles.md)
-- [A16 · Observability](../architecture/A16-observability.md)
-- [A32 · Async Trace Propagation](../architecture/A32-async-trace-propagation.md)
-- [A33 · Metrics and Cardinality](../architecture/A33-metrics-and-cardinality.md)
 
 Add signals for a new endpoint, worker, consumer or outbox
 publisher.

@@ -23,10 +23,9 @@ related:
 [N01 · System Design Reading Map](navigation/N01-reading-map.md)
 
 - [A48 · Service-Level Objectives](A48-service-level-objectives.md)
+- [SD04 · Regional Disaster Recovery and Write Fencing](system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
 
 A service needs a tested recovery plan.
-
-- [SD04 · Regional Disaster Recovery and Write Fencing](system-design/SD04-regional-disaster-recovery-and-write-fencing.md)
 
 ## Normative Rules
 

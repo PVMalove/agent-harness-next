@@ -20,20 +20,18 @@ related:
 
 [N02 · Technology and Operations Reading Map](../../navigation/N02-reading-map.md)
 
+- [A73 · Runtime Profiling and Diagnostics](../../A73-runtime-profiling-and-diagnostics.md)
 - [DO02 · Canary Analysis and Release Decisions](../../devops/DO02-canary-analysis-and-release-decisions.md)
+- [MS01 · SQL Server Nonclustered Indexes with INCLUDE](sql-server/MS01-sql-server-nonclustered-indexes-with-include.md)
+- [MS02 · SQL Server Filtered Indexes](sql-server/MS02-sql-server-filtered-indexes.md)
+- [MS03 · SQL Server Index Maintenance Decisions](sql-server/MS03-sql-server-index-maintenance-decisions.md)
+- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
 - [OB04 · Latency Histograms and Fleet Percentiles](../../observability/OB04-latency-histograms-and-fleet-percentiles.md)
 
 A deployment changes tail latency for one SQL Server
 statement.
 Use Query Store history to separate a plan change
 from more executions, larger inputs or blocking.
-
-See [A73 · Runtime Profiling and Diagnostics](../../A73-runtime-profiling-and-diagnostics.md).
-
-- [MS01 · SQL Server Nonclustered Indexes with INCLUDE](sql-server/MS01-sql-server-nonclustered-indexes-with-include.md)
-- [MS02 · SQL Server Filtered Indexes](sql-server/MS02-sql-server-filtered-indexes.md)
-- [MS03 · SQL Server Index Maintenance Decisions](sql-server/MS03-sql-server-index-maintenance-decisions.md)
-- [MS04 · SQL Server UPDLOCK and READPAST Queue Claims](sql-server/MS04-sql-server-updlock-and-readpast-queue-claims.md)
 
 ## Normative Rules
 

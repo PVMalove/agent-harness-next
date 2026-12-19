@@ -16,12 +16,12 @@ related: [CA01, RC01, T12]
 
 ## Scope
 
+[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
+
 Enumerate keys for bounded maintenance or diagnostics while
 foreground traffic continues.
 Use incremental iteration when the keyspace cannot be retrieved
 safely in one blocking operation.
-
-[N05 · Database and Infrastructure Operations](../../navigation/N05-reading-map.md)
 
 ### Related mechanisms
 
