@@ -7,7 +7,7 @@ technologies: []
 tier: core
 maturity: reference
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/csharp/references/S01.cs.txt
     kind: code
 implements: [A02]

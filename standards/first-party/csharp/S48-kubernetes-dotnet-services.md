@@ -13,7 +13,7 @@ technologies:
 tier: production
 maturity: reference
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/csharp/references/S48.cs.txt
     kind: code
 implements:

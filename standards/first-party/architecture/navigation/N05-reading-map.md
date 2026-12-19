@@ -10,7 +10,7 @@ technologies: []
 tier: core
 maturity: example
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: issues/1548
     kind: spec
 related: [N01, N02]

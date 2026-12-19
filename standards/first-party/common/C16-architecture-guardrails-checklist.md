@@ -11,10 +11,10 @@ technologies: []
 tier: core
 maturity: example
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/common/references/C16.py.txt
     kind: code
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/common/references/C16.cs.txt
     kind: code
 implements:

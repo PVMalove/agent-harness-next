@@ -10,10 +10,10 @@ technologies: []
 tier: production
 maturity: reference
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/architecture/references/A39.py.txt
     kind: code
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/architecture/references/A39.cs.txt
     kind: code
 related:

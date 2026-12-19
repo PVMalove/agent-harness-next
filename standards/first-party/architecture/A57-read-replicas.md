@@ -10,10 +10,10 @@ technologies: []
 tier: highload
 maturity: reference
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/architecture/references/A57.py.txt
     kind: code
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/architecture/references/A57.cs.txt
     kind: code
 related:

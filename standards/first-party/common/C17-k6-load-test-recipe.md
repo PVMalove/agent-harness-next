@@ -12,7 +12,7 @@ technologies:
 tier: highload
 maturity: example
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: issues/834
     kind: spec
 implements:

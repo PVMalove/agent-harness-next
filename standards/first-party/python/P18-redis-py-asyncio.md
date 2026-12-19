@@ -11,7 +11,7 @@ technologies:
 tier: core
 maturity: example
 evidence:
-  - repo: PVMalove/agent-harness-next
+  - repo: agent-harness-next
     path: standards/first-party/python/references/P18.py.txt
     kind: code
 implements:
