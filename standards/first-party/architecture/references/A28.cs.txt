@@ -1,0 +1,8 @@
+using System.Text.Json;
+static bool TryReadCount(JsonElement field, out int count)
+{
+    count = 0;
+    return field.ValueKind == JsonValueKind.Number
+        && field.TryGetInt32(out count)
+        && count is >= 1 and <= 100;
+}

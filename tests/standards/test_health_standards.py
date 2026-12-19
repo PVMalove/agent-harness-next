@@ -113,7 +113,7 @@ def test_health_reports_stale_index_read_only_and_fix_rebuilds_deterministically
     assert fixed_by_id["standards.index"].status == "ok"  # type: ignore[attr-defined]
     assert "пересобран .harness/standards/INDEX.md" in fixed.fixes_applied
     first_bytes = index_path.read_bytes()
-    assert b"CS01-redis-caching" in first_bytes
+    assert b"S18-redis-stackexchange.md" in first_bytes
 
     # Second run with --fix is deterministic and idempotent.
     second = registry.run(tmp_path, fix=True)
@@ -145,14 +145,14 @@ def test_health_detects_missing_local_lock_and_stale_extension_read_only(
     tmp_path: Path,
 ) -> None:
     _install_standards_fixture(tmp_path, with_config=True)
-    base_file = tmp_path / ".harness/standards/csharp/CS01-redis-caching.md"
+    base_file = tmp_path / ".harness/standards/csharp/S18-redis-stackexchange.md"
     base_sha = hashlib.sha256(base_file.read_bytes()).hexdigest()
-    local_file = tmp_path / ".harness/standards/local/CS01-redis-caching.md"
+    local_file = tmp_path / ".harness/standards/local/S18.md"
     local_file.parent.mkdir(parents=True, exist_ok=True)
     local_file.write_text(
         "---\n"
-        "id: CS01-redis-caching\n"
-        "title: C# Redis Caching\n"
+        "id: S18\n"
+        "title: C# Redis Streams\n"
         "audience:\n"
         "  - developer\n"
         "languages:\n"
@@ -163,12 +163,12 @@ def test_health_detects_missing_local_lock_and_stale_extension_read_only(
         "maturity: theory-only\n"
         "evidence: []\n"
         "overrides:\n"
-        "  id: CS01-redis-caching\n"
+        "  id: S18\n"
         "  mode: extend\n"
         f"  base_sha256: {base_sha}\n"
         "---\n"
         "## Additional Rules\n\n"
-        "- Cache keys must include service version.\n",
+        "- Stream keys must include service version.\n",
         encoding="utf-8",
     )
     generate_index(tmp_path)
@@ -203,7 +203,7 @@ def test_health_detects_missing_local_lock_and_stale_extension_read_only(
     drifted = _check_map(registry.run(tmp_path))["standards.catalog"]
     assert drifted.status == "warn"  # type: ignore[attr-defined]
     assert "stale_extension" in drifted.message  # type: ignore[attr-defined]
-    assert "CS01-redis-caching" in drifted.message  # type: ignore[attr-defined]
+    assert "S18" in drifted.message  # type: ignore[attr-defined]
     assert drifted.fix is not None and drifted.fix.command is not None  # type: ignore[attr-defined]
     assert "standards verify-local" in drifted.fix.command  # type: ignore[attr-defined]
-    assert "CS01-redis-caching" in drifted.fix.command  # type: ignore[attr-defined]
+    assert "S18" in drifted.fix.command  # type: ignore[attr-defined]

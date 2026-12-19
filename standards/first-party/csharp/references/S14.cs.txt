@@ -1,0 +1,10 @@
+using Xunit;
+public sealed class DomainBoundaryTests
+{
+    [Fact]
+    public void Domain_has_no_storage_dependency()
+    {
+        var refs = typeof(Order).Assembly.GetReferencedAssemblies();
+        Assert.DoesNotContain(refs, r => r.Name?.StartsWith("Microsoft.EntityFrameworkCore") == true);
+    }
+}

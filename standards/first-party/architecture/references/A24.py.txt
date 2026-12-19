@@ -1,0 +1,4 @@
+from pathlib import Path
+
+def open_client(secret_file):
+    return Client(token=Path(secret_file).read_text().rstrip("\r\n"))

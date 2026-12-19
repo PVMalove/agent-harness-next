@@ -1,0 +1,9 @@
+from prometheus_client import Counter
+
+def requests(registry):
+    return Counter("requests_total", "Completed HTTP requests", ["route", "status"],
+                   namespace="orders", subsystem="http", registry=registry)
+
+def record(counter, scope, status):
+    template = getattr(scope.get("route"), "path", "unmatched")
+    counter.labels(template, str(status)).inc()

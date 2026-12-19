@@ -1,0 +1,45 @@
+using CSharpFunctionalExtensions;
+
+public sealed record Reserved(int Units);
+
+public sealed class Stock
+{
+    private readonly List<Reserved> pending = [];
+    public IReadOnlyList<Reserved> Pending => pending.AsReadOnly();
+    public int Available { get; private set; }
+
+    private Stock(int available) => Available = available;
+
+    public static Result<Stock, DomainError> Create(int units) =>
+        units < 0
+            ? Result.Failure<Stock, DomainError>(
+                DomainError.Validation("negative_stock", "Stock cannot be negative.", "units"))
+            : Result.Success<Stock, DomainError>(new Stock(units));
+
+    public static Stock Restore(int snapshot, IEnumerable<Reserved> tail)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(snapshot);
+        var stock = new Stock(snapshot);
+        foreach (var fact in tail) stock.Apply(fact);
+        return stock;
+    }
+
+    public Result<Reserved, DomainError> Reserve(int units)
+    {
+        if (units <= 0 || units > Available)
+            return Result.Failure<Reserved, DomainError>(
+                DomainError.Validation("invalid_reservation", "Check available units.", "units"));
+
+        var fact = new Reserved(units);
+        Apply(fact);
+        pending.Add(fact);
+        return Result.Success<Reserved, DomainError>(fact);
+    }
+
+    private void Apply(Reserved fact)
+    {
+        if (fact.Units <= 0 || fact.Units > Available)
+            throw new InvalidOperationException("Inconsistent reservation history.");
+        Available -= fact.Units;
+    }
+}

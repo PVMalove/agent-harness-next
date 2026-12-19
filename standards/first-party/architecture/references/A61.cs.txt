@@ -1,0 +1,3 @@
+// Evaluate and reserve under the same lock as the rolling-window counters.
+static bool CanRetry(int originals, int retries) =>
+    originals > 0 && retries >= 0 && retries < originals / 20;

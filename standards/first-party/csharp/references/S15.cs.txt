@@ -1,0 +1,9 @@
+using System.Diagnostics;
+foreach (string argsLine in new[] { "restore --locked-mode", "format --verify-no-changes --no-restore",
+                                  "build --no-restore -warnaserror", "test --no-build" })
+{
+    using var proc = Process.Start("dotnet", argsLine) ?? throw new InvalidOperationException();
+    await proc.WaitForExitAsync();
+    if (proc.ExitCode != 0) return proc.ExitCode;
+}
+return 0;

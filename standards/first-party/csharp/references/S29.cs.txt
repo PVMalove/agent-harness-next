@@ -1,0 +1,7 @@
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+var name = Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME") ?? "orders-api";
+builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(name))
+    .WithMetrics(m => m.AddMeter("Orders").AddPrometheusExporter());
+var app = builder.Build();
+app.MapPrometheusScrapingEndpoint();

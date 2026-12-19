@@ -1,0 +1,5 @@
+static int Connections(int replicas, int processes, int perPool, int reserved) =>
+    checked(replicas * processes * perPool + reserved);
+
+if (Connections(4, 2, 8, 6) != 70)
+    throw new InvalidOperationException("Unexpected connection budget");

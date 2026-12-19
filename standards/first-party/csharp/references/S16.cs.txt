@@ -1,0 +1,9 @@
+public interface IImageStore
+{
+    Task<string> PutAsync(Guid owner, Stream content, CancellationToken ct);
+}
+public sealed class UploadImage(IImageStore store)
+{
+    public Task<string> Handle(Guid owner, Stream content, CancellationToken ct) =>
+        store.PutAsync(owner, content, ct);
+}

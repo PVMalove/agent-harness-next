@@ -1,0 +1,12 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+public static class OrderMetrics
+{
+    private static readonly Meter Meter = new("Orders");
+    private static readonly Histogram<double> Time = Meter.CreateHistogram<double>("orders.duration", "s");
+    public static void Record(TimeSpan elapsed, bool ok)
+    {
+        TagList tags = new() { { "route", "/orders/{id}" }, { "outcome", ok ? "ok" : "failed" } };
+        Time.Record(elapsed.TotalSeconds, tags);
+    }
+}

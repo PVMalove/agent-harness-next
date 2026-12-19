@@ -1,0 +1,32 @@
+from dataclasses import dataclass, field
+from uuid import UUID
+from kernel_domain.errors import Error
+from kernel_domain.result import Result
+
+@dataclass(frozen=True)
+class Units:
+    count: int
+    def __post_init__(self):
+        if type(self.count) is not int or self.count <= 0:
+            raise ValueError("invalid_quantity")
+
+@dataclass(eq=False)
+class Stock:
+    id: UUID
+    available: int
+    events: list[tuple[UUID, int]] = field(default_factory=list)
+    def __post_init__(self):
+        if self.available < 0:
+            raise ValueError("invalid_snapshot")
+
+    def __eq__(self, other):
+        if not isinstance(other, Stock):
+            return NotImplemented
+        return self.id == other.id
+
+    def reserve(self, amount: Units, insufficient_stock: Error) -> Result[None]:
+        if amount.count > self.available:
+            return Result[None].fail(insufficient_stock)
+        self.available -= amount.count
+        self.events.append((self.id, amount.count))
+        return Result[None].ok(None)

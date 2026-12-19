@@ -1,0 +1,7 @@
+from prometheus_client import CollectorRegistry, Counter
+
+def test_count_once():
+    registry = CollectorRegistry()
+    failures = Counter("consumer_failures", "Rejected jobs", registry=registry)
+    failures.inc()
+    assert registry.get_sample_value("consumer_failures_total") == 1

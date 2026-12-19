@@ -46,7 +46,25 @@
           "argocd",
           "lgtm",
           "k6",
-          "nginx"
+          "nginx",
+          "mysql",
+          "sqlite",
+          "cassandra",
+          "clickhouse",
+          "nats-jetstream",
+          "flink",
+          "dynamodb",
+          "qdrant",
+          "pgvector",
+          "envoy",
+          "opentelemetry",
+          "prometheus",
+          "terraform",
+          "hls",
+          "pgbouncer",
+          "loki",
+          "locust",
+          "tls"
         ]
       },
       "description": "Built-in technologies active in the project, drawn strictly from the closed catalog enum."

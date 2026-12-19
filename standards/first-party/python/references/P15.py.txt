@@ -1,0 +1,6 @@
+import subprocess
+import sys
+
+for args in (["ruff", "check", "."], ["ruff", "format", "--check", "."],
+             ["mypy", "--strict", "src"], ["pytest", "-q"]):
+    subprocess.run([sys.executable, "-m", *args], check=True)

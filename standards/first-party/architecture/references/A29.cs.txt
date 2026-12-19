@@ -1,0 +1,10 @@
+static async Task<Delivery> Deliver(IProvider client, Job job, CancellationToken cancellationToken)
+{
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    deadline.CancelAfter(TimeSpan.FromSeconds(2));
+    try { return await client.SubmitAsync(job.Body, job.Id, deadline.Token); }
+    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+    {
+        return Delivery.PendingReconciliation(job.Id);
+    }
+}

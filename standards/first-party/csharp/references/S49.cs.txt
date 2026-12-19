@@ -1,0 +1,30 @@
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+// Core/Identity.Application/Inject.cs. Call once per host at composition.
+public static class Inject
+{
+    public static IServiceCollection AddIdentityApplication(this IServiceCollection services)
+    {
+        services.AddLogging();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IdentityApplicationMetrics>();
+        services.Scan(scan => scan.FromAssemblies(typeof(Inject).Assembly)
+            .AddClasses(c => c.AssignableTo(typeof(IValidator<>)), publicOnly: false)
+            .AsImplementedInterfaces().WithSingletonLifetime());
+
+        services.AddTransient<ICommandHandler<RequestDeactivationCommand, Guid>,
+            RequestDeactivationCommandHandler>();
+        ApplyCommandPipeline<RequestDeactivationCommand, Guid>(services);
+        return services;
+    }
+
+    private static void ApplyCommandPipeline<T, R>(IServiceCollection services)
+        where T : ICommand<R>
+    {
+        services.Decorate<ICommandHandler<T, R>, ValidationCommandHandlerDecorator<T, R>>();
+        services.Decorate<ICommandHandler<T, R>, MetricsCommandHandlerDecorator<T, R>>();
+        services.Decorate<ICommandHandler<T, R>, LoggingCommandHandlerDecorator<T, R>>();
+    }
+}

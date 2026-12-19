@@ -1,0 +1,7 @@
+using Dapper;
+static async Task<IEnumerable<OrderRow>> Page(IDbConnectionFactory factory, Guid tenant, CancellationToken ct)
+{
+    using var db = factory.OpenReadOnly();
+    const string sql = "select id, total from orders where tenant_id = @tenant order by id limit 50";
+    return await db.QueryAsync<OrderRow>(new CommandDefinition(sql, new { tenant }, cancellationToken: ct));
+}

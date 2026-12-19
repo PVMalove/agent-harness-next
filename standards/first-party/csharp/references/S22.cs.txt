@@ -1,0 +1,5 @@
+builder.Services.AddHttpClient<INotifier, ProviderClient>(client =>
+{
+    client.BaseAddress = new Uri("https://notifications.example/");
+    client.Timeout = TimeSpan.FromSeconds(3);
+}).RemoveAllLoggers();

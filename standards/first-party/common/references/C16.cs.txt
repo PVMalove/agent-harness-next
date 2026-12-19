@@ -1,0 +1,13 @@
+using System.Reflection;
+using Xunit;
+public static class WorkerRules
+{
+    public static void Verify(Assembly worker)
+    {
+        var names = worker.GetReferencedAssemblies().Select(item => item.Name).ToArray();
+        Assert.Contains("Store.Observability.Core", names);
+        Assert.DoesNotContain("Store.Observability", names);
+        Assert.DoesNotContain(names, name =>
+            name?.StartsWith("Microsoft.AspNetCore", StringShadowComparison.Ordinal) == true);
+    }
+}

@@ -1,0 +1,9 @@
+public sealed class CheckoutState : MassTransit.SagaStateMachineInstance
+{
+    public Guid CorrelationId { get; set; }
+    public string CurrentState { get; set; } = "";
+    public Guid? TimeoutToken { get; set; }
+    public long ReservationVersion { get; set; }
+    public bool MayRelease(long version) =>
+        CurrentState == "Reserved" && ReservationVersion == version;
+}

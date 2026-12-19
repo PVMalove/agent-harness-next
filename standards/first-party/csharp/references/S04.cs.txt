@@ -1,0 +1,29 @@
+using CSharpFunctionalExtensions;
+
+// Core/Identity.Application/Deactivation/RequestDeactivationCommand.cs
+public sealed record RequestDeactivationCommand(Guid UserId, Guid ActorId) : ICommand<Guid>;
+
+// Core/Identity.Application/Abstractions/IIdentityDeactivationStore.cs
+public interface IIdentityDeactivationStore
+{
+    Task<Result<Guid, DomainError>> RequestDeactivationAsync(
+        Guid userId, Guid actorId, CancellationToken cancellationToken);
+}
+
+// Core/Identity.Application/Deactivation/RequestDeactivationCommandHandler.cs
+public sealed class RequestDeactivationCommandHandler(
+    IIdentityDeactivationStore store,
+    IIdentityProfileCacheInvalidator profiles) : ICommandHandler<RequestDeactivationCommand, Guid>
+{
+    public async Task<Result<Guid, DomainError>> Handle(
+        RequestDeactivationCommand command, CancellationToken cancellationToken)
+    {
+        var pending = await store.RequestDeactivationAsync(
+            command.UserId, command.ActorId, cancellationToken);
+        if (pending.IsFailure)
+            return pending;
+
+        profiles.Invalidate(command.UserId);
+        return pending;
+    }
+}

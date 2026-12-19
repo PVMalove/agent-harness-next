@@ -1,0 +1,8 @@
+builder.Services.AddOptions<DeliveryOptions>()
+    .BindConfiguration("Delivery")
+    .Validate(x => x.BatchSize is > 0 and <= 500, "Invalid batch size")
+    .ValidateOnStart();
+public sealed class DeliveryOptions
+{
+    public int BatchSize { get; init; }
+}

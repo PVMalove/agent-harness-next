@@ -1,0 +1,8 @@
+import asyncio
+
+async def transcribe(job_id, jobs, model):
+    claim = await jobs.claim_and_commit(job_id)
+    if claim is None:
+        return
+    result = await asyncio.to_thread(model.transcribe, claim.local_path)
+    await jobs.complete_if_owner(job_id, claim.epoch, result["text"])

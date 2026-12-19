@@ -1,0 +1,7 @@
+using StackExchange.Redis;
+static Task<bool> Store(IDatabase db, Guid tenant, Guid id, long revision, byte[] body)
+{
+    var key = $"product:v3:{tenant:N}:{id:N}:{revision}";
+    var ttl = TimeSpan.FromSeconds(Random.Shared.Next(45, 61));
+    return db.StringSetAsync(key, body, expiry: ttl);
+}

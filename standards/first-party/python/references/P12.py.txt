@@ -1,0 +1,11 @@
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ORDERS_", secrets_dir="/run/secrets")
+    password: SecretStr
+    host: str
+    def database_url(self) -> URL:
+        return URL.create("postgresql+asyncpg", host=self.host, username="orders",
+                          password=self.password.get_secret_value(), database="orders")

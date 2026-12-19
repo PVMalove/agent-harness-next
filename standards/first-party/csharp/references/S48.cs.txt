@@ -1,0 +1,5 @@
+using Microsoft.Extensions.Hosting;
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHostedService<Relay>();
+await builder.Build().RunAsync();
