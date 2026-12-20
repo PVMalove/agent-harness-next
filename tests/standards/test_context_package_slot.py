@@ -8,22 +8,29 @@ import subprocess
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from harness.context_builder import context_builder as builder
 from harness.memory.policy import parse_policy
+from harness.orchestration import coordinator
 from harness.orchestration.core.constants import (
     CONTEXT_PACKAGE_FIELDS,
     ContextPackageFreshness,
 )
 from harness.orchestration.core.utils import CoordinatorError, JsonObject, _canonical
-from harness.orchestration.ledger.ledger_ops import _write_record
+from harness.orchestration.ledger.ledger_ops import (
+    _load_batch,
+    _load_dispatch,
+    _write_record,
+)
 from harness.orchestration.ledger.lifecycle import (
     BatchRecord,
     DispatchRecord,
     PlanRecord,
 )
+from harness.orchestration.workflow import history
 from harness.orchestration.workflow.context_package import (
     _persist_context_package,
     show_context_package,
@@ -42,6 +49,8 @@ def rule(
     category: str = "common",
     languages: list[str] | None = None,
     technologies: list[str] | None = None,
+    implements: list[str] | None = None,
+    related: list[str] | None = None,
 ) -> Path:
     root = repo / ".harness/standards"
     base = root / category / f"{key}.md"
@@ -50,7 +59,11 @@ def rule(
     extra = ""
     if mode:
         digest = hashlib.sha256(base.read_bytes()).hexdigest()
-        extra = f"overrides: {{id: {key}, mode: {mode}, base_sha256: {digest}}}\n"
+        extra += f"overrides: {{id: {key}, mode: {mode}, base_sha256: {digest}}}\n"
+    if implements is not None:
+        extra += f"implements: [{', '.join(implements)}]\n"
+    if related is not None:
+        extra += f"related: [{', '.join(related)}]\n"
     langs = ", ".join(languages or ["any"])
     techs = ", ".join(technologies or [])
     path.write_text(f"""---
@@ -444,3 +457,294 @@ def test_freshness(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         history._reusable_context_package(repo, repo, legacy_batch, "HEAD", "HEAD")
         == legacy_package
     )
+
+
+def test_build_standards_enforces_catalog_validation_rules(repo: Path) -> None:
+    long_doc = rule(repo, "LONG", "developer")
+    with long_doc.open("a", encoding="utf-8") as stream:
+        stream.write("\n".join(f"- rule line {index}" for index in range(125)) + "\n")
+    with pytest.raises(builder.ContextPackageError, match="exceeding maximum 120"):
+        build(repo)
+    long_doc.unlink()
+    assert set(build(repo).standards["documents"]) == set("ADRT")
+
+    broken_ref = rule(repo, "REF", "developer", implements=["UNKNOWN-STD"])
+    with pytest.raises(
+        builder.ContextPackageError, match="references unknown standard id"
+    ):
+        build(repo)
+
+    rule(repo, "REF", "developer", related=["REF"])
+    with pytest.raises(builder.ContextPackageError, match="must not self-reference"):
+        build(repo)
+    broken_ref.unlink()
+    assert set(build(repo).standards["documents"]) == set("ADRT")
+
+
+def test_create_dispatch_and_validate_dispatch_project_standards_by_role(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    roles_src = repo_root / "harness" / "orchestration" / "roles"
+    skill_src = (
+        repo_root / "skills" / "first-party" / "engineering" / "developer" / "SKILL.md"
+    )
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+    work = tmp_path / "work"
+    work.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["config", "user.name", "Test"],
+        ["config", "user.email", "test@example.org"],
+    ):
+        subprocess.run(["git", *args], cwd=work, check=True)
+    (work / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+    (work / "README.md").write_text("# Readme\n", encoding="utf-8")
+    (work / ".harness").mkdir()
+    (work / ".harness" / "project.json").write_text(
+        json.dumps({"memory": {"enabled": False}, "qa_gate_commands": ["true"]}),
+        encoding="utf-8",
+    )
+    roles_dst = work / ".harness" / "orchestration" / "roles"
+    roles_dst.mkdir(parents=True)
+    for role_name in ("architect", "developer", "code-review", "qa"):
+        shutil.copyfile(roles_src / f"{role_name}.md", roles_dst / f"{role_name}.md")
+    skill_dst = work / ".harness" / "skills" / "developer" / "SKILL.md"
+    skill_dst.parent.mkdir(parents=True)
+    shutil.copyfile(skill_src, skill_dst)
+    for args in (
+        ["add", "-A"],
+        ["commit", "-qm", "seed"],
+        ["branch", "-M", "master"],
+        ["remote", "add", "origin", str(origin)],
+        ["push", "-q", "origin", "master"],
+    ):
+        subprocess.run(["git", *args], cwd=work, check=True)
+
+    # Active offline standards catalog (untracked/local runtime config, memory disabled).
+    (work / ".harness" / "standards.json").write_text(
+        json.dumps({"languages": ["any"]}), encoding="utf-8"
+    )
+    rule(work, "A", "architect")
+    rule(work, "A", "architect", mode="extend")
+    rule(work, "D", "developer")
+    rule(work, "D", "developer", mode="replace")
+    rule(work, "R", "code-review")
+    rule(work, "T", "test-author")
+
+    state_dir = tmp_path / "state"
+    seed_file_ledger(state_dir)
+    worktree = tmp_path / "worktree"
+    branch = "feature/issue-1466-slot-dispatch"
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "-b", branch, str(worktree), "master"],
+        cwd=work,
+        check=True,
+    )
+    approval = {"approved_by": "Tester", "approved_at": "2026-12-20T00:00:00+00:00"}
+
+    def ns(**values: object) -> argparse.Namespace:
+        return argparse.Namespace(repo=str(work), state_dir=str(state_dir), **values)
+
+    batch = coordinator.create_batch(
+        ns(
+            ticket="#1466",
+            branch=branch,
+            worktree=str(worktree),
+            allowed_path=["**"],
+            integration_ref="master",
+            definition_of_done=["project standards into dispatch summaries"],
+            prohibited_change=["secrets"],
+            required_gate=None,
+            dependency=None,
+            expected_file=["services/x.py"],
+            expected_service=["core"],
+            expected_changed_lines=10,
+            expected_context_tokens=None,
+        )
+    )
+    batch_id = batch["batch_id"]
+    coordinator.approve_batch(ns(batch=batch_id, **approval))
+
+    def create_role_dispatch(role: str, *, candidate: str | None = None) -> JsonObject:
+        fields: JsonObject = {
+            "batch": batch_id,
+            "role": role,
+            "runtime": "claude",
+            "purpose": "work",
+            "candidate_commit": candidate,
+            "delta_review_of": None,
+            "model": "sonnet",
+            "effort": "high",
+        }
+        proposal = coordinator.create_dispatch(ns(propose=True, **fields))
+        created = coordinator.create_dispatch(
+            ns(
+                transition_digest=proposal["transition_digest"],
+                **fields,
+                **approval,
+            )
+        )
+        return cast(JsonObject, created["brief"])
+
+    def assert_valid_and_tamper_rejected(dispatch_id: str) -> None:
+        loaded_batch = _load_batch(state_dir, batch_id)
+        loaded_dispatch = _load_dispatch(state_dir, dispatch_id)
+        config = coordinator._config(work)
+        history._validate_dispatch(work, config, state_dir, loaded_batch, loaded_dispatch)
+
+        for mutated_summary in (
+            {
+                key: value
+                for key, value in loaded_dispatch["context_package_summary"].items()
+                if key != "standards"
+            },
+            {
+                **loaded_dispatch["context_package_summary"],
+                "standards": {"documents": {}, "excluded_ids": ["forged"]},
+            },
+        ):
+            forged_dispatch = {
+                **loaded_dispatch,
+                "context_package_summary": mutated_summary,
+            }
+            forged_batch = json.loads(json.dumps(loaded_batch))
+            for entry in forged_batch["dispatches"]:
+                if entry["dispatch_id"] == dispatch_id:
+                    entry["brief_sha256"] = hashlib.sha256(
+                        _canonical(forged_dispatch).encode("utf-8")
+                    ).hexdigest()
+            with pytest.raises(
+                CoordinatorError, match="summary does not match its immutable package"
+            ):
+                history._validate_dispatch(
+                    work, config, state_dir, forged_batch, forged_dispatch
+                )
+
+    def start_dispatch(brief: JsonObject) -> None:
+        launched = coordinator.send_dispatch(
+            ns(
+                dispatch=brief["dispatch_id"],
+                adapter=None,
+                adapter_arg=None,
+                checkout=None,
+            )
+        )
+        coordinator.self_report_dispatch(
+            ns(
+                dispatch=brief["dispatch_id"],
+                model="sonnet",
+                worktree=launched["worker_worktree"],
+            )
+        )
+
+    def submit_and_accept(brief: JsonObject, report: JsonObject) -> None:
+        staging = Path(brief["report_staging_path"])
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        staging.write_text(json.dumps(report), encoding="utf-8")
+        coordinator.submit_report(ns(file=str(staging)))
+        coordinator.decide_batch(
+            ns(batch=batch_id, decision="accept", note=None, **approval)
+        )
+
+    architect_brief = create_role_dispatch("architect")
+    architect_standards = architect_brief["context_package_summary"]["standards"]
+    assert list(architect_standards["documents"]) == ["A"]
+    assert architect_standards["excluded_ids"] == []
+    architect_body = architect_standards["documents"]["A"]["effective_markdown"]
+    assert (
+        architect_body.index("base input")
+        < architect_body.index(LOCAL_PRIORITY_MARKER)
+        < architect_body.index("extend input")
+    )
+    assert_valid_and_tamper_rejected(architect_brief["dispatch_id"])
+
+    start_dispatch(architect_brief)
+    submit_and_accept(
+        architect_brief,
+        {
+            "dispatch_id": architect_brief["dispatch_id"],
+            "ticket": architect_brief["ticket"],
+            "role": "architect",
+            "outcome": "completed",
+            "output": "plan ready",
+            "commit_sha": "not applicable — read-only role",
+            "changed_files": [],
+            "checks_run": [
+                {"command": command, "result": "pass", "evidence": "n/a"}
+                for command in architect_brief["verification_commands"]
+            ],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {"status": "none", "details": ""},
+            "next_coordinator_action": "accept",
+            "report_language": "ru",
+            "commit_plan": [
+                {
+                    "id": "impl",
+                    "summary": "implement change",
+                    "expected_paths": ["services/x.py"],
+                    "covers": [1],
+                }
+            ],
+        },
+    )
+
+    developer_brief = create_role_dispatch("developer")
+    developer_standards = developer_brief["context_package_summary"]["standards"]
+    assert list(developer_standards["documents"]) == ["D"]
+    assert developer_standards["excluded_ids"] == []
+    developer_body = developer_standards["documents"]["D"]["effective_markdown"]
+    assert (
+        LOCAL_PRIORITY_MARKER in developer_body
+        and "replace input" in developer_body
+        and "base input" not in developer_body
+    )
+    assert_valid_and_tamper_rejected(developer_brief["dispatch_id"])
+
+    start_dispatch(developer_brief)
+    service_file = worktree / "services" / "x.py"
+    service_file.parent.mkdir(parents=True, exist_ok=True)
+    service_file.write_text("value = 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "services/x.py"], cwd=worktree, check=True)
+    subprocess.run(["git", "commit", "-qm", "feat: add service"], cwd=worktree, check=True)
+    candidate = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=worktree, text=True
+    ).strip()
+    submit_and_accept(
+        developer_brief,
+        {
+            "dispatch_id": developer_brief["dispatch_id"],
+            "ticket": developer_brief["ticket"],
+            "role": "developer",
+            "outcome": "completed",
+            "output": "implemented",
+            "commit_sha": candidate,
+            "changed_files": ["services/x.py"],
+            "commit_map": [{"commit_sha": candidate, "plan_entry_id": "impl"}],
+            "checks_run": [
+                {"command": command, "result": "pass", "evidence": "n/a"}
+                for command in developer_brief["verification_commands"]
+            ],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {"status": "none", "details": ""},
+            "next_coordinator_action": "accept",
+            "report_language": "ru",
+        },
+    )
+    coordinator.assess_risk(
+        ns(
+            batch=batch_id,
+            candidate_commit=candidate,
+            base_commit=None,
+            changed_file=["services/x.py"],
+            developer_trigger=["transactions"],
+        )
+    )
+
+    review_brief = create_role_dispatch("code-review", candidate=candidate)
+    assert review_brief["context_package_summary"]["review_focus"] is True
+    review_standards = review_brief["context_package_summary"]["standards"]
+    assert list(review_standards["documents"]) == ["R"]
+    assert review_standards["excluded_ids"] == []
+    assert_valid_and_tamper_rejected(review_brief["dispatch_id"])

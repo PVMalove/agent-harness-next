@@ -25,9 +25,9 @@ from ..memory.search import select_pointers
 from ..repo_map.contract import validation_error as repo_map_validation_error
 from ..repo_map.policy import RepoMapPolicy, load_policy, path_allowed
 from ..repo_map.policy import matches as _repo_map_matches
-from ..standards.config import StandardsError, active_technologies, load_config
-from ..standards.model import TIER_ORDER, discover_standard_files, parse_document_file
-from ..standards.resolver import resolve_standards
+from ..standards.config import StandardsError, active_technologies
+from ..standards.model import TIER_ORDER
+from ..standards.validate import load_and_validate_catalog
 from ..token_estimator import TOKEN_ESTIMATOR_VERSION
 from ..token_estimator import estimate_tokens as estimate_tokens
 
@@ -765,31 +765,23 @@ def _keywords_for(paths: list[str]) -> set[str]:
 
 
 def build_standards(repo: Path) -> StandardsSlot:
-    root = repo / ".harness/standards"
     try:
-        config = load_config(repo)
-        paths, issues = discover_standard_files(root)
-        documents = []
-        for path in paths:
-            doc, errors = parse_document_file(path, standards_root=root, config=config)
-            issues.extend(errors)
-            if doc:
-                documents.append(doc)
-        result = resolve_standards(documents)
+        config, resolved, report = load_and_validate_catalog(repo)
     except (StandardsError, OSError, UnicodeError) as exc:
         raise ContextPackageError(
             str(exc), remedy="check the local standards catalog"
         ) from exc
-    for issue in [*issues, *result.errors]:
-        if issue.severity == "error":
-            raise ContextPackageError(
-                f"{issue.path}: {issue.message}", remedy="fix the standards catalog"
-            )
+    if report.errors:
+        issue = report.errors[0]
+        location = f"{issue.path}: " if issue.path else ""
+        raise ContextPackageError(
+            f"{location}{issue.message}", remedy="fix the standards catalog"
+        )
     selected = {}
     removable = []
     tokens = 0
     audiences: dict[str, list[str]] = {}
-    for item in sorted(result.resolved, key=lambda d: (TIER_ORDER[d.tier], d.id)):
+    for item in sorted(resolved, key=lambda d: (TIER_ORDER[d.tier], d.id)):
         if TIER_ORDER[item.tier] > TIER_ORDER[config.scale_profile]:
             continue
         if "any" not in item.languages and not set(config.languages).intersection(

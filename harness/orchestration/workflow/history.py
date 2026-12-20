@@ -13,7 +13,12 @@ import re
 from pathlib import Path
 from typing import cast
 
-from harness.context_builder.context_builder import ContextPackageError, build_standards
+from harness.context_builder.context_builder import (
+    ContextPackageError,
+    StandardsSlot,
+    build_standards,
+    project_standards,
+)
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
@@ -360,6 +365,28 @@ def _review_context_summary(
         },
         "related_tests": tests,
     }
+
+
+def _dispatch_context_summary(
+    package: JsonObject,
+    *,
+    role: str,
+    review_focus: bool = False,
+    review_scope: list[str] | None = None,
+    carried: JsonObject | None = None,
+) -> JsonObject:
+    """Build the dispatch brief's Context Package summary for one role."""
+    summary = (
+        _review_context_summary(package, review_scope or [], carried or {})
+        if review_focus
+        else _context_package_summary(package)
+    )
+    raw_standards = package.get("standards")
+    if isinstance(raw_standards, dict) and raw_standards:
+        summary["standards"] = project_standards(
+            cast(StandardsSlot, raw_standards), role
+        )
+    return summary
 
 
 def _context_package_quality_warning(package: JsonObject) -> JsonObject | None:
@@ -1683,16 +1710,16 @@ def _validate_dispatch(
             )
         summary = dispatch.get("context_package_summary")
         if summary is not None:
-            expected_summary = (
-                _review_context_summary(
-                    package,
-                    dispatch["review_scope"],
-                    dispatch.get("carried_items") or {},
-                )
-                if dispatch["role"] == "code-review"
-                and isinstance(summary, dict)
-                and summary.get("review_focus") is True
-                else _context_package_summary(package)
+            expected_summary = _dispatch_context_summary(
+                package,
+                role=dispatch["role"],
+                review_focus=(
+                    dispatch["role"] == "code-review"
+                    and isinstance(summary, dict)
+                    and summary.get("review_focus") is True
+                ),
+                review_scope=dispatch["review_scope"],
+                carried=dispatch.get("carried_items") or {},
             )
             if summary != expected_summary:
                 raise CoordinatorError(

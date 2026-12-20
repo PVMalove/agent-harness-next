@@ -18,7 +18,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast
 
-from harness.context_builder.context_builder import project_standards
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
 from harness.fmea.ids import FmeaId
 from harness.orchestration import (
@@ -136,8 +135,7 @@ from harness.orchestration.workflow.history import (
     _accepted_qa_for_candidate,
     _context_package_freshness,
     _context_package_quality_warning,
-    _context_package_summary,
-    _review_context_summary,
+    _dispatch_context_summary,
     _context_package_tier,
     _current_developer_candidate,
     _effective_base,
@@ -1785,18 +1783,19 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 stale_after // 3,
             ),
         )
-        context_summary = None
-        if context_package is not None:
-            if is_review_work and delta_review_of is None and delta_scope is None:
-                context_summary = _review_context_summary(
-                    context_package, review_scope, carried
-                )
-            else:
-                context_summary = _context_package_summary(context_package)
-            if context_package.get("standards"):
-                context_summary["standards"] = project_standards(
-                    context_package["standards"], role_name
-                )
+        context_summary = (
+            _dispatch_context_summary(
+                context_package,
+                role=role_name,
+                review_focus=(
+                    is_review_work and delta_review_of is None and delta_scope is None
+                ),
+                review_scope=review_scope,
+                carried=carried,
+            )
+            if context_package is not None
+            else None
+        )
         brief: JsonObject = {
             "dispatch_id": dispatch_id,
             "batch_id": batch["batch_id"],
