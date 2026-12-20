@@ -60,7 +60,9 @@ def repo(tmp_path: Path) -> Path:
     rule(tmp_path, "D", "developer", mode="replace")
     rule(tmp_path, "R", "code-review")
     rule(tmp_path, "T", "test-author")
-    (tmp_path / ".harness/standards.json").write_text(json.dumps({"languages": ["any"]}))
+    (tmp_path / ".harness/standards.json").write_text(
+        json.dumps({"languages": ["any"]})
+    )
     return tmp_path
 
 
@@ -92,3 +94,19 @@ def test_offline(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             )
         if key == "D":
             assert "replace input" in body and "base input" not in body
+
+
+def test_budget(repo: Path) -> None:
+    (repo / ".harness/standards.json").write_text('{"scale_profile":"highload"}')
+    for key, tier in zip("HPZ", ("highload", "production", "core"), strict=True):
+        path = rule(repo, key, "developer", tier)
+        with path.open("a") as stream:
+            stream.write("validate input " * 3000)
+    slot = build(repo).standards
+    assert slot["excluded_ids"] == ["H", "P", "Z"]
+    assert set(slot["documents"]) == set("ADRT")
+    (repo / ".harness/standards.json").write_text(
+        '{"context_package":{"max_tokens":1}}'
+    )
+    with pytest.raises(builder.ContextPackageError, match="local"):
+        build(repo)

@@ -33,6 +33,7 @@ from ..token_estimator import estimate_tokens as estimate_tokens
 
 
 class StandardsSlot(TypedDict, total=False):
+    excluded_ids: list[str]
     documents: dict[str, dict[str, str]]
     audiences: dict[str, list[str]]
 
@@ -785,6 +786,8 @@ def build_standards(repo: Path) -> StandardsSlot:
                 f"{issue.path}: {issue.message}", remedy="fix the standards catalog"
             )
     selected = {}
+    removable = []
+    tokens = 0
     audiences: dict[str, list[str]] = {}
     for item in sorted(result.resolved, key=lambda d: (TIER_ORDER[d.tier], d.id)):
         if TIER_ORDER[item.tier] > TIER_ORDER[config.scale_profile]:
@@ -797,13 +800,38 @@ def build_standards(repo: Path) -> StandardsSlot:
             item.technologies
         ):
             continue
+        cost = estimate_tokens(item.effective_markdown)
+        tokens += cost
+        if item.local_document is None:
+            removable.append((item.id, cost))
         selected[item.id] = {
             "effective_markdown": item.effective_markdown,
             "effective_sha256": item.effective_sha256,
         }
         for role in item.audience:
             audiences.setdefault(role, []).append(item.id)
-    return {"documents": selected, "audiences": audiences} if selected else {}
+    if not selected:
+        return {}
+    excluded = []
+    limit = config.context_package.max_tokens
+    while tokens > limit and removable:
+        key, cost = removable.pop()
+        excluded.append(key)
+        del selected[key]
+        tokens -= cost
+    if tokens > limit:
+        raise ContextPackageError(
+            f"local standards require {tokens} tokens, exceeding context_package.max_tokens={limit}",
+            remedy="shorten local standards or raise the standards token limit",
+        )
+    return {
+        "documents": selected,
+        "audiences": {
+            role: [key for key in ids if key in selected]
+            for role, ids in audiences.items()
+        },
+        "excluded_ids": excluded,
+    }
 
 
 def project_standards(slot: StandardsSlot, role: str) -> StandardsSlot:
