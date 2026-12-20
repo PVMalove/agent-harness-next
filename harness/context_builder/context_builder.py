@@ -1,7 +1,7 @@
 """Детерминированный построитель контекстного пакета (Context Package) без LLM для пары коммитов base/candidate.
 
 Родственный модуль для gate_runner.py: считывает состояние репозитория на двух зафиксированных коммитах
-(через git plumbing, никогда не обращаясь к рабочему дереву) и возвращает единую неизменяемую,
+(через git plumbing, кроме локального каталога стандартов) и возвращает единую неизменяемую,
 воспроизводимую структуру: точный diff, ограниченный набор начальных файлов с обоснованием выбора,
 граф зависимостей и ссылок, сигнатуры файлов из Repo Map CLI, связанные тесты, краткие карточки
 прецедентов ADR и хэш каждого включённого файла.
@@ -17,7 +17,7 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 from ..errors import HarnessError
 from ..fmea.ids import FmeaId
@@ -25,8 +25,17 @@ from ..memory.search import select_pointers
 from ..repo_map.contract import validation_error as repo_map_validation_error
 from ..repo_map.policy import RepoMapPolicy, load_policy, path_allowed
 from ..repo_map.policy import matches as _repo_map_matches
+from ..standards.config import StandardsError, active_technologies
+from ..standards.model import TIER_ORDER
+from ..standards.validate import load_and_validate_catalog
 from ..token_estimator import TOKEN_ESTIMATOR_VERSION
 from ..token_estimator import estimate_tokens as estimate_tokens
+
+
+class StandardsSlot(TypedDict, total=False):
+    excluded_ids: list[str]
+    documents: dict[str, dict[str, str]]
+    audiences: dict[str, list[str]]
 
 
 class ContextPackageError(HarnessError):
@@ -104,6 +113,7 @@ class ContextPackage:
     schema_version: int = 5
     goal: str = ""
     definition_of_done: list[str] = field(default_factory=list)
+    standards: StandardsSlot = field(default_factory=StandardsSlot)
     memory: dict[str, object] = field(default_factory=dict)
     parser: str = "path-only"
     parser_provenance: dict[str, object] | None = None
@@ -537,7 +547,9 @@ def _select_starting_files(
         path: f"changed in diff ({status})" for path, status in changed
     }
     required = required or []
-    reasons.update({path: "explicit read input at pinned snapshot" for path in required})
+    reasons.update(
+        {path: "explicit read input at pinned snapshot" for path in required}
+    )
     ordered: list[str] = [*required, *sorted(set(reasons) - set(required))]
 
     if len(ordered) > max_files:
@@ -752,6 +764,79 @@ def _keywords_for(paths: list[str]) -> set[str]:
     return keywords
 
 
+def build_standards(repo: Path) -> StandardsSlot:
+    try:
+        config, resolved, report = load_and_validate_catalog(repo)
+    except (StandardsError, OSError, UnicodeError) as exc:
+        raise ContextPackageError(
+            str(exc), remedy="check the local standards catalog"
+        ) from exc
+    if report.errors:
+        issue = report.errors[0]
+        location = f"{issue.path}: " if issue.path else ""
+        raise ContextPackageError(
+            f"{location}{issue.message}", remedy="fix the standards catalog"
+        )
+    selected = {}
+    removable = []
+    tokens = 0
+    audiences: dict[str, list[str]] = {}
+    for item in sorted(resolved, key=lambda d: (TIER_ORDER[d.tier], d.id)):
+        if TIER_ORDER[item.tier] > TIER_ORDER[config.scale_profile]:
+            continue
+        if "any" not in item.languages and not set(config.languages).intersection(
+            item.languages
+        ):
+            continue
+        if item.technologies and not active_technologies(config).intersection(
+            item.technologies
+        ):
+            continue
+        cost = estimate_tokens(item.effective_markdown)
+        tokens += cost
+        if item.local_document is None:
+            removable.append((item.id, cost))
+        selected[item.id] = {
+            "effective_markdown": item.effective_markdown,
+            "effective_sha256": item.effective_sha256,
+        }
+        for role in item.audience:
+            audiences.setdefault(role, []).append(item.id)
+    if not selected:
+        return {}
+    excluded = []
+    limit = config.context_package.max_tokens
+    while tokens > limit and removable:
+        key, cost = removable.pop()
+        excluded.append(key)
+        del selected[key]
+        tokens -= cost
+    if tokens > limit:
+        raise ContextPackageError(
+            f"local standards require {tokens} tokens, exceeding context_package.max_tokens={limit}",
+            remedy="shorten local standards or raise the standards token limit",
+        )
+    return {
+        "documents": selected,
+        "audiences": {
+            role: [key for key in audiences[role] if key in selected]
+            for role in sorted(audiences)
+        },
+        "excluded_ids": excluded,
+    }
+
+
+def project_standards(slot: StandardsSlot, role: str) -> StandardsSlot:
+    if not slot:
+        return {}
+    documents = slot.get("documents", {})
+    ids = slot.get("audiences", {}).get(role, [])
+    return {
+        "documents": {key: documents[key] for key in ids if key in documents},
+        "excluded_ids": list(slot.get("excluded_ids", [])),
+    }
+
+
 def build_context_package(
     repository: Path,
     base_commit: str,
@@ -774,8 +859,8 @@ def build_context_package(
 ) -> ContextPackage:
     """Собрать неизменяемый Context Package для пары коммитов `base_commit`..`candidate_commit`.
 
-    Считывает состояние репозитория только через историю Git (`git show`/`git diff`/`git ls-tree`),
-    гарантируя воспроизводимость независимо от локального рабочего дерева. Граф зависимостей и сигнатуры
+    Считывает код только через историю Git (`git show`/`git diff`/`git ls-tree`),
+    гарантируя воспроизводимость для кода. Стандарты берёт из локального каталога. Граф зависимостей и сигнатуры
     файлов берутся из валидированного JSON Repo Map CLI. При превышении лимитов размера или токенов
     возбуждает `ContextPackageError`.
     """
@@ -1000,6 +1085,8 @@ def build_context_package(
         ),
     ]
 
+    standards = build_standards(repository)
+
     def render_payload(section: dict[str, object]) -> str:
         return "\n".join(
             [
@@ -1008,6 +1095,7 @@ def build_context_package(
                         "goal": goal,
                         "definition_of_done": definition_of_done or [],
                         "memory": section,
+                        **({"standards": standards} if standards else {}),
                     },
                     ensure_ascii=False,
                     sort_keys=True,
@@ -1119,6 +1207,7 @@ def build_context_package(
         goal=goal,
         definition_of_done=list(definition_of_done or []),
         memory=frozen_memory,
+        standards=standards,
         parser=parser,
         parser_provenance=parser_provenance,
         token_estimator_version=TOKEN_ESTIMATOR_VERSION,
