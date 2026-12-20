@@ -46,6 +46,14 @@ Change only the files the task needs. When the ticket has `## Relevant Files (Di
 human's approval first. Do not refactor, reformat or "improve" adjacent code. When the task needs a
 change outside its scope, ask the human; when no human can answer, report it as a blocker.
 
+**Engineering standards**
+
+In a dispatch, use Context Package standards first. Stay within package boundaries and
+ask the coordinator for missing required evidence. In interactive work, start with
+`.harness/standards/INDEX.md` and use `harness standards search` with project filters.
+Read effective documents with local overrides. Keep historical memory separate.
+If the library is absent, follow project rules. Give theory-only guidance as a warning only.
+
 ## Implementation
 
 Agree the requirement and the public seam with the human before the first test, then use `/tdd` at

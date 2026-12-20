@@ -40,6 +40,14 @@ around the boundary and its callers. Gather only evidence that distinguishes the
 again only when a clarified requirement changes the subject. Past decisions suggest options;
 their status and current applicability must support any recommendation.
 
+**Engineering standards**
+
+In a dispatch, use Context Package standards first. Stay within package boundaries and
+ask the coordinator for missing required evidence. In interactive work, start with
+`.harness/standards/INDEX.md` and use `harness standards search` with project filters.
+Read effective documents with local overrides. Keep historical memory separate.
+If the library is absent, follow project rules. Give theory-only guidance as a warning only.
+
 ## 3. Compare options
 
 Compare viable boundaries, their interfaces, ownership, dependencies, reversibility and testing

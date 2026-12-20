@@ -38,6 +38,17 @@ Standards axis, apply the repository's documented standards and the smell baseli
 `code-review` skill, installed as `.harness/skills/code-review/references/smell-baseline.md`; the
 baseline states how it yields to a documented standard.
 
+**Engineering standards**
+
+In a dispatch, use Context Package standards first. Stay within package boundaries and
+ask the coordinator for missing required evidence. In interactive work, start with
+`.harness/standards/INDEX.md` and use `harness standards search` with project filters.
+Read effective documents with local overrides. Keep historical memory separate.
+If the library is absent, follow project rules. Give theory-only guidance as a warning only.
+Apply C06 and C09 with cited sources on the Standards axis. Keep Spec separate and
+retain the smell baseline even without the library. Review is read-only. Never edit
+files or rebuild the index.
+
 For a completed full review, return `review.spec.criteria` in the same order as the brief's
 `definition_of_done`. Each row holds `criterion` (the original text), `status` (`met`,
 `missing`, or `unverified`), and `evidence` (a test result, a code reference at the candidate

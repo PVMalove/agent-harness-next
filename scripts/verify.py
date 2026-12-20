@@ -46,6 +46,7 @@ from harness.gate_runner.gate_runner import (
 )
 from harness.gate_runner.junit import failed_nodeids
 from harness.gate_runner.stage_evidence import StageEvidenceError
+from harness.standards import config as standards_config
 from harness.storage import storage_path
 from scripts.verification.cache import (
     COLD_ENV,
@@ -169,6 +170,27 @@ def _check_global_skills() -> None:
     )
 
 
+def check_standards_schema(schema: Mapping[str, object]) -> None:
+    """Keep editor filter choices aligned with the runtime catalog."""
+    properties = schema["properties"]
+    if not isinstance(properties, dict):
+        raise ValueError("Missing standards properties")
+    for key, values in (
+        ("languages", standards_config.KNOWN_LANGUAGES),
+        ("technologies", standards_config.KNOWN_TECHNOLOGIES),
+        ("architecture", standards_config.KNOWN_ARCHITECTURES),
+        ("scale_profile", standards_config.KNOWN_SCALE_PROFILES),
+    ):
+        field = properties[key]
+        multiple = key in {"languages", "technologies"}
+        choices = field["items"] if multiple else field
+        if sorted(choices["enum"]) != sorted(values):
+            raise ValueError(f"Standards schema differs from config for {key}")
+        for value in values:
+            if standards_config.validate_config({key: [value] if multiple else value}):
+                raise ValueError(f"Standards config rejects {key} value {value}")
+
+
 def _check_documentation() -> None:
     """Проверить согласованность документации, шаблонов и постоянных инструкций."""
     check_diagram_previews()
@@ -189,6 +211,7 @@ def _check_documentation() -> None:
     check_instructions_enumeration()
     check_site_links()
     check_schema_docs()
+    check_standards_schema(json.loads((ROOT / "harness/project/standards.schema.json").read_bytes()))
     check_engineering_override_docs_sync()
     check_engineering_additions_docs_sync()
     check_engineering_suite_summary_sync()
