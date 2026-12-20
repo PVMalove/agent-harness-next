@@ -49,7 +49,11 @@ what counts as scope creep; pass them to the Spec axis.
 
 ### 3. Identify the standards sources
 
-Anything in the repo that documents how code should be written, such as `CODING_STANDARDS.md` or `CONTRIBUTING.md`.
+Use the active standards library first; if it is absent, fall back to anything in the repo that documents how code should be written, such as `CODING_STANDARDS.md` or `CONTRIBUTING.md`.
+
+**Engineering standards**
+
+In a dispatch, use Context Package standards first. Ask the coordinator for missing evidence within package boundaries. Otherwise use `.harness/standards/INDEX.md` and filtered `harness standards search` with local overrides. If the library is absent, follow project rules and retain the smell baseline. Keep historical memory separate. Apply C06 (`C06-standards-review-checklist.md`) and C09 (`C09-observability-checklist.md`) on the Standards axis only, separate from Spec. Treat theory-only as a warning only. Stay read-only. Never rebuild the index.
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** — a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Read `references/smell-baseline.md` before launching the Standards axis: it states how the baseline yields to the repo's standards. Like any standard here, skip anything tooling already enforces.
 
@@ -60,6 +64,7 @@ Launch the `code-review-standards` and `code-review-spec` subagents defined in `
 **`code-review-standards` prompt** — include:
 
 - The full diff command and commit list.
+- Applicable C06 (`C06-standards-review-checklist.md`) and C09 (`C09-observability-checklist.md`) rules and their effective sources from step 3.
 - The list of standards-source files you found in step 3, **plus `references/smell-baseline.md`** pasted in full — the sub-agent has no other access to it.
 
 **`code-review-spec` prompt** — include:

@@ -104,6 +104,7 @@
     ]
   },
   "standards-core": {
+    "skills": ["first-party/engineering/standards"],
     "description": "Opt-in normative standards core: architecture, common technology standards, templates, and standards.schema.json.",
     "standards": [
       "first-party/architecture",

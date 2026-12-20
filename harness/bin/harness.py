@@ -401,16 +401,26 @@ def write_snapshot(
 
 
 def prune_empty_skill_directories(repo: Path) -> None:
-    """Удалить пустые директории скиллов верхнего уровня, оставшиеся после удаления управляемых скиллов."""
+    """Удалить пустые директории скиллов (включая вложенные), оставшиеся после удаления управляемых скиллов."""
     root = repo / ".harness/skills"
     if not root.is_dir():
         return
     for directory in root.iterdir():
-        if directory.is_dir() and not directory.is_symlink():
+        if not directory.is_dir() or directory.is_symlink():
+            continue
+        for subdir in sorted(
+            (p for p in directory.rglob("*") if p.is_dir() and not p.is_symlink()),
+            key=lambda p: len(p.parts),
+            reverse=True,
+        ):
             try:
-                directory.rmdir()
+                subdir.rmdir()
             except OSError:
                 pass
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
 
 
 REPO_MAP_REGISTRY_REL = Path(
