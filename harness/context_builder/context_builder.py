@@ -827,16 +827,22 @@ def build_standards(repo: Path) -> StandardsSlot:
     return {
         "documents": selected,
         "audiences": {
-            role: [key for key in ids if key in selected]
-            for role, ids in audiences.items()
+            role: [key for key in audiences[role] if key in selected]
+            for role in sorted(audiences)
         },
         "excluded_ids": excluded,
     }
 
 
 def project_standards(slot: StandardsSlot, role: str) -> StandardsSlot:
+    if not slot:
+        return {}
+    documents = slot.get("documents", {})
     ids = slot.get("audiences", {}).get(role, [])
-    return {"documents": {key: slot["documents"][key] for key in ids}}
+    return {
+        "documents": {key: documents[key] for key in ids if key in documents},
+        "excluded_ids": list(slot.get("excluded_ids", [])),
+    }
 
 
 def build_context_package(

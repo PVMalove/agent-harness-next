@@ -1,37 +1,70 @@
-import importlib
+import argparse
 import hashlib
+import importlib
 import json
+import shutil
 import socket
 import subprocess
+import urllib.request
+import uuid
 from pathlib import Path
 
 import pytest
 
 from harness.context_builder import context_builder as builder
+from harness.memory.policy import parse_policy
+from harness.orchestration.core.constants import (
+    CONTEXT_PACKAGE_FIELDS,
+    ContextPackageFreshness,
+)
+from harness.orchestration.core.utils import CoordinatorError, JsonObject, _canonical
+from harness.orchestration.ledger.ledger_ops import _write_record
+from harness.orchestration.ledger.lifecycle import (
+    BatchRecord,
+    DispatchRecord,
+    PlanRecord,
+)
+from harness.orchestration.workflow.context_package import (
+    _persist_context_package,
+    show_context_package,
+)
 from harness.standards.model import LOCAL_PRIORITY_MARKER
+from tests.orchestration.legacy_state import seed_file_ledger
 
 
-def rule(repo: Path, key: str, role: str, tier: str = "core", mode: str = "") -> Path:
+def rule(
+    repo: Path,
+    key: str,
+    role: str,
+    tier: str = "core",
+    mode: str = "",
+    *,
+    category: str = "common",
+    languages: list[str] | None = None,
+    technologies: list[str] | None = None,
+) -> Path:
     root = repo / ".harness/standards"
-    base = root / "common" / f"{key}.md"
+    base = root / category / f"{key}.md"
     path = root / "local" / base.name if mode else base
     path.parent.mkdir(parents=True, exist_ok=True)
     extra = ""
     if mode:
         digest = hashlib.sha256(base.read_bytes()).hexdigest()
         extra = f"overrides: {{id: {key}, mode: {mode}, base_sha256: {digest}}}\n"
+    langs = ", ".join(languages or ["any"])
+    techs = ", ".join(technologies or [])
     path.write_text(f"""---
 id: {key}
 title: Validate input
 audience: [{role}]
-languages: [any]
-technologies: []
+languages: [{langs}]
+technologies: [{techs}]
 tier: {tier}
 maturity: theory-only
 evidence: []
 {extra}---
 ## Additional Rules
-Validate {mode or 'base'} input.
+Validate {mode or "base"} input.
 """)
     return path
 
@@ -60,6 +93,9 @@ def repo(tmp_path: Path) -> Path:
     rule(tmp_path, "D", "developer", mode="replace")
     rule(tmp_path, "R", "code-review")
     rule(tmp_path, "T", "test-author")
+    (tmp_path / ".harness/project.json").write_text(
+        json.dumps({"memory": {"enabled": False}})
+    )
     (tmp_path / ".harness/standards.json").write_text(
         json.dumps({"languages": ["any"]})
     )
@@ -75,16 +111,27 @@ def test_offline(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.fail("unexpected network or memory search")
 
     monkeypatch.setattr(socket.socket, "connect", forbidden)
+    monkeypatch.setattr(socket, "create_connection", forbidden)
+    monkeypatch.setattr(urllib.request, "urlopen", forbidden)
     monkeypatch.setattr(
         importlib.import_module("harness.memory.search"), "search_candidates", forbidden
     )
-    slot = build(repo).standards
-    assert slot == build(repo).standards
+    rule(repo, "P1", "developer", tier="production")
+    rule(repo, "CS", "developer", category="csharp", languages=["csharp"])
+    rule(repo, "PG", "developer", technologies=["postgresql"])
+    first = build(repo)
+    second = build(repo)
+    slot = first.standards
+    assert slot == second.standards
+    assert first.to_json() == second.to_json()
+    assert set(slot["documents"]) == set("ADRT")
+    assert builder.project_standards({}, "developer") == {}
     for role, key in zip(
         ("architect", "developer", "code-review", "test-author"), "ADRT", strict=True
     ):
         view = builder.project_standards(slot, role)
         assert list(view["documents"]) == [key]
+        assert view["excluded_ids"] == []
         body = view["documents"][key]["effective_markdown"]
         if key == "A":
             assert (
@@ -93,7 +140,166 @@ def test_offline(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 < body.index("extend input")
             )
         if key == "D":
-            assert "replace input" in body and "base input" not in body
+            assert (
+                LOCAL_PRIORITY_MARKER in body
+                and "replace input" in body
+                and "base input" not in body
+            )
+
+    policy = parse_policy(
+        {
+            "memory": {"enabled": False},
+            "memory_policy": {
+                "source_types": [
+                    "adr",
+                    "glossary",
+                    "task_archive",
+                    "qa_finding",
+                    "ledger",
+                    "completion_report",
+                ],
+                "allow_paths": ["docs/adr/*.md"],
+                "redact_rules": [],
+                "min_similarity": 0.0,
+                "top_k": 5,
+                "max_tokens": 1000,
+            },
+        }
+    )
+    assert not policy.active
+    with pytest.raises(ValueError, match="unsupported source type"):
+        parse_policy(
+            {
+                "memory": {"enabled": False},
+                "memory_policy": {
+                    "source_types": ["standards"],
+                    "allow_paths": [".harness/standards/**/*.md"],
+                    "redact_rules": [],
+                    "min_similarity": 0.0,
+                    "top_k": 5,
+                    "max_tokens": 1000,
+                },
+            }
+        )
+
+    shutil.rmtree(repo / ".harness/standards")
+    without_standards = build(repo)
+    assert without_standards.standards == {}
+    assert first.size_bytes > without_standards.size_bytes
+    assert first.estimated_tokens > without_standards.estimated_tokens
+
+
+def test_persist_and_show_context_package_projects_after_hash_check(
+    repo: Path, tmp_path: Path
+) -> None:
+    snapshot = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    root = tmp_path / "state"
+    ledger = seed_file_ledger(root)
+    batch_id = f"batch-{uuid.uuid4()}"
+    batch: JsonObject = {
+        "batch_id": batch_id,
+        "state": "planned",
+        "base_commit": snapshot,
+        "goal": "standards slot",
+        "definition_of_done": [],
+        "context_packages": [],
+    }
+    package = _persist_context_package(
+        repo,
+        root,
+        ledger,
+        batch,
+        role="shared",
+        snapshot=snapshot,
+        inclusion_reason="test",
+    )
+    assert set(package) == CONTEXT_PACKAGE_FIELDS | {"standards"}
+    _write_record(ledger, PlanRecord.from_dict({"batch_id": batch_id}))
+    _write_record(ledger, BatchRecord.from_dict(batch))
+    package_sha = hashlib.sha256(_canonical(package).encode("utf-8")).hexdigest()
+    for role, expected_id in (
+        ("architect", "A"),
+        ("developer", "D"),
+        ("code-review", "R"),
+    ):
+        dispatch_id = f"dispatch-{uuid.uuid4()}"
+        _write_record(
+            ledger,
+            DispatchRecord.from_dict(
+                {
+                    "dispatch_id": dispatch_id,
+                    "batch_id": batch_id,
+                    "state": "working",
+                    "role": role,
+                    "context_package_id": package["context_package_id"],
+                    "context_package_sha256": package_sha,
+                }
+            ),
+        )
+        full = show_context_package(
+            argparse.Namespace(
+                repo=str(repo),
+                state_dir=str(root),
+                dispatch=dispatch_id,
+                section=None,
+            )
+        )
+        section = show_context_package(
+            argparse.Namespace(
+                repo=str(repo),
+                state_dir=str(root),
+                dispatch=dispatch_id,
+                section="standards",
+            )
+        )
+        assert list(full["standards"]["documents"]) == [expected_id]
+        assert section["standards"] == full["standards"]
+    bad_dispatch_id = f"dispatch-{uuid.uuid4()}"
+    _write_record(
+        ledger,
+        DispatchRecord.from_dict(
+            {
+                "dispatch_id": bad_dispatch_id,
+                "batch_id": batch_id,
+                "state": "working",
+                "role": "developer",
+                "context_package_id": package["context_package_id"],
+                "context_package_sha256": "0" * 64,
+            }
+        ),
+    )
+    with pytest.raises(CoordinatorError, match="hash does not match"):
+        show_context_package(
+            argparse.Namespace(
+                repo=str(repo),
+                state_dir=str(root),
+                dispatch=bad_dispatch_id,
+                section="standards",
+            )
+        )
+
+    shutil.rmtree(repo / ".harness/standards")
+    root_empty = tmp_path / "state-empty"
+    ledger_empty = seed_file_ledger(root_empty)
+    empty_batch: JsonObject = {
+        "batch_id": "batch-empty",
+        "base_commit": snapshot,
+        "goal": "no standards",
+        "definition_of_done": [],
+        "context_packages": [],
+    }
+    plain = _persist_context_package(
+        repo,
+        root_empty,
+        ledger_empty,
+        empty_batch,
+        role="shared",
+        snapshot=snapshot,
+        inclusion_reason="test",
+    )
+    assert set(plain) == CONTEXT_PACKAGE_FIELDS
 
 
 def test_budget(repo: Path) -> None:
@@ -114,11 +320,6 @@ def test_budget(repo: Path) -> None:
 
 def test_freshness(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from harness.orchestration.workflow import history
-    from harness.orchestration.core.constants import (
-        CONTEXT_PACKAGE_FIELDS,
-        ContextPackageFreshness,
-    )
-    from harness.orchestration.core.utils import _canonical
     from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
 
     entry = dict(base_commit="HEAD", candidate_commit="HEAD", context_package_id="p")
