@@ -304,6 +304,22 @@ def test_persist_and_show_context_package_projects_after_hash_check(
 
 def test_budget(repo: Path) -> None:
     (repo / ".harness/standards.json").write_text('{"scale_profile":"highload"}')
+    for key, tier, repeats in (
+        ("H", "highload", 500),
+        ("P", "production", 350),
+        ("Z", "core", 350),
+    ):
+        path = rule(repo, key, "developer", tier)
+        with path.open("a") as stream:
+            stream.write("validate input " * repeats)
+    partial = build(repo).standards
+    assert partial["excluded_ids"] == ["H"]
+    assert {"P", "Z"}.issubset(partial["documents"])
+    dev_view = builder.project_standards(partial, "developer")
+    assert dev_view["excluded_ids"] == ["H"]
+    assert "H" not in dev_view["documents"]
+    assert {"P", "Z"}.issubset(dev_view["documents"])
+
     for key, tier in zip("HPZ", ("highload", "production", "core"), strict=True):
         path = rule(repo, key, "developer", tier)
         with path.open("a") as stream:
