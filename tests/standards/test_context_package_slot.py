@@ -110,3 +110,43 @@ def test_budget(repo: Path) -> None:
     )
     with pytest.raises(builder.ContextPackageError, match="local"):
         build(repo)
+
+
+def test_freshness(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness.orchestration.workflow import history
+    from harness.orchestration.core.constants import (
+        CONTEXT_PACKAGE_FIELDS,
+        ContextPackageFreshness,
+    )
+    from harness.orchestration.core.utils import _canonical
+    from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
+
+    entry = dict(base_commit="HEAD", candidate_commit="HEAD", context_package_id="p")
+    package = dict.fromkeys(CONTEXT_PACKAGE_FIELDS, None) | dict(
+        **entry,
+        batch_id="b",
+        role="shared",
+        memory={},
+        standards=build(repo).standards,
+        token_estimator_version=TOKEN_ESTIMATOR_VERSION,
+    )
+    original = _canonical(package)
+    batch = dict(
+        batch_id="b",
+        base_commit="HEAD",
+        context_packages=[
+            dict(**entry, record_sha256=hashlib.sha256(original.encode()).hexdigest())
+        ],
+    )
+    monkeypatch.setattr(history, "_load_context_package", lambda *_: package)
+    monkeypatch.setattr(history, "_current_developer_candidate", lambda *_: "HEAD")
+    assert (
+        history._reusable_context_package(repo, repo, batch, "HEAD", "HEAD") == package
+    )
+    with (repo / ".harness/standards/local/A.md").open("a") as stream:
+        stream.write("Reject invalid values.\n")
+    evidence = history._context_package_freshness(repo, repo, batch)
+    assert evidence and evidence["status"] == ContextPackageFreshness.STALE
+    assert evidence["standards_mismatch"] == {"id": "A", "reason": "effective_sha256"}
+    assert history._reusable_context_package(repo, repo, batch, "HEAD", "HEAD") is None
+    assert _canonical(package) == original

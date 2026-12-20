@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import cast
 
+from harness.context_builder.context_builder import ContextPackageError, build_standards
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
@@ -398,6 +399,24 @@ def _context_package_tier(package: JsonObject) -> str:
     return tier
 
 
+def _standards_mismatch(repo: Path, package: JsonObject) -> JsonObject | None:
+    frozen = package.get("standards", {})
+    try:
+        current = build_standards(repo)
+    except ContextPackageError as exc:
+        return {"reason": str(exc)}
+    if frozen == current:
+        return None
+    before = frozen.get("documents", {})
+    after = current.get("documents", {})
+    for key in sorted(set(before) | set(after)):
+        if key not in before or key not in after:
+            return {"id": key, "reason": "selection"}
+        if before[key]["effective_sha256"] != after[key]["effective_sha256"]:
+            return {"id": key, "reason": "effective_sha256"}
+    return {"reason": "standards projection changed"}
+
+
 def _reusable_context_package(
     repo: Path,
     root: Path,
@@ -434,6 +453,8 @@ def _reusable_context_package(
         if package.get("role") != "shared":
             continue
         if _memory_pointer_mismatch(repo, package) is not None:
+            continue
+        if _standards_mismatch(repo, package) is not None:
             continue
         return package
     return None
@@ -518,8 +539,10 @@ def _context_package_freshness(
         current_candidate is None or package["candidate_commit"] == current_candidate
     )
     mismatch = _memory_pointer_mismatch(repo, package)
-    fresh = fresh and mismatch is None
+    standards = _standards_mismatch(repo, package)
+    fresh = fresh and mismatch is None and standards is None
     return {
+        **({"standards_mismatch": standards} if standards is not None else {}),
         **(
             {
                 "memory_diagnostic": "frozen memory source changed, unavailable or revoked",
