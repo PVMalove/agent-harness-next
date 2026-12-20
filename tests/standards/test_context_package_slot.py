@@ -338,23 +338,36 @@ def test_freshness(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from harness.orchestration.workflow import history
     from harness.token_estimator import TOKEN_ESTIMATOR_VERSION
 
-    entry = dict(base_commit="HEAD", candidate_commit="HEAD", context_package_id="p")
-    package = dict.fromkeys(CONTEXT_PACKAGE_FIELDS, None) | dict(
+    def make_batch(pkg: JsonObject) -> JsonObject:
+        raw = _canonical(pkg)
+        return {
+            "batch_id": "b",
+            "base_commit": "HEAD",
+            "context_packages": [
+                {
+                    "base_commit": "HEAD",
+                    "candidate_commit": "HEAD",
+                    "context_package_id": "p",
+                    "record_sha256": hashlib.sha256(raw.encode()).hexdigest(),
+                }
+            ],
+        }
+
+    entry: JsonObject = {
+        "base_commit": "HEAD",
+        "candidate_commit": "HEAD",
+        "context_package_id": "p",
+    }
+    package: JsonObject = dict.fromkeys(CONTEXT_PACKAGE_FIELDS, None) | {
         **entry,
-        batch_id="b",
-        role="shared",
-        memory={},
-        standards=build(repo).standards,
-        token_estimator_version=TOKEN_ESTIMATOR_VERSION,
-    )
+        "batch_id": "b",
+        "role": "shared",
+        "memory": {},
+        "standards": build(repo).standards,
+        "token_estimator_version": TOKEN_ESTIMATOR_VERSION,
+    }
     original = _canonical(package)
-    batch = dict(
-        batch_id="b",
-        base_commit="HEAD",
-        context_packages=[
-            dict(**entry, record_sha256=hashlib.sha256(original.encode()).hexdigest())
-        ],
-    )
+    batch = make_batch(package)
     monkeypatch.setattr(history, "_load_context_package", lambda *_: package)
     monkeypatch.setattr(history, "_current_developer_candidate", lambda *_: "HEAD")
     assert (
@@ -367,3 +380,67 @@ def test_freshness(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert evidence["standards_mismatch"] == {"id": "A", "reason": "effective_sha256"}
     assert history._reusable_context_package(repo, repo, batch, "HEAD", "HEAD") is None
     assert _canonical(package) == original
+
+    # Re-freeze after body edit, then change only audience metadata in local extend.
+    package["standards"] = build(repo).standards
+    batch = make_batch(package)
+    local_a = repo / ".harness/standards/local/A.md"
+    local_a.write_text(
+        local_a.read_text().replace(
+            "audience: [architect]", "audience: [architect, developer]"
+        )
+    )
+    audience_evidence = history._context_package_freshness(repo, repo, batch)
+    assert (
+        audience_evidence
+        and audience_evidence["status"] == ContextPackageFreshness.STALE
+    )
+    assert audience_evidence["standards_mismatch"] == {
+        "reason": "standards projection changed"
+    }
+    assert history._reusable_context_package(repo, repo, batch, "HEAD", "HEAD") is None
+
+    # Re-freeze, then delete a selected source document.
+    package["standards"] = build(repo).standards
+    batch = make_batch(package)
+    (repo / ".harness/standards/common/R.md").unlink()
+    deleted_evidence = history._context_package_freshness(repo, repo, batch)
+    assert (
+        deleted_evidence
+        and deleted_evidence["status"] == ContextPackageFreshness.STALE
+    )
+    assert deleted_evidence["standards_mismatch"] == {"id": "R", "reason": "selection"}
+    assert history._reusable_context_package(repo, repo, batch, "HEAD", "HEAD") is None
+
+    # Null standards slot is handled safely without crashing.
+    null_package: JsonObject = {**package, "standards": None}
+    null_batch = make_batch(null_package)
+    monkeypatch.setattr(history, "_load_context_package", lambda *_: null_package)
+    null_evidence = history._context_package_freshness(repo, repo, null_batch)
+    assert null_evidence and null_evidence["status"] == ContextPackageFreshness.STALE
+    assert null_evidence["standards_mismatch"] == {"id": "A", "reason": "selection"}
+
+    # Legacy record without standards slot stays readable, stale when standards are enabled,
+    # and fresh when standards are absent.
+    legacy_package: JsonObject = {
+        key: value for key, value in package.items() if key != "standards"
+    }
+    legacy_batch = make_batch(legacy_package)
+    monkeypatch.setattr(history, "_load_context_package", lambda *_: legacy_package)
+    history._validate_context_package(repo, legacy_batch, legacy_package)
+    legacy_stale = history._context_package_freshness(repo, repo, legacy_batch)
+    assert legacy_stale and legacy_stale["status"] == ContextPackageFreshness.STALE
+    assert legacy_stale["standards_mismatch"] == {"id": "A", "reason": "selection"}
+    assert (
+        history._reusable_context_package(repo, repo, legacy_batch, "HEAD", "HEAD")
+        is None
+    )
+
+    shutil.rmtree(repo / ".harness/standards")
+    legacy_fresh = history._context_package_freshness(repo, repo, legacy_batch)
+    assert legacy_fresh and legacy_fresh["status"] == ContextPackageFreshness.FRESH
+    assert "standards_mismatch" not in legacy_fresh
+    assert (
+        history._reusable_context_package(repo, repo, legacy_batch, "HEAD", "HEAD")
+        == legacy_package
+    )

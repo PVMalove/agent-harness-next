@@ -400,19 +400,25 @@ def _context_package_tier(package: JsonObject) -> str:
 
 
 def _standards_mismatch(repo: Path, package: JsonObject) -> JsonObject | None:
-    frozen = package.get("standards", {})
+    raw_frozen = package.get("standards")
+    frozen = raw_frozen if isinstance(raw_frozen, dict) else {}
     try:
         current = build_standards(repo)
     except ContextPackageError as exc:
         return {"reason": str(exc)}
     if frozen == current:
         return None
-    before = frozen.get("documents", {})
+    raw_before = frozen.get("documents")
+    before = raw_before if isinstance(raw_before, dict) else {}
     after = current.get("documents", {})
     for key in sorted(set(before) | set(after)):
         if key not in before or key not in after:
             return {"id": key, "reason": "selection"}
-        if before[key]["effective_sha256"] != after[key]["effective_sha256"]:
+        before_doc = before[key]
+        if (
+            not isinstance(before_doc, dict)
+            or before_doc.get("effective_sha256") != after[key]["effective_sha256"]
+        ):
             return {"id": key, "reason": "effective_sha256"}
     return {"reason": "standards projection changed"}
 
