@@ -18,6 +18,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast
 
+from harness.context_builder.context_builder import project_standards
 from harness.errors import INTERNAL_INVARIANT_REMEDY, PolicyError
 from harness.fmea.ids import FmeaId
 from harness.orchestration import (
@@ -1792,6 +1793,10 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 )
             else:
                 context_summary = _context_package_summary(context_package)
+            if context_package.get("standards"):
+                context_summary["standards"] = project_standards(
+                    context_package["standards"], role_name
+                )
         brief: JsonObject = {
             "dispatch_id": dispatch_id,
             "batch_id": batch["batch_id"],

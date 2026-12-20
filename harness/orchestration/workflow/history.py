@@ -254,6 +254,7 @@ def _validate_context_package(
 ) -> None:
     _reject_sensitive(package, "context package")
     if set(package) not in (
+        CONTEXT_PACKAGE_FIELDS | {"standards"},
         CONTEXT_PACKAGE_FIELDS,
         V4_CONTEXT_PACKAGE_FIELDS,
         V3_CONTEXT_PACKAGE_FIELDS,
