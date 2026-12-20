@@ -14,9 +14,10 @@ ROLE = ROOT / "harness/orchestration/roles/code-review.md"
 @pytest.mark.parametrize("path", [SKILLS / "architect/SKILL.md", SKILLS / "developer/SKILL.md", REVIEW, AGENT, ROLE])
 def test_standards_route(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
-    route = text.split("**Engineering standards**", 1)[-1].split("\n\n", 2)[1]
+    assert "**Engineering standards**" in text
+    route = text.split("**Engineering standards**", 1)[1].split("\n\n", 2)[1]
     for phrase in (
-        "Context Package standards first",
+        "Context Package" if path == ROLE else "Context Package standards first",
         "coordinator",
         ".harness/standards/INDEX.md",
         "harness standards search",
@@ -27,8 +28,25 @@ def test_standards_route(path: Path) -> None:
         "warning",
     ):
         assert phrase in route
+    if path == ROLE:
+        assert "`standards` slot" in route
+    if path == SKILLS / "architect/SKILL.md":
+        assert "audience: architect" in route
+        assert "standard IDs" in text
+    if path == SKILLS / "developer/SKILL.md":
+        assert "`common` and the target language" in route
     if path in (REVIEW, AGENT, ROLE):
-        for phrase in ("Standards axis", "C06", "C09", "Spec", "read-only", "rebuild", "smell baseline"):
+        for phrase in (
+            "Standards axis",
+            "C06",
+            "C06-standards-review-checklist.md",
+            "C09",
+            "C09-observability-checklist.md",
+            "Spec",
+            "read-only",
+            "rebuild",
+            "smell baseline",
+        ):
             assert phrase in route
 
 

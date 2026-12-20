@@ -14,7 +14,7 @@ ask the coordinator for missing required evidence. In interactive work, start wi
 `.harness/standards/INDEX.md` and use `harness standards search` with project filters.
 Read effective documents with local overrides. Keep historical memory separate.
 If the library is absent, follow project rules. Give theory-only guidance as a warning only.
-Apply C06 and C09 with cited sources on the Standards axis. Keep Spec separate and
+Apply C06 (`C06-standards-review-checklist.md`) and C09 (`C09-observability-checklist.md`) with cited sources on the Standards axis. Keep Spec separate and
 retain the smell baseline even without the library. Review is read-only. Never edit
 files or rebuild the index.
 

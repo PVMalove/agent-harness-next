@@ -44,7 +44,7 @@ their status and current applicability must support any recommendation.
 
 In a dispatch, use Context Package standards first. Stay within package boundaries and
 ask the coordinator for missing required evidence. In interactive work, start with
-`.harness/standards/INDEX.md` and use `harness standards search` with project filters.
+`.harness/standards/INDEX.md` (`audience: architect`) and use `harness standards search` with project filters.
 Read effective documents with local overrides. Keep historical memory separate.
 If the library is absent, follow project rules. Give theory-only guidance as a warning only.
 
@@ -58,7 +58,7 @@ Name any missing evidence that prevents a choice rather than inventing a precede
 ## 4. Return the decision brief
 
 Present the current boundary, options, recommendation and trade-offs, followed by risks,
-acceptance criteria and proposed first TDD seams. Cite source paths and statuses where precedents
+acceptance criteria and proposed first TDD seams. Cite source paths, standard IDs, and statuses where precedents
 influenced the choice. Separate facts, assumptions and decisions still needing the developer.
 Finish when every constraint and option is accounted for, or state the precise unresolved blocker.
 The brief does not authorize implementation, commit, push or PR creation, and does not rewrite the

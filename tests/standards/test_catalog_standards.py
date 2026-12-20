@@ -15,6 +15,7 @@ ORIGINAL = {
     for prefix, count in zip("ACPS", (73, 18, 44, 58), strict=True)
     for n in range(1, count + 1)
 }
+# Original 193 standards per ADR 0052 / epic #1462 R5; P45-P57 stay excluded until a Python reference exists.
 THEORY = {"A70", *(f"P{n}" for n in range(38, 45))}
 REFERENCE = {"A52", *(f"A{n}" for n in range(54, 74)), *(f"S{n:02}" for n in range(1, 59))} - THEORY
 

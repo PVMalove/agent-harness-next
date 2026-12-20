@@ -50,7 +50,7 @@ change outside its scope, ask the human; when no human can answer, report it as 
 
 In a dispatch, use Context Package standards first. Stay within package boundaries and
 ask the coordinator for missing required evidence. In interactive work, start with
-`.harness/standards/INDEX.md` and use `harness standards search` with project filters.
+`.harness/standards/INDEX.md` (`common` and the target language) and use `harness standards search` with project filters.
 Read effective documents with local overrides. Keep historical memory separate.
 If the library is absent, follow project rules. Give theory-only guidance as a warning only.
 

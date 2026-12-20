@@ -46,7 +46,9 @@ from harness.gate_runner.gate_runner import (
 )
 from harness.gate_runner.junit import failed_nodeids
 from harness.gate_runner.stage_evidence import StageEvidenceError
+from harness.package_snapshot import package_files
 from harness.standards import config as standards_config
+from harness.standards.validate import load_and_validate_catalog
 from harness.storage import storage_path
 from scripts.verification.cache import (
     COLD_ENV,
@@ -191,6 +193,21 @@ def check_standards_schema(schema: Mapping[str, object]) -> None:
                 raise ValueError(f"Standards config rejects {key} value {value}")
 
 
+def check_standards_catalog() -> None:
+    """Validate the packaged 193-document standards catalog with the runtime validator."""
+    files = package_files(["standards-core", "standards-python", "standards-csharp"])
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, data in files.items():
+            if name.startswith(".harness/standards/"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+        _, _, report = load_and_validate_catalog(root)
+    if not report.ok:
+        raise ValueError(f"Standards catalog validation failed: {report.errors[:2]}")
+
+
 def _check_documentation() -> None:
     """Проверить согласованность документации, шаблонов и постоянных инструкций."""
     check_diagram_previews()
@@ -212,6 +229,7 @@ def _check_documentation() -> None:
     check_site_links()
     check_schema_docs()
     check_standards_schema(json.loads((ROOT / "harness/project/standards.schema.json").read_bytes()))
+    check_standards_catalog()
     check_engineering_override_docs_sync()
     check_engineering_additions_docs_sync()
     check_engineering_suite_summary_sync()
