@@ -5,11 +5,12 @@
    accepted advice change only the shared draft (configuration/draft.ts); «Применить…» runs the
    confirmed `configuration-apply`. */
 import { useEffect, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useI18n } from "../i18n";
 import type { ConfigName, ConfigurationFacts, JsonObject, WizardParam } from "../ws/projectScreens";
 import { AiChat } from "./AiChat";
 import { AssignmentPlansEditor, isAssignmentPlansValue } from "./AssignmentPlansEditor";
+import { ObjectJsonEditor, isPlainObject } from "./StructuredJsonEditor";
 import { JsonCode, JsonValue, NoData, Pill, isStructured } from "./bits";
 import { jsonEqual } from "./changes";
 import type { ConfigurationDraft } from "./draft";
@@ -201,6 +202,20 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
       />
     );
   }
+  if (param.type === "object" && isPlainObject(value)) {
+    return (
+      <ObjectJsonEditor
+        label={label}
+        value={value}
+        onChange={onChange}
+        renderRaw={() => (
+          param.item_type
+            ? <LinesField param={param} label={label} value={value} onChange={onChange} />
+            : <JsonField label={label} value={value} onChange={onChange} />
+        )}
+      />
+    );
+  }
   if ((param.type === "array" || param.type === "object") && param.item_type) return <LinesField param={param} label={label} value={value} onChange={onChange} />;
   if (param.type === "array" || param.type === "object" || param.type === "json") return <JsonField label={label} value={value} onChange={onChange} />;
   return (
@@ -230,6 +245,12 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
   const dirty = !jsonEqual(value, servedValue(facts, param));
   const recommendation = param.recommendation ?? null;
   const limits = param.choices.length > 0 ? `${t("варианты:")} ${param.choices.map(String).join(" | ")}` : param.minimum !== null ? `min ≥ ${param.minimum}` : null;
+  const leaf = t(param.label).endsWith(leafOf(param)) ? "" : leafOf(param);
+  const defaultNote =
+    param.default === null
+      ? ""
+      : `${t("умолч")}: ${isStructured(param.default) ? (Array.isArray(param.default) ? `[${param.default.length}]` : "{…}") : shown(param.default)}`;
+  const subtitle = [leaf, defaultNote].filter(Boolean).join(" · ");
   return (
     <div className="ds-cf-param" data-param={keyOf(param)} data-json={!SCALAR.has(param.type) || undefined} data-active={active || undefined} data-dirty={dirty || undefined} onClick={onSelect}>
       <div className="ds-cf-param-main">
@@ -251,7 +272,7 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
             </button>
             {dirty && <Pill tone="warn" dot={false}>{t("изменено")}</Pill>}
           </span>
-          <small>{`${t(param.label).endsWith(leafOf(param)) ? "" : `${leafOf(param)} · `}${t("умолч")}: ${param.default === null ? "—" : isStructured(param.default) ? (Array.isArray(param.default) ? `[${param.default.length}]` : "{…}") : shown(param.default)}`}</small>
+          {subtitle ? <small>{subtitle}</small> : null}
         </span>
         <span onClick={(event) => event.stopPropagation()}>
           <Control param={param} value={value} onChange={onSet} />
@@ -308,26 +329,41 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
   const [folded, setFolded] = useState<ReadonlySet<ConfigName>>(new Set());
   const [info, setInfo] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
-  const [chatHeight, setChatHeight] = useState<number>(() => {
+  const readSize = (key: string, fallback: number, min: number, max: number) => {
     try {
-      const saved = Number(window.localStorage.getItem("harness-console.cf.chatHeight"));
-      return Number.isFinite(saved) && saved >= 120 && saved <= 640 ? saved : 248;
+      const saved = Number(window.localStorage.getItem(key));
+      return Number.isFinite(saved) && saved >= min && saved <= max ? saved : fallback;
     } catch {
-      return 248;
+      return fallback;
     }
-  });
-  const startChatResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+  };
+  const saveSize = (key: string, value: number) => {
+    try {
+      window.localStorage.setItem(key, String(value));
+    } catch {
+      // Ignore storage errors in private/restricted browsers.
+    }
+  };
+  const [chatHeight, setChatHeight] = useState<number>(() => readSize("harness-console.cf.chatHeight", 248, 120, 640));
+  const [treeWidth, setTreeWidth] = useState<number>(() => readSize("harness-console.cf.treeWidth", 228, 160, 420));
+  const [liveWidth, setLiveWidth] = useState<number>(() => readSize("harness-console.cf.liveWidth", 392, 260, 680));
+  const startResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    axis: "x" | "y",
+    startValue: number,
+    min: number,
+    max: number,
+    sign: 1 | -1,
+    storageKey: string,
+    apply: (next: number) => void,
+  ) => {
     event.preventDefault();
-    const startY = event.clientY;
-    const startHeight = chatHeight;
+    const startPos = axis === "x" ? event.clientX : event.clientY;
     const onMove = (moveEvent: PointerEvent) => {
-      const next = Math.max(120, Math.min(640, Math.round(startHeight + (startY - moveEvent.clientY))));
-      setChatHeight(next);
-      try {
-        window.localStorage.setItem("harness-console.cf.chatHeight", String(next));
-      } catch {
-        // Ignore storage errors in private/restricted browsers.
-      }
+      const pos = axis === "x" ? moveEvent.clientX : moveEvent.clientY;
+      const next = Math.max(min, Math.min(max, Math.round(startValue + sign * (pos - startPos))));
+      apply(next);
+      saveSize(storageKey, next);
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
@@ -361,8 +397,12 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
   const dirtyOf = (item: WizardParam) => !jsonEqual(draftValue(facts, draft, item), servedValue(facts, item));
   const document = draft.document(file);
   const [word, tone] = fileState(facts, file);
+  const splitStyle = {
+    "--ds-cf-tree-w": `${treeWidth}px`,
+    "--ds-cf-live-w": `${liveWidth}px`,
+  } as CSSProperties;
   return (
-    <div className="ds-cf-split ds-cf-split-params" id="configuration-wizard">
+    <div className="ds-cf-split ds-cf-split-params" id="configuration-wizard" style={splitStyle}>
       <section className="ds-panel ds-cf-island" id="configuration-tree" aria-labelledby="configuration-tree-title">
         <div className="ds-cf-head">
           <h2 className="ds-cf-title" id="configuration-tree-title">{t("JSON-структура")}</h2>
@@ -427,7 +467,16 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
         </div>
       </section>
 
-      <div className="ds-cf-stack">
+      <div
+        className="ds-cf-resizer-x"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("Изменить ширину дерева JSON-структуры")}
+        title={t("Потяните, чтобы изменить размер блоков")}
+        onPointerDown={(event) => startResize(event, "x", treeWidth, 160, 420, 1, "harness-console.cf.treeWidth", setTreeWidth)}
+      />
+
+      <div className="ds-cf-stack ds-cf-stack-params">
         <section className="ds-panel ds-cf-island ds-cf-fields" id="configuration-fields" aria-labelledby="configuration-fields-title">
           <div className="ds-cf-head ds-cf-head-nowrap">
             <div className="ds-cf-head-main">
@@ -467,12 +516,21 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
           aria-orientation="horizontal"
           aria-label={t("Изменить высоту ИИ-чата")}
           title={t("Потяните, чтобы изменить размер блоков")}
-          onPointerDown={startChatResize}
+          onPointerDown={(event) => startResize(event, "y", chatHeight, 120, 640, -1, "harness-console.cf.chatHeight", setChatHeight)}
         />
         <div className="ds-cf-chat-host" style={{ flexBasis: `${chatHeight}px` }}>
           <AiChat param={param} refusal={broken ? t(BROKEN) : null} onAccept={set(param)} />
         </div>
       </div>
+
+      <div
+        className="ds-cf-resizer-x"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("Изменить ширину предпросмотра JSON")}
+        title={t("Потяните, чтобы изменить размер блоков")}
+        onPointerDown={(event) => startResize(event, "x", liveWidth, 260, 680, -1, "harness-console.cf.liveWidth", setLiveWidth)}
+      />
 
       <section className="ds-panel ds-cf-island" id="configuration-live" aria-labelledby="configuration-live-title">
         <div className="ds-cf-head ds-cf-head-nowrap">
