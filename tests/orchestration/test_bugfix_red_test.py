@@ -4,17 +4,26 @@ reported commit, and only a red result lets the confirm-cause accept pass."""
 
 from __future__ import annotations
 
+import unittest
 from typing import cast
+from unittest import mock
 
+import pytest
+
+from harness.orchestration import coordinator
+from harness.orchestration.core import config
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
+from harness.orchestration.workflow import dispatch
 
 from ._bugfix_harness import (
     BROKEN_BODY,
     GREEN_BODY,
     RED_BODY,
+    SKIPPED_BODY,
     TEST_FILE,
     BugfixBatchBase,
 )
+from ._coordinator_harness import _git
 
 
 class DiagnosticianRedTestTests(BugfixBatchBase):
@@ -139,3 +148,65 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
         developer = self._dispatch(batch_id, "developer")["brief"]
         self.assertEqual(developer["snapshot_commit"], record["commit_sha"])
         self.assertEqual(developer["accepted_design"]["red_test"]["test_id"], record["test_id"])
+
+
+class DiagnoseRetryRegressionTests(BugfixBatchBase):
+    """Issue #1576: a diagnose-retry starts from the previous diagnostician commit, and a red test
+    that runs no test is not-runnable, not green."""
+
+    def _diagnostician_preflight(self, batch_id: str) -> JsonObject:
+        planned = config._config
+        with (
+            mock.patch.object(dispatch, "_configured", return_value=True),
+            mock.patch.object(
+                config,
+                "_config",
+                lambda repo: {
+                    **planned(repo),
+                    "assignment_plans": {"diagnostician": {"runtimes": {"claude": {}}}},
+                },
+            ),
+        ):
+            return coordinator.preflight_dispatch(
+                self._args(
+                    batch=batch_id,
+                    role="diagnostician",
+                    purpose="work",
+                    runtime="claude",
+                    candidate_commit=None,
+                    worktree=str(self.worktree),
+                )
+            )
+
+    def check_diagnose_retry_starts_from_the_previous_diagnostician_commit(self) -> None:
+        batch_id, _ = self._submitted_diagnosis(GREEN_BODY)
+        previous = _git(self.worktree, "rev-parse", "HEAD").strip()
+        self._red_test(batch_id)
+        self._decide(batch_id, "retry", reason_category="requirements", note="the test passes")
+
+        preview = self._diagnostician_preflight(batch_id)
+        retry = self._dispatch(batch_id, "diagnostician")["brief"]
+
+        self.assertEqual(preview["worker_snapshot_commit"], previous)
+        self.assertEqual(retry["snapshot_commit"], previous)
+
+    def test_a_skipped_red_test_is_not_runnable(self) -> None:
+        batch_id, _ = self._submitted_diagnosis(SKIPPED_BODY)
+
+        record = self._red_test(batch_id)
+
+        self.assertEqual(record["result"], "not-runnable")
+        with self.assertRaises(CoordinatorError):
+            self._decide(batch_id, "accept")
+
+
+@pytest.mark.fmea
+def test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit() -> None:
+    """FMEA diagnose-retry-snapshot-mismatch: the retry pins the previous diagnostician commit."""
+    case = DiagnoseRetryRegressionTests(
+        "check_diagnose_retry_starts_from_the_previous_diagnostician_commit"
+    )
+    result = unittest.TestResult()
+    case.run(result)
+
+    assert result.wasSuccessful(), result.failures + result.errors

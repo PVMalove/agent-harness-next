@@ -110,3 +110,7 @@ class BugfixBatchBase(CoordinatorRetryRoutingBase):
 RED_BODY = "def test_bug():\n    assert 1 + 1 == 3\n"
 GREEN_BODY = "def test_bug():\n    assert 1 + 1 == 2\n"
 BROKEN_BODY = "import module_that_does_not_exist\n\n\ndef test_bug():\n    pass\n"
+# A test that skips itself, as a runtime test does without a built harness-runtime (#1576).
+SKIPPED_BODY = (
+    "import pytest\n\n\ndef test_bug():\n    pytest.skip('harness-runtime is not built')\n"
+)

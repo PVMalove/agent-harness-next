@@ -697,3 +697,12 @@ detection = "`_run_probe_turn` in `harness/adapters/antigravity_worker.py` inspe
 recovery = "inspect the redacted probe diagnostics (exit_code, tool_output, cli_message), disable Antigravity terminal sandbox or grant write access to the reported worktree, inbox, and .git directories for the selected --agy-bin profile, and retry the dispatch"
 test = "tests/fmea/test_antigravity_write_probe_unverified_recovery.py::test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers"
 residual_risk = "a profile-level Antigravity terminal sandbox or quota refusal in an external --agy-bin wrapper still blocks startup until the operator updates that profile or switches runtime."
+
+[[failure_mode]]
+id = "80a1ad9d-338c-46f6-8717-2f18d5ccb450"
+title = "diagnose-retry-snapshot-mismatch"
+mode = "a diagnose-retry of a bugfix batch cannot start: dispatch preflight refuses because the issue branch HEAD holds the previous diagnostician commit while the dispatch pins branch_start_commit"
+detection = "dispatch preflight for role diagnostician compares the worktree HEAD with the pinned snapshot_commit and refuses the mismatch"
+recovery = "pin the retry diagnostician to the commit of the previous diagnostician report, then retry dispatch preflight and dispatch create"
+test = "tests/orchestration/test_bugfix_red_test.py::test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit"
+residual_risk = "a red test that needs the harness-runtime binary is still not-runnable in the clean-room red-test checkout, so an orchestration bug cannot reach confirm-cause through batch red-test"
