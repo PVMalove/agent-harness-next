@@ -73,6 +73,7 @@ _CORE_HEADINGS = frozenset(
     {
         "Scope",
         "Normative Rules",
+        "Implementation Rules",
         "Boundary Constraints",
         "Trade-offs",
         "Additional Rules",
@@ -81,15 +82,20 @@ _CORE_HEADINGS = frozenset(
 )
 _ANTIPATTERN_EXAMPLE_HEADINGS = frozenset(
     {
+        "Anti-Pattern",
         "Anti-Patterns",
         "Project Anti-Patterns",
+        "Verification",
         "Verification Signals",
         "Example",
         "Examples",
+        "Good Example",
         "Project Examples",
     }
 )
-_ANTIPATTERN_FTS_HEADINGS = frozenset({"Anti-Patterns", "Project Anti-Patterns"})
+_ANTIPATTERN_FTS_HEADINGS = frozenset(
+    {"Anti-Pattern", "Anti-Patterns", "Project Anti-Patterns"}
+)
 _WORD_RE = re.compile(r"\w+", flags=re.UNICODE)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")

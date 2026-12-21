@@ -471,3 +471,53 @@ def test_eval_gate_exit_codes_0_1_2_and_require_vector(tmp_path: Path) -> None:
         "standards", "eval", str(tmp_path), "--dataset", str(dataset_pass)
     )
     assert cli_corrupt.returncode == 2
+
+
+def test_golden_standards_dataset_matches_delivered_corpus_and_all_sections_chunk() -> None:
+    import sqlite3
+    import tempfile
+
+    from harness.standards.model import parse_document_file
+
+    golden_path = Path("tests/standards/golden_standards.json")
+    queries = load_golden_dataset(golden_path)
+    assert 25 <= len(queries) <= 35
+
+    categories = {q.category for q in queries}
+    assert {"ru_to_en", "anti_pattern", "normative_en"}.issubset(categories)
+
+    corpus_root = Path("standards/first-party")
+    docs_by_id: dict[str, str] = {}
+    for md_path in sorted(corpus_root.rglob("*.md")):
+        if "_templates" in md_path.parts:
+            continue
+        doc, issues = parse_document_file(md_path, standards_root=corpus_root)
+        assert doc is not None and not issues, (md_path, issues)
+        docs_by_id[doc.id] = doc.category
+
+    covered_sections: set[str] = set()
+    for q in queries:
+        for expected_id in q.expected_ids:
+            assert expected_id in docs_by_id, (q.query_id, expected_id)
+            covered_sections.add(docs_by_id[expected_id])
+        for forbidden_id in q.forbidden_ids:
+            assert forbidden_id in docs_by_id, (q.query_id, forbidden_id)
+    assert covered_sections == {"architecture", "common", "python", "csharp"}
+
+    # Rebuild full delivered corpus into a temp dir and confirm every document yields 2 chunks
+    # (core + antipatterns_examples) including Anti-Pattern (singular) in common/python/csharp.
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        temp_repo = Path(raw_tmp)
+        rebuild = rebuild_rag_cache(temp_repo, standards_root=corpus_root)
+        assert rebuild.doc_count == len(docs_by_id)
+        assert rebuild.chunk_count == len(docs_by_id) * 2
+        paths = resolve_rag_paths(temp_repo)
+        conn = sqlite3.connect(paths.index_path)
+        try:
+            ap_rows = conn.execute(
+                "SELECT count(*) FROM standards_chunks WHERE chunk_kind = 'antipatterns_examples'"
+            ).fetchone()
+            assert ap_rows == (len(docs_by_id),)
+        finally:
+            conn.close()
+
