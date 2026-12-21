@@ -67,7 +67,8 @@
       "first-party/engineering/architect",
       "first-party/engineering/developer",
       "first-party/engineering/publish-epic",
-      "first-party/engineering/release"
+      "first-party/engineering/release",
+      "first-party/engineering/fix-bug"
     ],
     "resources": [
       "reporting",

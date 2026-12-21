@@ -460,9 +460,9 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("installed Repo Map did not read the pinned commit")
 
     pv_skill_count = count_skill_files(pv_project / ".harness" / "skills")
-    if pv_skill_count != 35:
+    if pv_skill_count != 36:
         sys.exit(
-            f"expected 35 skills in a engineering-suite project (25 inherited, overrides replaced in place, + 10 additions), found {pv_skill_count}"
+            f"expected 36 skills in a engineering-suite project (25 inherited, overrides replaced in place, + 11 additions), found {pv_skill_count}"
         )
 
     # A failed older update could remove a retired managed skill's SKILL.md but leave

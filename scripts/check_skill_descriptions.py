@@ -33,8 +33,8 @@ MODEL_INVOKED_BUDGET = 1445
 # All first-party rows of skills/REGISTRY.md: 3348 before the skills audit (9bbaa9e5^), 5452 at
 # 38789a0f, 5566 after the epic #846 description rewrites; #1249 adds the 225 characters of the
 # first-party setup-matt-pocock-skills override, whose vendor row was not counted; #1541 adds the
-# 351 characters of the release row.
-REGISTRY_BUDGET = 6142
+# 351 characters of the release row; #1542 adds the 417 characters of the fix-bug row.
+REGISTRY_BUDGET = 6559
 
 INVOCATION_START = re.compile(
     r"^(?:Use|Run)(?:\s+(?:it|this skill))?\s+"
