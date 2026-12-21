@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 HOOK = (
     Path(__file__).resolve().parents[2]
     / "harness"
@@ -36,6 +38,7 @@ def python3_only_path(tmp_path: Path) -> str:
     return str(bin_dir)
 
 
+@pytest.mark.fmea
 def test_record_hook_writes_the_marker_when_path_offers_only_python3(
     tmp_path: Path,
 ) -> None:
@@ -64,3 +67,33 @@ def test_record_hook_writes_the_marker_when_path_offers_only_python3(
     marker = checkout / ".claude" / ".qa-gate" / "passed"
     assert marker.is_file()
     assert marker.read_text(encoding="utf-8").startswith(git(checkout, "rev-parse", "HEAD"))
+
+
+@pytest.mark.parametrize(
+    "hook", ["record-qa-gate-pass.sh", "require-qa-gate.sh", "mark-qa-gate-passed.sh"]
+)
+def test_qa_gate_hook_blocks_with_a_message_when_path_offers_no_python(
+    tmp_path: Path, hook: str
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("git", "dirname"):
+        found = shutil.which(tool)
+        assert found, f"{tool} is required by the hook"
+        (bin_dir / tool).symlink_to(found)
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    env["PATH"] = str(bin_dir)
+
+    result = subprocess.run(
+        [shutil.which("bash") or "/bin/bash", str(HOOK.parent / hook)],
+        cwd=tmp_path,
+        env=env,
+        input="{}",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+    assert result.returncode == 2, result.stderr
+    assert "Python 3.9+ не найден" in result.stderr
