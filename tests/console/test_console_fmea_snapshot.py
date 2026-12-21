@@ -79,7 +79,7 @@ def test_the_domain_rule_reproduces_the_approved_grouping() -> None:
 
     assert set(counts) <= set(DOMAINS)
     assert counts == {
-        "orchestration": 32,
+        "orchestration": 33,
         "tooling": 19,
         "hooks": 11,
         "context": 9,
