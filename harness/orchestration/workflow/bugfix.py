@@ -117,6 +117,44 @@ def bugfix_fields(bugfix: JsonObject) -> JsonObject:
     }
 
 
+# The stage each dispatch of the bugfix route needs (#1542): QA never runs before the changelog
+# fragment, and the code review is never skipped.
+_STAGE_OF_DISPATCH: dict[tuple[str, str], str] = {
+    ("code-review", "work"): BugfixStage.CODE_REVIEW.value,
+    ("qa", "work"): BugfixStage.QA.value,
+}
+_NEXT_STEP: dict[str, str] = {
+    BugfixStage.DEVELOPER.value: "dispatch the developer",
+    BugfixStage.CODE_REVIEW.value: "dispatch the code-review of the candidate",
+    BugfixStage.CHANGELOG.value: "run `batch changelog` to commit the changelog fragment",
+    BugfixStage.QA.value: "assess the risk of the candidate and dispatch QA",
+    BugfixStage.PUBLISH.value: "dispatch the publish",
+}
+
+
+def stage_gate(
+    batch: JsonObject, role_name: str, purpose: str, writer_role: str
+) -> tuple[str, str] | None:
+    """The refusal (message, remedy) of a dispatch that the stage of the bugfix ``batch`` does
+    not allow, or ``None``. A batch without a stage is never refused here."""
+    stage = batch.get("bugfix_stage")
+    if not isinstance(stage, str):
+        return None
+    if role_name == writer_role:
+        needed = (
+            BugfixStage.PUBLISH.value if purpose == "publish" else BugfixStage.DEVELOPER.value
+        )
+    else:
+        needed = _STAGE_OF_DISPATCH.get((role_name, purpose), stage)
+    if needed == stage:
+        return None
+    return (
+        f"a {role_name}/{purpose} dispatch of a bugfix batch needs the stage {needed!r}; the "
+        f"batch is at the stage {stage!r}",
+        _NEXT_STEP.get(stage, "finish the current stage of the batch first"),
+    )
+
+
 def move_bugfix_stage(
     root: Path,
     batch_id: str,

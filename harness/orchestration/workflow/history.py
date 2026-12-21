@@ -579,6 +579,13 @@ def _latest_developer_candidate(repo: Path, root: Path, batch: JsonObject) -> st
             "candidate dispatch requires an accepted developer completion report",
             remedy="accept the developer's completion report before creating a candidate dispatch",
         )
+    # The changelog stage of a bugfix batch (#1542) carries the reviewed candidate to the commit
+    # of its changelog fragment; a batch without the stage has no such record.
+    changelogs = batch.get("bugfix_changelogs")
+    if isinstance(changelogs, list) and changelogs:
+        newest = changelogs[-1]
+        if newest.get("reviewed_candidate") == candidates[-1]:
+            return str(newest["candidate"])
     return candidates[-1]
 
 

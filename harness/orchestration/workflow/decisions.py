@@ -2117,7 +2117,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             if batch.get("state") == "paused"
             else _decision_audit(pending[0], decision, approver),
         )
-        _move_bugfix_stage_after(ledger, batch, report, decision, routing)
+        _move_bugfix_stage_after(ledger, batch, dispatch, report, decision, routing)
         if args.decision == "abandon":
             _discard_batch_leftovers(repo, ledger, batch, abandoned)
     return batch
@@ -2138,20 +2138,76 @@ def cause_confirmation(red_record: JsonObject, auto: JsonObject | None) -> JsonO
     return confirmation
 
 
+def _later_bugfix_stage(
+    batch: JsonObject, dispatch: JsonObject, report: JsonObject, decision: JsonObject
+) -> str | None:
+    """The stage an accept moves a bugfix batch to after ``developer`` (#1542), or ``None``.
+
+    Each move needs the stage it leaves: an accepted writer work report leaves ``developer``, an
+    accepted code review ``code-review`` and an accepted QA ``qa``. ``changelog`` moves only
+    through ``batch changelog``; the accepted publish completes the batch and moves nothing."""
+    if decision.get("decision") not in {"accept", "override-warning"}:
+        return None
+    stage = batch.get("bugfix_stage")
+    role = report.get("role")
+    if (
+        role == batch_writer_role(batch)
+        and dispatch.get("purpose", "work") == "work"
+        and stage == "developer"
+    ):
+        return "code-review"
+    if role == "code-review" and stage == "code-review":
+        return "changelog"
+    if role == "qa" and stage == "qa":
+        return "publish"
+    return None
+
+
 def _move_bugfix_stage_after(
     ledger: LifecycleLedger,
     batch: JsonObject,
+    dispatch: JsonObject,
     report: JsonObject,
     decision: JsonObject,
     routing: JsonObject | None,
 ) -> None:
     """Move the bugfix stage after a decision on a diagnostician report: its accept confirms the
     cause (``confirm-cause`` to ``developer``); a human retry of a red report rewinds the stage to
-    ``diagnose`` with the decision's approval and note (ADR 0052)."""
-    if report.get("role") != red_test.ROLE or batch.get("bugfix_stage") != "confirm-cause":
+    ``diagnose`` with the decision's approval and note (ADR 0052).
+
+    After ``developer`` an accept moves the stage forward and a decision that routes to
+    ``developer-retry`` rewinds it to ``developer`` (#1542)."""
+    if not isinstance(batch.get("bugfix_stage"), str):
         return
     from harness.orchestration.workflow.bugfix import move_stage_locked
 
+    later = _later_bugfix_stage(batch, dispatch, report, decision)
+    if later is not None:
+        move_stage_locked(ledger, batch, later, approver=None, reason=None)
+        return
+    if (
+        isinstance(routing, dict)
+        and routing.get("next_action") == "developer-retry"
+        and batch.get("bugfix_stage") in {"code-review", "changelog", "qa", "publish"}
+    ):
+        note = decision.get("note")
+        move_stage_locked(
+            ledger,
+            batch,
+            "developer",
+            approver={
+                "approved_by": decision["approved_by"],
+                "approved_at": decision["approved_at"],
+            },
+            reason=str(
+                note
+                if _non_empty(note) and note != "none"
+                else routing.get("rationale") or "developer-retry"
+            ),
+        )
+        return
+    if report.get("role") != red_test.ROLE or batch.get("bugfix_stage") != "confirm-cause":
+        return
     if "cause_confirmation" in decision:
         move_stage_locked(ledger, batch, "developer", approver=None, reason=None)
     elif (

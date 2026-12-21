@@ -618,6 +618,18 @@ def build_parser(
     _common(batch_red_test)
     batch_red_test.add_argument("--batch", required=True)
     batch_red_test.set_defaults(handler=handlers.run_red_test)
+    batch_changelog = batch_commands.add_parser(
+        "changelog",
+        help="commit the patch/Fixed changelog fragment of a bugfix batch at the stage "
+        "changelog on top of the reviewed candidate and move the stage to qa (#1542)",
+    )
+    _common(batch_changelog)
+    batch_changelog.add_argument("--batch", required=True)
+    batch_changelog.add_argument(
+        "--entry-file",
+        help="the changelog entry text; defaults to the text of the candidate's own fragment",
+    )
+    batch_changelog.set_defaults(handler=handlers.record_changelog)
     decide = batch_commands.add_parser("decide")
     _common(decide)
     decide.add_argument("--batch", required=True)

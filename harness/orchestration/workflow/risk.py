@@ -391,7 +391,7 @@ def _accepted_review_covers(
     A candidate an accepted rebase carried (issue #1010) is covered by the review of its origin
     when that review's triggers include every trigger ``matched`` now: the rebaser added no code,
     and its ``rebase_check`` is the evidence for the carried diff."""
-    origins = rebaser.rebased_origins(batch, candidate)
+    origins = rebaser.carried_origins(batch, candidate)
     for item in active_dispatches(batch):
         if (
             item.get("role") != "code-review"
