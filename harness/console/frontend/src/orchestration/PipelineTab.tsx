@@ -306,9 +306,9 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
 }
 
 /** The stage segments of a bugfix batch in place of the role segments; the stage is the server's. */
-function BugfixSegments({ stage, stages, terminal }: { stage: string; stages: readonly string[]; terminal: boolean }) {
+function BugfixSegments({ stage, stages, state }: { stage: string; stages: readonly string[]; state: string }) {
   const { t } = useI18n();
-  const segments = bugfixSegments({ stage, stages }, terminal);
+  const segments = bugfixSegments({ stage, stages }, state);
   const word = (name: string) => t(BUGFIX_STAGE_LABELS[name] ?? name);
   return (
     <div className="ds-orch-segs" role="img" aria-label={segments.map((segment) => `${word(segment.stage)}: ${t(PROGRESS_WORDS[segment.status] ?? segment.status)}`).join(", ")}>
@@ -380,7 +380,7 @@ export function BatchIsland({
                   {last ? `${roleName(last.role)} · heartbeat ${beat ? t("{age} назад", { age: duration(ageSeconds(beat, now)) }) : t("нет данных")}` : t("dispatch ещё не было")}
                 </div>
                 {bugfix ? (
-                  <BugfixSegments stage={bugfix.stage} stages={bugfix.stages} terminal={batch.terminal} />
+                  <BugfixSegments stage={bugfix.stage} stages={bugfix.stages} state={batch.state} />
                 ) : (
                   <div className="ds-orch-segs" role="img" aria-label={batch.progress.map((segment) => `${segment.role}: ${t(PROGRESS_WORDS[segment.status] ?? segment.status)}`).join(", ")}>
                     {batch.progress.map((segment) => (

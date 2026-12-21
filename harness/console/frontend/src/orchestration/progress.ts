@@ -88,13 +88,17 @@ export interface BugfixSegment {
   status: ProgressStatus;
 }
 
-/** The stage segments of a bugfix batch from the server's stage and stage list: the stages before
-    the current one are done, the current one runs, the rest wait; a finished batch is all done. */
-export function bugfixSegments(view: { stage: string; stages: readonly string[] }, terminal: boolean): BugfixSegment[] {
+/** The stage segments of a bugfix batch from the server's stage, stage list and the batch state:
+    the stages before the current one are done. A completed batch is all done; an abandoned,
+    not-required or deleting batch cancels the current and later stages; a blocked or failed batch
+    blocks the current stage; otherwise the current stage runs and the rest wait. */
+export function bugfixSegments(view: { stage: string; stages: readonly string[] }, state: string): BugfixSegment[] {
   const at = view.stages.indexOf(view.stage);
+  const closed = state === "abandoned" || state === "not-required" || state === "deleting";
+  const current: ProgressStatus = state === "blocked" || state === "failed" ? "blocked" : closed ? "cancelled" : "running";
   return view.stages.map((stage, index) => ({
     stage,
-    status: terminal || index < at ? "done" : index === at ? "running" : "waiting",
+    status: state === "completed" || index < at ? "done" : index === at ? current : closed ? "cancelled" : "waiting",
   }));
 }
 

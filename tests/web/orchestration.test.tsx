@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { lockLines } from "../../harness/console/frontend/src/orchestration/format";
 import { QueueIsland } from "../../harness/console/frontend/src/orchestration/PipelineTab";
+import { bugfixSegments } from "../../harness/console/frontend/src/orchestration/progress";
 import type { OrchestrationSnapshot } from "../../harness/console/frontend/src/ws/ledger";
 import { CANCEL_REASON, FakeSocket, screenPage } from "./fake-socket";
 import { createAnswerTracker, renderAppRoute } from "./render-route";
@@ -180,6 +181,17 @@ describe("the Orchestration route", () => {
     expect(ordinary.querySelector("[data-bugfix]")).toBeNull();
     expect(ordinary.querySelector("[data-stage]")).toBeNull();
     expect([...ordinary.querySelectorAll(".ds-orch-segs > span")].map((segment) => segment.getAttribute("data-status"))).toEqual(["done", "running", "waiting", "waiting", "waiting"]);
+  });
+
+  test("bugfix stage segments follow the batch state: a closed or stopped batch never looks finished", () => {
+    const view = { stage: "qa", stages: ["diagnose", "developer", "qa", "publish"] };
+    const statuses = (state: string) => bugfixSegments(view, state).map((segment) => segment.status);
+    expect(statuses("active")).toEqual(["done", "done", "running", "waiting"]);
+    expect(statuses("completed")).toEqual(["done", "done", "done", "done"]);
+    expect(statuses("abandoned")).toEqual(["done", "done", "cancelled", "cancelled"]);
+    expect(statuses("not-required")).toEqual(["done", "done", "cancelled", "cancelled"]);
+    expect(statuses("blocked")).toEqual(["done", "done", "blocked", "waiting"]);
+    expect(statuses("failed")).toEqual(["done", "done", "blocked", "waiting"]);
   });
 
   test("the Decisions tab shows the stage, red test, pair selection and release gate of a bugfix batch only", () => {
