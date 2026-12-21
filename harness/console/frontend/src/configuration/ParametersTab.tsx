@@ -84,6 +84,7 @@ function scalarOf(text: string, type: string): string | number | null {
 /** A list of scalars as lines, one item per line, or a map of scalars as `key: value` lines. Only
     text that is whole and valid reaches the draft; the field keeps its own text meanwhile. */
 function LinesField({ param, label, value, onChange }: { param: WizardParam; label: string; value: unknown; onChange: (value: unknown) => void }) {
+  const { t } = useI18n();
   const type = param.item_type ?? "string";
   const map = param.type === "object";
   const lines = (current: unknown): string => {
@@ -142,7 +143,7 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
         <div className="ds-cf-ap-toolbar">
           <span className="ds-cf-meta">{`${items.length}`}</span>
           <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCardMode(false)}>
-            Текст
+            {t("Текст")}
           </button>
         </div>
         <div className="ds-cf-ap-list">
@@ -159,7 +160,7 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
                 <button
                   type="button"
                   className="ds-cf-icon-btn"
-                  aria-label={`Удалить #${index + 1}`}
+                  aria-label={`${t("Удалить")} #${index + 1}`}
                   onClick={() => removeAt(index)}
                 >
                   ×
@@ -211,7 +212,7 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
       <div className="ds-cf-ap-toolbar">
         <span className="ds-cf-meta">{`${items.length}`}</span>
         <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCardMode(true)}>
-          Карточки
+          {t("Карточки")}
         </button>
       </div>
       {textarea}
