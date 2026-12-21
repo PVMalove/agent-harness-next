@@ -72,6 +72,7 @@ export interface BoardCard {
   dispatch_state: string | null;
   prompt: string;
   truncated: boolean;
+  assignee?: string | null;
   moves: BoardMove[];
 }
 
@@ -121,6 +122,7 @@ const card = (v: unknown) =>
   (v.pr === null || (object(v.pr) && text(v.pr.ref) && optionalText(v.pr.url))) &&
   optionalText(v.batch) && optionalText(v.batch_state) && optionalText(v.dispatch) &&
   optionalText(v.dispatch_state) && text(v.prompt) && typeof v.truncated === "boolean" &&
+  (v.assignee === undefined || optionalText(v.assignee)) &&
   Array.isArray(v.moves) && v.moves.length === BOARD_COLUMNS.length && v.moves.every(move);
 
 /** The open specs, or null for another shape. */

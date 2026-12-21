@@ -295,7 +295,7 @@ export function StepFilters({
         <div className="ds-aa-sources" role="group" aria-label={t("Источники шагов")}>
           <span data-source="structured" title={t("Шаги, роли и инструменты приходят структурированными.")}>
             <i className="ds-dot ds-dot-ok" />
-            Claude Code: {t("структура")}
+            Claude Code, Antigravity: {t("структура")}
           </span>
           <span data-source="plain" title={t("Только хвост обычного лога: его строки не выдаются за шаги, рассуждения модели не показываются.")}>
             <i className="ds-dot" />

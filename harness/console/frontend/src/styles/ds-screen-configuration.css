@@ -43,10 +43,11 @@
 .ds-cf-split { display: grid; grid-template-rows: minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
 .ds-cf-split-even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ds-cf-split-adapters { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
-.ds-cf-split-params { grid-template-columns: 228px minmax(0, 1.05fr) minmax(0, 392px); }
+.ds-cf-split-params { gap: 0; grid-template-columns: var(--ds-cf-tree-w, 228px) 10px minmax(0, 1fr) 10px var(--ds-cf-live-w, 392px); }
 .ds-cf-split-skills { grid-template-columns: 268px minmax(0, 1fr) minmax(0, 360px); }
 .ds-cf-split-diff { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
 .ds-cf-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.ds-cf-stack-params { gap: 0; }
 
 /* Islands */
 .ds-cf-island { gap: 9px; min-height: 0; padding: 13px 15px; overflow: hidden; }
@@ -201,8 +202,45 @@ select.ds-cf-ctl { min-width: 118px; cursor: pointer; }
 .ds-cf-seg button:hover { color: var(--ds-fg); }
 .ds-cf-seg button[aria-pressed="true"] { background: var(--ds-surface); color: var(--ds-fg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07); }
 
-/* AI chat */
+/* Resizers */
+.ds-cf-resizer-y { position: relative; flex: 0 0 8px; margin: 0; border-radius: 999px; cursor: ns-resize; background: transparent; }
+.ds-cf-resizer-y::after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 2px; transform: translate(-50%, -50%); border-radius: 999px; background: var(--ds-line); }
+.ds-cf-resizer-y:hover::after, .ds-cf-resizer-y:active::after { background: var(--ds-line-strong); }
+.ds-cf-resizer-x { position: relative; width: 10px; min-height: 0; border-radius: 999px; cursor: ew-resize; background: transparent; }
+.ds-cf-resizer-x::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 40px; transform: translate(-50%, -50%); border-radius: 999px; background: var(--ds-line); }
+.ds-cf-resizer-x:hover::after, .ds-cf-resizer-x:active::after { background: var(--ds-line-strong); }
+.ds-cf-chat-host { display: flex; flex: 0 0 248px; min-height: 120px; max-height: 640px; }
+.ds-cf-chat-host > .ds-cf-chat { flex: 1 1 auto; min-height: 0; }
 .ds-cf-chat { flex: 0 0 248px; }
+
+/* Visual assignment_plans & structured object editors */
+.ds-cf-ap-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.ds-cf-ap-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ds-cf-ap-list { display: flex; flex-direction: column; gap: 5px; }
+.ds-cf-ap-card { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--ds-line); border-radius: 9px; background: var(--ds-surface); }
+.ds-cf-ap-card[data-open] { border-color: var(--ds-line-strong); }
+.ds-cf-ap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ds-cf-ap-toggle { display: flex; flex: 1; flex-direction: row; align-items: center; gap: 7px; min-width: 140px; padding: 0; border: 0; background: transparent; color: var(--ds-fg); text-align: left; cursor: pointer; }
+.ds-cf-ap-toggle-text { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.ds-cf-ap-toggle b { font-size: var(--ds-fs-1); }
+.ds-cf-ap-chev { flex: none; color: var(--ds-faint); font-size: var(--ds-fs-1); transition: transform 0.12s; }
+.ds-cf-ap-card[data-open] .ds-cf-ap-chev { transform: rotate(90deg); color: var(--ds-fg); }
+.ds-cf-ap-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ds-cf-ap-runtimes { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--ds-line); }
+.ds-cf-ap-rt-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 92px; align-items: center; gap: 6px; }
+.ds-cf-ap-rt-row[data-active] .ds-cf-ap-rt-name { color: var(--ds-fg); font-weight: 700; }
+.ds-cf-ap-rt-name { color: var(--ds-muted); font-size: var(--ds-fs-1); }
+.ds-cf-ap-model.ds-input { width: 100%; min-width: 0; }
+.ds-cf-ap-effort.ds-input { min-width: 0; width: 100%; }
+.ds-cf-kv-card { padding: 5px 8px; }
+.ds-cf-kv-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.ds-cf-kv-key { overflow: hidden; color: var(--ds-fg); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
+.ds-cf-kv-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.ds-cf-kv-input.ds-input { width: 180px; max-width: 48vw; }
+.ds-cf-kv-add { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto; gap: 6px; align-items: center; }
+.ds-cf-kv-add-one { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.ds-cf-icon-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ds-faint); font-size: var(--ds-fs-2); line-height: 1; cursor: pointer; }
+.ds-cf-icon-btn:hover { border-color: var(--ds-line-strong); background: var(--ds-hover); color: var(--ds-fg); }
 .ds-cf-chat-log { display: flex; flex: 1; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; padding-right: 2px; }
 .ds-cf-msg { display: flex; flex: none; flex-direction: column; gap: 5px; max-width: 92%; margin: 0; padding: 6px 10px; border-radius: 11px; font-size: var(--ds-fs-1); line-height: 1.4; }
 .ds-cf-msg[data-role="ai"] { align-self: flex-start; border: 1px solid var(--ds-line); border-bottom-left-radius: 4px; background: var(--ds-raised); color: var(--ds-fg); }
@@ -323,6 +361,8 @@ span.ds-cf-skill:hover { border-color: var(--ds-line); color: var(--ds-muted); }
   .ds-cf-split-params,
   .ds-cf-split-skills,
   .ds-cf-split-diff { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; flex: none; }
+  .ds-cf-split-params { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; flex: none; gap: 10px; }
+  .ds-cf-resizer-x { display: none; }
   .ds-cf-kpis,
   .ds-cf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ds-cf-tab-stack,

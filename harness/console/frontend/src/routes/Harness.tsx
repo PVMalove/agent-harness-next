@@ -8,7 +8,7 @@
 import { useCallback, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
-import { PageHeader, PipeTabs } from "../ds";
+import { PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { InfraTab } from "../harness/InfraTab";
 import { Kpis } from "../harness/Kpis";
 import { APPLY, MaintenanceTab } from "../harness/MaintenanceTab";
@@ -18,7 +18,6 @@ import { formatSize } from "../harness/format";
 import { signals } from "../harness/model";
 import type { Category, Go } from "../harness/model";
 import { useCatalog } from "../harness/useCatalog";
-import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { snapshotClock } from "../update/format";
@@ -103,9 +102,9 @@ export function Harness() {
                 {t("Снимок")} {snapshotClock(overview.ageSeconds, language)}
               </span>
             )}
-            <button id="harness-refresh" className="ds-btn" type="button" onClick={refreshAll}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить")}
-            </button>
+            <RefreshButton id="harness-refresh" className="ds-btn" onClick={refreshAll}>
+              {" "}{t("Проверить")}
+            </RefreshButton>
           </>
         }
       />

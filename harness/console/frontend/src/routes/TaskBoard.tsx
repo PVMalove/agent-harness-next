@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import type { FormEvent, ReactNode } from "react";
+import { RefreshButton } from "../ds";
 import {
   BoardBanner,
   BoardColumns,
@@ -25,7 +26,6 @@ import { TicketModal } from "../board/TicketModal";
 import type { BoardFilters } from "../board/format";
 import { useStatusChange } from "../board/useStatusChange";
 import { useBoard, useBoardSpecs } from "../board/useTaskBoard";
-import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import type { Screen } from "../screens/useScreen";
 import type { BoardSpecs, TaskBoard as Board } from "../ws/taskBoard";
@@ -65,9 +65,9 @@ function Head({
             ))}
           </span>
         )}
-        <button className="ds-btn ds-btn-sm" type="button" id="board-refresh" onClick={onRefresh}>
-          <Icon name="refresh" className="ds-bd-ic" /> {t("Обновить")}
-        </button>
+        <RefreshButton className="ds-btn ds-btn-sm" id="board-refresh" iconClassName="ds-bd-ic" onClick={onRefresh}>
+          {" "}{t("Обновить")}
+        </RefreshButton>
       </div>
     </div>
   );

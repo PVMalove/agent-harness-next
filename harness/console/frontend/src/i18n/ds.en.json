@@ -1123,5 +1123,16 @@
   "Бриф не получен": "Brief not received",
   "Загрузка брифа…": "Loading the brief…",
   "Загрузка сессий…": "Loading sessions…",
-  "Загрузка снимка «Главной»…": "Loading the Home snapshot…"
+  "Загрузка снимка «Главной»…": "Loading the Home snapshot…",
+  "Визуальный режим": "Visual mode",
+  "Ролей: {count}": "Roles: {count}",
+  "Полей: {count}": "Fields: {count}",
+  "Карточки": "Cards",
+  "Текст": "Text",
+  "ключ": "key",
+  "значение": "value",
+  "Изменить высоту ИИ-чата": "Resize AI chat height",
+  "Изменить ширину дерева JSON-структуры": "Resize JSON tree width",
+  "Изменить ширину предпросмотра JSON": "Resize JSON preview width",
+  "Потяните, чтобы изменить размер блоков": "Drag to resize panels"
 }

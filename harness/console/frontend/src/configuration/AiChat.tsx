@@ -5,6 +5,7 @@
    ask. An answer offers its value «В черновик»: the page writes nothing, the draft takes the value.
    A refusal, a timeout or an invalid answer shows the console recommendation instead. */
 import { useEffect, useRef, useState } from "react";
+import { RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
 import { useConsole } from "../useConsole";
 import type { AdvisorProvider, CliStatus, FallbackCause } from "../ws/advisor";
@@ -207,9 +208,9 @@ export function AiChat({ param, refusal, onAccept }: {
               {t("Отменить")}
             </button>
           )}
-          <button type="button" className="ds-btn ds-btn-sm" disabled={checking} onClick={check}>
-            {t("Проверить CLI")}
-          </button>
+          <RefreshButton className="ds-btn ds-btn-sm" loading={checking} disabled={checking} onClick={check}>
+            {" "}{t("Проверить CLI")}
+          </RefreshButton>
         </span>
       </div>
     </section>

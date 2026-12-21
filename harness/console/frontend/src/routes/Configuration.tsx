@@ -22,7 +22,7 @@ import { OverviewTab } from "../configuration/OverviewTab";
 import { ParametersTab } from "../configuration/ParametersTab";
 import { SkillProfilesTab } from "../configuration/SkillProfilesTab";
 import { downloadJson } from "../diagnostics/exportReport";
-import { PageHeader, PipeTabs, ScreenState } from "../ds";
+import { PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
 import { useScreen } from "../screens/useScreen";
@@ -191,9 +191,9 @@ export function Configuration() {
                 {t("Снимок {age} с назад", { age: Math.round(screen.ageSeconds ?? 0) })}
               </span>
             )}
-            <button id="configuration-refresh" className="ds-btn" type="button" onClick={refresh}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить")}
-            </button>
+            <RefreshButton id="configuration-refresh" className="ds-btn" onClick={refresh}>
+              {" "}{t("Проверить")}
+            </RefreshButton>
             <button className="ds-btn" type="button" disabled={!facts} onClick={exportConfigs}>
               <Icon name="download" className="ds-ic-sm" /> {t("Экспорт")}
             </button>

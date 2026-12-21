@@ -13,8 +13,7 @@ import { useSearchParams } from "react-router";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { DecisionPanel } from "../decisions/DecisionPanel";
-import { Loading, PageHeader, PipeTabs } from "../ds";
-import { Icon } from "../icons";
+import { Loading, PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { ActivityStats, ActivityTimeline } from "../steps/ActivityViews";
@@ -111,9 +110,9 @@ export function AgentActivity() {
         actions={
           <>
             <PipeTabs id="work" label={section("Ход работы")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
-            <button className="ds-btn" id="work-refresh" type="button" onClick={refresh}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
-            </button>
+            <RefreshButton className="ds-btn" id="work-refresh" onClick={refresh}>
+              {" "}{t("Обновить")}
+            </RefreshButton>
           </>
         }
       />

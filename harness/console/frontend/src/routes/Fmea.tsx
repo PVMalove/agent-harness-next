@@ -7,14 +7,13 @@
    catalog has no FMEA command, so the page runs nothing. «Проверить каталог» rebuilds the
    snapshot on the server. */
 import { useState } from "react";
-import { PageHeader, PipeTabs, ScreenState } from "../ds";
+import { PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { CatalogTab } from "../fmea/CatalogTab";
 import { IntegrityTab } from "../fmea/IntegrityTab";
 import { Kpis } from "../fmea/Kpis";
 import { LoopTab } from "../fmea/LoopTab";
 import { checks, filterEntries, worst } from "../fmea/model";
 import type { DomainFilter } from "../fmea/model";
-import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { TabPanel } from "../views/Tabs";
@@ -73,9 +72,9 @@ export function Fmea() {
                 {data.catalog_path.split("/").pop()} · {plural(data.entries.length, ["запись", "записи", "записей"], ["entry", "entries"])}
               </span>
             )}
-            <button id="fmea-refresh" className="ds-btn" type="button" onClick={() => fmea.refresh(true)} disabled={fmea.loading && data !== null}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить каталог")}
-            </button>
+            <RefreshButton id="fmea-refresh" className="ds-btn" loading={fmea.loading} onClick={() => fmea.refresh(true)} disabled={fmea.loading && data !== null}>
+              {" "}{t("Проверить каталог")}
+            </RefreshButton>
           </>
         }
       />
