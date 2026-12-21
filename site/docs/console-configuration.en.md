@@ -165,4 +165,16 @@ draft does not change.
 
 Automated checks do not prove an external tracker, a real model request or actual worker permissions
 in your environment. These scenarios need separate checks.
+## Web Console and Visual Editor Updates
+
+- **Visual editors in Settings → Parameters**:
+  - `assignment_plans` renders role cards with `default_runtime` and `transport` selectors and expandable per-runtime `model`/`effort` editors;
+  - other `object` settings (`extensions`, `provider_profiles`, etc.) share the uniform `ObjectJsonEditor` (key→value rows or expandable nested cards) with a `JSON` toggle;
+  - array settings with `item_type` support switching between **Cards** and **Text** modes;
+  - **Standards RAG** settings (`standards_rag`: `enabled`, `top_k`, `min_recall_at_5`, `max_noise_ratio`) are exposed directly in the wizard — see [Engineering Standards Library](guides/standards-library.en.md);
+  - empty defaults (`default: —`) are hidden, and the **Default** button appears only when a default exists.
+- **Resizable panels**: draggable dividers control JSON outline width (`treeWidth`), live JSON preview width (`liveWidth`), and AI chat height (`chatHeight`), persisted in `localStorage`.
+- **Agent Activity (Antigravity)**: Antigravity is listed as a structured source in the legend (`Claude Code, Antigravity: structure`), consecutive streaming `output` chunks are coalesced into one readable message block, and duplicate tool-name prefixes (`read_file: completed`) are trimmed.
+- **Task Board, spinners, and analytics**: task cards show the `assignee` login, refresh/check buttons spin via `RefreshButton`, and the Orchestration "PR per day" chart uses cached bulk tracker lookups deduplicated by `pr_url`.
+
 Console behavior is checked against [its source](https://github.com/PVMalove/agent-harness-next/tree/master/harness/console).
