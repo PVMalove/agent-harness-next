@@ -35,6 +35,7 @@ No CI job checks macOS, so running on it is not confirmed. Rootless Docker is no
 | `verify-linux-unit`, `verify-linux-integration` | Pull requests only: the unit and integration test groups on Linux |
 | `verify-test-groups` | Pull requests only: a roll-up node that fails if one of the four Linux and Windows groups did not pass |
 | `private-terms` | Pull requests only: commits, branch, title, and body against the private term list |
+| `changelog-fragment` | Ticket pull requests only: a `changelog.d/<issue>.md` fragment is present, and `CHANGELOG.md` and the version in `harness/VERSION` and `pyproject.toml` stay unchanged, except in a "Выпуск vX.Y.Z" PR. A documentation-only PR needs no fragment |
 | `dashboard` | Summary page of the run: which jobs and tests failed and why. It checks nothing itself |
 
 ### Windows (`windows-latest`)
@@ -55,11 +56,11 @@ No CI job checks macOS, so running on it is not confirmed. Rootless Docker is no
 ## When jobs run
 
 - **A pull request into `integration/**`** gets the light path: `verify-light`, `docs`,
-  `console-spa`, `parser-bundle`, `private-terms`, the four Linux and Windows test groups, and
-  `verify-test-groups`.
+  `console-spa`, `parser-bundle`, `private-terms`, `changelog-fragment`, the four Linux and Windows
+  test groups, and `verify-test-groups`.
 - **A pull request into other branches and a push to `master`** get the full path: every Linux and
-  Windows job except `verify-light`. `diff-coverage`, `private-terms`, the test groups, and
-  `verify-test-groups` run on pull requests only.
+  Windows job except `verify-light`. `diff-coverage`, `private-terms`, `changelog-fragment`, the test
+  groups, and `verify-test-groups` run on pull requests only.
 - **`dashboard`** runs after all jobs on any path, whatever their result.
 - **`podman-smoke`** never runs on a pull request: the repository is public, and the self-hosted
   runner accepts only a push that changes the container executor or the runtime, and a manual

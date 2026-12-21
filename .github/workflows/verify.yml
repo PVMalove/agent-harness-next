@@ -73,6 +73,40 @@ jobs:
             --branch="$(cat "$RUNNER_TEMP/head-ref.txt")" \
             --body-file "$RUNNER_TEMP/pr-title.txt" --body-file "$RUNNER_TEMP/pr-body.md"
 
+  changelog-fragment:
+    # The ticket PR check of ADR 0053 (#1540): a changelog fragment `changelog.d/<issue>.md` is
+    # required, and `CHANGELOG.md` and the version in the version files change only in a release cut
+    # (a PR titled "Выпуск vX.Y.Z"). A documentation-only PR needs no fragment. An integration PR
+    # and a Sync-PR (head `integration/*`, `release/*` or the default branch) are no ticket PRs.
+    # The version files are explicit: `.harness/project.json` is not tracked, and auto-detection
+    # is ambiguous in this repository.
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'integration/') && !startsWith(github.head_ref, 'release/') && github.head_ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Check the changelog fragment
+        # The title is read from the event file, never interpolated into the script.
+        run: |
+          python - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP" <<'EOF'
+          import json, pathlib, sys
+          pr = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))["pull_request"]
+          out = pathlib.Path(sys.argv[2])
+          (out / "pr-title.txt").write_text(pr["title"], encoding="utf-8")
+          (out / "base-sha.txt").write_text(pr["base"]["sha"], encoding="utf-8")
+          (out / "head-sha.txt").write_text(pr["head"]["sha"], encoding="utf-8")
+          EOF
+          python -m scripts.check_changelog_fragment \
+            --base "$(cat "$RUNNER_TEMP/base-sha.txt")" --head "$(cat "$RUNNER_TEMP/head-sha.txt")" \
+            --title-file "$RUNNER_TEMP/pr-title.txt" \
+            --version-file harness/VERSION --version-file pyproject.toml
+
   docs:
     # The public site (site/): a strict MkDocs build validates internal Markdown links, anchors
     # and (with validation.nav.omitted_files) orphan pages, so a broken page fails the pull request.
@@ -1035,7 +1069,7 @@ jobs:
     # after every other job, whatever their results, and only reads what they leave.
     if: "!cancelled()"
     needs:
-      [private-terms, docs, lint, rust, runtime-build, parser-bundle, verify-light, verify-test-groups, console-spa, verify, diff-coverage, docker-smoke, fault-injection, repo-map-bundle, verify-windows, runtime-ipc-windows]
+      [private-terms, changelog-fragment, docs, lint, rust, runtime-build, parser-bundle, verify-light, verify-test-groups, console-spa, verify, diff-coverage, docker-smoke, fault-injection, repo-map-bundle, verify-windows, runtime-ipc-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

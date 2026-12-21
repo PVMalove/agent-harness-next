@@ -35,6 +35,7 @@ CI проверяет Agent Harness Next 2.0 на платформах из та
 | `verify-linux-unit`, `verify-linux-integration` | Только для pull request: группы тестов unit и integration на Linux |
 | `verify-test-groups` | Только для pull request: сводный узел, падает, если не прошла одна из четырёх групп Linux и Windows |
 | `private-terms` | Только для pull request: коммиты, ветка, заголовок и тело против списка закрытых терминов |
+| `changelog-fragment` | Только для pull request тикета: фрагмент `changelog.d/<issue>.md` есть, а `CHANGELOG.md` и версия в `harness/VERSION` и `pyproject.toml` не меняются, кроме PR «Выпуск vX.Y.Z». PR только с документацией фрагмента не требует |
 | `dashboard` | Сводная страница прогона: какие задания и тесты упали и почему. Само задание ничего не проверяет |
 
 ### Windows (`windows-latest`)
@@ -55,10 +56,11 @@ CI проверяет Agent Harness Next 2.0 на платформах из та
 ## Когда задания запускаются
 
 - **Pull request в `integration/**`** получает лёгкий путь: `verify-light`, `docs`, `console-spa`,
-  `parser-bundle`, `private-terms`, четыре группы тестов Linux и Windows и `verify-test-groups`.
+  `parser-bundle`, `private-terms`, `changelog-fragment`, четыре группы тестов Linux и Windows и
+  `verify-test-groups`.
 - **Pull request в другие ветки и push в `master`** получают полный путь: все задания Linux и
-  Windows, кроме `verify-light`. `diff-coverage`, `private-terms`, группы тестов и
-  `verify-test-groups` идут только на pull request.
+  Windows, кроме `verify-light`. `diff-coverage`, `private-terms`, `changelog-fragment`, группы
+  тестов и `verify-test-groups` идут только на pull request.
 - **`dashboard`** запускается после всех заданий на любом пути, каким бы ни был их результат.
 - **`podman-smoke`** не запускается на pull request, потому что репозиторий публичный. Self-hosted
   runner запускает его только на push, который меняет контейнерный исполнитель или runtime, и вручную.
