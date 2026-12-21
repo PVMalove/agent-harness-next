@@ -24,7 +24,6 @@ from ...kernel.pipeline_kpi import (
     reports_kpi,
 )
 from ...kernel.pipeline_stats import pipeline_usage
-from ...kernel.pr_timings import enrich_pr_timings
 from ...kernel.publish_view import GitFacts, LocalGit, publish_payload
 from ...kernel.reports import LedgerView, ledger_payload, timeline_payload
 from ...kernel.screen_views import recovery_view_payload, route_view_payload
@@ -46,6 +45,7 @@ from .ports import (
     LockReader,
     MaintenanceCollector,
     OpenProjectCollector,
+    PrTimingsReader,
     RecoveryReader,
     RepoMapCollector,
     RouteReader,
@@ -200,6 +200,7 @@ class ScreenService:
         skill_profiles: SkillProfilesCollector | None = None,
         batch_commits: BatchCommitsReader | None = None,
         context_map: ContextMapReader | None = None,
+        pr_timings: PrTimingsReader | None = None,
         slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
@@ -224,6 +225,7 @@ class ScreenService:
         self._collect_skill_profiles = skill_profiles
         self._read_batch_commits = batch_commits
         self._read_context_map = context_map
+        self._read_pr_timings = pr_timings
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
         self._pr_view: _Source[LedgerView] = _Source(max(ttl, 60.0), clock)
@@ -316,12 +318,15 @@ class ScreenService:
             lambda: self._recovery.history(self._repo), force=force
         )
         lock = await self.lock()
-        try:
-            kpi_view, _, _ = await self._pr_view.get(
-                lambda: enrich_pr_timings(self._repo, ledger.view), force=force
-            )
-        except Exception:
-            kpi_view = ledger.view
+        kpi_view = ledger.view
+        read_pr_timings = self._read_pr_timings
+        if read_pr_timings is not None:
+            try:
+                kpi_view, _, _ = await self._pr_view.get(
+                    lambda: read_pr_timings(self._repo, ledger.view), force=force
+                )
+            except Exception:
+                kpi_view = ledger.view
 
         def build_derived() -> dict[str, object]:
             return {

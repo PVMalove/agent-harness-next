@@ -29,6 +29,7 @@ from ..kernel.catalog import (
 )
 from ..kernel.coordinator_catalog import COORDINATOR_COMMANDS
 from ..kernel.fmea_snapshot import collect_fmea
+from ..kernel.pr_timings import enrich_pr_timings
 from ..kernel.skill_profiles_snapshot import collect_skill_profiles
 from harness.orchestration.core.constants import LIVE_DISPATCH_STATES
 from .api.request_router import RequestRouter
@@ -57,6 +58,7 @@ from .application.ports import (
     MaintenanceCollector,
     OpenProjectCollector,
     OrchestrationReader,
+    PrTimingsReader,
     RecoveryReader,
     RepoMapCollector,
     RouteReader,
@@ -165,6 +167,7 @@ def screen_service(
     skill_profiles: SkillProfilesCollector | None = None,
     batch_commits: BatchCommitsReader | None = None,
     context_map: ContextMapReader | None = None,
+    pr_timings: PrTimingsReader | None = None,
     slow_executor: BlockingPool | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
@@ -202,6 +205,7 @@ def screen_service(
         ),
         batch_commits=read_batch_commits if batch_commits is None else batch_commits,
         context_map=read_context_map if context_map is None else context_map,
+        pr_timings=enrich_pr_timings if pr_timings is None else pr_timings,
         slow_executor=slow_executor,
         board=(
             TaskBoardService(

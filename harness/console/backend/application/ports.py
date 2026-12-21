@@ -163,6 +163,14 @@ class BatchCommitsReader(Protocol):
     def __call__(self, repo: Path, batch_id: str, /) -> dict[str, object] | None: ...
 
 
+class PrTimingsReader(Protocol):
+    """PR creation dates for the batch branches of a loaded ledger
+    (`kernel.pr_timings.enrich_pr_timings`): the same view with the dates the tracker confirms.
+    Runs one bounded tracker query; never writes."""
+
+    def __call__(self, repo: Path, view: LedgerView, /) -> LedgerView: ...
+
+
 class ContextMapReader(Protocol):
     """The repo map of a batch's Context Package (`infrastructure.batch_git.read_context_map`):
     the package of `dispatch_id`, or the newest one of the batch for an empty id; None when the
