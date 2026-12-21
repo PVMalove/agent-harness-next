@@ -977,4 +977,26 @@ describe("the trash icon of a batch header (#1355)", () => {
     const listed = [...document.querySelectorAll("#mark-delete-confirm [data-dispatch]")].map((item) => item.getAttribute("data-dispatch"));
     expect(listed).toEqual(many.map((entry) => entry.dispatch_id));
   });
+
+  test("coalesces consecutive Antigravity output chunks, trims repeated tool prefix, and lists Antigravity in the legend", () => {
+    const agy = { ...ROSTER[0], dispatch_id: "dispatch-agy", runtime: "antigravity", role: "code-review" };
+    const { socket } = renderActivity([agy]);
+    const legend = document.querySelector(".ds-aa-sources [data-source='structured']") as HTMLElement;
+    expect(legend.textContent).toContain("Claude Code, Antigravity");
+    answerSteps(socket, [
+      { kind: "tool", text: "read_file" },
+      { kind: "tool-result", text: "read_file: completed" },
+      { kind: "output", text: "Отчёт `code" },
+      { kind: "output", text: "-review` готов." },
+      { kind: "result", text: "Turn end_turn" },
+    ]);
+    const chat = document.querySelector("#work-chat") as HTMLElement;
+    const outputs = [...chat.querySelectorAll('.ds-aa-step[data-kind="output"]')];
+    expect(outputs).toHaveLength(1);
+    expect(outputs[0]!.querySelector(".ds-aa-step-text")!.textContent).toBe("Отчёт `code-review` готов.");
+    const arg = chat.querySelector('.ds-aa-step[data-kind="tool"] .ds-aa-arg') as HTMLElement;
+    expect(arg.textContent).toBe("completed");
+    sessionTab("События");
+    expect(rows()).toEqual(["read_file: completed", "Отчёт `code-review` готов.", "Turn end_turn"]);
+  });
 });

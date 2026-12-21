@@ -422,6 +422,38 @@
         }
       }
     },
+    "standards_rag": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional settings for the local hybrid standards RAG index and evaluation.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable local hybrid RAG search over engineering standards."
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 5,
+          "description": "Maximum number of standards chunks returned per search query."
+        },
+        "min_recall_at_5": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.75,
+          "description": "Minimum Recall@5 threshold for standards RAG evaluation."
+        },
+        "max_noise_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "Maximum allowed noise ratio for standards RAG evaluation."
+        }
+      }
+    },
     "test_author": {
       "type": "object",
       "additionalProperties": false,

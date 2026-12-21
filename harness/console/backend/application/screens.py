@@ -24,6 +24,7 @@ from ...kernel.pipeline_kpi import (
     reports_kpi,
 )
 from ...kernel.pipeline_stats import pipeline_usage
+from ...kernel.pr_timings import enrich_pr_timings
 from ...kernel.publish_view import GitFacts, LocalGit, publish_payload
 from ...kernel.reports import LedgerView, ledger_payload, timeline_payload
 from ...kernel.screen_views import recovery_view_payload, route_view_payload
@@ -225,6 +226,7 @@ class ScreenService:
         self._read_context_map = context_map
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
+        self._pr_view: _Source[LedgerView] = _Source(max(ttl, 60.0), clock)
         self._history: _Source[History] = _Source(ttl, clock)
         # The offline and the online report are separate checks; one never answers for the other.
         self._health: dict[bool, _Source[JsonObject]] = {
@@ -314,13 +316,19 @@ class ScreenService:
             lambda: self._recovery.history(self._repo), force=force
         )
         lock = await self.lock()
+        try:
+            kpi_view, _, _ = await self._pr_view.get(
+                lambda: enrich_pr_timings(self._repo, ledger.view), force=force
+            )
+        except Exception:
+            kpi_view = ledger.view
 
         def build_derived() -> dict[str, object]:
             return {
                 "ledger": ledger.payload,
                 "lock": lock,
-                "kpi": pipeline_kpi(ledger.view).to_payload(),
-                "analytics": pipeline_analytics(ledger.view).to_payload(),
+                "kpi": pipeline_kpi(kpi_view).to_payload(),
+                "analytics": pipeline_analytics(kpi_view).to_payload(),
                 "containers": container_payload(ledger.view),
                 "history": history.to_payload(),
             }

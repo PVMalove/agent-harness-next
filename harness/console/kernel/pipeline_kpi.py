@@ -615,11 +615,16 @@ def pipeline_analytics(view: LedgerView, now: datetime | None = None) -> Pipelin
     today = now.date()
     per_day = [0] * THROUGHPUT_DAYS
     cycles: list[float] = []
+    seen_prs: set[str] = set()
     for batch in view.batches:
         start, pull = timestamp(batch.created_at), timestamp(batch.pr_created_at)
         if start is None or pull is None:
             continue
         cycles.append(max(0.0, (pull - start).total_seconds()))
+        pr_key = batch.pr_url or f"{batch.branch}:{batch.pr_created_at}"
+        if pr_key in seen_prs:
+            continue
+        seen_prs.add(pr_key)
         offset = (today - pull.date()).days
         if 0 <= offset < THROUGHPUT_DAYS:
             per_day[THROUGHPUT_DAYS - 1 - offset] += 1
