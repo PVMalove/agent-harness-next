@@ -943,6 +943,7 @@ def test_clean_checkout_removes_read_only_files(tmp_path: Path) -> None:
     assert list(storage_path(repo, "runs", "qa").iterdir()) == []
 
 
+@pytest.mark.fmea
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="a privileged process is not denied by file permissions",
