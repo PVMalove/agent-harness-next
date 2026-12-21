@@ -1,6 +1,6 @@
 # Библиотека стандартов: выделенный контур, локальный оверлей и нормативный RAG
 
-**Статус: PROPOSED (2026-12-14).** Задача #834 (по итогам `/grill-with-docs`).
+**Статус: ACCEPTED (2026-12-21).** Предложен 2026-12-14. Задача #834 (по итогам `/grill-with-docs`); реализация срезов — #1462, #1466, #1467, #1548.
 
 ## Контекст системы
 
@@ -10,7 +10,7 @@
 обновлений харнесса и без засорения проектной папки `docs/`. При этом стандарты нормативны, а
 существующая память проекта (`harness memory`, ADR 0010) по дизайну историческая и недоверенная
 (`history_to_verify: true`, без текста источника), тогда как `.harness/project.json` уже нагружен
-и не должен раздуваться настройками RAG и каталога из ~190 документов.
+и не должен раздуваться настройками RAG и каталога из 321 связанного документа.
 
 ## Действующий контракт
 
@@ -80,16 +80,22 @@
 
 ## Операционные последствия
 
-- Эпик `#834` реализуется 4 независимыми вертикальными срезами:
+- Эпик `#834` реализован 4 независимыми вертикальными срезами (с учётом #1462, #1466, #1467 и #1548):
   1. каркас, CLI (`harness standards {index,validate,lock-local,verify-local}`), схема
-     `.harness/standards.schema.json`, opt-in capabilities, `standards-local.lock` и проверки
-     `harness health` (включая `stale_extension`);
-  2. заглушки каталога (`A01–A73`, `C01–C18`, `P01–P44`, `S01–S58`), тонкий скилл-маршрутизатор
-     `standards` и интеграция `architect`, `developer`, `code-review`, `code-review-standards`;
+     `.harness/standards.schema.json` (36 встроенных технологий), opt-in capabilities,
+     `standards-local.lock` и проверки `harness health` (включая `stale_extension`);
+  2. полный доставленный корпус из 321 связанного документа (`199 architecture`, `18 common`,
+     `45 python`, `59 csharp`; без заглушек `P45–P57`), тонкий скилл-маршрутизатор `standards` и
+     интеграция `architect`, `developer`, `code-review`, `code-review-standards` (#1462, #1548);
   3. детерминированный слот `standards` в `harness/context_builder/context_builder.py` с
-     отдельным токен-бюджетом, усечением по приоритету `local > core > scale` и SHA-256 freshness;
-  4. нормативный гибридный RAG (`harness standards {search,rag-install,eval}`), golden-набор
-     стандартов (включая RU→EN и антипаттерны) и отдельный CI-job.
-- Базовый CI на Linux/Windows проверяет FTS5-контур и fallback без скачивания модели; векторный
-  golden-eval гоняется в выделенном CI-job.
-- Статус ADR переводится в `ACCEPTED` при реализации спецификации `#834`.
+     отдельным токен-бюджетом, усечением по приоритету `local > core > scale` и SHA-256 freshness
+     (#1466);
+  4. нормативный гибридный RAG (`harness/standards/{rag.py,eval.py,rag_lock.json}`,
+     `harness standards {search,rag-install,eval,index --rebuild-cache}`, неблокирующие проверки
+     `standards.rag` и `standards.rag_model`), эталонный набор
+     `tests/standards/golden_standards.json` (32 запроса: RU→EN, антипаттерны и нормативные
+     EN-запросы по всем 4 разделам корпуса) и отдельный CI-workflow
+     `.github/workflows/standards-rag-eval.yml` (#1467).
+- Базовый CI на Linux/Windows проверяет FTS5-контур и детерминированный `fts5_fallback` без
+  скачивания модели; векторный golden-eval гоняется в выделенном CI-workflow.
+- Статус ADR переведён в `ACCEPTED (2026-12-21)` по завершении всех срезов эпика `#834`.

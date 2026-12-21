@@ -82,6 +82,8 @@ class StartingFile:
     # Non-empty only for a large Markdown or Python file seeded as an index: the role reads only the
     # line ranges it needs, and the package charges the index instead of the whole file.
     sections: list[SectionPointer] = field(default_factory=list)
+    # 1..10 usefulness score assigned before selecting the top starting files.
+    utility_score: int | None = None
 
 
 @dataclass(frozen=True)
@@ -533,6 +535,132 @@ def _map_selection(
     }
 
 
+_JUNK_BASENAMES: frozenset[str] = frozenset({"__init__.py", "__main__.py"})
+_LOCK_BASENAMES: frozenset[str] = frozenset(
+    {
+        "uv.lock",
+        "package-lock.json",
+        "cargo.lock",
+        "pnpm-lock.yaml",
+        "poetry.lock",
+        "yarn.lock",
+    }
+)
+_BOILERPLATE_BASENAMES: frozenset[str] = frozenset({"conftest.py", "catalog.json"})
+_CORE_SOURCE_SUFFIXES: frozenset[str] = frozenset(
+    {
+        ".py",
+        ".rs",
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx",
+        ".cs",
+        ".go",
+        ".java",
+        ".kt",
+        ".swift",
+    }
+)
+_CONFIG_DATA_SUFFIXES: frozenset[str] = frozenset(
+    {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"}
+)
+
+
+def _blob_sizes(repo: Path, commit: str, paths: list[str]) -> dict[str, int]:
+    """Read blob byte sizes at `commit` in one git ls-tree call; returns {} on error."""
+    if not paths:
+        return {}
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), "ls-tree", "-l", commit, "--", *paths],
+            text=True,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if completed.returncode != 0:
+        return {}
+    sizes: dict[str, int] = {}
+    for line in completed.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        meta, path = line.split("\t", 1)
+        fields = meta.split()
+        if len(fields) >= 4 and fields[3].isdigit():
+            sizes[path] = int(fields[3])
+    return sizes
+
+
+def score_starting_file(
+    path: str,
+    *,
+    status: str | None = None,
+    is_required: bool = False,
+    is_neighbor: bool = False,
+    graph_degree: int = 0,
+    file_bytes: int | None = None,
+) -> int:
+    """Rate a candidate starting file on a deterministic 1..10 usefulness scale."""
+    if is_required:
+        return 10
+
+    if status == "deleted":
+        score = 3.0
+    elif status is not None:
+        score = 7.0
+    elif is_neighbor:
+        score = 5.0
+    else:
+        score = 4.0
+
+    basename = path.rsplit("/", 1)[-1].lower()
+    suffix = f".{basename.rsplit('.', 1)[-1]}" if "." in basename else ""
+    is_test = "/tests/" in f"/{path}" and (
+        basename.startswith("test_")
+        or basename.endswith(("_test.py", ".test.ts", ".spec.ts"))
+    )
+
+    is_lock_or_gen = basename in _LOCK_BASENAMES or basename.endswith(
+        (".lock", ".min.js", ".min.css", ".map", ".snap")
+    )
+    is_junk = basename in _JUNK_BASENAMES
+    is_boilerplate = basename in _BOILERPLATE_BASENAMES or ".generated." in basename
+    is_config_data = suffix in _CONFIG_DATA_SUFFIXES
+
+    if is_lock_or_gen:
+        score -= 5.0
+    elif is_junk:
+        score -= 4.0
+    elif is_boilerplate:
+        score -= 3.0
+    elif is_test:
+        score -= 1.0
+    elif suffix == ".md":
+        score -= 1.0
+    elif is_config_data:
+        score -= 0.5
+    elif suffix in _CORE_SOURCE_SUFFIXES:
+        score += 1.0
+
+    if file_bytes is not None:
+        if file_bytes <= 200:
+            score -= 2.0
+        elif file_bytes <= 500:
+            score -= 1.0
+        elif file_bytes >= 1500 and not (
+            is_lock_or_gen or is_junk or is_boilerplate or is_config_data
+        ):
+            score += 0.5
+
+    if graph_degree > 0:
+        score += min(1.5, graph_degree * 0.3)
+
+    return max(1, min(10, round(score)))
+
+
 def _select_starting_files(
     changed: list[tuple[str, str]],
     graph: dict[str, set[str]],
@@ -541,40 +669,81 @@ def _select_starting_files(
     min_files: int,
     max_files: int,
     required: list[str] | None = None,
+    file_sizes: dict[str, int] | None = None,
 ) -> list[StartingFile]:
-    """Выбрать начальные файлы для исследования контекста из изменённых и их соседей по графу."""
+    """Выбрать начальные файлы для исследования контекста, ранжируя их по полезности (1..10)."""
+    sizes = file_sizes or {}
+    status_by_path: dict[str, str] = {path: status for path, status in changed}
     reasons: dict[str, str] = {
         path: f"changed in diff ({status})" for path, status in changed
     }
-    required = required or []
+    required_list = list(dict.fromkeys(required or []))
+    required_set = set(required_list)
     reasons.update(
-        {path: "explicit read input at pinned snapshot" for path in required}
+        {path: "explicit read input at pinned snapshot" for path in required_list}
     )
-    ordered: list[str] = [*required, *sorted(set(reasons) - set(required))]
+
+    def _degree(path: str) -> int:
+        return len(graph.get(path, ())) + len(imported_by.get(path, ()))
+
+    scores: dict[str, int] = {
+        path: score_starting_file(
+            path,
+            status=status_by_path.get(path),
+            is_required=path in required_set,
+            graph_degree=_degree(path),
+            file_bytes=sizes.get(path),
+        )
+        for path in reasons
+    }
+    non_required = sorted(
+        set(reasons) - required_set,
+        key=lambda path: (-scores[path], path),
+    )
+    ordered: list[str] = [*required_list, *non_required]
 
     if len(ordered) > max_files:
         return [
-            StartingFile(path=path, reason=reasons[path])
+            StartingFile(
+                path=path, reason=reasons[path], utility_score=scores[path]
+            )
             for path in ordered[:max_files]
         ]
 
     if len(ordered) >= min_files:
-        return [StartingFile(path=path, reason=reasons[path]) for path in ordered]
+        return [
+            StartingFile(
+                path=path, reason=reasons[path], utility_score=scores[path]
+            )
+            for path in ordered
+        ]
 
     changed_set: set[str] = set(ordered)
-    candidates: list[tuple[str, str]] = []
+    neighbor_reasons: dict[str, str] = {}
     for path in ordered:
         for target in sorted(graph.get(path, ())):
-            if target not in changed_set:
-                candidates.append((target, f"imports changed file {path}"))
+            if target not in changed_set and target not in neighbor_reasons:
+                neighbor_reasons[target] = f"imports changed file {path}"
         for source in sorted(imported_by.get(path, ())):
-            if source not in changed_set:
-                candidates.append((source, f"imported by changed file {path}"))
+            if source not in changed_set and source not in neighbor_reasons:
+                neighbor_reasons[source] = f"imported by changed file {path}"
 
-    for extra_path, reason in sorted(candidates, key=lambda entry: entry[0]):
+    neighbor_scores: dict[str, int] = {
+        path: score_starting_file(
+            path,
+            is_neighbor=True,
+            graph_degree=_degree(path),
+            file_bytes=sizes.get(path),
+        )
+        for path in neighbor_reasons
+    }
+    for extra_path in sorted(
+        neighbor_reasons, key=lambda path: (-neighbor_scores[path], path)
+    ):
         if extra_path in reasons:
             continue
-        reasons[extra_path] = reason
+        reasons[extra_path] = neighbor_reasons[extra_path]
+        scores[extra_path] = neighbor_scores[extra_path]
         ordered.append(extra_path)
         if len(ordered) >= min_files:
             break
@@ -587,8 +756,11 @@ def _select_starting_files(
             fmea=FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT,
         )
 
-    ordered.sort()
-    return [StartingFile(path=path, reason=reasons[path]) for path in ordered]
+    ordered.sort(key=lambda path: (-scores[path], path))
+    return [
+        StartingFile(path=path, reason=reasons[path], utility_score=scores[path])
+        for path in ordered
+    ]
 
 
 def _related_tests(
@@ -941,6 +1113,22 @@ def build_context_package(
         entry for entry in changed if entry[0] in files_set
     ]
     if available_changed:
+        candidate_paths_for_size: set[str] = {
+            *(path for path, _ in available_changed),
+            *required,
+        }
+        for path in list(candidate_paths_for_size):
+            candidate_paths_for_size.update(
+                target for target in import_graph.get(path, ()) if target in files_set
+            )
+            candidate_paths_for_size.update(
+                source for source in imported_by.get(path, ()) if source in files_set
+            )
+        file_sizes = _blob_sizes(
+            repository,
+            candidate_commit,
+            sorted(candidate_paths_for_size & files_set),
+        )
         starting_files: list[StartingFile] = _select_starting_files(
             available_changed,
             import_graph,
@@ -948,21 +1136,45 @@ def build_context_package(
             min_files=min_starting_files,
             max_files=max_starting_files,
             required=required,
+            file_sizes=file_sizes,
         )
     else:
         requested = [path for path in [*required, *(seed_paths or [])] if path in files]
         if not requested:
             requested = [path for path in ("AGENTS.md", "README.md") if path in files]
         if not requested:
-            requested = files[:max_starting_files]
-        requested = list(dict.fromkeys(requested))[:max_starting_files]
+            requested = list(files)
+        requested = list(dict.fromkeys(requested))
+        required_set = set(required)
+        static_sizes = _blob_sizes(repository, candidate_commit, requested)
+        static_scores: dict[str, int] = {
+            path: score_starting_file(
+                path,
+                is_required=path in required_set,
+                graph_degree=len(import_graph.get(path, ()))
+                + len(imported_by.get(path, ())),
+                file_bytes=static_sizes.get(path),
+            )
+            for path in requested
+        }
+        requested = [
+            *(path for path in requested if path in required_set),
+            *sorted(
+                (path for path in requested if path not in required_set),
+                key=lambda path: (-static_scores[path], path),
+            ),
+        ][:max_starting_files]
         if len(requested) < min_starting_files:
             raise ContextPackageError(
                 f"only {len(requested)} static starting file(s) available but min_starting_files={min_starting_files}",
                 fmea=FmeaId.CONTEXT_PACKAGE_STARTING_FILES_SHORT,
             )
         starting_files = [
-            StartingFile(path=path, reason="role preflight seed at pinned snapshot")
+            StartingFile(
+                path=path,
+                reason="role preflight seed at pinned snapshot",
+                utility_score=static_scores[path],
+            )
             for path in requested
         ]
     starting_paths: list[str] = [item.path for item in starting_files]

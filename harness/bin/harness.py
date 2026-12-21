@@ -86,9 +86,15 @@ from harness import worktree_skills
 from harness import context_budget
 from harness.seed_links import propose_contract_links, print_contract_proposals
 from harness.standards import (
+    DEFAULT_MAX_NOISE_RATIO as DEFAULT_STANDARDS_MAX_NOISE,
+    DEFAULT_MIN_RECALL_AT_5 as DEFAULT_STANDARDS_MIN_RECALL,
+    evaluate_standards_rag,
     generate_index as generate_standards_index,
+    install_rag_model as install_standards_rag_model,
     load_config as load_standards_config,
     lock_local_standards,
+    rebuild_rag_cache as rebuild_standards_rag_cache,
+    search_standards,
     validate_document_file as validate_standard_document_file,
     validate_standards,
     verify_local_standard,
@@ -1998,7 +2004,7 @@ def _format_standard_issue(issue: object) -> dict[str, object]:
 
 
 def cmd_standards(args: argparse.Namespace) -> int:
-    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local."""
+    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local, search, rag-install, eval."""
     operation = args.standards_operation
     if operation == "verify-local":
         if args.standard_id is None:
@@ -2015,12 +2021,67 @@ def cmd_standards(args: argparse.Namespace) -> int:
         print(f"updated {STANDARDS_LOCAL_LOCK_REL.as_posix()} and {STANDARDS_INDEX_REL.as_posix()}")
         return 0
 
+    if operation == "search":
+        if args.query is None:
+            repo = Path(".").expanduser().resolve()
+            query_text = str(args.repo_or_query)
+        else:
+            repo = Path(args.repo_or_query).expanduser().resolve()
+            query_text = str(args.query)
+        search_result = search_standards(
+            repo,
+            query_text,
+            audience=args.audience,
+            languages=args.language,
+            technologies=args.technology,
+            scale_profile=args.scale_profile,
+            top_k=args.top_k,
+            min_similarity=args.min_similarity,
+        )
+        if args.json:
+            print(json.dumps(search_result.to_dict(), indent=2, ensure_ascii=False))
+        elif search_result.status != "ok":
+            print(
+                f"[ERROR] {search_result.status}: {search_result.diagnostic or ''}",
+                file=sys.stderr,
+            )
+        else:
+            reason_suffix = (
+                f" (fallback_reason={search_result.fallback_reason})"
+                if search_result.fallback_reason
+                else ""
+            )
+            print(
+                f"engine={search_result.engine}{reason_suffix} "
+                f"hits={len(search_result.hits)}/{search_result.total_candidates} "
+                f"tokens={search_result.used_tokens}/{search_result.budget_tokens}"
+            )
+            for hit in search_result.hits:
+                print(
+                    f"- [{hit.score:.5f}] {hit.standard_id} ({hit.tier}, {hit.source_kind}) "
+                    f"{hit.rel_path} — {hit.title}"
+                )
+        return 0 if search_result.status == "ok" else 2
+
     repo = Path(args.repo).expanduser().resolve()
     if operation == "index":
         index_result = generate_standards_index(repo)
         print(
             f"wrote {STANDARDS_INDEX_REL.as_posix()} ({index_result.row_count} standards)"
         )
+        if args.rebuild_cache:
+            cache_result = rebuild_standards_rag_cache(repo)
+            mode = "hybrid" if cache_result.vector_ready else "fts5_fallback"
+            reason_suffix = (
+                f" (fallback_reason={cache_result.fallback_reason})"
+                if cache_result.fallback_reason
+                else ""
+            )
+            print(
+                f"rebuilt {cache_result.index_path} "
+                f"(docs={cache_result.doc_count}, chunks={cache_result.chunk_count}, "
+                f"mode={mode}){reason_suffix}"
+            )
         for warning in index_result.report.warnings:
             hint_suffix = f"; run: {warning.hint}" if warning.hint else ""
             print(
@@ -2029,6 +2090,42 @@ def cmd_standards(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
         return 0
+
+    if operation == "rag-install":
+        lock_path = Path(args.lock).expanduser().resolve() if args.lock else None
+        install_result = install_standards_rag_model(
+            repo, model_id=args.model, lock_path=lock_path
+        )
+        if args.json:
+            print(json.dumps(install_result.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"installed {install_result.model_id}@{install_result.revision[:12]} "
+                f"({install_result.artifacts_verified} artifacts, {install_result.total_bytes} bytes) "
+                f"-> {install_result.model_dir}"
+            )
+        return 0
+
+    if operation == "eval":
+        dataset_path = Path(args.dataset).expanduser() if args.dataset else None
+        eval_report = evaluate_standards_rag(
+            repo,
+            dataset_path=dataset_path,
+            min_recall_at_5=args.min_recall,
+            max_noise_ratio=args.max_noise,
+            require_vector=args.require_vector,
+        )
+        if args.json:
+            print(json.dumps(eval_report.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(f"Queries: {eval_report.total_queries}")
+            for k, value in eval_report.mean_recall.items():
+                print(f"recall@{k}: {value:.6f}")
+            print(f"noise_ratio: {eval_report.mean_noise_ratio:.6f}")
+            print(f"forbidden_violations: {eval_report.forbidden_violations}")
+            print(f"engines: {json.dumps(eval_report.engines_used, sort_keys=True)}")
+            print(f"Gate: {'PASS' if eval_report.gate_passed else 'FAIL'}")
+        return eval_report.exit_code
 
     if operation == "lock-local":
         lock_result = lock_local_standards(repo)
@@ -2748,7 +2845,82 @@ def parser() -> argparse.ArgumentParser:
         "index", help="generate deterministic .harness/standards/INDEX.md"
     )
     standards_index.add_argument("repo", nargs="?", default=".")
+    standards_index.add_argument(
+        "--rebuild-cache",
+        action="store_true",
+        help="also atomically rebuild .harness/.sandboxes/cache/standards/index.sqlite3",
+    )
     standards_index.set_defaults(func=cmd_standards)
+
+    standards_search = standards_commands.add_parser(
+        "search",
+        help="search the isolated standards RAG cache (hybrid ONNX or deterministic fts5_fallback)",
+    )
+    standards_search.add_argument(
+        "repo_or_query",
+        help="target repository path (when query is also given) or query text for current directory",
+    )
+    standards_search.add_argument(
+        "query", nargs="?", default=None, help="search query text"
+    )
+    standards_search.add_argument(
+        "--audience", action="append", default=None, help="filter by audience; repeatable"
+    )
+    standards_search.add_argument(
+        "--language", action="append", default=None, help="filter by language; repeatable"
+    )
+    standards_search.add_argument(
+        "--technology",
+        action="append",
+        default=None,
+        help="filter by technology; repeatable",
+    )
+    standards_search.add_argument(
+        "--scale-profile",
+        choices=("core", "production", "highload"),
+        default=None,
+        help="override scale_profile pre-filter",
+    )
+    standards_search.add_argument("--top-k", type=int, default=None)
+    standards_search.add_argument("--min-similarity", type=float, default=None)
+    standards_search.add_argument("--json", action="store_true")
+    standards_search.set_defaults(func=cmd_standards)
+
+    standards_rag_install = standards_commands.add_parser(
+        "rag-install",
+        help="explicitly download, SHA-256 verify, and atomically install the pinned ONNX model",
+    )
+    standards_rag_install.add_argument("repo", nargs="?", default=".")
+    standards_rag_install.add_argument(
+        "--model", default=None, help="model id from rag_lock.json"
+    )
+    standards_rag_install.add_argument(
+        "--lock", default=None, help="path to alternative rag_lock.json"
+    )
+    standards_rag_install.add_argument("--json", action="store_true")
+    standards_rag_install.set_defaults(func=cmd_standards)
+
+    standards_eval = standards_commands.add_parser(
+        "eval",
+        help="evaluate the standards RAG cache against a golden dataset",
+    )
+    standards_eval.add_argument("repo", nargs="?", default=".")
+    standards_eval.add_argument(
+        "--dataset", default=None, help="path to golden standards JSON dataset"
+    )
+    standards_eval.add_argument(
+        "--min-recall", type=float, default=DEFAULT_STANDARDS_MIN_RECALL
+    )
+    standards_eval.add_argument(
+        "--max-noise", type=float, default=DEFAULT_STANDARDS_MAX_NOISE
+    )
+    standards_eval.add_argument(
+        "--require-vector",
+        action="store_true",
+        help="fail gate if any query fell back from hybrid to fts5_fallback",
+    )
+    standards_eval.add_argument("--json", action="store_true")
+    standards_eval.set_defaults(func=cmd_standards)
 
     standards_validate = standards_commands.add_parser(
         "validate", help="validate .harness/standards.json and standard documents"

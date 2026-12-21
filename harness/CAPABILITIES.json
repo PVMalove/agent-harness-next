@@ -99,6 +99,7 @@
       "orchestration.example.json",
       "adapters",
       "context_builder",
+      "standards",
       "container",
       "project/instructions/container-executor.md"
     ]
