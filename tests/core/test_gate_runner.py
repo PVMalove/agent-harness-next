@@ -943,6 +943,33 @@ def test_clean_checkout_removes_read_only_files(tmp_path: Path) -> None:
     assert list(storage_path(repo, "runs", "qa").iterdir()) == []
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="a privileged process is not denied by file permissions",
+)
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows does not deny deletes by POSIX mode bits"
+)
+def test_clean_checkout_removes_a_read_only_directory_with_read_only_files(
+    tmp_path: Path,
+) -> None:
+    repo, head = _committed_repo(tmp_path)
+    runs = storage_path(repo, "runs", "qa")
+    try:
+        with CleanRoomPolicy(repo, head).checkout() as checkout:
+            snapshot = checkout / "resource-snapshot"
+            snapshot.mkdir()
+            provenance = snapshot / "provenance.json"
+            provenance.write_text("{}", encoding="utf-8")
+            provenance.chmod(0o444)
+            snapshot.chmod(0o555)
+    finally:
+        # Let pytest remove tmp_path even when the cleanup under test left the tree behind.
+        for directory, _, _ in os.walk(runs):
+            os.chmod(directory, 0o700)
+    assert list(runs.iterdir()) == []
+
+
 def test_the_clean_checkout_is_a_detached_candidate_with_the_source_refs(
     tmp_path: Path,
 ) -> None:
