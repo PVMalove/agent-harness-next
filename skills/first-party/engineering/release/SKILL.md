@@ -56,6 +56,7 @@ Only after the first confirmation:
      then `glab issue update <ID> -R <project-url> --label 'type::chore,hitl,status::in-progress'`.
    - Local tracker: a ticket file under `.scratch/release-vX.Y.Z/issues/` by
      `.harness/instructions/issue-tracker.md`.
+
    Rename the folder to `docs/tasks/issue-<ID>-release-vX-Y-Z/`.
 2. Fetch again. If `origin/<released-branch>` moved from the recorded SHA, the plan is void: switch
    back and start again at step 1.
@@ -123,5 +124,11 @@ an `integration/*` branch:
 Every Sync-PR needs its own separate confirmation before it is opened. It carries the label
 `pr::sync`, carries no `type::*` label, and its body has no closing keyword (`Closes`, `Fixes`,
 `Resolves`); it closes no ticket. Title it `Sync <source> into <target>` and write its body to
-`.harness/.sandboxes/pr_body/pr-body-<ID>-sync-<target-slug>.md`. A conflict is resolved by the
-existing conflict-resolution route, never by a push to the target. Never merge a Sync-PR.
+`.harness/.sandboxes/pr_body/pr-body-<ID>-sync-<target-slug>.md`. Open it with the source branch
+as head:
+
+- GitHub: `gh pr create --base <target> --head <source> --title '<title>' --label pr::sync --body-file <path>`.
+- GitLab: `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<source> -f target_branch=<target> -f title='<title>' -f labels=pr::sync -F description=@<path>`.
+
+A conflict is resolved by the existing conflict-resolution route, never by a push to the target.
+Never merge a Sync-PR.
