@@ -403,10 +403,10 @@ def prune_empty_skill_directories(repo: Path) -> None:
     if not root.is_dir():
         return
     for directory in root.iterdir():
-        if not directory.is_dir() or directory.is_symlink():
+        if directory.is_symlink() or not directory.is_dir():
             continue
         for subdir in sorted(
-            (p for p in directory.rglob("*") if p.is_dir() and not p.is_symlink()),
+            (p for p in directory.rglob("*") if not p.is_symlink() and p.is_dir()),
             key=lambda p: len(p.parts),
             reverse=True,
         ):
@@ -1120,7 +1120,7 @@ def _prune_empty_supplied_standards_dirs(repo: Path) -> None:
         return
     for name in _SUPPLIED_STANDARDS_SUBDIRS:
         subdir = standards_root / name
-        if subdir.is_dir() and not subdir.is_symlink() and not any(subdir.iterdir()):
+        if not subdir.is_symlink() and subdir.is_dir() and not any(subdir.iterdir()):
             subdir.rmdir()
 
 
