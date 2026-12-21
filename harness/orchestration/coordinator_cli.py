@@ -402,6 +402,18 @@ def build_parser(
         help="JSON snapshot of the bug ticket, its parent epic and the open status::specs epics",
     )
     batch_preflight.set_defaults(handler=handlers.preflight_batch)
+    batch_release_branch = batch_commands.add_parser(
+        "release-branch",
+        help="create a missing release/<X.Y> on the remote from the newest tag of the line after "
+        "a human confirmed it; an existing branch never moves (#1542)",
+    )
+    _common(batch_release_branch)
+    batch_release_branch.add_argument("--line", required=True, help="release line X.Y")
+    batch_release_branch.add_argument(
+        "--confirmed-by", required=True, help="human who confirmed the release branch"
+    )
+    batch_release_branch.add_argument("--remote", default="origin")
+    batch_release_branch.set_defaults(handler=handlers.create_release_branch)
     approve = batch_commands.add_parser("approve")
     _common(approve)
     approve.add_argument("--batch", required=True)

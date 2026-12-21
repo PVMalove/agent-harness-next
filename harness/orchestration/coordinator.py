@@ -141,6 +141,9 @@ from harness.orchestration.workflow.batch import (
     mark_delete_batch as mark_delete_batch,
 )
 from harness.orchestration.workflow.batch import preflight_batch as preflight_batch
+from harness.orchestration.workflow.bugfix_target import (
+    create_release_branch as create_release_branch,
+)
 from harness.orchestration.workflow.batch import purge_batch as purge_batch
 from harness.orchestration.workflow.batch import resume_batch as resume_batch
 from harness.orchestration.workflow.recovery import (

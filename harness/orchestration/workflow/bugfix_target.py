@@ -17,7 +17,12 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
-from harness.orchestration.core.git_utils import git_environment, git_failure
+from harness.orchestration.core.git_utils import (
+    _git,
+    _remote_branch_tip,
+    git_environment,
+    git_failure,
+)
 from harness.orchestration.core.utils import CoordinatorError, JsonObject, _non_empty, _repo
 from harness.orchestration.workflow.integration import epic_integration_branch
 
@@ -318,6 +323,52 @@ def _released_tags(repo: Path, remote: str) -> list[str]:
 
 def _release_branches(repo: Path, remote: str) -> list[str]:
     return _ls_remote(repo, remote, "heads", f"refs/heads/{RELEASE_PREFIX}*")
+
+
+def create_release_branch(args: argparse.Namespace) -> JsonObject:
+    """``batch release-branch``: create the missing ``release/X.Y`` on the remote from the newest
+    tag of the line, after the human ``--confirmed-by`` said yes. An existing branch never moves.
+
+    The push leases an empty ref: a branch someone created after the check is not overwritten."""
+    repo = _repo(args)
+    line = str(getattr(args, "line", "") or "")
+    confirmed_by = getattr(args, "confirmed_by", None)
+    remote = str(getattr(args, "remote", None) or DEFAULT_REMOTE)
+    if not _LINE.match(line):
+        raise CoordinatorError(
+            f"--line {line!r} is not a release line X.Y",
+            remedy="pass --line <X.Y>, the line of the hotfix target release/<X.Y>",
+        )
+    if not _non_empty(confirmed_by):
+        raise CoordinatorError(
+            "batch release-branch needs the human who confirmed the release branch",
+            remedy="ask the human to confirm the branch and its tag, then pass --confirmed-by",
+        )
+    if remote.startswith("-"):
+        raise CoordinatorError(
+            f"--remote {remote!r} must not start with '-'", remedy="pass a remote name"
+        )
+    _, tag = latest_line_tag(_released_tags(repo, remote), line)
+    branch = f"{RELEASE_PREFIX}{line}"
+    existing = _remote_branch_tip(repo, remote, branch)
+    if existing is not None:
+        return {"branch": branch, "created": False, "sha": existing, "tag": tag}
+    _git(repo, "fetch", remote, "--no-tags", "--", f"+refs/tags/{tag}:refs/tags/{tag}")
+    sha = _git(repo, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+    _git(
+        repo,
+        "push",
+        f"--force-with-lease=refs/heads/{branch}:",
+        remote,
+        f"{sha}:refs/heads/{branch}",
+    )
+    return {
+        "branch": branch,
+        "confirmed_by": str(confirmed_by).strip(),
+        "created": True,
+        "sha": sha,
+        "tag": tag,
+    }
 
 
 def bugfix_target_preflight(args: argparse.Namespace) -> JsonObject | None:
