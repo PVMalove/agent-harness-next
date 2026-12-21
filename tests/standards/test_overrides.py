@@ -208,6 +208,16 @@ def test_extend_rejects_empty_body_without_typed_sections(tmp_path: Path) -> Non
     assert any(err.code == "extend_missing_sections" for err in res.errors)
 
 
+def test_a_crlf_checkout_of_the_base_keeps_the_overlay_current(tmp_path: Path) -> None:
+    """A Windows checkout writes CRLF; the digest of the base stays the one of its LF text."""
+    base_text = _base_doc_text(doc_id="P01-async", title="Base Async")
+    path = tmp_path / "python/P01-async.md"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(base_text.replace("\n", "\r\n").encode("utf-8"))
+
+    assert _parse_ok(tmp_path, "python/P01-async.md").sha256 == _sha256(base_text)
+
+
 def test_replace_overlay_with_matching_base_sha256_preserves_marker(
     tmp_path: Path,
 ) -> None:

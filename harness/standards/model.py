@@ -1354,7 +1354,8 @@ def parse_document_text(
         is_local=(category == LOCAL_CATEGORY),
         raw_bytes=raw_bytes,
         raw_text=raw_text,
-        sha256=hashlib.sha256(raw_bytes).hexdigest(),
+        # CRLF and LF checkouts of one document share its digest, so `base_sha256` holds on Windows.
+        sha256=hashlib.sha256(raw_bytes.replace(b"\r\n", b"\n")).hexdigest(),
         line_count=len(raw_text.splitlines()),
         body=body,
         body_line_count=body_line_count,
