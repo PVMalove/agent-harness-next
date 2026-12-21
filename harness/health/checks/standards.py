@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
 
 from .. import project_files
@@ -41,6 +42,14 @@ def _import_standards() -> _StandardsModules | None:
     )
 
 
+def _has_standards_content(standards_dir: Path) -> bool:
+    if not standards_dir.is_dir():
+        return False
+    if (standards_dir / "local").is_dir():
+        return True
+    return any(standards_dir.rglob("*.md"))
+
+
 def _standards_active(context: HealthContext) -> tuple[bool, str]:
     if context.lock is None:
         return False, "harness.lock отсутствует — проверки стандартов пропущены"
@@ -51,7 +60,7 @@ def _standards_active(context: HealthContext) -> tuple[bool, str]:
         else []
     )
     has_cap = any(cap in project_files.STANDARDS_CAPABILITIES for cap in caps)
-    has_dir = (context.repo / _STANDARDS_DIR_REL).is_dir()
+    has_dir = _has_standards_content(context.repo / _STANDARDS_DIR_REL)
     has_cfg = (context.repo / project_files.STANDARDS_CONFIG_REL).exists()
     if not (has_cap or has_dir or has_cfg):
         return False, "стандарты проекта не подключены (capability стандартов не выбрана)"
