@@ -17,13 +17,63 @@ import { ABORT_REASON, FIX_APPLY_REASON, RECOVERY_COMMANDS, resumeText } from ".
 import { useScreen } from "../screens/useScreen";
 import { useConsole } from "../useConsole";
 import type { CommandDescriptor, LocalJob } from "../ws/jobs";
-import type { OrchestrationSnapshot } from "../ws/ledger";
+import type { BugfixBatch, OrchestrationSnapshot } from "../ws/ledger";
 import { parseRecoveryView } from "../ws/views";
 import type { ViewAction, ViewRow } from "../ws/views";
 import { seconds } from "./format";
-import { countsOf, numberOf } from "./model";
+import { bugfixOf, countsOf, numberOf } from "./model";
 import type { DotTone } from "./model";
+import { BUGFIX_STAGE_LABELS } from "./progress";
 import { Dot, Island, KvGrid, Pill, ScrollList } from "./ui";
+
+const RED_TEST_BASE_LABELS: Readonly<Record<string, string>> = {
+  red: "красный",
+  green: "зелёный",
+  "not-runnable": "не запускается",
+  unavailable: "недоступен",
+};
+// `failed` is the QA run that selected the red test, not the test itself: the ledger keeps no
+// result per test.
+const RED_TEST_CANDIDATE_LABELS: Readonly<Record<string, string>> = {
+  green: "зелёный",
+  failed: "QA на candidate, включавший red_test, не прошёл",
+  pending: "QA ещё не отчитался",
+  "not-selected": "QA не выбирал red_test",
+};
+const RELEASE_GATE_LABELS: Readonly<Record<string, string>> = {
+  "not-applicable": "не применяется: цель не release/*",
+  waiting: "ждёт стадии release gate",
+  "awaiting-pair": "ждёт записи пары",
+  "pair-recorded": "пара записана",
+};
+
+/** The bugfix facts of the chosen batch: its stage, target, red test and the release gate pair. */
+function BugfixFacts({ bugfix }: { bugfix: BugfixBatch }) {
+  const { t } = useI18n();
+  const word = (labels: Readonly<Record<string, string>>, value: string) => t(labels[value] ?? value);
+  const { base, candidate, test_id: testId } = bugfix.red_test;
+  const recorded = bugfix.pair.recorded;
+  return (
+    <div className="ds-orch-block" id="orch-bugfix" data-batch={bugfix.batch_id}>
+      <span className="ds-orch-label">
+        {bugfix.hotfix ? "hotfix" : "bugfix"} · {word(BUGFIX_STAGE_LABELS, bugfix.stage)}
+      </span>
+      <KvGrid
+        cols={4}
+        items={[
+          [t("Цель bugfix"), bugfix.target],
+          [t("Стадия"), word(BUGFIX_STAGE_LABELS, bugfix.stage)],
+          ["QA scope", bugfix.qa_scope],
+          ["Release gate", word(RELEASE_GATE_LABELS, bugfix.release_gate)],
+          ["red_test", testId ?? "—"],
+          [t("red_test на base"), base ? `${word(RED_TEST_BASE_LABELS, base.result)} · ${base.commit.slice(0, 8)}` : "—"],
+          [t("red_test на candidate"), candidate ? `${word(RED_TEST_CANDIDATE_LABELS, candidate.result)}${candidate.commit ? ` · ${candidate.commit.slice(0, 8)}` : ""}` : "—"],
+          [t("Выбор пары"), `${t("нужен")} ${bugfix.pair.required} · ${recorded ? `${t("записан")} ${recorded.selection}` : t("пара не записана")}`],
+        ]}
+      />
+    </div>
+  );
+}
 
 const FIX_APPLY: ViewAction = {
   key: "fix-apply",
@@ -122,6 +172,7 @@ export function GatesTab({ data, batch, onBatch }: { data: OrchestrationSnapshot
     setRequest(null);
   };
   const entryTone: DotTone = entry ? (ROW_TONE[entry.state] ?? "idle") : "idle";
+  const bugfix = bugfixOf(data, batch);
 
   return (
     <div className="ds-orch-even">
@@ -188,6 +239,7 @@ export function GatesTab({ data, batch, onBatch }: { data: OrchestrationSnapshot
             </button>
           ))}
         </div>
+        {bugfix && <BugfixFacts bugfix={bugfix} />}
         {!recovery && <ScreenState screen={screen} noun="Состояние восстановления не получено" />}
         {recovery?.history_unavailable && <p className="ds-alert ds-alert-err">{t(recovery.history_unavailable)}</p>}
         {entry && !entry.enabled && (

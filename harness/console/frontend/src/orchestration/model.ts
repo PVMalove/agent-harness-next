@@ -1,7 +1,7 @@
 /* The readings of orchestration.snapshot that the v4 Orchestration tabs share (docs/rfc/web-console-v4.md
    R7): stage and batch states, ages, the batch a page opens first and the role-progress segments.
    Every figure is the server's; these helpers only sort, count and word the served lists. */
-import type { BatchSummary, OrchestrationSnapshot, StageHead } from "../ws/ledger";
+import type { BatchSummary, BugfixBatch, OrchestrationSnapshot, StageHead } from "../ws/ledger";
 import type { HistoryBatch } from "./progress";
 import { liveSteps } from "./format";
 
@@ -56,6 +56,10 @@ export function batchStatus(data: OrchestrationSnapshot, batchId: string, state:
   if (step?.kind === "role") return { tone: "ok", live: true, gate: false };
   return { tone: "ok", live: false, gate: false };
 }
+
+/** The bugfix view of a batch, or null for an ordinary batch. */
+export const bugfixOf = (data: OrchestrationSnapshot, batchId: string): BugfixBatch | null =>
+  data.bugfix.batches.find((item) => item.batch_id === batchId) ?? null;
 
 /** The batch the tabs open first: the newest unfinished batch of `batch list`, else the newest. */
 export function firstBatch(data: OrchestrationSnapshot | null): string {

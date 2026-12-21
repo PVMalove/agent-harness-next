@@ -417,6 +417,17 @@ ORCHESTRATION_HISTORY = History(
                 ("publish", "waiting", 0),
             ),
         ),
+        # A hotfix at its release gate (`ORCHESTRATION_BUGFIX`); the ledger view does not hold it.
+        HistoryBatch(
+            "b-889", "#889", "feature/issue-889", "active",
+            "2026-10-29T08:00:00+00:00", False, 4, 0, "",
+            _progress(
+                ("diagnostician", "done", 1),
+                ("developer", "done", 1),
+                ("code-review", "done", 1),
+                ("qa", "done", 1),
+            ),
+        ),
     )
 )
 
@@ -742,7 +753,7 @@ def test_the_ledger_fixtures_decode_with_the_tui_decoders() -> None:
     assert pipeline_analytics_from_payload(orchestration["analytics"]).flow
     assert lock_text(orchestration["lock"]["lock"]).startswith("Lock ledger занят")
     history = History.from_payload(orchestration["history"])
-    assert len(history.batches) == 4 and history.batches[0].progress[1].attempts == 2
+    assert len(history.batches) == 5 and history.batches[0].progress[1].attempts == 2
 
 
 def test_the_brief_fixture_is_the_allowlisted_dispatch_record() -> None:

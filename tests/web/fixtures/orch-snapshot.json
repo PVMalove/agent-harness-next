@@ -374,6 +374,39 @@
         "state": "abandoned",
         "terminal": true,
         "ticket": "#885"
+      },
+      {
+        "batch_id": "b-889",
+        "branch": "feature/issue-889",
+        "created_at": "2026-10-29T08:00:00+00:00",
+        "dispatches": 4,
+        "next_action": "",
+        "open_dispatches": 0,
+        "progress": [
+          {
+            "attempts": 1,
+            "role": "diagnostician",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "developer",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "code-review",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "qa",
+            "status": "done"
+          }
+        ],
+        "state": "active",
+        "terminal": false,
+        "ticket": "#889"
       }
     ],
     "unavailable": ""
