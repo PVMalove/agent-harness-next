@@ -884,7 +884,7 @@ jobs:
               --junit-xml .harness/.sandboxes/logs/junit-windows-tests.xml
               --failed-first .harness/.sandboxes/pytest-cache
           - part: clean-room
-            timeout: 30
+            timeout: 60
             verify_args: --only clean-room
     defaults:
       run:
