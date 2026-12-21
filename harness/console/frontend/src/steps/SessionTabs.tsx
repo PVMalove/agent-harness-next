@@ -154,6 +154,10 @@ function useWorkerContext(dispatchId: string | null, enabled: boolean): { contex
 }
 
 const firstLine = (text: string) => text.split("\n", 1)[0] ?? "";
+const toolSummaryLine = (name: string, text: string) => {
+  const first = firstLine(text);
+  return first.startsWith(`${name}: `) ? first.slice(name.length + 2) : first;
+};
 
 /** Why a session shows no steps, or what its steps are, in one muted line. */
 function StreamNote({ page, error }: { page: WorkerPage | null; error: string | null }) {
@@ -192,12 +196,15 @@ interface Turn {
   results: WorkerStepItem[];
 }
 
-function turns(steps: readonly WorkerStepItem[]): Turn[] {
+function turns(steps: readonly WorkerStepItem[], coalesceOutput = false): Turn[] {
   const found: Turn[] = [];
   for (const step of steps) {
     const last = found.at(-1);
     if (step.kind === "tool-result" && last && (last.step.kind === "tool" || last.step.kind === "tool-result")) {
       last.results.push(step);
+    } else if (coalesceOutput && step.kind === "output" && last && last.step.kind === "output") {
+      // Antigravity streams output as small token fragments; join them into one readable block.
+      last.step = { ...last.step, text: last.step.text + step.text };
     } else {
       found.push({ step, results: [] });
     }
@@ -244,7 +251,19 @@ const SIGN: Readonly<Record<CodeLine["tone"], string>> = { hunk: "", add: "+", d
 /** «Сессия»: the open thread. Each step is a pin on one rail: a message under its role name, a tool
     call as its name and the first line of its result folded over the whole result, the outcome,
     an error, a permission wait and a QA stage in their tone, system notes muted. */
-function Thread({ session, steps, live, footer }: { session: RosterDispatch; steps: Steps; live: boolean; footer: ReactNode }) {
+function Thread({
+  session,
+  steps,
+  live,
+  coalesceOutput,
+  footer,
+}: {
+  session: RosterDispatch;
+  steps: Steps;
+  live: boolean;
+  coalesceOutput: boolean;
+  footer: ReactNode;
+}) {
   const { t } = useI18n();
   const log = useRef<HTMLDivElement | null>(null);
   const count = steps.steps.length;
@@ -257,7 +276,7 @@ function Thread({ session, steps, live, footer }: { session: RosterDispatch; ste
       <div className="ds-aa-thread" id="work-chat" ref={log} role="log" aria-live="polite" aria-label={t("Сессия")} tabIndex={0} data-scroll="text">
         <StreamNote page={steps.page} error={steps.error} />
         {!count ? steps.page || steps.error ? <div className="ds-aa-empty">{t("Шагов пока нет")}</div> : <Loading /> : null}
-        {turns(steps.steps).map(({ step, results }, index, all) => {
+        {turns(steps.steps, coalesceOutput).map(({ step, results }, index, all) => {
           const [, label, tone] = look(step.kind);
           if (step.kind === "output" || step.kind === "log") {
             // A run of messages names the role once, on its first message.
@@ -282,7 +301,7 @@ function Thread({ session, steps, live, footer }: { session: RosterDispatch; ste
             const head = (
               <>
                 <span className={`ds-aa-verb ds-aa-verb-${VERB_TONE[step.text] ?? "read"}`}>{step.text}</span>
-                <span className="ds-aa-arg">{rows.length ? firstLine(text) : ""}</span>
+                <span className="ds-aa-arg">{rows.length ? toolSummaryLine(step.text, text) : ""}</span>
                 <span className="ds-aa-delta">
                   {added ? <span className="ds-aa-add">+{added}</span> : null}
                   {deleted ? <span className="ds-aa-del">−{deleted}</span> : null}
@@ -346,17 +365,20 @@ function Thread({ session, steps, live, footer }: { session: RosterDispatch; ste
 }
 
 /** The events a filter keeps, a tool call joined with its results. */
-const eventTurns = (steps: Steps, filter: string) => {
+const eventTurns = (steps: Steps, filter: string, coalesceOutput = false) => {
   const kinds = EVENT_FILTERS.find(([id]) => id === filter)?.[2] ?? null;
-  return turns(steps.steps.filter((step) => kinds === null || kinds.includes(step.kind)));
+  return turns(
+    steps.steps.filter((step) => kinds === null || kinds.includes(step.kind)),
+    coalesceOutput,
+  );
 };
 
 /** «События»: the steps on a vertical rail. Each event is a muted head — its number, its kind and
     the tool it called — over the text it carries, up to three lines; a tool call holds what the
     tool returned, so it never reads as one word. */
-function Events({ steps, filter }: { steps: Steps; filter: string }) {
+function Events({ steps, filter, coalesceOutput }: { steps: Steps; filter: string; coalesceOutput: boolean }) {
   const { t } = useI18n();
-  const shown = eventTurns(steps, filter);
+  const shown = eventTurns(steps, filter, coalesceOutput);
   return (
     <div className="ds-aa-events" id="work-steps" tabIndex={0} role="region" aria-label={t("События")} data-scroll="list">
       <StreamNote page={steps.page} error={steps.error} />
@@ -485,11 +507,12 @@ export function SessionPanel({
   }, [commits.data, onCommits]);
   const live = isLive(session);
   const runtime = context?.runtime || session.runtime;
+  const coalesceOutput = runtime === "antigravity";
   const source = steps.page?.source === "plain" ? "plain" : steps.page?.source === "structured" ? "structured" : runtimeSource(runtime);
   const executionEmpty = !session.observation && !session.execution;
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "session", label: t("Сессия"), count: steps.steps.length },
-    { id: "events", label: t("События"), count: turns(steps.steps).length },
+    { id: "events", label: t("События"), count: turns(steps.steps, coalesceOutput).length },
     ...(commits.data ? [{ id: "commits" as Tab, label: t("Коммиты"), count: commits.data.commits.length }] : [{ id: "commits" as Tab, label: t("Коммиты") }]),
     ...(map.data ? [{ id: "repomap" as Tab, label: "Repo Map", count: mapFiles(map.data) }] : [{ id: "repomap" as Tab, label: "Repo Map" }]),
     ...(timeline.data ? [{ id: "timeline" as Tab, label: t("Хронология batch"), count: timeline.data.events.length }] : [{ id: "timeline" as Tab, label: t("Хронология batch") }]),
@@ -541,7 +564,7 @@ export function SessionPanel({
               ))}
             </select>
             <span className="ds-aa-meta ds-aa-mono">
-              {t("{shown} из {total}", { shown: eventTurns(steps, filter).length, total: turns(steps.steps).length })}
+              {t("{shown} из {total}", { shown: eventTurns(steps, filter, coalesceOutput).length, total: turns(steps.steps, coalesceOutput).length })}
             </span>
           </div>
         ) : null}
@@ -549,9 +572,9 @@ export function SessionPanel({
       {tabs.map(({ id }) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="ds-aa-tab">
           {id === "session" ? (
-            <Thread session={session} steps={steps} live={live} footer={footer} />
+            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} footer={footer} />
           ) : id === "events" ? (
-            <Events steps={steps} filter={filter} />
+            <Events steps={steps} filter={filter} coalesceOutput={coalesceOutput} />
           ) : id === "commits" ? (
             <CommitsTab session={session} data={commits.data} error={commits.error?.code ?? null} />
           ) : id === "repomap" ? (
