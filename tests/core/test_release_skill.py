@@ -7,6 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from harness.bin.harness import package_files
+from tests.core.test_developer_skill import _frontmatter, _section
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / "skills/first-party/engineering/release"
 RELEASE_CUT = SKILL_DIR / "scripts/release_cut.py"
@@ -157,3 +160,74 @@ def test_apply_stops_on_divergent_version_files_and_lists_their_values(tmp_path:
     assert "harness/VERSION=2.2.3" in result.stderr
     assert "pyproject.toml=2.2.2" in result.stderr
     assert (repo / "changelog.d/10.md").exists()
+
+
+SKILL = SKILL_DIR / "SKILL.md"
+
+
+def _skill_text() -> str:
+    return " ".join(SKILL.read_text(encoding="utf-8").split())
+
+
+def test_release_skill_is_explicit_only_and_names_the_line_option() -> None:
+    fields = _frontmatter(SKILL)
+    assert fields["name"] == "release"
+    assert fields["disable-model-invocation"] == "true"
+    assert "--line X.Y" in fields["description"]
+    codex = (SKILL_DIR / "agents/openai.yaml").read_text(encoding="utf-8")
+    assert "allow_implicit_invocation: false" in codex
+
+
+def test_release_shows_the_plan_before_the_first_yes_and_writes_only_after_it() -> None:
+    plan = _section(SKILL, "2. Show the plan")
+    assert "`release_cut.py plan" in plan
+    assert "computed version" in plan
+    assert "every fragment" in plan
+    assert "first confirmation" in plan
+    assert "before any tracker or Git write" in plan
+    ticket = _section(SKILL, "3. Create the release ticket and branch")
+    assert "Only after the first confirmation" in ticket
+    assert "`type::chore`" in ticket
+    assert "`Release vX.Y.Z`" in ticket
+    assert "from the recorded SHA of the released branch" in ticket
+    text = _skill_text()
+    assert text.index("first confirmation") < text.index("gh issue create")
+    assert text.index("gh issue create") < text.index("`release_cut.py apply")
+
+
+def test_release_opens_the_pr_only_after_a_separate_second_yes() -> None:
+    pr = _section(SKILL, "5. Confirm and open the release PR")
+    assert "second, separate confirmation" in pr
+    assert "never merged with the first" in pr
+    assert "`pr::ticket`" in pr and "`type::chore`" in pr
+    text = _skill_text()
+    assert text.index("second, separate confirmation") < text.index("gh pr create")
+
+
+def test_release_requires_a_full_run_on_the_final_sha_before_merge() -> None:
+    full = _section(SKILL, "6. Require the full run before merge")
+    assert "`/qa-gate`" in full
+    assert "full CI" in full
+    assert "final SHA" in full
+    assert "`ticket-impact`" in full
+    assert "must not be merged" in full
+    assert "Never merge" in _skill_text()
+
+
+def test_release_offers_the_sync_pr_chain_after_the_merge_and_the_tag() -> None:
+    sync = _section(SKILL, "7. Offer the Sync-PR chain")
+    assert "`vX.Y.Z` tag exists" in sync
+    assert "into `base_branch`" in sync
+    assert "each open `integration/*` branch" in sync
+    assert "after its merge" in sync
+    assert "`pr::sync`" in sync
+    assert "no `type::*` label" in sync
+    assert "no closing keyword" in sync
+    assert "separate confirmation" in sync
+    assert "never directly into an `integration/*` branch" in sync
+
+
+def test_engineering_suite_ships_the_release_skill_and_its_script() -> None:
+    files = package_files(["engineering-suite"])
+    for relative in ("release/SKILL.md", "release/scripts/release_cut.py"):
+        assert files[f".harness/skills/{relative}"] == (SKILL_DIR.parent / relative).read_bytes()
