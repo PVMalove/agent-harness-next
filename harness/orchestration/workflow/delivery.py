@@ -849,13 +849,16 @@ def wait_dispatch(args: argparse.Namespace) -> JsonObject:
     while True:
         # The ended execution of a supervised dispatch decides its transition first (ADR 0021,
         # section 6); a busy ledger defers that to the next poll.
+        observed: JsonObject | None = None
         with contextlib.suppress(LedgerBusyError):
-            execution_reaction.observe(repo, root, args.dispatch)
+            observed = execution_reaction.observe(repo, root, args.dispatch)
         # A ledger busy with another coordinator operation is a missed poll, not a failure: the
         # next poll retries it until this wait's own timeout.  Only the lock acquisition is
         # tolerated -- nothing below takes the lock again.
         with contextlib.suppress(LedgerBusyError), _ledger_lock(ledger):
-            event = _significant_event(repo, root, ledger, args.dispatch, threshold)
+            event = _significant_event(
+                repo, root, ledger, args.dispatch, threshold, observed
+            )
             if event is not None:
                 return event
         remaining = deadline - time.monotonic()
@@ -865,13 +868,24 @@ def wait_dispatch(args: argparse.Namespace) -> JsonObject:
 
 
 def _significant_event(
-    repo: Path, root: Path, ledger: LifecycleLedger, dispatch_id: str, threshold: int
+    repo: Path,
+    root: Path,
+    ledger: LifecycleLedger,
+    dispatch_id: str,
+    threshold: int,
+    execution: JsonObject | None = None,
 ) -> JsonObject | None:
-    """The first significant event of one poll under the ledger lock; ``None`` waits on."""
+    """The first significant event of one poll under the ledger lock; ``None`` waits on.
+
+    ``execution`` is this poll's runtime observation of a supervised worker: it proves the exit
+    that the adapter receipt cannot (#1529).
+    """
     dispatch = _load_dispatch(root, dispatch_id)
     status = _load_dispatch_status(root, dispatch["dispatch_id"])
     state = status.get("state")
-    startup = worker_startup.assess_startup(dispatch, status, repo=repo)
+    startup = worker_startup.assess_startup(
+        dispatch, status, repo=repo, execution=execution
+    )
     if (
         startup["classification"] == "runtime-crash"
         and startup["worker_state"] == "stopped"

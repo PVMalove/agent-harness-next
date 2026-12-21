@@ -12,13 +12,13 @@ Every triaged issue carries exactly one label from each of the first three axes 
 
 | Label | Meaning |
 | --- | --- |
-| `type::bug` | Something is broken |
+| `type::bug` | Something is broken; the fix goes into the epic's `integration/*` branch |
 | `type::feature` | New feature or improvement |
 | `type::refactoring` | Internal restructuring, no behavior change |
 | `type::chore` | Maintenance, tooling, or dependency upkeep |
 | `type::security` | Security fix or hardening |
 | `type::performance` | Performance improvement |
-| `type::hotfix` | Urgent production fix |
+| `type::hotfix` | Urgent fix of a released version; it goes into `release/X.Y` of the latest released line unless an older line is chosen explicitly |
 
 ### 2. Execution mode — who does the work { #2-execution-mode-who-does-the-work }
 
@@ -110,6 +110,7 @@ A separate axis for pull and merge requests, independent of the issue axes above
 | --- | --- | --- |
 | `pr::ticket` | blue `#0075ca` | A PR of one ticket, including a ticket without an epic that goes straight to `base_branch`. It inherits the ticket's `type::*` label. |
 | `pr::integration` | dark teal `#006b75` | Any PR whose head is an `integration/*` branch, whatever its target. It carries no `type::*` label. |
+| `pr::sync` | slate violet `#5f4b8b` | A Sync-PR that carries released changes on: from `release/X.Y` into `base_branch`, then from `base_branch` into each open `integration/*` branch. It carries no `type::*` label and no closing keyword, and closes no ticket. |
 
 ## State machine { #state-machine }
 

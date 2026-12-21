@@ -289,7 +289,7 @@ def runner_root(brief: Brief) -> Path:
 
 def in_container() -> bool:
     """The container executor sets ``HARNESS_EXECUTOR=docker`` (ADR 0025)."""
-    return os.environ.get("HARNESS_EXECUTOR") == "docker"
+    return os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
 
 
 def supervised(brief: Brief) -> bool:

@@ -1,5 +1,5 @@
-//! The schema of the store, version 8: what `create` writes, what its CHECKs refuse, and how a
-//! store of version 1 to 7 is brought forward (ADR 0020, sections 3, 4 and 7; ADR 0021, sections
+//! The schema of the store, version 9: what `create` writes, what its CHECKs refuse, and how a
+//! store of version 1 to 8 is brought forward (ADR 0020, sections 3, 4 and 7; ADR 0021, sections
 //! 4 and 6).
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use state::schema::{SCHEMA, SCHEMA_VERSION, create, upgrade};
 const SCHEMA_V1: &str = include_str!("fixtures/schema_v1.sql");
 const SCHEMA_V2: &str = include_str!("fixtures/schema_v2.sql");
 /// The schema text of every older version, by version.
-const OLDER_SCHEMAS: [(i64, &str); 7] = [
+const OLDER_SCHEMAS: [(i64, &str); 8] = [
     (1, SCHEMA_V1),
     (2, SCHEMA_V2),
     (3, include_str!("fixtures/schema_v3.sql")),
@@ -19,6 +19,7 @@ const OLDER_SCHEMAS: [(i64, &str); 7] = [
     (5, include_str!("fixtures/schema_v5.sql")),
     (6, include_str!("fixtures/schema_v6.sql")),
     (7, include_str!("fixtures/schema_v7.sql")),
+    (8, include_str!("fixtures/schema_v8.sql")),
 ];
 
 fn version(connection: &Connection) -> i64 {
@@ -98,11 +99,11 @@ fn is_check_violation(error: &rusqlite::Error) -> bool {
 }
 
 #[test]
-fn a_new_store_has_the_schema_version_eight_and_its_generation_row() {
+fn a_new_store_has_the_schema_version_nine_and_its_generation_row() {
     let connection = fresh();
 
-    assert_eq!(SCHEMA_VERSION, 8);
-    assert_eq!(version(&connection), 8);
+    assert_eq!(SCHEMA_VERSION, 9);
+    assert_eq!(version(&connection), 9);
     let generation: i64 = connection
         .query_row("SELECT revision FROM generation WHERE id = 1", [], |row| {
             row.get(0)
@@ -474,7 +475,7 @@ fn a_store_of_every_older_version_is_upgraded_to_the_schema_a_new_store_has() {
         assert_eq!(migrations.len(), 1, "v{from}");
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&migrations[0]).unwrap(),
-            serde_json::json!({"from": from, "to": 8}),
+            serde_json::json!({"from": from, "to": SCHEMA_VERSION}),
             "v{from}"
         );
         let body: String = old
@@ -581,17 +582,98 @@ fn a_store_that_is_current_is_left_alone() {
 #[test]
 fn a_store_of_a_newer_version_is_refused_without_a_write() {
     let (mut newer, path) = store_of_version_one();
-    newer.pragma_update(None, "user_version", 9).unwrap();
+    newer
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
     let before = std::fs::read(&path).unwrap();
 
     let error = upgrade(&mut newer).unwrap_err();
 
     assert_eq!(error.exit_code(), 2);
     assert_eq!(error.code(), contracts::ErrorCode::ProtocolUnsupported);
-    assert_eq!(version(&newer), 9);
+    assert_eq!(version(&newer), SCHEMA_VERSION + 1);
     let records: i64 = newer
         .query_row("SELECT COUNT(*) FROM audit", [], |row| row.get(0))
         .unwrap();
     assert_eq!(records, 1);
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+/// The migrations recorded by the audit chain of `connection`.
+fn migrations(connection: &Connection) -> Vec<serde_json::Value> {
+    connection
+        .prepare("SELECT details_json FROM audit WHERE action = 'schema-migrate' ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|details| serde_json::from_str(&details.unwrap()).unwrap())
+        .collect()
+}
+
+fn has_column(connection: &Connection, table: &str, column: &str) -> bool {
+    columns(connection)[table]
+        .iter()
+        .any(|found| found.starts_with(&format!("{column}:")))
+}
+
+#[test]
+fn a_failed_upgrade_of_version_eight_leaves_the_store_unchanged_and_a_retry_reaches_nine_once() {
+    let mut old = store_of_version(8, include_str!("fixtures/schema_v8.sql"));
+    // A column the second statement of the upgrade adds already exists, so that statement fails.
+    old.execute_batch("ALTER TABLE batch ADD COLUMN bugfix_stage TEXT")
+        .unwrap();
+
+    upgrade(&mut old).unwrap_err();
+
+    assert_eq!(version(&old), 8);
+    assert!(!has_column(&old, "batch", "kind"));
+    assert!(migrations(&old).is_empty());
+
+    old.execute_batch("ALTER TABLE batch DROP COLUMN bugfix_stage")
+        .unwrap();
+    assert!(upgrade(&mut old).unwrap());
+
+    assert_eq!(version(&old), SCHEMA_VERSION);
+    assert_eq!(columns(&old), columns(&fresh()));
+    assert_eq!(
+        migrations(&old),
+        [serde_json::json!({"from": 8, "to": SCHEMA_VERSION})]
+    );
+    assert!(!upgrade(&mut old).unwrap());
+    assert_eq!(migrations(&old).len(), 1);
+}
+
+#[test]
+fn the_bugfix_columns_of_a_batch_hold_only_the_closed_vocabularies_together() {
+    let connection = fresh();
+    for broken in [
+        "INSERT INTO batch (id, state, body_json, kind, bugfix_stage) VALUES ('b', 'active', '{}', 'other', 'diagnose')",
+        "INSERT INTO batch (id, state, body_json, kind, bugfix_stage) VALUES ('b', 'active', '{}', 'bugfix', 'nope')",
+        "INSERT INTO batch (id, state, body_json, kind) VALUES ('b', 'active', '{}', 'bugfix')",
+        "INSERT INTO batch (id, state, body_json, bugfix_stage) VALUES ('b', 'active', '{}', 'diagnose')",
+    ] {
+        let error = connection.execute(broken, []).unwrap_err();
+        assert!(is_check_violation(&error), "{broken}: {error}");
+    }
+    for (n, stage) in state::vocabulary::BUGFIX_STAGES.iter().enumerate() {
+        connection
+            .execute(
+                "INSERT INTO batch (id, state, body_json, kind, bugfix_stage) VALUES (?1, 'active', '{}', 'bugfix', ?2)",
+                rusqlite::params![format!("b{n}"), stage],
+            )
+            .unwrap();
+    }
+    connection
+        .execute(
+            "INSERT INTO batch (id, state, body_json) VALUES ('plain', 'active', '{}')",
+            [],
+        )
+        .unwrap();
+    // A resolver batch shares `kind` and has no bugfix stage.
+    connection
+        .execute(
+            "INSERT INTO batch (id, state, body_json, kind) VALUES ('resolver', 'active', '{}', 'resolver')",
+            [],
+        )
+        .unwrap();
 }

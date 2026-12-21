@@ -66,7 +66,7 @@ _Avoid_: шаблонные артефакты, foundation-файлы.
 заменять или добавлять скиллы.
 _Avoid_: пакет, набор скиллов.
 
-В текущем составе `engineering-suite` переопределены в `skills/first-party/engineering/`: `to-spec`, `to-tickets`, `implement`, `ask-matt`, `code-review`, `grilling`, `grill-me`, `grill-with-docs`, `triage`, `wayfinder`, `diagnosing-bugs`, `tdd`, `setup-matt-pocock-skills`; доп. скиллы: `qa-gate`, `to-guide`, `setup-labels`, `to-pull-requests`, `fast-implement`, `delivery-stats`, `architect`, `developer`, `publish-epic`.
+В текущем составе `engineering-suite` переопределены в `skills/first-party/engineering/`: `to-spec`, `to-tickets`, `implement`, `ask-matt`, `code-review`, `grilling`, `grill-me`, `grill-with-docs`, `triage`, `wayfinder`, `diagnosing-bugs`, `tdd`, `setup-matt-pocock-skills`; доп. скиллы: `qa-gate`, `to-guide`, `setup-labels`, `to-pull-requests`, `fast-implement`, `delivery-stats`, `architect`, `developer`, `publish-epic`, `release`, `fix-bug`.
 
 **Vendor-скилл**:
 Скилл из байт-в-байт snapshot закреплённого upstream-источника в `skills/vendor/`, связанный с
@@ -119,8 +119,8 @@ _Avoid_: таск-трекер команды, remote, хостинг кода.
 _Avoid_: project-level base branch, ветка реализации отдельного тикета.
 
 **PR тикета** (`pr::ticket`):
-PR или MR issue-ветки одного тикета: в `integration/*` своего эпика или, у тикета без эпика,
-прямо в `base_branch`. Наследует `type::*` тикета.
+PR или MR issue-ветки одного тикета: в `integration/*` своего эпика, у hotfix — в release-ветку
+линии, у прочих тикетов без эпика — в `base_branch`. Наследует `type::*` тикета.
 _Avoid_: feature-PR, обычный PR.
 
 **Интеграционный PR** (`pr::integration`):
@@ -128,6 +128,34 @@ PR или MR, head которого — ветка `integration/*`, в `base_bra
 ветку. Вливает работу тикетов эпика; эпик закрывает только PR в `base_branch`. `type::*` не
 получает, потому что собирает тикеты разных типов.
 _Avoid_: release-PR (слово «release» занято Release Gate), merge integration.
+
+**Sync-PR** (`pr::sync`):
+PR или MR, который переносит выпущенные изменения дальше по цепочке: из release-ветки в
+`base_branch`, затем из `base_branch` в каждую открытую `integration/*`. Метку `type::*` не
+получает и никакой тикет не закрывает.
+_Avoid_: back-merge, интеграционный PR (у него head — `integration/*`), rebase integration-ветки.
+
+**Hotfix** (`type::hotfix`):
+Баг-тикет выпущенной линии. Его PR идёт в release-ветку этой линии и выходит со следующей
+patch-версией вместе с другими hotfix этой линии.
+_Avoid_: фикс прямо в `base_branch`, отдельный релиз на каждый фикс.
+
+**Фрагмент changelog** (`changelog.d/<issue>.md`):
+Запись об изменении одного тикета: уровень SemVer (`patch`, `minor`, `major`), категория Keep a
+Changelog и текст. PR тикета добавляет фрагмент и не правит `CHANGELOG.md`; выпуск релиза собирает
+фрагменты в секцию версии.
+_Avoid_: запись в `[Unreleased]`, changeset.
+
+**Release-ветка** (`release/X.Y`):
+Защищённая ветка выпущенной линии `X.Y`. Создаётся от последнего тега `vX.Y.Z` при первом hotfix
+этой линии и копит hotfix до выпуска следующей patch-версии.
+_Avoid_: support-ветка, hotfix-ветка, LTS-ветка.
+
+**Выпуск релиза** (release cut):
+PR, который собирает фрагменты ветки в секцию `CHANGELOG.md`, поднимает `harness/VERSION` до
+вычисленной версии и после merge получает тег `vX.Y.Z`. Версия — `harness/VERSION` ветки плюс
+наибольший уровень её фрагментов. Требует полного прогона.
+_Avoid_: интеграционный PR, ручная правка `CHANGELOG.md`.
 
 **Режим отказа** (запись FMEA):
 Строка каталога FMEA: GUID `id`, `title`, описание отказа, признак, сценарий восстановления
@@ -500,6 +528,33 @@ _Avoid_: `/implement` как одна сессия без гейтов (это `
 gated-конвейер.
 _Avoid_: использование как путь по умолчанию для обычных тикетов.
 
+**Fix-bug (маршрут bugfix)**:
+`/fix-bug` ведёт баг-тикет через batch bugfix до publish. Цель слияния берётся из метки тикета,
+PR открывает отдельная команда `/to-pull-requests`. Работает только с backend orchestration
+capability.
+_Avoid_: `/implement` для бага, `fast-implement` с флагом бага.
+
+**Batch bugfix** (`kind: bugfix`):
+Batch баг-тикета, который вместо цепочки «architect → developer» проходит стадии bugfix. Batch
+lifecycle у него общий с другими batch.
+_Avoid_: баг-batch, fix-batch, обычный batch с пропуском architect.
+
+**Стадия bugfix**:
+Место batch bugfix в маршруте: `diagnose`, `confirm-cause`, `developer`, `code-review`,
+`changelog`, `qa`, `publish` и, для hotfix, `release-gate`. Стадия не заменяет состояние Batch
+lifecycle и меняется отдельно от него.
+_Avoid_: состояние batch, фаза.
+
+**Diagnostician**:
+Роль оркестрации, которая открывает batch bugfix: переносит RCA тикета или выполняет его сама,
+затем пишет воспроизводящий тест. Код исправления не пишет.
+_Avoid_: architect бага, debugger.
+
+**Воспроизводящий тест** (`red_test`):
+Тест, который diagnostician пишет до исправления. Coordinator принимает его, только если тест падает
+на base SHA; после исправления тест обязан войти в выбор QA.
+_Avoid_: regression test (пока тест красный), smoke-тест.
+
 **Model self-report**:
 Проверка целостности resolved runtime: роль при первом контакте подтверждает фактически активную
 модель, а coordinator сравнивает её с `resolved_model` immutable brief и немедленно останавливает
@@ -739,6 +794,12 @@ _Avoid_: автокоррекция, fuzzy-исправление, нормал�
 Условие, при котором кандидат вливается в целевую ветку, будь то integration-ветка или `master`:
 правила пары `{candidate_sha, target_sha}` и дерева кандидата из ADR 0026, раздел 4.
 _Avoid_: merge gate, release QA, QA-gate (проверка кода в checkout, а не допуск к merge).
+
+**Выбор `ticket-impact`**:
+Выбор тестов QA batch bugfix: тесты diff тикета плюс тесты, затронутые по ChangeImpact. При
+неизвестном влиянии расширяется до полного набора. Подтверждает пару в `integration/*` и в
+release-ветке; пару в `base_branch` и выпуск релиза не подтверждает.
+_Avoid_: `focused` (без тестов diff), `ticket-diff` (без влияния), «scoped QA».
 
 **Harness Next**:
 Программа эпика #784: Rust runtime, транзакционный store, инкрементальная проверка и профили

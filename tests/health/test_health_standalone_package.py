@@ -24,7 +24,7 @@ _FILE_RESOURCES = (
     "skill_profiles.py",
     "context_budget.py",
 )
-_DIR_RESOURCES = ("repo_map", "health", "memory", "gate_runner", "fmea")
+_DIR_RESOURCES = ("repo_map", "health", "memory", "release", "gate_runner", "fmea")
 
 
 def _install_shipped_only_tree(tmp_path: Path) -> Path:
@@ -267,3 +267,42 @@ def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports()
                     )
 
     assert missing == [], f"unshipped harness imports in CAPABILITIES.json: {missing}"
+
+
+def test_standalone_health_validates_release_and_warns_on_ambiguous_version_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверить, что автономный health проверяет release и предупреждает о неоднозначности."""
+    import json
+
+    installed = _install_shipped_only_tree(tmp_path)
+    _forget_harness_modules(monkeypatch)
+
+    _load_standalone_health(installed)
+    checks = importlib.import_module("harness.health.checks.files")
+    context_module = importlib.import_module("harness.health.context")
+
+    target_repo = tmp_path / "target"
+    (target_repo / ".harness").mkdir(parents=True)
+    project = {
+        "language": "ru",
+        "base_branch": "main",
+        "branch_pattern": "^feature/.+",
+        "qa_gate_commands": ["make lint"],
+    }
+    project_path = target_repo / ".harness" / "project.json"
+    project_path.write_text(json.dumps(project), encoding="utf-8")
+    (target_repo / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (target_repo / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+    context = context_module.HealthContext(repo=target_repo, lock=None, online=False)
+
+    warning = checks.check_project_json(context)
+    project_path.write_text(
+        json.dumps({**project, "release": {"version_files": "VERSION"}}), encoding="utf-8"
+    )
+    failure = checks.check_project_json(context)
+
+    assert warning.status == "warn"
+    assert "package.json, pyproject.toml" in warning.message
+    assert failure.status == "fail"
+    assert "release.version_files" in failure.message

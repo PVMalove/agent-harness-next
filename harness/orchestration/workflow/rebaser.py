@@ -417,6 +417,25 @@ def rebased_origins(batch: JsonObject, candidate: str) -> list[str]:
         for link in batch.get("rebases", [])
         if isinstance(link, dict)
     }
+    return _origins(links, candidate)
+
+
+def carried_origins(batch: JsonObject, candidate: str) -> list[str]:
+    """The earlier candidates that carried ``candidate``, newest first: an accepted rebase
+    (issue #1010) or the changelog stage of a bugfix batch (#1542), which commits only the
+    changelog fragment on top of the reviewed candidate."""
+    links = {
+        link["candidate"]: link["previous_candidate"]
+        for link in batch.get("rebases", [])
+        if isinstance(link, dict)
+    }
+    for link in batch.get("bugfix_changelogs", []):
+        if isinstance(link, dict) and link["candidate"] != link["reviewed_candidate"]:
+            links[link["candidate"]] = link["reviewed_candidate"]
+    return _origins(links, candidate)
+
+
+def _origins(links: dict[str, str], candidate: str) -> list[str]:
     origins: list[str] = []
     current = candidate
     while current in links and links[current] not in origins:

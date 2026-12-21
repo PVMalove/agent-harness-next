@@ -303,6 +303,20 @@ def build_parser(
         help="branch on origin this batch's base is fetched and pinned against; falls back to the project's base_branch for epic-less tasks",
     )
     create.add_argument(
+        "--kind",
+        choices=defaults.BATCH_KINDS,
+        help="batch kind; bugfix records --target and --qa-scope and starts at the diagnose stage (ADR 0052)",
+    )
+    create.add_argument(
+        "--target",
+        help="bugfix target: integration/<name> for a bug or release/<X.Y> for a hotfix; the batch base is fetched from it",
+    )
+    create.add_argument(
+        "--qa-scope",
+        choices=defaults.BUGFIX_QA_SCOPES,
+        help="QA scope of a bugfix batch (default: ticket-impact)",
+    )
+    create.add_argument(
         "--goal", help="approved local ticket goal frozen in the immutable batch plan"
     )
     create.add_argument(
@@ -374,7 +388,32 @@ def build_parser(
     batch_preflight.add_argument("--expected-service", action="append")
     batch_preflight.add_argument("--expected-changed-lines", type=int)
     batch_preflight.add_argument("--expected-context-tokens", type=int)
+    batch_preflight.add_argument(
+        "--kind",
+        choices=defaults.BATCH_KINDS,
+        help="bugfix: also choose the bugfix target from --ticket-file and --bugfix-target",
+    )
+    batch_preflight.add_argument(
+        "--bugfix-target",
+        help="the /fix-bug --target request: hotfix, hotfix=<X.Y> or integration=<branch>",
+    )
+    batch_preflight.add_argument(
+        "--ticket-file",
+        help="JSON snapshot of the bug ticket, its parent epic and the open status::specs epics",
+    )
     batch_preflight.set_defaults(handler=handlers.preflight_batch)
+    batch_release_branch = batch_commands.add_parser(
+        "release-branch",
+        help="create a missing release/<X.Y> on the remote from the newest tag of the line after "
+        "a human confirmed it; an existing branch never moves (#1542)",
+    )
+    _common(batch_release_branch)
+    batch_release_branch.add_argument("--line", required=True, help="release line X.Y")
+    batch_release_branch.add_argument(
+        "--confirmed-by", required=True, help="human who confirmed the release branch"
+    )
+    batch_release_branch.add_argument("--remote", default="origin")
+    batch_release_branch.set_defaults(handler=handlers.create_release_branch)
     approve = batch_commands.add_parser("approve")
     _common(approve)
     approve.add_argument("--batch", required=True)
@@ -571,6 +610,26 @@ def build_parser(
         "--reason", required=True, help="evidence that no implementation is required"
     )
     batch_not_required.set_defaults(handler=handlers.mark_batch_not_required)
+    batch_red_test = batch_commands.add_parser(
+        "red-test",
+        help="run the red_test of the pending diagnostician report of a bugfix batch in a "
+        "clean-room checkout of its commit and record the result (ADR 0052)",
+    )
+    _common(batch_red_test)
+    batch_red_test.add_argument("--batch", required=True)
+    batch_red_test.set_defaults(handler=handlers.run_red_test)
+    batch_changelog = batch_commands.add_parser(
+        "changelog",
+        help="commit the patch/Fixed changelog fragment of a bugfix batch at the stage "
+        "changelog on top of the reviewed candidate and move the stage to qa (#1542)",
+    )
+    _common(batch_changelog)
+    batch_changelog.add_argument("--batch", required=True)
+    batch_changelog.add_argument(
+        "--entry-file",
+        help="the changelog entry text; defaults to the text of the candidate's own fragment",
+    )
+    batch_changelog.set_defaults(handler=handlers.record_changelog)
     decide = batch_commands.add_parser("decide")
     _common(decide)
     decide.add_argument("--batch", required=True)
@@ -639,6 +698,12 @@ def build_parser(
         "--commit-plan-file",
         help="an architect report the policy accepts: the architect's commit plan, pinned when "
         "it lies inside allowed_paths and covers every definition-of-done item",
+    )
+    auto_decide.add_argument(
+        "--ticket-rca-file",
+        help="a diagnostician report the policy confirms: a JSON file {ticket, labels, "
+        "root_cause} the session wrote from the bug ticket; the cause is confirmed only when "
+        "the ticket has rca::done and its root cause equals the reported one",
     )
     auto_decide.add_argument(
         "--bug-ticket",

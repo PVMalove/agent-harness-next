@@ -129,6 +129,7 @@ from harness.orchestration.workflow.attention import (
 from harness.orchestration.workflow.auto_policy import auto_decide as auto_decide
 from harness.orchestration.workflow.auto_report import auto_report as auto_report
 from harness.orchestration.workflow.batch import abandon_batch as abandon_batch
+from harness.orchestration.workflow.red_test import run_red_test as run_red_test
 from harness.orchestration.workflow.scope_extension import extend_scope as extend_scope
 from harness.orchestration.workflow.batch import approve_batch as approve_batch
 from harness.orchestration.workflow.batch import create_batch as create_batch
@@ -140,6 +141,12 @@ from harness.orchestration.workflow.batch import (
     mark_delete_batch as mark_delete_batch,
 )
 from harness.orchestration.workflow.batch import preflight_batch as preflight_batch
+from harness.orchestration.workflow.bugfix_changelog import (
+    record_changelog as record_changelog,
+)
+from harness.orchestration.workflow.bugfix_target import (
+    create_release_branch as create_release_branch,
+)
 from harness.orchestration.workflow.batch import purge_batch as purge_batch
 from harness.orchestration.workflow.batch import resume_batch as resume_batch
 from harness.orchestration.workflow.recovery import (

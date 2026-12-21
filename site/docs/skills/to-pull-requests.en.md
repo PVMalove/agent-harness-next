@@ -14,11 +14,16 @@ merged one to the merge checks, the ticket closure and the cleanup.
 
 ## Child ticket PR
 
-1. The target branch comes from the ticket's `## Integration Branch` or the local ticket's
-   `**Integration branch:**` line, otherwise it is `base_branch`. The ticket also gives its one
+1. The target branch is `--target <branch>` when the flag is given; else the target of the
+   ticket's bugfix batch that `/fix-bug` drove; else the ticket's `## Integration Branch` or the local
+   ticket's `**Integration branch:**` line, and without them `base_branch`. If `--target` differs
+   from the bugfix batch target, the skill stops. A `release/*` target is allowed only for a
+   `type::hotfix` ticket, and a `type::bug` ticket of a bugfix batch goes only to `integration/*`.
+   The ticket also gives its one
    `type::*` label: with none or more than one, the skill stops and asks for the type instead of
    inferring it from the title or the diff.
-2. The branch must be clean, match `branch_pattern` and equal its upstream branch. When a sandbox
+2. The branch must be clean, match `branch_pattern`, not be a `release/*` branch and equal its
+   upstream branch. When a sandbox
    keeps `.git/config` read-only, `git push -u` records no upstream; the skill then compares `HEAD`
    with the SHA from `git ls-remote origin refs/heads/<branch>`. For the same reason a GitHub PR is
    opened with an explicit `--head <branch>`, and a GitLab MR with
@@ -45,7 +50,9 @@ merged one to the merge checks, the ticket closure and the cleanup.
    through `integration collect-ci` or runs `integration local-qa`. With
    `verification_plan_policy.ticket_diff_selection` on, a ticket PR into `integration/*` is confirmed
    by the run of its own diff (`ticket-diff`, CI `verify-light`), and the `light_check` reason never
-   confirms a `full` pair.
+   confirms a `full` pair. The pair of a bugfix ticket into `integration/*` or `release/*` is
+   confirmed by the `ticket-impact` evidence of its batch, and a pair into `base_branch` only by
+   `full`.
 
 ## After the merge
 

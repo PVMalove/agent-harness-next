@@ -1,6 +1,8 @@
 #!/bin/bash
 # PreToolUse(Bash): enforces the branch_pattern from .harness/project.json, and that the
 # numeric ID it encodes is a real, registered tracker issue ("Issue First", .harness/instructions/git-workflow.md).
+# The release branch of line X.Y (`release/X.Y`) is not an issue branch: its name is accepted
+# without branch_pattern and without a tracker lookup.
 # Verdict envelope (hook-envelope.sh, then hook_response.py): reruns this script, answers with the
 # JSON verdict and the exit code of the hook policy. Without Python or the helpers the script below
 # decides alone.
@@ -51,6 +53,10 @@ sys.stdout.write(branch + "\t" + cwd_out)
 
 BRANCH="${BRANCH_AND_CWD%%	*}"
 PAYLOAD_CWD="${BRANCH_AND_CWD#*	}"
+
+if printf '%s' "$BRANCH" | grep -qxE 'release/[0-9]+\.[0-9]+'; then
+  exit 0
+fi
 
 if [ -n "$BRANCH" ]; then
   REPO_DIR="${GEMINI_PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-${PAYLOAD_CWD:-.}}}"

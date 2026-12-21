@@ -9,7 +9,7 @@ of the project; the profile does not turn critical guards off.
 | Hook | Event | Purpose |
 | --- | --- | --- |
 | [block-dangerous-git](block-dangerous-git.md) | `PreToolUse(Bash)` | Blocking of destructive Git commands. |
-| [block-direct-master](block-direct-master.md) | `PreToolUse(Bash)` | Prohibition of direct commits and pushes to protected branches (`master`, `main`, `base_branch`, `integration/*`). |
+| [block-direct-master](block-direct-master.md) | `PreToolUse(Bash)` | Prohibition of direct commits and pushes to protected branches (`master`, `main`, `base_branch`, `integration/*`, `release/*`). |
 | [block-pr-merge](block-pr-merge.md) | `PreToolUse(Bash)` | Prohibition of automatic PR/MR merge: a human performs the merge. |
 | [block-public-attribution](block-public-attribution.md) | `PreToolUse(Bash)` | Blocking of AI attribution in public Git metadata. |
 | [check-branch-name](check-branch-name.md) | `PreToolUse(Bash)` | Check of the name of a new branch and of the existence of the related issue (Issue First). |

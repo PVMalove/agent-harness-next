@@ -29,13 +29,14 @@ the repository; a failing test is re-run by its node id through the bounded wrap
 ## Developer skill
 
 Before implementation, read the installed developer skill that the prompt's `Developer skill:` line
-names (`.harness/skills/developer/SKILL.md` in the main checkout) and apply its scope, test-first and
-evidence discipline. The immutable brief and this contract stay authoritative: when they conflict
-with the skill, they win, and the skill grants no path, tool or approval. The brief's
-`accepted_design.output` and allowed paths replace the skill's agreement with the human; the
-completion report replaces its Evidence report in chat; the commit plan replaces its rule that it
-never commits. When the file is missing or unreadable, stop before any edit with `outcome: blocked`
-and name the path in `blockers`; add a `tooling_blocker` only when a tool blocked the read.
+names (`.harness/skills/developer/SKILL.md` in the main checkout) and apply its scope, test-first,
+changelog fragment and evidence discipline. The immutable brief and this contract stay
+authoritative: when they conflict with the skill, they win, and the skill grants no path, tool or
+approval. The brief's `accepted_design.output` and allowed paths replace the skill's agreement with
+the human; the completion report replaces its Evidence report in chat; the commit plan replaces its
+rule that it never commits. When the file is missing or unreadable, stop before any edit with
+`outcome: blocked` and name the path in `blockers`; add a `tooling_blocker` only when a tool blocked
+the read.
 
 ## Conditional references
 

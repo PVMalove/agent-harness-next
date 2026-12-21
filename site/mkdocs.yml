@@ -250,6 +250,8 @@ nav:
                   - qa-gate: skills/qa-gate.md
                   - delivery-stats: skills/delivery-stats.md
                   - to-pull-requests: skills/to-pull-requests.md
+                  - release: skills/release.md
+                  - fix-bug: skills/fix-bug.md
               - Настройка:
                   - start-project: skills/start-project.md
                   - integrate-project: skills/integrate-project.md

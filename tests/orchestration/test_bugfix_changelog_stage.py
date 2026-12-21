@@ -1,0 +1,185 @@
+"""The bugfix stages after ``developer`` and the changelog stage (#1542, R9): an accepted review
+moves the batch to ``changelog``, QA waits for the fragment, ``batch changelog`` commits the
+``patch``/``Fixed`` fragment as a carried candidate of the reviewed one, and a developer retry
+rewinds the stage."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import cast
+
+from harness.orchestration import coordinator
+from harness.orchestration.core import git_utils
+from harness.orchestration.core.utils import CoordinatorError, JsonObject
+
+from ._bugfix_harness import RED_BODY, TARGET, BugfixBatchBase
+from ._coordinator_harness import _git
+
+ENTRY = "- **[Парсер не теряет строку]:** Последняя строка файла снова читается. (#244)"
+FRAGMENT = "changelog.d/244.md"
+
+
+class ChangelogStageTests(BugfixBatchBase):
+    def setUp(self) -> None:
+        super().setUp()
+        (self.repo / "VERSION").write_text("1.4.2\n", encoding="utf-8")
+        (self.repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+        _git(self.repo, "add", "VERSION", "CHANGELOG.md")
+        _git(self.repo, "commit", "-m", "version")
+        _git(self.repo, "push", "origin", "master")
+        _git(self.repo, "push", "--force", "origin", f"master:{TARGET}")
+
+    def _developer_report(
+        self, brief: JsonObject, candidate: str, changed: list[str], **overrides: object
+    ) -> JsonObject:
+        """The developer report that maps the red-test commit too: both follow the batch base."""
+        base = self._batch_record(self.batch_id)["base_commit"]
+        commits = _git(self.worktree, "rev-list", "--reverse", f"{base}..{candidate}").split()
+        entry = brief["commit_plan"][0]["id"]
+        mapping = [{"commit_sha": sha, "plan_entry_id": entry} for sha in commits]
+        fields: JsonObject = {
+            "commit_map": mapping,
+            "dod_coverage": [{"dod_item": 1, "commits": [candidate]}],
+            "divergence_justification": "the red-test commit of the diagnostician precedes the fix",
+        }
+        return super()._developer_report(brief, candidate, changed, **{**fields, **overrides})
+
+    def _stage(self, batch_id: str) -> str:
+        return cast(str, self._batch_record(batch_id)["bugfix_stage"])
+
+    def _developer_accepted(self) -> tuple[str, str]:
+        batch_id, _ = self._submitted_diagnosis(RED_BODY)
+        self._red_test(batch_id)
+        self._decide(batch_id, "accept")
+        candidate = self._accepted_candidate(batch_id)
+        return batch_id, candidate
+
+    def _reviewed(self) -> tuple[str, str]:
+        batch_id, candidate = self._developer_accepted()
+        self._reported_review(batch_id, candidate)
+        self._decide(batch_id, "accept")
+        return batch_id, candidate
+
+    def _entry_file(self, text: str = ENTRY) -> str:
+        path = Path(self.tmp) / "entry.md"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def _changelog(self, batch_id: str, entry_file: str | None) -> JsonObject:
+        return coordinator.record_changelog(self._args(batch=batch_id, entry_file=entry_file))
+
+    def _changed(self, batch_id: str, candidate: str) -> list[str]:
+        base = self._batch_record(batch_id)["base_commit"]
+        return git_utils._changed_files_between(self.repo, base, candidate)
+
+    def test_changelog_stage_follows_the_accepted_review_and_holds_qa_back(self) -> None:
+        batch_id, candidate = self._developer_accepted()
+        self.assertEqual(self._stage(batch_id), "code-review")
+        with self.assertRaises(CoordinatorError):
+            self._dispatch(batch_id, "qa", candidate=candidate)
+
+        self._reported_review(batch_id, candidate)
+        self._decide(batch_id, "accept")
+
+        self.assertEqual(self._stage(batch_id), "changelog")
+        with self.assertRaises(CoordinatorError) as refused:
+            self._dispatch(batch_id, "qa", candidate=candidate)
+        self.assertIn("batch changelog", refused.exception.remedy)
+
+    def test_changelog_stage_commits_a_patch_fixed_fragment_before_qa(self) -> None:
+        batch_id, reviewed = self._reviewed()
+
+        result = self._changelog(batch_id, self._entry_file())
+
+        candidate = cast(str, result["candidate"])
+        self.assertTrue(result["committed"])
+        self.assertNotEqual(candidate, reviewed)
+        self.assertEqual(self._stage(batch_id), "qa")
+        self.assertEqual(
+            _git(self.worktree, "show", f"{candidate}:{FRAGMENT}"),
+            f"---\nbump: patch\ncategory: Fixed\n---\n\n{ENTRY}",
+        )
+        self.assertEqual(
+            _git(self.worktree, "diff", "--name-only", reviewed, candidate), FRAGMENT
+        )
+        changed = self._changed(batch_id, candidate)
+        self.assertNotIn("CHANGELOG.md", changed)
+        self.assertNotIn("VERSION", changed)
+        link = self._batch_record(batch_id)["bugfix_changelogs"][-1]
+        self.assertEqual(
+            (link["reviewed_candidate"], link["candidate"]), (reviewed, candidate)
+        )
+
+        self._assess(batch_id, candidate, changed)
+        brief = self._reported_qa(batch_id, candidate)
+        self.assertEqual(brief["candidate_commit"], candidate)
+        self._decide(batch_id, "accept")
+        self.assertEqual(self._stage(batch_id), "publish")
+
+    def test_changelog_stage_reuses_an_equal_fragment_without_a_second_commit(self) -> None:
+        batch_id, _ = self._submitted_diagnosis(RED_BODY)
+        self._red_test(batch_id)
+        self._decide(batch_id, "accept")
+        brief = self._dispatch(batch_id, "developer")["brief"]
+        self._start(brief["dispatch_id"])
+        fragment = self.worktree / FRAGMENT
+        fragment.parent.mkdir(parents=True, exist_ok=True)
+        fragment.write_text(f"---\nbump: patch\ncategory: Fixed\n---\n\n{ENTRY}\n", encoding="utf-8")
+        candidate, changed = self._developer_commit("x")
+        self._submit(brief["dispatch_id"], self._developer_report(brief, candidate, changed))
+        self._decide(batch_id, "accept")
+        self._assess(batch_id, candidate, changed)
+        self._reported_review(batch_id, candidate)
+        self._decide(batch_id, "accept")
+
+        result = self._changelog(batch_id, None)
+
+        self.assertFalse(result["committed"])
+        self.assertEqual(result["candidate"], candidate)
+        self.assertEqual(_git(self.worktree, "rev-parse", "HEAD"), candidate)
+        self.assertEqual(self._stage(batch_id), "qa")
+
+    def test_changelog_stage_refuses_an_entry_without_the_ticket(self) -> None:
+        batch_id, _ = self._reviewed()
+
+        with self.assertRaises(CoordinatorError):
+            self._changelog(batch_id, self._entry_file("- **[Суть]:** Текст."))
+        with self.assertRaises(CoordinatorError):
+            self._changelog(batch_id, None)
+        self.assertEqual(self._stage(batch_id), "changelog")
+
+    def test_changelog_stage_refuses_a_candidate_that_edits_the_changelog(self) -> None:
+        batch_id, _ = self._submitted_diagnosis(RED_BODY)
+        self._red_test(batch_id)
+        self._decide(batch_id, "accept")
+        brief = self._dispatch(batch_id, "developer")["brief"]
+        self._start(brief["dispatch_id"])
+        (self.worktree / "CHANGELOG.md").write_text("# Changelog\n\n- edit\n", encoding="utf-8")
+        candidate, changed = self._developer_commit("x")
+        self._submit(brief["dispatch_id"], self._developer_report(brief, candidate, changed))
+        self._decide(batch_id, "accept")
+        self._assess(batch_id, candidate, changed)
+        self._reported_review(batch_id, candidate)
+        self._decide(batch_id, "accept")
+
+        with self.assertRaises(CoordinatorError) as refused:
+            self._changelog(batch_id, self._entry_file())
+
+        self.assertIn("CHANGELOG.md", refused.exception.message)
+        self.assertEqual(self._stage(batch_id), "changelog")
+
+    def test_changelog_stage_is_rewound_by_a_developer_retry(self) -> None:
+        batch_id, candidate = self._developer_accepted()
+        self._reported_review(
+            batch_id,
+            candidate,
+            standards=(
+                "warning",
+                [{"severity": "warning", "summary": "wrong value", "evidence": "services/x.py:1"}],
+            ),
+        )
+        self._decide(batch_id, "retry", reason_category="code")
+
+        batch = self._batch_record(batch_id)
+        self.assertEqual(batch["next_action"], "developer-retry")
+        self.assertEqual(batch["bugfix_stage"], "developer")

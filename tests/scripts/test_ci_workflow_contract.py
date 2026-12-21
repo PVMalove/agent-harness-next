@@ -54,7 +54,18 @@ UNCHANGED_JOBS = {
 # The jobs that run on both paths without a condition: the console SPA and the public site.
 BOTH_PATHS_JOBS = {"console-spa", "docs"}
 GROUPS_JOB = "verify-test-groups"
+# The changelog fragment check of a ticket pull request (#1540, ADR 0053): every pull request
+# except one whose head is an integration branch, a release branch or the default branch (an
+# integration PR or a Sync-PR). It runs no tests, so it is on both paths.
+FRAGMENT_JOB = "changelog-fragment"
+FRAGMENT_CONDITION = (
+    "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'integration/')"
+    " && !startsWith(github.head_ref, 'release/')"
+    " && github.head_ref != github.event.repository.default_branch"
+)
+TICKET_HEAD = "feature/issue-1540-changelog-fragment-ci"
 ALL_JOBS = {
+    FRAGMENT_JOB,
     LIGHT_JOB,
     GATE_JOB,
     BUILD_JOB,
@@ -144,7 +155,7 @@ def _condition(job: str) -> str | None:
     return raw
 
 
-def _atom(text: str, event: str, base_ref: str) -> bool:
+def _atom(text: str, event: str, base_ref: str, head_ref: str = TICKET_HEAD) -> bool:
     text = text.strip()
     negated = text.startswith("!")
     if negated:
@@ -157,17 +168,21 @@ def _atom(text: str, event: str, base_ref: str) -> bool:
         value = (event == equal[2]) == (equal[1] == "==")
     elif prefix := re.fullmatch(r"startsWith\(github\.base_ref, '([^']+)'\)", text):
         value = base_ref.startswith(prefix[1])
+    elif prefix := re.fullmatch(r"startsWith\(github\.head_ref, '([^']+)'\)", text):
+        value = head_ref.startswith(prefix[1])
+    elif text == "github.head_ref != github.event.repository.default_branch":
+        value = head_ref != "master"
     else:
         raise AssertionError(f"the contract test cannot evaluate {text!r}")
     return value != negated
 
 
-def _runs(condition: str | None, event: str, base_ref: str) -> bool:
+def _runs(condition: str | None, event: str, base_ref: str, head_ref: str = TICKET_HEAD) -> bool:
     """Whether a job with ``condition`` runs for the event, by the grammar the workflow uses."""
     if condition is None:
         return True
     return any(
-        all(_atom(atom, event, base_ref) for atom in alternative.split("&&"))
+        all(_atom(atom, event, base_ref, head_ref) for atom in alternative.split("&&"))
         for alternative in condition.split("||")
     )
 
@@ -254,6 +269,7 @@ class LightPathTests(unittest.TestCase):
                 "private-terms",
                 "parser-bundle",
                 "dashboard",
+                FRAGMENT_JOB,
                 *BOTH_PATHS_JOBS,
             },
         )
@@ -455,8 +471,48 @@ class FullPathTests(unittest.TestCase):
                 self.assertEqual(
                     _running(event, ""),
                     ALL_JOBS
-                    - {LIGHT_JOB, GROUPS_JOB, *PLATFORM_GROUP_JOBS, "diff-coverage", "private-terms"},
+                    - {
+                        LIGHT_JOB,
+                        GROUPS_JOB,
+                        *PLATFORM_GROUP_JOBS,
+                        "diff-coverage",
+                        "private-terms",
+                        FRAGMENT_JOB,
+                    },
                 )
+
+
+class ChangelogFragmentJobTests(unittest.TestCase):
+    def test_the_job_checks_every_ticket_pull_request_on_both_paths(self) -> None:
+        condition = _condition(_jobs()[FRAGMENT_JOB])
+
+        self.assertEqual(condition, FRAGMENT_CONDITION)
+        for base_ref in ("integration/bugfix-route", "master", "release/2.2"):
+            with self.subTest(base_ref=base_ref):
+                self.assertTrue(_runs(condition, "pull_request", base_ref))
+        self.assertFalse(_runs(condition, "push", ""))
+
+    def test_an_integration_pr_and_a_sync_pr_are_no_ticket_pull_requests(self) -> None:
+        condition = _condition(_jobs()[FRAGMENT_JOB])
+
+        for head_ref in ("integration/bugfix-route", "release/2.2", "master"):
+            with self.subTest(head_ref=head_ref):
+                self.assertFalse(_runs(condition, "pull_request", "master", head_ref))
+
+    def test_the_job_passes_the_version_files_of_this_repository_explicitly(self) -> None:
+        job = _jobs()[FRAGMENT_JOB]
+
+        self.assertIn("python -m scripts.check_changelog_fragment", job)
+        self.assertIn("--version-file harness/VERSION --version-file pyproject.toml", job)
+        self.assertNotIn(".harness/project.json", job)
+
+    def test_the_job_reads_the_title_from_the_event_file_and_the_whole_history(self) -> None:
+        job = _jobs()[FRAGMENT_JOB]
+
+        self.assertNotIn("github.event.pull_request.title", job)
+        self.assertIn("$GITHUB_EVENT_PATH", job)
+        self.assertIn("fetch-depth: 0", job)
+        self.assertIn("--title-file", job)
 
 
 class DashboardTests(unittest.TestCase):

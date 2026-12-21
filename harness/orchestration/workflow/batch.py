@@ -99,8 +99,10 @@ from harness.orchestration.ledger.repository import (
 )
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
+from harness.orchestration.workflow import bugfix
 from harness.orchestration.workflow import supersede
 from harness.orchestration.workflow.batch_progress import batch_progress
+from harness.orchestration.workflow.bugfix_target import bugfix_target_preflight
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
 from harness.orchestration.workflow.approval import (
     _approval,
@@ -112,8 +114,8 @@ from harness.orchestration.workflow.decisions import (
     _record_abandon,
 )
 from harness.orchestration.workflow.history import (
-    _accepted_architect,
     _settled,
+    coding_gate,
     _validate_batch_integrity,
 )
 
@@ -431,6 +433,8 @@ def preflight_batch(args: argparse.Namespace) -> JsonObject:
             "ticket must be a non-empty string",
             remedy="pass a non-empty --ticket",
         )
+    # Issue #1542: the bugfix target stops on a label or an epic before the scope is estimated.
+    target = bugfix_target_preflight(args)
     definition_of_done = _strings(
         getattr(args, "definition_of_done", None), "definition_of_done"
     )
@@ -451,6 +455,8 @@ def preflight_batch(args: argparse.Namespace) -> JsonObject:
     )
     if getattr(args, "writer_role", None) is not None:
         result["writer_role"] = role
+    if target is not None:
+        result["bugfix_target"] = target
     # Issue #1330: a test of an expected module that the scope leaves out is the most frequent
     # path a batch later has to be extended with; name it before the batch is planned.
     if allowed_paths:
@@ -539,6 +545,12 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     require_committable_worktree(repo, worktree)
     writer_role = _planned_writer(args)
     _reject_role_ceiling_overflow(repo, config, allowed_paths, writer_role)
+    # ADR 0052, section 5: a bugfix batch takes its base from its target, and only a runtime
+    # whose store has the schema version 9 may hold it. A batch without --kind skips both.
+    planned_bugfix = bugfix.bugfix_plan(args, integration_ref)
+    if planned_bugfix is not None:
+        integration_ref = planned_bugfix[0]
+        bugfix.require_bugfix_store(repo)
     # Nullable for epic-less tasks: falls back to the project's base_branch, the same field
     # `_validate_branch` falls back to, rather than inventing a second convention.
     fetch_ref = (
@@ -610,6 +622,8 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     }
     if getattr(args, "writer_role", None) is not None:
         record["writer_role"] = writer_role
+    if planned_bugfix is not None:
+        record.update(bugfix.bugfix_fields(planned_bugfix[1]))
     # Frozen like the command lists, and only when configured: a legacy batch keeps its shape.
     if isinstance(config.get("retry_verification"), dict):
         record["retry_verification"] = config["retry_verification"]
@@ -651,6 +665,12 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
                     **{field: record[field] for field in PLAN_FIELDS},
                     "goal": record["goal"],
                     **({"writer_role": writer_role} if "writer_role" in record else {}),
+                    # ADR 0052, section 1: the kind and the bugfix object are immutable.
+                    **(
+                        {"kind": record["kind"], "bugfix": record["bugfix"]}
+                        if "bugfix" in record
+                        else {}
+                    ),
                     # The link is immutable: integrity compares it with the batch's own copy.
                     **(
                         {"supersedes": record["supersedes"]}
@@ -856,16 +876,20 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
             )
         next_action = batch.get("next_action")
         if not isinstance(next_action, str):
-            if latest.get("role") == batch_writer_role(batch) and _accepted_architect(
-                batch
+            if (
+                latest.get("role") == batch_writer_role(batch)
+                and coding_gate(batch, batch_writer_role(batch)) is None
             ):
                 next_action = (
                     "publish" if latest.get("purpose") == "publish" else "developer"
                 )
+            elif latest.get("role") == "diagnostician":
+                next_action = "diagnose"
             else:
                 next_action = latest.get("role")
         if not isinstance(next_action, str) or next_action not in {
             "architect",
+            "diagnose",
             "developer",
             "developer-retry",
             "verification",

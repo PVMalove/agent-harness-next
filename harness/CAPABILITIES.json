@@ -66,7 +66,9 @@
       "first-party/engineering/delivery-stats",
       "first-party/engineering/architect",
       "first-party/engineering/developer",
-      "first-party/engineering/publish-epic"
+      "first-party/engineering/publish-epic",
+      "first-party/engineering/release",
+      "first-party/engineering/fix-bug"
     ],
     "resources": [
       "reporting",
@@ -85,7 +87,8 @@
       "context_budget.py",
       "project/skill-profiles.schema.json",
       "health",
-      "memory"
+      "memory",
+      "release"
     ]
   },
   "backend-orchestration": {

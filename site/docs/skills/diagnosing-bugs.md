@@ -14,7 +14,8 @@
   [`references/feedback-loops.md`](https://github.com/PVMalove/agent-harness-next/blob/master/skills/first-party/engineering/diagnosing-bugs/references/feedback-loops.md).
   Агент читает его, если падающий тест не даёт красного цикла;
 - исправление применяется в issue-ветке тикета по правилу Issue First из `.claude/rules/git-delivery.md`;
-- добавлена [фаза RCA](#rca) на остановке.
+- добавлена [фаза RCA](#rca) на остановке;
+- добавлен [раздел о роли `diagnostician`](#diagnostician) bugfix batch.
 
 Если память проекта включена, интерактивная сессия после фиксации симптома и до ранжирования гипотез
 один раз выполняет `harness memory search . "<симптом, ошибка и модуль>"`, чтобы найти прошлые фиксы.
@@ -84,6 +85,19 @@
 `RCA draft: <path>; bug ticket: <link | none: <reason>>. Continue with the next free ticket.` и сама
 следующий тикет не выбирает: это делает вызвавший скилл (`/implement`, `/fast-implement`). Если
 человек вызвал `diagnosing-bugs` напрямую, агент сообщает путь черновика и останавливается.
+
+## Роль diagnostician в bugfix batch { #diagnostician }
+
+У bugfix batch (`batch create --kind bugfix`) нет архитектора: первой работает роль `diagnostician`.
+Если у тикета есть метка `rca::done`, диагност переносит дерево причин и раздел «Root cause» тикета
+и не повторяет диагностику; причину он сдаёт с `source: ticket-rca` дословной копией раздела. Без
+метки диагност проходит фазы 1–4, а из фазы 5 пишет только падающий regression-тест и исправление не
+применяет; причину он сдаёт с `source: diagnosed`.
+
+Диагност коммитит тест только в `test_paths` проекта и сдаёт его как `red_test`. Координатор
+запускает тест командой `batch red-test` на базе batch и принимает отчёт только при падении теста.
+Фаза 6 и исправление остаются за developer после решения `confirm-cause`. Фаза RCA на остановке не
+меняется.
 
 `mattpocock-suite` по-прежнему поставляет неизменённый
 [vendor-снапшот](https://github.com/PVMalove/agent-harness-next/blob/master/skills/vendor/mattpocock/engineering/diagnosing-bugs/SKILL.md).

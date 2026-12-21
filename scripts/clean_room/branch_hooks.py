@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 from scripts.clean_room.support import run_hook, run_step
 
-BRANCH = "release/rel-7-x"
-BRANCH_PATTERN = "^release/rel-[0-9]+-.+"
+BRANCH = "task/rel-7-x"
+BRANCH_PATTERN = "^task/rel-[0-9]+-.+"
 GITLAB_ORIGIN = "https://gitlab.example.test:8443/group/sub/project.git"
 GITHUB_ORIGIN = "https://github.com/acme/widgets.git"
 TRACKER_CLIS = ("gh", "glab")

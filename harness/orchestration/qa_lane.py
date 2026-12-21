@@ -272,14 +272,15 @@ def _artifact_path(ledger: LifecycleLedger, checksum: str) -> Path:
 def _plan_stages(
     plan: object,
 ) -> tuple[tuple[PlannedStage, ...], tuple[PlannedStage, ...]]:
-    """The stage descriptions a ticket-diff plan gives its QA run (ADR 0023, section 7).
+    """The stage descriptions a ticket-diff or ticket-impact plan gives its QA run (ADR 0023,
+    section 7).
 
     The brief commands are the plan stages minus the pytest stages that selected no test, so the
     n-th remaining stage is the evidence stage ``gate-n``. A pytest stage without a selected test
     has no command: the evidence records it as ``not_run`` under the id ``no-tests-in-diff``
     (``no-tests-in-diff-2`` and so on for further ones). Any other plan describes nothing.
     """
-    if not isinstance(plan, dict) or "ticket_diff" not in plan:
+    if not isinstance(plan, dict) or verification_plan.scoped_section(plan) is None:
         return (), ()
     planned: list[PlannedStage] = []
     unselected: list[PlannedStage] = []
@@ -296,7 +297,12 @@ def _plan_stages(
                 )
             )
             continue
-        selected = nodeids if stage["selection"] == "ticket-diff" else None
+        selected = (
+            nodeids
+            if stage["selection"]
+            in (verification_plan.TICKET_DIFF, verification_plan.TICKET_IMPACT)
+            else None
+        )
         planned.append(
             PlannedStage(
                 f"gate-{len(planned) + 1}", stage["kind"], stage["selection"], selected

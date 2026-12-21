@@ -2,8 +2,9 @@ name: release
 
 on:
   push:
-    # A merge into master publishes the version in harness/VERSION once, when its tag is new.
-    branches: [master]
+    # A merge into master or a release line publishes the version in harness/VERSION once, when
+    # its tag is new; a hotfix merge into release/** leaves the version and publishes nothing.
+    branches: [master, 'release/**']
     # Strict vMAJOR.MINOR.PATCH, the only form build_release.py accepts.
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
@@ -23,6 +24,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       publish: ${{ steps.tag.outputs.publish }}
+      latest: ${{ steps.latest.outputs.latest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -48,6 +50,26 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      # Latest only for the highest strict vX.Y.Z: a 2.2.4 hotfix after 2.3.0 stays not Latest.
+      - name: Decide whether the release is Latest
+        id: latest
+        if: steps.tag.outputs.publish == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          highest=$(
+            { git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#.*refs/tags/##'; echo "$RELEASE_TAG"; } \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sed 's/^v//' \
+              | sort -t. -k1,1n -k2,2n -k3,3n \
+              | tail -n 1
+          )
+          if [ "v$highest" = "$RELEASE_TAG" ]; then
+            latest=true
+          else
+            latest=false
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
       - name: Check tag, version, and release notes
         if: steps.tag.outputs.publish == 'true'
         env:
@@ -86,14 +108,17 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         run: python scripts/build_release.py --tag "$RELEASE_TAG" --output "$RUNNER_TEMP/release" --require-console-build
-      # For a master push the tag does not exist yet: gh creates it on the verified commit.
+      # For a branch push the tag does not exist yet: gh creates it on the verified commit.
+      # Without an explicit --latest the API marks every new release Latest.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_LATEST: ${{ needs.preflight.outputs.latest }}
         run: |
           gh release create "$RELEASE_TAG" \
             --target "$GITHUB_SHA" \
+            --latest="$RELEASE_LATEST" \
             "$RUNNER_TEMP/release/claude-agent-harness-$RELEASE_TAG.tar.gz" \
             "$RUNNER_TEMP/release/claude-agent-harness-$RELEASE_TAG.tar.gz.sha256" \
             --notes-file "$RUNNER_TEMP/release/$RELEASE_TAG-release-notes.md"

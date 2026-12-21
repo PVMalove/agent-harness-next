@@ -12,10 +12,20 @@ from collections.abc import Generator
 
 import pytest
 
+from harness.adapters import skill_session
+
 from . import fault_injection_matrix
 from .release_1x import release_1x as release_1x
 
 __all__ = ["release_1x"]
+
+
+@pytest.fixture(autouse=True)
+def _host_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every test as on the host: QA runs in the container executor, which sets
+    ``HARNESS_EXECUTOR=docker`` (ADR 0025), and the adapters would take their container branch.
+    A test of that branch sets the variable itself."""
+    monkeypatch.delenv(skill_session.EXECUTOR_ENV, raising=False)
 
 
 def _required() -> bool:

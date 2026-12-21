@@ -146,7 +146,7 @@
     {
       "choices": [],
       "default": false,
-      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, developer, conflict-resolver, rebaser, database-migrations, messaging-integration и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
+      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
@@ -715,7 +715,7 @@
     {
       "choices": [],
       "default": false,
-      "description": "Выключатель выбора тестов по diff тикета (ADR 0023). При true и цели integration/* планы developer-retry, code-review и qa выбирают ровно тесты diff base..candidate (selection ticket-diff) и никогда не расширяются до full. Первый developer получает такой же план по ожидаемому diff: base..snapshot плюс expected_files из batch preflight. Команды этих brief выводятся из плана; стадия pytest без тестов команды не получает, а not_run_stages называет причину no-tests-in-diff. При false или цели в ветку по умолчанию планы и команды прежние. Замораживается в batch вместе с политикой.",
+      "description": "Выключатель выбора тестов по diff тикета (ADR 0023). При true и цели integration/* планы developer-retry, code-review и qa выбирают ровно тесты diff base..candidate (selection ticket-diff) и никогда не расширяются до full. Первый developer получает такой же план по ожидаемому diff: base..snapshot плюс expected_files из batch preflight. Команды этих brief выводятся из плана; стадия pytest без тестов команды не получает, а not_run_stages называет причину no-tests-in-diff. При false или цели в ветку по умолчанию планы и команды прежние. Флаг не влияет на выбор ticket-impact плана QA batch bugfix. Замораживается в batch вместе с политикой.",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
@@ -2221,6 +2221,54 @@
       ],
       "recommendation": null,
       "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Version files that share one SemVer version: VERSION, pyproject.toml, package.json, Cargo.toml, gradle.properties or *.csproj, as repository-relative paths. Setting it disables auto-detection.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "version_files",
+      "minimum": null,
+      "path": [
+        "release",
+        "version_files"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Repository-relative path of the Keep a Changelog file.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "changelog",
+      "minimum": null,
+      "path": [
+        "release",
+        "changelog"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Repository-relative directory of changelog fragments.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "fragments_dir",
+      "minimum": null,
+      "path": [
+        "release",
+        "fragments_dir"
+      ],
+      "recommendation": null,
+      "type": "string"
     },
     {
       "choices": [],

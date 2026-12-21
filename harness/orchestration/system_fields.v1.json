@@ -53,12 +53,56 @@
       },
       "transition_contract": "harness.orchestration.ledger.lifecycle:LifecycleLedger._validate_batch_transition"
     },
+    "batch.kind": {
+      "description": "Kind of a batch (ADR 0052, section 1): batch create --kind records it, and a batch without it is an ordinary batch whose records and behavior do not change.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "bugfix": "A bugfix batch: it records its bugfix target and QA scope and moves through the bugfix stages beside the shared batch state."
+      }
+    },
+    "batch.bugfix_stage": {
+      "description": "Stage of a bugfix batch (ADR 0052, section 1), in order; a batch moves only to the next stage of its target or rewinds to diagnose or developer with a recorded human approval. A release/ target passes release-gate; an integration/ target ends at publish.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "diagnose": "The first stage of a new bugfix batch: the cause of the bug is diagnosed.",
+        "confirm-cause": "The diagnosed cause is confirmed before any fix.",
+        "developer": "The fix is implemented test-first.",
+        "code-review": "The fix is reviewed.",
+        "changelog": "The changelog entry of the fix is written.",
+        "qa": "The QA gate runs in the batch QA scope.",
+        "publish": "The fix is published to its target; the last stage of a bug.",
+        "release-gate": "Hotfix only: the release gate of the release/ target; the last stage of a hotfix."
+      },
+      "transition_contract": "harness.orchestration.ledger.state_machine:BugfixStageMachine.validate_transition"
+    },
+    "batch.bugfix_qa_scope": {
+      "description": "QA scope of a bugfix batch that batch create --qa-scope records in its bugfix object.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "ticket-impact",
+      "values": {
+        "ticket-impact": "QA runs the checks the fix impacts.",
+        "full": "QA runs the full project gate."
+      }
+    },
+    "batch.bugfix_stage_move": {
+      "description": "Move of a bugfix stage that decision.bugfix_stage of a batch transition audit record names.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "values": {
+        "advance": "The stage moved to the next stage of its target.",
+        "rewind": "The stage moved back to diagnose or developer with a recorded human approval and reason."
+      }
+    },
     "batch.next_action": {
       "description": "The next pipeline step a batch records after a decision; it selects the role and purpose of the next dispatch.",
       "automatic_decisions": true,
       "unrecognized": "reject",
       "values": {
         "architect": "Dispatch the architect role.",
+        "diagnose": "Dispatch the diagnostician role: the first role of a bugfix batch, and its retry after a red_test that is not red (ADR 0052).",
         "developer-retry": "Dispatch a developer that continues or replaces the candidate after a retry decision.",
         "verification": "Dispatch the read-only verification role on a registered blocked developer candidate.",
         "code-review": "Dispatch the code-review role on the assessed candidate.",
@@ -117,6 +161,7 @@
         "conflict-resolver": "Writer that resolves a textual conflict with the integration target.",
         "database-migrations": "Writer specialised in database migrations.",
         "developer": "Writer that implements the plan, retries a candidate or publishes it.",
+        "diagnostician": "First role of a bugfix batch: carries over or diagnoses the root cause, commits a failing reproducing test only in the project test paths and writes the commit plan (ADR 0052).",
         "messaging-integration": "Writer specialised in messaging integrations.",
         "qa": "Read-only independent quality gate on the reviewed candidate.",
         "rebaser": "Writer that carries the accepted candidate onto the moved integration tip without new code.",
@@ -185,7 +230,9 @@
         "rewind": "batch rewind: a human returned the batch to an earlier gate; a recovery event binds the approval and Git history is unchanged.",
         "pause": "Audit record only: the automatic policy paused the batch with a recovery event; a human resumes or rewinds it.",
         "startup-evidence": "Audit record only: binds the startup evidence point of a restart or of the first rate-limit resume of a dispatch to the batch transition.",
-        "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry."
+        "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry.",
+        "bugfix-stage": "Audit record only: the stage of a bugfix batch moved; decision.bugfix_stage names the move, and a rewind its human approval and reason (ADR 0052).",
+        "red-test": "Audit record only: batch red-test ran the red_test of a pending diagnostician report in a clean-room checkout of its commit and recorded the result; only red lets the confirm-cause accept pass (ADR 0052)."
       },
       "groups": {
         "continuation": [
@@ -260,7 +307,8 @@
         "environmental-restart": "A proven startup failure resumes in the same batch with a new same-contract dispatch.",
         "rewind": "A human selects an earlier reached gate.",
         "accept-conditional": "A conditional accept after an infrastructure failure leaves an open condition.",
-        "scope-extension": "An approved append-only scope extension adds the reported paths to the same batch; the policy approves it under approval_policy auto, a human otherwise."
+        "scope-extension": "An approved append-only scope extension adds the reported paths to the same batch; the policy approves it under approval_policy auto, a human otherwise.",
+        "diagnose-retry": "A new diagnostician dispatch of a bugfix batch after a red_test that is not red or a rejected root cause; it spends one developer retry."
       }
     },
     "recovery.environment_reason": {
@@ -345,7 +393,8 @@
         "carried-items-not-closed": "A developer-retry report marks carried items not_closed with reasons; a retry cannot close them, so a human decides override-warning or retry.",
         "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it.",
         "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect.",
-        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry."
+        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry.",
+        "cause-confirmation-required": "The confirm-cause decision of a bugfix batch needs a human: a hotfix, no ticket RCA labeled rca::done, a reported root cause that differs from the ticket RCA, or no red red_test record."
       },
       "groups": {
         "budget-exhausted": [
@@ -375,7 +424,8 @@
           "carried-items-not-closed",
           "verification-plan-failure",
           "review-late-findings",
-          "review-deferred-evidence"
+          "review-deferred-evidence",
+          "cause-confirmation-required"
         ]
       }
     },
@@ -721,7 +771,7 @@
       "values": {
         "pair_not_recorded": "The store holds no Release Gate pair record with a candidate_tree_sha for the pair.",
         "no_full_qa": "No accepted QA run, verified local-QA run or collected CI check of exactly the pair is stored; developer and review checks and the qa-gate marker never confirm a pair.",
-        "selection_not_full": "A stage of the run selected only some tests (focused or failed-only, or ticket-diff for a pair whose record does not require the ticket-diff selection).",
+        "selection_not_full": "A stage of the run selected only some tests (focused or failed-only, or a ticket-diff or ticket-impact selection less strict than the one the pair record requires; full > ticket-impact > ticket-diff).",
         "stage_not_passed": "A stage failed or did not run, or an approved command has no stage.",
         "stage_candidate_mismatch": "A stage names another candidate than the pair.",
         "plan_mismatch": "A stage names another verification plan or image than the QA brief pinned, or the stages name different environments.",
@@ -1194,7 +1244,8 @@
         "full": "The stage runs the whole suite; the conservative widening an unknown impact falls back to.",
         "focused": "The stage runs only the node ids the impact analysis selected.",
         "failed-only": "The stage reruns the exact node ids that failed before; a diagnostic inside a developer session, never evidence.",
-        "ticket-diff": "The stage runs exactly the tests of the ticket's own base..candidate diff for an integration/* target (the ticket_diff_selection policy flag); never widened to full; Release Gate evidence only for a pair whose stored record requires the ticket-diff selection."
+        "ticket-diff": "The stage runs exactly the tests of the ticket's own base..candidate diff for an integration/* target (the ticket_diff_selection policy flag); never widened to full; Release Gate evidence only for a pair whose stored record requires the ticket-diff selection.",
+        "ticket-impact": "The stage runs the tests of a bugfix batch QA: the ticket's own diff tests plus the ChangeImpact related_tests; widened to full on any unknown impact reason, on --qa-scope full, or on an empty selection; Release Gate evidence for a pair whose stored record requires the ticket-impact or the ticket-diff selection."
       }
     },
     "verification_plan.stage_kind": {

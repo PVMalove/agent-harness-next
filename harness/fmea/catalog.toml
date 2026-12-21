@@ -697,3 +697,39 @@ detection = "`_run_probe_turn` in `harness/adapters/antigravity_worker.py` inspe
 recovery = "inspect the redacted probe diagnostics (exit_code, tool_output, cli_message), disable Antigravity terminal sandbox or grant write access to the reported worktree, inbox, and .git directories for the selected --agy-bin profile, and retry the dispatch"
 test = "tests/fmea/test_antigravity_write_probe_unverified_recovery.py::test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers"
 residual_risk = "a profile-level Antigravity terminal sandbox or quota refusal in an external --agy-bin wrapper still blocks startup until the operator updates that profile or switches runtime."
+
+[[failure_mode]]
+id = "80a1ad9d-338c-46f6-8717-2f18d5ccb450"
+title = "diagnose-retry-snapshot-mismatch"
+mode = "a diagnose-retry of a bugfix batch cannot start: dispatch preflight refuses because the issue branch HEAD holds the previous diagnostician commit while the dispatch pins branch_start_commit"
+detection = "dispatch preflight for role diagnostician compares the worktree HEAD with the pinned snapshot_commit and refuses the mismatch"
+recovery = "pin the retry diagnostician to the commit of the previous diagnostician report, then retry dispatch preflight and dispatch create"
+test = "tests/orchestration/test_bugfix_red_test.py::test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit"
+residual_risk = "a red test that needs the harness-runtime binary is still not-runnable in the clean-room red-test checkout, so an orchestration bug cannot reach confirm-cause through batch red-test"
+
+[[failure_mode]]
+id = "cef41c58-bde0-4337-85af-5caf8e8d603f"
+title = "qa-hook-bare-python"
+mode = "a qa-gate hook execs bare python and exits 127 where only python3 exists, so the QA lane clean-room step project_hooks fails with could not record primary checkout QA marker"
+detection = "the clean-room project_hooks step checks the exit code of record-qa-gate-pass.sh and fails the QA lane; the qa-gate hooks now resolve python3 before python and exit 2 with a message when neither exists"
+recovery = "resolve python3 before python in the qa-gate hooks (or provide python in the QA image) and retry the QA run"
+test = "tests/scripts/test_qa_gate_record.py::test_record_hook_writes_the_marker_when_path_offers_only_python3"
+residual_risk = "a QA image without any Python 3 interpreter still fails the hooks"
+
+[[failure_mode]]
+id = "3287f3a2-300d-42e7-8056-5344d2d22cd3"
+title = "dispatch-wait-ignores-supervised-exit"
+mode = "dispatch wait spins until --timeout and returns event=timeout after a supervised worker exits without a report, because the observed execution is not passed to assess_startup and a dispatch blocked as worker-exited-without-report yields no wait event"
+detection = "wait_dispatch passes the observed execution from execution_reaction.observe into assess_startup, and returns startup_failed or worker_exited_without_report as soon as a supervised dispatch exits without a report"
+recovery = "inspect dispatch status --dispatch <id> and the execution stderr.log, fix the worker startup or runtime failure, then recover the batch with batch resume-stop or batch rewind before retrying"
+test = "tests/orchestration/test_dispatch_wait.py::test_wait_dispatch_returns_immediately_when_supervised_worker_exits_without_report"
+residual_risk = "a runtime that cannot observe an exited process (execution state unknown) still waits until startup_timeout or stale_dispatch_seconds"
+
+[[failure_mode]]
+id = "8283fda8-cd09-43ba-90d7-3a31c539e4f6"
+title = "qa-cleanup-read-only-directory"
+mode = "qa run fails at gate-run with EACCES while removing its temporary root, because a test left a directory with mode 0555; no QA report is recorded"
+detection = "PermissionError raised from shutil.rmtree in the gate runner's cleanup finally block"
+recovery = "make the parent directory writable (chmod u+rwx) before retrying the failed unlink or rmdir in the cleanup handler, then retry qa run"
+test = "tests/core/test_gate_runner.py::test_clean_checkout_removes_a_read_only_directory_with_read_only_files"
+residual_risk = "a test that changes ownership or immutable attributes of temp files can still block cleanup"

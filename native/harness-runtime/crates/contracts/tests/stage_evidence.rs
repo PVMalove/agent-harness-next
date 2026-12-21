@@ -135,6 +135,18 @@ fn a_ticket_diff_stage_is_a_valid_selection() {
 }
 
 #[test]
+fn a_ticket_impact_stage_is_a_valid_selection() {
+    let mut document: Value = serde_json::from_str(&golden()).expect("the fixture is JSON");
+    document["stages"][0]["selection"] = json!("ticket-impact");
+
+    let parsed = StageEvidenceDocument::from_json_str(&document.to_string())
+        .expect("ticket-impact is a registered selection");
+
+    assert_eq!(parsed.stages[0].selection, StageSelection::TicketImpact);
+    assert!(registry_values("verification_plan.selection").contains("ticket-impact"));
+}
+
+#[test]
 fn json_spelling_equals_the_machine_value() {
     for value in StageResult::ALL {
         assert_eq!(serde_json::to_value(value).unwrap(), json!(value.as_str()));

@@ -176,8 +176,8 @@ for (const width of [1440, 390]) {
     await open(page, "orchestration", width, "#orch-tickets tr[data-batch]");
     // The pill tabs, and «Все тикеты» / Batch / Dispatch of the queue (#1388).
     await expect(page.locator("main [role=tablist]")).toHaveCount(2);
-    // The Pipeline tab: a card per batch of the history (four), every ticket first, then the dispatches.
-    await expect(page.locator("#orch-batch-cards article.ds-orch-card")).toHaveCount(4);
+    // The Pipeline tab: a card per batch of the history (five), every ticket first, then the dispatches.
+    await expect(page.locator("#orch-batch-cards article.ds-orch-card")).toHaveCount(5);
     await expect(page.locator("#orch-tickets tr[data-batch]")).toHaveCount(3);
     await page.locator("#orch-queue-tabs").getByRole("tab", { name: "Dispatch" }).click();
     await expect(page.locator("#orch-dispatch-list tr[data-dispatch]")).toHaveCount(6);

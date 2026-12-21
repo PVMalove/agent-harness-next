@@ -1,4 +1,4 @@
-//! The schema of the store, version 8 (`PRAGMA user_version = 8`; ADR 0020, sections 3, 4 and 7).
+//! The schema of the store, version 9 (`PRAGMA user_version = 9`; ADR 0020, sections 3, 4 and 7).
 //!
 //! Version 2 adds the `operations` table of the idempotent writes (ADR 0021, section 4), a
 //! `revision` to every row that a command may change, the denormalised `execution_state` of a
@@ -16,8 +16,10 @@
 //! Version 7 adds the `dispatch_batch_id` index: a read filtered by batch selects the dispatches of
 //! one batch without scanning the table, and a filtered `dispatch-status` joins through it (ADR
 //! 0020, section 3). Version 8 adds the `record_collection` index: a read of one collection selects
-//! its records without scanning the table. A store of version 1 to 7 is upgraded in place by
-//! `upgrade` when the runtime starts or before its first write.
+//! its records without scanning the table. Version 9 adds the `kind` and `bugfix_stage` columns of
+//! a batch (ADR 0052, section 1): a bugfix batch names both, an ordinary batch neither. A store of
+//! version 1 to 8 is upgraded in place by `upgrade` when the runtime starts or before its first
+//! write.
 //!
 //! One table holds one kind of record. A column named like a field of the legacy record (`state`,
 //! `batch_id`, the risk fields of a batch) carries that field when the field has the type the
@@ -37,7 +39,7 @@ use crate::store_error::RESTORE_REMEDY;
 use crate::time::iso_now;
 
 /// The schema version this build writes and the newest it serves.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 macro_rules! audit_checkpoint_table {
     () => {
@@ -129,6 +131,25 @@ macro_rules! execution_state_column {
     };
 }
 
+/// The bugfix columns of a batch (ADR 0052, section 1): a batch of the kind `bugfix`, and only
+/// such a batch, names its stage of `BUGFIX_STAGES`. `kind` is shared with the resolver batch
+/// (`kind: resolver`), so its column has no closed list of its own. The same text creates the
+/// columns and adds them to a store of version 8.
+macro_rules! batch_kind_column {
+    () => {
+        "kind TEXT"
+    };
+}
+
+macro_rules! batch_bugfix_stage_column {
+    () => {
+        "bugfix_stage TEXT CHECK ((COALESCE(kind, '') = 'bugfix') = (bugfix_stage IS NOT NULL)
+        AND (bugfix_stage IS NULL
+        OR bugfix_stage IN ('diagnose', 'confirm-cause', 'developer', 'code-review', 'changelog',
+                            'qa', 'publish', 'release-gate')))"
+    };
+}
+
 /// The executions of the supervisor (ADR 0021, section 6; ADR 0022, sections 2 and 4): `id` is
 /// the operation id of the launch. A `process` execution names its host process: the identity
 /// columns (`host` to `start_time`, and `pgid`) are set once the process is known, and a state
@@ -217,6 +238,12 @@ CREATE TABLE batch (
     risk_reassessment_candidate    TEXT,
     risk_reassessment_pending_next INTEGER,
     body_json                      TEXT NOT NULL,
+    ",
+    batch_kind_column!(),
+    ",
+    ",
+    batch_bugfix_stage_column!(),
+    ",
     -- Issue #781: a batch that owes a risk reassessment names its candidate or is pending.
     CHECK (NOT (
         risk_reassessment_required = 1
@@ -385,6 +412,16 @@ const UPGRADE_1_TO_2: [&str; 7] = [
     operations_table!(),
 ];
 
+/// The statements that bring a store of version 8 to version 9: the bugfix columns of a batch.
+/// Every existing batch is ordinary, so both columns stay NULL.
+const UPGRADE_8_TO_9: [&str; 2] = [
+    concat!("ALTER TABLE batch ADD COLUMN ", batch_kind_column!()),
+    concat!(
+        "ALTER TABLE batch ADD COLUMN ",
+        batch_bugfix_stage_column!()
+    ),
+];
+
 /// The owner of a lease body that a command wrote with a generic mutation, or that the import
 /// read from the legacy lane: `owner_kind` (a legacy lease names a `dispatch_id` only),
 /// `owner_id`, `acquired_at` and `expires_at`. A field the body lacks is an empty text, so the
@@ -495,14 +532,15 @@ pub fn upgrade(connection: &mut Connection) -> Result<bool> {
         upgrade_2_to_3(&transaction)?;
     }
     match from {
-        // Version 4 (now 8): the executions of the supervisor; no row of an older store changes.
+        // Version 4 (now 9): the executions of the supervisor; no row of an older store changes.
         ..4 => {
             transaction.execute_batch(executions_table!("executions"))?;
             transaction.execute_batch(executions_triggers!())?;
         }
         4 => rebuild_executions(&transaction, EXECUTIONS_V4_COLUMNS)?,
         5 => rebuild_executions(&transaction, EXECUTIONS_V5_COLUMNS)?,
-        // Version 6 already has the executions in the current shape; versions 7 and 8 add indexes.
+        // Version 6 already has the executions in the current shape; versions 7 and 8 add indexes
+        // and version 9 adds the bugfix columns of a batch.
         _ => {}
     }
     if from < 7 {
@@ -510,6 +548,11 @@ pub fn upgrade(connection: &mut Connection) -> Result<bool> {
     }
     if from < 8 {
         transaction.execute_batch("CREATE INDEX record_collection ON record (collection);")?;
+    }
+    if from < 9 {
+        for statement in UPGRADE_8_TO_9 {
+            transaction.execute_batch(statement)?;
+        }
     }
     audit::append(
         &transaction,

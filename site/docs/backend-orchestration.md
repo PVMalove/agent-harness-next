@@ -21,6 +21,11 @@ Manifest-файлы в `roles/` задают границы ролей. Прое
 проверки и политики в этих границах. Runtime adapter передаёт ролям утверждённые задания.
 
 `/implement` ведёт порядок `architect → developer → code-review → qa → publish`.
+Bugfix batch (`batch create --kind bugfix`) начинает не с архитектора, а с роли `diagnostician`:
+она коммитит воспроизводящий тест, координатор проверяет командой `batch red-test`, что тест падает на
+базе, и только принятое решение `confirm-cause` открывает dispatch developer. Без человека причину
+подтверждает только `batch auto-decide --ticket-rca-file` при `approval_policy: auto`, если это не
+hotfix и причина в отчёте совпала с RCA тикета.
 `approval_policy` решает, как принимать отчёт роли. Агент открывает PR только после отдельного
 подтверждения, мерж делает человек.
 

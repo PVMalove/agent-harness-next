@@ -4,7 +4,10 @@ Read this file when the developer runs `/to-pull-requests --release <epic>`, opt
 `--target <branch>`. It opens the integration PR/MR of the epic's integration branch into
 `base_branch` or into another `integration/*` branch, and after the developer confirms a merge into
 `base_branch` it closes the epic. Child tickets are not touched here: each one was closed after its own merge into the
-integration branch. This mode never edits `CHANGELOG.md` or the project version.
+integration branch. This mode never edits `CHANGELOG.md` or the project version: the children's
+changelog fragments reach `base_branch` as they are, and only `/release` collects them into a
+version. A bug that became a child of the epic under rule G1 of `.harness/instructions/git-workflow.md`
+§2 step 1 counts as an ordinary child ticket here.
 
 GitLab conventions, the `!<iid>` and `#<iid>` references and the one-command-per-shell-call rule are
 the same as in the skill.

@@ -155,6 +155,7 @@ class RecoveryRoute(StrEnum):
     REWIND = "rewind"
     ACCEPT_CONDITIONAL = "accept-conditional"
     SCOPE_EXTENSION = "scope-extension"
+    DIAGNOSE_RETRY = "diagnose-retry"
 
 
 class BatchState(StrEnum):
@@ -168,6 +169,44 @@ class BatchState(StrEnum):
     ABANDONED = "abandoned"
     PAUSED = "paused"
     DELETING = "deleting"
+
+
+# ADR 0052, section 1: the kinds a batch names as its ``kind``; a batch without one is ordinary.
+BATCH_KINDS = ("bugfix",)
+
+
+class BugfixStage(StrEnum):
+    """The stages of a bugfix batch, in their order (ADR 0052, section 1). The batch lifecycle
+    (``BatchState``) stays shared; the stage is a separate field beside it."""
+
+    DIAGNOSE = "diagnose"
+    CONFIRM_CAUSE = "confirm-cause"
+    DEVELOPER = "developer"
+    CODE_REVIEW = "code-review"
+    CHANGELOG = "changelog"
+    QA = "qa"
+    PUBLISH = "publish"
+    RELEASE_GATE = "release-gate"
+
+
+# The only stages a bugfix batch moves back to, each with an audited human approval.
+BUGFIX_REWIND_STAGES = (BugfixStage.DIAGNOSE.value, BugfixStage.DEVELOPER.value)
+# ``qa_scope`` of a bugfix batch; ``ticket-impact`` is the default (ADR 0052, section 5).
+BUGFIX_QA_SCOPES = ("ticket-impact", "full")
+# The branch prefixes of a bugfix target. A ``release/`` target is a hotfix whose stages end at
+# ``release-gate`` (ADR 0053); an ``integration/`` target is a bug without that stage.
+BUGFIX_TARGET_PREFIXES = ("integration/", "release/")
+BUGFIX_HOTFIX_TARGET_PREFIX = "release/"
+BUGFIX_STAGE_MOVES = ("advance", "rewind")
+# The fields of the ``bugfix`` object of a batch and its plan.
+BUGFIX_FIELDS = frozenset({"qa_scope", "target"})
+# The fields of ``decision.bugfix_stage`` that binds one move of a bugfix stage.
+BUGFIX_ADVANCE_FIELDS = frozenset({"from_stage", "move", "to_stage"})
+BUGFIX_REWIND_FIELDS = frozenset(
+    {"approved_at", "approved_by", "from_stage", "move", "reason", "to_stage"}
+)
+# The ``hello`` capability of a runtime whose store has the schema version 9.
+BUGFIX_STORE_FEATURE = "state.bugfix"
 
 
 class DispatchState(StrEnum):
@@ -200,8 +239,8 @@ DECISIONS = {
 ACCEPTED_DECISIONS = frozenset({"accept", "override-warning", "accept-conditional"})
 # Every decision kind the coordinator records: `batch decide` records DECISIONS, the coordinator
 # records the others itself in coordinator_decisions, and `pause`, `startup-evidence`,
-# `report-relay` and `mark-delete` appear only as the decision detail of a batch transition audit
-# record.
+# `report-relay`, `mark-delete`, `bugfix-stage` and `red-test` appear only as the decision detail of a batch
+# transition audit record.
 COORDINATOR_DECISIONS = (
     "accept",
     "accept-conditional",
@@ -226,6 +265,8 @@ COORDINATOR_DECISIONS = (
     "pause",
     "startup-evidence",
     "report-relay",
+    "bugfix-stage",
+    "red-test",
 )
 # coordinator_decisions entries the budgets count by these exact spellings: continuations and
 # rate-limit resumes per dispatch, developer retries per batch and infrastructure retries per
@@ -305,6 +346,8 @@ RECOVERY_ROUTES = tuple(RecoveryRoute)
 # default for implementation, retry and publication.
 NEXT_ACTION_DISPATCH_ROLE = {
     "architect": "architect",
+    # ADR 0052, section 2: the first role of a bugfix batch, and its retry after a green red_test.
+    "diagnose": "diagnostician",
     "developer-retry": "developer",
     "verification": "verification",
     "code-review": "code-review",
@@ -321,7 +364,7 @@ BATCH_WRITER_ROLES = ("developer", *SPECIALIST_WRITER_ROLES)
 # at once (#1251; test_role_contracts checks the classes against each other).
 # Roles that write in the issue worktree itself; other roles run in the checkout they select.
 ISSUE_WORKTREE_WRITER_ROLES = frozenset(
-    {"architect", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
+    {"architect", "diagnostician", *BATCH_WRITER_ROLES, "conflict-resolver", "rebaser"}
 )
 # Roles whose worker must start in the issue worktree (runtime attestation).
 WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | {"code-review"}
@@ -329,6 +372,9 @@ WORKER_ROLES_REQUIRING_ISSUE_WORKTREE = ISSUE_WORKTREE_WRITER_ROLES | {"code-rev
 RISK_ASSESSED_ROLES = frozenset(
     {*BATCH_WRITER_ROLES, "verification", "conflict-resolver", "rebaser"}
 )
+# The roles whose accepted report plans the coding work of a batch: `architect` for an ordinary
+# batch, `diagnostician` for a bugfix batch (ADR 0052, section 2).
+PLANNING_ROLES = ("architect", "diagnostician")
 
 
 def batch_writer_role(batch: Mapping[str, object]) -> str:
@@ -363,7 +409,13 @@ DISPATCH_PURPOSES = {"work", "verification", "publish"}
 # The gates `batch create --required-gate` may name; a batch that names none records `none`.
 REQUIRED_GATES = ("none", "review", "qa")
 # ADR 0023 section 2: how a verification-plan stage picks its tests, and what the stage runs.
-VERIFICATION_PLAN_SELECTIONS = ("full", "focused", "failed-only", "ticket-diff")
+VERIFICATION_PLAN_SELECTIONS = (
+    "full",
+    "focused",
+    "failed-only",
+    "ticket-diff",
+    "ticket-impact",
+)
 # The `diff_source.kind` of a first developer's plan over its expected diff (issue #1292).
 EXPECTED_FILES_SOURCE = "expected_files"
 VERIFICATION_STAGE_KINDS = ("lint", "typecheck", "pytest", "clean-room", "custom")
@@ -604,7 +656,16 @@ REPORT_OPTIONAL_FIELDS = {
     "commit_plan",
     "scope_extension",
     "context_seeds",
+    "red_test",
+    "root_cause",
 }
+# The diagnostician report fields (ADR 0052, section 2): the reproducing test the coordinator runs,
+# and the root cause the confirm-cause decision confirms. Only a diagnostician report carries them.
+RED_TEST_FIELDS = frozenset({"path", "test_id"})
+ROOT_CAUSE_FIELDS = frozenset({"source", "statement", "node"})
+ROOT_CAUSE_SOURCES = ("ticket-rca", "diagnosed")
+# The result of `batch red-test`: only `red` lets the confirm-cause decision accept the report.
+RED_TEST_RESULTS = ("red", "green", "not-runnable", "unavailable")
 # Per-stage evidence of a clean-room QA run (issue #618): the preparation commands, then the gate, in
 # one checkout. ``qa_stages`` is present only when the project declares ``qa_preparation``; a report
 # without it is a verification-only run and keeps its earlier shape.
@@ -877,6 +938,7 @@ AUTO_STOP_REASONS = {
         "verification-plan-failure",
         "review-late-findings",
         "review-deferred-evidence",
+        "cause-confirmation-required",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

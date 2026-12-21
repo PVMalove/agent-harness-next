@@ -113,7 +113,9 @@ def _task_seed_paths(root: Path, batch: JsonObject) -> list[str]:
     from harness.orchestration.workflow import commit_plan as plan_rules
     from harness.orchestration.workflow.history import _pending_report
 
-    for item in plan_rules.decided_entries(batch, "architect", ACCEPTED_DECISIONS):
+    for item in plan_rules.decided_entries(
+        batch, plan_rules.planning_role(batch), ACCEPTED_DECISIONS
+    ):
         seeds = _pending_report(root, batch, item).get("context_seeds")
         if not isinstance(seeds, dict):
             break
