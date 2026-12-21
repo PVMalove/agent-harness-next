@@ -57,6 +57,13 @@ class RecoveryReader(Protocol):
     def status(self, repo: Path, batch: str, skip: Sequence[str]) -> ApiResult: ...
 
 
+class BugfixReader(Protocol):
+    """The console view of the project's bugfix batches, ``{"batches", "unavailable"}``; reads
+    the ledger only and blocks until the read ends."""
+
+    def __call__(self, repo: Path, /) -> JsonObject: ...
+
+
 class RouteReader(Protocol):
     """The authored orchestration configuration and the read-only `dispatch preflight` of the
     container route; blocks until it is read."""

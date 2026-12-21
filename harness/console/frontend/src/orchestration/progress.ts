@@ -71,6 +71,37 @@ const historyBatch = exact({
 /** Whether `value` is the history payload of the orchestration snapshot. */
 export const isBatchHistory: Check = exact({ batches: list(historyBatch), unavailable: string });
 
+/** The Russian word of each bugfix stage (ADR 0052); the catalog translates it. */
+export const BUGFIX_STAGE_LABELS: Readonly<Record<string, string>> = {
+  diagnose: "диагностика",
+  "confirm-cause": "подтверждение причины",
+  developer: "исправление",
+  "code-review": "code review",
+  changelog: "changelog",
+  qa: "QA",
+  publish: "публикация",
+  "release-gate": "release gate",
+};
+
+export interface BugfixSegment {
+  stage: string;
+  status: ProgressStatus;
+}
+
+/** The stage segments of a bugfix batch from the server's stage, stage list and the batch state:
+    the stages before the current one are done. A completed batch is all done; an abandoned,
+    not-required or deleting batch cancels the current and later stages; a blocked or failed batch
+    blocks the current stage; otherwise the current stage runs and the rest wait. */
+export function bugfixSegments(view: { stage: string; stages: readonly string[] }, state: string): BugfixSegment[] {
+  const at = view.stages.indexOf(view.stage);
+  const closed = state === "abandoned" || state === "not-required" || state === "deleting";
+  const current: ProgressStatus = state === "blocked" || state === "failed" ? "blocked" : closed ? "cancelled" : "running";
+  return view.stages.map((stage, index) => ({
+    stage,
+    status: state === "completed" || index < at ? "done" : index === at ? current : closed ? "cancelled" : "waiting",
+  }));
+}
+
 /** The Russian word of each status for a segment's title; the catalog translates it. */
 export const PROGRESS_WORDS: Readonly<Record<string, string>> = {
   done: "готово",

@@ -166,6 +166,10 @@ class Facts:
             raise self.lock_error
         return {"locked": False}
 
+    def bugfix(self, repo: Path, /) -> dict[str, object]:
+        self._count("bugfix")
+        return {"batches": [], "unavailable": ""}
+
     def history(self, repo: Path) -> History:
         self._count("history")
         return History(
@@ -275,5 +279,6 @@ def service(
         update_harness=facts.update_harness,
         update_diff=facts.update_diff,
         configuration=facts.configuration,
+        bugfix=facts.bugfix,
         publish_git=publish_git,
     )

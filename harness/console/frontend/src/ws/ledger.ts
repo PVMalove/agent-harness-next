@@ -6,6 +6,8 @@
 import { isBatchHistory } from "../orchestration/progress";
 import type {
   BatchTimelinePayload,
+  BugfixBatch as BugfixBatchPayload,
+  BugfixBatches,
   DispatchBriefPayload,
   LedgerAnalyticsPayload,
   LedgerBatchSummary,
@@ -74,6 +76,8 @@ export const CONTAINER_STATES: readonly ContainerState[] = ["running", "not-crea
 export type DispatchContainer = LedgerDispatchContainer;
 export type ContainerSnapshot = LedgerContainerSnapshot;
 export type OrchestrationSnapshot = Omit<OrchestrationSnapshotPayload, "ledger"> & { ledger: ReportsSnapshot };
+/** The console view of one bugfix batch (backend/infrastructure/bugfix_facts.py). */
+export type BugfixBatch = BugfixBatchPayload;
 export type TimelineEvent = LedgerTimelineEvent;
 export type BatchTimeline = BatchTimelinePayload;
 /** A completion report body: any JSON object; its fields are read defensively. */
@@ -253,6 +257,41 @@ const containers = exact({
   counts: (value) => isObject(value) && Object.entries(value).every(([key, n]) => containerState(key) && count(n)),
 });
 
+const oneOf =
+  (...values: readonly string[]): Check =>
+  (value) =>
+    values.includes(value as string);
+const selection = oneOf("full", "ticket-impact", "ticket-diff");
+const bugfixBatch = exact({
+  batch_id: string,
+  stage: string,
+  stages: list(string),
+  target: string,
+  hotfix: flag,
+  qa_scope: string,
+  red_test: exact({
+    test_id: nullable(string),
+    base: nullable(
+      exact({
+        result: oneOf("red", "green", "not-runnable", "unavailable"),
+        commit: string,
+        base_commit: string,
+        checked_at: string,
+      }),
+    ),
+    candidate: nullable(
+      exact({ result: oneOf("green", "failed", "pending", "not-selected"), commit: string, qa_dispatch_id: string }),
+    ),
+  }),
+  pair: exact({
+    required: selection,
+    recorded: nullable(exact({ candidate_sha: string, target_sha: string, selection })),
+  }),
+  release_gate: oneOf("not-applicable", "waiting", "awaiting-pair", "pair-recorded"),
+});
+const bugfixBatches = exact({ batches: list(bugfixBatch), unavailable: string });
+const NO_BUGFIX: BugfixBatches = { batches: [], unavailable: "" };
+
 const event = exact({ at: string, kind: string, text: string, role: nullable(string) });
 const timeline = exact({ batch, role_flow: list(string), events: list(event) });
 
@@ -264,9 +303,14 @@ export function parseReports(value: unknown): ReportsSnapshot | null {
 /** The orchestration.snapshot payload, or null for any other shape. */
 export function parseOrchestration(value: unknown): OrchestrationSnapshot | null {
   if (!isObject(value)) return null;
-  const { containers: found, ...rest } = value;
+  const { containers: found, bugfix, ...rest } = value;
   if (!orchestration(rest) || (found !== undefined && !containers(found))) return null;
-  return { ...(rest as unknown as Omit<OrchestrationSnapshot, "containers">), containers: (found as ContainerSnapshot | undefined) ?? null };
+  if (bugfix !== undefined && !bugfixBatches(bugfix)) return null;
+  return {
+    ...(rest as unknown as Omit<OrchestrationSnapshot, "containers" | "bugfix">),
+    containers: (found as ContainerSnapshot | undefined) ?? null,
+    bugfix: (bugfix as BugfixBatches | undefined) ?? NO_BUGFIX,
+  };
 }
 
 /** The reports.timeline payload, or null for any other shape. */

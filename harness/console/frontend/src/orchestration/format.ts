@@ -238,6 +238,8 @@ export function lockLines(lock: Record<string, unknown> | null, error: string | 
 /** The diagram node of each role (`conflict-resolver` and `rebaser` work as a developer). */
 export const ROLE_NODE: Readonly<Record<string, string>> = {
   architect: "Архитектор",
+  // The diagnosis of a bugfix batch plans the fix: its live step pulses on the planning node.
+  diagnostician: "Архитектор",
   developer: "Разработчик",
   "conflict-resolver": "Разработчик",
   rebaser: "Разработчик",

@@ -119,6 +119,7 @@ def test_every_screen_request_round_trips_through_the_websocket_route(
             orchestration = await _read(socket, {"type": "orchestration.snapshot"})
             assert isinstance(orchestration, dict)
             assert orchestration["lock"] == {"lock": {"locked": False}, "error": None}
+            assert orchestration["bugfix"] == {"batches": [], "unavailable": ""}
             recovery = await _read(
                 socket, {"type": "recovery.snapshot", "batch": "b-1"}
             )

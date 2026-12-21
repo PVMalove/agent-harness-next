@@ -33,6 +33,7 @@ from ....json_types import JsonObject
 from .executors import BlockingPool, run_blocking
 from .ports import (
     BatchCommitsReader,
+    BugfixReader,
     Clock,
     ConfigurationCollector,
     ConfigurationVersionCollector,
@@ -199,6 +200,7 @@ class ScreenService:
         skill_profiles: SkillProfilesCollector | None = None,
         batch_commits: BatchCommitsReader | None = None,
         context_map: ContextMapReader | None = None,
+        bugfix: BugfixReader | None = None,
         slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
@@ -223,9 +225,11 @@ class ScreenService:
         self._collect_skill_profiles = skill_profiles
         self._read_batch_commits = batch_commits
         self._read_context_map = context_map
+        self._read_bugfix = bugfix
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
         self._history: _Source[History] = _Source(ttl, clock)
+        self._bugfix: _Source[JsonObject] = _Source(ttl, clock)
         # The offline and the online report are separate checks; one never answers for the other.
         self._health: dict[bool, _Source[JsonObject]] = {
             False: _Source(ttl, clock),
@@ -246,7 +250,13 @@ class ScreenService:
         """Drop orchestration-backed caches when the event poller records transitions."""
         self._ledger.drop()
         self._history.drop()
+        self._bugfix.drop()
         self._fmea.drop()
+
+    def _collect_bugfix(self) -> JsonObject:
+        if self._read_bugfix is None:
+            return {"batches": [], "unavailable": ""}
+        return self._read_bugfix(self._repo)
 
     async def _paged(
         self, payload: object, cached: bool = False, age: float = 0.0
@@ -313,6 +323,7 @@ class ScreenService:
         history, _, _ = await self._history.get(
             lambda: self._recovery.history(self._repo), force=force
         )
+        bugfix, _, _ = await self._bugfix.get(self._collect_bugfix, force=force)
         lock = await self.lock()
 
         def build_derived() -> dict[str, object]:
@@ -323,6 +334,7 @@ class ScreenService:
                 "analytics": pipeline_analytics(ledger.view).to_payload(),
                 "containers": container_payload(ledger.view),
                 "history": history.to_payload(),
+                "bugfix": bugfix,
             }
 
         payload = await asyncio.to_thread(build_derived)

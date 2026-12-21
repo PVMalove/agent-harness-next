@@ -15,10 +15,12 @@ from harness.orchestration.ledger.lifecycle import (
     LifecycleLedger,
 )
 from harness.orchestration.ledger.repository import open_state_repository
+from harness.orchestration.workflow import release_gate
 
 from ...kernel.json_fields import text
 from ..application.ports import SourceUnavailable
 from ..domain.events import BatchFacts, Observation
+from . import bugfix_facts
 
 STORE_READ_TIMEOUT_SECONDS = 2
 # Read whole beside every batch; the batches themselves are read by path through their plans, since
@@ -224,14 +226,15 @@ class ProjectReader:
             self._outcomes[dispatch_id] = text(report.get("outcome"), "unknown")
         return self._outcomes[dispatch_id]
 
-    def read(self) -> Observation:
+    def _records_root(self) -> Path | None:
+        """The file-ledger records root, or ``None`` in the runtime-store epoch."""
         state = self.repo / STATE_REL
         if not state.is_dir():
             raise SourceUnavailable(
                 "missing", "The project has no orchestration ledger."
             )
         if open_state_repository(state).is_runtime_store:
-            return self._read_store()
+            return None
         root = LifecycleLedger(state).records_root_lenient()
         if root is None:
             if not (state / POINTER_NAME).exists():
@@ -241,6 +244,73 @@ class ProjectReader:
             raise SourceUnavailable(
                 "unreadable", "The ledger pointer or its generation is not readable."
             )
+        return root
+
+    def bugfix(self) -> JsonObject:
+        """The console view of every bugfix batch, newest first: ``{"batches", "unavailable"}``.
+        An ordinary batch is left out; an unreadable source gives no batches and its reason."""
+        try:
+            root = self._records_root()
+            if root is None:
+                batches = [
+                    record
+                    for path, record in read_with_batches(
+                        lambda collections, paths: self._store_fetch(collections, paths)[0]
+                    ).items()
+                    if path.startswith("batches/") and isinstance(record, dict)
+                ]
+
+                def fetch(paths: Sequence[str]) -> dict[str, JsonObject]:
+                    if not paths:
+                        return {}
+                    found = self._store_fetch([], list(paths))[0]
+                    return {
+                        path: record
+                        for path, record in found.items()
+                        if isinstance(record, dict)
+                    }
+            else:
+                batches = list(self._directory(root / "batches").values())
+
+                def fetch(paths: Sequence[str]) -> dict[str, JsonObject]:
+                    found: dict[str, JsonObject] = {}
+                    for path in paths:
+                        record = LifecycleLedger.read_record_lenient(root / path)
+                        if record is not None:
+                            found[path] = record
+                    return found
+
+            bugfixes = sorted(
+                (batch for batch in batches if bugfix_facts.is_bugfix(batch)),
+                key=lambda batch: text(batch.get("created_at")),
+                reverse=True,
+            )
+            records = fetch(
+                [path for batch in bugfixes for path in bugfix_facts.paths_for(batch)]
+            )
+            records.update(
+                fetch(
+                    [
+                        path
+                        for batch in bugfixes
+                        if (path := bugfix_facts.pair_path(batch, records)) is not None
+                    ]
+                )
+            )
+        except SourceUnavailable as exc:
+            return {"batches": [], "unavailable": exc.message}
+        views = [
+            bugfix_facts.bugfix_batch(
+                batch, records, release_gate.required_selection(self.repo, batch)
+            )
+            for batch in bugfixes
+        ]
+        return {"batches": [view for view in views if view is not None], "unavailable": ""}
+
+    def read(self) -> Observation:
+        root = self._records_root()
+        if root is None:
+            return self._read_store()
         return _observation(
             "ledger",
             self._directory(root / "batches"),

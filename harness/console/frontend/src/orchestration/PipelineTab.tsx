@@ -11,13 +11,13 @@ import { roleIcon, roleName } from "../steps/ActivityViews";
 import { shortDispatch } from "../dispatchId";
 import { TabPanel } from "../views/Tabs";
 import type { OrchestrationSnapshot, StageHead } from "../ws/ledger";
-import { ACTIVE, ATTENTION, ageSeconds, batchDurationSeconds, batchStages, batchStatus, newestFirst, segClass } from "./model";
+import { ACTIVE, ATTENTION, ageSeconds, batchDurationSeconds, batchStages, batchStatus, bugfixOf, newestFirst, segClass } from "./model";
 import type { BatchStatus, DotTone } from "./model";
 import { Dot, Island, Pill, Pulse, ScrollList } from "./ui";
-import { PROGRESS_WORDS } from "./progress";
+import { BUGFIX_STAGE_LABELS, PROGRESS_WORDS, bugfixSegments } from "./progress";
 
 const ROLES: readonly (readonly [role: string, roles: readonly string[]])[] = [
-  ["architect", ["architect"]],
+  ["architect", ["architect", "diagnostician"]],
   ["developer", ["developer", "conflict-resolver", "rebaser"]],
   ["review", ["review", "code-review"]],
   ["qa", ["qa"]],
@@ -149,6 +149,7 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
               <tbody>
                 {tickets.map((batch) => {
                   const last = batchStages(data, batch.batch_id)[0];
+                  const bugfix = bugfixOf(data, batch.batch_id);
                   return (
                     <tr key={batch.batch_id} data-batch={batch.batch_id} className={batch.batch_id === selected ? "ds-orch-on" : undefined}>
                       <td className="ds-orch-strong ds-orch-mono">
@@ -159,7 +160,9 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
                         <div className="ds-orch-faint ds-orch-mono ds-orch-small ds-orch-clip">{batch.batch_id}</div>
                       </td>
                       <td className="ds-orch-clip">
-                        {last ? (
+                        {bugfix ? (
+                          t(BUGFIX_STAGE_LABELS[bugfix.stage] ?? bugfix.stage)
+                        ) : last ? (
                           <>
                             {roleName(last.role)} · <span className="ds-muted">{stateText(last.state)}</span>
                           </>
@@ -302,6 +305,26 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
   );
 }
 
+/** The stage segments of a bugfix batch in place of the role segments; the stage is the server's. */
+function BugfixSegments({ stage, stages, state }: { stage: string; stages: readonly string[]; state: string }) {
+  const { t } = useI18n();
+  const segments = bugfixSegments({ stage, stages }, state);
+  const word = (name: string) => t(BUGFIX_STAGE_LABELS[name] ?? name);
+  return (
+    <div className="ds-orch-segs" role="img" aria-label={segments.map((segment) => `${word(segment.stage)}: ${t(PROGRESS_WORDS[segment.status] ?? segment.status)}`).join(", ")}>
+      {segments.map((segment) => (
+        <span
+          key={segment.stage}
+          className={segClass(segment.status)}
+          data-stage={segment.stage}
+          data-status={segment.status}
+          title={`${word(segment.stage)} · ${t(PROGRESS_WORDS[segment.status] ?? segment.status)}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 /** «Batch в конвейере»: a compact card per batch of `batch list`, newest first. */
 export function BatchIsland({
   data,
@@ -329,10 +352,21 @@ export function BatchIsland({
             const status = batchStatus(data, batch.batch_id, batch.state);
             const beat = last ? last.heartbeat_at || last.at : "";
             const activity = `${href("agent-activity")}?batch=${encodeURIComponent(batch.batch_id)}`;
+            const bugfix = bugfixOf(data, batch.batch_id);
             return (
               <article key={batch.batch_id} className={`ds-orch-card${batch.batch_id === selected ? " ds-orch-on" : ""}`} data-batch={batch.batch_id}>
                 <div className="ds-orch-card-head">
                   <span className="ds-orch-mono ds-orch-faint ds-orch-small">{batch.batch_id}</span>
+                  {bugfix && (
+                    <span className="ds-orch-pill ds-orch-pill-sm" data-bugfix={bugfix.hotfix ? "hotfix" : "bugfix"}>
+                      {bugfix.hotfix ? "hotfix" : "bugfix"}
+                    </span>
+                  )}
+                  {bugfix && (
+                    <span className="ds-orch-mono ds-orch-faint ds-orch-small ds-orch-clip" data-bugfix-target="" title={t("Цель bugfix")}>
+                      {bugfix.target}
+                    </span>
+                  )}
                   <Pill tone={status.tone} live={status.live}>
                     {status.gate ? t("ждёт гейта") : stateText(batch.state)}
                   </Pill>
@@ -345,16 +379,20 @@ export function BatchIsland({
                 <div className="ds-muted ds-orch-small ds-orch-card-meta">
                   {last ? `${roleName(last.role)} · heartbeat ${beat ? t("{age} назад", { age: duration(ageSeconds(beat, now)) }) : t("нет данных")}` : t("dispatch ещё не было")}
                 </div>
-                <div className="ds-orch-segs" role="img" aria-label={batch.progress.map((segment) => `${segment.role}: ${t(PROGRESS_WORDS[segment.status] ?? segment.status)}`).join(", ")}>
-                  {batch.progress.map((segment) => (
-                    <span
-                      key={segment.role}
-                      className={segClass(segment.status)}
-                      data-status={segment.status}
-                      title={`${segment.role} · ${t(PROGRESS_WORDS[segment.status] ?? segment.status)} · ${t("попытки")}: ${segment.attempts}`}
-                    />
-                  ))}
-                </div>
+                {bugfix ? (
+                  <BugfixSegments stage={bugfix.stage} stages={bugfix.stages} state={batch.state} />
+                ) : (
+                  <div className="ds-orch-segs" role="img" aria-label={batch.progress.map((segment) => `${segment.role}: ${t(PROGRESS_WORDS[segment.status] ?? segment.status)}`).join(", ")}>
+                    {batch.progress.map((segment) => (
+                      <span
+                        key={segment.role}
+                        className={segClass(segment.status)}
+                        data-status={segment.status}
+                        title={`${segment.role} · ${t(PROGRESS_WORDS[segment.status] ?? segment.status)} · ${t("попытки")}: ${segment.attempts}`}
+                      />
+                    ))}
+                  </div>
+                )}
                 <div className="ds-orch-card-foot">
                   <span className="ds-orch-mono ds-orch-faint">{last ? `${shortDispatch(last.dispatch_id)} · ${duration(ageSeconds(last.started_at || last.at, now))}` : "—"}</span>
                   <span className="ds-orch-card-links">
