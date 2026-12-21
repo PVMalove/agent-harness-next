@@ -276,6 +276,7 @@ def accept_obstacles(
     if isinstance(review, dict):
         ranks = AUTO_RETRY_SEVERITY_RANKS
         threshold = ranks[auto_retry_min_severity]
+        recommendation = review.get("recommendation")
         actionable = False
         for axis in ("standards", "spec"):
             evidence = review.get(axis)
@@ -289,6 +290,11 @@ def accept_obstacles(
             if any(
                 isinstance(finding, dict)
                 and ranks.get(str(finding.get("severity")), -1) >= threshold
+                and not (
+                    finding.get("severity") == "info"
+                    and recommendation == ReviewRecommendation.ACCEPT
+                    and axis_severity == "clean"
+                )
                 for finding in evidence.get("findings", [])
             ):
                 actionable = True
@@ -296,9 +302,9 @@ def accept_obstacles(
             obstacles.append(
                 f"the review has findings at or above the {auto_retry_min_severity} retry threshold"
             )
-        if review.get("recommendation") == ReviewRecommendation.RETRY or (
+        if recommendation == ReviewRecommendation.RETRY or (
             auto_retry_min_severity != "info"
-            and review.get("recommendation") != ReviewRecommendation.ACCEPT
+            and recommendation != ReviewRecommendation.ACCEPT
         ):
             obstacles.append("the review recommendation is not accept")
     if isinstance(review, dict) and any(
