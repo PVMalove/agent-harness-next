@@ -4,8 +4,11 @@ reported commit, and only a red result lets the confirm-cause accept pass."""
 
 from __future__ import annotations
 
+import unittest
 from typing import cast
 from unittest import mock
+
+import pytest
 
 from harness.orchestration import coordinator
 from harness.orchestration.core import config
@@ -175,7 +178,7 @@ class DiagnoseRetryRegressionTests(BugfixBatchBase):
                 )
             )
 
-    def test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit(self) -> None:
+    def check_diagnose_retry_starts_from_the_previous_diagnostician_commit(self) -> None:
         batch_id, _ = self._submitted_diagnosis(GREEN_BODY)
         previous = _git(self.worktree, "rev-parse", "HEAD").strip()
         self._red_test(batch_id)
@@ -184,7 +187,7 @@ class DiagnoseRetryRegressionTests(BugfixBatchBase):
         preview = self._diagnostician_preflight(batch_id)
         retry = self._dispatch(batch_id, "diagnostician")["brief"]
 
-        self.assertEqual(preview["snapshot_commit"], previous)
+        self.assertEqual(preview["worker_snapshot_commit"], previous)
         self.assertEqual(retry["snapshot_commit"], previous)
 
     def test_a_skipped_red_test_is_not_runnable(self) -> None:
@@ -195,3 +198,15 @@ class DiagnoseRetryRegressionTests(BugfixBatchBase):
         self.assertEqual(record["result"], "not-runnable")
         with self.assertRaises(CoordinatorError):
             self._decide(batch_id, "accept")
+
+
+@pytest.mark.fmea
+def test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit() -> None:
+    """FMEA diagnose-retry-snapshot-mismatch: the retry pins the previous diagnostician commit."""
+    case = DiagnoseRetryRegressionTests(
+        "check_diagnose_retry_starts_from_the_previous_diagnostician_commit"
+    )
+    result = unittest.TestResult()
+    case.run(result)
+
+    assert result.wasSuccessful(), result.failures + result.errors

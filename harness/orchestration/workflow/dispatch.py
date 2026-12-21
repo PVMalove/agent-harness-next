@@ -589,6 +589,8 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
         if candidate is None:
             candidate = _current_developer_candidate(repo, root, batch)
         snapshot = candidate or batch.get("branch_start_commit") or batch["base_commit"]
+        if args.role == "diagnostician":
+            snapshot = _previous_diagnostician_commit(root, batch) or snapshot
         from harness.orchestration.workflow import preserved_progress
 
         progress = preserved_progress.pending(batch)
@@ -686,6 +688,17 @@ def _newest_decided_dispatch(batch: JsonObject) -> JsonObject | None:
         ),
         None,
     )
+
+
+def _previous_diagnostician_commit(root: Path, batch: JsonObject) -> str | None:
+    """The commit of the decided diagnostician report a diagnose-retry continues, if any.
+
+    The diagnostician commits its red test, so the issue branch never returns to its start:
+    the retry starts where the previous diagnosis left the branch (#1576)."""
+    latest = _newest_decided_dispatch(batch)
+    if latest is None or latest.get("role") != "diagnostician":
+        return None
+    return str(_pending_report(root, batch, latest)["commit_sha"])
 
 
 def _architect_retry_reason(batch: JsonObject, role: str) -> JsonObject | None:
@@ -1526,6 +1539,10 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 or batch.get("branch_start_commit")
                 or batch["base_commit"]
             )
+            if role_name == "diagnostician":
+                snapshot_commit = (
+                    _previous_diagnostician_commit(root, batch) or snapshot_commit
+                )
             context_package = _persist_context_package(
                 repo,
                 root,

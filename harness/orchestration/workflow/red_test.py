@@ -14,6 +14,7 @@ import argparse
 import re
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from harness.health.isolated_runner import command_for, valid_test_id
 from harness.orchestration.core import config as core_config
@@ -35,6 +36,9 @@ from harness.orchestration.ledger.ledger_ops import (
 )
 from harness.orchestration.ledger.lifecycle import BatchRecord, LifecycleLedger
 
+if TYPE_CHECKING:
+    from harness.gate_runner.gate_runner import GateResult
+
 ROLE = "diagnostician"
 DECISION = "red-test"
 RECORDS_FIELD = "red_test_checks"
@@ -44,6 +48,8 @@ REPORT_FIELDS = ("red_test", "root_cause")
 RED_EXIT_CODE = 1
 EVIDENCE_LIMIT = 2000
 _EXIT = re.compile(r"^exit (-?\d+);")
+_PASSED = re.compile(r"\b\d+ passed\b")
+NO_TEST_RAN = "no test passed: the red test was skipped, deselected or not collected"
 RED_REMEDY = (
     "run `batch red-test --batch <batch>` on the pending diagnostician report, or decide retry"
 )
@@ -220,7 +226,20 @@ def _run(repo: Path, commit: str, argv: list[str]) -> tuple[str, int | None, str
     evidence = gate.checks[0]["evidence"] if gate.checks else ""
     found = _EXIT.match(evidence)
     exit_code = int(found.group(1)) if found else None
-    return classify(exit_code), exit_code, evidence[:EVIDENCE_LIMIT]
+    result = classify(exit_code)
+    if result == "green" and not _ran_a_test(gate):
+        # A skipped or deselected test exits 0 too, yet it proves nothing about the bug (#1576).
+        result = "not-runnable"
+        evidence = f"{evidence} | {NO_TEST_RAN}"
+    return result, exit_code, evidence[:EVIDENCE_LIMIT]
+
+
+def _ran_a_test(gate: GateResult) -> bool:
+    """Whether the runner's own output reports at least one passed test."""
+    files = gate.evidence.files if gate.evidence is not None else {}
+    return any(
+        _PASSED.search(text) for name, text in files.items() if name.endswith(".stdout.txt")
+    )
 
 
 def run_red_test(args: argparse.Namespace) -> JsonObject:
