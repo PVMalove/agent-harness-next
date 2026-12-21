@@ -5,7 +5,7 @@
    are not read. The server never switches project: another one opens with its own command, which
    the page only shows and copies. A typed path is turned into that command in the browser. */
 import { useState } from "react";
-import { Panel } from "../ds";
+import { Panel, RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
 import type { HomeSnapshot } from "../ws/types";
 import type { Candidate, OpenProjectFacts } from "../ws/projectScreens";
@@ -78,9 +78,9 @@ function ProjectList({ candidates, shown, onSelect, copied, onCopy }: { candidat
               setChecked("");
             }}
           />
-          <button className="ds-btn ds-btn-sm" type="button" onClick={() => setChecked(t(pathStatus(path)))}>
-            {t("Проверить")}
-          </button>
+          <RefreshButton className="ds-btn ds-btn-sm" onClick={() => setChecked(t(pathStatus(path)))}>
+            {" "}{t("Проверить")}
+          </RefreshButton>
         </div>
         {typed && <CopyBox command={openCommand(typed)} id="open-project-path-command" copyId="open-project-path-copy" copied={copied} onCopy={onCopy} />}
         <span className="ds-op-hint" id="open-project-path-status" role="status">
