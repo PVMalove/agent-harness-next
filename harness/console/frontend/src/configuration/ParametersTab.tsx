@@ -5,9 +5,11 @@
    accepted advice change only the shared draft (configuration/draft.ts); «Применить…» runs the
    confirmed `configuration-apply`. */
 import { useEffect, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { useI18n } from "../i18n";
 import type { ConfigName, ConfigurationFacts, JsonObject, WizardParam } from "../ws/projectScreens";
 import { AiChat } from "./AiChat";
+import { AssignmentPlansEditor, isAssignmentPlansValue } from "./AssignmentPlansEditor";
 import { JsonCode, JsonValue, NoData, Pill, isStructured } from "./bits";
 import { jsonEqual } from "./changes";
 import type { ConfigurationDraft } from "./draft";
@@ -154,7 +156,7 @@ function JsonField({ label, value, onChange }: { label: string; value: unknown; 
       className="ds-input ds-cf-ctl ds-cf-ctl-json"
       aria-label={label}
       spellCheck={false}
-      rows={Math.min(Math.max(text.split("\n").length, 2), 10)}
+      rows={Math.min(Math.max(text.split("\n").length, 3), 18)}
       aria-invalid={text.trim() !== "" && !valid(text) ? true : undefined}
       value={text}
       onChange={(event) => {
@@ -190,6 +192,15 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
     );
   }
   if (param.type === "integer" || param.type === "number") return <NumberField param={param} label={label} value={value} onChange={onChange} />;
+  if (param.path.length === 1 && param.path[0] === "assignment_plans" && isAssignmentPlansValue(value)) {
+    return (
+      <AssignmentPlansEditor
+        value={value}
+        onChange={onChange}
+        renderRaw={() => <JsonField label={label} value={value} onChange={onChange} />}
+      />
+    );
+  }
   if ((param.type === "array" || param.type === "object") && param.item_type) return <LinesField param={param} label={label} value={value} onChange={onChange} />;
   if (param.type === "array" || param.type === "object" || param.type === "json") return <JsonField label={label} value={value} onChange={onChange} />;
   return (
@@ -297,6 +308,34 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
   const [folded, setFolded] = useState<ReadonlySet<ConfigName>>(new Set());
   const [info, setInfo] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  const [chatHeight, setChatHeight] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("harness-console.cf.chatHeight"));
+      return Number.isFinite(saved) && saved >= 120 && saved <= 640 ? saved : 248;
+    } catch {
+      return 248;
+    }
+  });
+  const startChatResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = chatHeight;
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = Math.max(120, Math.min(640, Math.round(startHeight + (startY - moveEvent.clientY))));
+      setChatHeight(next);
+      try {
+        window.localStorage.setItem("harness-console.cf.chatHeight", String(next));
+      } catch {
+        // Ignore storage errors in private/restricted browsers.
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
   if (params.length === 0) {
     return (
       <section className="ds-panel ds-cf-island" id="configuration-wizard">
@@ -422,7 +461,17 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
             </p>
           )}
         </section>
-        <AiChat param={param} refusal={broken ? t(BROKEN) : null} onAccept={set(param)} />
+        <div
+          className="ds-cf-resizer-y"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t("Изменить высоту ИИ-чата")}
+          title={t("Потяните, чтобы изменить размер блоков")}
+          onPointerDown={startChatResize}
+        />
+        <div className="ds-cf-chat-host" style={{ flexBasis: `${chatHeight}px` }}>
+          <AiChat param={param} refusal={broken ? t(BROKEN) : null} onAccept={set(param)} />
+        </div>
       </div>
 
       <section className="ds-panel ds-cf-island" id="configuration-live" aria-labelledby="configuration-live-title">
