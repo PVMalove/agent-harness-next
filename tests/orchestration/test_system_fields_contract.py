@@ -935,6 +935,7 @@ CLI_BINDINGS: dict[CommandOption, tuple[str, str]] = {
     ),
     (("batch", "create"), "--required-gate"): ("batch.required_gate", EQUAL),
     (("batch", "create"), "--kind"): ("batch.kind", EQUAL),
+    (("batch", "preflight"), "--kind"): ("batch.kind", EQUAL),
     (("batch", "create"), "--qa-scope"): ("batch.bugfix_qa_scope", EQUAL),
     (("batch", "create"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "preflight"), "--writer-role"): ("pipeline.role", SUBSET),
