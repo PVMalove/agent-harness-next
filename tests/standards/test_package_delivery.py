@@ -25,7 +25,15 @@ def test_existing_capabilities_do_not_include_standards_without_opt_in() -> None
         "backend-orchestration",
     ):
         files = package_files([cap])
-        assert not any(path.startswith(".harness/standards/") for path in files), cap
+        if cap == "backend-orchestration":
+            # `context_builder` imports `harness.standards.config`, so Python helpers are
+            # shipped, but no normative markdown corpus or schema without opt-in.
+            assert not any(
+                path.startswith(".harness/standards/") and path.endswith(".md")
+                for path in files
+            ), cap
+        else:
+            assert not any(path.startswith(".harness/standards/") for path in files), cap
         assert ".harness/standards.schema.json" not in files, cap
         assert not any(path.startswith("docs/") for path in files), cap
 
