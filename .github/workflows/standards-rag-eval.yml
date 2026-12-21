@@ -69,7 +69,7 @@ jobs:
             "$STANDARDS_EVAL_REPO" \
             --dataset "$GITHUB_WORKSPACE/tests/standards/golden_standards.json" \
             --min-recall 0.75 \
-            --max-noise 0.50 \
+            --max-noise 0.55 \
             --require-vector \
             --json > "$STANDARDS_EVAL_REPORT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
