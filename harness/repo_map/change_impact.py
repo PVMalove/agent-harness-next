@@ -544,6 +544,46 @@ class TicketDiffSelection:
         return not self.python_tests and not self.cargo_targets
 
 
+# Why a ticket-impact selection widened to full.
+WIDEN_QA_SCOPE_FULL = "qa-scope-full"
+WIDEN_NO_TESTS = "no-tests-selected"
+
+
+@dataclass(frozen=True)
+class TicketImpactSelection:
+    """The `ticket-impact` tests of a bugfix QA (#1539): ticket diff tests plus ChangeImpact tests.
+
+    `widened` holds the reasons the selection widened to a full run (`unknown` codes or
+    `WIDEN_*`); it is empty when the selection is scoped."""
+
+    python_tests: tuple[str, ...] = ()
+    cargo_targets: tuple[CargoTarget, ...] = ()
+    widened: tuple[str, ...] = ()
+
+    @property
+    def full(self) -> bool:
+        """The selection widened to a full run."""
+        return bool(self.widened)
+
+
+def ticket_impact_selection(
+    diff: TicketDiffSelection, impact: ImpactSet, *, full_requested: bool = False
+) -> TicketImpactSelection:
+    """The union of the ticket diff tests and the ChangeImpact `related_tests`.
+
+    A requested full scope, any `unknown` reason, or an empty union widens it to full."""
+    if full_requested:
+        return TicketImpactSelection(widened=(WIDEN_QA_SCOPE_FULL,))
+    if impact.unknown:
+        return TicketImpactSelection(
+            widened=tuple(sorted({item.code for item in impact.unknown}))
+        )
+    python_tests = tuple(sorted(set(diff.python_tests) | set(impact.related_tests)))
+    if not python_tests and not diff.cargo_targets:
+        return TicketImpactSelection(widened=(WIDEN_NO_TESTS,))
+    return TicketImpactSelection(python_tests, diff.cargo_targets)
+
+
 def _crate_of(path: str) -> tuple[str, str, tuple[str, ...]] | None:
     """Split `<workspace>/crates/<name>/(src|tests)/<rest>` into crate dir, `src` or `tests`, rest."""
     parts = PurePosixPath(path).parts

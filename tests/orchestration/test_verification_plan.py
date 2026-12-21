@@ -412,6 +412,58 @@ def test_qa_always_runs_the_full_pytest_stage(repo: Path) -> None:
     assert plan["impact"]["related_tests"] == ["tests/test_app.py"]
 
 
+def test_a_bugfix_qa_plan_selects_ticket_impact_despite_the_ticket_diff_flag(
+    repo: Path,
+) -> None:
+    base = _base(repo)
+    _write(repo, {"pkg/core.py": "VALUE = 2\n"})
+    _commit(repo, "change core")
+
+    plan = verification_plan.build_plan(
+        repo,
+        _with(ticket_diff_selection=True),
+        base=base,
+        candidate=_git(repo, "rev-parse", "HEAD"),
+        role="qa",
+        backend=RegexBackend(repo),
+        integration_ref="integration/web",
+        qa_scope="ticket-impact",
+    )
+
+    tests = _stages(plan)["tests"]
+    assert "ticket_diff" not in plan
+    assert plan["ticket_impact"] == {
+        "python_tests": ["tests/test_app.py"],
+        "cargo_targets": [],
+    }
+    assert tests["selection"] == "ticket-impact"
+    assert tests["nodeids"] == ["tests/test_app.py"]
+    assert verification_plan.scoped_section(plan) == plan["ticket_impact"]
+    assert verification_plan.uncovered_tests(plan) == []
+
+
+def test_a_bugfix_qa_plan_with_a_full_scope_runs_every_stage_in_full(
+    repo: Path,
+) -> None:
+    base = _base(repo)
+    _write(repo, {"pkg/core.py": "VALUE = 2\n"})
+    _commit(repo, "change core")
+
+    plan = verification_plan.build_plan(
+        repo,
+        _with(ticket_diff_selection=True),
+        base=base,
+        candidate=_git(repo, "rev-parse", "HEAD"),
+        role="qa",
+        backend=RegexBackend(repo),
+        integration_ref="integration/web",
+        qa_scope="full",
+    )
+
+    assert verification_plan.scoped_section(plan) is None
+    assert {stage["selection"] for stage in _stages(plan).values()} == {"full"}
+
+
 def test_an_empty_diff_selects_no_tests_instead_of_the_whole_suite(
     repo: Path,
 ) -> None:

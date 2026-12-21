@@ -644,6 +644,52 @@ fn diff_stages_confirm_only_a_pair_that_requires_the_diff_selection() {
     }
 }
 
+/// The passed stages of a QA run whose second stage selected the `ticket-impact` tests.
+fn impact_stages() -> Vec<StageEvidence> {
+    let mut stages = diff_stages();
+    stages[1].selection = StageSelection::TicketImpact;
+    stages
+}
+
+fn impact_pair_record() -> (String, Value) {
+    qa_store::pair_record_of(TARGET, Some("ticket-impact"))
+}
+
+#[test]
+fn a_ticket_impact_pair_record_is_accepted_and_required() {
+    let (path, record) = impact_pair_record();
+
+    assert_eq!(
+        qa_evidence::check_pair_record(&path, record.as_object().unwrap()),
+        Ok(())
+    );
+    assert_eq!(
+        qa_evidence::required_selection(Some(&record)),
+        StageSelection::TicketImpact
+    );
+}
+
+#[test]
+fn ticket_impact_stages_confirm_an_impact_or_a_diff_pair_but_not_a_full_pair() {
+    for pair in [impact_pair_record(), qa_store::diff_pair_record()] {
+        let answer = judged_by(impact_stages(), pair);
+
+        assert_eq!(answer["verdict"], "ok", "{answer}");
+    }
+    refused_with(
+        &judged_by(impact_stages(), qa_store::pair_record()),
+        "selection_not_full",
+    );
+}
+
+#[test]
+fn ticket_diff_stages_never_confirm_a_pair_that_requires_ticket_impact() {
+    refused_with(
+        &judged_by(diff_stages(), impact_pair_record()),
+        "selection_not_full",
+    );
+}
+
 #[test]
 fn full_stages_confirm_every_pair() {
     for pair in [

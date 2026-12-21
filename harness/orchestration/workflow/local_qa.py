@@ -109,17 +109,25 @@ def _observe_pair(
 def _pair_plan(
     repo: Path, root: Path, ledger: LifecycleLedger, record: JsonObject, pair: JsonObject
 ) -> tuple[str, JsonObject | None]:
-    """The QA selection the recorded pair requires and, for ``ticket-diff``, the plan of the
-    ticket's diff built from the source batch's frozen policy, as ``qa`` dispatches build it.
+    """The QA selection the recorded pair requires and, for ``ticket-diff`` or ``ticket-impact``,
+    the scoped plan built from the source batch's frozen fields, as ``qa`` dispatches build it.
 
-    Call it inside the ledger lock: the pair record is read from the bound view."""
+    A ``ticket-impact`` plan widened to full has no scoped section: no plan is returned, and the
+    full run confirms the pair by rank. Call it inside the ledger lock: the pair record is read
+    from the bound view."""
     selection = release_gate.pair_selection(
         ledger, pair["candidate_sha"], pair["target_sha"]
     )
-    if selection != release_gate.SELECTION_TICKET_DIFF:
+    if selection not in (
+        release_gate.SELECTION_TICKET_DIFF,
+        release_gate.SELECTION_TICKET_IMPACT,
+    ):
         return selection, None
     identity = record["identity"]
     batch = _load_batch(root, identity["source_batch_id"])
+    qa_scope = None
+    if selection == release_gate.SELECTION_TICKET_IMPACT:
+        qa_scope = str(batch["bugfix"]["qa_scope"])
     plan = verification_plan.build_plan(
         repo,
         batch["verification_plan_policy"],
@@ -130,7 +138,10 @@ def _pair_plan(
             batch.get("repo_map_policy") or {}
         ),
         integration_ref=identity["integration_ref"],
+        qa_scope=qa_scope,
     )
+    if verification_plan.scoped_section(plan) is None:
+        return selection, None
     return selection, plan
 
 

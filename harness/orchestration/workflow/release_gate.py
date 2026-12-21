@@ -23,6 +23,7 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration import verification_plan
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
+    BUGFIX_TARGET_PREFIXES,
     INTEGRATION_SHA_PATTERN,
     QaEvidenceVerdict,
     QaEvidenceViolation,
@@ -52,8 +53,14 @@ PAIR_RECORD_CONTRACT = 2
 FIRST_PAIR_RECORD_CONTRACT = 1
 SELECTION_FULL = "full"
 SELECTION_TICKET_DIFF = verification_plan.TICKET_DIFF
-# The selections a contract-2 record may store, the stricter one first.
-PAIR_SELECTIONS = (SELECTION_FULL, SELECTION_TICKET_DIFF)
+SELECTION_TICKET_IMPACT = verification_plan.TICKET_IMPACT
+# The selections a contract-2 record may store, the strictest first.
+PAIR_SELECTIONS = (SELECTION_FULL, SELECTION_TICKET_IMPACT, SELECTION_TICKET_DIFF)
+
+
+def selection_confirms(held: str, required: str) -> bool:
+    """Whether a pair record holding ``held`` satisfies ``required``: held is at least as strict."""
+    return PAIR_SELECTIONS.index(held) <= PAIR_SELECTIONS.index(required)
 
 
 def pair_id(candidate: str, target: str) -> str:
@@ -88,11 +95,24 @@ def candidate_tree(repo: Path, candidate: str) -> str:
 
 
 def required_selection(repo: Path, batch: JsonObject) -> str:
-    """The QA selection the pair of ``batch`` requires: ``ticket-diff`` exactly when the batch
-    froze ``ticket_diff_selection`` and its target is an ``integration/*`` ref, else ``full``.
+    """The QA selection the pair of ``batch`` requires.
+
+    A ``bugfix`` batch requires ``ticket-impact`` when its frozen ``qa_scope`` is not ``full`` and
+    its frozen target is an ``integration/*`` or ``release/*`` ref, else ``full``; the
+    ``ticket_diff_selection`` flag does not apply to it. Any other batch requires ``ticket-diff``
+    exactly when it froze ``ticket_diff_selection`` and its target is an ``integration/*`` ref,
+    else ``full``.
 
     The ref is read only when the frozen flag asks for it, as the verification plan does; a batch
     without a policy (a legacy batch) or with the flag off requires ``full``."""
+    if batch.get("kind") == "bugfix":
+        bugfix = batch.get("bugfix")
+        if not isinstance(bugfix, dict) or bugfix.get("qa_scope") == SELECTION_FULL:
+            return SELECTION_FULL
+        target = bugfix.get("target")
+        if isinstance(target, str) and target.startswith(BUGFIX_TARGET_PREFIXES):
+            return SELECTION_TICKET_IMPACT
+        return SELECTION_FULL
     policy = batch.get("verification_plan_policy")
     if not isinstance(policy, dict) or not policy.get("ticket_diff_selection"):
         return SELECTION_FULL
@@ -136,8 +156,8 @@ def record_pair(
     The caller holds the ledger lock (the store unit of its command) and decides ``selection``
     with ``required_selection``. A pair that is recorded already is returned as it is when it
     requires as much as ``selection`` does (a record of the first contract requires ``full``); a
-    stored ``ticket-diff`` pair is never recorded as ``full``, and a stored pair with other
-    content is refused."""
+    stored pair is never recorded with a stricter selection than it holds
+    (``selection_confirms``), and a stored pair with other content is refused."""
     if selection not in PAIR_SELECTIONS:
         raise CoordinatorError(
             f"the selection {selection!r} of the Release Gate pair of {candidate} is unknown",
@@ -160,12 +180,12 @@ def record_pair(
     if state_view.is_file(path):
         stored = read_state_record(ledger.root, path, "Release Gate pair record")
         held = _held_selection(path, stored, members)
-        if held == SELECTION_TICKET_DIFF and selection == SELECTION_FULL:
+        if not selection_confirms(held, selection):
             raise CoordinatorError(
                 f"the Release Gate pair record {path.name} stores selection {held!r}, but "
                 f"{selection!r} is required for this candidate_tree_sha",
-                remedy="the pair record is immutable and was decided by the batch's frozen "
-                "ticket_diff_selection flag -- " + INTERNAL_INVARIANT_REMEDY,
+                remedy="the pair record is immutable and its selection was decided by the "
+                "batch's frozen fields -- " + INTERNAL_INVARIANT_REMEDY,
             )
         return stored
     document: JsonObject = {
@@ -206,8 +226,8 @@ def pair_selection(ledger: LifecycleLedger, candidate: str, target: str) -> str:
     """The QA selection the stored pair ``{candidate, target}`` requires, for a reader that must
     not accept more than the pair allows (``collect-ci``, issue #937).
 
-    ``ticket-diff`` only for a pair record of the current contract that is exactly the record the
-    writer produces; ``full`` for everything else: no record, a record of the first contract, an
+    The stored ``selection`` only for a pair record of the current contract that is exactly the
+    record the writer produces; ``full`` for everything else: no record, a record of the first contract, an
     unreadable or malformed record, or one that names another pair. The reader never repairs a
     record and never raises, so the answer can only fail closed. Call it inside the ledger lock
     of the command, as the other readers of the pair do (a runtime-store view is bound there)."""
@@ -233,10 +253,10 @@ def pair_selection(ledger: LifecycleLedger, candidate: str, target: str) -> str:
         or stored["target_sha"] != target
         or not isinstance(tree, str)
         or INTEGRATION_SHA_PATTERN.fullmatch(tree) is None
-        or stored["selection"] != SELECTION_TICKET_DIFF
+        or stored["selection"] not in PAIR_SELECTIONS
     ):
         return SELECTION_FULL
-    return SELECTION_TICKET_DIFF
+    return str(stored["selection"])
 
 
 # How long the runtime may take to judge the evidence of a pair: one read snapshot.

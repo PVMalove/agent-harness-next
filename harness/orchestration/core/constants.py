@@ -409,7 +409,13 @@ DISPATCH_PURPOSES = {"work", "verification", "publish"}
 # The gates `batch create --required-gate` may name; a batch that names none records `none`.
 REQUIRED_GATES = ("none", "review", "qa")
 # ADR 0023 section 2: how a verification-plan stage picks its tests, and what the stage runs.
-VERIFICATION_PLAN_SELECTIONS = ("full", "focused", "failed-only", "ticket-diff")
+VERIFICATION_PLAN_SELECTIONS = (
+    "full",
+    "focused",
+    "failed-only",
+    "ticket-diff",
+    "ticket-impact",
+)
 # The `diff_source.kind` of a first developer's plan over its expected diff (issue #1292).
 EXPECTED_FILES_SOURCE = "expected_files"
 VERIFICATION_STAGE_KINDS = ("lint", "typecheck", "pytest", "clean-room", "custom")
