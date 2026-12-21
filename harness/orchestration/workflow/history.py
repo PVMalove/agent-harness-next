@@ -13,6 +13,12 @@ import re
 from pathlib import Path
 from typing import cast
 
+from harness.context_builder.context_builder import (
+    ContextPackageError,
+    StandardsSlot,
+    build_standards,
+    project_standards,
+)
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
@@ -249,6 +255,7 @@ def _validate_context_package(
 ) -> None:
     _reject_sensitive(package, "context package")
     if set(package) not in (
+        CONTEXT_PACKAGE_FIELDS | {"standards"},
         CONTEXT_PACKAGE_FIELDS,
         V4_CONTEXT_PACKAGE_FIELDS,
         V3_CONTEXT_PACKAGE_FIELDS,
@@ -355,6 +362,28 @@ def _review_context_summary(
     }
 
 
+def _dispatch_context_summary(
+    package: JsonObject,
+    *,
+    role: str,
+    review_focus: bool = False,
+    review_scope: list[str] | None = None,
+    carried: JsonObject | None = None,
+) -> JsonObject:
+    """Build the dispatch brief's Context Package summary for one role."""
+    summary = (
+        _review_context_summary(package, review_scope or [], carried or {})
+        if review_focus
+        else _context_package_summary(package)
+    )
+    raw_standards = package.get("standards")
+    if isinstance(raw_standards, dict) and raw_standards:
+        summary["standards"] = project_standards(
+            cast(StandardsSlot, raw_standards), role
+        )
+    return summary
+
+
 def _context_package_quality_warning(package: JsonObject) -> JsonObject | None:
     """Return the Repo Map degradation facts a human must see before approving a dispatch."""
     provenance = package.get("parser_provenance")
@@ -390,6 +419,30 @@ def _context_package_tier(package: JsonObject) -> str:
     if not isinstance(tier, str) or tier not in REPO_MAP_TIER_ORDER:
         return "full"
     return tier
+
+
+def _standards_mismatch(repo: Path, package: JsonObject) -> JsonObject | None:
+    raw_frozen = package.get("standards")
+    frozen = raw_frozen if isinstance(raw_frozen, dict) else {}
+    try:
+        current = build_standards(repo)
+    except ContextPackageError as exc:
+        return {"reason": str(exc)}
+    if frozen == current:
+        return None
+    raw_before = frozen.get("documents")
+    before = raw_before if isinstance(raw_before, dict) else {}
+    after = current.get("documents", {})
+    for key in sorted(set(before) | set(after)):
+        if key not in before or key not in after:
+            return {"id": key, "reason": "selection"}
+        before_doc = before[key]
+        if (
+            not isinstance(before_doc, dict)
+            or before_doc.get("effective_sha256") != after[key]["effective_sha256"]
+        ):
+            return {"id": key, "reason": "effective_sha256"}
+    return {"reason": "standards projection changed"}
 
 
 def _reusable_context_package(
@@ -442,6 +495,8 @@ def _reusable_context_package(
         ):
             continue
         if _memory_pointer_mismatch(repo, package) is not None:
+            continue
+        if _standards_mismatch(repo, package) is not None:
             continue
         return package
     return None
@@ -526,8 +581,10 @@ def _context_package_freshness(
         current_candidate is None or package["candidate_commit"] == current_candidate
     )
     mismatch = _memory_pointer_mismatch(repo, package)
-    fresh = fresh and mismatch is None
+    standards = _standards_mismatch(repo, package)
+    fresh = fresh and mismatch is None and standards is None
     return {
+        **({"standards_mismatch": standards} if standards is not None else {}),
         **(
             {
                 "memory_diagnostic": "frozen memory source changed, unavailable or revoked",

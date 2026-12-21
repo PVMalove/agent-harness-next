@@ -1,0 +1,5 @@
+def read_quote(client, request, remaining):
+    budget = min(0.2, remaining - 0.05)
+    if budget <= 0:
+        raise TimeoutError
+    return client.quote(request, timeout=budget)

@@ -1,0 +1,3 @@
+# Check and reserve atomically in the caller’s rolling window.
+def admit_retry(originals, retries):
+    return 0 <= retries < originals // 20

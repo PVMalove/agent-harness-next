@@ -1,0 +1,7 @@
+using System.Diagnostics;
+static void Publish(ActivitySource source, string? parent, string? state, Action<string?, string?> send)
+{
+    ActivityContext.TryParse(parent, state, out var context);
+    using var activity = source.StartActivity("publish", ActivityKind.Producer, context);
+    send(activity?.Id ?? parent, activity?.TraceStateString ?? state);
+}

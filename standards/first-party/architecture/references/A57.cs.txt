@@ -1,0 +1,11 @@
+static async Task<T> Read<T>(bool eventual, bool healthy, TimeSpan? lag, TimeSpan limit,
+    SemaphoreSlim fallback, Func<Task<T>> replica, Func<Task<T>> primary,
+    CancellationToken cancellationToken)
+{
+    if (!eventual) return await primary();
+    if (healthy && lag is { } observed && observed >= TimeSpan.Zero && observed <= limit)
+        return await replica();
+    if (!await fallback.WaitAsync(0, cancellationToken)) throw new CapacityExceededException();
+    try { return await primary(); }
+    finally { fallback.Release(); }
+}

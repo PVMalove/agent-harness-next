@@ -1,0 +1,20 @@
+using FluentValidation;
+
+// Core/Identity.Application/Deactivation/RequestDeactivationCommandValidator.cs
+// RequestDeactivationCommand is the application command in S04.
+public sealed class RequestDeactivationCommandValidator
+    : AbstractValidator<RequestDeactivationCommand>
+{
+    public RequestDeactivationCommandValidator()
+    {
+        RuleFor(command => command.UserId)
+            .NotEmpty()
+            .WithErrorCode("invalid_user_id")
+            .WithMessage("Select a user to deactivate.");
+
+        RuleFor(command => command.ActorId)
+            .NotEmpty()
+            .WithErrorCode("invalid_actor_id")
+            .WithMessage("An authenticated actor is required.");
+    }
+}

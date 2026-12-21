@@ -2,7 +2,7 @@
    Офлайн / Онлайн switch and «Контекст» with six areas. Every value is a fact of the Home snapshot
    or of the counted activity; a fact without a source reads "нет данных". */
 import type { ReactNode } from "react";
-import { Icon } from "../icons";
+import { RefreshButton } from "../ds";
 import { groupLabel, useI18n } from "../i18n";
 import { href } from "../navigation";
 import { ageText } from "../routes/homeActivity";
@@ -74,17 +74,14 @@ export function HealthCard({
               {t("Онлайн")}
             </button>
           </div>
-          <button
+          <RefreshButton
             id="home-refresh"
             className="ds-btn ds-btn-sm ds-btn-ghost ds-home-icon-btn"
-            type="button"
             disabled={!canRefresh}
             aria-label={t("Проверить")}
             title={t("Проверить")}
             onClick={onRefresh}
-          >
-            <Icon name="refresh" className="ds-ic-sm" />
-          </button>
+          />
         </div>
       </div>
 

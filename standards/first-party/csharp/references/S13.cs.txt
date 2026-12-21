@@ -1,0 +1,9 @@
+using Serilog;
+using Serilog.Formatting.Json;
+using System.Diagnostics;
+using var log = new LoggerConfiguration().Enrich.FromLogContext()
+    .Enrich.WithProperty("service", "orders")
+    .WriteTo.Console(new JsonFormatter()).CreateLogger();
+log.ForContext("trace_id", Activity.Current?.TraceId.ToString())
+   .ForContext("request_id", requestId)
+   .Information("Order {OrderId} accepted", orderId);

@@ -31,6 +31,7 @@ from .checks import orchestration as orchestration_checks
 from .checks import repo_map as repo_map_checks
 from .checks import runtime_sandbox as runtime_sandbox_checks
 from .checks import skills as skills_checks
+from .checks import standards as standards_checks
 from .checks import test_author as test_author_checks
 from .checks import tracker as tracker_checks
 from .checks import windows as windows_checks
@@ -64,6 +65,11 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("repo_map.tier", repo_map_checks.check_tier),
     ("memory.index", memory_checks.check_index),
     ("memory.model", memory_checks.check_model),
+    ("standards.config", standards_checks.check_config),
+    ("standards.catalog", standards_checks.check_catalog),
+    ("standards.index", standards_checks.check_index),
+    ("standards.rag", standards_checks.check_rag),
+    ("standards.rag_model", standards_checks.check_rag_model),
     ("environment.os", environment_checks.check_os),
     ("environment.git", environment_checks.check_git),
     ("environment.git_identity", environment_checks.check_git_identity),
@@ -127,6 +133,7 @@ FIXERS: dict[str, FixFn] = {
     },
     "tracker.labels": tracker_checks.fix_labels,
     "hooks.test_author_config": test_author_checks.fix_test_author_config,
+    "standards.index": standards_checks.fix_standards_index,
 }
 
 

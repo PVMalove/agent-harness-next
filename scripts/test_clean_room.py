@@ -61,6 +61,7 @@ from scripts.clean_room import (
     recovery_cycle,
     recovery_regression,
     risk_aware_review,
+    standards_delivery,
     stuck_batch,
     zero_config_defaults,
 )
@@ -69,6 +70,7 @@ from scripts.clean_room import (
 # `run` docstring), exactly as the single sequential run did before the split.
 SCENARIOS = (
     install_and_update,
+    standards_delivery,
     backend_orchestration,
     coordinator_seam,
     ledger_migration,

@@ -1,0 +1,148 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "harness standards config",
+  "description": "Project-specific settings for the normative standards library in .harness/standards.json. Kept separate from .harness/project.json and harness memory (ADR 0052).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editors; ignored by standards resolution."
+    },
+    "languages": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "any",
+          "python",
+          "csharp"
+        ]
+      },
+      "description": "Target programming languages enabled for standards filtering; defaults to [\"any\"]."
+    },
+    "technologies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "postgresql",
+          "mssql",
+          "mongodb",
+          "opensearch",
+          "redis",
+          "rabbitmq",
+          "kafka",
+          "s3",
+          "grpc",
+          "websocket",
+          "keycloak",
+          "docker",
+          "kubernetes",
+          "helm",
+          "argocd",
+          "lgtm",
+          "k6",
+          "nginx",
+          "mysql",
+          "sqlite",
+          "cassandra",
+          "clickhouse",
+          "nats-jetstream",
+          "flink",
+          "dynamodb",
+          "qdrant",
+          "pgvector",
+          "envoy",
+          "opentelemetry",
+          "prometheus",
+          "terraform",
+          "hls",
+          "pgbouncer",
+          "loki",
+          "locust",
+          "tls"
+        ]
+      },
+      "description": "Built-in technologies active in the project, drawn strictly from the closed catalog enum."
+    },
+    "custom_technologies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]*$(?![\\s\\S])"
+      },
+      "description": "Project-specific technology slugs allowed in local standard frontmatter and index filtering."
+    },
+    "scale_profile": {
+      "type": "string",
+      "enum": [
+        "core",
+        "production",
+        "highload"
+      ],
+      "description": "Maximum standard tier included in the project index; defaults to \"core\"."
+    },
+    "architecture": {
+      "type": "string",
+      "enum": [
+        "monolith",
+        "modular-monolith",
+        "microservices"
+      ],
+      "description": "Optional primary service architecture style for the project."
+    },
+    "context_package": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Context Package budget settings for standards injection.",
+      "properties": {
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum token budget reserved for standards in Context Package; defaults to 4000."
+        }
+      }
+    },
+    "rag": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional hybrid retrieval settings for standards search.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable retrieval over standards; defaults to false."
+        },
+        "vector": {
+          "type": "boolean",
+          "description": "Enable vector retrieval alongside lexical search; defaults to false."
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum number of retrieved standard documents; defaults to 5."
+        },
+        "min_similarity": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "Minimum similarity threshold in [0.0, 1.0]; defaults to 0.0."
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum token budget for retrieved standards; defaults to 4000."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional embedding model identifier when vector retrieval is enabled."
+        }
+      }
+    }
+  }
+}

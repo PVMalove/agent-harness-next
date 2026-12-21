@@ -1,0 +1,11 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+public sealed class OrderMap : IEntityTypeConfiguration<Order>
+{
+    public void Configure(EntityTypeBuilder<Order> b)
+    {
+        b.HasKey(x => x.Id);
+        b.OwnsOne(x => x.Address);
+        b.Property(x => x.Version).IsConcurrencyToken();
+    }
+}

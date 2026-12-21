@@ -1,0 +1,16 @@
+from dataclasses import dataclass
+
+@dataclass
+class Gate:
+    retry_at: float = 0
+    probing: bool = False
+    def admit(self, now):
+        if not self.retry_at:
+            return True
+        if now < self.retry_at or self.probing:
+            return False
+        self.probing = True
+        return True
+    def finish_probe(self, now, ok):
+        self.probing = False
+        self.retry_at = 0 if ok else now + 10

@@ -1,0 +1,12 @@
+using System.Reflection;
+using Xunit;
+public sealed class HostRules
+{
+    [Fact]
+    public void Worker_has_no_direct_web_reference()
+    {
+        Assembly worker = typeof(RelayWorker).Assembly;
+        Assert.DoesNotContain(worker.GetReferencedAssemblies(),
+            r => r.Name?.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) == true);
+    }
+}

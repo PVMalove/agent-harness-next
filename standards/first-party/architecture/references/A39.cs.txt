@@ -1,0 +1,15 @@
+// Only for a reconstructible view. Never use this path to validate a session.
+static async Task<Page> Read(string key, IPageCache cache, IOrigin origin,
+    SemaphoreSlim permits, CancellationToken cancellationToken)
+{
+    try
+    {
+        var hit = await cache.GetAsync(key, cancellationToken);
+        if (hit is not null) return hit;
+    }
+    catch (CacheUnavailableException) { Metrics.CacheFailures.Add(1); }
+
+    if (!await permits.WaitAsync(0, cancellationToken)) throw new CapacityExceededException();
+    try { return await origin.ReadAsync(key, cancellationToken); }
+    finally { permits.Release(); }
+}

@@ -1,0 +1,18 @@
+public static class ShardRouter
+{
+    public static ulong StableHash(Guid id)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        if (!id.TryWriteBytes(bytes)) throw new InvalidOperationException();
+        ulong hash = 14695981039346656037UL;
+        foreach (byte b in bytes)
+            hash = unchecked((hash ^ b) * 1099511628211UL);
+        return hash;
+    }
+
+    public static T Resolve<T>(Guid id, IReadOnlyList<T> orderedShards)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(orderedShards.Count);
+        return orderedShards[(int)(StableHash(id) % (ulong)orderedShards.Count)];
+    }
+}

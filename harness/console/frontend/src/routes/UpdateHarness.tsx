@@ -8,9 +8,8 @@
 import { useEffect, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
-import { PageHeader, ScreenState } from "../ds";
+import { PageHeader, RefreshButton, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
-import { Icon } from "../icons";
 import { useServedRepo } from "../project/format";
 import { useConsole } from "../useConsole";
 import type { JobSummary } from "../ws/jobs";
@@ -159,9 +158,9 @@ export function UpdateHarness() {
         title={t("Обновление")}
         subtitle={t("Предпросмотр изменений в управляемых файлах · запуск только после подтверждения")}
         actions={
-          <button id="update-recheck" className="ds-btn" type="button" onClick={() => screen.refresh(true)}>
-            <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить заново")}
-          </button>
+          <RefreshButton id="update-recheck" className="ds-btn" onClick={() => screen.refresh(true)}>
+            {" "}{t("Проверить заново")}
+          </RefreshButton>
         }
       />
 

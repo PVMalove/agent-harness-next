@@ -1,0 +1,2 @@
+def build_handler(pool, clock):
+    return ReserveStock(PostgresStock(pool), clock)

@@ -110,6 +110,30 @@ _PARAMETERS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "Интервал heartbeat, с",
     ),
     ("hooks", "project.json", ("branch_pattern",), "Шаблон имени ветки"),
+    (
+        "project",
+        "project.json",
+        ("standards_rag", "enabled"),
+        "Standards RAG: включён",
+    ),
+    (
+        "project",
+        "project.json",
+        ("standards_rag", "top_k"),
+        "Standards RAG: top_k",
+    ),
+    (
+        "project",
+        "project.json",
+        ("standards_rag", "min_recall_at_5"),
+        "Standards RAG: минимум Recall@5",
+    ),
+    (
+        "project",
+        "project.json",
+        ("standards_rag", "max_noise_ratio"),
+        "Standards RAG: максимум шума",
+    ),
 )
 
 

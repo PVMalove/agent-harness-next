@@ -1,0 +1,16 @@
+import asyncio
+from uuid import UUID
+
+async def store(client, bucket, tenant: UUID, operation_id: UUID, stream, slots):
+    key = f"{tenant.hex}/{operation_id.hex}"
+    async with slots:
+        upload = asyncio.create_task(
+            asyncio.to_thread(client.upload_fileobj, stream, bucket, key)
+        )
+        try:
+            await asyncio.shield(upload)
+        except asyncio.CancelledError:
+            # The SDK must enforce its own bounded network timeouts.
+            await upload
+            raise
+    return key

@@ -37,6 +37,10 @@ DISCOVERY_LINKS = {
 }
 ORCHESTRATION_CONFIG_REL = Path(".harness/orchestration.json")
 ORCHESTRATION_SCHEMA_REL = Path(".harness/orchestration/orchestration.schema.json")
+STANDARDS_CONFIG_REL = Path(".harness/standards.json")
+STANDARDS_INDEX_REL = Path(".harness/standards/INDEX.md")
+STANDARDS_LOCAL_LOCK_REL = Path(".harness/overlays/standards-local.lock")
+STANDARDS_CAPABILITIES = ("standards-core", "standards-python", "standards-csharp")
 BACKEND_ORCHESTRATION_CAPABILITY = "backend-orchestration"
 # Capabilities whose install writes seed files (`harness init|adopt|update` seed step).
 SEED_CAPABILITIES = ("engineering-suite", BACKEND_ORCHESTRATION_CAPABILITY)
@@ -54,6 +58,7 @@ PROJECT_JSON_ALLOWED_FIELDS = frozenset(PROJECT_JSON_REQUIRED_FIELDS) | {
     "shell",
     "memory",
     "memory_policy",
+    "standards_rag",
     "tracker",
     "ci_required_checks",
     "test_paths",
@@ -365,7 +370,9 @@ def validate_overlay_locks(repo: Path, lock: JsonObject, problems: list[str]) ->
         else sorted(
             path
             for path in overlay_root.iterdir()
-            if path.is_file() and path.name.endswith((".lock", ".lock.json"))
+            if path.is_file()
+            and path.name.endswith((".lock", ".lock.json"))
+            and path.name != STANDARDS_LOCAL_LOCK_REL.name
         )
     )
     locked_names: set[str] = set()
@@ -894,6 +901,39 @@ def validate_project_data(data: object, problems: list[str]) -> None:
             parse_policy(data)
         except ValueError as exc:
             problems.append(f".harness/project.json {exc}")
+
+    if "standards_rag" in data:
+        rag = data["standards_rag"]
+        allowed_rag = {"enabled", "top_k", "min_recall_at_5", "max_noise_ratio"}
+        if not isinstance(rag, dict):
+            problems.append(".harness/project.json standards_rag must be an object")
+        else:
+            unknown_rag = sorted(set(rag.keys()) - allowed_rag)
+            if unknown_rag:
+                problems.append(
+                    f".harness/project.json standards_rag has unknown keys: {', '.join(unknown_rag)}"
+                )
+            if "enabled" in rag and not isinstance(rag["enabled"], bool):
+                problems.append(
+                    ".harness/project.json standards_rag.enabled must be a boolean"
+                )
+            if "top_k" in rag and (
+                isinstance(rag["top_k"], bool)
+                or not isinstance(rag["top_k"], int)
+                or rag["top_k"] < 1
+            ):
+                problems.append(
+                    ".harness/project.json standards_rag.top_k must be an integer >= 1"
+                )
+            for key in ("min_recall_at_5", "max_noise_ratio"):
+                if key in rag and (
+                    isinstance(rag[key], bool)
+                    or not isinstance(rag[key], (int, float))
+                    or not (0 <= rag[key] <= 1)
+                ):
+                    problems.append(
+                        f".harness/project.json standards_rag.{key} must be a number between 0 and 1"
+                    )
 
     missing = [field for field in PROJECT_JSON_REQUIRED_FIELDS if field not in data]
     if missing:

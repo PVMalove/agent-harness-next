@@ -1,0 +1,6 @@
+async def handle(update, bot_id, inbox, commands):
+    if update.message is None or update.message.text is None:
+        return
+    async with inbox.transaction() as tx:
+        if await tx.claim(bot_id, update.update_id):
+            await commands.stage(tx, update.message.chat.id, update.message.text)

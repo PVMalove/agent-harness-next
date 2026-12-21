@@ -38,6 +38,7 @@ def test_run_wires_every_registered_group(tmp_path: Path) -> None:
         "directories",
         "repo_map",
         "memory",
+        "standards",
         "environment",
         "hooks",
         "tracker",

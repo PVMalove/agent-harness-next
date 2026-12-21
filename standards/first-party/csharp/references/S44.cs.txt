@@ -1,0 +1,12 @@
+using StackExchange.Redis;
+static Task<RedisResult> Publish(IDatabase db, string tag, long epoch, byte[] value)
+{
+    const string script = """
+        if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
+        redis.call('set', KEYS[2], ARGV[2], 'EX', ARGV[3])
+        redis.call('del', KEYS[1])
+        return 1
+        """;
+    return db.ScriptEvaluateAsync(script, [$"{{{tag}}}:lease", $"{{{tag}}}:data"],
+                                  [epoch, value, Random.Shared.Next(45, 61)]);
+}

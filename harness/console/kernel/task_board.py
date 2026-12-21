@@ -81,6 +81,7 @@ class BoardCard:
     dispatch_state: str | None
     prompt: str
     truncated: bool
+    assignee: str | None = None
 
 
 @dataclass(frozen=True)
@@ -267,6 +268,7 @@ def _card(value: object) -> BoardCard:
         ),
         prompt=_str(found.get("prompt", ""), "ticket.prompt"),
         truncated=bool(found.get("truncated", False)),
+        assignee=_optional_str(found.get("assignee"), "ticket.assignee"),
     )
 
 

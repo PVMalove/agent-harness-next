@@ -1,0 +1,11 @@
+import asyncio, signal
+
+async def serve(worker):
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, stop.set)
+    try:
+        await worker.run_until(stop)
+    finally:
+        async with asyncio.timeout(10):
+            await worker.drain()

@@ -273,6 +273,15 @@
   border-radius: 50%;
   animation: ds-spin 0.9s linear infinite;
 }
+.ds-spinner-icon {
+  animation: ds-spin 0.7s linear infinite;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-spinner-icon {
+    animation-duration: 1.8s;
+  }
+}
 
 /* Main area: the pages lay their islands out inside it and scroll inside their own blocks.
    It is the containing block of its absolutely positioned text, so the visually hidden label of a

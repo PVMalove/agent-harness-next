@@ -1,0 +1,8 @@
+var host = args.Single() switch
+{
+    "api" => Hosts.BuildApi(),
+    "worker" => Hosts.BuildWorker(),
+    "bootstrap" => Hosts.BuildMigrationJob(),
+    _ => throw new ArgumentException("Unknown host role")
+};
+await host.RunAsync();

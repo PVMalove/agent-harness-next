@@ -1,0 +1,6 @@
+// The host owns the pool and clock. The factory opens no transaction.
+static ReserveStock BuildHandler(NpgsqlDataSource pool, TimeProvider clock)
+{
+    IStock stock = new PostgresStock(pool);
+    return new ReserveStock(stock, clock);
+}

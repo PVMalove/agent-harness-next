@@ -42,6 +42,7 @@
   },
   "tickets": [
     {
+      "assignee": null,
       "batch": null,
       "batch_state": null,
       "blockers": [
@@ -125,6 +126,7 @@
       "what": "Показать список задач спеки.\nВторая строка описания."
     },
     {
+      "assignee": null,
       "batch": null,
       "batch_state": null,
       "blockers": [
@@ -200,6 +202,7 @@
       "what": "<img src=x onerror=alert(1)> **жирный** текст"
     },
     {
+      "assignee": null,
       "batch": null,
       "batch_state": null,
       "blockers": [],
@@ -279,6 +282,7 @@
       "what": "Читать снимок трекера."
     },
     {
+      "assignee": null,
       "batch": null,
       "batch_state": null,
       "blockers": [],
@@ -347,6 +351,7 @@
       "what": "Счётчики из снимка."
     },
     {
+      "assignee": null,
       "batch": "b-513",
       "batch_state": "active",
       "blockers": [],
@@ -416,6 +421,7 @@
       "what": "Поиск и приоритет."
     },
     {
+      "assignee": null,
       "batch": "b-514",
       "batch_state": "active",
       "blockers": [],
@@ -486,6 +492,7 @@
       "what": "Вкладки и копирование."
     },
     {
+      "assignee": null,
       "batch": null,
       "batch_state": null,
       "blockers": [],

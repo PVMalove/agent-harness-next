@@ -86,7 +86,10 @@ class StepsPage:
 
 def select_source(facts: WorkerFacts) -> str:
     """A supervised worker's run log or a bound runtime receipt gives structured steps; an
-    external adapter gives a plain log; a QA run in containers gives its stages (#1296)."""
+    external adapter gives a plain log; a QA run in containers gives its stages (#1296); the
+    coordinator's `dispatch publish` writes structured steps whatever the transport."""
+    if facts.dispatch.get("purpose") == "publish":
+        return "structured"
     if facts.dispatch.get("role") == "qa":
         return "stages" if facts.dispatch.get("qa_execution") else "none"
     if facts.dispatch.get("execution"):
@@ -105,8 +108,12 @@ def select_source(facts: WorkerFacts) -> str:
 
 
 def in_process(facts: WorkerFacts) -> bool:
-    """An in-process worker runs inside the coordinator session and writes no step log."""
-    return facts.dispatch.get("resolved_transport") == "in-process"
+    """An in-process worker runs inside the coordinator session and writes no step log; a publish
+    is no worker: `dispatch publish` logs its steps itself."""
+    return (
+        facts.dispatch.get("resolved_transport") == "in-process"
+        and facts.dispatch.get("purpose") != "publish"
+    )
 
 
 def no_log_page(dispatch_id: str, offset: int, *, qa: bool = False) -> StepsPage:
