@@ -12,6 +12,10 @@ coordinator runs QA through `qa run`, and the clean-room QA runner executes the 
 `verification_commands` on the exact candidate and writes the report itself. The worker adapter
 refuses a QA brief, and `report submit` refuses a QA report written by hand.
 
+For a `bugfix` batch, the QA plan selects `ticket-impact`: the tests of the ticket's own diff plus
+the tests ChangeImpact links to the changed modules. The plan widens to `full` on `--qa-scope full`, on any `unknown`
+impact reason, or on an empty selection. The brief's commands are derived from the plan stages.
+
 The report lists every approved command in `checks_run`; a command the run never reached is
 `not_run`. A failed command routes a developer retry. QA never changes production code or authors
 the tests and fixtures that prove the change.

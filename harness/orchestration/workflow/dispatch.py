@@ -256,7 +256,15 @@ def _verification_plan(
         repo_map_policy=repo_map_policy,
         runtime_images=runtime_images,
         integration_ref=integration_ref,
+        qa_scope=_bugfix_qa_scope(batch) if role_name == "qa" else None,
     )
+
+
+def _bugfix_qa_scope(batch: JsonObject) -> str | None:
+    """The frozen ``qa_scope`` of a bugfix batch, or ``None`` for any other batch (#1539)."""
+    if batch.get("kind") != "bugfix":
+        return None
+    return str(cast(JsonObject, batch["bugfix"])["qa_scope"])
 
 
 def _expected_files(batch: JsonObject) -> list[str]:

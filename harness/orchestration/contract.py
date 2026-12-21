@@ -35,6 +35,7 @@ from .core.constants import (
     SENSITIVE_KEY,
     VERIFICATION_STAGE_KINDS,
 )
+from . import verification_plan
 from .core.scope import effective_allowed_paths
 from .core.system_fields import enum_problem, enum_remedy, near_miss
 from .extensions import DEFAULT_EXTENSION, EXTENSION_KINDS, EXTENSION_NAME
@@ -406,13 +407,15 @@ def expected_diff_plan(plan: object) -> bool:
 
 
 def ticket_diff_plan_commands(plan: object) -> list[str] | None:
-    """The ``verification_commands`` a ticket-diff plan derives, or ``None`` for any other plan.
+    """The ``verification_commands`` a ticket-diff or ticket-impact plan derives, or ``None`` for
+    any other plan.
 
     One command per plan stage, in plan order: the templated static stages, the pytest stage over
-    the diff's test modules and one cargo command per Rust test target. A pytest stage that selects
-    no test adds no command, because its bare argv would run the whole suite (ADR 0023, section 7).
+    the selected test modules and one cargo command per Rust test target. A pytest stage that
+    selects no test adds no command, because its bare argv would run the whole suite (ADR 0023,
+    section 7).
     """
-    if not isinstance(plan, dict) or "ticket_diff" not in plan:
+    if not isinstance(plan, dict) or verification_plan.scoped_section(plan) is None:
         return None
     stages = plan.get("stages")
     if not isinstance(stages, list):
