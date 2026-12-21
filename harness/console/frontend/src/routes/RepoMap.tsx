@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { downloadJson } from "../diagnostics/exportReport";
-import { Loading, PageHeader, PipeTabs } from "../ds";
+import { Loading, PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
 import { Banner } from "../repomap/Banner";
@@ -113,7 +113,7 @@ export function RepoMap() {
         subtitle={t("Карта кода под задачу: seeds из тикета и batch, граф импортов и память проекта (FTS5 / ADR 0010) для Context Package.")}
         actions={<>
           {age && <span className="ds-head-note ds-rm-mono" id="repo-updated" title={`${t("Кэш")} · ${ageSeconds ?? 0} s`}>{t("Снимок")} {t(age.text, age.values)}</span>}
-          <button className="ds-btn" type="button" id="repo-refresh" onClick={refresh} disabled={!online}><Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}</button>
+          <RefreshButton className="ds-btn" id="repo-refresh" onClick={refresh} disabled={!online}>{" "}{t("Обновить")}</RefreshButton>
           {rebuild(true)}
           <button className="ds-btn" type="button" disabled={mode === "task" ? !task.data : !map} onClick={exportMap}><Icon name="download" className="ds-ic-sm" /> {t("Экспорт")}</button>
         </>}

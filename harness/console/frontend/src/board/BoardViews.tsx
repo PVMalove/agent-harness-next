@@ -6,7 +6,7 @@
 import { useState } from "react";
 // The Harness mascot (docs/rfc/docs-site.md §5.2), shipped as a local file.
 import mascot from "../assets/mascot.svg";
-import { Switch } from "../ds";
+import { RefreshButton, Switch } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { NoData } from "../steps/ActivityViews";
@@ -439,9 +439,9 @@ export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onR
       <h2 className="ds-bd-state-title">{title}</h2>
       <p className="ds-bd-state-text">{text}</p>
       <div className="ds-head-actions">
-        <button className="ds-btn ds-btn-primary" type="button" onClick={onRefresh}>
-          <Icon name="refresh" className="ds-bd-ic" /> {t("Обновить")}
-        </button>
+        <RefreshButton className="ds-btn ds-btn-primary" iconClassName="ds-bd-ic" onClick={onRefresh}>
+          {" "}{t("Обновить")}
+        </RefreshButton>
         <a className="ds-btn" href={href("help")}>
           <Icon name="help" className="ds-bd-ic" /> {section("Help")}
         </a>
