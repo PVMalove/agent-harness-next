@@ -24,6 +24,7 @@ from ._bugfix_harness import (
     BugfixBatchBase,
 )
 from ._coordinator_harness import _git
+from .runtime_store_support import runtime_binary
 
 
 class DiagnosticianRedTestTests(BugfixBatchBase):
@@ -203,6 +204,9 @@ class DiagnoseRetryRegressionTests(BugfixBatchBase):
 @pytest.mark.fmea
 def test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit() -> None:
     """FMEA diagnose-retry-snapshot-mismatch: the retry pins the previous diagnostician commit."""
+    # The case runs under unittest, which turns a pytest skip into an error: settle the runtime
+    # binary here, so the test skips without it as the other runtime tests do.
+    runtime_binary()
     case = DiagnoseRetryRegressionTests(
         "check_diagnose_retry_starts_from_the_previous_diagnostician_commit"
     )
