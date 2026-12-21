@@ -154,6 +154,8 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "standards.config",
         "standards.catalog",
         "standards.index",
+        "standards.rag",
+        "standards.rag_model",
         "environment.os",
         "environment.git",
         "environment.git_identity",

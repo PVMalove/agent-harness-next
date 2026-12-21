@@ -2407,6 +2407,14 @@
       "en": "Agents discover active standards through .harness/standards/INDEX.md; a stale index hides local overlays and profile updates.",
       "ru": "Агенты находят актуальные стандарты через .harness/standards/INDEX.md; устаревший индекс скрывает локальные оверлеи и изменения профиля."
     },
+    "standards.rag": {
+      "en": "The isolated standards RAG cache (.harness/.sandboxes/cache/standards/) speeds up normative search without affecting ContextPackage.",
+      "ru": "Изолированный кэш RAG стандартов (.harness/.sandboxes/cache/standards/) ускоряет поиск по нормативной базе без влияния на ContextPackage."
+    },
+    "standards.rag_model": {
+      "en": "Shows whether the pinned ONNX model for hybrid standards search is installed; without it, deterministic fts5_fallback runs instead.",
+      "ru": "Показывает, установлена ли закреплённая ONNX-модель для гибридного поиска стандартов; при её отсутствии работает детерминированный fts5_fallback."
+    },
     "tracker.auth": {
       "en": "Without tracker CLI authentication issues, PRs and comments cannot be created.",
       "ru": "Без авторизации CLI трекера задачи, PR и комментарии не создаются."
@@ -3021,6 +3029,14 @@
     "standards.index": {
       "en": "Standards index",
       "ru": "Индекс стандартов"
+    },
+    "standards.rag": {
+      "en": "Standards RAG cache",
+      "ru": "Кэш RAG стандартов"
+    },
+    "standards.rag_model": {
+      "en": "Standards RAG model",
+      "ru": "Модель RAG стандартов"
     },
     "tracker.auth": {
       "en": "Tracker sign-in",

@@ -18,6 +18,7 @@ class _StandardsModules:
     config: ModuleType
     index: ModuleType
     local_lock: ModuleType
+    rag: ModuleType
     validate: ModuleType
 
 
@@ -27,6 +28,7 @@ def _import_standards() -> _StandardsModules | None:
         from harness.standards import config as config_mod
         from harness.standards import index as index_mod
         from harness.standards import local_lock as local_lock_mod
+        from harness.standards import rag as rag_mod
         from harness.standards import validate as validate_mod
     except ImportError:
         return None
@@ -34,6 +36,7 @@ def _import_standards() -> _StandardsModules | None:
         config=config_mod,
         index=index_mod,
         local_lock=local_lock_mod,
+        rag=rag_mod,
         validate=validate_mod,
     )
 
@@ -271,6 +274,190 @@ def check_index(context: HealthContext) -> CheckResult:
         group=_GROUP,
         status="ok",
         message=".harness/standards/INDEX.md актуален",
+    )
+
+
+def check_rag(context: HealthContext) -> CheckResult:
+    """Проверить состояние кэша RAG стандартов без записи на диск (никогда не возвращает `fail`)."""
+    active, reason = _standards_active(context)
+    if not active:
+        return _skipped("standards.rag", reason)
+
+    standards_mod = _import_standards()
+    if standards_mod is None:
+        return _skipped(
+            "standards.rag",
+            "пакет harness.standards недоступен в автономной копии health",
+        )
+
+    raw, problems = standards_mod.config.load_raw_config(context.repo)
+    if problems:
+        return CheckResult(
+            id="standards.rag",
+            group=_GROUP,
+            status="warn",
+            message="невозможно проверить кэш RAG из-за ошибок .harness/standards.json",
+            fix=Fix(
+                "Исправьте .harness/standards.json по схеме .harness/standards.schema.json.",
+                context.harness_command("standards", "validate", str(context.repo)),
+            ),
+        )
+    cfg = (
+        standards_mod.config.default_config()
+        if raw is None
+        else standards_mod.config.parse_config(raw)
+    )
+    try:
+        paths = standards_mod.rag.resolve_rag_paths(context.repo)
+    except standards_mod.config.StandardsError as exc:
+        return CheckResult(
+            id="standards.rag",
+            group=_GROUP,
+            status="warn",
+            message=f"не удалось разрешить путь кэша RAG стандартов: {exc.message}",
+        )
+
+    expected_fp: str | None = None
+    _, resolved, report = standards_mod.validate.load_and_validate_catalog(
+        context.repo, config=cfg
+    )
+    if report.ok:
+        expected_fp = standards_mod.rag.catalog_fingerprint(resolved)
+
+    remedy = Fix(
+        "Пересоберите кэш RAG стандартов из главного checkout.",
+        context.harness_command(
+            "standards", "index", str(paths.canonical_repo), "--rebuild-cache"
+        ),
+    )
+    status = standards_mod.rag.inspect_rag_index(
+        context.repo, expected_fingerprint=expected_fp
+    )
+    if status.state == "missing":
+        if cfg.rag.enabled:
+            return CheckResult(
+                id="standards.rag",
+                group=_GROUP,
+                status="warn",
+                message="кэш RAG стандартов отсутствует (.harness/.sandboxes/cache/standards/index.sqlite3)",
+                fix=remedy,
+            )
+        return _skipped(
+            "standards.rag",
+            "RAG стандартов выключен в .harness/standards.json, кэш отсутствует",
+        )
+    if status.state == "stale":
+        return CheckResult(
+            id="standards.rag",
+            group=_GROUP,
+            status="warn",
+            message="кэш RAG стандартов устарел (catalog_fingerprint изменился)",
+            fix=remedy,
+        )
+    if status.state == "corrupt":
+        return CheckResult(
+            id="standards.rag",
+            group=_GROUP,
+            status="warn",
+            message=f"кэш RAG стандартов повреждён: {status.diagnostic or 'ошибка целостности'}",
+            fix=remedy,
+        )
+    vectors_label = "да" if status.vector_ready else "нет (FTS5)"
+    return CheckResult(
+        id="standards.rag",
+        group=_GROUP,
+        status="ok",
+        message=(
+            f"кэш RAG стандартов валиден; размер: {status.size_bytes} байт; "
+            f"документов: {status.doc_count}; чанков: {status.chunk_count}; "
+            f"векторы: {vectors_label}"
+        ),
+    )
+
+
+def check_rag_model(context: HealthContext) -> CheckResult:
+    """Проверить целостность закреплённой ONNX-модели стандартов без записи и загрузки."""
+    active, reason = _standards_active(context)
+    if not active:
+        return _skipped("standards.rag_model", reason)
+
+    standards_mod = _import_standards()
+    if standards_mod is None:
+        return _skipped(
+            "standards.rag_model",
+            "пакет harness.standards недоступен в автономной копии health",
+        )
+
+    raw, problems = standards_mod.config.load_raw_config(context.repo)
+    cfg = (
+        standards_mod.config.default_config()
+        if raw is None or problems
+        else standards_mod.config.parse_config(raw)
+    )
+    try:
+        paths = standards_mod.rag.resolve_rag_paths(context.repo)
+        status = standards_mod.rag.check_rag_model(
+            context.repo, model_id=cfg.rag.model
+        )
+    except standards_mod.config.StandardsError as exc:
+        return CheckResult(
+            id="standards.rag_model",
+            group=_GROUP,
+            status="warn",
+            message=f"не удалось проверить модель RAG стандартов: {exc.message}",
+        )
+
+    remedy = Fix(
+        "Установите закреплённую ONNX-модель стандартов из главного checkout.",
+        context.harness_command("standards", "rag-install", str(paths.canonical_repo)),
+    )
+    if status.state == "missing":
+        if cfg.rag.vector:
+            return CheckResult(
+                id="standards.rag_model",
+                group=_GROUP,
+                status="warn",
+                message=(
+                    f"модель {status.model_id} не установлена (rag.vector=true); "
+                    "поиск работает в детерминированном режиме fts5_fallback"
+                ),
+                fix=remedy,
+            )
+        return _skipped(
+            "standards.rag_model",
+            f"модель {status.model_id} не установлена; работает детерминированный режим fts5_fallback",
+        )
+    if status.state == "corrupt":
+        return CheckResult(
+            id="standards.rag_model",
+            group=_GROUP,
+            status="warn",
+            message=(
+                f"модель {status.model_id} не прошла проверку целостности: "
+                f"{status.diagnostic or 'повреждены файлы модели'}"
+            ),
+            fix=remedy,
+        )
+    if status.state == "runtime_missing":
+        return CheckResult(
+            id="standards.rag_model",
+            group=_GROUP,
+            status="warn",
+            message=(
+                f"модель {status.model_id} верифицирована, но опциональные пакеты "
+                f"не установлены ({status.diagnostic or 'onnxruntime/tokenizers/numpy'}); "
+                "поиск работает в режиме fts5_fallback"
+            ),
+            fix=remedy,
+        )
+    return CheckResult(
+        id="standards.rag_model",
+        group=_GROUP,
+        status="ok",
+        message=(
+            f"модель {status.model_id}@{status.revision[:12]} установлена "
+            "и прошла проверку целостности"
+        ),
     )
 
 

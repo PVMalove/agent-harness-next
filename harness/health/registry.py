@@ -66,6 +66,8 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("standards.config", standards_checks.check_config),
     ("standards.catalog", standards_checks.check_catalog),
     ("standards.index", standards_checks.check_index),
+    ("standards.rag", standards_checks.check_rag),
+    ("standards.rag_model", standards_checks.check_rag_model),
     ("environment.os", environment_checks.check_os),
     ("environment.git", environment_checks.check_git),
     ("environment.git_identity", environment_checks.check_git_identity),

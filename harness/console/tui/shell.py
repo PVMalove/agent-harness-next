@@ -118,6 +118,8 @@ CHECK_SECTIONS: dict[str, str] = {
     "standards.config": "Configuration",
     "standards.catalog": "Update Harness",
     "standards.index": "Update Harness",
+    "standards.rag": "Repo Map",
+    "standards.rag_model": "Repo Map",
     "environment.os": "Diagnostics",
     "environment.git": "Diagnostics",
     "environment.git_identity": "Diagnostics",

@@ -8,7 +8,14 @@ from pathlib import Path
 
 from harness.health import registry
 from harness.package_snapshot import package_files
-from harness.standards import generate_index, lock_local_standards
+from harness.standards import (
+    generate_index,
+    install_rag_model,
+    lock_local_standards,
+    rebuild_rag_cache,
+    resolve_rag_paths,
+)
+from harness.standards.rag import ModelArtifact
 
 
 def _install_standards_fixture(
@@ -71,6 +78,8 @@ def test_standards_checks_are_skipped_when_not_opted_in(tmp_path: Path) -> None:
     assert by_id["standards.config"].status == "skipped"  # type: ignore[attr-defined]
     assert by_id["standards.catalog"].status == "skipped"  # type: ignore[attr-defined]
     assert by_id["standards.index"].status == "skipped"  # type: ignore[attr-defined]
+    assert by_id["standards.rag"].status == "skipped"  # type: ignore[attr-defined]
+    assert by_id["standards.rag_model"].status == "skipped"  # type: ignore[attr-defined]
     assert not (tmp_path / ".harness/standards").exists()
     assert not (tmp_path / ".harness/standards.json").exists()
 
@@ -207,3 +216,99 @@ def test_health_detects_missing_local_lock_and_stale_extension_read_only(
     assert drifted.fix is not None and drifted.fix.command is not None  # type: ignore[attr-defined]
     assert "standards verify-local" in drifted.fix.command  # type: ignore[attr-defined]
     assert "S18" in drifted.fix.command  # type: ignore[attr-defined]
+
+
+def test_health_standards_rag_and_model_checks_are_non_blocking_read_only(
+    tmp_path: Path,
+) -> None:
+    _install_standards_fixture(tmp_path, with_config=True)
+    generate_index(tmp_path)
+
+    # Defaults: rag.enabled=False, rag.vector=False -> skipped, never fail.
+    initial = _check_map(registry.run(tmp_path, fix=True))
+    assert initial["standards.rag"].status == "skipped"  # type: ignore[attr-defined]
+    assert initial["standards.rag_model"].status == "skipped"  # type: ignore[attr-defined]
+    assert "fts5_fallback" in initial["standards.rag_model"].message  # type: ignore[attr-defined]
+    assert not (tmp_path / ".harness/.sandboxes/cache/standards").exists()
+
+    # Enable rag + vector without building cache or installing model -> warn, never fail.
+    cfg_path = tmp_path / ".harness/standards.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["rag"] = {"enabled": True, "vector": True}
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+    missing = _check_map(registry.run(tmp_path, fix=True))
+    assert missing["standards.rag"].status == "warn"  # type: ignore[attr-defined]
+    assert missing["standards.rag_model"].status == "warn"  # type: ignore[attr-defined]
+    assert missing["standards.rag"].fix is not None  # type: ignore[attr-defined]
+    assert "--rebuild-cache" in (missing["standards.rag"].fix.command or "")  # type: ignore[attr-defined]
+    assert missing["standards.rag_model"].fix is not None  # type: ignore[attr-defined]
+    assert "rag-install" in (missing["standards.rag_model"].fix.command or "")  # type: ignore[attr-defined]
+    # Read-only health with --fix must not create cache or download model.
+    assert not (tmp_path / ".harness/.sandboxes/cache/standards").exists()
+
+    # Rebuild cache -> standards.rag becomes ok.
+    rebuild_rag_cache(tmp_path)
+    built = _check_map(registry.run(tmp_path))
+    assert built["standards.rag"].status == "ok"  # type: ignore[attr-defined]
+    assert "FTS5" in built["standards.rag"].message  # type: ignore[attr-defined]
+
+    # Corrupt cache -> warn (never fail), fix still points to --rebuild-cache.
+    paths = resolve_rag_paths(tmp_path)
+    paths.index_path.write_bytes(b"corrupt")
+    corrupt = _check_map(registry.run(tmp_path))
+    assert corrupt["standards.rag"].status == "warn"  # type: ignore[attr-defined]
+    assert "повреждён" in corrupt["standards.rag"].message  # type: ignore[attr-defined]
+
+    # Rebuild cache and mutate catalog -> stale warn.
+    rebuild_rag_cache(tmp_path)
+    s18_file = tmp_path / ".harness/standards/csharp/S18-redis-stackexchange.md"
+    s18_file.write_text(
+        s18_file.read_text(encoding="utf-8") + "\n<!-- drift -->\n", encoding="utf-8"
+    )
+    stale = _check_map(registry.run(tmp_path))
+    assert stale["standards.rag"].status == "warn"  # type: ignore[attr-defined]
+    assert "устарел" in stale["standards.rag"].message  # type: ignore[attr-defined]
+
+    # Corrupted installed model file -> warn (not fail).
+    payload = b"ok-bytes"
+    fake_lock = tmp_path / "lock.json"
+    fake_lock.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "default_model": "intfloat/multilingual-e5-small",
+                "models": [
+                    {
+                        "id": "intfloat/multilingual-e5-small",
+                        "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+                        "license": "MIT",
+                        "dimension": 384,
+                        "pooling": "mean",
+                        "max_tokens": 512,
+                        "query_prefix": "query: ",
+                        "document_prefix": "passage: ",
+                        "provider": "CPUExecutionProvider",
+                        "artifacts": [
+                            {
+                                "path": "onnx/model.onnx",
+                                "url": "https://example.invalid/model.onnx",
+                                "sha256": hashlib.sha256(payload).hexdigest(),
+                                "size": len(payload),
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _writer(_artifact: ModelArtifact, dest: Path) -> None:
+        dest.write_bytes(payload)
+
+    install_rag_model(tmp_path, lock_path=fake_lock, fetcher=_writer)
+    # Real default lock expects full 5 artifacts -> health reports corrupt/warn without failing.
+    bad_model = _check_map(registry.run(tmp_path))
+    assert bad_model["standards.rag_model"].status == "warn"  # type: ignore[attr-defined]
+    assert "не прошла проверку целостности" in bad_model["standards.rag_model"].message  # type: ignore[attr-defined]
