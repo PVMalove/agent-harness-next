@@ -268,11 +268,23 @@ describe("Reports, Orchestration, Recovery and Container route reads", () => {
     expect(parseOrchestration(withoutHistory)).toBeNull();
     const brokenSegment = { ...historyBatch, progress: [{ role: "qa", status: "done" }] };
     expect(parseOrchestration({ ...orchestration, history: { ...history, batches: [brokenSegment] } })).toBeNull();
-    // An older server sends no containers: the field is null, not an empty list.
-    expect(parseOrchestration(orchestration)).toEqual({ ...orchestration, containers: null });
+    // An older server sends no containers: the field is null, not an empty list; and no bugfix
+    // section: no bugfix batches.
+    const noBugfix = { batches: [], unavailable: "" };
+    expect(parseOrchestration(orchestration)).toEqual({ ...orchestration, containers: null, bugfix: noBugfix });
+    const bugfixBatch = {
+      batch_id: "b-1", stage: "qa", stages: ["diagnose", "qa"], target: "integration/core", hotfix: false, qa_scope: "full",
+      red_test: { test_id: null, base: null, candidate: { result: "pending", commit: "", qa_dispatch_id: "d-2" } },
+      pair: { required: "full", recorded: null },
+      release_gate: "not-applicable",
+    };
+    const withBugfix = { ...orchestration, bugfix: { batches: [bugfixBatch], unavailable: "" } };
+    expect(parseOrchestration(withBugfix)).toEqual({ ...withBugfix, containers: null });
+    expect(parseOrchestration({ ...withBugfix, bugfix: { batches: [{ ...bugfixBatch, release_gate: "open" }], unavailable: "" } })).toBeNull();
+    expect(parseOrchestration({ ...withBugfix, bugfix: { batches: [{ ...bugfixBatch, extra: 1 }], unavailable: "" } })).toBeNull();
     const container = { dispatch_id: "d-1", batch_id: "b-1", ticket: "#1", role: "qa", kind: "qa", engine: "", image: "", stage_state: "working", state: "running" };
     const withContainers = { ...orchestration, containers: { containers: [container], counts: { running: 1 } } };
-    expect(parseOrchestration(withContainers)).toEqual(withContainers);
+    expect(parseOrchestration(withContainers)).toEqual({ ...withContainers, bugfix: noBugfix });
     expect(parseOrchestration({ ...withContainers, containers: { containers: [{ ...container, state: "alive" }], counts: {} } })).toBeNull();
     expect(parseOrchestration({ ...withContainers, containers: { containers: [{ ...container, extra: 1 }], counts: {} } })).toBeNull();
     expect(parseOrchestration({ ...withContainers, containers: { containers: [], counts: { running: -1 } } })).toBeNull();

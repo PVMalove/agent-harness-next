@@ -156,6 +156,51 @@
       "unfinished": 2
     }
   },
+  "bugfix": {
+    "batches": [
+      {
+        "batch_id": "b-889",
+        "hotfix": true,
+        "pair": {
+          "recorded": {
+            "candidate_sha": "cccccccccccccccccccccccccccccccccccccccc",
+            "selection": "ticket-impact",
+            "target_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "required": "ticket-impact"
+        },
+        "qa_scope": "ticket-impact",
+        "red_test": {
+          "base": {
+            "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "checked_at": "2026-11-08T10:05:00+00:00",
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "result": "red"
+          },
+          "candidate": {
+            "commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "qa_dispatch_id": "d-889-qa",
+            "result": "green"
+          },
+          "test_id": "tests/test_parser.py::test_empty_line"
+        },
+        "release_gate": "pair-recorded",
+        "stage": "release-gate",
+        "stages": [
+          "diagnose",
+          "confirm-cause",
+          "developer",
+          "code-review",
+          "changelog",
+          "qa",
+          "publish",
+          "release-gate"
+        ],
+        "target": "release/1.4"
+      }
+    ],
+    "unavailable": ""
+  },
   "containers": {
     "containers": [
       {

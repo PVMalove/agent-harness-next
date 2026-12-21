@@ -31,6 +31,7 @@ from ..kernel.coordinator_catalog import COORDINATOR_COMMANDS
 from ..kernel.fmea_snapshot import collect_fmea
 from ..kernel.skill_profiles_snapshot import collect_skill_profiles
 from harness.orchestration.core.constants import LIVE_DISPATCH_STATES
+from ...json_types import JsonObject
 from .api.request_router import RequestRouter
 from .application.advisor import AdvisorService
 from .application.decisions import DecisionService
@@ -41,6 +42,7 @@ from .application.live_steps import POLL_SECONDS as STEPS_POLL_SECONDS
 from .application.live_steps import LiveSteps
 from .application.ports import (
     BatchCommitsReader,
+    BugfixReader,
     Clock,
     ConfigurationCollector,
     ConfigurationVersionCollector,
@@ -165,12 +167,19 @@ def screen_service(
     skill_profiles: SkillProfilesCollector | None = None,
     batch_commits: BatchCommitsReader | None = None,
     context_map: ContextMapReader | None = None,
+    bugfix: BugfixReader | None = None,
     slow_executor: BlockingPool | None = None,
 ) -> ScreenService:
     """The screen snapshot service; a port left out gets its infrastructure adapter."""
     facts = CoordinatorFacts()
     clock = monotonic if clock is None else clock
     ledger = collect_ledger if ledger is None else ledger
+    if bugfix is None:
+        # One reader per service, so its record cache serves every poll.
+        bugfix_reader = ProjectReader(repo)
+
+        def bugfix(_repo: Path, /) -> JsonObject:
+            return bugfix_reader.bugfix()
     return ScreenService(
         repo,
         ttl=ttl,
@@ -202,6 +211,7 @@ def screen_service(
         ),
         batch_commits=read_batch_commits if batch_commits is None else batch_commits,
         context_map=read_context_map if context_map is None else context_map,
+        bugfix=bugfix,
         slow_executor=slow_executor,
         board=(
             TaskBoardService(

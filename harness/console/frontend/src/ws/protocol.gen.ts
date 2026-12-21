@@ -103,6 +103,27 @@ export type RoleFlow = string[];
 export type DispatchId1 = string;
 export type Id8 = string | number | null;
 export type Type8 = "reports.brief";
+export type BaseCommit = string;
+export type CheckedAt = string;
+export type Commit = string;
+export type Result = "red" | "green" | "not-runnable" | "unavailable";
+export type BatchId2 = string;
+export type Hotfix = boolean;
+export type CandidateSha = string;
+export type Selection = "full" | "ticket-impact" | "ticket-diff";
+export type TargetSha = string;
+export type Required = "full" | "ticket-impact" | "ticket-diff";
+export type QaScope = string;
+export type Commit1 = string;
+export type QaDispatchId = string;
+export type Result1 = "green" | "failed" | "pending" | "not-selected";
+export type TestId = string | null;
+export type ReleaseGate = "not-applicable" | "waiting" | "awaiting-pair" | "pair-recorded";
+export type Stage = string;
+export type Stages = string[];
+export type Target = string;
+export type Batches = BugfixBatch[];
+export type Unavailable = string;
 export type Available = boolean;
 export type CommandId = string;
 export type ConfirmationReason = string | null;
@@ -113,7 +134,7 @@ export type Dest = string;
 export type Flag = string;
 export type Help = string;
 export type Repeatable = boolean;
-export type Required = boolean;
+export type Required1 = boolean;
 export type TakesValue = boolean;
 export type Inputs = string[];
 export type NeedsConfirmation = boolean;
@@ -157,8 +178,8 @@ export type ConsolePagedPayload =
   | DispatchBriefPayload
   | RepoMapPayload
   | RepoMapFactsPayload;
-export type BaseCommit = string | null;
-export type BatchId2 = string | null;
+export type BaseCommit1 = string | null;
+export type BatchId3 = string | null;
 export type MapTokens = number;
 export type MemoryMaxTokens = number | null;
 export type MemoryTokens = number;
@@ -180,7 +201,7 @@ export type Reason1 = "budget" | "unreachable" | "no-path";
 export type Excluded = ContextMapExcludedEntry[];
 export type Both = number;
 export type BuiltAt = string | null;
-export type Commit = string;
+export type Commit2 = string;
 export type Files = number;
 export type GeneralOnly = number;
 export type GeneralOnlyPaths = string[];
@@ -207,7 +228,7 @@ export type Memory = number;
 export type Neighbour = number;
 export type Other = number;
 export type Preflight = number;
-export type Required1 = number;
+export type Required2 = number;
 export type BudgetExcluded = number | null;
 export type ExcludedTruncated = boolean;
 export type Included = number | null;
@@ -223,12 +244,12 @@ export type Files1 = ContextMapFile[];
 export type Step = number;
 export type Steps = ContextMapStep[];
 export type Tier1 = string | null;
-export type Batches = LedgerBatchSummary[];
+export type Batches1 = LedgerBatchSummary[];
 export type Role3 = string;
 export type DispatchId3 = string;
 export type FailedAt = string;
 export type Message1 = string;
-export type Stage = string;
+export type Stage1 = string;
 export type QaAttempts = LedgerQaAttempt[];
 export type Artifact = string;
 export type Commands = [unknown, unknown][];
@@ -239,7 +260,7 @@ export type Tail = string[];
 export type Ticket1 = string;
 export type TotalLines = number;
 export type QaRuns = LedgerQaRun[];
-export type BatchId3 = string;
+export type BatchId4 = string;
 export type DispatchId5 = string;
 export type HasBlockers = boolean;
 export type HasRisks = boolean;
@@ -249,7 +270,7 @@ export type Role4 = string;
 export type Ticket2 = string;
 export type Reports = LedgerReportHead[];
 export type At1 = string;
-export type BatchId4 = string;
+export type BatchId5 = string;
 export type DispatchId6 = string;
 export type HeartbeatAt = string;
 export type Report = string | null;
@@ -257,11 +278,11 @@ export type Role5 = string;
 export type StartedAt = string;
 export type State1 = string;
 export type Ticket3 = string;
-export type Stages = LedgerStageHead[];
-export type Unavailable = string | null;
+export type Stages1 = LedgerStageHead[];
+export type Unavailable1 = string | null;
 export type Version1 = 2;
-export type Batches1 = LedgerBatchSummary[];
-export type BatchId5 = string;
+export type Batches2 = LedgerBatchSummary[];
+export type BatchId6 = string;
 export type Developer = "present" | "stale" | "missing" | "none";
 export type Publish = "present" | "stale" | "missing" | "none";
 export type Qa = "present" | "stale" | "missing" | "none";
@@ -270,7 +291,7 @@ export type Receipt = "present" | "stale" | "missing" | "none";
 export type Review = "present" | "stale" | "missing" | "none";
 export type Ticket4 = string;
 export type Evidence = LedgerEvidenceRow[];
-export type BatchId6 = string;
+export type BatchId7 = string;
 export type Branch1 = string;
 export type Candidate = string | null;
 export type Head = string | null;
@@ -283,7 +304,7 @@ export type HasBlockers1 = boolean;
 export type Outcome4 = string;
 export type Refusals = string[];
 export type State2 = string;
-export type Target = string | null;
+export type Target1 = string | null;
 export type TargetInHistory = boolean | null;
 export type Ticket5 = string;
 export type Verdict = "ready" | "blocked" | "unknown";
@@ -291,10 +312,10 @@ export type Publish1 = LedgerPublishEntry[];
 export type QaAttempts1 = LedgerQaAttempt[];
 export type QaRuns1 = LedgerQaRun[];
 export type Reports1 = LedgerReportHead[];
-export type Stages1 = LedgerStageHead[];
-export type Unavailable1 = string | null;
+export type Stages2 = LedgerStageHead[];
+export type Unavailable2 = string | null;
 export type Version2 = 2;
-export type BatchId7 = string;
+export type BatchId8 = string;
 export type DispatchId8 = string;
 export type Engine = string;
 export type Image = string;
@@ -304,7 +325,7 @@ export type StageState = string;
 export type State3 = "running" | "not-created" | "stopped" | "unknown";
 export type Ticket6 = string;
 export type Containers = LedgerDispatchContainer[];
-export type BatchId8 = string;
+export type BatchId9 = string;
 export type Branch2 = string;
 export type CreatedAt2 = string;
 export type Dispatches2 = number;
@@ -317,15 +338,15 @@ export type Progress = LedgerProgressSegment[];
 export type State4 = string;
 export type Terminal = boolean;
 export type Ticket7 = string;
-export type Batches2 = LedgerHistoryBatch[];
-export type Unavailable2 = string;
+export type Batches3 = LedgerHistoryBatch[];
+export type Unavailable3 = string;
 export type Error = string | null;
 export type Lock = {
   [k: string]: JsonValue;
 } | null;
 export type Access = string;
 export type AllowedPaths = string[];
-export type BatchId9 = string;
+export type BatchId10 = string;
 export type Branch3 = string;
 export type CreatedAt3 = string;
 export type DispatchId9 = string;
@@ -338,7 +359,7 @@ export type Role8 = string;
 export type Ticket8 = string;
 export type VerificationCommands = string[];
 export type WritePaths = string[];
-export type Commit1 = string;
+export type Commit3 = string;
 export type DegradationReason1 = string;
 export type Code = string;
 export type Path6 = string;
@@ -346,7 +367,7 @@ export type Diagnostics = RepoMapDiagnosticEntry[];
 export type Confidence1 = string;
 export type Kind4 = string;
 export type Source1 = string;
-export type Target1 = string;
+export type Target2 = string;
 export type Edges = RepoMapEdgeEntry[];
 export type EstimatedTokens = number;
 export type ParserStatus = string;
@@ -567,11 +588,11 @@ export type Reason5 = string;
 export type Schema = number | null;
 export type StartCommand = string;
 export type Type20 = "harness.overview";
-export type Batches3 = number;
+export type Batches4 = number;
 export type Dispatches3 = number;
 export type Reports2 = number;
 export type Tickets = number;
-export type Unavailable3 = string | null;
+export type Unavailable4 = string | null;
 export type V14 = 1;
 export type AgeSeconds3 = number;
 export type Cached3 = boolean;
@@ -679,7 +700,7 @@ export type Type26 = "worker.context";
 export type V20 = 1;
 export type BatchCreatedAt = string;
 export type BatchDeletable = boolean;
-export type BatchId10 = string;
+export type BatchId11 = string;
 export type BatchState = string;
 export type Branch4 = string;
 export type Commits = number | null;
@@ -726,7 +747,7 @@ export type Id30 = string | number | null;
 export type Kind12 = "steps";
 export type Ok22 = true;
 export type ApprovedBy = string | null;
-export type BatchId11 = string | null;
+export type BatchId12 = string | null;
 export type Category1 = string | null;
 export type Decision = string | null;
 export type DispatchId13 = string | null;
@@ -746,7 +767,7 @@ export type Origin1 = "orchestration";
 export type Outcome5 = string | null;
 export type Role11 = string | null;
 export type Seq = number;
-export type Stage1 = string | null;
+export type Stage2 = string | null;
 export type Ticket10 = string | null;
 export type ToState = string | null;
 export type Steps2 = (AgentStep | OrchestrationStep)[];
@@ -856,7 +877,7 @@ export type Type39 = "reports.snapshot";
 export type DispatchId14 = string;
 export type Id42 = string | number | null;
 export type Type40 = "reports.report";
-export type BatchId12 = string;
+export type BatchId13 = string;
 export type Id43 = string | number | null;
 export type Type41 = "reports.timeline";
 export type Force3 = boolean;
@@ -1166,6 +1187,74 @@ export interface BriefRequest {
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixBaseRedTest".
+ */
+export interface BugfixBaseRedTest {
+  base_commit: BaseCommit;
+  checked_at: CheckedAt;
+  commit: Commit;
+  result: Result;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixBatch".
+ */
+export interface BugfixBatch {
+  batch_id: BatchId2;
+  hotfix: Hotfix;
+  pair: BugfixPair;
+  qa_scope: QaScope;
+  red_test: BugfixRedTest;
+  release_gate: ReleaseGate;
+  stage: Stage;
+  stages: Stages;
+  target: Target;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixPair".
+ */
+export interface BugfixPair {
+  recorded: BugfixRecordedPair | null;
+  required: Required;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixRecordedPair".
+ */
+export interface BugfixRecordedPair {
+  candidate_sha: CandidateSha;
+  selection: Selection;
+  target_sha: TargetSha;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixRedTest".
+ */
+export interface BugfixRedTest {
+  base: BugfixBaseRedTest | null;
+  candidate: BugfixCandidateRedTest | null;
+  test_id: TestId;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixCandidateRedTest".
+ */
+export interface BugfixCandidateRedTest {
+  commit: Commit1;
+  qa_dispatch_id: QaDispatchId;
+  result: Result1;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "BugfixBatches".
+ */
+export interface BugfixBatches {
+  batches: Batches;
+  unavailable: Unavailable;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "CommandDescriptor".
  */
 export interface CommandDescriptor {
@@ -1194,7 +1283,7 @@ export interface CoordinatorInput {
   flag: Flag;
   help: Help;
   repeatable: Repeatable;
-  required: Required;
+  required: Required1;
   takes_value: TakesValue;
 }
 /**
@@ -1212,8 +1301,8 @@ export interface ConfigurationSnapshotRequest {
  * via the `definition` "ContextMapPayload".
  */
 export interface ContextMapPayload {
-  base_commit: BaseCommit;
-  batch_id: BatchId2;
+  base_commit: BaseCommit1;
+  batch_id: BatchId3;
   budgets: ContextMapBudgets;
   candidate_commit: CandidateCommit;
   context_package_id: ContextPackageId;
@@ -1275,7 +1364,7 @@ export interface ContextMapExcludedEntry {
 export interface ContextMapGeneralComparison {
   both: Both;
   built_at: BuiltAt;
-  commit: Commit;
+  commit: Commit2;
   files: Files;
   general_only: GeneralOnly;
   general_only_paths: GeneralOnlyPaths;
@@ -1332,7 +1421,7 @@ export interface ContextMapSeeds {
   neighbour?: Neighbour;
   other?: Other;
   preflight?: Preflight;
-  required?: Required1;
+  required?: Required2;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -1371,13 +1460,13 @@ export interface ContextMapFile {
  * via the `definition` "LedgerPayload".
  */
 export interface LedgerPayload {
-  batches: Batches;
+  batches: Batches1;
   dispatches: Dispatches;
   qa_attempts: QaAttempts;
   qa_runs: QaRuns;
   reports: Reports;
-  stages: Stages;
-  unavailable: Unavailable;
+  stages: Stages1;
+  unavailable: Unavailable1;
   version: Version1;
 }
 export interface Dispatches {
@@ -1398,7 +1487,7 @@ export interface LedgerQaAttempt {
   dispatch_id: DispatchId3;
   failed_at: FailedAt;
   message: Message1;
-  stage: Stage;
+  stage: Stage1;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -1419,7 +1508,7 @@ export interface LedgerQaRun {
  * via the `definition` "LedgerReportHead".
  */
 export interface LedgerReportHead {
-  batch_id: BatchId3;
+  batch_id: BatchId4;
   dispatch_id: DispatchId5;
   has_blockers: HasBlockers;
   has_risks: HasRisks;
@@ -1434,7 +1523,7 @@ export interface LedgerReportHead {
  */
 export interface LedgerStageHead {
   at: At1;
-  batch_id: BatchId4;
+  batch_id: BatchId5;
   dispatch_id: DispatchId6;
   heartbeat_at: HeartbeatAt;
   report: Report;
@@ -1448,7 +1537,7 @@ export interface LedgerStageHead {
  * via the `definition` "ReportsSnapshotPayload".
  */
 export interface ReportsSnapshotPayload {
-  batches: Batches1;
+  batches: Batches2;
   dispatches: Dispatches1;
   evidence: Evidence;
   publish: Publish1;
@@ -1456,8 +1545,8 @@ export interface ReportsSnapshotPayload {
   qa_runs: QaRuns1;
   reports: Reports1;
   reports_kpi: ReportsKpi;
-  stages: Stages1;
-  unavailable: Unavailable1;
+  stages: Stages2;
+  unavailable: Unavailable2;
   version: Version2;
 }
 export interface Dispatches1 {
@@ -1468,7 +1557,7 @@ export interface Dispatches1 {
  * via the `definition` "LedgerEvidenceRow".
  */
 export interface LedgerEvidenceRow {
-  batch_id: BatchId5;
+  batch_id: BatchId6;
   developer: Developer;
   publish: Publish;
   qa: Qa;
@@ -1482,7 +1571,7 @@ export interface LedgerEvidenceRow {
  * via the `definition` "LedgerPublishEntry".
  */
 export interface LedgerPublishEntry {
-  batch_id: BatchId6;
+  batch_id: BatchId7;
   branch: Branch1;
   candidate: Candidate;
   head: Head;
@@ -1494,7 +1583,7 @@ export interface LedgerPublishEntry {
   refusals: Refusals;
   review: LedgerReportRef | null;
   state: State2;
-  target: Target;
+  target: Target1;
   target_in_history: TargetInHistory;
   ticket: Ticket5;
   verdict: Verdict;
@@ -1517,6 +1606,7 @@ export interface ReportsKpi {
  */
 export interface OrchestrationSnapshotPayload {
   analytics: LedgerAnalyticsPayload;
+  bugfix: BugfixBatches;
   containers: LedgerContainerSnapshot | null;
   history: LedgerBatchHistory;
   kpi: Kpi;
@@ -1594,7 +1684,7 @@ export interface LedgerContainerSnapshot {
  * via the `definition` "LedgerDispatchContainer".
  */
 export interface LedgerDispatchContainer {
-  batch_id: BatchId7;
+  batch_id: BatchId8;
   dispatch_id: DispatchId8;
   engine: Engine;
   image: Image;
@@ -1612,15 +1702,15 @@ export interface Counts {
  * via the `definition` "LedgerBatchHistory".
  */
 export interface LedgerBatchHistory {
-  batches: Batches2;
-  unavailable: Unavailable2;
+  batches: Batches3;
+  unavailable: Unavailable3;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "LedgerHistoryBatch".
  */
 export interface LedgerHistoryBatch {
-  batch_id: BatchId8;
+  batch_id: BatchId9;
   branch: Branch2;
   created_at: CreatedAt2;
   dispatches: Dispatches2;
@@ -1658,7 +1748,7 @@ export interface LedgerLockState {
 export interface DispatchBriefPayload {
   access: Access;
   allowed_paths: AllowedPaths;
-  batch_id: BatchId9;
+  batch_id: BatchId10;
   branch: Branch3;
   created_at: CreatedAt3;
   dispatch_id: DispatchId9;
@@ -1677,7 +1767,7 @@ export interface DispatchBriefPayload {
  * via the `definition` "RepoMapPayload".
  */
 export interface RepoMapPayload {
-  commit: Commit1;
+  commit: Commit3;
   degradation_reason: DegradationReason1;
   diagnostics: Diagnostics;
   edges: Edges;
@@ -1705,7 +1795,7 @@ export interface RepoMapEdgeEntry {
   confidence: Confidence1;
   kind: Kind4;
   source: Source1;
-  target: Target1;
+  target: Target2;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2106,11 +2196,11 @@ export interface StorePayload {
  * via the `definition` "PipelineUsage".
  */
 export interface PipelineUsage {
-  batches: Batches3;
+  batches: Batches4;
   dispatches: Dispatches3;
   reports: Reports2;
   tickets: Tickets;
-  unavailable: Unavailable3;
+  unavailable: Unavailable4;
 }
 /**
  * The Harness feature registry of Diagnostics, the SHA-256 digests of the configuration
@@ -2354,7 +2444,7 @@ export interface StepsRosterReply {
 export interface RosterDispatch {
   batch_created_at: BatchCreatedAt;
   batch_deletable: BatchDeletable;
-  batch_id: BatchId10;
+  batch_id: BatchId11;
   batch_state: BatchState;
   branch: Branch4;
   commits: Commits;
@@ -2445,7 +2535,7 @@ export interface StepsReply {
  */
 export interface OrchestrationStep {
   approved_by: ApprovedBy;
-  batch_id: BatchId11;
+  batch_id: BatchId12;
   category: Category1;
   decision: Decision;
   dispatch_id: DispatchId13;
@@ -2458,7 +2548,7 @@ export interface OrchestrationStep {
   outcome: Outcome5;
   role: Role11;
   seq: Seq;
-  stage: Stage1;
+  stage: Stage2;
   ticket: Ticket10;
   to_state: ToState;
 }
@@ -2587,7 +2677,7 @@ export interface ReportRequest {
  * via the `definition` "TimelineRequest".
  */
 export interface TimelineRequest {
-  batch_id: BatchId12;
+  batch_id: BatchId13;
   id?: Id43;
   type: Type41;
 }

@@ -421,6 +421,54 @@ ORCHESTRATION_HISTORY = History(
 )
 
 
+# The bugfix view (`ProjectReader.bugfix`): a hotfix at its release gate whose pair is recorded.
+ORCHESTRATION_BUGFIX: JsonObject = {
+    "batches": [
+        {
+            "batch_id": "b-889",
+            "stage": "release-gate",
+            "stages": [
+                "diagnose",
+                "confirm-cause",
+                "developer",
+                "code-review",
+                "changelog",
+                "qa",
+                "publish",
+                "release-gate",
+            ],
+            "target": "release/1.4",
+            "hotfix": True,
+            "qa_scope": "ticket-impact",
+            "red_test": {
+                "test_id": "tests/test_parser.py::test_empty_line",
+                "base": {
+                    "result": "red",
+                    "commit": "b" * 40,
+                    "base_commit": "a" * 40,
+                    "checked_at": "2026-11-08T10:05:00+00:00",
+                },
+                "candidate": {
+                    "result": "green",
+                    "commit": "c" * 40,
+                    "qa_dispatch_id": "d-889-qa",
+                },
+            },
+            "pair": {
+                "required": "ticket-impact",
+                "recorded": {
+                    "candidate_sha": "c" * 40,
+                    "target_sha": "a" * 40,
+                    "selection": "ticket-impact",
+                },
+            },
+            "release_gate": "pair-recorded",
+        }
+    ],
+    "unavailable": "",
+}
+
+
 def orchestration_payload(view: LedgerView) -> JsonObject:
     """The orchestration.snapshot payload, as `ScreenService.orchestration` builds it."""
     return {
@@ -430,6 +478,7 @@ def orchestration_payload(view: LedgerView) -> JsonObject:
         "analytics": pipeline_analytics(view, NOW).to_payload(),
         "containers": container_payload(view),
         "history": ORCHESTRATION_HISTORY.to_payload(),
+        "bugfix": ORCHESTRATION_BUGFIX,
     }
 
 
