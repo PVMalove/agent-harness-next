@@ -706,3 +706,12 @@ detection = "dispatch preflight for role diagnostician compares the worktree HEA
 recovery = "pin the retry diagnostician to the commit of the previous diagnostician report, then retry dispatch preflight and dispatch create"
 test = "tests/orchestration/test_bugfix_red_test.py::test_a_diagnose_retry_starts_from_the_previous_diagnostician_commit"
 residual_risk = "a red test that needs the harness-runtime binary is still not-runnable in the clean-room red-test checkout, so an orchestration bug cannot reach confirm-cause through batch red-test"
+
+[[failure_mode]]
+id = "cef41c58-bde0-4337-85af-5caf8e8d603f"
+title = "qa-hook-bare-python"
+mode = "a qa-gate hook execs bare python and exits 127 where only python3 exists, so the QA lane clean-room step project_hooks fails with could not record primary checkout QA marker"
+detection = "the clean-room project_hooks step checks the exit code of record-qa-gate-pass.sh and fails the QA lane; the qa-gate hooks now resolve python3 before python and exit 2 with a message when neither exists"
+recovery = "resolve python3 before python in the qa-gate hooks (or provide python in the QA image) and retry the QA run"
+test = "tests/scripts/test_qa_gate_record.py::test_record_hook_writes_the_marker_when_path_offers_only_python3"
+residual_risk = "a QA image without any Python 3 interpreter still fails the hooks"
