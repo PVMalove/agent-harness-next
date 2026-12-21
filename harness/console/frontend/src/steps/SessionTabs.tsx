@@ -25,6 +25,7 @@ import { ExecutionPanel } from "./ExecutionPanel";
 import { InProcessPanel } from "./InProcessPanel";
 import { RepoMapTab, mapFiles } from "./RepoMapTab";
 import { BatchEvents } from "./SessionEvents";
+import { Markdown } from "../help/Markdown";
 import { useLazyScreen } from "./useLazyScreen";
 import { parseTimeline } from "../ws/ledger";
 import {
@@ -289,7 +290,7 @@ function Thread({
                     <b>{roleName(session.role)}</b>
                   </div>
                 )}
-                <div className="ds-aa-step-text">{step.text}</div>
+                <div className="ds-aa-step-text">{step.kind === "output" ? <Markdown text={step.text} breaks /> : step.text}</div>
               </div>
             );
           }
@@ -344,7 +345,7 @@ function Thread({
                 <div className="ds-aa-step-meta">
                   <b className={tone ? `ds-aa-tone-${tone}` : undefined}>{name}</b>
                 </div>
-                <div className="ds-aa-step-text">{step.text}</div>
+                <div className="ds-aa-step-text">{step.kind === "result" ? <Markdown text={step.text} breaks /> : step.text}</div>
               </div>
             );
           }

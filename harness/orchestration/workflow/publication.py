@@ -8,6 +8,7 @@ strict hook boundary and the pinned operation access allow it, and records the p
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 from pathlib import Path
 
@@ -50,6 +51,7 @@ from harness.orchestration.ledger.lifecycle import (
     DispatchStatusRecord,
     LifecycleLedger,
 )
+from harness.orchestration.worker_observation import external_log_path
 from harness.orchestration.workflow import rebase, release_gate
 from harness.orchestration.workflow.history import (
     _accepted_qa_for_candidate,
@@ -93,6 +95,26 @@ def _record_publish_pair(
         )
 
 
+class _PublishSteps:
+    """The publish steps as `harness-event` lines in the dispatch's worker log, the file the
+    console's session tab reads (`external_log_path`). The log is observation only: a write that
+    fails is skipped and never changes the outcome of the publish."""
+
+    def __init__(self, repo: Path, dispatch: JsonObject) -> None:
+        self._path, _ = external_log_path(repo, dispatch)
+
+    def __call__(self, kind: str, text: str) -> None:
+        if self._path is None:
+            return
+        line = json.dumps({"type": "harness-event", "kind": kind, "text": text})
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8") as log:
+                log.write(line + "\n")
+        except OSError:
+            pass
+
+
 def publish_dispatch(args: argparse.Namespace) -> JsonObject:
     """Push one QA-accepted candidate through an approved publish-only brief."""
     repo = _repo(args)
@@ -102,17 +124,38 @@ def publish_dispatch(args: argparse.Namespace) -> JsonObject:
     _record_publish_pair(repo, root, ledger, args.dispatch)
     with _ledger_lock(ledger):
         dispatch, batch, entry = _approved_publish(repo, root, args.dispatch)
-        try:
-            require_publish_destination(repo, root, dispatch, remote)
-        except CoordinatorError as exc:
-            stop_attention(repo, root, args.dispatch, exc, locked=True)
-            raise
         candidate = dispatch["candidate_commit"]
-        _require_release_boundaries(repo, root, batch, dispatch, candidate)
-        access = _publish_access(repo, root, dispatch, remote)
-        _push_candidate(repo, remote, candidate, dispatch["branch"])
-        report_path = _record_publication(
-            ledger, repo, root, batch, dispatch, entry, candidate, remote
+        branch = dispatch["branch"]
+        step = _PublishSteps(repo, dispatch)
+        step("system", f"Publish candidate {candidate[:12]} to {remote}/{branch}")
+        try:
+            try:
+                require_publish_destination(repo, root, dispatch, remote)
+            except CoordinatorError as exc:
+                stop_attention(repo, root, args.dispatch, exc, locked=True)
+                raise
+            step("tool", "release-gate")
+            _require_release_boundaries(repo, root, batch, dispatch, candidate)
+            step(
+                "tool-result",
+                f"accepted QA, the Release Gate and the hook boundary hold for {candidate[:12]}",
+            )
+            step("tool", "operation-access")
+            access = _publish_access(repo, root, dispatch, remote)
+            step("tool-result", f"push access to {remote} is proven")
+            step("tool", "git push")
+            _push_candidate(repo, remote, candidate, branch)
+            step("tool-result", f"{remote}/{branch} resolves to {candidate[:12]}")
+            report_path = _record_publication(
+                ledger, repo, root, batch, dispatch, entry, candidate, remote
+            )
+        except Exception as exc:
+            step("error", str(exc) or type(exc).__name__)
+            raise
+        step(
+            "result",
+            f"Published accepted QA candidate {candidate} to {remote}/{branch}; "
+            "the publication report is recorded",
         )
     return {
         "dispatch_id": dispatch["dispatch_id"],

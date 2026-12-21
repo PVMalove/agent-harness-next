@@ -217,6 +217,10 @@
 .ds-aa-step-meta b { font-weight: 600; }
 .ds-aa-step-text { color: var(--ds-fg); font-size: var(--ds-fs-2); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ds-aa-step-note .ds-aa-step-text { color: var(--ds-muted); font-size: var(--ds-fs-s); }
+/* An agent message and the outcome render their Markdown in the step's own type, without the help panel's frame. */
+.ds-aa-step-text .ds-md { padding: 0; color: inherit; font-size: inherit; line-height: inherit; white-space: normal; }
+.ds-aa-step-text .ds-md > :last-child { margin-bottom: 0; }
+.ds-aa-step-text .ds-md ul ul { margin: 2px 0 0; }
 .ds-aa-tool summary,
 .ds-aa-tool-head { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: var(--ds-fs-s); list-style: none; }
 .ds-aa-tool summary { cursor: pointer; }
