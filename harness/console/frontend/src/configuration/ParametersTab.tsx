@@ -113,7 +113,84 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
       return parsed !== undefined && jsonEqual(parsed, value) ? typed : outer;
     });
   }, [outer]);
-  return (
+  const [cardMode, setCardMode] = useState(false);
+  const [newItem, setNewItem] = useState("");
+  const items = Array.isArray(value) ? value.map(String) : [];
+  if (param.type === "array" && cardMode) {
+    const updateAt = (index: number, next: string) => {
+      const copy = [...items];
+      copy[index] = next;
+      const parsed = parse(copy.join("\n"));
+      if (parsed !== undefined) onChange(parsed);
+    };
+    const removeAt = (index: number) => {
+      const copy = items.filter((_, i) => i !== index);
+      const parsed = parse(copy.join("\n"));
+      if (parsed !== undefined) onChange(parsed);
+    };
+    const addItem = () => {
+      const trimmed = newItem.trim();
+      if (!trimmed) return;
+      const parsed = parse([...items, trimmed].join("\n"));
+      if (parsed !== undefined) {
+        onChange(parsed);
+        setNewItem("");
+      }
+    };
+    return (
+      <div className="ds-cf-ap-wrap">
+        <div className="ds-cf-ap-toolbar">
+          <span className="ds-cf-meta">{`${items.length}`}</span>
+          <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCardMode(false)}>
+            Текст
+          </button>
+        </div>
+        <div className="ds-cf-ap-list">
+          {items.map((item, index) => (
+            <div key={index} className="ds-cf-ap-card ds-cf-kv-card">
+              <div className="ds-cf-kv-row">
+                <input
+                  type="text"
+                  className="ds-input ds-cf-ctl ds-cf-ap-model"
+                  aria-label={`${label} #${index + 1}`}
+                  value={item}
+                  onChange={(event) => updateAt(index, event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="ds-cf-icon-btn"
+                  aria-label={`Удалить #${index + 1}`}
+                  onClick={() => removeAt(index)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="ds-cf-kv-add-one">
+          <input
+            type="text"
+            className="ds-input ds-cf-ctl"
+            aria-label={`${label} new item`}
+            placeholder="+"
+            value={newItem}
+            onChange={(event) => setNewItem(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addItem();
+              }
+            }}
+          />
+          <button type="button" className="ds-btn ds-btn-sm" disabled={!newItem.trim()} onClick={addItem}>
+            +
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const textarea = (
     <textarea
       className="ds-input ds-cf-ctl ds-cf-ctl-json"
       aria-label={label}
@@ -127,6 +204,18 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
         if (parsed !== undefined) onChange(parsed);
       }}
     />
+  );
+  if (param.type !== "array") return textarea;
+  return (
+    <div className="ds-cf-ap-wrap">
+      <div className="ds-cf-ap-toolbar">
+        <span className="ds-cf-meta">{`${items.length}`}</span>
+        <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCardMode(true)}>
+          Карточки
+        </button>
+      </div>
+      {textarea}
+    </div>
   );
 }
 
@@ -223,7 +312,7 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
       className="ds-input ds-cf-ctl ds-cf-ctl-text"
       aria-label={label}
       type="text"
-      placeholder={param.default === null ? t("не задано") : shown(param.default)}
+      placeholder={param.default === null ? "" : shown(param.default)}
       value={value === undefined ? "" : String(value)}
       onChange={(event) => onChange(event.target.value)}
     />
@@ -302,9 +391,11 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
               <button type="button" className="ds-btn ds-btn-sm" disabled={!recommendation} onClick={() => recommendation && onSet(recommendation.value)}>
                 {t("Принять рекомендацию")}
               </button>
-              <button type="button" className="ds-btn ds-btn-sm" disabled={param.default === null} onClick={() => onSet(param.default)}>
-                {t("По умолчанию")}
-              </button>
+              {param.default !== null && (
+                <button type="button" className="ds-btn ds-btn-sm" onClick={() => onSet(param.default)}>
+                  {t("По умолчанию")}
+                </button>
+              )}
             </span>
           </span>
         </div>

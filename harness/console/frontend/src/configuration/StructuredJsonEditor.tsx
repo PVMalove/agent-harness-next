@@ -121,6 +121,7 @@ export function ObjectJsonEditor({
     return (
       <div className="ds-cf-ap-wrap">
         <div className="ds-cf-ap-toolbar">
+          <span className="ds-cf-meta">{t("Полей: {count}", { count: Object.keys(value).length })}</span>
           <button
             type="button"
             className="ds-btn ds-btn-sm"
@@ -182,8 +183,11 @@ export function ObjectJsonEditor({
                       aria-expanded={isOpen}
                       onClick={() => setExpanded(isOpen ? null : key)}
                     >
-                      <b className="ds-cf-mono">{key}</b>
-                      <span className="ds-cf-meta">{summarizeEntry(entry)}</span>
+                      <span className="ds-cf-ap-chev" aria-hidden="true">▸</span>
+                      <span className="ds-cf-ap-toggle-text">
+                        <b className="ds-cf-mono">{key}</b>
+                        <span className="ds-cf-meta">{summarizeEntry(entry)}</span>
+                      </span>
                     </button>
                     <button
                       type="button"
