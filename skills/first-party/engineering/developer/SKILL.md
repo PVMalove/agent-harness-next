@@ -51,6 +51,24 @@ change outside its scope, ask the human; when no human can answer, report it as 
 Agree the requirement and the public seam with the human before the first test, then use `/tdd` at
 that seam. When the calling skill selected a test-author cycle, follow `../tdd/references/test-author.md`.
 
+## Changelog fragment
+
+Every ticket adds its changelog fragment `<fragments_dir>/<issue>.md` in the same diff as the
+change, unless it changes only documentation. `<fragments_dir>` is `release.fragments_dir` in
+`.harness/project.json`, `changelog.d` by default, and `<issue>` is the ticket number. The
+fragment starts with front matter that holds `bump` (`patch`, `minor` or `major`) and then
+`category` (`Breaking Changes`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or
+`Security`). After a blank line comes one changelog entry that ends with `(#<issue>)`. When
+`<fragments_dir>/README.md` exists, follow its format.
+
+A ticket that changes behavior for the user describes that change. A ticket without a visible effect,
+such as a refactoring or a test change, takes `bump: patch` and category `Changed`. A ticket that
+changes only documentation needs no fragment: every changed path is under `docs/` or `site/`, or is
+the root `README.md`, `CONTEXT.md` or `CONTEXT-MAP.md`. Markdown that agents read, such as skills,
+instructions and rules, is behavior, not documentation. Never edit the changelog
+(`release.changelog`, `CHANGELOG.md` by default) or the version in a version file: only a release
+cut changes them.
+
 ## Completion
 
 The work is complete when every acceptance criterion is implemented and its `Verify` command, the

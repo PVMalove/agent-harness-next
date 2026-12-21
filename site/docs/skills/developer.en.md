@@ -13,8 +13,19 @@ skill changes nothing and returns a report with a blocker that names it.
 The ticket's `## Relevant Files (Discovery Context)`, `## Contract touchpoints` and
 `## Out of scope` bound the change; a path outside them needs the human's approval. The work is
 complete when the `Verify` commands of the acceptance criteria, the targeted tests, and lint and
-typecheck from `qa_gate_commands` have run or are listed as unverified with the reason. The seam is agreed with the human before the first test, then the work goes through `/tdd`. The skill
-finishes with a human-readable report in the chat with five sections: changes, checks (each acceptance criterion with its `[R<n>]` IDs and `Verify` command, then other
+typecheck from `qa_gate_commands` have run or are listed as unverified with the reason. The seam is agreed with the human before the first test, then the work goes through `/tdd`.
+
+Every ticket adds the changelog fragment `<fragments_dir>/<issue>.md` (`release.fragments_dir`,
+`changelog.d` by default) in the same diff: front matter with `bump` and `category`, then one entry
+that ends with `(#<issue>)`. A ticket that changes behavior for the user describes that change; a
+ticket without a visible effect, such as a refactoring or a test change, takes `bump: patch` and
+category `Changed`. Only a ticket that changes nothing but documentation needs no fragment: every
+changed path is under `docs/` or `site/`, or is the root `README.md`, `CONTEXT.md` or
+`CONTEXT-MAP.md`. Markdown that agents read (skills, instructions, rules) is behavior, not
+documentation. The skill never edits `CHANGELOG.md` or the version in a version file: only a release
+cut changes them. This repository's CI rejects a ticket PR without a fragment or with such an edit.
+
+The skill finishes with a human-readable report in the chat with five sections: changes, checks (each acceptance criterion with its `[R<n>]` IDs and `Verify` command, then other
 commands; pass, fail or not run), unverified items, risks and blockers. The skill does not commit, push, open a PR, run code
 review or change tracker labels. In `/fast-implement` it runs the implementation steps, and
 `/fast-implement` keeps review, commit, push and the `/to-pull-requests` handoff. For a labeled afk
@@ -30,7 +41,10 @@ test-first, evidence), but the brief and the role manifest stay authoritative: t
 design replaces the agreement with the human, the role's machine-readable report replaces the chat
 report, and the commit plan decides commits. The skill grants no path, tool or approval. Without the
 installed skill, both commands refuse before any ledger or brief change; a worker that cannot read
-the file stops with `outcome: blocked` and the path in `blockers`. The role contract follows.
+the file stops with `outcome: blocked` and the path in `blockers`. The role applies the changelog
+fragment rule as the skill does: the fragment goes into the same diff as the change. When
+the fragment path is outside the brief's allowed paths, the worker does not write it and requests it
+through `scope_extension`. The role contract follows.
 
 Source: [`harness/orchestration/roles/developer.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/roles/developer.md) and the shared contract [`common.md`](https://github.com/PVMalove/agent-harness-next/blob/master/harness/orchestration/roles/common.md).
 
