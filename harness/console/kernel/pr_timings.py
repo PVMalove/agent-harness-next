@@ -231,6 +231,9 @@ def enrich_pr_timings(repo: Path, view: LedgerView) -> LedgerView:
     if bulk is None:
         return view
     by_branch, truncated = bulk
+    if not truncated:
+        # A complete answer proves that a branch it does not name has no PR.
+        by_branch = {branch: by_branch.get(branch, []) for branch in branches}
     return _apply_branch_prs(view, by_branch, truncated=truncated)
 
 

@@ -170,6 +170,31 @@ def _ledger(view: LedgerView, git: GitFacts) -> _Ledger:
     return _Ledger(view, payload)
 
 
+def _with_pr_timings(payload: JsonObject, view: LedgerView) -> JsonObject:
+    """The ledger payload with each batch's PR state, URL and creation date from `view`, so the
+    PR stage of «Ход работы» shows the PR the tracker confirms."""
+    found = {
+        batch.batch_id: {
+            "pr_state": batch.pr_state,
+            "pr_url": batch.pr_url,
+            "pr_created_at": batch.pr_created_at,
+        }
+        for batch in view.batches
+    }
+    batches = payload.get("batches")
+    if not isinstance(batches, list):
+        return payload
+    return {
+        **payload,
+        "batches": [
+            {**item, **found.get(str(item.get("batch_id")), {})}
+            if isinstance(item, dict)
+            else item
+            for item in batches
+        ],
+    }
+
+
 class ScreenService:
     """Serves the screen snapshots of one project."""
 
@@ -228,6 +253,7 @@ class ScreenService:
         self._read_pr_timings = pr_timings
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
+        # The tracker is asked at most once a minute, whatever the screen TTL.
         self._pr_view: _Source[LedgerView] = _Source(max(ttl, 60.0), clock)
         self._history: _Source[History] = _Source(ttl, clock)
         # The offline and the online report are separate checks; one never answers for the other.
@@ -330,7 +356,7 @@ class ScreenService:
 
         def build_derived() -> dict[str, object]:
             return {
-                "ledger": ledger.payload,
+                "ledger": _with_pr_timings(ledger.payload, kpi_view),
                 "lock": lock,
                 "kpi": pipeline_kpi(kpi_view).to_payload(),
                 "analytics": pipeline_analytics(kpi_view).to_payload(),

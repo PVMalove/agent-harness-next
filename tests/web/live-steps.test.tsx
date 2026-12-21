@@ -244,6 +244,45 @@ describe("the agent activity route", () => {
     expect(runtime.textContent).toBe("Claude Code");
   });
 
+  test("an agent message and the outcome show their Markdown as markup, never its signs", () => {
+    const { socket } = renderActivity();
+    answerSteps(socket, [
+      { kind: "output", text: "Первая строка\nвторая `строка`" },
+      {
+        kind: "result",
+        text: [
+          "I recommend `7784acd`.",
+          "",
+          "- **Verification:** `make lint` passed.",
+          "- **Defects:** none. Findings:",
+          "  - The skill wording contradicts step 5.1.",
+          "  - Three criteria stay unverified.",
+          "",
+          "```",
+          "make verify",
+          "```",
+          "<b>raw</b>",
+        ].join("\n"),
+      },
+    ]);
+    const chat = document.querySelector("#work-chat") as HTMLElement;
+    const message = chat.querySelector('.ds-aa-step[data-kind="output"] .ds-aa-step-text') as HTMLElement;
+    // A single line break inside a message stays a break.
+    expect(message.querySelector("br")).not.toBeNull();
+    expect(message.querySelector("code")!.textContent).toBe("строка");
+    const outcome = chat.querySelector('.ds-aa-step[data-kind="result"] .ds-aa-step-text') as HTMLElement;
+    expect(outcome.textContent).not.toMatch(/\*\*|`|^- /m);
+    expect([...outcome.querySelectorAll(":scope .ds-md > ul > li > b")].map((item) => item.textContent)).toEqual(["Verification:", "Defects:"]);
+    expect([...outcome.querySelectorAll("ul ul > li")].map((item) => item.textContent)).toEqual([
+      "The skill wording contradicts step 5.1.",
+      "Three criteria stay unverified.",
+    ]);
+    expect(outcome.querySelector("pre code")!.textContent).toBe("make verify");
+    // Raw HTML stays text: the renderer makes elements only.
+    expect(outcome.querySelectorAll("b")).toHaveLength(2);
+    expect(outcome.textContent).toContain("<b>raw</b>");
+  });
+
   test("a tool result that is a unified diff marks its added, deleted and hunk lines", () => {
     const { socket } = renderActivity();
     answerSteps(socket, [
@@ -454,6 +493,23 @@ describe("the agent activity route", () => {
     expect(badge("Коммиты")).toBe("3");
     answerScreen(socket, "batch.commits", COMMITS);
     expect(count("context_package.map")).toBe(before.map + 1);
+  });
+
+  test("the PR stage is done only for a PR the tracker found; a missing or unknown one is not started", () => {
+    const { socket } = renderActivity();
+    const withPr = (pr_state: string) => ({
+      ...ORCH,
+      ledger: { ...ORCH.ledger, batches: [{ ...ORCH.ledger.batches[0], batch_id: "batch-885", pr_state }] },
+    });
+    const pr = () => document.querySelector('#work-route [data-step="PR"]') as HTMLElement;
+    answerScreen(socket, "orchestration.snapshot", withPr("unknown"));
+    expect([pr().getAttribute("data-state"), pr().querySelector(".ds-sr")!.textContent]).toEqual(["pending", " · Не начат"]);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Обновить" })));
+    answerScreen(socket, "orchestration.snapshot", withPr("missing"));
+    expect([pr().getAttribute("data-state"), pr().querySelector(".ds-sr")!.textContent]).toEqual(["pending", " · Не открыт"]);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Обновить" })));
+    answerScreen(socket, "orchestration.snapshot", withPr("found"));
+    expect([pr().getAttribute("data-state"), pr().querySelector(".ds-sr")!.textContent]).toEqual(["done", " · Открыт"]);
   });
 
   test("the session route names each stage's state; the batch chronology is a tab, newest first", () => {
@@ -993,7 +1049,9 @@ describe("the trash icon of a batch header (#1355)", () => {
     const chat = document.querySelector("#work-chat") as HTMLElement;
     const outputs = [...chat.querySelectorAll('.ds-aa-step[data-kind="output"]')];
     expect(outputs).toHaveLength(1);
-    expect(outputs[0]!.querySelector(".ds-aa-step-text")!.textContent).toBe("Отчёт `code-review` готов.");
+    // The session thread renders the message's Markdown: the backticks become a code element.
+    expect(outputs[0]!.querySelector(".ds-aa-step-text")!.textContent).toBe("Отчёт code-review готов.");
+    expect(outputs[0]!.querySelector(".ds-aa-step-text code")!.textContent).toBe("code-review");
     const arg = chat.querySelector('.ds-aa-step[data-kind="tool"] .ds-aa-arg') as HTMLElement;
     expect(arg.textContent).toBe("completed");
     sessionTab("События");
