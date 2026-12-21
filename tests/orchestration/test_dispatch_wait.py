@@ -73,6 +73,7 @@ def test_wait_dispatch_returns_startup_failed_when_supervised_worker_exits_befor
     assert startup["worker_state"] == "stopped"
 
 
+@pytest.mark.fmea
 def test_wait_dispatch_returns_immediately_when_supervised_worker_exits_without_report(
     repo: Supervised,
 ) -> None:

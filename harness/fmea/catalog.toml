@@ -715,3 +715,12 @@ detection = "the clean-room project_hooks step checks the exit code of record-qa
 recovery = "resolve python3 before python in the qa-gate hooks (or provide python in the QA image) and retry the QA run"
 test = "tests/scripts/test_qa_gate_record.py::test_record_hook_writes_the_marker_when_path_offers_only_python3"
 residual_risk = "a QA image without any Python 3 interpreter still fails the hooks"
+
+[[failure_mode]]
+id = "3287f3a2-300d-42e7-8056-5344d2d22cd3"
+title = "dispatch-wait-ignores-supervised-exit"
+mode = "dispatch wait spins until --timeout and returns event=timeout after a supervised worker exits without a report, because the observed execution is not passed to assess_startup and a dispatch blocked as worker-exited-without-report yields no wait event"
+detection = "wait_dispatch passes the observed execution from execution_reaction.observe into assess_startup, and returns startup_failed or worker_exited_without_report as soon as a supervised dispatch exits without a report"
+recovery = "inspect dispatch status --dispatch <id> and the execution stderr.log, fix the worker startup or runtime failure, then recover the batch with batch resume-stop or batch rewind before retrying"
+test = "tests/orchestration/test_dispatch_wait.py::test_wait_dispatch_returns_immediately_when_supervised_worker_exits_without_report"
+residual_risk = "a runtime that cannot observe an exited process (execution state unknown) still waits until startup_timeout or stale_dispatch_seconds"
