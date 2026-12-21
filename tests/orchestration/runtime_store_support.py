@@ -902,10 +902,14 @@ HOOKS = ROOT / "harness" / "project" / "hooks"
 
 def install_project_hooks(project: Path) -> Path:
     """The project hooks and the Claude Code settings of the template in ``project``: the files
-    ``harness init`` installs into ``.claude/``; the settings document."""
+    ``harness init`` installs into ``.claude/``, and ``.harness/health/runtime_build.py`` that the
+    ``runtime-autostart`` hook loads; the settings document."""
     shutil.copytree(
         HOOKS, project / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__")
     )
+    health = project / ".harness" / "health"
+    health.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "harness" / "health" / "runtime_build.py", health / "runtime_build.py")
     settings = project / ".claude" / "settings.local.json"
     shutil.copyfile(ROOT / "harness" / "project" / "settings.local.json.tmpl", settings)
     return settings
