@@ -10,7 +10,7 @@ This directory is a short static memory of the harness. Each document records th
 - [developer](developer.md#developer_1) — implementation of an agreed change with a report on changes, checks and risks
 - [grill-me](grill-me.md), [grilling](grilling.md), [grill-with-docs](grill-with-docs.md)
 - [to-spec](to-spec.md), [publish-epic](publish-epic.md), [to-tickets](to-tickets.md), [to-guide](to-guide.md)
-- [implement](implement.md), [fast-implement](fast-implement.md), [code-review](code-review.md), [qa-gate](qa-gate.md), [to-pull-requests](to-pull-requests.md), [release](release.md)
+- [implement](implement.md), [fast-implement](fast-implement.md), [code-review](code-review.md), [qa-gate](qa-gate.md), [to-pull-requests](to-pull-requests.md), [release](release.md), [fix-bug](fix-bug.md)
 - [start-project](start-project.md), [integrate-project](integrate-project.md), [setup-labels](setup-labels.md), [delivery-stats](delivery-stats.md)
 
 ## Pipeline roles

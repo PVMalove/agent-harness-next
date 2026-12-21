@@ -1250,6 +1250,23 @@ accept`, or `batch auto-decide --ticket-rca-file <path>` under the conditions of
 No `developer` dispatch exists for a bugfix batch before that decision, and its first developer
 starts at the diagnostician's commit.
 
+After `developer`, the bugfix stages run in a fixed order (#1542): `developer` → `code-review` →
+`changelog` → `qa` → `publish`. An accepted writer work report moves the stage to `code-review`, an
+accepted code review to `changelog`, and an accepted QA to `publish`; a decision that routes to
+`developer-retry` rewinds the stage to `developer` with the decision's approver and note. The stage
+gates each dispatch: a writer `work` dispatch needs `developer`, `code-review` needs `code-review`,
+`qa` needs `qa` and the writer `publish` needs `publish`. So the code review is never skipped, and QA
+never runs before the changelog fragment. At the stage `changelog` the coordinator runs
+`batch changelog --batch <id> [--entry-file <path>]`. The command stops when the version files are
+ambiguous or diverge, or when the reviewed candidate edits `CHANGELOG.md` or a version. Otherwise it
+writes `<fragments_dir>/<ticket>.md` with `bump: patch` and `category: Fixed`, from `--entry-file`
+or from the candidate's own fragment; the entry ends with `(#<ticket>)`. It commits only that file
+on top of the reviewed candidate, unless the candidate already holds the same bytes. The command
+records the link in `bugfix_changelogs` and moves the stage to `qa`. The fragment commit is a carried
+candidate, as a rebased one is: it becomes the latest developer candidate, and the accepted review of
+the reviewed candidate covers it. The coordinator then assesses the risk of the new candidate and
+dispatches QA.
+
 A `rebaser` dispatch exists only while `next_action` is `rebase`: after an accept or retry that took
 the `rebase` route. It works in the issue worktree from the latest accepted candidate, adds no
 commit of its own, and returns the batch to risk assessment and QA (ADR 0034).

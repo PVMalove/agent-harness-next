@@ -105,7 +105,7 @@ from harness.orchestration.ledger.lifecycle import (
     LifecycleLedger,
 )
 from harness.orchestration.ledger.recovery_chain import active_dispatches
-from harness.orchestration.workflow import carried_items, conditions
+from harness.orchestration.workflow import bugfix, carried_items, conditions
 from harness.orchestration.workflow import commit_plan as plan_rules
 from harness.orchestration.workflow import delta_review
 from harness.orchestration.workflow import resolver as resolver_route
@@ -1299,6 +1299,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             if role_name in BATCH_WRITER_ROLES and purpose == "work"
             else None
         )
+        if refusal is None:
+            refusal = bugfix.stage_gate(batch, role_name, purpose, writer_role)
         if refusal is not None:
             raise CoordinatorError(refusal[0], remedy=refusal[1])
         role, ceiling, profile_id, model, effort, transport, resolved_runtime = (
@@ -1439,10 +1441,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     remedy=INTERNAL_INVARIANT_REMEDY,
                 )
             if risk["review_required"]:
-                # A candidate an accepted rebase carried keeps the review of its origin (#1010).
+                # A candidate an accepted rebase (#1010) or the bugfix changelog stage (#1542)
+                # carried keeps the review of its origin.
                 reviewed = {
                     candidate,
-                    *rebaser.rebased_origins(batch, cast(str, candidate)),
+                    *rebaser.carried_origins(batch, cast(str, candidate)),
                 }
                 accepted_review = any(
                     item.get("role") == "code-review"
