@@ -204,6 +204,22 @@ def test_release_opens_the_pr_only_after_a_separate_second_yes() -> None:
     assert text.index("second, separate confirmation") < text.index("gh pr create")
 
 
+def test_release_pr_title_is_exactly_the_ticket_title_that_ci_recognizes() -> None:
+    pr = _section(SKILL, "5. Confirm and open the release PR")
+    assert "exactly the ticket title" in pr
+    assert "`Выпуск vX.Y.Z`" in pr
+    assert "no prefix" in pr
+    assert "--title 'Release vX.Y.Z'" not in pr
+    assert "--title '<ticket-title>'" in pr
+    assert "--title '<title>' --label pr::ticket" not in pr
+    for page in ("site/docs/skills/release.md", "site/docs/skills/release.en.md"):
+        assert "<ticket-title>" in (ROOT / page).read_text(encoding="utf-8"), page
+    releases_ru = " ".join((ROOT / "site/docs/agents/releases.md").read_text(encoding="utf-8").split())
+    assert "Заголовок PR выпуска в точности совпадает с заголовком тикета" in releases_ru
+    releases_en = " ".join((ROOT / "site/docs/agents/releases.en.md").read_text(encoding="utf-8").split())
+    assert "The release PR title is exactly the ticket title" in releases_en
+
+
 def test_release_requires_a_full_run_on_the_final_sha_before_merge() -> None:
     full = _section(SKILL, "6. Require the full run before merge")
     assert "`/qa-gate`" in full
