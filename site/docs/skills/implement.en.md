@@ -627,6 +627,13 @@ python .harness/orchestration/coordinator.py worktree create --repo . \
 harness worktree-venv . .harness/.sandboxes/worktrees/issue-<ID>-<slug>
 ```
 
+- On a GitHub tracker, first create the branch as a linked branch of the ticket, so every PR from it
+  appears in the ticket's Development section: run `gh issue develop <ID> --name
+  feature/issue-<ID>-<slug> --base <integration-branch>`, then `git fetch origin
+  feature/issue-<ID>-<slug>`, and pass `--base origin/feature/issue-<ID>-<slug>` to `worktree create`.
+  If `gh issue develop` refuses because the branch already exists, keep the branch, use the commands
+  above, and tell the developer that the ticket is not linked to it.
+
 - `worktree create` asks `harness-runtime` to run `git worktree add --no-track -b <branch> <path> <base>`. The runtime works outside the agent sandbox. The sandbox mounts `.git/worktrees` read-only, so the coordinator's own `git worktree add` stops half done there. The default path is `.harness/.sandboxes/worktrees/<last branch segment>`; the runtime refuses a path outside that directory. A repeated command answers `"created": false`. `worktree remove --path <worktree>` removes a clean managed worktree the same way and keeps its branch.
 - If the runtime answers `protocol_unsupported` or `unknown_operation`, it is older than this command. Update and restart `harness-runtime`, or ask the developer to run `git worktree add --no-track -b feature/issue-<ID>-<slug> .harness/.sandboxes/worktrees/issue-<ID>-<slug> origin/<integration-branch>` in a terminal outside the sandbox.
 

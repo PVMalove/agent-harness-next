@@ -623,6 +623,13 @@ python .harness/orchestration/coordinator.py worktree create --repo . \
 harness worktree-venv . .harness/.sandboxes/worktrees/issue-<ID>-<slug>
 ```
 
+- Если трекер — GitHub, сначала создайте ветку как связанную ветку тикета, чтобы каждый PR из неё
+  попадал в раздел Development тикета: выполните `gh issue develop <ID> --name
+  feature/issue-<ID>-<slug> --base <integration-branch>`, затем `git fetch origin
+  feature/issue-<ID>-<slug>` и передайте в `worktree create` параметр `--base origin/feature/issue-<ID>-<slug>`.
+  Если `gh issue develop` отказывает, потому что ветка уже есть, оставьте ветку, выполните команды
+  выше и сообщите разработчику, что тикет к ней не привязан.
+
 - `worktree create` просит `harness-runtime` выполнить `git worktree add --no-track -b <branch> <path> <base>`. Runtime работает вне песочницы агента. Песочница монтирует `.git/worktrees` только для чтения, поэтому собственный `git worktree add` coordinator останавливается там на полпути. Путь по умолчанию — `.harness/.sandboxes/worktrees/<последний сегмент ветки>`; путь вне этого каталога runtime отклоняет. Повторная команда отвечает `"created": false`. `worktree remove --path <worktree>` так же удаляет чистое управляемое worktree и сохраняет его ветку.
 - Если runtime отвечает `protocol_unsupported` или `unknown_operation`, он старше этой команды. Обновите и перезапустите `harness-runtime` или попросите разработчика выполнить `git worktree add --no-track -b feature/issue-<ID>-<slug> .harness/.sandboxes/worktrees/issue-<ID>-<slug> origin/<integration-branch>` в терминале вне песочницы.
 
