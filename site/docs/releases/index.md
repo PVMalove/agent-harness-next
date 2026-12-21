@@ -11,6 +11,33 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.3.0, 21 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 5 · Изменено: 2 · Исправлено: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.3.0">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: архитектор и разработчик получают библиотеку инженерных стандартов для Python и C# с локальным гибридным поиском Standards RAG и настройкой `standards_rag`. Экран «Настройки» веб-консоли получил визуальные редакторы и ресайз панелей, а `ContextPackage` ранжирует стартовые файлы по полезности при превышении потолка.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Библиотека инженерных стандартов]:** Добавлены пакеты нормативных стандартов (`standards-core`, `standards-python`, `standards-csharp`), валидируемый конфиг `.harness/standards.json`, локальные переопределения `replace`/`extend`, детерминированный слот стандартов в `ContextPackage` с проекцией по ролям (`architect`, `developer`, `code-review`, `test-author`) и локальный гибридный Standards RAG (SQLite FTS5 + ONNX `intfloat/multilingual-e5-small`, `rag_lock.json`, команды `standards search`, `rag-install`, `eval`, `index --rebuild-cache`, неблокирующие проверки `standards.rag` и `standards.rag_model`). (#1462, #1467, #1557)
+    - **[Настройки standards_rag]:** В `harness/project/project.schema.json`, `validate_project_json` и мастер настроек веб-консоли добавлена опциональная секция `standards_rag` (`enabled`, `top_k`, `min_recall_at_5`, `max_noise_ratio`). (#1566)
+    - **[Визуальные редакторы и ресайз в «Настройках»]:** Добавлены визуальный редактор `AssignmentPlansEditor` для `assignment_plans`, единый `ObjectJsonEditor` для всех `object`-блоков (`extensions`, `provider_profiles` и др.) с переключателем `JSON`, карточный режим **«Карточки» / «Текст»** для списков, а также перетаскиваемые разделители ширины дерева JSON-структуры, предпросмотра JSON и высоты ИИ-чата с сохранением в `localStorage`. (#1566)
+    - **[Исполнитель на доске задач и спиннеры]:** На карточках и в модальном окне доски задач отображается логин `assignee` (GitHub/GitLab); кнопки обновления и проверки по всей консоли переведены на `RefreshButton` со спиннером. (#1566)
+    - **[Документация site/]:** Добавлен отдельный раздел «Библиотека инженерных стандартов для архитектора и разработчика» (RU/EN) и описание новых возможностей веб-консоли. (#1566)
+
+    **Изменено**
+
+    - **[Оценка полезности стартовых файлов]:** При превышении потолка `max_starting_files` `ContextPackage` ранжирует файлы по детерминированной шкале `1..10` (`score_starting_file`), отдавая приоритет рабочему коду перед `__init__.py` и lock-файлами; когда все seeds помещаются, их исходный порядок сохраняется. (#1467, #1557)
+    - **[Единообразие и i18n экрана «Настройки»]:** Убраны пустые подписи `умолч: —` и неактивная кнопка «По умолчанию» при `default === null`, сужен зазор между настройками и ИИ-чатом, выровнены панели инструментов и добавлены английские переводы в `ds.en.json`. (#1566)
+
+    **Исправлено**
+
+    - **[Лог Antigravity в «Ходе работы»]:** Antigravity отображается как структурированный источник в легенде (`Claude Code, Antigravity: структура`), последовательные потоковые `output`-чанки склеиваются в один читаемый блок, а дублирующий префикс инструмента (`read_file: completed`) сокращается. (#1566)
+    - **[Аналитика «PR в день»]:** В экране оркестрации данные PR обогащаются кешированными bulk-запросами к трекеру (`enrich_pr_timings`, кеш 60 с) с дедупликацией по `pr_url`, и совмещены с фоновым `asyncio.to_thread(build_derived)`. (#1566)
+    - **[Ложный auto-retry на чистом code-review]:** Отчёт `code-review` с `recommendation: "accept"` и только `info`-замечаниями больше не запускает автоматический `developer-retry`. (#1555)
+
 ## v2.2.3, 15 декабря 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Добавлено: 3 · Изменено: 4 · Исправлено: 13 · Безопасность: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.3">Открыть на GitHub</a></p>

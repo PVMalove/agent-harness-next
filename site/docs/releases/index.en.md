@@ -11,6 +11,33 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.3.0 — 21 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 5 · Changed: 2 · Fixed: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.3.0">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: the architect and the developer get a library of engineering standards for Python and C# with local hybrid Standards RAG search and the `standards_rag` setting. The web console "Settings" screen gets visual editors and resizable panels, and `ContextPackage` ranks starting files by usefulness when they exceed the ceiling.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[Engineering standards library]:** Normative standards packs (`standards-core`, `standards-python`, `standards-csharp`) are added, together with the validated `.harness/standards.json` config, local `replace`/`extend` overrides, a deterministic standards slot in `ContextPackage` projected by role (`architect`, `developer`, `code-review`, `test-author`) and a local hybrid Standards RAG (SQLite FTS5 + ONNX `intfloat/multilingual-e5-small`, `rag_lock.json`, the commands `standards search`, `rag-install`, `eval`, `index --rebuild-cache`, and the non-blocking checks `standards.rag` and `standards.rag_model`). (#1462, #1467, #1557)
+    - **[standards_rag settings]:** `harness/project/project.schema.json`, `validate_project_json` and the web console settings wizard get the optional `standards_rag` section (`enabled`, `top_k`, `min_recall_at_5`, `max_noise_ratio`). (#1566)
+    - **[Visual editors and resizing in "Settings"]:** The visual `AssignmentPlansEditor` for `assignment_plans`, a single `ObjectJsonEditor` with a `JSON` toggle for every `object` block (`extensions`, `provider_profiles` and others), a **"Cards" / "Text"** card mode for lists, and draggable dividers for the width of the JSON structure tree and JSON preview and the height of the AI chat, saved in `localStorage`, are added. (#1566)
+    - **[Assignee on the task board and spinners]:** Task board cards and the task modal show the `assignee` login (GitHub/GitLab); refresh and check buttons across the console now use `RefreshButton` with a spinner. (#1566)
+    - **[site/ documentation]:** A separate section "Engineering standards library for the architect and the developer" (RU/EN) and a description of the new web console features are added. (#1566)
+
+    **Changed**
+
+    - **[Starting file usefulness score]:** When `max_starting_files` is exceeded, `ContextPackage` ranks files on a deterministic `1..10` scale (`score_starting_file`) and prefers working code over `__init__.py` and lock files; when all seeds fit, their original order is kept. (#1467, #1557)
+    - **[Consistent and localized "Settings" screen]:** Empty `умолч: —` captions and the inactive "Default" button for `default === null` are removed, the gap between the settings and the AI chat is narrowed, toolbars are aligned, and English translations are added to `ds.en.json`. (#1566)
+
+    **Fixed**
+
+    - **[Antigravity log in "Progress"]:** Antigravity is shown as a structured source in the legend (`Claude Code, Antigravity: структура`), consecutive streamed `output` chunks are merged into one readable block, and the duplicated tool prefix (`read_file: completed`) is shortened. (#1566)
+    - **["PRs per day" analytics]:** The orchestration screen enriches PR data with cached bulk tracker requests (`enrich_pr_timings`, 60 s cache) deduplicated by `pr_url`, combined with the background `asyncio.to_thread(build_derived)`. (#1566)
+    - **[False auto-retry on a clean code-review]:** A `code-review` report with `recommendation: "accept"` and only `info` findings no longer starts an automatic `developer-retry`. (#1555)
+
 ## v2.2.3 — 15 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 3 · Changed: 4 · Fixed: 13 · Security: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.3">Open on GitHub</a></p>
