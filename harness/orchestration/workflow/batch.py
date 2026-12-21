@@ -102,6 +102,7 @@ from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import bugfix
 from harness.orchestration.workflow import supersede
 from harness.orchestration.workflow.batch_progress import batch_progress
+from harness.orchestration.workflow.bugfix_target import bugfix_target_preflight
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
 from harness.orchestration.workflow.approval import (
     _approval,
@@ -432,6 +433,8 @@ def preflight_batch(args: argparse.Namespace) -> JsonObject:
             "ticket must be a non-empty string",
             remedy="pass a non-empty --ticket",
         )
+    # Issue #1542: the bugfix target stops on a label or an epic before the scope is estimated.
+    target = bugfix_target_preflight(args)
     definition_of_done = _strings(
         getattr(args, "definition_of_done", None), "definition_of_done"
     )
@@ -452,6 +455,8 @@ def preflight_batch(args: argparse.Namespace) -> JsonObject:
     )
     if getattr(args, "writer_role", None) is not None:
         result["writer_role"] = role
+    if target is not None:
+        result["bugfix_target"] = target
     # Issue #1330: a test of an expected module that the scope leaves out is the most frequent
     # path a batch later has to be extended with; name it before the batch is planned.
     if allowed_paths:

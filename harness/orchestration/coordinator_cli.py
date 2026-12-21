@@ -388,6 +388,19 @@ def build_parser(
     batch_preflight.add_argument("--expected-service", action="append")
     batch_preflight.add_argument("--expected-changed-lines", type=int)
     batch_preflight.add_argument("--expected-context-tokens", type=int)
+    batch_preflight.add_argument(
+        "--kind",
+        choices=defaults.BATCH_KINDS,
+        help="bugfix: also choose the bugfix target from --ticket-file and --bugfix-target",
+    )
+    batch_preflight.add_argument(
+        "--bugfix-target",
+        help="the /fix-bug --target request: hotfix, hotfix=<X.Y> or integration=<branch>",
+    )
+    batch_preflight.add_argument(
+        "--ticket-file",
+        help="JSON snapshot of the bug ticket, its parent epic and the open status::specs epics",
+    )
     batch_preflight.set_defaults(handler=handlers.preflight_batch)
     approve = batch_commands.add_parser("approve")
     _common(approve)
