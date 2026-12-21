@@ -77,6 +77,7 @@ class TrackerTicket:
     pr: PullRef | None = None
     # The tracker stopped before the end of the body or of the native blocker list.
     blockers_truncated: bool = False
+    assignee: str | None = None
 
 
 @dataclass(frozen=True)
@@ -759,6 +760,9 @@ def build_board_payload(
             "batch_state": stage.batch_state if stage else None,
             "dispatch": stage.role if stage else None,
             "dispatch_state": stage.dispatch_state if stage else None,
+            "assignee": own.text(ticket.assignee, LABEL_BYTES)
+            if ticket.assignee
+            else None,
         }
         card["moves"] = _moves(card, blockers, stage)
         card["prompt"] = agent_prompt(

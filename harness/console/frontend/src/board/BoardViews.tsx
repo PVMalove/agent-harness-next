@@ -214,6 +214,11 @@ function Card({
           {kind}
         </span>
         <DispatchTag card={card} />
+        {card.assignee && (
+          <span className="ds-bd-tag ds-bd-assignee" data-assignee={card.assignee}>
+            @{card.assignee}
+          </span>
+        )}
         {!card.closed && card.open_blockers > 0 && (
           <span className="ds-bd-tag ds-bd-blocked" title={t("блокеров: {count}", { count: card.open_blockers })}>
             <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />
