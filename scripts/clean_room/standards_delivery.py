@@ -21,7 +21,7 @@ from scripts.clean_room.support import (
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _health_json_any_exit(repo: Path, *extra_args: str) -> dict[str, object]:

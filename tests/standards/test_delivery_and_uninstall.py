@@ -70,7 +70,7 @@ def _run_harness(*args: str, cwd: Path | None = None) -> subprocess.CompletedPro
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _local_extend_text(base_sha: str, *, inline: bool = False) -> str:
