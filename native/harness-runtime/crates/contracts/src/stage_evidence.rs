@@ -34,6 +34,8 @@ vocabulary! {
         FailedOnly => "failed-only",
         #[serde(rename = "ticket-diff")]
         TicketDiff => "ticket-diff",
+        #[serde(rename = "ticket-impact")]
+        TicketImpact => "ticket-impact",
     }
 }
 
