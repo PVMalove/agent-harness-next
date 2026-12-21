@@ -28,13 +28,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DESCRIPTION_LIMIT = 500
 # Budgets of F6. Raising one is a deliberate, reviewable edit of this constant.
 # Model-invoked first-party descriptions load into every session; 1445 is their total at
-# 38789a0f (docs/tasks/release-skills-audit-epic-closeout/baseline.md, before the audit 1398).
-MODEL_INVOKED_BUDGET = 1445
+# 38789a0f (docs/tasks/release-skills-audit-epic-closeout/baseline.md, before the audit 1398);
+# #1465 adds the 91-character description of the standards router skill (+70 over 1445).
+MODEL_INVOKED_BUDGET = 1515
 # All first-party rows of skills/REGISTRY.md: 3348 before the skills audit (9bbaa9e5^), 5452 at
 # 38789a0f, 5566 after the epic #846 description rewrites; #1249 adds the 225 characters of the
 # first-party setup-matt-pocock-skills override, whose vendor row was not counted; #1541 adds the
-# 351 characters of the release row; #1542 adds the 417 characters of the fix-bug row.
-REGISTRY_BUDGET = 6559
+# 351 characters of the release row; #1542 adds the 417 characters of the fix-bug row; #1465 adds
+# the standards router skill (+69).
+REGISTRY_BUDGET = 6628
 
 INVOCATION_START = re.compile(
     r"^(?:Use|Run)(?:\s+(?:it|this skill))?\s+"

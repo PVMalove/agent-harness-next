@@ -118,6 +118,9 @@ _LABELS = {
     "mattpocock-suite": "Upstream — полный закреплённый набор скиллов",
     "engineering-suite": "Workflow — задачи, QA и ручная настройка project.json",
     "backend-orchestration": "Backend — workflow и роли; добавляет orchestration.json",
+    "standards-core": "Стандарты — архитектура, общие стандарты и шаблоны",
+    "standards-python": "Стандарты Python — нормы Python поверх standards-core",
+    "standards-csharp": "Стандарты C# — нормы C# поверх standards-core",
 }
 
 
@@ -150,6 +153,9 @@ _DETAILS = {
     "mattpocock-suite": "Полный закреплённый upstream-набор скиллов. Не содержит workflow project.json; подходит, когда нужны только скиллы.",
     "engineering-suite": "Workflow задач, QA и code-review; создаёт project.json. Нужен для мастера project.json; без ролей оркестрации.",
     "backend-orchestration": "Всё из workflow плюс роли и координатор; добавляет orchestration.json. Выбирайте для backend-проекта с автоматизацией этапов.",
+    "standards-core": "Устанавливает базовые стандарты и шаблоны в .harness/standards/, а схему в .harness/standards.schema.json.",
+    "standards-python": "Расширяет standards-core стандартами Python в .harness/standards/python/.",
+    "standards-csharp": "Расширяет standards-core стандартами C# в .harness/standards/csharp/.",
 }
 
 

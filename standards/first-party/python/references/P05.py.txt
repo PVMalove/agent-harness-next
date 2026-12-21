@@ -1,0 +1,15 @@
+from sqlalchemy import select
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+class Base(DeclarativeBase):
+    pass
+
+class Item(Base):
+    __tablename__ = "item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+
+async def read_name(session, item_id):
+    stmt = select(Item).where(Item.id == item_id).execution_options(populate_existing=True)
+    row = await session.scalar(stmt)
+    return None if row is None else row.name

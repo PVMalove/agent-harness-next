@@ -364,6 +364,7 @@ jobs:
             --pytest-target tests/core --pytest-target tests/health
             --pytest-target tests/console --pytest-target tests/reporting
             --pytest-target tests/test_author --pytest-target tests/fmea
+            --pytest-target tests/standards
           junit: .harness/.sandboxes/logs/junit-Linux-unit.xml
           requires-runtime: "true"
 

@@ -1148,5 +1148,16 @@
   "Выбор пары": "Pair selection",
   "нужен": "required",
   "записан": "recorded",
-  "пара не записана": "pair not recorded"
+  "пара не записана": "pair not recorded",
+  "Визуальный режим": "Visual mode",
+  "Ролей: {count}": "Roles: {count}",
+  "Полей: {count}": "Fields: {count}",
+  "Карточки": "Cards",
+  "Текст": "Text",
+  "ключ": "key",
+  "значение": "value",
+  "Изменить высоту ИИ-чата": "Resize AI chat height",
+  "Изменить ширину дерева JSON-структуры": "Resize JSON tree width",
+  "Изменить ширину предпросмотра JSON": "Resize JSON preview width",
+  "Потяните, чтобы изменить размер блоков": "Drag to resize panels"
 }

@@ -1,0 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+public sealed record DueBefore(DateTimeOffset Cutoff);
+public static class InvoiceQueries
+{
+    public static Task<List<Guid>> Due(OrdersDb db, Guid tenant, DueBefore spec, CancellationToken ct) =>
+        db.Invoices.AsNoTracking().Where(x => x.Tenant == tenant && x.Due < spec.Cutoff && !x.Paid)
+            .OrderBy(x => x.Due).ThenBy(x => x.Id).Take(100).Select(x => x.Id).ToListAsync(ct);
+}

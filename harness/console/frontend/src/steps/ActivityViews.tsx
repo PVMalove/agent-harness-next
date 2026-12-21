@@ -164,12 +164,16 @@ export function ranMinutes(entry: RosterDispatch, now: number): number | null {
 
 
 /** The runtime names of the console; another runtime keeps its own id. */
-export const RUNTIME_NAMES: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
+export const RUNTIME_NAMES: Readonly<Record<string, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
 export const runtimeName = (runtime: string): string => RUNTIME_NAMES[runtime] ?? runtime;
-/** Whether a runtime's log carries structure: Claude Code logs do, a Codex log is a plain tail.
-    null for a runtime whose log kind the console does not know. */
+/** Whether a runtime's log carries structure: Claude Code and Antigravity logs emit structured
+    JSON events, a Codex log is a plain tail. null for an unknown runtime. */
 export const runtimeSource = (runtime: string): "structured" | "plain" | null =>
-  runtime === "claude" ? "structured" : runtime === "codex" ? "plain" : null;
+  runtime === "claude" || runtime === "antigravity" ? "structured" : runtime === "codex" ? "plain" : null;
 
 /** The one no-data token: a muted caption-size word, the reason in its tooltip. */
 export function NoData({ why }: { why?: string }) {
@@ -228,7 +232,9 @@ export function SessionRoute({
     const state: StageState = !entry ? "pending" : sessionStatus(entry) === "running" ? "current" : "done";
     return { name, state, entry, self: onStage(name, roles, session), label: entry ? stateText(entry.state) : t("Не начат") };
   });
-  steps.push({ name: "PR", state: prState ? "done" : "pending", entry: undefined, self: false, label: prState ? stateText(prState) : t("Не начат") });
+  // Only a PR the tracker found passes the stage; a missing one is not open, an unknown one unchecked.
+  const prLabel = prState === "found" ? t("Открыт") : prState === "missing" ? t("Не открыт") : t("Не начат");
+  steps.push({ name: "PR", state: prState === "found" ? "done" : "pending", entry: undefined, self: false, label: prLabel });
   // No stage works and the session waits: its own stage is the current one, in the warning tone.
   const waiting = !steps.some((step) => step.state === "current") && sessionStatus(session) === "awaiting";
   const shown = steps.map((step) => ({

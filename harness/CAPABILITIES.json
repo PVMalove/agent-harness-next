@@ -103,8 +103,35 @@
       "orchestration.example.json",
       "adapters",
       "context_builder",
+      "standards",
       "container",
       "project/instructions/container-executor.md"
+    ]
+  },
+  "standards-core": {
+    "skills": ["first-party/engineering/standards"],
+    "description": "Opt-in normative standards core: architecture, common technology standards, templates, and standards.schema.json.",
+    "standards": [
+      "first-party/architecture",
+      "first-party/common",
+      "first-party/_templates"
+    ],
+    "resources": [
+      "project/standards.schema.json"
+    ]
+  },
+  "standards-python": {
+    "description": "Opt-in Python normative standards extending standards-core.",
+    "extends": "standards-core",
+    "standards": [
+      "first-party/python"
+    ]
+  },
+  "standards-csharp": {
+    "description": "Opt-in C# normative standards extending standards-core.",
+    "extends": "standards-core",
+    "standards": [
+      "first-party/csharp"
     ]
   }
 }

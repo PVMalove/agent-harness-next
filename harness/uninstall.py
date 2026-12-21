@@ -26,6 +26,7 @@ from harness.health.project_files import (
     HOOK_POLICY_REL,
     LOCK_REL,
     REGISTRY_REL,
+    STANDARDS_INDEX_REL,
 )
 
 PACKAGE = Path(__file__).resolve().parent
@@ -84,6 +85,7 @@ _NO_BACKUP_FILES = {
     skill_profiles.LOCK_REL.relative_to(HARNESS_DIR).as_posix(),
     REGISTRY_REL.relative_to(HARNESS_DIR).as_posix(),
     HOOK_POLICY_REL.relative_to(HARNESS_DIR).as_posix(),
+    STANDARDS_INDEX_REL.relative_to(HARNESS_DIR).as_posix(),
     ".gitignore",
     "orchestration.example.json",
 }

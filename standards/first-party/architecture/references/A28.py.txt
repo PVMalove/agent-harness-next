@@ -1,0 +1,4 @@
+def parse_count(value):
+    if type(value) is not int or not 1 <= value <= 100:
+        raise ValueError("invalid_count")
+    return value

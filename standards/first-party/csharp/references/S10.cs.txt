@@ -1,0 +1,6 @@
+using RabbitMQ.Client;
+static async Task Publish(IChannel confirmedChannel, byte[] bytes, Guid id, CancellationToken ct)
+{
+    var properties = new BasicProperties { DeliveryMode = DeliveryModes.Persistent, MessageId = id.ToString("N") };
+    await confirmedChannel.BasicPublishAsync("orders", "reserve", true, properties, bytes, ct);
+}

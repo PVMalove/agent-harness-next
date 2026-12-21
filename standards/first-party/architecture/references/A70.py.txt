@@ -1,0 +1,9 @@
+from queue import Full
+
+def compare(request, legacy, shadow):
+    result = legacy.read(request)
+    try:
+        shadow.put_nowait((redact(request), normalize(result)))
+    except Full:
+        record_dropped_sample()
+    return result

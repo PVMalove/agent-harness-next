@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from harness.context_builder.context_builder import (
     ContextPackageError,
     build_context_package,
+    project_standards,
 )
 from harness.memory.index import context as memory_context
 from harness.memory.search import search_candidates, degraded
@@ -84,6 +85,11 @@ def show_context_package(args: argparse.Namespace) -> JsonObject:
                 "dispatch Context Package hash does not match its immutable package",
                 remedy="inspect ledger integrity before using this package",
             )
+        if package.get("standards"):
+            package = {
+                **package,
+                "standards": project_standards(package["standards"], dispatch["role"]),
+            }
         section = args.section
         if section:
             if section not in package:
@@ -305,6 +311,7 @@ def _persist_context_package(
         "parser_provenance": built.parser_provenance,
         "token_estimator_version": built.token_estimator_version,
         "map_selection": built.map_selection,
+        **({"standards": built.standards} if built.standards else {}),
     }
     _reject_sensitive(package, "context package")
     _safe_id(package["context_package_id"], "context package")

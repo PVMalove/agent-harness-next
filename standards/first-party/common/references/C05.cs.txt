@@ -1,0 +1,14 @@
+using System.Net;
+using Xunit;
+public sealed class CancelOrderTests(OrderFixture fixture) : IClassFixture<OrderFixture>
+{
+    [Fact]
+    public async Task Shipped_order_remains_unchanged()
+    {
+        var order = await fixture.CreateShippedOrder();
+        using var response = await fixture.Client.PostAsync($"/orders/{order.Id}/cancel", null);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.True(await fixture.IsShipped(order.Id));
+        Assert.False(await fixture.HasOutboxEvent(order.Id, "OrderCancelled"));
+    }
+}

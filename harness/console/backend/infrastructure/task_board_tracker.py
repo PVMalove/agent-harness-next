@@ -201,6 +201,7 @@ _GH_BOARD = """query($owner: String!, $name: String!, $number: Int!) {
         pageInfo { hasNextPage }
         nodes {
           number title url state body
+          assignees(first: 1) { nodes { login } }
           labels(first: 50) { nodes { name } }
           %BLOCKED%
         }
@@ -343,6 +344,14 @@ class _GitHub:
                     pr=pulls.get(n),
                     blockers_truncated=_path(node, "blockedBy", "pageInfo", "hasNextPage")
                     is True,
+                    assignee=next(
+                        (
+                            login
+                            for u in _list(_path(node, "assignees", "nodes"))
+                            if (login := _text(_path(u, "login")))
+                        ),
+                        None,
+                    ),
                 )
             )
         spec = TrackerSpec(
@@ -496,6 +505,15 @@ class _GitLab:
                 ),
                 body=_text(kid.get("description")),
                 pr=pulls.get(iid),
+                assignee=next(
+                    (
+                        username
+                        for u in _list(kid.get("assignees"))
+                        if (username := _text(_path(u, "username")))
+                    ),
+                    None,
+                )
+                or (_text(_path(kid, "assignee", "username")) or None),
             )
             for kid in kids
             if (iid := _int(kid.get("iid"))) is not None

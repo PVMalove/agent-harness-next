@@ -1,0 +1,18 @@
+public sealed class ProbeGate(TimeProvider time)
+{
+    private readonly System.Threading.Lock sync = new();
+    private long? opened;
+    private bool probing;
+    public bool Admit()
+    {
+        lock (sync)
+        {
+            if (opened is null) return true;
+            if (probing || time.GetElapsedTime(opened.Value) < TimeSpan.FromSeconds(10)) return false;
+            probing = true;
+            return true;
+        }
+    }
+    public void Trip() { lock (sync) { opened = time.GetTimestamp(); probing = false; } }
+    public void Recovered() { lock (sync) { opened = null; probing = false; } }
+}

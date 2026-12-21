@@ -1,0 +1,7 @@
+from dependency_injector import containers, providers
+
+def make_container(open_pool, handler):
+    class Container(containers.DeclarativeContainer):
+        pool = providers.Resource(open_pool)
+        reserve = providers.Factory(handler, pool=pool)
+    return Container()

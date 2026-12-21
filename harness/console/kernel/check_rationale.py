@@ -118,6 +118,26 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Показывает, каким срезом поиска (FTS5 или векторным) отвечает память, чтобы не переоценивать её ответы.",
         "Shows which search slice (FTS5 or vector) answers memory queries, so its answers are not overrated.",
     ),
+    "standards.config": (
+        "Файл .harness/standards.json задаёт языки, технологии и scale_profile проекта; ошибка в схеме ломает отбор стандартов.",
+        ".harness/standards.json selects project languages, technologies and scale_profile; a schema error breaks standards filtering.",
+    ),
+    "standards.catalog": (
+        "Каталог стандартов и .harness/overlays/standards-local.lock проверяют целостность документов и предупреждают о stale_extension при обновлении базы.",
+        "The standards catalog and .harness/overlays/standards-local.lock verify document integrity and warn on stale_extension when a base standard changes.",
+    ),
+    "standards.index": (
+        "Агенты находят актуальные стандарты через .harness/standards/INDEX.md; устаревший индекс скрывает локальные оверлеи и изменения профиля.",
+        "Agents discover active standards through .harness/standards/INDEX.md; a stale index hides local overlays and profile updates.",
+    ),
+    "standards.rag": (
+        "Изолированный кэш RAG стандартов (.harness/.sandboxes/cache/standards/) ускоряет поиск по нормативной базе без влияния на ContextPackage.",
+        "The isolated standards RAG cache (.harness/.sandboxes/cache/standards/) speeds up normative search without affecting ContextPackage.",
+    ),
+    "standards.rag_model": (
+        "Показывает, установлена ли закреплённая ONNX-модель для гибридного поиска стандартов; при её отсутствии работает детерминированный fts5_fallback.",
+        "Shows whether the pinned ONNX model for hybrid standards search is installed; without it, deterministic fts5_fallback runs instead.",
+    ),
     "environment.os": (
         "Часть правил и проверок зависит от ОС; без этого контекста результаты других проверок трудно трактовать.",
         "Some rules and checks depend on the OS; without this context other results are hard to read.",
@@ -364,6 +384,11 @@ TITLES: dict[str, tuple[str, str]] = {
     "repo_map.tier": ("Уровень Repo Map", "Repo Map tier"),
     "memory.index": ("Индекс памяти", "Memory index"),
     "memory.model": ("Модель памяти", "Memory model"),
+    "standards.config": ("Конфигурация стандартов", "Standards configuration"),
+    "standards.catalog": ("Каталог стандартов", "Standards catalog"),
+    "standards.index": ("Индекс стандартов", "Standards index"),
+    "standards.rag": ("Кэш RAG стандартов", "Standards RAG cache"),
+    "standards.rag_model": ("Модель RAG стандартов", "Standards RAG model"),
     "environment.os": ("Операционная система", "Operating system"),
     "environment.git": ("Программа Git", "Git binary"),
     "environment.git_identity": ("Подпись коммитов Git", "Git commit identity"),

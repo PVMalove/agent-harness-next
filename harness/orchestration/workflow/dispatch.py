@@ -136,8 +136,7 @@ from harness.orchestration.workflow.history import (
     is_bugfix,
     _context_package_freshness,
     _context_package_quality_warning,
-    _context_package_summary,
-    _review_context_summary,
+    _dispatch_context_summary,
     _context_package_tier,
     _current_developer_candidate,
     _effective_base,
@@ -1850,14 +1849,19 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 stale_after // 3,
             ),
         )
-        context_summary = None
-        if context_package is not None:
-            if is_review_work and delta_review_of is None and delta_scope is None:
-                context_summary = _review_context_summary(
-                    context_package, review_scope, carried
-                )
-            else:
-                context_summary = _context_package_summary(context_package)
+        context_summary = (
+            _dispatch_context_summary(
+                context_package,
+                role=role_name,
+                review_focus=(
+                    is_review_work and delta_review_of is None and delta_scope is None
+                ),
+                review_scope=review_scope,
+                carried=carried,
+            )
+            if context_package is not None
+            else None
+        )
         brief: JsonObject = {
             "dispatch_id": dispatch_id,
             "batch_id": batch["batch_id"],

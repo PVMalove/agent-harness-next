@@ -658,6 +658,32 @@ class AutoDecisionTableTests(unittest.TestCase):
         choice = self._category("code-review", _clean("code-review", review=review))
         self.assertEqual(choice.decision, "retry")
 
+    def test_clean_review_with_accept_and_info_only_findings_does_not_retry(
+        self,
+    ) -> None:
+        finding = {"severity": "info", "summary": "context", "evidence": "reviewed"}
+        review = {
+            "recommendation": "accept",
+            "standards": {
+                "severity": "clean",
+                "findings": [finding],
+                "risks": {"status": "none", "details": ""},
+                "blockers": {"status": "none", "details": ""},
+            },
+            "spec": {
+                "severity": "clean",
+                "findings": [finding],
+                "risks": {"status": "none", "details": ""},
+                "blockers": {"status": "none", "details": ""},
+            },
+        }
+        choice = self._category(
+            "code-review",
+            _clean("code-review", review=review),
+            auto_retry_min_severity="info",
+        )
+        self.assertEqual(choice.decision, "accept")
+
     def test_explicit_reviewer_retry_is_actionable_at_every_threshold(self) -> None:
         review = {"recommendation": "retry", **_axes("clean", [])}
         report = _clean("code-review", review=review)

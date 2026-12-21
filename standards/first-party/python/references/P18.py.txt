@@ -1,0 +1,6 @@
+async def consume(redis, persist, consumer_id):
+    batches = await redis.xreadgroup("jobs", consumer_id, {"tasks": ">"}, count=10, block=1000)
+    for stream, entries in batches:
+        for key, fields in entries:
+            await persist(key, fields)
+            await redis.xack(stream, "jobs", key)

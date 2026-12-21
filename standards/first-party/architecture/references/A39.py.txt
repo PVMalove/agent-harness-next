@@ -1,0 +1,9 @@
+async def lookup(key, cache, origin, quota):
+    try:
+        value = await cache.get(key)
+    except CacheUnavailable:
+        value = None
+    if value is not None:
+        return value
+    async with quota.acquire_or_reject():
+        return await origin.get(key)

@@ -100,6 +100,28 @@ def _resolve_resource_source(entry: str) -> Path:
     return source
 
 
+STANDARDS_SOURCE = ROOT / "standards"
+STANDARDS_FIRST_PARTY_SOURCE = STANDARDS_SOURCE / "first-party"
+
+
+def _resolve_standard_source(entry: str) -> Path:
+    """Найти исходный каталог стандартов возможности в репозитории harness."""
+    source = STANDARDS_SOURCE / entry
+    if not source.is_dir():
+        raise PackageError(
+            f"missing capability standards directory: standards/{entry}",
+            remedy=PACKAGE_REMEDY,
+        )
+    return source
+
+
+def _standard_destination(source: Path) -> Path:
+    """Целевой относительный каталог стандарта внутри `.harness/standards/`."""
+    if source.is_relative_to(STANDARDS_FIRST_PARTY_SOURCE):
+        return source.relative_to(STANDARDS_FIRST_PARTY_SOURCE)
+    return source.relative_to(STANDARDS_SOURCE)
+
+
 def resolve_capability_skills(
     name: str, catalog: dict[str, JsonObject], _stack: tuple[str, ...] = ()
 ) -> dict[str, Path]:
@@ -178,6 +200,34 @@ def resolve_capability_resources(
     return resolved
 
 
+def resolve_capability_standards(
+    name: str, catalog: dict[str, JsonObject], _stack: tuple[str, ...] = ()
+) -> dict[str, Path]:
+    """Разрешить каталоги нормативных стандартов для возможности и её родителей."""
+    if name in _stack:
+        raise PackageError(
+            f"capability cycle: {' -> '.join(_stack + (name,))}", remedy=PACKAGE_REMEDY
+        )
+    definition = catalog[name]
+    resolved: dict[str, Path] = {}
+
+    extends = definition.get("extends")
+    if extends:
+        if extends not in catalog:
+            raise PackageError(
+                f"capability {name!r} extends unknown capability {extends!r}",
+                remedy=PACKAGE_REMEDY,
+            )
+        resolved.update(
+            resolve_capability_standards(extends, catalog, _stack + (name,))
+        )
+
+    for entry in definition.get("standards") or []:
+        resolved[entry] = _resolve_standard_source(entry)
+
+    return resolved
+
+
 def selected_skills(names: list[str]) -> list[Path]:
     """Получить список путей ко всем скиллам, входящим в выбранные возможности."""
     catalog = capabilities()
@@ -221,6 +271,29 @@ def selected_resources(names: list[str]) -> list[Path]:
     return paths
 
 
+def selected_standards(names: list[str]) -> list[Path]:
+    """Получить список исходных каталогов стандартов для выбранных возможностей."""
+    catalog = capabilities()
+    paths: list[Path] = []
+    seen_destinations: dict[Path, Path] = {}
+    for capability in names:
+        for source in resolve_capability_standards(capability, catalog).values():
+            destination = _standard_destination(source)
+            if (
+                destination in seen_destinations
+                and seen_destinations[destination] != source
+            ):
+                raise PackageError(
+                    f"duplicate capability standards {destination}: "
+                    f"{seen_destinations[destination]} and {source}",
+                    remedy=PACKAGE_REMEDY,
+                )
+            if destination not in seen_destinations:
+                seen_destinations[destination] = source
+                paths.append(source)
+    return paths
+
+
 def _packageable(path: Path) -> bool:
     """Пропустить локальные артефакты сборки, байт-код и кэши при пакетировании."""
     return path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
@@ -234,17 +307,18 @@ RULES_SOURCE = PACKAGE / "project" / "rules"
 RULES_TARGET = ".claude/rules"
 
 
-# The skill-profile schema sits next to `.harness/skill-profiles.json`, which names it as
-# `./skill-profiles.schema.json` (ADR 0044).
+# The skill-profile and standards schemas sit next to `.harness/skill-profiles.json` and
+# `.harness/standards.json` (ADR 0044, ADR 0052).
 SKILL_PROFILES_SCHEMA_SOURCE = PACKAGE / "project" / "skill-profiles.schema.json"
+STANDARDS_SCHEMA_SOURCE = PACKAGE / "project" / "standards.schema.json"
 
 
 def _resource_target(source: Path) -> Path:
     """Where a capability resource file is installed: an instruction into `.harness/instructions/`,
-    the skill-profile schema into `.harness/`, any other file at its path below `.harness/`."""
+    the skill-profile or standards schema into `.harness/`, any other file at its path below `.harness/`."""
     if source.parent == INSTRUCTIONS_SOURCE:
         return Path(INSTRUCTIONS_TARGET) / source.name
-    if source == SKILL_PROFILES_SCHEMA_SOURCE:
+    if source in (SKILL_PROFILES_SCHEMA_SOURCE, STANDARDS_SCHEMA_SOURCE):
         return Path(".harness") / source.name
     return Path(".harness") / source.relative_to(PACKAGE)
 
@@ -292,6 +366,19 @@ def package_files(
                 continue
             relative = path.relative_to(source)
             target = Path(".harness") / source.relative_to(PACKAGE) / relative
+            result[target.as_posix()] = path.read_bytes()
+    for source in selected_standards(names):
+        destination = _standard_destination(source)
+        for path in sorted(source.rglob("*")):
+            if not _packageable(path):
+                continue
+            if path.suffix == ".py":
+                raise PackageError(
+                    f"Python file is not allowed under standards package: {path}",
+                    remedy=PACKAGE_REMEDY,
+                )
+            relative = path.relative_to(source)
+            target = Path(".harness/standards") / destination / relative
             result[target.as_posix()] = path.read_bytes()
     return result
 

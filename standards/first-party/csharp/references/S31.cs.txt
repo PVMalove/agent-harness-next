@@ -1,0 +1,10 @@
+using MediatR;
+public sealed class Audit<T, R>(ILogger<Audit<T, R>> log) : IPipelineBehavior<T, R> where T : notnull
+{
+    public async Task<R> Handle(T request, RequestHandlerDelegate<R> next, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        log.LogInformation("Handling {Type}", typeof(T).Name);
+        return await next();
+    }
+}

@@ -1,0 +1,13 @@
+import asyncio
+
+async def worker(queue, stop, process):
+    try:
+        while not stop.is_set():
+            try:
+                job = await asyncio.wait_for(queue.take(), 1)
+            except TimeoutError:
+                continue
+            await process(job)
+            await queue.complete(job)
+    finally:
+        await queue.aclose()

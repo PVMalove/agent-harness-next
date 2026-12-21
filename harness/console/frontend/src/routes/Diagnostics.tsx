@@ -14,8 +14,7 @@ import type { CheckFilter } from "../diagnostics/CheckList";
 import { downloadJson, exportName, exportPayload } from "../diagnostics/exportReport";
 import { FeaturesView } from "../diagnostics/FeaturesView";
 import { togglePlan } from "../diagnostics/togglePlan";
-import { Loading, PageHeader, PipeTabs } from "../ds";
-import { Icon } from "../icons";
+import { Loading, PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { checkTitle, groupLabel, useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import type { LocalJob } from "../ws/jobs";
@@ -175,9 +174,9 @@ export function Diagnostics() {
             <button id="diag-export" className="ds-btn" type="button" disabled={!report} onClick={exportReport}>
               {t("Экспорт JSON")}
             </button>
-            <button id="diag-refresh" className="ds-btn ds-btn-primary" type="button" onClick={refresh}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить")}
-            </button>
+            <RefreshButton id="diag-refresh" className="ds-btn ds-btn-primary" onClick={refresh}>
+              {" "}{t("Проверить")}
+            </RefreshButton>
           </>
         }
       />

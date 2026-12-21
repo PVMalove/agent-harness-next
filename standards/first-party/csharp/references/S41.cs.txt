@@ -1,0 +1,37 @@
+using Microsoft.AspNetCore.RateLimiting;
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    foreach (var (name, limit) in new[] { ("login", 20), ("search", 60) })
+        o.AddPolicy(name, context =>
+        {
+            string key = context.User.Identity?.IsAuthenticated == true
+                && context.User.FindFirst("sub") is { } sub
+                ? $"user:{sub.Issuer}:{sub.Value}"
+                : $"ip:{context.Connection.RemoteIpAddress}";
+            return System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+                key, _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = limit,
+                    Window = TimeSpan.FromSeconds(10),
+                    QueueLimit = 0
+                });
+        });
+    o.OnRejected = async (ctx, ct) =>
+    {
+        if (ctx.Lease.TryGetMetadata(System.Threading.RateLimiting.MetadataName.RetryAfter, out var delay))
+        {
+            ctx.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(delay.TotalSeconds)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        await Results.Problem(statusCode: 429).ExecuteAsync(ctx.HttpContext);
+    };
+});
+var app = builder.Build();
+// Host config supplies ForwardedHeadersOptions with an explicit trusted proxy list.
+app.UseForwardedHeaders();
+app.UseRouting();
+app.UseAuthentication();
+app.UseRateLimiter();
+app.MapGet("/search", Search).RequireRateLimiting("search");
+app.MapPost("/login", Login).RequireRateLimiting("login");

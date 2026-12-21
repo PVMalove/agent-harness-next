@@ -1,0 +1,40 @@
+// publish returns an updated row for each confirmed or retryable outcome.
+// rows implements ILeasedOutbox. All database work is inside ClaimAsync or CompleteAsync.
+static async Task Drain(
+    ILeasedOutbox rows, TimeProvider clock, int limit, TimeSpan publishTimeout,
+    TimeSpan margin, TimeSpan flushBudget,
+    Func<OutboxMessage, CancellationToken, Task<OutboxMessage>> publish,
+    ILogger log, CancellationToken cancellationToken)
+{
+    var id = Guid.NewGuid();
+    var now = clock.GetUtcNow();
+    var until = now + publishTimeout * limit + flushBudget + margin;
+    var batch = await rows.ClaimAsync(limit, now, id, until, cancellationToken);
+    var processed = new List<OutboxMessage>(batch.Count);
+    try
+    {
+        foreach (var row in batch)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(publishTimeout);
+            processed.Add(await publish(row, attempt.Token));
+        }
+    }
+    catch
+    {
+        if (processed.Count > 0)
+        {
+            using var deadline = new CancellationTokenSource(flushBudget);
+            try { await rows.CompleteAsync(id, processed, deadline.Token); }
+            catch (Exception error)
+            {
+                log.LogWarning(error, "Partial completion failed for lease {LeaseId}", id);
+            }
+        }
+        throw;
+    }
+
+    if (processed.Count > 0)
+        await rows.CompleteAsync(id, processed, cancellationToken);
+}

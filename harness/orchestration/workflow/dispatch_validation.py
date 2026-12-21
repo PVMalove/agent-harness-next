@@ -56,6 +56,15 @@ class _HistoryHelpers(Protocol):
         carried_items: object,
     ) -> JsonObject: ...
     def _context_package_summary(self, package: JsonObject) -> JsonObject: ...
+    def _dispatch_context_summary(
+        self,
+        package: JsonObject,
+        *,
+        role: str,
+        review_focus: bool = False,
+        review_scope: list[str] | None = None,
+        carried: JsonObject | None = None,
+    ) -> JsonObject: ...
     def _validate_transition_binding(
         self, dispatch: JsonObject, batch: JsonObject
     ) -> None: ...
@@ -258,16 +267,16 @@ def _validate_identity_and_context_package(
             )
         summary = dispatch.get("context_package_summary")
         if summary is not None:
-            expected_summary = (
-                history_mod._review_context_summary(
-                    package,
-                    dispatch["review_scope"],
-                    dispatch.get("carried_items") or {},
-                )
-                if dispatch["role"] == "code-review"
-                and isinstance(summary, dict)
-                and summary.get("review_focus") is True
-                else history_mod._context_package_summary(package)
+            expected_summary = history_mod._dispatch_context_summary(
+                package,
+                role=dispatch["role"],
+                review_focus=(
+                    dispatch["role"] == "code-review"
+                    and isinstance(summary, dict)
+                    and summary.get("review_focus") is True
+                ),
+                review_scope=dispatch["review_scope"],
+                carried=dispatch.get("carried_items") or {},
             )
             if summary != expected_summary:
                 raise CoordinatorError(

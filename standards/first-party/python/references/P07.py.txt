@@ -1,0 +1,10 @@
+from alembic import context
+
+def migrate(connection, metadata):
+    context.configure(connection=connection, target_metadata=metadata)
+    with context.begin_transaction():
+        context.run_migrations()
+
+async def upgrade(engine, metadata):
+    async with engine.connect() as connection:
+        await connection.run_sync(migrate, metadata)

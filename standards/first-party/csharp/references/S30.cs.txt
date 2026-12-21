@@ -1,0 +1,6 @@
+namespace Billing.PublicApi;
+public sealed record Balance(Guid Customer, decimal Amount);
+public interface IBillingQueries
+{
+    Task<Balance> GetBalance(Guid customer, CancellationToken ct);
+}

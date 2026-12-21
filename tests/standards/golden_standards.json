@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "description": "Offline golden evaluation set for the normative standards library hybrid RAG (ADR 0052). Covers architecture, common, python, and csharp documents with RU->EN, anti-pattern, and normative EN queries.",
+  "queries": [
+    {
+      "id": "ru-01-outbox-atomicity",
+      "category": "ru_to_en",
+      "query": "атомарная отправка доменных событий через outbox и идемпотентность inbox",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": ["postgresql", "rabbitmq"],
+      "expected_ids": ["A10", "A09", "S19", "P19", "A12"]
+    },
+    {
+      "id": "ru-02-bounded-contexts",
+      "category": "ru_to_en",
+      "query": "границы ограниченных контекстов и модульный монолит без общих таблиц",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": ["postgresql"],
+      "expected_ids": ["A01", "A37", "S30", "A03"]
+    },
+    {
+      "id": "ru-03-zero-trust-tokens",
+      "category": "ru_to_en",
+      "query": "безопасность сервисов обмен OIDC токенами и zero trust вместо проброса bearer",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A14", "A64"]
+    },
+    {
+      "id": "ru-04-saga-compensation",
+      "category": "ru_to_en",
+      "query": "распределённая сага и компенсирующие транзакции при таймауте",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A63", "A12"]
+    },
+    {
+      "id": "ru-05-structured-logging",
+      "category": "ru_to_en",
+      "query": "структурированное логирование correlation id и наблюдаемость сервисов",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A30", "A16", "C09", "S13", "P13"]
+    },
+    {
+      "id": "ru-06-python-sqlalchemy-uow",
+      "category": "ru_to_en",
+      "query": "единица работы unit of work и асинхронная сессия SQLAlchemy в Python",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": ["postgresql"],
+      "expected_ids": ["P06", "P05", "P19", "A09"]
+    },
+    {
+      "id": "ru-07-python-redis-streams",
+      "category": "ru_to_en",
+      "query": "чтение сообщений и подтверждение доставки в Redis Streams на Python",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": ["redis"],
+      "expected_ids": ["P18", "A12"]
+    },
+    {
+      "id": "ru-08-csharp-ef-outbox",
+      "category": "ru_to_en",
+      "query": "транзакционный outbox и unit of work с EF Core в C#",
+      "scale_profile": "production",
+      "languages": ["csharp"],
+      "technologies": ["postgresql"],
+      "expected_ids": ["S19", "S06", "S05", "A10"]
+    },
+    {
+      "id": "ru-09-csharp-redis-streams",
+      "category": "ru_to_en",
+      "query": "работа с Redis Streams через StackExchange.Redis в C# вместо Pub/Sub",
+      "scale_profile": "production",
+      "languages": ["csharp"],
+      "technologies": ["redis"],
+      "expected_ids": ["S18", "A12"]
+    },
+    {
+      "id": "ru-10-rollout-graceful-shutdown",
+      "category": "ru_to_en",
+      "query": "безопасная выкатка миграций в продакшн и корректная остановка контейнера по SIGTERM",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["C14", "C15"]
+    },
+    {
+      "id": "ap-01-commit-per-repo",
+      "category": "anti_pattern",
+      "query": "committing inside each repository method instead of one unit of work",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A09", "A10", "S06", "P06"]
+    },
+    {
+      "id": "ap-02-event-before-commit",
+      "category": "anti_pattern",
+      "query": "sending the event to broker before the database commits",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A10", "A09", "S19", "P19", "A12"]
+    },
+    {
+      "id": "ap-03-trace-id-metric-label",
+      "category": "anti_pattern",
+      "query": "using a trace ID as a metric label causing high cardinality",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A16", "A30", "C09", "S13", "P13"]
+    },
+    {
+      "id": "ap-04-trust-x-user-id",
+      "category": "anti_pattern",
+      "query": "trusting a public X-User-Id header from an external client",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A14", "A64"]
+    },
+    {
+      "id": "ap-05-prior-select-concurrency",
+      "category": "anti_pattern",
+      "query": "using a prior SELECT as proof that a later write is safe",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": ["postgresql"],
+      "expected_ids": ["A11", "A21", "A47"]
+    },
+    {
+      "id": "ap-06-http-200-failure",
+      "category": "anti_pattern",
+      "query": "returning HTTP 200 with an embedded failure status or catching all exceptions",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A07", "A06", "S03", "P03", "A28"]
+    },
+    {
+      "id": "ap-07-lazy-load-serialization",
+      "category": "anti_pattern",
+      "query": "loading each line through a lazy property during serialization N+1",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A08", "C11"]
+    },
+    {
+      "id": "ap-08-python-create-all",
+      "category": "anti_pattern",
+      "query": "calling create_all on every API startup to hide migration drift",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": [],
+      "expected_ids": ["P07", "P05"]
+    },
+    {
+      "id": "ap-09-python-session-gather",
+      "category": "anti_pattern",
+      "query": "sharing one SQLAlchemy session across asyncio.gather tasks or before_flush publish",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": [],
+      "expected_ids": ["P05", "P06", "P19"]
+    },
+    {
+      "id": "ap-10-python-advisory-lock-pool",
+      "category": "anti_pattern",
+      "query": "taking a session advisory lock and returning connection to the asyncpg pool",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": ["postgresql"],
+      "expected_ids": ["P17", "A21"]
+    },
+    {
+      "id": "ap-11-csharp-ef-inmemory-test",
+      "category": "anti_pattern",
+      "query": "using EF Core InMemory to prove relational constraints or EnsureCreated with migrations",
+      "scale_profile": "production",
+      "languages": ["csharp"],
+      "technologies": [],
+      "expected_ids": ["S14", "S07", "A17"]
+    },
+    {
+      "id": "ap-12-csharp-rabbitmq-shared-channel",
+      "category": "anti_pattern",
+      "query": "sharing a RabbitMQ channel across concurrent publishers without serialization",
+      "scale_profile": "production",
+      "languages": ["csharp"],
+      "technologies": ["rabbitmq"],
+      "expected_ids": ["S10", "A12"]
+    },
+    {
+      "id": "en-01-hexagonal-ports",
+      "category": "normative_en",
+      "query": "hexagonal ports and adapters dependency rule inside domain layer",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A20", "A03", "A13"]
+    },
+    {
+      "id": "en-02-boundary-validation-dto",
+      "category": "normative_en",
+      "query": "boundary validation and DTO separation from domain entities",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A28", "S20", "S31", "P20", "A07"]
+    },
+    {
+      "id": "en-03-modular-monolith-tables",
+      "category": "normative_en",
+      "query": "modular monolith table ownership and bounded context isolation",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["A37", "A01", "S30", "C16"]
+    },
+    {
+      "id": "en-04-common-guardrails-review",
+      "category": "normative_en",
+      "query": "standards review checklist and architecture guardrails definition of done",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": [],
+      "expected_ids": ["C06", "C07", "C16"]
+    },
+    {
+      "id": "en-05-common-nginx-gateway",
+      "category": "normative_en",
+      "query": "NGINX gateway configuration rate limiting forwarding headers",
+      "scale_profile": "production",
+      "languages": ["any"],
+      "technologies": ["nginx"],
+      "expected_ids": ["C13", "A14"]
+    },
+    {
+      "id": "en-06-common-k6-highload",
+      "category": "normative_en",
+      "query": "k6 load test recipe latency percentiles and 429 handling",
+      "scale_profile": "highload",
+      "languages": ["any"],
+      "technologies": ["k6"],
+      "expected_ids": ["C17", "C11"]
+    },
+    {
+      "id": "en-07-python-pydantic-validation",
+      "category": "normative_en",
+      "query": "Python input validation with Pydantic separate request response DTO",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": [],
+      "expected_ids": ["P20", "P08", "A28"],
+      "forbidden_ids": ["S20"]
+    },
+    {
+      "id": "en-08-python-aio-pika-confirms",
+      "category": "normative_en",
+      "query": "Python RabbitMQ messaging with aio-pika publisher confirms",
+      "scale_profile": "production",
+      "languages": ["python"],
+      "technologies": ["rabbitmq"],
+      "expected_ids": ["P10", "A12"],
+      "forbidden_ids": ["S10"]
+    },
+    {
+      "id": "en-09-csharp-dto-validation",
+      "category": "normative_en",
+      "query": "C# DTO validation ASP.NET adapters tenant isolation",
+      "scale_profile": "production",
+      "languages": ["csharp"],
+      "technologies": [],
+      "expected_ids": ["S20", "S08", "A28"],
+      "forbidden_ids": ["P20"]
+    },
+    {
+      "id": "en-10-csharp-npgsql-postgres",
+      "category": "normative_en",
+      "query": "C# PostgreSQL Npgsql connection pooling and advisory lock",
+      "scale_profile": "production",
+      "languages": ["csharp"],
+      "technologies": ["postgresql"],
+      "expected_ids": ["S17", "S05", "A21"],
+      "forbidden_ids": ["P17"]
+    }
+  ]
+}

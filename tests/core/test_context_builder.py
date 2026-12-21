@@ -2481,3 +2481,90 @@ def test_read_files_error_translation_and_policy_redaction_edges(tmp_path: Path)
         required=[],
     )
     assert [item.path for item in selected] == ["a.py", "b.py", "c.py"]
+
+def test_score_starting_file_ranks_source_above_init_and_lock() -> None:
+    from harness.context_builder.context_builder import score_starting_file
+
+    core = score_starting_file(
+        "harness/standards/rag.py",
+        status="modified",
+        graph_degree=3,
+        file_bytes=4096,
+    )
+    init = score_starting_file(
+        "harness/standards/__init__.py",
+        status="modified",
+        graph_degree=1,
+        file_bytes=120,
+    )
+    lock = score_starting_file(
+        "uv.lock",
+        status="modified",
+        graph_degree=0,
+        file_bytes=50000,
+    )
+    catalog = score_starting_file(
+        "harness/console/frontend/src/i18n/catalog.json",
+        status="modified",
+        graph_degree=0,
+        file_bytes=20000,
+    )
+    required = score_starting_file(
+        "harness/standards/__init__.py",
+        status="modified",
+        is_required=True,
+        file_bytes=10,
+    )
+    assert 1 <= lock <= 10
+    assert 1 <= init <= 10
+    assert 1 <= catalog <= 10
+    assert 1 <= core <= 10
+    assert core >= 8
+    assert init <= 3
+    assert lock <= 2
+    assert catalog < core
+    assert required == 10
+
+
+def test_select_starting_files_prefers_top_utility_over_init_and_alphabet() -> None:
+    from harness.context_builder.context_builder import _select_starting_files
+
+    changed = [
+        ("pkg/__init__.py", "modified"),
+        ("pkg/service.py", "modified"),
+        ("uv.lock", "modified"),
+    ]
+    graph: dict[str, set[str]] = {
+        "pkg/service.py": {"pkg/model.py", "pkg/__init__.py"},
+    }
+    imported_by: dict[str, set[str]] = {
+        "pkg/model.py": {"pkg/service.py"},
+        "pkg/__init__.py": {"pkg/service.py"},
+    }
+    sizes = {
+        "pkg/__init__.py": 64,
+        "pkg/service.py": 3200,
+        "pkg/model.py": 2400,
+        "uv.lock": 40000,
+    }
+    top_one = _select_starting_files(
+        changed, graph, imported_by, min_files=1, max_files=1, file_sizes=sizes
+    )
+    assert [item.path for item in top_one] == ["pkg/service.py"]
+    assert top_one[0].utility_score is not None
+    assert top_one[0].utility_score >= 8
+
+    # Neighbor expansion must prefer substantive module over __init__.py even though '_' < 'm'.
+    expanded = _select_starting_files(
+        [("pkg/service.py", "modified")],
+        graph,
+        imported_by,
+        min_files=2,
+        max_files=2,
+        file_sizes=sizes,
+    )
+    assert [item.path for item in expanded] == ["pkg/service.py", "pkg/model.py"]
+    assert all(
+        item.utility_score is not None and 1 <= item.utility_score <= 10
+        for item in expanded
+    )

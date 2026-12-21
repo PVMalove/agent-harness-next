@@ -1,0 +1,8 @@
+from urllib.parse import urlparse
+
+def check_overlay(env):
+    target = urlparse(env["OTEL_EXPORTER_OTLP_ENDPOINT"])
+    if target.hostname != "collector" or target.port != 4317:
+        raise ValueError("expected collector gRPC endpoint")
+    if env["LOG_FORMAT"] != "json":
+        raise ValueError("expected structured logs")

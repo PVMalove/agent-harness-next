@@ -1,0 +1,42 @@
+using CSharpFunctionalExtensions;
+
+// Application fragment. Service ports expose snapshots and transaction-scoped repositories.
+static async Task<Result<Guid, DomainError>> Checkout(
+    Guid cartId, CheckoutKey requestKey, string inputFingerprint, ICheckoutTransactionFactory transactions,
+    IQuoteClient catalog, CancellationToken cancellationToken)
+{
+    CartSnapshot snapshot;
+    await using (var read = await transactions.BeginAsync(cancellationToken))
+    {
+        // The key includes the verified tenant, caller and operation.
+        var previous = await read.IdempotencyKeys.FindAsync(cartId, requestKey, cancellationToken);
+        if (previous is not null)
+            return previous.MatchOrReject(inputFingerprint);
+        snapshot = await read.Carts.SnapshotAsync(cartId, cancellationToken);
+    }
+
+    var quotes = await catalog.GetQuotesAsync(snapshot.Lines, cancellationToken);
+    if (quotes.IsFailure)
+        return Result.Failure<Guid, DomainError>(quotes.Error);
+
+    await using var write = await transactions.BeginAsync(cancellationToken);
+    var cart = await write.Carts.LockAsync(cartId, cancellationToken);
+    var replay = await write.IdempotencyKeys.FindAsync(cartId, requestKey, cancellationToken);
+    if (replay is not null)
+        return replay.MatchOrReject(inputFingerprint);
+
+    if (cart.Version != snapshot.Version)
+        return Result.Failure<Guid, DomainError>(
+            DomainError.Conflict("cart_changed", "Refresh the cart before checkout."));
+
+    var order = cart.Checkout(quotes.Value);
+    if (order.IsFailure)
+        return Result.Failure<Guid, DomainError>(order.Error);
+
+    await write.Orders.SaveAsync(order.Value, cancellationToken);
+    await write.IdempotencyKeys.SaveAsync(cartId, requestKey, inputFingerprint, order.Value.Id, cancellationToken);
+    await write.Carts.SaveAsync(cart, cancellationToken);
+    await write.AppendOutboxAsync(order.Value.CreatedEvent, cancellationToken);
+    await write.CommitAsync(cancellationToken);
+    return Result.Success<Guid, DomainError>(order.Value.Id);
+}

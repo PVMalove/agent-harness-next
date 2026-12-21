@@ -1,0 +1,7 @@
+from aio_pika import Message, DeliveryMode
+
+async def publish(connection, body, key):
+    async with connection.channel(publisher_confirms=True, on_return_raises=True) as channel:
+        await channel.declare_queue("orders", durable=True)
+        message = Message(body, message_id=key, delivery_mode=DeliveryMode.PERSISTENT)
+        await channel.default_exchange.publish(message, routing_key="orders", mandatory=True)

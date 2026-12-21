@@ -1,0 +1,16 @@
+from sqlalchemy import event
+from time import perf_counter
+
+def instrument(engine, duration):
+    sync = engine.sync_engine
+    @event.listens_for(sync, "before_cursor_execute")
+    def begin(conn, cursor, statement, params, ctx, many):
+        ctx.started = perf_counter()
+    @event.listens_for(sync, "after_cursor_execute")
+    def finish(conn, cursor, statement, params, ctx, many):
+        duration.labels("ok").observe(perf_counter() - ctx.started)
+    @event.listens_for(sync, "handle_error")
+    def fail(error):
+        ctx = error.execution_context
+        if hasattr(ctx, "started"):
+            duration.labels("error").observe(perf_counter() - ctx.started)

@@ -46,6 +46,7 @@ from .ports import (
     LockReader,
     MaintenanceCollector,
     OpenProjectCollector,
+    PrTimingsReader,
     RecoveryReader,
     RepoMapCollector,
     RouteReader,
@@ -170,6 +171,31 @@ def _ledger(view: LedgerView, git: GitFacts) -> _Ledger:
     return _Ledger(view, payload)
 
 
+def _with_pr_timings(payload: JsonObject, view: LedgerView) -> JsonObject:
+    """The ledger payload with each batch's PR state, URL and creation date from `view`, so the
+    PR stage of «Ход работы» shows the PR the tracker confirms."""
+    found = {
+        batch.batch_id: {
+            "pr_state": batch.pr_state,
+            "pr_url": batch.pr_url,
+            "pr_created_at": batch.pr_created_at,
+        }
+        for batch in view.batches
+    }
+    batches = payload.get("batches")
+    if not isinstance(batches, list):
+        return payload
+    return {
+        **payload,
+        "batches": [
+            {**item, **found.get(str(item.get("batch_id")), {})}
+            if isinstance(item, dict)
+            else item
+            for item in batches
+        ],
+    }
+
+
 class ScreenService:
     """Serves the screen snapshots of one project."""
 
@@ -201,6 +227,7 @@ class ScreenService:
         batch_commits: BatchCommitsReader | None = None,
         context_map: ContextMapReader | None = None,
         bugfix: BugfixReader | None = None,
+        pr_timings: PrTimingsReader | None = None,
         slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
@@ -226,8 +253,11 @@ class ScreenService:
         self._read_batch_commits = batch_commits
         self._read_context_map = context_map
         self._read_bugfix = bugfix
+        self._read_pr_timings = pr_timings
         self._board = board
         self._ledger: _Source[_Ledger] = _Source(ttl, clock)
+        # The tracker is asked at most once a minute, whatever the screen TTL.
+        self._pr_view: _Source[LedgerView] = _Source(max(ttl, 60.0), clock)
         self._history: _Source[History] = _Source(ttl, clock)
         self._bugfix: _Source[JsonObject] = _Source(ttl, clock)
         # The offline and the online report are separate checks; one never answers for the other.
@@ -325,13 +355,22 @@ class ScreenService:
         )
         bugfix, _, _ = await self._bugfix.get(self._collect_bugfix, force=force)
         lock = await self.lock()
+        kpi_view = ledger.view
+        read_pr_timings = self._read_pr_timings
+        if read_pr_timings is not None:
+            try:
+                kpi_view, _, _ = await self._pr_view.get(
+                    lambda: read_pr_timings(self._repo, ledger.view), force=force
+                )
+            except Exception:
+                kpi_view = ledger.view
 
         def build_derived() -> dict[str, object]:
             return {
-                "ledger": ledger.payload,
+                "ledger": _with_pr_timings(ledger.payload, kpi_view),
                 "lock": lock,
-                "kpi": pipeline_kpi(ledger.view).to_payload(),
-                "analytics": pipeline_analytics(ledger.view).to_payload(),
+                "kpi": pipeline_kpi(kpi_view).to_payload(),
+                "analytics": pipeline_analytics(kpi_view).to_payload(),
                 "containers": container_payload(ledger.view),
                 "history": history.to_payload(),
                 "bugfix": bugfix,

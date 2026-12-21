@@ -1,0 +1,13 @@
+// Application owns the contract. Adapters convert provider values to the agreed units.
+public interface IExchangeRates
+{
+    Task<long> QuoteAsync(string currency, CancellationToken cancellationToken);
+}
+public sealed class FixedRates(long quote) : IExchangeRates
+{
+    public Task<long> QuoteAsync(string currency, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(quote);
+    }
+}

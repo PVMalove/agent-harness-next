@@ -1,0 +1,7 @@
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService("orders-api"))
+    .WithTracing(t => t.AddAspNetCoreInstrumentation(o =>
+        o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/metrics"))
+        .AddHttpClientInstrumentation().AddSource("Npgsql").AddOtlpExporter());

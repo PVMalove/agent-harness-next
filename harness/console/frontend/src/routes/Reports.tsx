@@ -8,7 +8,7 @@
    figures are the server's; report text is untrusted and stays text. */
 import { useMemo, useState } from "react";
 import { downloadJson } from "../diagnostics/exportReport";
-import { LedgerAbsent, PageHeader, PipeTabs, ScreenState } from "../ds";
+import { LedgerAbsent, PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { CandidateDrawer } from "../reports/CandidateDrawer";
@@ -131,9 +131,9 @@ export function Reports({ initialTab = "roles" }: { initialTab?: ReportsTab }) {
                 {t("Снимок")} <span id="reports-updated">{snapshotClock(screen.ageSeconds, language)}</span>
               </span>
             )}
-            <button id="reports-refresh" className="ds-btn" type="button" onClick={() => screen.refresh(true)}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
-            </button>
+            <RefreshButton id="reports-refresh" className="ds-btn" onClick={() => screen.refresh(true)}>
+              {" "}{t("Обновить")}
+            </RefreshButton>
             <button id="reports-export" className="ds-btn" type="button" disabled={!ledger} onClick={() => downloadJson("reports.json", { stages: shown, reports: ledger ? ledger.reports : [] })}>
               <Icon name="download" className="ds-ic-sm" /> {t("Экспорт JSON")}
             </button>
