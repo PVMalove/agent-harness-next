@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -28,8 +28,7 @@ from harness.console.kernel.catalog import (
 from harness.console.kernel.coordinator_catalog import COORDINATOR_COMMANDS
 
 
-async def _idle(argv: object, *, cwd: Path, on_output: object, cancel_event: object) -> int:
-    return 0
+from tests.console._label_helpers import idle_executor as _idle
 
 
 def _served(repo: Path) -> JobService:
@@ -313,3 +312,57 @@ def test_the_catalog_request_answers_once_and_refuses_an_unknown_section_or_fiel
         assert refusal["ok"] is False
         error = cast(dict[str, object], refusal["error"])
         assert error["code"] == "bad_request", broken
+
+
+def test_job_stays_running_until_journal_finishes_and_releases_slot_and_listeners_atomically(
+    tmp_path: Path,
+) -> None:
+    journal_entered = threading.Event()
+    journal_release = threading.Event()
+    finished_events: list[str] = []
+
+    async def fast_executor(
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        on_output: Callable[[str, str], None],
+        cancel_event: threading.Event,
+    ) -> int:
+        return 0
+
+    def slow_journal(repo: Path, record: Mapping[str, object]) -> None:
+        journal_entered.set()
+        journal_release.wait(timeout=5)
+
+    async def scenario() -> None:
+        served = JobService(
+            tmp_path,
+            catalog={entry.key: entry for entry in HARNESS_COMMANDS},
+            executor=fast_executor,
+            journal=slow_journal,
+            new_id=iter(("job-1", "job-2")).__next__,
+            now=lambda: "t",
+        )
+        served.on_finished(finished_events.append)
+
+        first = served.start({"command_id": "update", "client": "browser", "confirmed": True})
+        assert await asyncio.to_thread(journal_entered.wait, 5)
+        # While the journal write is still running off-loop, observers must still see the job
+        # running and the mutation slot held — never a premature "completed" phase.
+        assert first.phase == "running"
+        with pytest.raises(JobRejected) as busy:
+            served.start({"command_id": "update", "client": "browser", "confirmed": True})
+        assert busy.value.code == "busy"
+        assert finished_events == []
+
+        journal_release.set()
+        while first.phase == "running":
+            await first.next_change.wait()
+        assert first.phase == "completed"
+        assert finished_events == ["update"]
+
+        second = served.start({"command_id": "update", "client": "browser", "confirmed": True})
+        assert second.id == "job-2"
+        await served.close()
+
+    asyncio.run(scenario())

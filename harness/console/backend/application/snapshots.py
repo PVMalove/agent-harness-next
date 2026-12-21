@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ...kernel.home_snapshot import HomeSnapshot, problems_text
 from ..domain.snapshots import HOME_TTL_SECONDS, SnapshotWindow
+from .executors import BlockingPool, run_blocking
 from .ports import Clock, HomeCollector
 
 
@@ -35,13 +36,21 @@ class SnapshotService:
         clock: Clock,
         collect: HomeCollector,
         collect_online: HomeCollector,
+        slow_executor: BlockingPool | None = None,
     ) -> None:
         self._repo = repo
         self._clock = clock
         self._collect = collect
         self._collect_online = collect_online
+        self._slow_executor = slow_executor
         self._building: asyncio.Task[Served] | None = None
         self._window: SnapshotWindow[HomeSnapshot] = SnapshotWindow(ttl)
+        self._epoch = 0
+
+    def invalidate(self) -> None:
+        """Drop the cached Home snapshot so the next request reflects new orchestration state."""
+        self._epoch += 1
+        self._window.drop()
 
     def _fresh(self) -> Served | None:
         found = self._window.fresh(self._clock())
@@ -53,8 +62,11 @@ class SnapshotService:
     async def _rebuild(self) -> Served:
         """The collect, as a task of its own: it records its result and ends the rebuild even
         when every request that waited for it was cancelled."""
+        epoch = self._epoch
         try:
             snapshot = await asyncio.to_thread(self._collect, self._repo)
+            if epoch != self._epoch:
+                return Served(snapshot, False, 0.0, self._window.keep(snapshot))
             snapshot_id = self._window.store(snapshot, self._clock())
             return Served(snapshot, False, 0.0, snapshot_id)
         finally:
@@ -80,7 +92,9 @@ class SnapshotService:
     async def home_online(self) -> Served:
         """A snapshot with the online checks, always rebuilt and never cached: the cache keeps
         the offline facts the TTL is about."""
-        snapshot = await asyncio.to_thread(self._collect_online, self._repo)
+        snapshot = await run_blocking(
+            self._slow_executor, self._collect_online, self._repo
+        )
         return Served(snapshot, False, 0.0, self._window.keep(snapshot))
 
     def problems_page(self, snapshot_id: int, offset: int) -> tuple[str, int, bool]:

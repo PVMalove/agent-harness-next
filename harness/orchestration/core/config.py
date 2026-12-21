@@ -11,7 +11,7 @@ The module reads configuration only — it never opens the ledger and never adva
 from __future__ import annotations
 
 import json
-import sys
+import logging
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import cast
@@ -39,6 +39,11 @@ from harness.orchestration.contract import (
     resolve_runtime_name,
     verification_profile_for,
 )
+from harness.orchestration.core.project_config import (
+    _configuration_data as _configuration_data,
+    _configuration_object as _configuration_object,
+    _project as _project,
+)
 from harness.orchestration.core.constants import (
     SPECIALIST_WRITER_ROLES,
     AUTO_RETRY_SEVERITIES,
@@ -65,40 +70,14 @@ from harness.orchestration.core.utils import (
 )
 
 
+_logger = logging.getLogger(__name__)
+
+
 def _reject_sensitive(value: object, location: str) -> None:
     try:
         reject_sensitive(value, location)
     except ContractError as exc:
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-
-
-def _configuration_data(raw: bytes | None, label: str) -> JsonObject:
-    try:
-        data = parse_config_json(raw) if raw is not None else {}
-    except ValueError:
-        raise CoordinatorError(
-            f"cannot read {label}", remedy="repair the configuration"
-        ) from None
-    if not isinstance(data, dict):
-        raise CoordinatorError(
-            f"{label} must be an object", remedy="repair the configuration"
-        )
-    return data
-
-
-def _configuration_object(path: Path, label: str) -> JsonObject:
-    try:
-        raw = read_config_file(path)
-    except (OSError, ValueError):
-        raise CoordinatorError(
-            f"cannot read {label}",
-            remedy="repair the configuration or recover its transaction",
-        ) from None
-    return _configuration_data(raw, label)
-
-
-def _project(repo: Path) -> JsonObject:
-    return _configuration_object(repo / ".harness/project.json", "project config")
 
 
 def _configured(repo: Path) -> bool:
@@ -172,9 +151,7 @@ def _config(repo: Path) -> JsonObject:
             "use config validate --json for structured diagnostics",
         )
     for item in result.diagnostics:
-        print(
-            "WARN: " + json.dumps(item.to_dict(), ensure_ascii=False), file=sys.stderr
-        )
+        _logger.warning("WARN: %s", json.dumps(item.to_dict(), ensure_ascii=False))
     value = result.document
     project = _configuration_data(bundle["project.json"], "project config")
     _reject_sensitive(project, "project config")
@@ -227,7 +204,12 @@ def _adaptive_continuation_policy(config: JsonObject) -> JsonObject:
     """Adaptive-policy thresholds for a planned-trigger continuation. Project-configurable per
     AC5; an absent or partially-specified `adaptive_continuation_policy` falls back to the
     documented defaults field by field, the same tolerance `_default_config` gives every other
-    zero-configuration project."""
+    zero-configuration project.
+
+    When `context_package_policy.max_tokens` is explicitly configured above `context_limit`
+    (bounded by `context_window_tokens - reserved_prompt_tokens`), the effective `context_limit`
+    follows `max_tokens` so dispatch admission, brief budget, `context_warn_ratio`, and context
+    pressure warnings stay aligned with the built Context Package (#1486)."""
     policy = config.get("adaptive_continuation_policy")
     resolved = dict(DEFAULT_ADAPTIVE_CONTINUATION_POLICY)
     if isinstance(policy, dict):
@@ -244,6 +226,36 @@ def _adaptive_continuation_policy(config: JsonObject) -> JsonObject:
             and 0 < ratio <= 1
         ):
             resolved["context_warn_ratio"] = ratio
+    package_cfg = config.get("context_package_policy")
+    if isinstance(package_cfg, dict):
+        explicit_max = package_cfg.get("max_tokens")
+        if (
+            isinstance(explicit_max, int)
+            and not isinstance(explicit_max, bool)
+            and explicit_max >= 1
+        ):
+            window = package_cfg.get(
+                "context_window_tokens",
+                DEFAULT_CONTEXT_PACKAGE_POLICY["context_window_tokens"],
+            )
+            reserve = package_cfg.get(
+                "reserved_prompt_tokens",
+                DEFAULT_CONTEXT_PACKAGE_POLICY["reserved_prompt_tokens"],
+            )
+            available = (
+                window - reserve
+                if isinstance(window, int)
+                and not isinstance(window, bool)
+                and isinstance(reserve, int)
+                and not isinstance(reserve, bool)
+                and window > reserve
+                else None
+            )
+            ceiling = (
+                min(explicit_max, available) if available is not None else explicit_max
+            )
+            if ceiling > resolved["context_limit"]:
+                resolved["context_limit"] = ceiling
     return resolved
 
 
@@ -268,8 +280,8 @@ def _numeric_policy(
     """Resolve a small project policy after config validation, retaining safe defaults.
 
     This second guard makes direct coordinator use safe even if a caller bypasses ``harness
-    health``.  ``retry_policy.max_developer_retries`` alone permits zero to explicitly disable
-    retries; all other policy values are positive.
+    health``. Fields listed in ``ZERO_ALLOWED_POLICY_FIELDS`` permit zero to explicitly disable
+    the feature or retries; all other policy values are positive.
     """
     resolved = dict(defaults)
     configured = config.get(key)

@@ -165,3 +165,32 @@ fn the_protected_list_names_every_engine_socket_and_runtime_directory() {
             .any(|path| path.to_string_lossy().contains("example"))
     );
 }
+
+#[test]
+fn a_relative_root_is_denied() {
+    let denials = policy::deny_mounts(&["work".to_owned()], &[]).expect_err("relative");
+
+    assert_eq!(denials.len(), 1);
+    assert!(denials[0].reason.contains("absolute"), "{denials:?}");
+}
+
+#[test]
+fn a_protected_path_with_dot_dot_still_protects_its_target() {
+    let scratch = Scratch::new("dotdot");
+    scratch.dir("a");
+    let protected = [scratch.0.join("a/../sock")];
+
+    assert_eq!(denied(&[text(&scratch.0)], &protected), [text(&scratch.0)]);
+}
+
+#[test]
+fn a_relative_protected_path_denies_every_root() {
+    let scratch = Scratch::new("relative-protected");
+    let work = scratch.dir("work");
+
+    let denials = policy::deny_mounts(&[text(&work)], &[PathBuf::from("run/docker.sock")])
+        .expect_err("fail closed");
+
+    assert_eq!(denials.len(), 1);
+    assert!(denials[0].reason.contains("run/docker.sock"), "{denials:?}");
+}

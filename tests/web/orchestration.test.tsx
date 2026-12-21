@@ -1,46 +1,25 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { App } from "../../harness/console/frontend/src/App";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { lockLines } from "../../harness/console/frontend/src/orchestration/format";
 import { QueueIsland } from "../../harness/console/frontend/src/orchestration/PipelineTab";
 import type { OrchestrationSnapshot } from "../../harness/console/frontend/src/ws/ledger";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
-import { CANCEL_REASON, FakeSocket, ManualClock, screenPage } from "./fake-socket";
+import { CANCEL_REASON, FakeSocket, screenPage } from "./fake-socket";
+import { createAnswerTracker, renderAppRoute } from "./render-route";
 import ROUTE from "./fixtures/container-route.json";
 import FACTS from "./fixtures/orch-snapshot-facts.json";
 import ORCHESTRATION from "./fixtures/orch-snapshot.json";
 import RECOVERY from "./fixtures/recovery.json";
 
 function renderOrchestration(language = "", snapshot: unknown = ORCHESTRATION) {
-  window.location.hash = `#/orchestration${language}`;
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:1/ws",
-    WebSocket: FakeSocket,
-    timers: new ManualClock(),
-    probeHealth: async () => false,
-  });
-  render(
-    <LanguageProvider>
-      <App client={client} />
-    </LanguageProvider>,
-  );
-  const socket = FakeSocket.last;
-  act(() => socket.open());
+  const { socket } = renderAppRoute(`#/orchestration${language}`);
   const request = socket.request("orchestration.snapshot");
   act(() => socket.reply(screenPage(request.id, "orchestration.snapshot", JSON.stringify(snapshot), { cached: true, age: 4 })));
   answerDecisions(socket);
   return socket;
 }
 
-const answered = new WeakMap<FakeSocket, Set<unknown>>();
-const unanswered = (socket: FakeSocket, id: unknown) => {
-  const ids = answered.get(socket) ?? new Set<unknown>();
-  answered.set(socket, ids);
-  if (ids.has(id)) return false;
-  ids.add(id);
-  return true;
-};
+const unanswered = createAnswerTracker();
 
 /** Answers the pending decisions and the command catalog the page and the Decisions tab ask for. */
 function answerDecisions(socket: FakeSocket) {
@@ -350,6 +329,37 @@ describe("the All tickets table", () => {
     );
     const rows = [...document.querySelectorAll("#orch-tickets tr[data-batch]")];
     expect(rows.map((row) => row.getAttribute("data-batch"))).toEqual(["b-new"]);
-    expect(rows[0]!.lastElementChild?.textContent).toBe("2 ч");
+    expect(rows[0]!.children[4]?.textContent).toBe("2 ч");
+  });
+
+  test("the Duration column shows how long a finished batch took and a dash otherwise", () => {
+    const base = ORCHESTRATION.ledger.batches[0];
+    const created_at = "2026-11-01T08:00:00+00:00";
+    const data = {
+      ...ORCHESTRATION,
+      ledger: {
+        ...ORCHESTRATION.ledger,
+        batches: [
+          { ...base, batch_id: "b-done", ticket: "#901", created_at, state: "completed", completed_at: "2026-11-01T09:40:00+00:00" },
+          { ...base, batch_id: "b-days", ticket: "#902", created_at, state: "completed", completed_at: "2026-11-04T11:00:00+00:00" },
+          { ...base, batch_id: "b-running", ticket: "#903", created_at, state: "active", completed_at: "" },
+          { ...base, batch_id: "b-unknown", ticket: "#904", created_at, state: "completed", completed_at: "" },
+          { ...base, batch_id: "b-older", ticket: "#905", created_at, state: "completed" },
+        ],
+        stages: [],
+      },
+    } as unknown as OrchestrationSnapshot;
+    render(
+      <LanguageProvider>
+        <QueueIsland data={data} selected="" onSelect={() => undefined} now={Date.parse("2026-11-08T10:00:00+00:00")} />
+      </LanguageProvider>,
+    );
+    const table = document.querySelector("#orch-tickets table") as HTMLElement;
+    const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.textContent);
+    expect(headers.indexOf("Длительность")).toBe(headers.length - 1);
+    const durations = Object.fromEntries(
+      [...table.querySelectorAll("tr[data-batch]")].map((row) => [row.getAttribute("data-batch"), row.lastElementChild?.textContent]),
+    );
+    expect(durations).toEqual({ "b-done": "1 ч 40 мин", "b-days": "3 дн 3 ч", "b-running": "—", "b-unknown": "—", "b-older": "—" });
   });
 });

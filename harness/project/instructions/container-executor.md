@@ -476,6 +476,32 @@ lists `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) in `environment` and `a
 in `network.hosts`. An action that needs approval and is outside the brief's `allowed_tools` is
 denied, because a non-interactive session cannot ask a human.
 
+For a Gemini CLI container worker, use the shipped Gemini ACP adapter:
+
+```bash
+python .harness/orchestration/coordinator.py --repo <repo> dispatch send --dispatch <dispatch-id> \
+    --adapter <repo>/.harness/adapters/gemini_worker.py
+```
+
+With `HARNESS_EXECUTOR=docker`, `gemini_worker.py`:
+
+- runs `gemini --acp` over stdio with `-m <resolved_model>`, a generated `--policy` TOML file
+  (never `--yolo` or `--approval-mode yolo`), and `--include-directories` for the incoming reports
+  directory and any writable cache directories in the plan;
+- checks `models.currentModelId` (and `cwd` when returned) from `session/new`, proves native write
+  access via `worker_write_probe.py` in the same session, and emits
+  `{"type": "system", "subtype": "init", "model": "<observed_model>"}` on stdout so host
+  attestation (`container_attestation.init_model()`) records the exact model;
+- filters every `session/request_permission` callback against `brief["allowed_tools"]` (and for
+  read-only roles, strictly against the canonical `report_staging_path` without symlinks);
+- asks the worker to write the report to `report_staging_path` and stop, and never to run
+  `dispatch self-report`, `dispatch heartbeat` or `report submit`.
+
+The worker image needs `python3`, `git` and the `gemini` CLI on its `PATH`. Keep Google API hosts
+(such as `generativelanguage.googleapis.com`) and authentication variables (`GEMINI_API_KEY`) in
+the project-owned `access_policy` (`network.hosts` and `environment`); the runtime ships no
+built-in network or credential presets.
+
 An adapter for another agent follows the same rules: print stream-json with the `init` event,
 put the prompt before variadic options, write the report to `report_staging_path`, run no
 coordinator command and exit with the agent's exit code.

@@ -22,17 +22,17 @@ from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
     _non_empty,
-    _read_object,
 )
 from harness.orchestration.ledger.ledger_ops import (
     _records_root,
+    read_state_record,
     _write_record,
 )
 from harness.orchestration.ledger.lifecycle import (
     LifecycleLedger,
     ResolverEventRecord,
 )
-from harness.orchestration.workflow import integration, pr_refresh
+from harness.orchestration.workflow import integration_pairs, pr_refresh
 
 RESOLVER_ROLE = "conflict-resolver"
 RESOLVER_NEXT_ACTION = "resolve-conflict"
@@ -74,7 +74,7 @@ def events(root: Path, record_id: str) -> list[JsonObject]:
     """The route's events of an integration record, oldest first."""
     directory = _records_root(root) / ResolverEventRecord.directory
     found = [
-        _read_object(path, "resolver event")
+        read_state_record(root, path, "resolver event")
         for path in state_view.glob(directory, "*.json")
     ]
     found = [item for item in found if item.get("integration_record_id") == record_id]
@@ -98,7 +98,7 @@ def write_event(
     event_id = ResolverEventRecord.derive_id({**members, "kind": kind})
     path = _records_root(root) / ResolverEventRecord.directory / f"{event_id}.json"
     if state_view.is_file(path):
-        return _read_object(path, "resolver event")
+        return read_state_record(root, path, "resolver event")
     document: JsonObject = {
         "event_id": event_id,
         "kind": kind,
@@ -389,7 +389,7 @@ def record_resolution(
     does: the old QA stays historical, and CI or local QA of the new pair is still required."""
     resolver = batch["resolver"]
     record_id = resolver["integration_record_id"]
-    record = integration._load_record(root, record_id)
+    record = integration_pairs.load_integration_record(root, record_id)
     pr_refresh.write_refresh_record(
         ledger,
         repo,

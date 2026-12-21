@@ -1,16 +1,35 @@
-/* The Reports and Orchestration snapshots. ws-schema.json types the paged snapshot text as a
-   string, so the shapes follow harness/console/kernel/reports.py (`ledger_payload`,
-   `timeline_payload`) and kernel/pipeline_kpi.py (`to_payload`) by hand, as ws/screens.ts does
-   for Diagnostics. The parsers only check shapes: every KPI and analytics figure is the
-   server's and is never recomputed here. A report body is untrusted text. */
+/* The Reports and Orchestration snapshots. Types are generated from
+   harness/console/backend/api/payload_schemas.py via ws-schema.json into ./protocol.gen.ts.
+   The parsers only check shapes: every KPI and analytics figure is the server's and is never
+   recomputed here. A report body is untrusted text. */
 
-import { isBatchHistory, type BatchHistory } from "../orchestration/progress";
+import { isBatchHistory } from "../orchestration/progress";
+import type {
+  BatchTimelinePayload,
+  DispatchBriefPayload,
+  LedgerAnalyticsPayload,
+  LedgerBatchSummary,
+  LedgerContainerSnapshot,
+  LedgerDispatchContainer,
+  LedgerEvidenceRow,
+  LedgerLockState,
+  LedgerPayload,
+  LedgerPublishEntry,
+  LedgerQaAttempt,
+  LedgerQaRun,
+  LedgerReportHead,
+  LedgerReportRef,
+  LedgerStageHead,
+  LedgerTimelineEvent,
+  OrchestrationSnapshotPayload,
+  ReportsSnapshotPayload,
+} from "./protocol.gen";
 
-/* Shape checks, as in ws/screens.ts; ws/views.ts shares them. */
+/* Shape checks, as in ws/screens.ts; ws/views.ts and ws/repoMap.ts share them. */
 export type Check = (value: unknown) => boolean;
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-export const count: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 0;
+export const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 export const string: Check = (value) => typeof value === "string";
 export const flag: Check = (value) => typeof value === "boolean";
 export const nullable =
@@ -29,180 +48,34 @@ export const exact =
     Object.keys(value).length === Object.keys(schema).length &&
     Object.entries(schema).every(([key, check]) => Object.hasOwn(value, key) && check(value[key]));
 
-export interface BatchSummary {
-  batch_id: string;
-  ticket: string;
-  state: string;
-  created_at: string;
-  branch: string;
-  pr_created_at: string;
-  pr_url: string;
-  pr_state: string;
-  /** The tracker title of the ticket, "" while unknown; absent in a payload of an older server. */
-  title?: string;
-}
-
-export interface ReportHead {
-  dispatch_id: string;
-  batch_id: string;
-  ticket: string;
-  role: string;
-  outcome: string;
-  reported_at: string;
-  /** Whether the body records a risk, and a blocker. */
-  has_risks: boolean;
-  has_blockers: boolean;
-}
-
-export interface StageHead {
-  dispatch_id: string;
-  batch_id: string;
-  ticket: string;
-  role: string;
-  state: string;
-  at: string;
-  /** The dispatch id of the stage's report, or null while none is recorded. */
-  report: string | null;
-  /** When the dispatch was created and its worker last sent a heartbeat; "" when unknown. */
-  started_at: string;
-  heartbeat_at: string;
-}
-
-export interface QaRun {
-  artifact: string;
-  logged_at: string;
-  dispatch_id: string | null;
-  ticket: string;
-  outcome: string;
-  commands: [string, number][];
-  tail: string[];
-  total_lines: number;
-}
-
-export interface QaAttempt {
-  dispatch_id: string;
-  stage: string;
-  failed_at: string;
-  message: string;
-}
-
-export interface Ledger {
-  version: 2;
-  batches: BatchSummary[];
-  reports: ReportHead[];
-  stages: StageHead[];
-  qa_runs: QaRun[];
-  qa_attempts: QaAttempt[];
-  unavailable: string | null;
-  dispatches: Record<string, { role?: string }>;
-}
-
-export type Figures = Record<string, number | null>;
-
-export interface ReportRef {
-  dispatch_id: string;
-  outcome: string;
-  has_blockers: boolean;
-}
-
+export type BatchSummary = LedgerBatchSummary;
+export type ReportHead = LedgerReportHead;
+export type StageHead = LedgerStageHead;
+export type QaRun = Omit<LedgerQaRun, "commands"> & { commands: [string, number][] };
+export type QaAttempt = LedgerQaAttempt;
+export type Ledger = Omit<LedgerPayload, "qa_runs"> & { qa_runs: QaRun[] };
+export type Figures = ReportsSnapshotPayload["reports_kpi"];
+export type ReportRef = LedgerReportRef;
 /** One batch of the read-only publication view (kernel/publish_view.py); unread facts are null. */
-export interface PublishEntry {
-  batch_id: string;
-  ticket: string;
-  state: string;
-  branch: string;
-  candidate: string | null;
-  target: string | null;
-  integration_ref: string | null;
-  /** The local remote-tracking ref of the branch: as old as the last fetch. */
-  head: string | null;
-  head_matches: boolean | null;
-  target_in_history: boolean | null;
-  refusals: string[];
-  review: ReportRef | null;
-  qa: ReportRef | null;
-  pr_url: string;
-  pr_state: string;
-  /** The console's Release Gate reading of these facts (kernel/publish_view.py `verdict`). */
-  verdict: "ready" | "blocked" | "unknown";
-}
-
+export type PublishEntry = LedgerPublishEntry;
 /** A cell of the evidence matrix: "none" is a column without a source. */
-export type EvidenceCell = "present" | "stale" | "missing" | "none";
-
+export type EvidenceCell = LedgerEvidenceRow["developer"];
 /** One batch of the evidence matrix the kernel builds (pipeline_kpi.py `evidence_matrix`). */
-export interface EvidenceRow {
-  batch_id: string;
-  ticket: string;
-  developer: EvidenceCell;
-  review: EvidenceCell;
-  qa: EvidenceCell;
-  qa_run: EvidenceCell;
-  receipt: EvidenceCell;
-  publish: EvidenceCell;
-}
-
-export interface ReportsSnapshot extends Ledger {
-  reports_kpi: Figures;
-  publish: PublishEntry[];
-  evidence: EvidenceRow[];
-}
-
+export type EvidenceRow = LedgerEvidenceRow;
+export type ReportsSnapshot = Omit<ReportsSnapshotPayload, "qa_runs"> & { qa_runs: QaRun[] };
 /** A count, a duration, a list of counts or of durations (null: no data) or a map of counts. */
-export type Figure = number | null | (number | null)[] | Record<string, number>;
-export type AnalyticsSection = "flow" | "quality" | "runtime" | "gates";
-export type Analytics = Record<AnalyticsSection, Record<string, Figure>>;
-
-export interface LockState {
-  lock: Record<string, unknown> | null;
-  error: string | null;
-}
-
+export type Figure = Exclude<LedgerAnalyticsPayload["flow"][string], undefined>;
+export type AnalyticsSection = keyof LedgerAnalyticsPayload;
+export type Analytics = LedgerAnalyticsPayload;
+export type LockState = LedgerLockState;
 /** The state of a dispatch container as the ledger tells it, never runtime liveness. */
-export type ContainerState = "running" | "not-created" | "stopped" | "unknown";
+export type ContainerState = LedgerDispatchContainer["state"];
 export const CONTAINER_STATES: readonly ContainerState[] = ["running", "not-created", "stopped", "unknown"];
-
-export interface DispatchContainer {
-  dispatch_id: string;
-  batch_id: string;
-  ticket: string;
-  role: string;
-  kind: "worker" | "qa";
-  engine: string;
-  image: string;
-  stage_state: string;
-  state: ContainerState;
-}
-
-export interface ContainerSnapshot {
-  containers: DispatchContainer[];
-  counts: Partial<Record<ContainerState, number>>;
-}
-
-export interface OrchestrationSnapshot {
-  ledger: ReportsSnapshot;
-  lock: LockState;
-  kpi: Figures;
-  analytics: Analytics;
-  /** The dispatch containers of the ledger; null from a server older than the field. */
-  containers: ContainerSnapshot | null;
-  /** Every batch from `batch list` with the coordinator's role progress. */
-  history: BatchHistory;
-}
-
-export interface TimelineEvent {
-  at: string;
-  kind: string;
-  text: string;
-  role: string | null;
-}
-
-export interface BatchTimeline {
-  batch: BatchSummary;
-  role_flow: string[];
-  events: TimelineEvent[];
-}
-
+export type DispatchContainer = LedgerDispatchContainer;
+export type ContainerSnapshot = LedgerContainerSnapshot;
+export type OrchestrationSnapshot = Omit<OrchestrationSnapshotPayload, "ledger"> & { ledger: ReportsSnapshot };
+export type TimelineEvent = LedgerTimelineEvent;
+export type BatchTimeline = BatchTimelinePayload;
 /** A completion report body: any JSON object; its fields are read defensively. */
 export type ReportBody = Record<string, unknown>;
 
@@ -253,9 +126,15 @@ const BATCH = {
   pr_url: string,
   pr_state: string,
 };
-// `title` is additive: a batch carries it from the current server and lacks it from an older one.
+// `title` and `completed_at` are additive: a batch carries them from the current server and lacks
+// them from an older one.
 const batch: Check = (value) =>
-  isObject(value) && (Object.hasOwn(value, "title") ? exact({ ...BATCH, title: string }) : exact(BATCH))(value);
+  isObject(value) &&
+  exact({
+    ...BATCH,
+    ...(Object.hasOwn(value, "title") ? { title: string } : {}),
+    ...(Object.hasOwn(value, "completed_at") ? { completed_at: string } : {}),
+  })(value);
 const reportHead = exact({
   dispatch_id: string,
   batch_id: string,
@@ -402,24 +281,7 @@ export function parseReport(value: unknown): ReportBody | null {
 
 /** The brief of one dispatch (kernel/dispatch_brief.py `brief_payload`): the allowlisted fields of
     its immutable record, every string with recognizable secrets masked. Its text is untrusted. */
-export interface DispatchBrief {
-  dispatch_id: string;
-  batch_id: string;
-  ticket: string;
-  role: string;
-  access: string;
-  purpose: string;
-  branch: string;
-  created_at: string;
-  /** The definition of done. */
-  objective: string[];
-  write_paths: string[];
-  allowed_paths: string[];
-  review_scope: string[];
-  prohibited_changes: string[];
-  verification_commands: string[];
-  required_gates: string[];
-}
+export type DispatchBrief = DispatchBriefPayload;
 
 const texts = list(string);
 const dispatchBrief = exact({

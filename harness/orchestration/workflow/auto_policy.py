@@ -19,8 +19,7 @@ from pathlib import Path
 from typing import cast
 
 from harness.fmea.ids import FmeaId
-from harness.orchestration import verification_plan
-from harness.orchestration.core import utils
+from harness.orchestration.core import git_utils, utils
 from harness.orchestration.core.scope import effective_allowed_paths
 from harness.orchestration.core.config import (
     _auto_retry_min_severity,
@@ -31,7 +30,10 @@ from harness.orchestration.core.check_results import (
     check_counts_as_success,
     parse_check_result,
 )
-from harness.orchestration.core.report_evidence import evidence_is_none
+from harness.orchestration.core.report_evidence import (
+    deferred_environment_criteria,
+    evidence_is_none,
+)
 from harness.orchestration.core.constants import (
     AUTO_RETRY_SEVERITY_RANKS,
     AUTO_STOP_REASONS,
@@ -40,6 +42,7 @@ from harness.orchestration.core.constants import (
     INCOMPLETE_ITEM_TARGET_ROLES,
     TERMINAL_BATCH_STATES,
     FailureDomain,
+    RecoveryRoute,
     ReportCheckResult,
     ReviewRecommendation,
 )
@@ -76,9 +79,18 @@ from harness.orchestration.workflow.history import (
     _pending_report,
     _settled,
 )
+from harness.orchestration.workflow.models import PlanCheckRow
 from harness.orchestration.workflow.reports import (
     _continuation_counts,
     report_scope_warnings,
+)
+from harness.orchestration.workflow.toolchain_heuristics import (
+    PLAN_CONFIGURATION_REMEDY as PLAN_CONFIGURATION_REMEDY,
+    QA_ENVIRONMENT_REMEDIES as QA_ENVIRONMENT_REMEDIES,
+    QA_ENVIRONMENT_REMEDY as QA_ENVIRONMENT_REMEDY,
+    USAGE_ERROR_EXIT as USAGE_ERROR_EXIT,
+    is_pytest_usage_error_row,
+    qa_environment_remedy,
 )
 
 # An attention reason is a stop of the closed list: the automatic path never resolves attention.
@@ -98,52 +110,51 @@ ATTENTION_STOPS = {
 # Detection order: an untrustworthy ledger or runtime first, then a spent budget, then a dead end.
 # Spelled out: the key order of ``AUTO_STOP_REASONS`` lists the budget first.
 STOP_ORDER = ("integrity-failure", "budget-exhausted", "no-automatic-route")
-QA_ENVIRONMENT_REMEDY = (
-    "the QA environment refused a write outside the candidate's code, so a developer retry cannot "
-    "fix it: give QA a writable temporary directory (run qa run outside the outer sandbox, or with "
-    "TMPDIR under .harness/.sandboxes/), then a human re-runs QA on the same candidate with "
-    "batch rewind --to qa"
-)
-# A QA environment that cannot build or start the runtime (#1015) needs its own fix.
-QA_ENVIRONMENT_REMEDIES = {
-    "missing-linker": (
-        "cargo found no linker in the QA environment, so a developer retry cannot fix it: install "
-        "a C toolchain (cc) in the QA environment, then a human re-runs QA on the same candidate "
-        "with batch rewind --to qa"
-    ),
-    "socket-path-too-long": (
-        "the runtime socket path in the QA environment is longer than the Unix limit, so a "
-        "developer retry cannot fix it: set a short absolute XDG_RUNTIME_DIR (or TMPDIR) for QA, "
-        "then a human re-runs QA on the same candidate with batch rewind --to qa"
-    ),
-    # Keyed by the failure domain the runtime recorded on the failed gate stage (#1096).
-    "tooling": (
-        "a gate command was not found or not executable in the QA environment (exit 126/127): "
-        "install it in the QA image, rebuild, repeat dispatch propose (the image id is pinned), "
-        "then a human re-runs QA on the same candidate with batch rewind --to qa"
-    ),
-    "timeout": (
-        "a gate command ran past the QA command timeout: raise "
-        "execution_policy.qa_command_timeout_seconds or speed up the QA environment, then a "
-        "human re-runs QA on the same candidate with batch rewind --to qa"
-    ),
-}
-# pytest exits with code 4 on a usage error, before any test runs (issue #1272).
-USAGE_ERROR_EXIT = re.compile(
-    r"\bexit(?:ed)?[\s_]*(?:with\s+)?(?:code|status)?\s*[:=]?\s*4\b", re.IGNORECASE
-)
-PLAN_CONFIGURATION_REMEDY = (
-    "a verification plan stage failed before its tests ran (pytest exit code 4, a usage "
-    "error), so a developer retry cannot fix it: batch create froze the stage; fix "
-    "verification_plan_policy or the script its stage runs, then a human plans the batch "
-    "again with batch abandon and batch create --supersedes"
-)
 PLAN_REPEATED_REMEDY = (
     "a verification plan stage failed with the same evidence as its previous run, so another "
     "developer retry would fail the same way: a human reads the evidence; if the stage itself "
     "is wrong, fix verification_plan_policy and plan the batch again with batch abandon and "
     "batch create --supersedes, otherwise decide with batch decide and a --note"
 )
+NARROWED_REPEATED_REMEDY = (
+    "a narrowed retry reported the same incomplete items with the same evidence as the narrowed "
+    "retry before it on the same candidate, so another narrowed retry would loop: a human "
+    "removes the cause the evidence names (a tool or environment limit), then decides with "
+    "batch decide --decision retry --narrowed, or ends the stage with batch decide --decision "
+    "block or batch abandon"
+)
+REVIEW_CHECK_REMEDY = (
+    "the code-review found no defect in the diff, and its only obstacle is a check that did not "
+    "pass, so a developer retry has nothing to fix: a human reads the check evidence; if the "
+    "environment caused it (a toolchain, a tool, a timeout), fix the environment and repeat the "
+    "review with batch decide --decision retry; if the diff caused it, name the cause with "
+    "batch decide --decision retry --reason-category code"
+)
+# Code-review retries in a row with findings before the next one stops for a human (issue #1438).
+REVIEW_RETRY_LIMIT = 2
+REVIEW_REPEATED_REMEDY = (
+    "code-review retries in a row keep finding new defects, so another fix-forward may not "
+    "converge: a human reads the findings history; if the findings repeat a residual risk the "
+    "architect accepted or need a design change, rewind with batch rewind --to architect; if the "
+    "remaining risk is acceptable, decide batch decide --decision override-warning; otherwise "
+    "decide batch decide --decision retry for one more fix-forward"
+)
+REVIEW_LATE_REMEDY = (
+    "every finding of this delta-review at or above the retry threshold points at code the "
+    "fix-forward did not change, so it is a late finding in code an earlier review already judged, "
+    "not a regression of the fix: a human reads the findings; to fix them, decide batch decide "
+    "--decision retry (it spends a developer retry); to accept the remaining risk, decide batch "
+    "decide --decision override-warning; if they need a design change, rewind with batch rewind "
+    "--to architect"
+)
+# The obstacles a review's findings alone raise; any other obstacle keeps the table's route.
+REVIEW_FINDING_OBSTACLES = (
+    "a review axis has warning/blocker severity",
+    "the review has findings at or above the",
+    "the review recommendation is not accept",
+)
+# A `path:line` or `path:first-last` reference in a finding's text, such as `seed.rs:468-477`.
+LOCATION = re.compile(r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?")
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
     "uncovered, unclosed, open or outside the approved scope"
@@ -190,10 +201,12 @@ class Stop:
 
 @dataclass(frozen=True)
 class EarlierReport:
-    """A report the coordinator already decided, with its brief: what an earlier run showed."""
+    """A report the coordinator already decided, with its brief and the decision on it: what an
+    earlier run showed."""
 
     dispatch: JsonObject
     report: JsonObject
+    decision: JsonObject = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -307,6 +320,8 @@ def accept_obstacles(
             and recommendation != ReviewRecommendation.ACCEPT
         ):
             obstacles.append("the review recommendation is not accept")
+        if deferred_environment_criteria(report):
+            obstacles.append(DEFERRED_EVIDENCE_OBSTACLE)
     if isinstance(review, dict) and any(
         isinstance(review.get(axis), dict)
         and not evidence_is_none(review[axis].get("blockers"))
@@ -509,10 +524,7 @@ def _repeated_failures(
 
 
 def _stage_evidence(rows: list[JsonObject]) -> list[JsonObject]:
-    return [
-        {key: row[key] for key in ("stage_id", "kind", "command", "evidence")}
-        for row in rows
-    ]
+    return [PlanCheckRow.from_dict(row).to_evidence_dict() for row in rows]
 
 
 def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
@@ -521,9 +533,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
     failed = [
         row
         for row in _plan_checks(report, dispatch)
-        if row["kind"] == verification_plan.PYTEST_KIND
-        and row["result"] == ReportCheckResult.FAIL
-        and USAGE_ERROR_EXIT.search(row["evidence"])
+        if is_pytest_usage_error_row(row)
     ]
     if not failed:
         return None
@@ -559,6 +569,413 @@ def repeated_stop(
     )
 
 
+def _narrowed_source(dispatch: JsonObject) -> str | None:
+    """The dispatch whose report a narrowed retry brief re-runs; ``None`` for any other brief."""
+    section = dispatch.get("carried_items")
+    items = (
+        section.get(carried_items.INCOMPLETE_ITEM) if isinstance(section, dict) else None
+    )
+    for item in items if isinstance(items, list) else []:
+        source = item.get("source") if isinstance(item, dict) else None
+        if (
+            isinstance(source, dict)
+            and source.get("route") == RecoveryRoute.NARROWED_RETRY
+        ):
+            return str(source.get("dispatch_id"))
+    return None
+
+
+def _narrowed_signature(
+    stage: str, report: JsonObject, dispatch: JsonObject
+) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]:
+    """The report's own incomplete items and unsuccessful checks, up to whitespace and order."""
+    return (
+        sorted(
+            (
+                " ".join(str(item.get("brief_item")).split()),
+                " ".join(str(item.get("reason")).split()),
+            )
+            for item in _own_incomplete(stage, report)
+        ),
+        sorted(
+            (str(row["command"]), str(row["result"]), " ".join(row["evidence"].split()))
+            for row in _unsuccessful_checks(report, dispatch)
+        ),
+    )
+
+
+def narrowed_repeat_stop(
+    stage: str,
+    routing: JsonObject,
+    report: JsonObject,
+    dispatch: JsonObject,
+    earlier: list[EarlierReport],
+) -> Stop | None:
+    """The stop for a narrowed retry that would loop (no I/O, issue #1434), as
+    ``tooling-retry-repeated`` stops a repeated tooling block.
+
+    The pending report comes from a narrowed retry of an earlier report that itself came from a
+    narrowed retry, on the same candidate; it repeats that report's own incomplete items and
+    unsuccessful checks with the same evidence (up to whitespace). The first narrowed retry never
+    stops: it runs fewer items than the full run and may finish them.
+    """
+    if routing.get("route") != RecoveryRoute.NARROWED_RETRY:
+        return None
+    source = _narrowed_source(dispatch)
+    previous = next(
+        (item for item in earlier if item.dispatch.get("dispatch_id") == source), None
+    )
+    if (
+        previous is None
+        or _narrowed_source(previous.dispatch) is None
+        or previous.dispatch.get("candidate_commit") != dispatch.get("candidate_commit")
+    ):
+        return None
+    signature = _narrowed_signature(stage, report, dispatch)
+    if signature != _narrowed_signature(stage, previous.report, previous.dispatch):
+        return None
+    return Stop(
+        "budget-exhausted",
+        "narrowed-retry-repeated",
+        {
+            "previous_dispatch_id": source,
+            "candidate_commit": dispatch.get("candidate_commit"),
+            "incomplete_items": _own_incomplete(stage, report),
+            "checks": [
+                {key: row[key] for key in ("command", "result", "evidence")}
+                for row in _unsuccessful_checks(report, dispatch)
+            ],
+            "remedy": NARROWED_REPEATED_REMEDY,
+        },
+    )
+
+
+def _review_findings(report: JsonObject) -> list[JsonObject]:
+    """The findings of both review axes, standards first."""
+    review = report.get("review")
+    found: list[JsonObject] = []
+    for axis in ("standards", "spec"):
+        evidence = review.get(axis) if isinstance(review, dict) else None
+        findings = evidence.get("findings") if isinstance(evidence, dict) else None
+        found.extend(item for item in findings or [] if isinstance(item, dict))
+    return found
+
+
+def review_repeat_stop(
+    stage: str,
+    routing: JsonObject,
+    report: JsonObject,
+    dispatch: JsonObject,
+    earlier: list[EarlierReport],
+) -> Stop | None:
+    """The stop for a code-review fix-forward that would not converge (no I/O, issue #1438), as
+    ``tooling-retry-repeated`` stops a repeated tooling block.
+
+    The pending code-review routes to fix-forward, and the ``REVIEW_RETRY_LIMIT`` code-reviews
+    before it in the active chain were retried by the policy to fix-forward too. Writer reports
+    between them do not break the run; any other decision on a code-review, a human decision or
+    an architect report does: a human or a new design already looked at the findings.
+    """
+    if stage != "code-review" or routing.get("route") != RecoveryRoute.FIX_FORWARD:
+        return None
+    reviews: list[EarlierReport] = []
+    for item in earlier:
+        if item.report.get("role") == "architect":
+            break
+        if decisions._reporting_stage(item.dispatch, item.report) != "code-review":
+            continue
+        routed = item.decision.get("routing")
+        if (
+            item.decision.get("decision") != "retry"
+            or item.decision.get("approved_by") != approvals.AUTO_APPROVER
+            or not isinstance(routed, dict)
+            or routed.get("route") != RecoveryRoute.FIX_FORWARD
+        ):
+            break
+        reviews.append(item)
+        if len(reviews) == REVIEW_RETRY_LIMIT:
+            break
+    if len(reviews) < REVIEW_RETRY_LIMIT:
+        return None
+    return Stop(
+        "budget-exhausted",
+        "review-retry-repeated",
+        {
+            "reviews": [
+                {
+                    "dispatch_id": item.dispatch.get("dispatch_id"),
+                    "candidate_commit": item.dispatch.get("candidate_commit"),
+                    "findings": _review_findings(item.report),
+                }
+                for item in [*reversed(reviews), EarlierReport(dispatch, report)]
+            ],
+            "remedy": REVIEW_REPEATED_REMEDY,
+            "fmea": FmeaId.REVIEW_RETRY_NO_CONVERGENCE.value,
+        },
+    )
+
+
+def _locations(finding: JsonObject) -> list[tuple[str, int, int]]:
+    """The ``path:line`` references of a finding's summary and evidence."""
+    text = f"{finding.get('summary') or ''} {finding.get('evidence') or ''}"
+    return [
+        (match.group(1), int(match.group(2)), int(match.group(3) or match.group(2)))
+        for match in LOCATION.finditer(text)
+    ]
+
+
+def _in_changed(
+    location: tuple[str, int, int], changed: dict[str, list[tuple[int, int]]]
+) -> bool:
+    """Whether a reference names a changed line: its path equals a changed file or ends it."""
+    name, first, last = location
+    return any(
+        (path == name or path.endswith(f"/{name}"))
+        and any(first <= high and low <= last for low, high in ranges)
+        for path, ranges in changed.items()
+    )
+
+
+def late_review_stop(
+    stage: str,
+    report: JsonObject,
+    dispatch: JsonObject,
+    changed: dict[str, list[tuple[int, int]]] | None,
+    *,
+    scope_warnings: list[str],
+    block_bypass: bool,
+    auto_retry_min_severity: str = "info",
+) -> Stop | None:
+    """The stop for a delta-review whose findings are all late (no I/O, issue #1438).
+
+    The brief scoped the review to the commits a fix-forward added (``delta_review_scope`` with
+    ``mode: delta``), ``changed`` holds the candidate lines those commits changed, and the only
+    obstacles are the review's findings. When every finding at or above the retry threshold names
+    a ``path:line`` and none of its references touches a changed line, the findings concern code an
+    earlier review already judged: they are late, not regressions of the fix, so a human decides
+    whether to spend a developer retry on them. A finding without a reference, or one inside the
+    fix, keeps the fix-forward.
+    """
+    scope = dispatch.get("delta_review_scope")
+    if (
+        stage != "code-review"
+        or changed is None
+        or not isinstance(scope, dict)
+        or scope.get("mode") != "delta"
+    ):
+        return None
+    obstacles = accept_obstacles(
+        stage,
+        report,
+        dispatch,
+        scope_warnings=scope_warnings,
+        block_bypass=block_bypass,
+        auto_retry_min_severity=auto_retry_min_severity,
+    )
+    if not obstacles or not all(
+        item.startswith(REVIEW_FINDING_OBSTACLES) for item in obstacles
+    ):
+        return None
+    threshold = AUTO_RETRY_SEVERITY_RANKS[auto_retry_min_severity]
+    actionable = [
+        finding
+        for finding in _review_findings(report)
+        if AUTO_RETRY_SEVERITY_RANKS.get(str(finding.get("severity")), -1) >= threshold
+    ]
+    if not actionable or any(
+        not _locations(finding)
+        or any(_in_changed(location, changed) for location in _locations(finding))
+        for finding in actionable
+    ):
+        return None
+    return Stop(
+        "no-automatic-route",
+        "review-late-findings",
+        {
+            "candidate_commit": dispatch.get("candidate_commit"),
+            "delta_base": scope.get("delta_base"),
+            "delta_commits": scope.get("delta_commits"),
+            "changed_lines": {
+                path: [[low, high] for low, high in ranges]
+                for path, ranges in changed.items()
+            },
+            "findings": actionable,
+            "remedy": REVIEW_LATE_REMEDY,
+            "fmea": FmeaId.REVIEW_RETRY_NO_CONVERGENCE.value,
+        },
+    )
+
+
+def _delta_changed_lines(
+    repo: Path, dispatch: JsonObject
+) -> dict[str, list[tuple[int, int]]] | None:
+    """The candidate lines the commits of a delta-review brief changed; ``None`` without a delta
+    scope or when Git cannot tell."""
+    scope = dispatch.get("delta_review_scope")
+    base = scope.get("delta_base") if isinstance(scope, dict) else None
+    candidate = dispatch.get("candidate_commit")
+    if (
+        not isinstance(scope, dict)
+        or scope.get("mode") != "delta"
+        or not isinstance(base, str)
+        or not isinstance(candidate, str)
+    ):
+        return None
+    try:
+        return git_utils._changed_new_lines(repo, base, candidate)
+    except CoordinatorError:
+        return None
+
+
+def review_check_stop(
+    stage: str,
+    report: JsonObject,
+    dispatch: JsonObject,
+    *,
+    scope_warnings: list[str],
+    block_bypass: bool,
+    auto_retry_min_severity: str = "info",
+) -> Stop | None:
+    """The stop for a code-review report without findings whose only obstacle is a check that
+    did not pass (no I/O, issue #1437): no code defect is proven, so a developer retry that
+    spends the budget would not fix it; a human names the cause."""
+    review = report.get("review")
+    if stage != "code-review" or not isinstance(review, dict):
+        return None
+    axes = [review.get(axis) for axis in ("standards", "spec")]
+    if any(isinstance(axis, dict) and axis.get("findings") for axis in axes):
+        return None
+    obstacles = [
+        item
+        for item in accept_obstacles(
+            stage,
+            report,
+            dispatch,
+            scope_warnings=scope_warnings,
+            block_bypass=block_bypass,
+            auto_retry_min_severity=auto_retry_min_severity,
+        )
+        if item != "the review recommendation is not accept"
+    ]
+    if len(obstacles) != 1 or not obstacles[0].startswith(CHECK_OBSTACLE):
+        return None
+    return Stop(
+        "no-automatic-route",
+        "unknown-reason",
+        {
+            "sign": "read-only-check",
+            "checks": [
+                {key: row[key] for key in ("command", "result", "evidence")}
+                for row in _unsuccessful_checks(report, dispatch)
+            ],
+            "remedy": REVIEW_CHECK_REMEDY,
+        },
+    )
+
+
+DEFERRED_EVIDENCE_OBSTACLE = (
+    "spec review has criteria deferred to an unavailable environment"
+)
+DEFERRED_EVIDENCE_REMEDY = (
+    "run batch resume-stop --resume-auto, then record batch decide --decision override-warning "
+    "with a note naming the deferred environment evidence (for example the CI job that runs on "
+    "the integration-to-master PR)"
+)
+
+
+def deferred_evidence_stop(
+    stage: str,
+    report: JsonObject,
+    dispatch: JsonObject,
+    *,
+    scope_warnings: list[str],
+    block_bypass: bool,
+    auto_retry_min_severity: str = "info",
+) -> Stop | None:
+    """The stop for a code-review report with ``recommendation: accept`` whose only blocking
+    criteria/findings are deferred to an unavailable environment (no I/O, issue #1479).
+
+    Pauses *before* spending a budgeted developer-retry so a human can record ``override-warning``
+    naming the deferred CI/environment proof instead of wasting a retry that cannot produce it.
+    """
+    if stage != "code-review" or report.get("outcome") != "completed":
+        return None
+    review = report.get("review")
+    if (
+        not isinstance(review, dict)
+        or review.get("recommendation") != ReviewRecommendation.ACCEPT
+    ):
+        return None
+    deferred = deferred_environment_criteria(report)
+    if not deferred:
+        return None
+    if (
+        not evidence_is_none(report.get("blockers"))
+        or scope_warnings
+        or block_bypass
+        or _own_incomplete(stage, report)
+        or carried_items.carried_gap(report, dispatch)
+    ):
+        return None
+    for check in report.get("checks_run", []):
+        result = check.get("result") if isinstance(check, dict) else None
+        if not check_counts_as_success(result):
+            return None
+    spec = review.get("spec")
+    standards = review.get("standards")
+    if not (isinstance(spec, dict) and isinstance(standards, dict)):
+        return None
+    if not evidence_is_none(standards.get("blockers")) or not evidence_is_none(
+        spec.get("blockers")
+    ):
+        return None
+    if standards.get("severity") in {"warning", "blocker"} or spec.get("severity") == "blocker":
+        return None
+    rows = spec.get("criteria")
+    if isinstance(rows, list) and any(
+        isinstance(row, dict)
+        and row.get("status") != "met"
+        and not (
+            row.get("status") == "unverified"
+            and row.get("unverified_reason") == "environment"
+        )
+        for row in rows
+    ):
+        return None
+    ranks = AUTO_RETRY_SEVERITY_RANKS
+    threshold = ranks[auto_retry_min_severity]
+    deferred_texts = [str(row["criterion"]) for row in deferred]
+    for finding in standards.get("findings", []):
+        if not isinstance(finding, dict):
+            continue
+        severity = str(finding.get("severity", ""))
+        if severity in {"warning", "blocker"} or ranks.get(severity, -1) >= threshold:
+            return None
+    for finding in spec.get("findings", []):
+        if not isinstance(finding, dict):
+            continue
+        severity = str(finding.get("severity", ""))
+        if severity in {"warning", "blocker"} or ranks.get(severity, -1) >= threshold:
+            summary = str(finding.get("summary", ""))
+            if not any(text in summary for text in deferred_texts):
+                return None
+    return Stop(
+        "no-automatic-route",
+        "review-deferred-evidence",
+        {
+            "deferred_criteria": [
+                {
+                    "criterion": row["criterion"],
+                    "evidence": row["evidence"],
+                }
+                for row in deferred
+            ],
+            "remedy": DEFERRED_EVIDENCE_REMEDY,
+            "fmea": FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY.value,
+        },
+    )
+
+
 def report_stop(
     stage: str,
     report: JsonObject,
@@ -570,10 +987,20 @@ def report_stop(
     auto_retry_min_severity: str = "info",
 ) -> Stop | None:
     """The stop the pending report shows before the table would retry it (no I/O): a plan stage
-    configuration failure, then carried items left not_closed, then a plan stage that failed
-    alike on its previous run. ``earlier`` lists the batch's decided reports, newest first."""
+    configuration failure, then deferred review environment evidence, then carried items left
+    not_closed, then a plan stage that failed alike on its previous run, then a code-review
+    without findings that only a check holds. ``earlier`` lists the batch's decided reports,
+    newest first."""
     return (
         configuration_stop(report, dispatch)
+        or deferred_evidence_stop(
+            stage,
+            report,
+            dispatch,
+            scope_warnings=scope_warnings,
+            block_bypass=block_bypass,
+            auto_retry_min_severity=auto_retry_min_severity,
+        )
         or not_closed_stop(
             stage,
             report,
@@ -587,6 +1014,14 @@ def report_stop(
             ],
         )
         or repeated_stop(report, dispatch, earlier)
+        or review_check_stop(
+            stage,
+            report,
+            dispatch,
+            scope_warnings=scope_warnings,
+            block_bypass=block_bypass,
+            auto_retry_min_severity=auto_retry_min_severity,
+        )
     )
 
 
@@ -608,6 +1043,7 @@ def earlier_reports(
                 EarlierReport(
                     _load_dispatch(root, entry["dispatch_id"]),
                     _pending_report(root, batch, entry),
+                    entry["decision"],
                 )
             )
         except CoordinatorError:
@@ -658,9 +1094,7 @@ def environment_stop(stage: str, report: JsonObject, repo: Path) -> Stop | None:
         {
             "command": failed.get("command"),
             "classification": found,
-            "remedy": QA_ENVIRONMENT_REMEDIES.get(
-                str(found["category"]), QA_ENVIRONMENT_REMEDY
-            ),
+            "remedy": qa_environment_remedy(str(found["category"])),
             "failure": failure.to_json()
             if failure is not None
             else failure_domains.unrecognised(
@@ -1076,17 +1510,29 @@ def resolve(
         else []
     )
     auto_retry_min_severity = _auto_retry_min_severity(config, batch)
+    earlier = earlier_reports(root, batch, dispatch)
     held = report_stop(
         stage,
         report,
         dispatch,
-        earlier_reports(root, batch, dispatch),
+        earlier,
         scope_warnings=scope,
         block_bypass=inputs.block_bypass,
         auto_retry_min_severity=auto_retry_min_severity,
     )
     if held is not None:
         return Resolution(stop=held)
+    late = late_review_stop(
+        stage,
+        report,
+        dispatch,
+        _delta_changed_lines(repo, dispatch) if stage == "code-review" else None,
+        scope_warnings=scope,
+        block_bypass=inputs.block_bypass,
+        auto_retry_min_severity=auto_retry_min_severity,
+    )
+    if late is not None:
+        return Resolution(stop=late)
     try:
         current: str | None = _latest_developer_candidate(repo, root, batch)
     except CoordinatorError:
@@ -1172,6 +1618,10 @@ def resolve(
         budget_exhausted=decisions._developer_retry_budget_exhausted(config, batch),
         bug_ticket=inputs.bug_ticket,
     )
+    if stop is None and routing is not None:
+        stop = narrowed_repeat_stop(
+            stage, routing, report, dispatch, earlier
+        ) or review_repeat_stop(stage, routing, report, dispatch, earlier)
     if stop is not None:
         return Resolution(stop=stop)
     return Resolution(fields={**fields, "_auto_routing": routing}, choice=choice)

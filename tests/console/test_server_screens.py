@@ -433,7 +433,7 @@ def test_the_job_service_builds_the_repo_map_of_the_given_commit(tmp_path: Path)
             {"command_id": "repo-map-build", "values": {"commit": HEAD}, "client": "tui"}
         )
         while job.phase == "running":
-            await asyncio.sleep(0.01)
+            await job.next_change.wait()
         assert (job.phase, job.returncode) == ("completed", 0)
         script = Path(ran[0][2])
         assert ran[0][1] == "-B" and script.is_absolute() and script.is_file()
@@ -513,7 +513,7 @@ def test_the_job_service_runs_a_diagnostics_fix_only_as_confirmed(tmp_path: Path
             {"command_id": "diagnostics-online-fix", "client": "tui", "confirmed": True}
         )
         while job.phase == "running":
-            await asyncio.sleep(0.01)
+            await job.next_change.wait()
         assert (job.phase, job.returncode) == ("completed", 1)
         output = "".join(fragment.text for fragment in job.output)
         assert report_from_payload(json.loads(output)) == health_report()

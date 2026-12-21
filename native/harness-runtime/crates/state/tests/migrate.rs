@@ -474,3 +474,21 @@ fn the_pointer_after_the_cutover_is_refused_by_a_version_1_x_installation() {
 
     assert!(![1, 2, 3].contains(&pointer["version"].as_i64().unwrap()));
 }
+
+/// A record directory that cannot be checked (a symbolic link to itself) is not reported as an
+/// empty state: the migration refuses and names it.
+#[cfg(unix)]
+#[test]
+fn a_record_directory_that_cannot_be_checked_is_refused_not_nothing_to_migrate() {
+    let repo = Repo::new("unreadable-records");
+    fs::remove_dir_all(repo.state()).unwrap();
+    fs::create_dir_all(repo.state()).unwrap();
+    std::os::unix::fs::symlink("batches", repo.state().join("batches")).unwrap();
+
+    let result = run(&repo.root, &common::approval());
+
+    assert_eq!(code(&result), 2);
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), contracts::ErrorCode::Internal, "{error}");
+    assert!(error.to_string().contains("batches"), "{error}");
+}

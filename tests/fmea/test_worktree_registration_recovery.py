@@ -3,23 +3,15 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from harness.errors import HarnessError
-from harness.fmea.catalog import find_entry
 from harness.fmea.ids import FmeaId
 from harness.orchestration.core.workspace import _validate_worktree
 from harness.orchestration.runtime_attestation import attest
-
-
-def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
+from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -30,13 +22,6 @@ def _repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.name", "t")
     _git(repo, "commit", "-q", "--allow-empty", "-m", "base")
     return repo
-
-
-def _assert_fmea(error: HarnessError, fmea: FmeaId) -> None:
-    entry = find_entry(fmea)
-    assert entry is not None
-    assert error.fmea is fmea
-    assert error.remedy == entry.recovery
 
 
 @pytest.mark.fmea

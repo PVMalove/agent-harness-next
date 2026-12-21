@@ -23,21 +23,44 @@ Rust-бинарник; Python процессов не запускает (ADR 00
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import json
 import re
-import shutil
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
+from types import ModuleType
 from typing import Dict, Iterator, List, Optional
 
 sys.dont_write_bytecode = True
 
+
+def _load_runtime_build() -> ModuleType:
+    """Load the single freshness implementation from `.harness/health/runtime_build.py` (installed)
+    or `harness/health/runtime_build.py` (source checkout)."""
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parents[2] / ".harness" / "health" / "runtime_build.py",
+        here.parents[2] / "health" / "runtime_build.py",
+    ]
+    for path in candidates:
+        if path.is_file():
+            spec = importlib.util.spec_from_file_location("_harness_runtime_build", path)
+            if spec is not None and spec.loader is not None:
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module
+    return importlib.import_module("harness.health.runtime_build")
+
+
+_RUNTIME_BUILD = _load_runtime_build()
+
 REASON = "runtime-autostart-failed"
 COORDINATOR = re.compile(r"""(?:^|[\s"'=(;&|])([^\s"';&|()]*\.harness/orchestration/coordinator\.py)(?=$|[\s"';&|)])""")
 OWNER_PART = re.compile(r"[A-Za-z0-9._:-]{1,120}")
-WORKSPACE = PurePosixPath("native/harness-runtime")
-BINARY = "harness-runtime"
-BUILD = "cargo build --release --manifest-path native/harness-runtime/Cargo.toml"
+WORKSPACE = _RUNTIME_BUILD.WORKSPACE
+BINARY: str = _RUNTIME_BUILD.BINARY
+BUILD: str = _RUNTIME_BUILD.BUILD
 
 
 def _payload(text: str) -> Dict[str, object]:
@@ -97,51 +120,18 @@ def parse(text: str) -> List[str]:
 
 
 def dep_info_paths(text: str) -> Iterator[str]:
-    """Пути зависимостей из dep-info cargo: после ``<цель>:``, пробел внутри пути экранирован."""
-    joined = text.replace("\\\n", " ")
-    for line in joined.splitlines():
-        head, sep, rest = line.partition(": ")
-        if not sep or not head:
-            continue
-        for token in re.split(r"(?<!\\) +", rest.strip()):
-            if token:
-                yield token.replace("\\ ", " ")
-        return
+    """Пути зависимостей из dep-info cargo: делегирует общей реализации ``runtime_build``."""
+    return iter(_RUNTIME_BUILD.dep_info_paths(text))
 
 
 def stale(workspace: Path, binary: Path) -> bool:
-    """Устарела ли сборка: файл dep-info, ``Cargo.lock`` или ``Cargo.toml`` новее бинарника,
-    либо dep-info нет или он не читается."""
-    try:
-        built = binary.stat().st_mtime
-        text = (binary.parent / f"{BINARY}.d").read_text("utf-8")
-    except (OSError, ValueError):
-        return True
-    sources = list(dep_info_paths(text))
-    if not sources:
-        return True
-    sources.append(str(workspace / "Cargo.lock"))
-    sources.append(str(workspace / "Cargo.toml"))
-    sources.extend(str(path) for path in sorted(workspace.glob("crates/*/Cargo.toml")))
-    for source in sources:
-        try:
-            if Path(source).stat().st_mtime > built:
-                return True
-        except OSError:
-            return True
-    return False
+    """Устарела ли сборка: делегирует общей реализации ``runtime_build``."""
+    return bool(_RUNTIME_BUILD.stale(workspace, binary))
 
 
 def binary(main: Path) -> List[str]:
-    """Вид и путь бинарника основного checkout."""
-    workspace = main / WORKSPACE
-    if (workspace / "Cargo.toml").is_file():
-        built = workspace / "target" / "release" / BINARY
-        if not built.is_file():
-            return ["unbuilt", str(built)]
-        return ["stale" if stale(workspace, built) else "source", str(built)]
-    found = shutil.which(BINARY)
-    return ["path", found] if found else ["missing", ""]
+    """Вид и путь бинарника основного checkout: делегирует общей реализации ``runtime_build``."""
+    return list(_RUNTIME_BUILD.binary(main))
 
 
 def _warn(reason: str) -> int:

@@ -7,6 +7,7 @@
 import { Loading } from "../ds";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
+import { EXCLUSIONS, exclusionLabel } from "../ws/contextMap";
 import type { ContextMap, ExclusionReason, GraphVia, MapFile, SeedSource } from "../ws/contextMap";
 import { roleName } from "./ActivityViews";
 
@@ -18,13 +19,10 @@ const SEEDS: Readonly<Record<SeedSource, [label: string, tone: string]>> = {
   other: ["другой источник", "ds-dot-warn"],
   memory: ["RAG-память", ""],
 };
-const EXCLUDED: Readonly<Record<ExclusionReason, string>> = {
-  budget: "не хватило бюджета токенов",
-  "no-path": "нет пути от seeds",
-};
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 8) : "—");
-const tokens = (value: number | null) => (value === null ? "—" : value.toLocaleString("ru-RU"));
+/** A token figure or a file count, or a dash when it is unknown. */
+const amount = (value: number | null) => (value === null ? "—" : value.toLocaleString("ru-RU"));
 const base = (path: string) => path.split("/").at(-1) ?? path;
 
 /** Why a file past step 0 is in the map: its edge kind, the file one step closer and the edge's
@@ -32,8 +30,8 @@ const base = (path: string) => path.split("/").at(-1) ?? path;
 export const viaText = (via: GraphVia): string =>
   `${via.kind} ${via.edge === "imports" || via.edge === "references" ? "←" : "→"} ${base(via.path)} · ${via.confidence}`;
 
-function Budget({ label, used, max, tone }: { label: string; used: number; max: number | null; tone: string }) {
-  const share = max ? Math.min(100, (used / max) * 100) : 0;
+function Budget({ label, used, max, tone }: { label: string; used: number | null; max: number | null; tone: string }) {
+  const share = max && used ? Math.min(100, (used / max) * 100) : 0;
   return (
     <div className="ds-aa-rm-line">
       <span>{label}</span>
@@ -41,7 +39,7 @@ function Budget({ label, used, max, tone }: { label: string; used: number; max: 
         <i className={tone} style={{ width: `${used ? Math.max(2, share) : 0}%` }} />
       </span>
       <b>
-        {tokens(used)} / {tokens(max)}
+        {amount(used)} / {amount(max)}
       </b>
     </div>
   );
@@ -64,8 +62,11 @@ export function RepoMapTab({ map, error }: { map: ContextMap | null; error: stri
   const reason = (file: MapFile) =>
     file.seed ? `seed · ${t(SEEDS[file.seed][0])}${file.reason ? ` · ${file.reason}` : ""}` : file.via ? viaText(file.via) : file.reason ?? "";
   const stepTitle = (step: number) => (step === 0 ? t("Seeds · шаг 0") : step === 1 ? t("1 шаг по графу") : t("{count} шага по графу", { count: step }));
+  const depth = map.budgets.symbol_graph_depth;
+  const excludedWhy = (reason: ExclusionReason) =>
+    reason === "no-path" && depth !== null ? `${t(exclusionLabel(reason))} (${t("глубина {depth}", { depth })})` : t(exclusionLabel(reason));
   const cut: { path: string; why: string }[] = [
-    ...map.excluded.map((item) => ({ path: item.path, why: t(EXCLUDED[item.reason]) })),
+    ...map.excluded.map((item) => ({ path: item.path, why: excludedWhy(item.reason) })),
     ...unreachable.map((file) => ({ path: file.path, why: t("нет пути от seeds") })),
     ...map.outside.map((item) => ({ path: item.path, why: `${t("дальше глубины графа")} · ${viaText(item.via)}` })),
   ];
@@ -101,7 +102,8 @@ export function RepoMapTab({ map, error }: { map: ContextMap | null; error: stri
         </div>
       ) : null}
       <div className="ds-aa-rm-budget">
-        <Budget label="Repo Map" used={map.budgets.map_tokens} max={map.budgets.repo_map_max_tokens} tone="ds-aa-fill-ok" />
+        <Budget label="Repo Map" used={map.budgets.repo_map_tokens} max={map.budgets.repo_map_max_tokens} tone="ds-aa-fill-ok" />
+        <Budget label="symbol_graph" used={map.budgets.map_tokens} max={map.budgets.package_max_tokens} tone="ds-aa-fill-ok" />
         <Budget label="RAG" used={map.budgets.memory_tokens} max={map.budgets.memory_max_tokens} tone="ds-aa-fill-warn" />
       </div>
       {general ? (
@@ -113,7 +115,7 @@ export function RepoMapTab({ map, error }: { map: ContextMap | null; error: stri
               both: general.both,
               task: general.task_only,
               general: general.general_only,
-              tokens: tokens(general.tokens),
+              tokens: amount(general.tokens),
             })}
           </span>
         </div>
@@ -160,6 +162,11 @@ export function RepoMapTab({ map, error }: { map: ContextMap | null; error: stri
               );
             })}
           </div>
+        ) : null}
+        {map.selection ? (
+          <span className="ds-aa-note" id="work-repomap-reasons">
+            {EXCLUSIONS.map(([, label, key]) => `${t(label)}: ${amount(map.selection![key])}`).join(" · ")}
+          </span>
         ) : null}
         {cut.length ? (
           <div className="ds-aa-rm-group" data-step="cut">

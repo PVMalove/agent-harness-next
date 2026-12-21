@@ -11,7 +11,7 @@ import { roleIcon, roleName } from "../steps/ActivityViews";
 import { shortDispatch } from "../dispatchId";
 import { TabPanel } from "../views/Tabs";
 import type { OrchestrationSnapshot, StageHead } from "../ws/ledger";
-import { ACTIVE, ATTENTION, ageSeconds, batchStages, batchStatus, newestFirst, segClass } from "./model";
+import { ACTIVE, ATTENTION, ageSeconds, batchDurationSeconds, batchStages, batchStatus, newestFirst, segClass } from "./model";
 import type { BatchStatus, DotTone } from "./model";
 import { Dot, Island, Pill, Pulse, ScrollList } from "./ui";
 import { PROGRESS_WORDS } from "./progress";
@@ -134,6 +134,7 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
                 <col className="ds-orch-col-stage" />
                 <col className="ds-orch-col-status" />
                 <col className="ds-orch-col-age" />
+                <col className="ds-orch-col-age" />
               </colgroup>
               <thead>
                 <tr>
@@ -142,6 +143,7 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
                   <th scope="col">{t("Стадия / роль")}</th>
                   <th scope="col">{t("Статус")}</th>
                   <th scope="col">{t("Возраст")}</th>
+                  <th scope="col">{t("Длительность")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -169,6 +171,7 @@ export function QueueIsland({ data, selected, onSelect, now = Date.now() }: { da
                         <StatusPill status={batchStatus(data, batch.batch_id, batch.state)} state={batch.state} />
                       </td>
                       <td className="ds-orch-faint ds-orch-mono ds-orch-nowrap">{duration(ageSeconds(batch.created_at, now))}</td>
+                      <td className="ds-orch-faint ds-orch-mono ds-orch-nowrap">{duration(batchDurationSeconds(batch))}</td>
                     </tr>
                   );
                 })}

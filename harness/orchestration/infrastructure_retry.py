@@ -47,8 +47,7 @@ def _remote_url_sha256(repo: Path, remote: str) -> str:
 
 def _operation_attempt(root: Path, relative: object) -> JsonObject:
     """Read the referenced immutable operation attempt; any other ledger path is refused."""
-    from .core.utils import _read_object
-    from .ledger.ledger_ops import _records_root
+    from .ledger.repository import open_state_repository
 
     if (
         not isinstance(relative, str)
@@ -59,7 +58,7 @@ def _operation_attempt(root: Path, relative: object) -> JsonObject:
             "invalid infrastructure evidence path",
             remedy="inspect the ledger integrity",
         )
-    return _read_object(_records_root(root) / relative, "infrastructure attempt")
+    return open_state_repository(root).read_record(relative, "infrastructure attempt")
 
 
 def _enabled_policy(brief: JsonObject) -> JsonObject:

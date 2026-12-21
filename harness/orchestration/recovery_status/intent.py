@@ -15,8 +15,8 @@ from harness.orchestration.ledger.ledger_ops import (
     _ledger_errors,
     _ledger_lock,
     _read_store_record,
+    open_state_repository,
     read_state,
-    store_is_authority,
 )
 from harness.orchestration.ledger.lifecycle import LifecycleLedger
 from harness.orchestration.operational_hold import FILE_EPOCH_REMEDY, sanitize_detail
@@ -83,11 +83,10 @@ class Intent:
 def _require_recovery_store(repo: Path, root: Path, batch_id: str) -> None:
     """An action that writes an intent needs the runtime-store epoch, a runtime that keeps the
     recovery records and the batch's row in the store."""
-    if not store_is_authority(root):
-        raise CoordinatorError(
-            "recovery runs on the runtime store; this repository is in the file-ledger epoch",
-            remedy=FILE_EPOCH_REMEDY,
-        )
+    open_state_repository(root).require_runtime(
+        "recovery runs on the runtime store; this repository is in the file-ledger epoch",
+        remedy=FILE_EPOCH_REMEDY,
+    )
     problems = runtime_problems(runtime_hello(repo))
     if problems:
         raise CoordinatorError(

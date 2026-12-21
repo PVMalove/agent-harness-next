@@ -11,6 +11,103 @@ toc_depth: 2
 
 <div class="ah-releases" markdown="1">
 
+## v2.2.3, 15 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 3 · Изменено: 4 · Исправлено: 13 · Безопасность: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.3">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: `harness-runtime` переходит на Rust `1.100.1`, закрыты находки безопасности и soundness в IPC, worktree, QA-контейнере, хранилище и Windows FFI, хранилище мигрирует на схему `v8`. Repo Map и Context Package строят карту задачи от seeds, а `batch auto-decide` останавливается на несходящихся и поздних находках review вместо траты бюджета developer-retry.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Длительность тикета в консоли]:** В таблице «Все тикеты» вкладки оркестрации появился столбец «Длительность»: для завершённого batch он показывает время от создания до завершения в формате столбца «Возраст», а для batch в работе — прочерк. Время завершения сервер консоли берёт из журнала аудита ledger. (#1428)
+    - **[Рёбра manifest для Cargo]:** Repo Map связывает корневой `Cargo.toml` workspace с манифестами участников, а манифест пакета — с `src/lib.rs`, `src/main.rs` и `[[bin]]`, поэтому файлы Rust-задачи достижимы от её seeds без разбора `mod` и `use`. (#1425)
+    - **[Поле context_seeds]:** Architect может назвать в отчёте `context_seeds` — файлы, которые developer должен прочитать сверх `commit_plan`. После accept developer получает новый Context Package на том же snapshot, а `report submit` отклоняет glob, неотслеживаемый или запрещённый политикой Repo Map путь и превышение потолка стартовых файлов. (#1425)
+
+    **Изменено**
+
+    - **[Rust 1.100.1 для harness-runtime]:** Сборка `harness-runtime` из исходников требует Rust `1.100.1` (Edition 2024) вместо `1.89`: выполните `rustup update` и пересоберите локальный образ `harness-qa:local` из обновлённого `Dockerfile.qa`. (#1358, #1364)
+    - **[Схема хранилища v8]:** При первом открытии `harness-runtime` переводит `state/runtime.db` со схемы `v1`–`v7` на `v8` (индекс `record_collection` и запись аудита) и отказывается без записи открывать базу более новой версии. (#1363)
+    - **[Карта задачи из seeds]:** Карта задачи Repo Map содержит только seeds и достижимые от них файлы; остальные получают причину `unreachable` и больше не занимают бюджет карты. (#1425)
+    - **[Потолок стартовых файлов]:** `context_package_policy.max_starting_files` по умолчанию равен 30 и работает как потолок: пакет берёт файлы задачи в порядке брифа, затем стандартные файлы, а отрезанные пути записывает в `map_selection.seeds_truncated`. (#1425)
+
+    **Исправлено**
+
+    - **[Сообщения CLI harness-runtime]:** Таймаут `ensure`, чужая аренда `[lease_held]` и `repair-import-approval` печатают точные `ERROR:` и `REMEDY:`; занятость SQLite остаётся `StoreBusy`, а повреждённый JSON в базе даёт ошибку вместо пропуска. (#1362, #1363, #1365)
+    - **[Логи и записи QA]:** `ops::logs` пишет большие и бинарные логи прямо в файл без исчерпания памяти, сбой записи результата помечает прогон неуспешным, а восстановление прогона не скрывает повреждённый JSON. (#1359, #1366)
+    - **[Остановка в supervisor]:** Ошибка проверки живости группы процессов больше не переводит запуск в `Exited`, остановка на Windows сохраняет код выхода, паника воркера снимает наблюдение, а лимиты `i64::MAX` насыщаются вместо переполнения. (#1366)
+    - **[ADR-прецедент как карточка]:** Совпавший ADR-прецедент остаётся карточкой: пакет не встраивает и не учитывает в бюджете полный текст ADR, а ADR вне карты задачи по-прежнему участвует в подборе прецедентов. (#1421)
+    - **[Причины исключения в Repo Map]:** Repo Map сама называет, почему файл не вошёл в карту задачи: не хватило бюджета токенов или нет пути от seeds, поэтому Context Package больше не списывает на бюджет файлы, до которых граф не доходит. Консоль показывает собственные токены Repo Map и размер `symbol_graph` двумя шкалами против их лимитов и счётчики каждой причины, даже когда список файлов обрезан. (#1424)
+    - **[Потолок команды воркера Claude]:** Headless-воркер Claude получает потолок foreground-команды Bash из `execution_policy.qa_command_timeout_seconds` (по умолчанию 3600 с) вместо 600 с по умолчанию, и prompt называет ему допустимый таймаут. Поэтому `make verify` и другие проверки дольше 10 минут больше не обрываются с exit 143 у воркера `verification`. (#1427)
+    - **[Стоп повторного narrowed-retry]:** `batch auto-decide` больше не назначает narrowed-retry по кругу: если отчёт повторного narrowed-retry на том же кандидате повторяет незакрытые пункты и свидетельство предыдущего, политика записывает стоп `budget-exhausted`/`narrowed-retry-repeated` с remedy для человека. (#1434)
+    - **[Закреплённый toolchain cargo]:** Команда `cargo test` из плана проверки запускает toolchain, который workspace закрепил в `rust-toolchain.toml` или `rust-toolchain`, через `cargo +<channel>`. Поэтому проверка из корня репозитория больше не падает с `requires rustc <версия>` на машине, где toolchain по умолчанию другой. (#1437)
+    - **[Стоп несходящегося review]:** `batch auto-decide` больше не тратит весь бюджет developer-retry на цикл code-review → fix-forward, в котором каждый review находит новый дефект: после двух подряд retry code-review политики третий отчёт с находками останавливает batch как `budget-exhausted`/`review-retry-repeated` с историей находок. Человек возвращает batch архитектору через `batch rewind --to architect`, принимает остаточный риск через `override-warning` или разрешает ещё один fix-forward. (#1438)
+    - **[Стоп поздних находок review]:** `batch auto-decide` больше не тратит developer-retry на находку delta-review в коде, который исправление не меняло: если все находки выше порога ссылаются на `путь:строка` вне строк дельты, политика записывает стоп `no-automatic-route`/`review-late-findings`, и человек решает, исправлять их, принять риск или вернуться к архитектору. (#1438)
+    - **[next_action в risk assess]:** Вывод `risk assess` называет итоговый `next_action` batch. Сессия больше не принимает `review_required: true` за требование review и не запускает лишний code-review после rebase, когда принятое review исходного кандидата уже покрывает перенесённый. (#1438)
+    - **[Подсказка сборки harness-runtime]:** Предупреждение `runtime-autostart-failed` о несобранном или устаревшем `harness-runtime` предлагает команду `cd native/harness-runtime && cargo build --release`: сборка из каталога workspace берёт toolchain из его `rust-toolchain.toml` и не падает с `requires rustc` на машине с другим toolchain по умолчанию. (#1441)
+    - **[Стоп review без находок]:** `batch auto-decide` больше не отправляет отчёт code-review без находок в бюджетный developer-retry, если его единственное препятствие — непройденная проверка: политика записывает стоп `no-automatic-route`/`unknown-reason` с `sign: read-only-check`, и человек решает, исправить окружение или назвать дефект diff. (#1437)
+
+    **Безопасность**
+
+    - **[Symlink-escape в worktree]:** `worktree.create` и засев worktree больше не пишут за пределы репозитория через символические ссылки, а ошибка ввода-вывода, кроме отсутствия файла, даёт отказ вместо пропуска. (#1361, #1439)
+    - **[План QA-контейнера]:** План контейнера отклоняет переменные `HTTPS_PROXY`, `HOME` и записи вида `A=B` в `plan.environment`, этап `egress-net`, аргументы-флаги в образе и идентификаторах и относительные или ненормализованные пути в `policy`. (#1359, #1366)
+    - **[Секреты и каталог QA]:** Незавершённый запуск атомарно вымарывает секреты, включая перекрывающиеся, а `qa.run` с каталогом прогона внутри каталога состояния отклоняется с `PolicyDenied` без записи. (#1366)
+    - **[Харденинг IPC-сервера]:** Сервер не выделяет память под объявленный, но не пришедший кадр, отключает зависшего читателя по таймауту записи, не падает при переполнении числа соединений и не выводит токен в отладочный вывод. (#1359, #1362)
+    - **[Проверки путей в state]:** Экспорт, откат и запись QA evidence отклоняют пути с `../`, абсолютные пути и `.`; число снимков не превышает лимит при конкурентной записи, а патологический шаблон `fnmatch` больше не замедляет проверку. (#1363)
+    - **[Soundness Windows FFI]:** `platform-ffi` устраняет aliasing UB в `Overlapped`, не принимает код `259` завершённого процесса за живой процесс, сверяет PID потока при возобновлении и проверяет переполнение до выделения памяти в `Job::processes`. (#1360)
+
+## v2.2.2, 15 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 3 · Изменено: 6 · Исправлено: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.2">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: пакет исправлений контекста, оркестрации, Gemini CLI и QA, а также волна рефакторинга и ускорения веб-консоли. Перекалиброван оценщик токенов `utf8-ascii-split-v3` (устранено ~30-кратное завышение кириллицы), ограничены и отключены при активной ADR-памяти карточки прецедентов, эффективный `context_limit` роли синхронизирован с явным `max_tokens`, добавлена ранняя пауза `review-deferred-evidence` и фильтрация `carried_items` по `auto_retry_min_severity`, добавлен `--sandbox=false` и диагностика таймаута Gemini ACP, команда `qa log` и передача упавших проверок в QA retry-handoff, Rust-тесты переведены на `nix::sys::signal`, декомпозированы CLI/health/hooks/адаптеры и переведён запуск команд веб-консоли на `asyncio` с bulkhead-пулом.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Чтение лога QA через CLI]:** Добавлена команда `coordinator.py qa log --dispatch <id> [--tail N]` с поддержкой чтения `qa-artifacts/*.log` в файловом ledger и `harness-runtime`. (#1481)
+    - **[Лимиты карточек ADR-прецедентов в политике Context Package]:** В `context_package_policy` добавлены `max_precedent_cards` (5, `>= 0`) и `precedent_cards_max_tokens` (10000, `>= 0`), добавлена FMEA `context-package-precedent-cards-unbounded`. (#1473, #1477, #1478)
+    - **[Причина `unverified` из-за окружения и ранняя пауза ревью]:** В `review.spec.criteria` добавлено поле `unverified_reason` (`environment` | `evidence-missing`) и ранняя пауза `no-automatic-route: review-deferred-evidence` (FMEA `review-unverifiable-criterion-developer-retry`) до траты `developer-retry`. (#1479)
+
+    **Изменено**
+
+    - **[Перекалибровка оценщика токенов `utf8-ascii-split-v3`]:** Коэффициенты `harness/token_estimator.py` обновлены до `0.365` / `0.450` токена на байт UTF-8 вместо `7.008078` на не-ASCII байт. (#1487)
+    - **[Эффективный бюджет роли следует за `max_tokens`]:** При явном подъёме `max_tokens` выше `context_limit` в пределах окна модели эффективный `context_limit` поднимается автоматически с предупреждением при загрузке конфига; отказ допуска печатает оба потолка и FMEA `context-package-exceeds-role-budget`. (#1486)
+    - **[Фильтрация переносимых находок ревью по порогу]:** `carried_items._review_findings` переносит в `developer-retry` только находки уровня не ниже `auto_retry_min_severity`. (#1479)
+    - **[Декомпозиция CLI, health, hooks, MCP и общих адаптеров]:** Выделены `worker_common.py`, `adapters/base.py`, `git_worktrees.py`, `seed_install.py`, `checks/test_author.py`, `hooks/shell_parser.py` и `orchestration/queries.py`; очищены `delivery_stats`, `memory` и `gate_runner` (ограниченный таймаут команд QA с `partial_result`, `LC_ALL=C`). (#1492, #1495, #1498)
+    - **[Асинхронные подпроцессы и bulkhead-пул веб-консоли]:** Команды консоли переведены на `asyncio.create_subprocess_exec`, медленные операции изолированы в `BlockingPool`, запись журнала `JobService` вынесена из event loop с атомарным завершением фазы/слота/кэша. (#1501)
+    - **[Дедупликация тестовых помощников]:** Общие фикстуры и хелперы вынесены в модули `_support`/`_helpers` и `tests/web/fake-socket.ts` без потери покрытия. (#1503)
+
+    **Исправлено**
+
+    - **[Отключение эвристических ADR-карточек при активной памяти и проброс FMEA]:** При активной ADR-памяти вне `--no-memory` передаётся `include_precedent_cards=False`, а `CoordinatorError` сохраняет `exc.fmea`. (#1473, #1478)
+    - **[Таймаут запуска Gemini ACP и диагностика `stderr`]:** `gemini_worker.py` передаёт `--sandbox=false` по умолчанию и печатает хвост `stderr`, `REMEDY:` и FMEA `gemini-acp-startup-timeout`. (#1480)
+    - **[Handoff повтора разработчика после падения QA]:** Переносятся `failed_checks`, `blockers_details` и `artifact`, а `concise_evidence(..., failed=True)` выделяет упавшие тесты и паники. (#1481)
+    - **[Проверки `test_author` и гонка тестов Gemini]:** Проверки `test_author` маршрутизируются через Python-адаптер, устранена гонка в SIGTERM-тесте и трассировках ACP. (#1469, #1470)
+    - **[Завершение процессов в тестах `harness-runtime` без `kill`]:** Фикстуры `Drop` в `supervisor` и `harness-runtime` переведены на `nix::sys::signal` (`killpg`/`kill`). (#1484)
+    - **[Усиление хуков, скриптов, упаковки и совместимость с Windows]:** Закрыты пробелы парсера shell-команд и проверок `project.json`, исправлено разрешение `bash` на Windows, а `git_worktrees.py` добавлен в ресурсы `engineering-suite`. (#1492, #1495)
+    - **[Тупиковый `verification`-маршрут follow-up батча с пустым диффом]:** `_continues_a_candidate()` учитывает `rebase.batch_base()`, `assess_risk()` выдаёт FMEA `verification-route-empty-risk-diff` с переходом через `batch create --supersedes`, а путь проверки внебатчевого коммита описан в `integration-route.md`. (#1505)
+
+## v2.2.1, 14 декабря 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Добавлено: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.1">Открыть на GitHub</a></p>
+
+<p class="ah-release-summary">Главное: полная поддержка Google Gemini CLI как третьего runtime наряду с Claude Code и Codex. Появились ACP-адаптер внешнего worker и наблюдаемый адаптер оркестрации, нативные hooks через `.gemini/settings.json`, защищённый `test-author`, учёт токенов и стоимости в `delivery-stats`, провайдер Gemini в советнике веб-консоли, проверки песочницы в `harness health`, `GEMINI.md` и флаг `--runtime gemini` в глобальном установщике.</p>
+
+??? note "Полные заметки"
+
+    **Добавлено**
+
+    - **[Внешний worker Gemini CLI (ACP)]:** Добавлен standalone-адаптер `harness/adapters/gemini_worker.py` для запуска worker-агентов в Google Gemini CLI по протоколу ACP с проверкой модели, `cwd`, native write probe, фильтрацией разрешений и политикой инструментов, а также поддержкой `runtime: "gemini"` в схеме и проверках `.harness/orchestration.json`. (#1444, #1446)
+    - **[Драйверы hooks для Gemini CLI]:** Выделен контракт `RuntimeHookDriver` (`harness/project/hooks/hook_drivers.py`), обновлён конверт `hook_response.py` и добавлен шаблон `gemini-settings.json.tmpl` для подключения управляемых hooks в `.gemini/settings.json` с проверками `harness health`. (#1444, #1447)
+    - **[Защищённый test-author для Gemini CLI]:** Добавлен изолированный адаптер `harness/health/gemini_test_author.py` и поддержка `test_author.runtime: "gemini"` с read-only политикой, проверкой патча перед записью и запуском через `isolated_runner`. (#1444, #1448)
+    - **[Статистика и стоимость сессий Gemini]:** В `delivery_stats` добавлен разбор сессий Gemini (`--gemini-sessions`), обобщён расчёт стоимости `estimate_cost()` с примерами тарифов в `rates.example.json` и обновлены терминальный и HTML-отчёты. (#1444, #1449)
+    - **[Советник конфигурации и проверки среды Gemini]:** В ИИ-советник веб-консоли добавлен провайдер `gemini`, а в `harness health` — проверки песочницы и кэша `environment.gemini_sandbox` и `environment.gemini_uv_cache`. (#1444, #1450)
+    - **[Наблюдаемый ACP-адаптер Gemini]:** Добавлен адаптер `harness/orchestration/adapters/gemini.py` для потокового наблюдения за шагами и событиями сессий Gemini CLI в оркестрации. (#1444, #1451)
+    - **[Упаковщик, GEMINI.md и глобальная установка]:** Добавлен `NativeAdapter("gemini")` для `harness context-budget`, seed-файл `GEMINI.md`, управление профилями `.gemini/skills` и флаг `--runtime gemini` в `bin/install-global.py`. (#1444, #1452)
+
 ## v2.2.0, 9 декабря 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Добавлено: 10 · Изменено: 3 · Исправлено: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.0">Открыть на GitHub</a></p>

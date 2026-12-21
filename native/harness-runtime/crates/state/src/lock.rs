@@ -2,9 +2,9 @@
 //!
 //! The protocol is the one of the Python ledger (`LifecycleLedger.lock`): a directory
 //! `.coordinator.lock` is created, and whoever creates its `owner.json` exclusively holds the lock.
-//! The owner record names the operation (`runtime-cutover` or `runtime-rollback`). On Unix the
-//! process also keeps an exclusive `flock` on `owner.json` for the whole operation, so the kernel
-//! drops it when the process dies.
+//! The owner record names the operation (`runtime-cutover` or `runtime-rollback`). The process
+//! also keeps a shared lock on `owner.json` for the whole operation, so the kernel drops it when
+//! the process dies; other processes can still read the record, but not lock it exclusively.
 //!
 //! A live owner is never removed. A lock is judged by the verdicts of `coordinator.py ledger
 //! release-lock` (`_release_verdict`): `owner-dead` (same host, PID namespace and boot, and a pid
@@ -46,7 +46,7 @@ const BUSY_REMEDY: &str = "repeat the command once the other operation finishes;
 pub struct LegacyLock {
     lock_dir: PathBuf,
     owner: PathBuf,
-    /// The file that carries the `flock`; closing it drops the lock.
+    /// The file that carries the shared lock; closing it drops the lock.
     _held: File,
 }
 
@@ -220,7 +220,6 @@ fn remove_dead(state: &Path, lock_dir: &Path, operation: &str) -> Result<()> {
         .append(true)
         .create(true)
         .open(state.join(LOCK_RELEASE_GUARD))?;
-    #[cfg(unix)]
     if guard.try_lock().is_err() {
         return Err(busy("another release of the ledger lock is in progress"));
     }
@@ -316,7 +315,7 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
     if let Some(boot) = environment.boot_id {
         record["boot_id"] = Value::String(boot);
     }
-    let created = OpenOptions::new().write(true).create_new(true).open(&owner);
+    let created = File::create_new(&owner);
     let mut held = match created {
         Ok(file) => file,
         Err(err) => {
@@ -335,8 +334,9 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
     let recorded = held
         .write_all(record.to_string().as_bytes())
         .and_then(|()| held.sync_all());
-    #[cfg(unix)]
-    let recorded = recorded.and_then(|()| held.try_lock().map_err(io::Error::from));
+    // A shared lock: Windows locks are mandatory, and an exclusive one would keep every other
+    // process from reading the owner record, so `observe` would judge a live owner as unknown.
+    let recorded = recorded.and_then(|()| held.try_lock_shared().map_err(io::Error::from));
     if let Err(err) = recorded {
         let _ = fs::remove_file(&owner);
         let _ = fs::remove_dir(&lock_dir);
@@ -356,7 +356,15 @@ pub fn acquire(state: &Path, operation: &str) -> Result<LegacyLock> {
 impl LegacyLock {
     /// Release the lock: remove the owner record and the directory.
     pub fn release(self) -> io::Result<()> {
-        fs::remove_file(&self.owner)?;
-        fs::remove_dir(&self.lock_dir)
+        let Self {
+            lock_dir,
+            owner,
+            _held,
+        } = self;
+        // Close the locked file first: Windows only marks an open file for deletion, and the
+        // directory would not be empty yet.
+        drop(_held);
+        fs::remove_file(&owner)?;
+        fs::remove_dir(&lock_dir)
     }
 }

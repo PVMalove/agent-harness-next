@@ -10,6 +10,7 @@ from collections.abc import Mapping
 
 from ...kernel.configuration_advisor import FALLBACK
 from ...kernel.protocol import ADVICE_TIMEOUT_SECONDS, CHECK_TIMEOUT_SECONDS
+from .executors import BlockingPool, run_blocking
 from .ports import AdvisorPort
 
 # Two CLI processes at most run for the whole server, whatever the number of connections.
@@ -35,10 +36,12 @@ class AdvisorService:
         *,
         timeout: float = ADVICE_TIMEOUT_SECONDS,
         check_timeout: float = CHECK_TIMEOUT_SECONDS,
+        executor: BlockingPool | None = None,
     ) -> None:
         self._port = port
         self._timeout = timeout
         self._check_timeout = check_timeout
+        self._executor = executor
         self._running = 0
         # The check of each provider that is running now: concurrent callers share it, so many tabs
         # or repeated clicks never queue more CLI checks than there are providers on the executor.
@@ -76,7 +79,7 @@ class AdvisorService:
     async def _check_once(self, provider: str) -> Mapping[str, object]:
         cancel = threading.Event()
         task = asyncio.ensure_future(
-            asyncio.to_thread(self._port.check, provider, cancel)
+            run_blocking(self._executor, self._port.check, provider, cancel)
         )
         status = await self._bounded(task, cancel, self._check_timeout)
         if status is None:
@@ -103,7 +106,9 @@ class AdvisorService:
         self._running += 1
         try:
             task = asyncio.ensure_future(
-                asyncio.to_thread(self._port.ask, provider, file, path, cancel)
+                run_blocking(
+                    self._executor, self._port.ask, provider, file, path, cancel
+                )
             )
             answer = await self._bounded(task, cancel, self._timeout)
         finally:

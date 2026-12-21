@@ -60,7 +60,7 @@ python3 -I -B .harness/health/test_author.py run --repo . --prompt-file '<prompt
 The launcher checks the protected adapter again, passes the exact model and effort, and sends the
 task through stdin. It does this also when the current session uses another model. A runtime
 without a protected adapter gets `runtime_unsupported`; another CLI never replaces it. The adapters
-support Claude Code and Codex. To switch the author to Claude Code, add `claude` with `model` and
+support Claude Code, Codex and Gemini CLI. To switch the author to Claude Code, add `claude` with `model` and
 `effort` to `assignment_plans.developer.runtimes` of `.harness/orchestration.json`. When the plan
 has several runtimes, select `claude` in `assignment_plans.developer.default_runtime`. Without a
 developer plan, `test_author.runtime` of `.harness/project.json` sets the runtime.
@@ -91,6 +91,11 @@ the test reads them without write access, and the database starts only for the m
   Include relevant signatures and the original test-file text in that context. The launcher
   validates the proposal, applies it in the authorized test zone, and prints the isolated
   runner's JSON response. Classify Red from the runner's evidence.
+- Gemini CLI uses the isolated external adapter `.harness/health/gemini_test_author.py` (ADR 0050):
+  preflight verifies `gemini` on `PATH`, the Git root, brief approval and `isolated_runner.probe`,
+  then invokes `gemini -p --output-format json` with a read-only `--policy` denying all write and
+  shell tools, validates `{path, before, after, test_id}` against `test_paths`, `write_paths`,
+  `allowed_paths`, symlinks and `LIMIT`, applies the patch and runs it through `isolated_runner`.
 - Claude Code uses its scoped guard. The harness does not pin a minimum Claude Code
   version: preflight statically checks the agent, the scoped hook, and the guard, and the own check
   of the harness (`make test-author-probe`, which needs `claude` and a login) confirms that the hook

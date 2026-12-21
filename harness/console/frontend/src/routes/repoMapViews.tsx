@@ -10,7 +10,7 @@ import { FileGlyph } from "../repomap/FileGlyph";
 import { derivedFor, dirOf, fileName, highlight, hubs, isDocument, KIND_SHORT, languageOf, parserTone, relations, taskPlace } from "../repomap/model";
 import type { TaskGroup } from "../repomap/model";
 import { PARSER_WORDS } from "../ws/repoMap";
-import type { MapEdge, RepoMap, RepoMapFacts, SymbolKind } from "../ws/repoMap";
+import type { MapEdge, RepoMap, RepoMapFacts } from "../ws/repoMap";
 
 export type LeftMode = "map" | "tree" | "symbols";
 
@@ -98,7 +98,7 @@ function Tree({ map, query, selected, onSelect }: { map: RepoMap; query: string;
 }
 
 function Symbols({ map, kinds, query, selected, onSelect }: {
-  map: RepoMap; kinds: Record<string, SymbolKind[]> | null; query: string; selected: string | null; onSelect: (path: string) => void;
+  map: RepoMap; kinds: RepoMapFacts["symbol_kinds"]; query: string; selected: string | null; onSelect: (path: string) => void;
 }) {
   const { t } = useI18n();
   const symbols = map.files.flatMap((f) => (f.signatures ?? []).map((name, i) => ({ name, path: f.path, kind: kinds?.[f.path]?.[i] ?? null, id: `${f.path}:${i}` })))

@@ -53,6 +53,15 @@ pub fn canonical_json(value: &Value) -> String {
     out
 }
 
+/// The canonical text of the object `record`, with the final line feed: [`canonical_json`] of
+/// `Value::Object(record)`, without a copy of the record.
+pub fn canonical_object_json(record: &Map<String, Value>) -> String {
+    let mut out = String::new();
+    write_object(&mut out, record, 0, LEDGER);
+    out.push('\n');
+    out
+}
+
 /// The compact text of `value`, as `json.dumps(value, ensure_ascii=False, sort_keys=True,
 /// separators=(",", ":"))` writes it.
 pub fn compact_json(value: &Value) -> String {
@@ -111,24 +120,29 @@ fn write_value(out: &mut String, value: &Value, depth: usize, style: Style) {
             }
             out.push(']');
         }
-        Value::Object(members) if members.is_empty() => out.push_str("{}"),
-        Value::Object(members) => {
-            // Python sorts keys by code point, which is the byte order of UTF-8.
-            let mut keys: Vec<&String> = members.keys().collect();
-            keys.sort();
-            out.push('{');
-            for (index, key) in keys.into_iter().enumerate() {
-                separate(out, index, depth + 1, style);
-                write_string(out, key, style.ascii);
-                out.push_str(style.key_separator);
-                write_value(out, &members[key], depth + 1, style);
-            }
-            if style.indent {
-                indent(out, depth);
-            }
-            out.push('}');
-        }
+        Value::Object(members) => write_object(out, members, depth, style),
     }
+}
+
+fn write_object(out: &mut String, members: &Map<String, Value>, depth: usize, style: Style) {
+    if members.is_empty() {
+        out.push_str("{}");
+        return;
+    }
+    // Python sorts keys by code point, which is the byte order of UTF-8.
+    let mut keys: Vec<&String> = members.keys().collect();
+    keys.sort();
+    out.push('{');
+    for (index, key) in keys.into_iter().enumerate() {
+        separate(out, index, depth + 1, style);
+        write_string(out, key, style.ascii);
+        out.push_str(style.key_separator);
+        write_value(out, &members[key], depth + 1, style);
+    }
+    if style.indent {
+        indent(out, depth);
+    }
+    out.push('}');
 }
 
 /// A string as `json.dumps(..., ensure_ascii=False)` writes it: only `"`, `\` and the control
@@ -229,7 +243,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// The SHA-256 of the canonical JSON of a record: the hash a ledger writes as `record_sha256`,
 /// `brief_sha256` or `report_sha256`.
 pub fn object_sha256(record: &Map<String, Value>) -> String {
-    sha256_hex(canonical_json(&Value::Object(record.clone())).as_bytes())
+    sha256_hex(canonical_object_json(record).as_bytes())
 }
 
 #[cfg(test)]
@@ -244,5 +258,19 @@ mod tests {
         let value: Value = serde_json::from_str(GOLDEN_INPUT).unwrap();
 
         assert_eq!(canonical_json(&value), GOLDEN_EXPECTED);
+    }
+
+    #[test]
+    fn an_object_is_written_from_its_map_as_from_its_value() {
+        let Value::Object(record) = serde_json::from_str(GOLDEN_INPUT).unwrap() else {
+            panic!("the golden fixture is an object");
+        };
+
+        assert_eq!(canonical_object_json(&record), GOLDEN_EXPECTED);
+        assert_eq!(
+            object_sha256(&record),
+            sha256_hex(GOLDEN_EXPECTED.as_bytes())
+        );
+        assert_eq!(canonical_object_json(&Map::new()), "{}\n");
     }
 }

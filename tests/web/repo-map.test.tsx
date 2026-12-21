@@ -1,12 +1,10 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { App } from "../../harness/console/frontend/src/App";
-import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import FACTS from "./fixtures/repo-map.json";
 import TASK from "./fixtures/context-map.json";
 import REPORTS from "./fixtures/reports.json";
-import { FakeSocket, ManualClock, snapshotReply, jobReply, screenPage } from "./fake-socket";
+import { FakeSocket, snapshotReply, jobReply, screenPage } from "./fake-socket";
+import { renderAppRoute } from "./render-route";
 
 const answered = new Set<unknown>();
 beforeEach(() => { FakeSocket.reset(); answered.clear(); });
@@ -28,13 +26,7 @@ const LEDGER = {
 };
 
 function open() {
-  window.location.hash = "#/repo-map";
-  const clock = new ManualClock();
-  const client = createConsoleClient({ url: "ws://127.0.0.1:1/ws", WebSocket: FakeSocket,
-    timers: clock, probeHealth: async () => false });
-  render(<LanguageProvider><App client={client} /></LanguageProvider>);
-  const socket = FakeSocket.last;
-  act(() => socket.open());
+  const { socket, clock } = renderAppRoute("#/repo-map");
   act(() => socket.reply(snapshotReply(socket.request("home.snapshot").id)));
   catalog(socket);
   return { socket, clock };
@@ -143,9 +135,9 @@ test("«По задаче» reads the Context Package map of the batch: seeds, g
     ["b.py", "import ← a.py · high"],
     ["c.py", "name-ref ← a.py · medium"],
     ["d.py", "ambig ← a.py · low"],
-    ["big.py", "бюджет токенов"],
-    ["huge.py", "бюджет токенов"],
-    ["lone.py", "нет пути от seeds"],
+    ["big.py", "не хватило бюджета токенов"],
+    ["huge.py", "нет пути от seeds"],
+    ["lone.py", "вне графа пакета"],
     ["far.py", "за глубиной графа · c.py"],
   ]);
   const tile = (id: string) => document.querySelector(`#repo-tile-${id}`)!.textContent;
@@ -156,13 +148,34 @@ test("«По задаче» reads the Context Package map of the batch: seeds, g
   expect(tile("depth")).toContain("BFS ≤ 2");
   expect(tile("depth")).toContain("шаг 0: 1 · шаг 1: 3");
   expect(tile("compare")).toContain("−368 tok · +1 файл.");
-  expect(tile("tokens")).toContain("144/4k");
+  // The Repo Map's own tokens against its limit, the symbol graph against the package budget.
+  expect(tile("tokens")).toContain(`Map${(3900).toLocaleString("ru")}/4k`);
+  expect(tile("tokens")).toContain("symbol_graph144/80k");
   expect(tile("tokens")).toContain("59/1k");
+  expect(tile("tokens")).toContain(`≤ ${(80000).toLocaleString("ru")}`);
   expect(document.querySelector("#repo-place")?.textContent).toBe("в карте задачи · шаг 0 · seed · изменён в batch");
   expect(document.querySelector("#repo-file")?.textContent).toContain("Файла нет в общей карте HEAD");
   act(() => fireEvent.click(screen.getByRole("button", { name: "lone.py" })));
-  expect(document.querySelector("#repo-place")?.textContent).toBe("вне карты · нет пути от seeds");
+  expect(document.querySelector("#repo-place")?.textContent).toBe("вне карты · вне графа пакета");
   expect(screen.getAllByRole("tab")[0]!.textContent).toBe("1Файлы и символы#1412 · 4");
+});
+
+test("«По задаче» of a package without the Repo Map's reasons counts every policy-allowed file outside the map", () => {
+  const { socket } = open();
+  facts(socket);
+  toTask(socket);
+  taskMap(socket, {
+    ...TASK,
+    selection: { ...TASK.selection, budget_excluded: null, unreachable: null },
+    excluded: TASK.excluded.filter((item) => item.reason === "no-path"),
+    budgets: { ...TASK.budgets, repo_map_tokens: null, package_max_tokens: null },
+  });
+  const tile = (id: string) => document.querySelector(`#repo-tile-${id}`)!.textContent;
+  // policy_allowed 7 − included 4, not the one `no-path` file the list still names.
+  expect(tile("scope")).toContain("4 в карте · 3 вне");
+  expect(tile("tokens")).toContain("Map—/4k");
+  expect(tile("tokens")).toContain("symbol_graph144/—");
+  expect(tile("tokens")).toContain("потолок Context Package не задан");
 });
 
 test("the mode switch keeps the chosen task, and another task asks for its own map", () => {

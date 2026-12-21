@@ -141,7 +141,7 @@ fn the_archive_bytes_are_the_same_on_a_repeat() {
     let second = export::archive(&connection).unwrap();
 
     assert_eq!(first, second);
-    let names = state::archive::names(&first);
+    let names = state::archive::names(&first).unwrap();
     assert_eq!(
         names,
         [
@@ -171,4 +171,39 @@ fn the_archive_file_is_written_once_and_read_only() {
     let error = export::write_archive(&repo.state(), "store-1", b"other").unwrap_err();
     assert!(matches!(error, Error::Invariant(_)), "{error:?}");
     assert_eq!(error.exit_code(), 4);
+}
+
+#[test]
+fn a_stored_path_that_leaves_the_generation_is_never_written() {
+    for bad in ["../escape.bin", "/abs.bin", "./x.bin", "C:foo.bin"] {
+        let repo = cut_over("bad-path");
+        let connection = rusqlite::Connection::open(repo.state().join("runtime.db")).unwrap();
+        connection
+            .execute(
+                "INSERT INTO artifact (path, bytes, sha256) VALUES (?1, x'00', '0')",
+                [bad],
+            )
+            .unwrap();
+        let generations = std::fs::read_dir(repo.state().join("generations"))
+            .unwrap()
+            .count();
+
+        let error = state::export::write_generation(
+            &connection,
+            &repo.state(),
+            "2026-10-27T10:00:00+00:00",
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.exit_code(), 4, "{bad}: {error}");
+        assert!(!repo.state().join("escape.bin").exists(), "{bad}");
+        let after = std::fs::read_dir(repo.state().join("generations"))
+            .unwrap()
+            .count();
+        assert_eq!(
+            after, generations,
+            "{bad}: the partial generation is removed"
+        );
+    }
 }

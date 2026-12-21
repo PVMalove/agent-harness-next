@@ -24,8 +24,8 @@ from harness.orchestration.core.state_view import PATH_CHUNK, read_with_batches
 from harness.orchestration.ledger.lifecycle import (
     JsonObject,
     LifecycleLedger,
-    store_is_authority,
 )
+from harness.orchestration.ledger.repository import open_state_repository
 from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.runtime_client import (
     RuntimeClient,
@@ -132,7 +132,7 @@ def _native_items(
 def collect_decisions(repo: Path) -> DecisionsSnapshot:
     """The project's pending decisions, at most ``MAX_DECISIONS``; ``total`` counts them all."""
     state = repo / STATE_REL
-    if store_is_authority(state):
+    if open_state_repository(state).is_runtime_store:
         # Authoritative reads only: never open runtime.db in Python or fall back to the archived
         # file generation, even when the runtime cannot answer. The statuses whole and the
         # batches by path through their plans, then by path only the reports and dispatches the

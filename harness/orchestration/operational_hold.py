@@ -25,7 +25,7 @@ from harness.orchestration.core.utils import CoordinatorError, JsonObject, _now
 from harness.orchestration.ledger.ledger_ops import (
     _ledger_errors,
     _read_store_record,
-    store_is_authority,
+    open_state_repository,
 )
 from harness.orchestration.ledger.lifecycle import LifecycleLedger
 
@@ -197,7 +197,7 @@ def current_hold(root: Path, batch_id: str) -> Hold | None:
     """The active hold of ``batch_id``; a hold record that cannot be read holds it too.
 
     In the file-ledger epoch there is no hold and nothing is read."""
-    if not store_is_authority(root):
+    if not open_state_repository(root).capabilities.supports_holds:
         return None
     record, revision = _read_store_record(root, hold_relative(batch_id))
     if record is None:
@@ -225,11 +225,10 @@ def require_no_hold(root: Path, batch_id: str) -> None:
 
 def _ledger(root: Path) -> LifecycleLedger:
     """The ledger whose store unit writes the hold; only the runtime store keeps one."""
-    if not store_is_authority(root):
-        raise CoordinatorError(
-            "the file ledger keeps no operational hold: the runtime store writes it",
-            remedy=FILE_EPOCH_REMEDY,
-        )
+    open_state_repository(root).require_runtime(
+        "the file ledger keeps no operational hold: the runtime store writes it",
+        remedy=FILE_EPOCH_REMEDY,
+    )
     unit = state_view.current_unit()
     if unit is None or unit.view.root != root:
         raise CoordinatorError(

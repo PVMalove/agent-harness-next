@@ -179,7 +179,8 @@
         "provider": {
           "enum": [
             "codex",
-            "claude"
+            "claude",
+            "gemini"
           ],
           "title": "Provider",
           "type": "string"
@@ -364,7 +365,8 @@
         "provider": {
           "enum": [
             "codex",
-            "claude"
+            "claude",
+            "gemini"
           ],
           "title": "Provider",
           "type": "string"
@@ -550,6 +552,35 @@
         "batch"
       ],
       "title": "BatchCommitsRequest",
+      "type": "object"
+    },
+    "BatchTimelinePayload": {
+      "additionalProperties": false,
+      "properties": {
+        "batch": {
+          "$ref": "#/$defs/LedgerBatchSummary"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/LedgerTimelineEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "role_flow": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Role Flow",
+          "type": "array"
+        }
+      },
+      "required": [
+        "batch",
+        "role_flow",
+        "events"
+      ],
+      "title": "BatchTimelinePayload",
       "type": "object"
     },
     "BriefRequest": {
@@ -814,6 +845,34 @@
       ],
       "title": "ConfigurationSnapshotRequest",
       "type": "object"
+    },
+    "ConsolePagedPayload": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ContextMapPayload"
+        },
+        {
+          "$ref": "#/$defs/LedgerPayload"
+        },
+        {
+          "$ref": "#/$defs/ReportsSnapshotPayload"
+        },
+        {
+          "$ref": "#/$defs/OrchestrationSnapshotPayload"
+        },
+        {
+          "$ref": "#/$defs/BatchTimelinePayload"
+        },
+        {
+          "$ref": "#/$defs/DispatchBriefPayload"
+        },
+        {
+          "$ref": "#/$defs/RepoMapPayload"
+        },
+        {
+          "$ref": "#/$defs/RepoMapFactsPayload"
+        }
+      ]
     },
     "ConsoleReply": {
       "anyOf": [
@@ -1314,6 +1373,634 @@
       "title": "ContainersPayload",
       "type": "object"
     },
+    "ContextMapBudgets": {
+      "additionalProperties": false,
+      "properties": {
+        "map_tokens": {
+          "minimum": 0,
+          "title": "Map Tokens",
+          "type": "integer"
+        },
+        "memory_max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memory Max Tokens"
+        },
+        "memory_tokens": {
+          "minimum": 0,
+          "title": "Memory Tokens",
+          "type": "integer"
+        },
+        "package_bytes": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "package_max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Package Max Tokens"
+        },
+        "package_tokens": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "repo_map_max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repo Map Max Tokens"
+        },
+        "repo_map_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repo Map Tokens"
+        },
+        "symbol_graph_depth": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Symbol Graph Depth"
+        }
+      },
+      "required": [
+        "repo_map_max_tokens",
+        "repo_map_tokens",
+        "package_max_tokens",
+        "map_tokens",
+        "memory_tokens",
+        "package_tokens",
+        "package_bytes",
+        "symbol_graph_depth",
+        "memory_max_tokens"
+      ],
+      "title": "ContextMapBudgets",
+      "type": "object"
+    },
+    "ContextMapEdgeConfidenceCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "high": {
+          "minimum": 0,
+          "title": "High",
+          "type": "integer"
+        },
+        "low": {
+          "minimum": 0,
+          "title": "Low",
+          "type": "integer"
+        },
+        "medium": {
+          "minimum": 0,
+          "title": "Medium",
+          "type": "integer"
+        },
+        "unknown": {
+          "minimum": 0,
+          "title": "Unknown",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "high",
+        "medium",
+        "low",
+        "unknown"
+      ],
+      "title": "ContextMapEdgeConfidenceCounts",
+      "type": "object"
+    },
+    "ContextMapExcludedEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "budget",
+            "unreachable",
+            "no-path"
+          ],
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "title": "ContextMapExcludedEntry",
+      "type": "object"
+    },
+    "ContextMapFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "enum": [
+                "changed",
+                "required",
+                "preflight",
+                "neighbour",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seed"
+        },
+        "via": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextMapGraphVia"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "seed",
+        "reason",
+        "via"
+      ],
+      "title": "ContextMapFile",
+      "type": "object"
+    },
+    "ContextMapGeneralComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "both": {
+          "minimum": 0,
+          "title": "Both",
+          "type": "integer"
+        },
+        "built_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Built At"
+        },
+        "commit": {
+          "title": "Commit",
+          "type": "string"
+        },
+        "files": {
+          "minimum": 0,
+          "title": "Files",
+          "type": "integer"
+        },
+        "general_only": {
+          "minimum": 0,
+          "title": "General Only",
+          "type": "integer"
+        },
+        "general_only_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "General Only Paths",
+          "type": "array"
+        },
+        "paths_truncated": {
+          "title": "Paths Truncated",
+          "type": "boolean"
+        },
+        "task_only": {
+          "minimum": 0,
+          "title": "Task Only",
+          "type": "integer"
+        },
+        "task_only_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Task Only Paths",
+          "type": "array"
+        },
+        "tier": {
+          "title": "Tier",
+          "type": "string"
+        },
+        "tokens": {
+          "minimum": 0,
+          "title": "Tokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "commit",
+        "tier",
+        "built_at",
+        "files",
+        "tokens",
+        "both",
+        "task_only",
+        "general_only",
+        "task_only_paths",
+        "general_only_paths",
+        "paths_truncated"
+      ],
+      "title": "ContextMapGeneralComparison",
+      "type": "object"
+    },
+    "ContextMapGraphVia": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "unknown"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "edge": {
+          "enum": [
+            "imports",
+            "imported_by",
+            "references",
+            "referenced_by"
+          ],
+          "title": "Edge",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "import",
+            "unique-name-ref",
+            "ambiguous-name-ref",
+            "name-ref"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "edge",
+        "kind",
+        "confidence"
+      ],
+      "title": "ContextMapGraphVia",
+      "type": "object"
+    },
+    "ContextMapMemory": {
+      "additionalProperties": false,
+      "properties": {
+        "diagnostic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Diagnostic"
+        },
+        "pointers": {
+          "items": {
+            "$ref": "#/$defs/ContextMapMemoryPointer"
+          },
+          "title": "Pointers",
+          "type": "array"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        }
+      },
+      "required": [
+        "status",
+        "diagnostic",
+        "pointers"
+      ],
+      "title": "ContextMapMemory",
+      "type": "object"
+    },
+    "ContextMapMemoryPointer": {
+      "additionalProperties": false,
+      "properties": {
+        "inclusion_reason": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "path": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "source_type": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "title": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "path",
+        "source_type",
+        "title",
+        "inclusion_reason"
+      ],
+      "title": "ContextMapMemoryPointer",
+      "type": "object"
+    },
+    "ContextMapOutsideEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "via": {
+          "$ref": "#/$defs/ContextMapGraphVia"
+        }
+      },
+      "required": [
+        "path",
+        "via"
+      ],
+      "title": "ContextMapOutsideEntry",
+      "type": "object"
+    },
+    "ContextMapPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "base_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Commit"
+        },
+        "batch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Batch Id"
+        },
+        "budgets": {
+          "$ref": "#/$defs/ContextMapBudgets"
+        },
+        "candidate_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Commit"
+        },
+        "context_package_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Package Id"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Created At"
+        },
+        "degradation_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Degradation Reason"
+        },
+        "dispatch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dispatch Id"
+        },
+        "edge_confidence": {
+          "$ref": "#/$defs/ContextMapEdgeConfidenceCounts"
+        },
+        "excluded": {
+          "items": {
+            "$ref": "#/$defs/ContextMapExcludedEntry"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "general": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextMapGeneralComparison"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memory": {
+          "$ref": "#/$defs/ContextMapMemory"
+        },
+        "outside": {
+          "items": {
+            "$ref": "#/$defs/ContextMapOutsideEntry"
+          },
+          "title": "Outside",
+          "type": "array"
+        },
+        "outside_truncated": {
+          "title": "Outside Truncated",
+          "type": "boolean"
+        },
+        "parser": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parser"
+        },
+        "related_tests": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Related Tests",
+          "type": "array"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "seeds": {
+          "$ref": "#/$defs/ContextMapSeeds"
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextMapSelection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ContextMapStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tier"
+        }
+      },
+      "required": [
+        "batch_id",
+        "dispatch_id",
+        "role",
+        "context_package_id",
+        "base_commit",
+        "candidate_commit",
+        "created_at",
+        "schema_version",
+        "tier",
+        "parser",
+        "degradation_reason",
+        "seeds",
+        "steps",
+        "outside",
+        "outside_truncated",
+        "edge_confidence",
+        "selection",
+        "excluded",
+        "general",
+        "related_tests",
+        "memory",
+        "budgets"
+      ],
+      "title": "ContextMapPayload",
+      "type": "object"
+    },
     "ContextMapRequest": {
       "additionalProperties": false,
       "description": "The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest\npackage of the batch when `dispatch_id` is empty or absent.",
@@ -1357,6 +2044,176 @@
         "batch"
       ],
       "title": "ContextMapRequest",
+      "type": "object"
+    },
+    "ContextMapSeeds": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Changed",
+          "type": "integer"
+        },
+        "memory": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Memory",
+          "type": "integer"
+        },
+        "neighbour": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Neighbour",
+          "type": "integer"
+        },
+        "other": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Other",
+          "type": "integer"
+        },
+        "preflight": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Preflight",
+          "type": "integer"
+        },
+        "required": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Required",
+          "type": "integer"
+        }
+      },
+      "title": "ContextMapSeeds",
+      "type": "object"
+    },
+    "ContextMapSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_excluded": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Budget Excluded"
+        },
+        "excluded_truncated": {
+          "title": "Excluded Truncated",
+          "type": "boolean"
+        },
+        "included": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Included"
+        },
+        "no_path": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "No Path"
+        },
+        "policy_allowed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Policy Allowed"
+        },
+        "policy_excluded": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Policy Excluded"
+        },
+        "repo_map_files": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repo Map Files"
+        },
+        "unreachable": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unreachable"
+        }
+      },
+      "required": [
+        "policy_allowed",
+        "policy_excluded",
+        "repo_map_files",
+        "included",
+        "budget_excluded",
+        "unreachable",
+        "no_path",
+        "excluded_truncated"
+      ],
+      "title": "ContextMapSelection",
+      "type": "object"
+    },
+    "ContextMapStep": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ContextMapFile"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "step": {
+          "title": "Step",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "files"
+      ],
+      "title": "ContextMapStep",
       "type": "object"
     },
     "CoordinatorInput": {
@@ -1546,6 +2403,111 @@
         "type"
       ],
       "title": "DiagnosticsSnapshotRequest",
+      "type": "object"
+    },
+    "DispatchBriefPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "title": "Access",
+          "type": "string"
+        },
+        "allowed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Paths",
+          "type": "array"
+        },
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "branch": {
+          "title": "Branch",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "objective": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Objective",
+          "type": "array"
+        },
+        "prohibited_changes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Prohibited Changes",
+          "type": "array"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        },
+        "required_gates": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Gates",
+          "type": "array"
+        },
+        "review_scope": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Review Scope",
+          "type": "array"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        },
+        "verification_commands": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verification Commands",
+          "type": "array"
+        },
+        "write_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Write Paths",
+          "type": "array"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "batch_id",
+        "ticket",
+        "role",
+        "access",
+        "purpose",
+        "branch",
+        "created_at",
+        "objective",
+        "write_paths",
+        "allowed_paths",
+        "review_scope",
+        "prohibited_changes",
+        "verification_commands",
+        "required_gates"
+      ],
+      "title": "DispatchBriefPayload",
       "type": "object"
     },
     "ErrorBody": {
@@ -2135,6 +3097,66 @@
         "type"
       ],
       "title": "FmeaSnapshotRequest",
+      "type": "object"
+    },
+    "GeneralMapFactsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_excluded": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Budget Excluded"
+        },
+        "built_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Built At"
+        },
+        "policy_allowed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Policy Allowed"
+        },
+        "policy_excluded": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Policy Excluded"
+        }
+      },
+      "required": [
+        "built_at",
+        "policy_allowed",
+        "budget_excluded",
+        "policy_excluded"
+      ],
+      "title": "GeneralMapFactsPayload",
       "type": "object"
     },
     "HarnessMaintenanceRequest": {
@@ -3371,6 +4393,1042 @@
       "type": "object"
     },
     "JsonValue": {},
+    "LedgerAnalyticsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Flow",
+          "type": "object"
+        },
+        "gates": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Gates",
+          "type": "object"
+        },
+        "quality": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Quality",
+          "type": "object"
+        },
+        "runtime": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Runtime",
+          "type": "object"
+        }
+      },
+      "required": [
+        "flow",
+        "quality",
+        "runtime",
+        "gates"
+      ],
+      "title": "LedgerAnalyticsPayload",
+      "type": "object"
+    },
+    "LedgerBatchHistory": {
+      "additionalProperties": false,
+      "properties": {
+        "batches": {
+          "items": {
+            "$ref": "#/$defs/LedgerHistoryBatch"
+          },
+          "title": "Batches",
+          "type": "array"
+        },
+        "unavailable": {
+          "title": "Unavailable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batches",
+        "unavailable"
+      ],
+      "title": "LedgerBatchHistory",
+      "type": "object"
+    },
+    "LedgerBatchSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "branch": {
+          "title": "Branch",
+          "type": "string"
+        },
+        "completed_at": {
+          "default": "",
+          "title": "Completed At",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "pr_created_at": {
+          "title": "Pr Created At",
+          "type": "string"
+        },
+        "pr_state": {
+          "title": "Pr State",
+          "type": "string"
+        },
+        "pr_url": {
+          "title": "Pr Url",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "ticket",
+        "state",
+        "created_at",
+        "branch",
+        "pr_created_at",
+        "pr_url",
+        "pr_state"
+      ],
+      "title": "LedgerBatchSummary",
+      "type": "object"
+    },
+    "LedgerContainerSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "containers": {
+          "items": {
+            "$ref": "#/$defs/LedgerDispatchContainer"
+          },
+          "title": "Containers",
+          "type": "array"
+        },
+        "counts": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "object"
+        }
+      },
+      "required": [
+        "containers",
+        "counts"
+      ],
+      "title": "LedgerContainerSnapshot",
+      "type": "object"
+    },
+    "LedgerDispatchContainer": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "engine": {
+          "title": "Engine",
+          "type": "string"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "worker",
+            "qa"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "stage_state": {
+          "title": "Stage State",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "not-created",
+            "stopped",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "batch_id",
+        "ticket",
+        "role",
+        "kind",
+        "engine",
+        "image",
+        "stage_state",
+        "state"
+      ],
+      "title": "LedgerDispatchContainer",
+      "type": "object"
+    },
+    "LedgerDispatchRole": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "default": "",
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "title": "LedgerDispatchRole",
+      "type": "object"
+    },
+    "LedgerEvidenceRow": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "developer": {
+          "enum": [
+            "present",
+            "stale",
+            "missing",
+            "none"
+          ],
+          "title": "Developer",
+          "type": "string"
+        },
+        "publish": {
+          "enum": [
+            "present",
+            "stale",
+            "missing",
+            "none"
+          ],
+          "title": "Publish",
+          "type": "string"
+        },
+        "qa": {
+          "enum": [
+            "present",
+            "stale",
+            "missing",
+            "none"
+          ],
+          "title": "Qa",
+          "type": "string"
+        },
+        "qa_run": {
+          "enum": [
+            "present",
+            "stale",
+            "missing",
+            "none"
+          ],
+          "title": "Qa Run",
+          "type": "string"
+        },
+        "receipt": {
+          "enum": [
+            "present",
+            "stale",
+            "missing",
+            "none"
+          ],
+          "title": "Receipt",
+          "type": "string"
+        },
+        "review": {
+          "enum": [
+            "present",
+            "stale",
+            "missing",
+            "none"
+          ],
+          "title": "Review",
+          "type": "string"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "ticket",
+        "developer",
+        "review",
+        "qa",
+        "qa_run",
+        "receipt",
+        "publish"
+      ],
+      "title": "LedgerEvidenceRow",
+      "type": "object"
+    },
+    "LedgerHistoryBatch": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "branch": {
+          "title": "Branch",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "dispatches": {
+          "minimum": 0,
+          "title": "Dispatches",
+          "type": "integer"
+        },
+        "next_action": {
+          "title": "Next Action",
+          "type": "string"
+        },
+        "open_dispatches": {
+          "minimum": 0,
+          "title": "Open Dispatches",
+          "type": "integer"
+        },
+        "progress": {
+          "items": {
+            "$ref": "#/$defs/LedgerProgressSegment"
+          },
+          "title": "Progress",
+          "type": "array"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "terminal": {
+          "title": "Terminal",
+          "type": "boolean"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "ticket",
+        "branch",
+        "state",
+        "created_at",
+        "terminal",
+        "dispatches",
+        "open_dispatches",
+        "next_action",
+        "progress"
+      ],
+      "title": "LedgerHistoryBatch",
+      "type": "object"
+    },
+    "LedgerLockState": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        },
+        "lock": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lock"
+        }
+      },
+      "required": [
+        "lock",
+        "error"
+      ],
+      "title": "LedgerLockState",
+      "type": "object"
+    },
+    "LedgerPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "batches": {
+          "items": {
+            "$ref": "#/$defs/LedgerBatchSummary"
+          },
+          "title": "Batches",
+          "type": "array"
+        },
+        "dispatches": {
+          "additionalProperties": {
+            "$ref": "#/$defs/LedgerDispatchRole"
+          },
+          "title": "Dispatches",
+          "type": "object"
+        },
+        "qa_attempts": {
+          "items": {
+            "$ref": "#/$defs/LedgerQaAttempt"
+          },
+          "title": "Qa Attempts",
+          "type": "array"
+        },
+        "qa_runs": {
+          "items": {
+            "$ref": "#/$defs/LedgerQaRun"
+          },
+          "title": "Qa Runs",
+          "type": "array"
+        },
+        "reports": {
+          "items": {
+            "$ref": "#/$defs/LedgerReportHead"
+          },
+          "title": "Reports",
+          "type": "array"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/LedgerStageHead"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "unavailable": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unavailable"
+        },
+        "version": {
+          "const": 2,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "batches",
+        "reports",
+        "stages",
+        "qa_runs",
+        "qa_attempts",
+        "unavailable",
+        "dispatches"
+      ],
+      "title": "LedgerPayload",
+      "type": "object"
+    },
+    "LedgerProgressSegment": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "minimum": 0,
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "status",
+        "attempts"
+      ],
+      "title": "LedgerProgressSegment",
+      "type": "object"
+    },
+    "LedgerPublishEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "branch": {
+          "title": "Branch",
+          "type": "string"
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate"
+        },
+        "head": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Head"
+        },
+        "head_matches": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Head Matches"
+        },
+        "integration_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Integration Ref"
+        },
+        "pr_state": {
+          "title": "Pr State",
+          "type": "string"
+        },
+        "pr_url": {
+          "title": "Pr Url",
+          "type": "string"
+        },
+        "qa": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerReportRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refusals": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Refusals",
+          "type": "array"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerReportRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target"
+        },
+        "target_in_history": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target In History"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "ready",
+            "blocked",
+            "unknown"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "ticket",
+        "state",
+        "branch",
+        "candidate",
+        "target",
+        "integration_ref",
+        "head",
+        "head_matches",
+        "target_in_history",
+        "refusals",
+        "review",
+        "qa",
+        "pr_url",
+        "pr_state",
+        "verdict"
+      ],
+      "title": "LedgerPublishEntry",
+      "type": "object"
+    },
+    "LedgerQaAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "failed_at": {
+          "title": "Failed At",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "stage",
+        "failed_at",
+        "message"
+      ],
+      "title": "LedgerQaAttempt",
+      "type": "object"
+    },
+    "LedgerQaRun": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "title": "Artifact",
+          "type": "string"
+        },
+        "commands": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Commands",
+          "type": "array"
+        },
+        "dispatch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dispatch Id"
+        },
+        "logged_at": {
+          "title": "Logged At",
+          "type": "string"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        },
+        "tail": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tail",
+          "type": "array"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        },
+        "total_lines": {
+          "minimum": 0,
+          "title": "Total Lines",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact",
+        "logged_at",
+        "dispatch_id",
+        "ticket",
+        "outcome",
+        "commands",
+        "tail",
+        "total_lines"
+      ],
+      "title": "LedgerQaRun",
+      "type": "object"
+    },
+    "LedgerReportHead": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "has_blockers": {
+          "title": "Has Blockers",
+          "type": "boolean"
+        },
+        "has_risks": {
+          "title": "Has Risks",
+          "type": "boolean"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        },
+        "reported_at": {
+          "title": "Reported At",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "batch_id",
+        "ticket",
+        "role",
+        "outcome",
+        "reported_at",
+        "has_risks",
+        "has_blockers"
+      ],
+      "title": "LedgerReportHead",
+      "type": "object"
+    },
+    "LedgerReportRef": {
+      "additionalProperties": false,
+      "properties": {
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "has_blockers": {
+          "title": "Has Blockers",
+          "type": "boolean"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "outcome",
+        "has_blockers"
+      ],
+      "title": "LedgerReportRef",
+      "type": "object"
+    },
+    "LedgerStageHead": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "heartbeat_at": {
+          "title": "Heartbeat At",
+          "type": "string"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Report"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "ticket": {
+          "title": "Ticket",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "batch_id",
+        "ticket",
+        "role",
+        "state",
+        "at",
+        "report",
+        "started_at",
+        "heartbeat_at"
+      ],
+      "title": "LedgerStageHead",
+      "type": "object"
+    },
+    "LedgerTimelineEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "kind",
+        "text",
+        "role"
+      ],
+      "title": "LedgerTimelineEvent",
+      "type": "object"
+    },
     "LinkActivityPayload": {
       "additionalProperties": false,
       "properties": {
@@ -3685,6 +5743,57 @@
         "type"
       ],
       "title": "OrchestrationLockRequest",
+      "type": "object"
+    },
+    "OrchestrationSnapshotPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "analytics": {
+          "$ref": "#/$defs/LedgerAnalyticsPayload"
+        },
+        "containers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerContainerSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "history": {
+          "$ref": "#/$defs/LedgerBatchHistory"
+        },
+        "kpi": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Kpi",
+          "type": "object"
+        },
+        "ledger": {
+          "$ref": "#/$defs/ReportsSnapshotPayload"
+        },
+        "lock": {
+          "$ref": "#/$defs/LedgerLockState"
+        }
+      },
+      "required": [
+        "ledger",
+        "lock",
+        "kpi",
+        "analytics",
+        "containers",
+        "history"
+      ],
+      "title": "OrchestrationSnapshotPayload",
       "type": "object"
     },
     "OrchestrationSnapshotRequest": {
@@ -4284,6 +6393,518 @@
       "title": "RecoveryViewRequest",
       "type": "object"
     },
+    "RepoMapCoverageInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "docs": {
+          "minimum": 0,
+          "title": "Docs",
+          "type": "integer"
+        },
+        "excluded": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Excluded"
+        },
+        "source": {
+          "minimum": 0,
+          "title": "Source",
+          "type": "integer"
+        },
+        "tests": {
+          "minimum": 0,
+          "title": "Tests",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "docs",
+        "tests",
+        "excluded"
+      ],
+      "title": "RepoMapCoverageInfo",
+      "type": "object"
+    },
+    "RepoMapDiagnosticEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "path"
+      ],
+      "title": "RepoMapDiagnosticEntry",
+      "type": "object"
+    },
+    "RepoMapEdgeEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "title": "Confidence",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "kind",
+        "confidence"
+      ],
+      "title": "RepoMapEdgeEntry",
+      "type": "object"
+    },
+    "RepoMapFactsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoMapCoverageInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "derived_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Derived Commit"
+        },
+        "general": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GeneralMapFactsPayload"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "head": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Head"
+        },
+        "language_files": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Language Files",
+          "type": "object"
+        },
+        "map": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoMapPayload"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memory": {
+          "$ref": "#/$defs/RepoMapMemoryInfo"
+        },
+        "parsers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoMapParsersInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale_map": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoMapPayload"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symbol_kinds": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "enum": [
+                    "function",
+                    "method",
+                    "class",
+                    "struct",
+                    "interface",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Symbol Kinds"
+        },
+        "tier": {
+          "$ref": "#/$defs/RepoMapTierInfo"
+        }
+      },
+      "required": [
+        "head",
+        "map",
+        "stale_map",
+        "tier",
+        "memory",
+        "parsers",
+        "language_files",
+        "symbol_kinds",
+        "coverage",
+        "derived_commit",
+        "general"
+      ],
+      "title": "RepoMapFactsPayload",
+      "type": "object"
+    },
+    "RepoMapFileEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "parser_status": {
+          "default": "",
+          "title": "Parser Status",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "signatures": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Signatures",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "RepoMapFileEntry",
+      "type": "object"
+    },
+    "RepoMapMemoryDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "source_hash": {
+          "title": "Source Hash",
+          "type": "string"
+        },
+        "source_type": {
+          "title": "Source Type",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_type",
+        "title",
+        "status",
+        "path",
+        "source_hash"
+      ],
+      "title": "RepoMapMemoryDocument",
+      "type": "object"
+    },
+    "RepoMapMemoryInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "by_source": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "By Source",
+          "type": "object"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RepoMapMemoryDocument"
+          },
+          "title": "Documents",
+          "type": "array"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "inactive": {
+          "title": "Inactive",
+          "type": "string"
+        },
+        "indexed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Indexed"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Tokens"
+        },
+        "problem": {
+          "title": "Problem",
+          "type": "string"
+        },
+        "source_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Types",
+          "type": "array"
+        },
+        "top_k": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Top K"
+        }
+      },
+      "required": [
+        "enabled",
+        "active",
+        "source_types",
+        "indexed",
+        "problem",
+        "inactive",
+        "top_k",
+        "max_tokens",
+        "documents",
+        "by_source"
+      ],
+      "title": "RepoMapMemoryInfo",
+      "type": "object"
+    },
+    "RepoMapParsersInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "grammars": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Grammars",
+          "type": "array"
+        },
+        "pair": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pair"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Problem"
+        },
+        "registry": {
+          "title": "Registry",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        }
+      },
+      "required": [
+        "registry",
+        "pair",
+        "source",
+        "grammars",
+        "problem"
+      ],
+      "title": "RepoMapParsersInfo",
+      "type": "object"
+    },
+    "RepoMapPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "title": "Commit",
+          "type": "string"
+        },
+        "degradation_reason": {
+          "title": "Degradation Reason",
+          "type": "string"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/RepoMapDiagnosticEntry"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/RepoMapEdgeEntry"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "estimated_tokens": {
+          "minimum": 0,
+          "title": "Estimated Tokens",
+          "type": "integer"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/RepoMapFileEntry"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "parser": {
+          "title": "Parser",
+          "type": "string"
+        },
+        "parser_provenance": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Parser Provenance",
+          "type": "object"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "tier": {
+          "enum": [
+            "minimal",
+            "full"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "token_estimator_version": {
+          "title": "Token Estimator Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "commit",
+        "tier",
+        "parser",
+        "degradation_reason",
+        "estimated_tokens",
+        "token_estimator_version",
+        "parser_provenance",
+        "files",
+        "edges",
+        "diagnostics"
+      ],
+      "title": "RepoMapPayload",
+      "type": "object"
+    },
     "RepoMapSnapshotRequest": {
       "additionalProperties": false,
       "properties": {
@@ -4318,6 +6939,30 @@
         "type"
       ],
       "title": "RepoMapSnapshotRequest",
+      "type": "object"
+    },
+    "RepoMapTierInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "editable": {
+          "title": "Editable",
+          "type": "boolean"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "tier": {
+          "title": "Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tier",
+        "editable",
+        "reason"
+      ],
+      "title": "RepoMapTierInfo",
       "type": "object"
     },
     "ReportRequest": {
@@ -4356,6 +7001,112 @@
         "dispatch_id"
       ],
       "title": "ReportRequest",
+      "type": "object"
+    },
+    "ReportsSnapshotPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "batches": {
+          "items": {
+            "$ref": "#/$defs/LedgerBatchSummary"
+          },
+          "title": "Batches",
+          "type": "array"
+        },
+        "dispatches": {
+          "additionalProperties": {
+            "$ref": "#/$defs/LedgerDispatchRole"
+          },
+          "title": "Dispatches",
+          "type": "object"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/LedgerEvidenceRow"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "publish": {
+          "items": {
+            "$ref": "#/$defs/LedgerPublishEntry"
+          },
+          "title": "Publish",
+          "type": "array"
+        },
+        "qa_attempts": {
+          "items": {
+            "$ref": "#/$defs/LedgerQaAttempt"
+          },
+          "title": "Qa Attempts",
+          "type": "array"
+        },
+        "qa_runs": {
+          "items": {
+            "$ref": "#/$defs/LedgerQaRun"
+          },
+          "title": "Qa Runs",
+          "type": "array"
+        },
+        "reports": {
+          "items": {
+            "$ref": "#/$defs/LedgerReportHead"
+          },
+          "title": "Reports",
+          "type": "array"
+        },
+        "reports_kpi": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Reports Kpi",
+          "type": "object"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/LedgerStageHead"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "unavailable": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unavailable"
+        },
+        "version": {
+          "const": 2,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "batches",
+        "reports",
+        "stages",
+        "qa_runs",
+        "qa_attempts",
+        "unavailable",
+        "dispatches",
+        "reports_kpi",
+        "publish",
+        "evidence"
+      ],
+      "title": "ReportsSnapshotPayload",
       "type": "object"
     },
     "ReportsSnapshotRequest": {

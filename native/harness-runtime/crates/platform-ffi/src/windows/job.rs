@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::mem::{offset_of, size_of};
+use std::mem::offset_of;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, OwnedHandle};
 use std::path::PathBuf;
@@ -52,9 +52,10 @@ use windows_sys::Win32::System::SystemServices::{
     JOB_OBJECT_ASSIGN_PROCESS, JOB_OBJECT_QUERY, JOB_OBJECT_TERMINATE,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, GetProcessId, GetProcessTimes, OpenProcess, OpenThread,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    GetCurrentProcess, GetExitCodeProcess, GetProcessId, GetProcessIdOfThread, GetProcessTimes,
+    OpenProcess, OpenThread, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, ResumeThread,
+    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 use windows_sys::core::BOOL;
 
@@ -62,7 +63,7 @@ pub use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS,
 };
 
-use super::{OwnerOnly, dacl_of_handle, is_os_error, owned_handle, wide};
+use super::{OwnerOnly, dacl_of_handle, dword_size, is_os_error, owned_handle, wide};
 use crate::sddl::Dacl;
 
 /// The result of a Win32 call that returns `BOOL`.
@@ -71,6 +72,22 @@ fn check(result: BOOL) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+fn too_many_processes() -> io::Error {
+    io::Error::other("the job lists too many processes")
+}
+
+/// The byte size of a `JOBOBJECT_BASIC_PROCESS_ID_LIST` buffer of `header` `usize` words before
+/// the list and room for `capacity` pids, refused when it does not fit a `u32`.
+fn list_bytes(header: usize, capacity: usize) -> io::Result<u32> {
+    let words = header
+        .checked_add(capacity)
+        .ok_or_else(too_many_processes)?;
+    let bytes = words
+        .checked_mul(size_of::<usize>())
+        .ok_or_else(too_many_processes)?;
+    u32::try_from(bytes).map_err(|_| too_many_processes())
 }
 
 /// What an opened job object handle may do.
@@ -112,7 +129,7 @@ impl Job {
         unsafe { SetLastError(0) };
         // SAFETY: `attributes` points into `owner` and `wide_name` is NUL-terminated; both outlive
         // the call.
-        let raw = unsafe { CreateJobObjectW(&attributes, wide_name.as_ptr()) };
+        let raw = unsafe { CreateJobObjectW(attributes.as_ptr(), wide_name.as_ptr()) };
         let existed = is_os_error(&io::Error::last_os_error(), &[ERROR_ALREADY_EXISTS]);
         let handle = owned_handle(raw)?;
         if existed {
@@ -193,10 +210,10 @@ impl Job {
             offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
         let mut capacity = 64_usize;
         loop {
+            // The size is checked before the buffer is allocated.
+            let bytes = list_bytes(header, capacity)?;
             // A `usize` buffer is aligned for the structure, whose list holds `usize` entries.
             let mut buffer = vec![0_usize; header + capacity];
-            let bytes = u32::try_from(buffer.len() * size_of::<usize>())
-                .map_err(|_| io::Error::other("the job lists too many processes"))?;
             // SAFETY: the buffer is aligned for the structure and holds `bytes` bytes; the length
             // out pointer may be null.
             let listed = unsafe {
@@ -211,7 +228,7 @@ impl Job {
             if listed == 0 {
                 let err = io::Error::last_os_error();
                 if is_os_error(&err, &[ERROR_MORE_DATA]) {
-                    capacity *= 2;
+                    capacity = capacity.checked_mul(2).ok_or_else(too_many_processes)?;
                     continue;
                 }
                 return Err(err);
@@ -223,7 +240,7 @@ impl Job {
                 list.NumberOfProcessIdsInList as usize,
             );
             if assigned > count && assigned > capacity {
-                capacity = assigned + 8;
+                capacity = assigned.checked_add(8).ok_or_else(too_many_processes)?;
                 continue;
             }
             return Ok(buffer[header..header + count.min(capacity)]
@@ -245,7 +262,7 @@ impl Job {
                 self.raw(),
                 JobObjectBasicAccountingInformation,
                 (&raw mut info).cast(),
-                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                dword_size::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>(),
                 null_mut(),
             )
         })?;
@@ -284,7 +301,7 @@ impl Job {
                 self.raw(),
                 JobObjectExtendedLimitInformation,
                 (&raw mut info).cast(),
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                dword_size::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(),
                 null_mut(),
             )
         })?;
@@ -296,7 +313,7 @@ impl Job {
     /// # Errors
     /// The error of the OS, such as a handle without `READ_CONTROL`.
     pub fn dacl(&self) -> io::Result<Dacl> {
-        dacl_of_handle(self.raw(), SE_KERNEL_OBJECT)
+        dacl_of_handle(self.handle.as_handle(), SE_KERNEL_OBJECT)
     }
 }
 
@@ -448,37 +465,69 @@ impl Process {
     }
 
     /// Resume every thread of the process once and return how many it resumed. A thread that is
-    /// not suspended is left as it is; a thread that ends meanwhile is skipped. The pid cannot be
-    /// reused while this handle is open, so the threads found by it belong to this process.
+    /// not suspended is left as it is; a thread that ends meanwhile is skipped. A thread id from
+    /// the snapshot may be reused by a thread of another process before it is opened, so every
+    /// opened thread is resumed only when it still belongs to this process. The pid cannot be
+    /// reused while this handle is open, so that check is reliable.
     ///
     /// # Errors
-    /// The error of the OS when the threads cannot be listed or a thread cannot be resumed.
+    /// The error of the OS when the threads cannot be listed, or a thread cannot be opened (other
+    /// than one that has ended), checked or resumed.
     pub fn resume(&self) -> io::Result<usize> {
         // SAFETY: plain value arguments; the snapshot handle is checked and owned below.
         let snapshot = owned_handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) })?;
         let mut entry = THREADENTRY32 {
-            dwSize: size_of::<THREADENTRY32>() as u32,
+            dwSize: dword_size::<THREADENTRY32>(),
             ..THREADENTRY32::default()
         };
         let mut resumed = 0;
         // SAFETY: the snapshot handle is open and `entry` carries its size.
         let mut found = unsafe { Thread32First(snapshot.as_raw_handle(), &mut entry) } != 0;
         while found {
-            if entry.th32OwnerProcessID == self.pid {
-                // SAFETY: plain value arguments; the result is checked and owned below.
-                let raw = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-                if let Ok(thread) = owned_handle(raw) {
-                    // SAFETY: the thread handle is open with the suspend and resume right.
-                    if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
-                        return Err(io::Error::last_os_error());
-                    }
-                    resumed += 1;
-                }
+            if entry.th32OwnerProcessID == self.pid && self.resume_thread(entry.th32ThreadID)? {
+                resumed += 1;
             }
             // SAFETY: as for `Thread32First`.
             found = unsafe { Thread32Next(snapshot.as_raw_handle(), &mut entry) } != 0;
         }
+        // The listing ends with `ERROR_NO_MORE_FILES`; any other error means it failed.
+        let err = io::Error::last_os_error();
+        if !is_os_error(&err, &[ERROR_NO_MORE_FILES]) {
+            return Err(err);
+        }
         Ok(resumed)
+    }
+
+    /// Resume the thread `tid` if it still belongs to this process: `false` when it has ended or
+    /// its id now names a thread of another process.
+    fn resume_thread(&self, tid: u32) -> io::Result<bool> {
+        // SAFETY: plain value arguments; the result is checked and owned below.
+        let raw = unsafe {
+            OpenThread(
+                THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+                0,
+                tid,
+            )
+        };
+        let thread = match owned_handle(raw) {
+            Ok(thread) => thread,
+            // The thread has ended since the snapshot.
+            Err(err) if is_os_error(&err, &[ERROR_INVALID_PARAMETER]) => return Ok(false),
+            Err(err) => return Err(err),
+        };
+        // SAFETY: the thread handle is open with the query right.
+        let owner = unsafe { GetProcessIdOfThread(thread.as_raw_handle()) };
+        if owner == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if owner != self.pid {
+            return Ok(false);
+        }
+        // SAFETY: the thread handle is open with the suspend and resume right.
+        if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(true)
     }
 }
 
@@ -492,7 +541,7 @@ pub fn parent_pids() -> io::Result<HashMap<u32, u32>> {
     // SAFETY: plain value arguments; the snapshot handle is checked and owned below.
     let snapshot = owned_handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) })?;
     let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        dwSize: dword_size::<PROCESSENTRY32W>(),
         ..PROCESSENTRY32W::default()
     };
     let mut parents = HashMap::new();
@@ -566,4 +615,22 @@ pub fn send_ctrl_break(member: &Process, group: u32) -> io::Result<()> {
     // SAFETY: no arguments.
     unsafe { FreeConsole() };
     sent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_list_too_large_for_a_dword_is_refused_before_allocation() {
+        let header =
+            offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
+
+        assert!(list_bytes(header, usize::MAX).is_err());
+        assert!(list_bytes(header, usize::MAX / size_of::<usize>()).is_err());
+        assert_eq!(
+            list_bytes(header, 64).unwrap() as usize,
+            (header + 64) * size_of::<usize>()
+        );
+    }
 }

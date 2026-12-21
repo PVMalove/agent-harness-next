@@ -106,12 +106,16 @@ pub type Engines = Arc<dyn Fn(engine::Kind) -> Arc<dyn engine::Engine> + Send + 
 pub struct Supervisor {
     state_dir: Option<PathBuf>,
     /// The runtime's own canonical Git common directory: the repository label of its objects.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     repository: Option<PathBuf>,
     /// The runtime's own directory, socket, token and lock.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     runtime_paths: Vec<PathBuf>,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(
+            dead_code,
+            reason = "only the container and QA runs of Linux ask an engine"
+        )
+    )]
     engines: Engines,
     #[cfg(any(target_os = "linux", windows))]
     inner: launch::Inner,

@@ -170,6 +170,8 @@ def test_the_map_of_a_dispatch_groups_its_files_by_graph_step(tmp_path: Path) ->
     }
     assert payload["budgets"] == {
         "repo_map_max_tokens": 4000,
+        "repo_map_tokens": None,
+        "package_max_tokens": None,
         "map_tokens": estimate_tokens(json.dumps(GRAPH, ensure_ascii=False, sort_keys=True)),
         "memory_tokens": estimate_tokens(json.dumps(MEMORY, ensure_ascii=False, sort_keys=True)),
         "package_tokens": 1200,
@@ -227,6 +229,8 @@ V5_GRAPH = {
     "c.py": {**EMPTY, "referenced_by": ["a.py"], "references": ["far.py"]},
     "d.py": {**EMPTY, "referenced_by": ["a.py"], "ambiguous_referenced_by": ["a.py"]},
 }
+# A package recorded before the Repo Map named its reasons: every file outside the Repo Map was
+# blamed on the budget, and `unreachable` counted the `no-path` files.
 SELECTION = {
     "policy_allowed": 7,
     "policy_excluded": 2,
@@ -245,7 +249,30 @@ SELECTION = {
 }
 
 
-def v5_project(tmp_path: Path) -> Path:
+# A package whose Repo Map named the reason of every file it left out.
+REASONED_SELECTION = {
+    "reasons_version": 2,
+    "policy_allowed": 7,
+    "policy_excluded": 2,
+    "repo_map_files": 5,
+    "repo_map_tokens": 3_900,
+    "included": 4,
+    "budget_excluded": 1,
+    "unreachable": 1,
+    "no_path": 1,
+    "excluded": [
+        {"path": "big.py", "reason": "budget"},
+        {"path": "huge.py", "reason": "unreachable"},
+        {"path": "lone.py", "reason": "no-path"},
+    ],
+    "excluded_truncated": False,
+    "symbol_graph_depth": 2,
+    "memory_max_tokens": 1000,
+    "package_max_tokens": 80_000,
+}
+
+
+def v5_project(tmp_path: Path, selection: dict[str, object] = SELECTION) -> Path:
     """The project whose newest package (`cp-new`) is a schema version 5 record."""
     repo = _project(tmp_path)
     path = repo / ".harness/orchestration/state/context-packages/cp-new.json"
@@ -255,7 +282,7 @@ def v5_project(tmp_path: Path) -> Path:
         candidate_commit="c" * 40,
         starting_files=[{"path": "a.py", "reason": "changed in diff (modified)"}],
         symbol_graph=V5_GRAPH,
-        map_selection=SELECTION,
+        map_selection=selection,
     )
     path.write_text(json.dumps(package), encoding="utf-8")
     return repo
@@ -280,13 +307,38 @@ def test_a_v5_package_names_each_edge_confidence_and_the_files_left_out(tmp_path
     assert payload["outside"] == [{"path": "far.py", "via": {
         "path": "c.py", "edge": "references", "kind": "unique-name-ref", "confidence": "medium"}}]
     assert payload["edge_confidence"] == {"high": 1, "medium": 2, "low": 1, "unknown": 0}
+    # An older package blamed every file outside the Repo Map on the budget: its reason is unknown,
+    # and its `unreachable` counted the `no-path` files.
     assert payload["selection"] == {
         "policy_allowed": 7, "policy_excluded": 2, "repo_map_files": 5, "included": 4,
-        "budget_excluded": 2, "unreachable": 1, "excluded_truncated": False,
+        "budget_excluded": None, "unreachable": None, "no_path": 1,
+        "excluded_truncated": False,
     }
-    assert payload["excluded"] == SELECTION["excluded"]
+    assert payload["excluded"] == [{"path": "lone.py", "reason": "no-path"}]
     budgets = cast(dict[str, object], payload["budgets"])
     assert (budgets["symbol_graph_depth"], budgets["memory_max_tokens"]) == (2, 1000)
+    assert (budgets["repo_map_tokens"], budgets["package_max_tokens"]) == (None, None)
+
+
+def test_a_package_with_repo_map_reasons_serves_them_and_both_budgets(tmp_path: Path) -> None:
+    repo = v5_project(tmp_path, REASONED_SELECTION)
+
+    payload = read(repo, BATCH, "")
+
+    assert payload is not None
+    assert payload["selection"] == {
+        "policy_allowed": 7, "policy_excluded": 2, "repo_map_files": 5, "included": 4,
+        "budget_excluded": 1, "unreachable": 1, "no_path": 1,
+        "excluded_truncated": False,
+    }
+    assert payload["excluded"] == REASONED_SELECTION["excluded"]
+    budgets = cast(dict[str, object], payload["budgets"])
+    assert budgets["repo_map_tokens"] == 3_900
+    assert budgets["repo_map_max_tokens"] == 4000
+    assert budgets["package_max_tokens"] == 80_000
+    assert budgets["map_tokens"] == estimate_tokens(
+        json.dumps(V5_GRAPH, ensure_ascii=False, sort_keys=True)
+    )
 
 
 def test_the_task_map_is_compared_with_the_general_map_of_its_commit(tmp_path: Path) -> None:

@@ -50,7 +50,6 @@ from harness.orchestration.core import state_view
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
-    _read_object,
     _repo,
 )
 from harness.orchestration.ledger.ledger_ops import (
@@ -63,7 +62,10 @@ from harness.orchestration.ledger.lifecycle import (
     IntegrationLocalQaRecord,
     LedgerError,
     LifecycleLedger,
-    store_is_authority,
+)
+from harness.orchestration.ledger.repository import (
+    open_state_repository,
+    read_state_record,
 )
 from harness.orchestration.runtime_client import RuntimeClientError
 from harness.orchestration.workflow import integration, pr_refresh, release_gate
@@ -162,7 +164,7 @@ def _log_bytes(root: Path, artifact: Path, written: str | None) -> bytes | None:
     in the runtime-store epoch, where the runtime holds the log and Python never reads it back."""
     if written is not None:
         return written.encode("utf-8")
-    if store_is_authority(root):
+    if open_state_repository(root).capabilities.keeps_qa_log_in_runtime:
         return None
     return artifact.read_bytes()
 
@@ -173,7 +175,7 @@ def _valid_result(root: Path, result: JsonObject, written: str | None = None) ->
     In the runtime-store epoch without ``written`` only the structure is checked here: the runtime
     checks the stored log chain, and its verdict is the recorded ``pair-verdict``."""
     request_id = result["request_id"]
-    request = _read_object(_path(root, request_id), "local QA request")
+    request = read_state_record(root, _path(root, request_id), "local QA request")
     members = request["members"]
     if (
         request_id != IntegrationLocalQaRecord.derive_id(members)
@@ -250,7 +252,9 @@ def _verified_generated(
             or re.fullmatch(r"local-qa-[0-9a-f]{32}", request_id) is None
         ):
             return False
-        result = _read_object(_path(root, _result_id(request_id)), "local QA result")
+        result = read_state_record(
+            root, _path(root, _result_id(request_id)), "local QA result"
+        )
         return (
             result.get("verification") == EvidenceVerification.VERIFIED
             and result.get("state") == LocalQaState.COMPLETED
@@ -267,7 +271,7 @@ def _verified_generated(
             and _valid_result(root, result)
             and (
                 not require_verdict
-                or not store_is_authority(root)
+                or not open_state_repository(root).capabilities.supports_qa_evidence_verdicts
                 or _recorded_verdict(root, request_id).get("verdict")
                 == QaEvidenceVerdict.OK
             )
@@ -281,7 +285,7 @@ def _recorded_verdict(root: Path, request_id: str) -> JsonObject:
     path = _path(root, _verdict_id(request_id))
     if not state_view.exists(path):
         return {}
-    return _read_object(path, "local QA pair verdict")
+    return read_state_record(root, path, "local QA pair verdict")
 
 
 def _pair_verdict(
@@ -291,7 +295,7 @@ def _pair_verdict(
 
     The answer carries ``pair_verdict``, or ``pair_verdict_reason`` when the runtime cannot
     answer; a later local QA of the same request records the verdict then."""
-    if not store_is_authority(root):
+    if not open_state_repository(root, ledger=ledger).capabilities.supports_qa_evidence_verdicts:
         return {}
     request_id = result["request_id"]
     with _ledger_lock(ledger):
@@ -332,7 +336,7 @@ def _pair_verdict(
 def _attempts(root: Path, request_id: str) -> list[JsonObject]:
     directory = _records_root(root) / IntegrationLocalQaRecord.directory
     found = [
-        _read_object(path, "local QA attempt")
+        read_state_record(root, path, "local QA attempt")
         for path in state_view.glob(directory, "*.json")
     ]
     return sorted(
@@ -511,7 +515,7 @@ def integration_local_qa(args: argparse.Namespace) -> JsonObject:
             )
         path = _path(root, request_id)
         if state_view.exists(path):
-            request = _read_object(path, "local QA request")
+            request = read_state_record(root, path, "local QA request")
             pinned = request.get("verification_plan")
             if request.get("members") != members or (
                 None if pinned is None else verification_plan.plan_sha256(pinned)
@@ -548,7 +552,7 @@ def integration_local_qa(args: argparse.Namespace) -> JsonObject:
     with _ledger_lock(ledger):
         result_path = _path(root, result_id)
         existing = (
-            _read_object(result_path, "local QA result")
+            read_state_record(root, result_path, "local QA result")
             if state_view.exists(result_path)
             else None
         )

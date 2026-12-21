@@ -48,6 +48,7 @@ _NO_CAPABILITY_LOCK: dict[str, object] = {"capabilities": []}
 _ORCHESTRATION_LOCK: dict[str, object] = {"capabilities": ["backend-orchestration"]}
 
 _CHECK_FUNCTIONS: list[Callable[[HealthContext], CheckResult]] = [
+    checks.check_runtime_build,
     checks.check_ledger_summary,
     checks.check_unfinished_batches,
     checks.check_blocked_batches,
@@ -668,7 +669,12 @@ def test_disposable_data_sizes_nested_trees_without_descending_into_linked_direc
 
 # --- orchestration.adapters (#1124) -------------------------------------------------------------
 
-_ADAPTERS = (".harness/adapters/claude_worker.py", ".harness/adapters/codex_worker.py")
+_ADAPTERS = (
+    ".harness/adapters/claude_worker.py",
+    ".harness/adapters/codex_worker.py",
+    ".harness/adapters/gemini_worker.py",
+    ".harness/adapters/antigravity_worker.py",
+)
 
 
 def _install_adapters(repo: Path) -> dict[str, object]:

@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
+from tests.repo_map._helpers import uv_available as _uv_available
 from tests.repo_map._parser_bundle_fixtures import (
     FAILING_WORKER_SCRIPT_SOURCE,
     MALFORMED_FACTS_WORKER_SCRIPT_SOURCE,
@@ -37,11 +38,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PARSER_BUNDLE_SOURCE = (ROOT / "harness" / "repo_map" / "parser_bundle.py").read_text(
     encoding="utf-8"
 )
-
-
-def _uv_available() -> bool:
-    """Проверить доступность исполняемого файла uv в PATH."""
-    return shutil.which("uv") is not None
 
 
 def _running_pair(timeout_seconds: int = 30) -> str:

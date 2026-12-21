@@ -122,7 +122,9 @@ def test_the_event_reader_reads_every_batch_by_path(store: Store, tmp_path: Path
 def test_the_decisions_read_every_batch_by_path(
     store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(ledger, "store_is_authority", lambda _state: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     monkeypatch.setattr(ledger, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(ledger, "read_state", store.read_state)
     monkeypatch.setattr(ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: [])
@@ -138,7 +140,9 @@ def test_cleanup_reads_every_batch_by_path(
     store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / ".harness" / "orchestration" / "state").mkdir(parents=True)
-    monkeypatch.setattr(cleanup, "store_is_authority", lambda _state: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     monkeypatch.setattr(cleanup, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(cleanup, "read_state", store.read_state)
 

@@ -1,6 +1,19 @@
-/* Read models of repo_map.snapshot. Keep the wire fields, including provenance, for export. */
-import type { RepoMapSnapshotRequest, SnapshotPageRequest } from "./protocol.gen";
-export interface MapFile { path: string; signatures?: string[]; parser_status?: string }
+/* Read models of repo_map.snapshot. Types are generated from
+   harness/console/backend/api/payload_schemas.py via ws-schema.json into ./protocol.gen.ts.
+   Keep the wire fields, including provenance, for export. */
+import { count as integer, isObject as object, list, nullable, string } from "./ledger";
+import type {
+  GeneralMapFactsPayload,
+  RepoMapEdgeEntry,
+  RepoMapFactsPayload,
+  RepoMapFileEntry,
+  RepoMapMemoryDocument,
+  RepoMapPayload,
+  RepoMapSnapshotRequest,
+  SnapshotPageRequest,
+} from "./protocol.gen";
+
+export type MapFile = RepoMapFileEntry;
 /** `PARSER_WORDS`: a parser status in words, Russian and English; an unknown one as recorded. */
 export const PARSER_WORDS: Readonly<Record<string, [string, string]>> = {
   ok: ["разобран", "parsed"],
@@ -8,56 +21,21 @@ export const PARSER_WORDS: Readonly<Record<string, [string, string]>> = {
   syntax_error: ["ошибка синтаксиса", "syntax error"],
   invalid_encoding: ["неверная кодировка", "invalid encoding"],
 };
-export interface MapEdge { source: string; target: string; kind: string; confidence: string }
-export interface RepoMap {
-  schema_version: 1; commit: string; tier: "minimal" | "full"; parser: string;
-  degradation_reason: string; estimated_tokens: number; token_estimator_version: string;
-  parser_provenance: Record<string, unknown>;
-  files: MapFile[]; edges: MapEdge[]; diagnostics: { code: string; path: string }[];
-}
+export type MapEdge = RepoMapEdgeEntry;
+export type RepoMap = RepoMapPayload;
 /** How the general map was cut from its commit (kernel/repo_map_coverage.py `MapSelection`). A
     count is null when Git cannot list the commit or the policy changed since the map was built;
     the files the policy excludes are only counted. */
-export interface GeneralMapFacts {
-  /** When the cache entry was written (UTC, ISO 8601). */
-  built_at: string | null;
-  policy_allowed: number | null; budget_excluded: number | null; policy_excluded: number | null;
-}
+export type GeneralMapFacts = GeneralMapFactsPayload;
 /** One row of the memory index: a pointer, never the document text. */
-export interface MemoryDocument { source_type: string; title: string; status: string; path: string; source_hash: string }
-export interface RepoMapFacts {
-  /** `map` is the general map of HEAD: built without seeds, never a task's Context Package map. */
-  head: string | null; map: RepoMap | null;
-  /** The latest cached map of another commit when HEAD has none: shown "stale for HEAD". */
-  stale_map: RepoMap | null;
-  tier: { tier: string; editable: boolean; reason: string };
-  memory: { enabled: boolean; active: boolean; source_types: string[]; indexed: number | null;
-    problem: string; inactive: string; top_k: number | null; max_tokens: number | null;
-    /** The indexed documents (at most 200, by source type and path) and the count of every
-        source type in the index; empty without an index. */
-    documents: MemoryDocument[]; by_source: Record<string, number> };
-  parsers: { registry: string; pair: string | null; source: string | null;
-    grammars: string[]; problem: string | null } | null;
-  language_files: Record<string, number>;
-  /** The kernel's kind of each signature, by file path (kernel/repo_map_coverage.py), of the shown
-      map: HEAD's, else the stale one; null without either. */
-  symbol_kinds: Record<string, SymbolKind[]> | null;
-  /** The shown map's files by class and the tracked files it leaves out (null: Git could not tell). */
-  coverage: { source: number; docs: number; tests: number; excluded: number | null } | null;
-  /** The commit of the map `symbol_kinds` and `coverage` describe; null without a map. */
-  derived_commit: string | null;
-  /** Null without a map. */
-  general: GeneralMapFacts | null;
-}
+export type MemoryDocument = RepoMapMemoryDocument;
+export type RepoMapFacts = RepoMapFactsPayload;
 export const SYMBOL_KINDS = ["function", "method", "class", "struct", "interface", "other"] as const;
 export type SymbolKind = (typeof SYMBOL_KINDS)[number];
 
-const object = (v: unknown): v is Record<string, unknown> =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
-const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-const integer = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
-const optionalString = (v: unknown) => v === null || typeof v === "string";
-const optionalInt = (v: unknown) => v === null || integer(v);
+const strings = list(string);
+const optionalString = nullable(string);
+const optionalInt = nullable(integer);
 
 /** Reject malformed displayed fields; the server validates the full Repo Map v1 schema. */
 export function parseRepoMap(v: unknown): RepoMap | null {
@@ -69,7 +47,7 @@ export function parseRepoMap(v: unknown): RepoMap | null {
         (f.signatures === undefined || strings(f.signatures)) && (f.parser_status === undefined ||
           ["ok", "syntax_error", "invalid_encoding", "too_large"].includes(String(f.parser_status)))) ||
       !Array.isArray(v.edges) || !v.edges.every((e) => object(e) && typeof e.source === "string" &&
-        typeof e.target === "string" && ["import", "unique-name-ref", "ambiguous-name-ref"].includes(String(e.kind)) &&
+        typeof e.target === "string" && ["import", "unique-name-ref", "ambiguous-name-ref", "manifest"].includes(String(e.kind)) &&
         ["high", "medium", "low"].includes(String(e.confidence))) ||
       !Array.isArray(v.diagnostics) || !v.diagnostics.every((d) => object(d) &&
         typeof d.code === "string" && typeof d.path === "string")) return null;

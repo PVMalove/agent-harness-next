@@ -1,5 +1,5 @@
-//! The schema of the store, version 7: what `create` writes, what its CHECKs refuse, and how a
-//! store of version 1, 2 or 3 is brought forward (ADR 0020, sections 3, 4 and 7; ADR 0021, sections
+//! The schema of the store, version 8: what `create` writes, what its CHECKs refuse, and how a
+//! store of version 1 to 7 is brought forward (ADR 0020, sections 3, 4 and 7; ADR 0021, sections
 //! 4 and 6).
 
 use std::collections::BTreeMap;
@@ -10,6 +10,16 @@ use state::schema::{SCHEMA, SCHEMA_VERSION, create, upgrade};
 
 const SCHEMA_V1: &str = include_str!("fixtures/schema_v1.sql");
 const SCHEMA_V2: &str = include_str!("fixtures/schema_v2.sql");
+/// The schema text of every older version, by version.
+const OLDER_SCHEMAS: [(i64, &str); 7] = [
+    (1, SCHEMA_V1),
+    (2, SCHEMA_V2),
+    (3, include_str!("fixtures/schema_v3.sql")),
+    (4, include_str!("fixtures/schema_v4.sql")),
+    (5, include_str!("fixtures/schema_v5.sql")),
+    (6, include_str!("fixtures/schema_v6.sql")),
+    (7, include_str!("fixtures/schema_v7.sql")),
+];
 
 fn version(connection: &Connection) -> i64 {
     connection
@@ -88,11 +98,11 @@ fn is_check_violation(error: &rusqlite::Error) -> bool {
 }
 
 #[test]
-fn a_new_store_has_the_schema_version_seven_and_its_generation_row() {
+fn a_new_store_has_the_schema_version_eight_and_its_generation_row() {
     let connection = fresh();
 
-    assert_eq!(SCHEMA_VERSION, 7);
-    assert_eq!(version(&connection), 7);
+    assert_eq!(SCHEMA_VERSION, 8);
+    assert_eq!(version(&connection), 8);
     let generation: i64 = connection
         .query_row("SELECT revision FROM generation WHERE id = 1", [], |row| {
             row.get(0)
@@ -121,6 +131,13 @@ fn a_new_store_indexes_the_batch_of_a_dispatch() {
     let connection = fresh();
 
     assert_eq!(indexes(&connection, "dispatch"), ["dispatch_batch_id"]);
+}
+
+#[test]
+fn a_new_store_indexes_the_collection_of_a_record() {
+    let connection = fresh();
+
+    assert_eq!(indexes(&connection, "record"), ["record_collection"]);
 }
 
 #[test]
@@ -407,48 +424,66 @@ fn store_of_version_two(lease: Option<&str>) -> Connection {
     connection
 }
 
-#[test]
-fn a_store_of_version_six_gains_the_batch_index_and_keeps_its_rows() {
-    let path = tempdir("v6").join("runtime.db");
-    let mut old = create(&path).unwrap();
-    // The shape a version 6 store has: the index is what version 7 adds.
-    old.execute_batch(
-        "DROP INDEX dispatch_batch_id;
-         INSERT INTO batch (id, state, body_json) VALUES ('b', 'active', '{\"a\":1}');
-         INSERT INTO dispatch (id, batch_id, state, body_json) VALUES ('d', 'b', 'working', '{}');
-         PRAGMA user_version = 6;",
-    )
-    .unwrap();
+/// A store built from the schema text of `version`, with one dispatch, one record and one audit
+/// record.
+fn store_of_version(version: i64, schema: &str) -> Connection {
+    let path = tempdir(&format!("v{version}")).join("runtime.db");
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")
+        .unwrap();
+    connection.execute_batch(schema).unwrap();
+    connection
+        .pragma_update(None, "user_version", version)
+        .unwrap();
+    insert_dispatch(&connection);
+    connection
+        .execute(
+            "INSERT INTO record (path, collection, body_json) VALUES ('reports/r.json', 'reports', '{}')",
+            [],
+        )
+        .unwrap();
     state::audit::append(
-        &old,
+        &connection,
         "2026-10-01T00:00:00+00:00",
         "legacy-import",
         &serde_json::json!({}),
     )
     .unwrap();
+    connection
+}
 
-    assert!(upgrade(&mut old).unwrap());
+#[test]
+fn a_store_of_every_older_version_is_upgraded_to_the_schema_a_new_store_has() {
+    for (from, schema) in OLDER_SCHEMAS {
+        let mut old = store_of_version(from, schema);
 
-    assert_eq!(version(&old), 7);
-    assert_eq!(indexes(&old, "dispatch"), ["dispatch_batch_id"]);
-    let body: String = old
-        .query_row("SELECT body_json FROM dispatch WHERE id = 'd'", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(body, "{}");
-    let (action, details): (String, String) = old
-        .query_row(
-            "SELECT action, details_json FROM audit ORDER BY seq DESC LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(action, "schema-migrate");
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&details).unwrap(),
-        serde_json::json!({"from": 6, "to": SCHEMA_VERSION})
-    );
+        assert!(upgrade(&mut old).unwrap(), "v{from}");
+
+        assert_eq!(version(&old), SCHEMA_VERSION, "v{from}");
+        assert_eq!(columns(&old), columns(&fresh()), "v{from}");
+        assert_eq!(indexes(&old, "dispatch"), ["dispatch_batch_id"], "v{from}");
+        assert_eq!(indexes(&old, "record"), ["record_collection"], "v{from}");
+        let migrations: Vec<String> = old
+            .prepare("SELECT details_json FROM audit WHERE action = 'schema-migrate'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(migrations.len(), 1, "v{from}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&migrations[0]).unwrap(),
+            serde_json::json!({"from": from, "to": 8}),
+            "v{from}"
+        );
+        let body: String = old
+            .query_row("SELECT body_json FROM dispatch WHERE id = 'd'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(body, "{}", "v{from}");
+    }
 }
 
 #[test]
@@ -545,18 +580,18 @@ fn a_store_that_is_current_is_left_alone() {
 
 #[test]
 fn a_store_of_a_newer_version_is_refused_without_a_write() {
-    let (mut newer, _) = store_of_version_one();
-    newer
-        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
-        .unwrap();
+    let (mut newer, path) = store_of_version_one();
+    newer.pragma_update(None, "user_version", 9).unwrap();
+    let before = std::fs::read(&path).unwrap();
 
     let error = upgrade(&mut newer).unwrap_err();
 
     assert_eq!(error.exit_code(), 2);
     assert_eq!(error.code(), contracts::ErrorCode::ProtocolUnsupported);
-    assert_eq!(version(&newer), SCHEMA_VERSION + 1);
+    assert_eq!(version(&newer), 9);
     let records: i64 = newer
         .query_row("SELECT COUNT(*) FROM audit", [], |row| row.get(0))
         .unwrap();
     assert_eq!(records, 1);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }

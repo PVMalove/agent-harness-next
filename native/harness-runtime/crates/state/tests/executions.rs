@@ -369,6 +369,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
          DROP TRIGGER executions_terminal;
          DROP TABLE executions;
          DROP INDEX dispatch_batch_id;
+         DROP INDEX record_collection;
          PRAGMA user_version = 3;
          INSERT INTO batch (id, state, body_json) VALUES ('b', 'active', '{\"a\":1}');
          INSERT INTO dispatch (id, batch_id, state, body_json) VALUES ('d', 'b', 'working', '{}');
@@ -389,7 +390,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (7, 7));
+    assert_eq!((SCHEMA_VERSION, version), (8, 8));
     let body: String = old
         .query_row("SELECT body_json FROM batch WHERE id = 'b'", [], |row| {
             row.get(0)
@@ -412,4 +413,20 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     assert_eq!(triggers, 2);
     // The upgraded store takes an execution like a new one.
     launching(&old);
+}
+
+#[test]
+fn a_corrupt_json_column_of_an_execution_is_refused_loudly() {
+    let connection = store("corrupt");
+    launching(&connection);
+    connection
+        .execute(
+            "UPDATE executions SET receipt_json = '{not json' WHERE id = 'op'",
+            [],
+        )
+        .unwrap();
+
+    let error = executions::load(&connection, "op").unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
 }

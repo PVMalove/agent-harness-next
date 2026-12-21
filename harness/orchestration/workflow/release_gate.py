@@ -34,14 +34,17 @@ from harness.orchestration.core.git_utils import (
     _remote_branch_tip,
     _run_git,
 )
-from harness.orchestration.core.utils import CoordinatorError, JsonObject, _read_object
+from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.core.workspace import _integration_ref
 from harness.orchestration.ledger.ledger_ops import _write_record
 from harness.orchestration.ledger.lifecycle import (
     IntegrationPairRecord,
     LedgerError,
     LifecycleLedger,
-    store_is_authority,
+)
+from harness.orchestration.ledger.repository import (
+    open_state_repository,
+    read_state_record,
 )
 
 PAIR_RECORD_CONTRACT = 2
@@ -155,7 +158,7 @@ def record_pair(
     }
     path = _pair_path(ledger, candidate, target)
     if state_view.is_file(path):
-        stored = _read_object(path, "Release Gate pair record")
+        stored = read_state_record(ledger.root, path, "Release Gate pair record")
         held = _held_selection(path, stored, members)
         if held == SELECTION_TICKET_DIFF and selection == SELECTION_FULL:
             raise CoordinatorError(
@@ -189,7 +192,7 @@ def stored_pair(
     path = _pair_path(ledger, candidate, target)
     if not state_view.is_file(path):
         return None
-    return _read_object(path, "Release Gate pair record")
+    return read_state_record(ledger.root, path, "Release Gate pair record")
 
 
 def stored_tree(ledger: LifecycleLedger, pair: JsonObject) -> str | None:
@@ -291,7 +294,7 @@ def require_evidence(repo: Path, root: Path, pair: JsonObject) -> JsonObject | N
     unavailable or an older runtime refuses the push, and nothing stands in for its verdict. In the
     file-ledger epoch the runtime holds no evidence: ``None``, and the checks of the caller stay
     the gate."""
-    if not store_is_authority(root):
+    if not open_state_repository(root).capabilities.supports_qa_evidence_verdicts:
         return None
     answer = qa_evidence_verify(repo, pair)
     if answer["verdict"] != QaEvidenceVerdict.OK:
@@ -330,7 +333,7 @@ def handoff_gate(
     """The refusals of the merge handoff of ``pair`` and the runtime's verdict (``None`` in the
     file-ledger epoch). A runtime that cannot answer raises: there is no handoff without it."""
     refusals = git_refusals(repo, remote, branch, pair)
-    if not store_is_authority(root):
+    if not open_state_repository(root).capabilities.supports_qa_evidence_verdicts:
         return refusals, None
     answer = qa_evidence_verify(repo, pair)
     if answer["verdict"] != QaEvidenceVerdict.OK:

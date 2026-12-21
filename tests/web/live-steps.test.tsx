@@ -1,15 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { App } from "../../harness/console/frontend/src/App";
-import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
-import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
 import {
   AGENT_STEP,
   CANCEL_REASON,
   CODEX_STEP,
   FakeSocket,
-  ManualClock,
   jobReply,
   ORCHESTRATION_STEP,
   ROSTER,
@@ -17,26 +13,14 @@ import {
   screenPage,
   stepsReply,
 } from "./fake-socket";
+import { renderAppRoute } from "./render-route";
 import COMMITS from "./fixtures/batch-commits.json";
 import MAP from "./fixtures/context-map.json";
 import TIMELINE from "./fixtures/reports-timeline.json";
 import ORCH from "./fixtures/orch-snapshot.json";
 
 function renderActivity(dispatches: unknown = ROSTER, query = "") {
-  window.location.hash = `#/agent-activity${query}`;
-  const client = createConsoleClient({
-    url: "ws://127.0.0.1:1/ws",
-    WebSocket: FakeSocket,
-    timers: new ManualClock(),
-    probeHealth: async () => false,
-  });
-  render(
-    <LanguageProvider>
-      <App client={client} />
-    </LanguageProvider>,
-  );
-  const socket = FakeSocket.last;
-  act(() => socket.open());
+  const { socket } = renderAppRoute(`#/agent-activity${query}`);
   const id = socket.request("steps.subscribe").id;
   act(() => socket.reply(rosterReply(id, true, dispatches)));
   act(() => socket.reply(stepsReply(id, [ORCHESTRATION_STEP, AGENT_STEP, CODEX_STEP])));
@@ -734,6 +718,52 @@ describe("the commits and Repo Map tabs of a session", () => {
     expect(tab.querySelector(".ds-aa-rm-budget")!.textContent).toContain("Repo Map");
     expect(tab.querySelector("#work-repomap-general")).not.toBeNull();
     expect(tab.querySelector("#work-open-repomap")!.getAttribute("href")).toBe("#/repo-map");
+  });
+
+  const openMap = (map: unknown) => {
+    const { socket } = renderActivity(BATCH_ONE);
+    readThrough(socket);
+    answerScreen(socket, "batch.commits", COMMITS);
+    answerScreen(socket, "context_package.map", map);
+    sessionTab("Repo Map");
+    return document.querySelector("#work-repomap") as HTMLElement;
+  };
+  const gauge = (tab: HTMLElement, label: string) =>
+    [...tab.querySelectorAll(".ds-aa-rm-budget .ds-aa-rm-line")].find((line) => line.firstElementChild?.textContent === label)?.querySelector("b")?.textContent;
+  const ru = (value: number) => value.toLocaleString("ru-RU");
+
+  test("«Repo Map» measures the Repo Map and the symbol graph against their own budgets and names each reason", () => {
+    const tab = openMap(MAP);
+    expect(gauge(tab, "Repo Map")).toBe(`${ru(3900)} / ${ru(4000)}`);
+    expect(gauge(tab, "symbol_graph")).toBe(`${ru(144)} / ${ru(80000)}`);
+    const cut = tab.querySelector('[data-step="cut"]') as HTMLElement;
+    expect(cut.querySelector('[data-path="big.py"]')!.textContent).toContain("не хватило бюджета токенов");
+    expect(cut.querySelector('[data-path="huge.py"]')!.textContent).toContain("нет пути от seeds");
+    expect(cut.querySelector('[data-path="lone.py"]')!.textContent).toContain("вне графа пакета (глубина 2)");
+    expect(tab.querySelector("#work-repomap-reasons")!.textContent).toBe("не хватило бюджета токенов: 1 · нет пути от seeds: 1 · вне графа пакета: 1");
+  });
+
+  test("«Repo Map» counts every reason even when the list of left-out files is truncated", () => {
+    const truncated = {
+      ...MAP,
+      selection: { ...MAP.selection, budget_excluded: 2100, unreachable: 7, no_path: 3, excluded_truncated: true },
+    };
+    const tab = openMap(truncated);
+    expect(tab.querySelector("#work-repomap-reasons")!.textContent).toBe(`не хватило бюджета токенов: ${ru(2100)} · нет пути от seeds: 7 · вне графа пакета: 3`);
+    expect(tab.textContent).toContain("Список исключённых файлов усечён.");
+  });
+
+  test("«Repo Map» of a package without the Repo Map's reasons shows a dash, never a budget it did not measure", () => {
+    const old = {
+      ...MAP,
+      selection: { ...MAP.selection, budget_excluded: null, unreachable: null },
+      excluded: MAP.excluded.filter((item) => item.reason === "no-path"),
+      budgets: { ...MAP.budgets, repo_map_tokens: null, package_max_tokens: null },
+    };
+    const tab = openMap(old);
+    expect(gauge(tab, "Repo Map")).toBe(`— / ${ru(4000)}`);
+    expect(gauge(tab, "symbol_graph")).toBe(`${ru(144)} / —`);
+    expect(tab.querySelector("#work-repomap-reasons")!.textContent).toBe("не хватило бюджета токенов: — · нет пути от seeds: — · вне графа пакета: 1");
   });
 
   test("a session without a recorded map says so", () => {

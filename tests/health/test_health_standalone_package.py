@@ -172,8 +172,12 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "environment.output_encoding",
         "environment.codex_sandbox",
         "environment.claude_sandbox",
+        "environment.gemini_sandbox",
+        "environment.antigravity_sandbox",
         "environment.codex_uv_cache",
         "environment.claude_uv_cache",
+        "environment.gemini_uv_cache",
+        "environment.antigravity_uv_cache",
         "environment.long_paths",
         "environment.path_length",
         "environment.pytest_temp",
@@ -194,6 +198,7 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
         "tracker.labels",
         "tracker.git_base",
         "orchestration.runtime",
+        "orchestration.runtime_build",
         "orchestration.ledger_summary",
         "orchestration.unfinished_batches",
         "orchestration.blocked_batches",
@@ -207,3 +212,58 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
     # The project tracker resolver ships inside .harness/health/ and runs from the copied tree.
     project = next(check for check in report.checks if check.id == "tracker.project")
     assert project.status == "ok", project.message
+
+
+def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports() -> None:
+    """Every Python module shipped by CAPABILITIES.json's backend-orchestration capability
+    (including engineering-suite) must resolve all `harness.*` imports within shipped resources."""
+    import ast
+    import json
+
+    capabilities = json.loads(
+        (_REPO_ROOT / "harness" / "CAPABILITIES.json").read_text(encoding="utf-8")
+    )
+
+    def resolve_resources(name: str) -> list[str]:
+        entry = capabilities[name]
+        resources = (
+            resolve_resources(entry["extends"]) if "extends" in entry else []
+        )
+        resources.extend(entry.get("resources", []))
+        return resources
+
+    provided_top: set[str] = set()
+    shipped_py: list[Path] = []
+    for rel in resolve_resources("backend-orchestration"):
+        target = _REPO_ROOT / "harness" / rel
+        assert target.exists(), f"missing capability resource: harness/{rel}"
+        if target.is_file():
+            if target.suffix == ".py":
+                shipped_py.append(target)
+                provided_top.add(target.stem)
+        elif target.is_dir():
+            provided_top.add(rel.split("/")[0])
+            shipped_py.extend(sorted(target.rglob("*.py")))
+
+    missing: list[str] = []
+    for path in sorted(shipped_py):
+        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+        for node in ast.walk(tree):
+            tops: list[tuple[str, int]] = []
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("harness."):
+                        tops.append((alias.name.split(".")[1], node.lineno))
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.module
+                and node.module.startswith("harness.")
+            ):
+                tops.append((node.module.split(".")[1], node.lineno))
+            for top, lineno in tops:
+                if top not in provided_top:
+                    missing.append(
+                        f"{path.relative_to(_REPO_ROOT)}:{lineno} -> harness.{top}"
+                    )
+
+    assert missing == [], f"unshipped harness imports in CAPABILITIES.json: {missing}"

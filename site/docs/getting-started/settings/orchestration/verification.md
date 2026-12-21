@@ -180,6 +180,8 @@ Repo Map показывает tracked-файлы закреплённого ко
 | `repo_map_policy.redact_paths` | Массив glob-строк, по умолчанию `[]`. Сейчас фильтр убирает совпавший путь из карты целиком, а не только тело файла. |
 | `repo_map_policy.redact_symbols` | Массив glob-строк имён символов, по умолчанию `[]`: скрывает совпавшие функции и классы из карты. |
 | `repo_map_policy.python_source_roots` | Массив glob-шаблонов каталогов относительно корня репозитория, по умолчанию `[]`: корни импорта Python, например `["api_gateway", "libs/*/src"]`. Шаблон сравнивается с каталогом по сегментам пути, поэтому `*` не пересекает `/`. Файл под корнем получает имя модуля относительно самого длинного совпавшего корня и сохраняет имя от корня репозитория. Импорт сначала ищется в корне импортирующего файла, затем в остальных корнях; имя в нескольких корнях ребра не даёт. Без ключа имена модулей считаются только от корня репозитория. `harness health` предупреждает о шаблоне, которому не отвечает ни один каталог. |
+| `repo_map_policy.build_config_globs` | Массив glob-строк путей сборочных и проектных конфигов (по умолчанию встроенный список вроде `pyproject.toml`, `package.json`, `Cargo.toml`, `Makefile`), изменение которых расширяет `ChangeImpact` на весь проект. |
+| `repo_map_policy.capabilities_globs` | Массив glob-строк путей каталога возможностей (по умолчанию `["harness/CAPABILITIES.json"]`), изменение которых расширяет `ChangeImpact` на проверки сборки и упаковки. |
 | `repo_map_policy.max_files` | Целое ≥ 1, по умолчанию `10000`: предел числа файлов. |
 | `repo_map_policy.max_file_bytes` | Целое ≥ 1, по умолчанию `2000000`: предел размера обрабатываемого файла в байтах. |
 | `repo_map_policy.max_path_length` | Целое ≥ 1, по умолчанию `4096`: предел длины пути в символах. |
@@ -224,8 +226,10 @@ Repo Map показывает tracked-файлы закреплённого ко
 | `context_package_policy.symbol_graph_depth` | По умолчанию `2`: глубина обхода графа символов и импортов при сборке. |
 | `context_package_policy.max_related_tests` | По умолчанию `25`: предел связанных тестов. Если тестов больше, сборка пакета завершается ошибкой; молча тесты не отбрасываются. |
 | `context_package_policy.min_starting_files` | По умолчанию `5`: минимум стартовых файлов при ручной регистрации. |
-| `context_package_policy.max_starting_files` | По умолчанию `10`: максимум стартовых файлов. |
+| `context_package_policy.max_starting_files` | По умолчанию `30`: потолок, а не целевое число стартовых файлов. Пакет берёт seeds в порядке брифа, затем стандартные файлы; пути сверх потолка записываются в `map_selection.seeds_truncated`. |
 | `context_package_policy.section_index_min_tokens` | По умолчанию `20000`: начиная с этого размера большой Markdown- или Python-файл может войти в пакет оглавлением или индексом символов с диапазонами строк. |
+| `context_package_policy.max_precedent_cards` | По умолчанию `5`: максимальное число эвристических карточек ADR-прецедентов в пакете без активной памяти по ADR (`0` отключает карточки). |
+| `context_package_policy.precedent_cards_max_tokens` | По умолчанию `10000`: максимальный бюджет токенов для эвристических карточек ADR-прецедентов (`0` отключает карточки). |
 
 Условия: `min_starting_files ≤ max_starting_files`, резерв меньше окна,
 `max_tokens ≤ context_window_tokens − reserved_prompt_tokens`. Если пакет всё равно не помещается,
@@ -254,8 +258,10 @@ Package такой конфиг отклонит. Успешная провер�
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
-    "section_index_min_tokens": 20000
+    "max_starting_files": 30,
+    "section_index_min_tokens": 20000,
+    "max_precedent_cards": 5,
+    "precedent_cards_max_tokens": 10000
   }
 }
 ```

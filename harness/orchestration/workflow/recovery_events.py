@@ -15,9 +15,12 @@ from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
     _non_empty,
-    _read_object,
 )
-from harness.orchestration.ledger.ledger_ops import _load_dispatch, _records_root
+from harness.orchestration.ledger.ledger_ops import (
+    _load_dispatch,
+    _records_root,
+    read_state_record,
+)
 from harness.orchestration.ledger.recovery_chain import event_audit
 from harness.orchestration.workflow import approval
 
@@ -81,7 +84,10 @@ def validate_events(root: Path, batch: JsonObject) -> None:
         )
     records = _records_root(root)
     audits = (
-        [_read_object(p, "audit") for p in state_view.glob(records / "audit", "*.json")]
+        [
+            read_state_record(root, p, "audit")
+            for p in state_view.glob(records / "audit", "*.json")
+        ]
         if events
         else []
     )

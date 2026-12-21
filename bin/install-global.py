@@ -242,7 +242,7 @@ def main():
         "--runtime",
         action="append",
         default=[],
-        choices=["codex", "claude", "kimi", "opencode", "hermes"],
+        choices=["codex", "claude", "gemini", "antigravity", "kimi", "opencode", "hermes"],
         help="Target runtime(s)",
     )
     parser.add_argument(
@@ -292,6 +292,8 @@ def main():
     configs = {
         "codex": (".codex/AGENTS.md", ".agents/skills"),
         "claude": (".claude/CLAUDE.md", ".claude/skills"),
+        "gemini": (".gemini/GEMINI.md", ".agents/skills"),
+        "antigravity": (".gemini/config/AGENTS.md", ".gemini/config/skills"),
         "kimi": (".kimi-code/AGENTS.md", ".agents/skills"),
         "opencode": (".config/opencode/AGENTS.md", ".agents/skills"),
         "hermes": (None, ".hermes/skills"),  # Hermes reads the project's own AGENTS.md.

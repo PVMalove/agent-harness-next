@@ -14,8 +14,9 @@
 //! name another execution or repository changes nothing.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, TryLockError};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -32,7 +33,7 @@ use state::executions::{self, Change, Execution, KIND_CONTAINER, allowed};
 use state::time::iso_now;
 
 use crate::Supervisor;
-use crate::launch::{guard, sql};
+use crate::launch::{argv_of, commit_operation, sql, try_hold};
 
 /// How long a stop waits for the engine to report a killed worker gone: 30 seconds.
 const KILL_PROOF_POLLS: u32 = 300;
@@ -86,11 +87,13 @@ pub(crate) struct Checked {
     pub missing_env: Vec<String>,
 }
 
-fn image_blocker(observation: &ops::Observation) -> Option<&ops::Blocker> {
+/// Every image of the plan the engine does not have.
+fn image_blockers(observation: &ops::Observation) -> Vec<&ops::Blocker> {
     observation
         .blockers
         .iter()
-        .find(|blocker| blocker.refusal == Refusal::MissingImage)
+        .filter(|blocker| blocker.refusal == Refusal::MissingImage)
+        .collect()
 }
 
 impl Supervisor {
@@ -282,11 +285,17 @@ impl Supervisor {
                 )
             })
             .collect();
-        if !changed.is_empty() || image_blocker(&observation).is_some() {
+        let missing = image_blockers(&observation);
+        if !changed.is_empty() || !missing.is_empty() {
+            let reasons: Vec<&str> = changed
+                .iter()
+                .map(String::as_str)
+                .chain(missing.iter().map(|blocker| blocker.reason.as_str()))
+                .collect();
             return Err(error(
                 ErrorCode::ApprovalMismatch,
                 FailureDomain::Policy,
-                changed.join("; "),
+                reasons.join("; "),
                 CHANGED_IMAGE_REMEDY,
             ));
         }
@@ -343,15 +352,7 @@ impl Supervisor {
             operation: execution.id.clone(),
             execution: execution.id.clone(),
         };
-        let command: Vec<String> = execution.launch["argv"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|i| i.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let command = argv_of(&execution.launch);
         let worker_image_id = observation.worker_image_id.clone().unwrap_or_default();
         let spec = Spec {
             plan: &checked.plan,
@@ -433,11 +434,7 @@ impl Supervisor {
             },
             &at,
         )?;
-        sql(tx.execute(
-            "UPDATE operations SET state = 'committed', result_json = ?2, completed_at = ?3
-             WHERE operation_id = ?1 AND state = 'intent'",
-            rusqlite::params![current.id, receipt.to_string(), at],
-        ))?;
+        commit_operation(&tx, &current.id, &receipt, &at)?;
         sql(tx.commit())?;
         Ok(receipt)
     }
@@ -461,53 +458,56 @@ impl Supervisor {
 
     /// Save the worker's logs while its container is still there.
     fn save_logs(&self, engine: &dyn Engine, execution: &Execution, worker: &str) -> Value {
-        let paths = self.log_paths(&execution.id);
-        let saved = paths
-            .first()
-            .and_then(|stdout| stdout.parent())
-            .map_or_else(
-                || Err("the execution has no log directory".to_owned()),
-                |dir| {
-                    crate::launch::log_directory(dir)
-                        .map_err(|err| err.to_string())
-                        .and_then(|()| {
-                            ops::logs(engine, worker, &paths[0], &paths[1])
-                                .and_then(|()| redact_logs(execution, &paths))
-                                .map_err(|err| err.to_string())
-                        })
-                },
-            );
-        let logs = crate::stop::logs(&paths);
+        let saved = self.save_redacted_logs(engine, execution, worker);
+        let logs = crate::stop::logs(&self.log_paths(&execution.id));
         match saved {
             Ok(()) => logs,
-            Err(reason) => json!({"files": logs, "error": reason}),
+            Err(err) => json!({"files": logs, "error": err.to_string()}),
         }
     }
 
     /// Replace the snapshot of the logs of a running worker, so a reader follows its stream while
-    /// it works (#1014, ADR 0025). The engine answers the whole stream, so each snapshot is
-    /// written beside the log and renamed over it: a reader sees the previous snapshot or the new
-    /// one, never a truncated file. A failed snapshot changes nothing; the exit saves the logs
+    /// it works (#1014, ADR 0025). A failed snapshot changes nothing; the exit saves the logs
     /// again.
     fn refresh_logs(&self, engine: &dyn Engine, execution: &Execution, worker: &str) {
-        let paths = self.log_paths(&execution.id);
-        let [stdout, stderr] = paths.as_slice() else {
-            return;
-        };
-        let partial = |path: &Path| path.with_extension("log.partial");
-        let refreshed = stdout
-            .parent()
-            .map_or(Ok(()), crate::launch::log_directory)
-            .and_then(|()| ops::logs(engine, worker, &partial(stdout), &partial(stderr)))
-            .and_then(|()| redact_logs(execution, &[partial(stdout), partial(stderr)]))
-            .and_then(|()| fs::rename(partial(stdout), stdout))
-            .and_then(|()| fs::rename(partial(stderr), stderr));
-        if let Err(err) = refreshed {
+        if let Err(err) = self.save_redacted_logs(engine, execution, worker) {
             eprintln!(
                 "harness-runtime: the logs of the running execution {} were not refreshed: {err}",
                 execution.id
             );
         }
+    }
+
+    /// The one way the worker's logs reach their files (#1125). The engine answers the whole
+    /// stream into `<log>.partial` files of mode 0600; the values of the plan's environment names
+    /// are redacted there, and only then each file is renamed over its log. A reader sees the
+    /// previous logs or the new redacted ones, never a truncated or unredacted file; on an error
+    /// the logs are unchanged and no partial file remains.
+    fn save_redacted_logs(
+        &self,
+        engine: &dyn Engine,
+        execution: &Execution,
+        worker: &str,
+    ) -> std::io::Result<()> {
+        let paths = self.log_paths(&execution.id);
+        let [stdout, stderr] = paths.as_slice() else {
+            return Err(std::io::Error::other("the execution has no log directory"));
+        };
+        let partial = |path: &Path| path.with_extension("log.partial");
+        let staged = [partial(stdout), partial(stderr)];
+        let saved = stdout
+            .parent()
+            .map_or(Ok(()), crate::launch::log_directory)
+            .and_then(|()| ops::logs(engine, worker, &staged[0], &staged[1]))
+            .and_then(|()| redact_logs(execution, &staged))
+            .and_then(|()| fs::rename(&staged[0], stdout))
+            .and_then(|()| fs::rename(&staged[1], stderr));
+        if saved.is_err() {
+            for path in &staged {
+                let _ = fs::remove_file(path);
+            }
+        }
+        saved
     }
 
     /// Remove the objects of the execution. The removal is `complete` when the engine listed
@@ -520,17 +520,7 @@ impl Supervisor {
                     "error": "the engine did not list the objects of the execution",
                 })
             },
-            |objects| {
-                let removal = ops::remove(engine, &objects);
-                json!({
-                    "removed": removal.removed,
-                    "missing": removal.missing,
-                    "failed": removal.failed.iter()
-                        .map(|(object, reason)| json!({"object": object, "reason": reason}))
-                        .collect::<Vec<_>>(),
-                    "complete": removal.failed.is_empty(),
-                })
-            },
+            |objects| removal_json(&ops::remove(engine, &objects)),
         )
     }
 
@@ -592,10 +582,8 @@ impl Supervisor {
                 continue;
             }
             let lock = self.lock_of(&id);
-            let _held = match lock.try_lock() {
-                Ok(held) => held,
-                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                Err(TryLockError::WouldBlock) => continue,
+            let Some(_held) = try_hold(&lock) else {
+                continue;
             };
             let Ok(Some(execution)) = executions::load(connection, &id) else {
                 continue;
@@ -764,7 +752,8 @@ impl Supervisor {
                 facts,
                 ..Change::default()
             },
-        )
+        )?;
+        Ok(())
     }
 
     /// An intent without a receipt: a runtime died during the launch. A running worker that
@@ -799,11 +788,11 @@ impl Supervisor {
         }
         if let Some(worker) = worker {
             // The worker ran and ended before its receipt: keep what it wrote.
-            let paths = self.log_paths(&execution.id);
-            if let Some(dir) = paths.first().and_then(|path| path.parent())
-                && crate::launch::log_directory(dir).is_ok()
-            {
-                let _ = ops::logs(engine, &worker.id, &paths[0], &paths[1]);
+            if let Err(err) = self.save_redacted_logs(engine, execution, &worker.id) {
+                eprintln!(
+                    "harness-runtime: the logs of the unfinished launch {} were not saved: {err}",
+                    execution.id
+                );
             }
         }
         // Creation order is network, sidecar, worker; the rollback goes newest first.
@@ -843,14 +832,10 @@ impl Supervisor {
         engine: Arc<dyn Engine>,
         worker: String,
     ) {
-        if !guard(&self.inner.watched).insert(execution.id.clone()) {
-            return;
-        }
-        let supervisor = Arc::clone(self);
-        let execution = execution.clone();
-        thread::spawn(move || {
-            supervisor.drive_stop(&execution, engine.as_ref(), &worker);
-            guard(&supervisor.inner.watched).remove(&execution.id);
+        let stopped = execution.clone();
+        // A thread that watches the execution already stops it: nothing more to start.
+        let _spawned = self.spawn_watched(execution.id.clone(), move |supervisor| {
+            supervisor.drive_stop(&stopped, engine.as_ref(), &worker);
         });
     }
 
@@ -862,7 +847,10 @@ impl Supervisor {
                 facts: json!({"stopped_by": "deadline", "term_sent_at": iso_now()}),
                 ..Change::default()
             };
-            self.record(id, from, ExecutionState::Stopping, &begun);
+            // A stop the store did not record sends nothing: `record` left the row as it says.
+            if !self.record(id, from, ExecutionState::Stopping, &begun) {
+                return;
+            }
             from = ExecutionState::Stopping;
         }
         let grace = Duration::from_secs(u64::try_from(execution.stop_grace_seconds).unwrap_or(0));
@@ -901,9 +889,23 @@ impl Supervisor {
                 facts: json!({"reason": "the stop of the worker cannot be proven", "stop": stop_detail}),
                 ..Change::default()
             };
-            self.record(id, from, ExecutionState::Unknown, &change);
+            // A refused `unknown` is only reported on stderr: no other record is left to try.
+            let _recorded = self.record(id, from, ExecutionState::Unknown, &change);
         }
     }
+}
+
+/// The record of a removal: what went, what was absent already, what failed with its reason, and
+/// whether it is complete.
+pub(crate) fn removal_json(removal: &ops::Removal) -> Value {
+    json!({
+        "removed": removal.removed,
+        "missing": removal.missing,
+        "failed": removal.failed.iter()
+            .map(|(object, reason)| json!({"object": object, "reason": reason}))
+            .collect::<Vec<_>>(),
+        "complete": removal.failed.is_empty(),
+    })
 }
 
 /// The shortest value the saved logs replace: a shorter one would rewrite ordinary words.
@@ -911,9 +913,10 @@ const MIN_REDACTED_BYTES: usize = 8;
 
 /// Replace the value of each environment name of the execution's plan in its saved logs with
 /// `[redacted:<name>]` (#1125). The logs live in the shared storage that every container worker
-/// mounts read-only, and a worker may print a credential it was given by name.
+/// mounts read-only, and a worker may print a credential it was given by name. Each file is
+/// rewritten in place, so it keeps the mode it was created with.
 fn redact_logs(execution: &Execution, paths: &[PathBuf]) -> std::io::Result<()> {
-    let secrets: Vec<(Vec<u8>, Vec<u8>)> = execution
+    let mut secrets: Vec<(Vec<u8>, String)> = execution
         .launch
         .get("environment")
         .and_then(Value::as_array)
@@ -922,51 +925,97 @@ fn redact_logs(execution: &Execution, paths: &[PathBuf]) -> std::io::Result<()> 
         .filter_map(Value::as_str)
         .filter_map(|name| {
             let value = std::env::var_os(name)?.into_encoded_bytes();
-            (value.len() >= MIN_REDACTED_BYTES)
-                .then(|| (value, format!("[redacted:{name}]").into_bytes()))
+            (value.len() >= MIN_REDACTED_BYTES).then(|| (value, name.to_owned()))
         })
         .collect();
     if secrets.is_empty() {
         return Ok(());
     }
+    // The longest value first: a value inside a longer one never splits the longer one.
+    secrets.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.1.cmp(&b.1)));
+    let secrets: Vec<(Vec<u8>, Vec<u8>)> = secrets
+        .into_iter()
+        .map(|(value, name)| (value, format!("[redacted:{name}]").into_bytes()))
+        .collect();
     for path in paths {
         let data = fs::read(path)?;
-        let redacted = secrets.iter().fold(data.clone(), |text, (value, mark)| {
-            replace_bytes(&text, value, mark)
-        });
+        let redacted = redact(&data, &secrets);
         if redacted != data {
-            fs::write(path, redacted)?;
+            fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(path)?
+                .write_all(&redacted)?;
         }
     }
     Ok(())
 }
 
-fn replace_bytes(text: &[u8], value: &[u8], mark: &[u8]) -> Vec<u8> {
+/// `text` with every occurrence of each `(value, mark)` of `secrets`, longest first, replaced by
+/// its mark. One mark covers a value together with every value that starts inside it and runs
+/// past its end, so overlapping values leave no byte of either; adjacent occurrences keep their
+/// own marks.
+fn redact(text: &[u8], secrets: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.windows(value.len()).position(|window| window == value) {
-        out.extend_from_slice(&rest[..at]);
+    let mut at = 0;
+    while at < text.len() {
+        let Some((value, mark)) = secrets
+            .iter()
+            .find(|(value, _)| text[at..].starts_with(value))
+        else {
+            out.push(text[at]);
+            at += 1;
+            continue;
+        };
+        let mut end = at + value.len();
+        let mut inner = at + 1;
+        while inner < end {
+            for (other, _) in secrets {
+                if text[inner..].starts_with(other) {
+                    end = end.max(inner + other.len());
+                }
+            }
+            inner += 1;
+        }
         out.extend_from_slice(mark);
-        rest = &rest[at + value.len()..];
+        at = end;
     }
-    out.extend_from_slice(rest);
     out
 }
 
 #[cfg(test)]
 mod redaction_tests {
-    use super::replace_bytes;
+    use super::redact;
+
+    fn secrets(values: &[(&str, &str)]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        values
+            .iter()
+            .map(|(value, mark)| (value.as_bytes().to_vec(), mark.as_bytes().to_vec()))
+            .collect()
+    }
 
     #[test]
     fn every_occurrence_of_the_value_is_replaced() {
+        let one = secrets(&[("secret-1234", "[x]")]);
         let text = b"a secret-1234 b secret-1234secret-1234 c";
+        assert_eq!(redact(text, &one), b"a [x] b [x][x] c".to_vec());
+        assert_eq!(redact(b"none", &one), b"none".to_vec());
+    }
+
+    #[test]
+    fn overlapping_values_leave_no_byte_of_either() {
+        let both = secrets(&[("abcdefgh12", "[a]"), ("gh12345678", "[b]")]);
+        assert_eq!(redact(b"xabcdefgh12345678y", &both), b"x[a]y".to_vec());
+        let reversed = secrets(&[("gh12345678", "[b]"), ("abcdefgh12", "[a]")]);
+        assert_eq!(redact(b"xabcdefgh12345678y", &reversed), b"x[a]y".to_vec());
+    }
+
+    #[test]
+    fn a_value_inside_a_longer_one_does_not_split_it() {
+        let nested = secrets(&[("abcdefghij", "[long]"), ("cdefghij", "[short]")]);
         assert_eq!(
-            replace_bytes(text, b"secret-1234", b"[x]"),
-            b"a [x] b [x][x] c".to_vec()
-        );
-        assert_eq!(
-            replace_bytes(b"none", b"secret-1234", b"[x]"),
-            b"none".to_vec()
+            redact(b"zabcdefghijz cdefghij", &nested),
+            b"z[long]z [short]".to_vec()
         );
     }
 }

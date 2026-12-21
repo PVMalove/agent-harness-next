@@ -59,7 +59,9 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, list[str]]]:
         }
         return StateRead(records, {}, None, 1, 1)
 
-    monkeypatch.setattr(ledger, "store_is_authority", lambda _state: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     monkeypatch.setattr(ledger, "RuntimeClient", lambda _repo: object())
     monkeypatch.setattr(ledger, "read_state", read_state)
     monkeypatch.setattr(ledger, "_native_items", lambda _repo, statuses, _batches, dispatches: [])

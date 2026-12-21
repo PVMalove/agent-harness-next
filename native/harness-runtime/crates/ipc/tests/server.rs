@@ -27,6 +27,9 @@ mod qa_store;
 #[path = "support/runtime_dir.rs"]
 mod runtime_dir;
 use runtime_dir::RuntimeDir;
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::{TempDir, scratch};
 
 /// The client end of the transport under test.
 #[cfg(unix)]
@@ -61,12 +64,14 @@ struct Fixture {
     root: PathBuf,
     xdg: PathBuf,
     _runtime_dir: RuntimeDir,
+    /// Removes the repository even when the test fails.
+    _base: TempDir,
 }
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let base = std::env::temp_dir().join(format!("hr-ipc-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
+        // Not `hr-ipc-<name>-<pid>-<n>`: the runtime directory below takes that name.
+        let base = scratch(&format!("hr-ipc-{name}-repo"));
         let root = base.join("repo");
         fs::create_dir_all(root.join(".git")).unwrap();
         // A short private directory: the socket path must fit the limit under a long TMPDIR too.
@@ -75,6 +80,7 @@ impl Fixture {
             root: fs::canonicalize(root).unwrap(),
             xdg: runtime_dir.path().to_path_buf(),
             _runtime_dir: runtime_dir,
+            _base: base,
         }
     }
 
@@ -264,6 +270,19 @@ fn the_pipe_is_named_after_the_repository() {
         server.paths().socket,
         PathBuf::from(ipc::pipe_name(&server.paths().repo_id))
     );
+}
+
+#[test]
+fn the_debug_form_of_a_server_never_shows_its_token() {
+    let fixture = Fixture::new("debug");
+    let server = fixture.bind().unwrap();
+    let token = fs::read_to_string(&server.paths().token).unwrap();
+
+    let shown = format!("{server:?}");
+
+    assert_eq!(token.len(), 64);
+    assert!(!shown.contains(&token), "{shown}");
+    assert!(shown.contains("SecretToken(<redacted>)"), "{shown}");
 }
 
 #[test]
@@ -1074,6 +1093,10 @@ fn a_malformed_owner_is_refused() {
     );
 }
 
+/// How often a test runtime asks whether it is still needed.
+#[cfg(unix)]
+const TEST_LIFETIME_CHECK: Duration = Duration::from_millis(20);
+
 /// An owned runtime stops its accept loop and removes its socket once its last owner released
 /// and no connection is open; while a connection is open it keeps serving.
 #[cfg(unix)]
@@ -1083,8 +1106,11 @@ fn an_owned_runtime_stops_after_its_last_owner_released_and_the_last_connection_
     let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
     let lifetime = ipc::Lifetime::owned(ipc::DEFAULT_OWNER_TTL);
     lifetime.attach("s", None, std::time::Instant::now());
-    let mut runtime =
-        Running::start(Server::bind_with_lifetime(paths.clone(), None, lifetime).unwrap());
+    let mut runtime = Running::start(
+        Server::bind_with_lifetime(paths.clone(), None, lifetime)
+            .unwrap()
+            .with_lifetime_check(TEST_LIFETIME_CHECK),
+    );
     let mut stream = greeted(&runtime, &fixture);
 
     let released = exchange(
@@ -1092,7 +1118,7 @@ fn an_owned_runtime_stops_after_its_last_owner_released_and_the_last_connection_
         &request("runtime.release", Some(json!({"key": "s"}))),
     );
     assert_eq!(released.result.unwrap()["owned"], true);
-    thread::sleep(Duration::from_millis(1500));
+    thread::sleep(TEST_LIFETIME_CHECK * 10);
     assert!(
         paths.socket.exists(),
         "an open connection keeps the runtime"
@@ -1100,11 +1126,10 @@ fn an_owned_runtime_stops_after_its_last_owner_released_and_the_last_connection_
     drop(stream);
 
     let thread = runtime.thread.take().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while !thread.is_finished() && std::time::Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(50));
-    }
-    assert!(thread.is_finished(), "the owned runtime did not stop");
+    assert!(
+        eventually(|| thread.is_finished()),
+        "the owned runtime did not stop"
+    );
     thread.join().unwrap();
     assert!(!paths.socket.exists());
 }
@@ -1123,7 +1148,8 @@ fn an_owned_runtime_keeps_serving_while_the_store_is_busy() {
             Some(state_dir.clone()),
             ipc::Lifetime::owned(ipc::DEFAULT_OWNER_TTL),
         )
-        .unwrap(),
+        .unwrap()
+        .with_lifetime_check(TEST_LIFETIME_CHECK),
     );
     let mut stream = greeted(&runtime, &fixture);
     let acquired = exchange(
@@ -1146,7 +1172,7 @@ fn an_owned_runtime_keeps_serving_while_the_store_is_busy() {
         &request("runtime.release", Some(json!({"key": "s"}))),
     );
     drop(stream);
-    thread::sleep(Duration::from_millis(2500));
+    thread::sleep(TEST_LIFETIME_CHECK * 10);
 
     assert!(
         attached.result.unwrap()["busy"]
@@ -1359,4 +1385,96 @@ fn a_batch_with_a_live_execution_stays_and_its_refusal_is_logged_while_the_other
         !journal.contains(&format!("cannot purge batch {OTHER_BATCH}")),
         "{journal}"
     );
+}
+
+/// A client that sends requests and never reads the answers fills the socket buffer; the write
+/// timeout drops it and releases its connection while the client still holds its end open, and the
+/// runtime keeps serving other clients.
+#[test]
+fn a_client_that_never_reads_is_dropped_by_the_write_timeout() {
+    let fixture = Fixture::new("hung");
+    let server = fixture
+        .bind()
+        .unwrap()
+        .with_io_timeout(Duration::from_millis(200));
+    let lifetime = Arc::clone(server.lifetime());
+    let runtime = Running::start(server);
+    let mut hung = greeted(&runtime, &fixture);
+    let body = encode(&request("status", None)).unwrap();
+    // The writer keeps its end of the connection until the runtime closes the other one.
+    let writer = thread::spawn(move || {
+        while write_frame(&mut hung, &body).is_ok() {}
+        hung
+    });
+
+    assert!(
+        eventually(|| lifetime.open_connections() == 0),
+        "the hung connection stays open"
+    );
+    let mut other = greeted(&runtime, &fixture);
+    assert_eq!(
+        exchange(&mut other, &request("status", None)).status,
+        Status::Ok
+    );
+    drop(writer.join().unwrap());
+}
+
+/// A connection over `max_connections` gets a retryable `store_busy` and is closed; the server
+/// does not panic and serves a new client once a connection is free.
+#[test]
+fn a_connection_over_the_limit_is_refused_as_store_busy() {
+    let fixture = Fixture::new("limit");
+    let server = fixture.bind().unwrap().with_max_connections(1);
+    let lifetime = Arc::clone(server.lifetime());
+    let runtime = Running::start(server);
+    let holder = greeted(&runtime, &fixture);
+
+    let mut over = runtime.connect();
+    let refused: Response = decode(&read_frame(&mut over).unwrap()).unwrap();
+
+    let error = refused.error.unwrap();
+    assert_eq!(error.code, ErrorCode::StoreBusy);
+    assert!(error.retryable);
+    assert_eq!(error.facts["reason"], "connection_limit");
+    assert_eq!(error.facts["max_connections"], 1);
+    assert!(
+        read_frame(&mut over).is_err(),
+        "the refused connection closes"
+    );
+    drop(holder);
+    assert!(eventually(|| lifetime.open_connections() == 0));
+    let mut next = greeted(&runtime, &fixture);
+    assert_eq!(
+        exchange(&mut next, &request("status", None)).status,
+        Status::Ok
+    );
+}
+
+/// The crate's own client says `hello` with the token file and calls an operation, on Unix and
+/// Windows alike.
+#[test]
+fn the_crate_client_says_hello_and_calls_status() {
+    let fixture = Fixture::new("client");
+    let server = fixture.bind().unwrap();
+    let paths = server.paths().clone();
+    let _runtime = Running::start(server);
+
+    let mut client = ipc::Client::connect(&paths, &fixture.root).unwrap();
+
+    assert!(client.serves("status"));
+    assert_eq!(client.call("status", None).unwrap()["state"], "serving");
+}
+
+/// Without a runtime the crate's client answers `NotRunning`, a standard error.
+#[test]
+fn the_crate_client_reports_a_missing_runtime_as_not_running() {
+    let fixture = Fixture::new("client-absent");
+    let paths = resolve_paths(&fixture.root, &Environment::with_xdg(&fixture.xdg)).unwrap();
+
+    let err = ipc::Client::connect(&paths, &fixture.root).unwrap_err();
+
+    assert!(matches!(err, ipc::ClientError::NotRunning(_)), "{err}");
+    let err: &dyn std::error::Error = &err;
+    assert!(err.to_string().starts_with("no runtime answers"), "{err}");
+    assert!(err.source().is_none());
 }

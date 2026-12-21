@@ -72,6 +72,19 @@ def render_terminal(report: JsonObject) -> str:
     else:
         lines.append(f"  Codex: {codex.get('reason', MISSING)}")
 
+    gemini = report.get("gemini")
+    if isinstance(gemini, dict):
+        if gemini.get("status") == "ok":
+            for model, bucket in sorted(
+                gemini["models"].items(), key=lambda kv: -kv[1]["output_tokens"]
+            ):
+                lines.append(
+                    f"  Gemini {model}: вход {_compact(bucket['input_tokens'])}, "
+                    f"выход {_compact(bucket['output_tokens'])}, ходов {bucket['turns']} (оценка)"
+                )
+        else:
+            lines.append(f"  Gemini: {gemini.get('reason', MISSING)}")
+
     comparison = report.get("comparison")
     if isinstance(comparison, dict):
         baseline = comparison.get("baseline", {})
@@ -81,7 +94,14 @@ def render_terminal(report: JsonObject) -> str:
             f"Сравнение: baseline эпика #{baseline.get('epic', {}).get('number', '?')} "
             f"→ текущий эпик #{current.get('epic', {}).get('number', '?')}"
         )
-        for provider, label in (("claude", "Claude"), ("codex", "Codex")):
+        provider_labels = [("claude", "Claude"), ("codex", "Codex")]
+        if (
+            "gemini" in deltas
+            or "gemini" in baseline.get("providers", {})
+            or "gemini" in current.get("providers", {})
+        ):
+            provider_labels.append(("gemini", "Gemini"))
+        for provider, label in provider_labels:
             before = baseline.get("providers", {}).get(provider, {})
             after = current.get("providers", {}).get(provider, {})
             delta = deltas.get(provider, MISSING)

@@ -951,8 +951,8 @@
     },
     {
       "choices": [],
-      "default": 10,
-      "description": "Максимальное количество стартовых файлов в Context Package.",
+      "default": 30,
+      "description": "Потолок, а не целевое число стартовых файлов в Context Package: seeds берутся в порядке брифа, отрезанные потолком пути записываются в map_selection.seeds_truncated.",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
@@ -977,6 +977,38 @@
       "path": [
         "context_package_policy",
         "section_index_min_tokens"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 5,
+      "description": "Максимальное количество эвристических карточек ADR-прецедентов в Context Package без активной памяти по ADR (целое число >= 0, 0 отключает карточки, по умолчанию 5).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_precedent_cards",
+      "minimum": 0,
+      "path": [
+        "context_package_policy",
+        "max_precedent_cards"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 10000,
+      "description": "Максимальный бюджет токенов для эвристических карточек ADR-прецедентов (целое число >= 0, 0 отключает карточки, по умолчанию 10000).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "precedent_cards_max_tokens",
+      "minimum": 0,
+      "path": [
+        "context_package_policy",
+        "precedent_cards_max_tokens"
       ],
       "recommendation": null,
       "type": "integer"
@@ -1318,6 +1350,38 @@
       ],
       "recommendation": null,
       "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Glob-шаблоны файлов конфигурации сборки и проверок для анализа влияния изменений (change_impact).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "build_config_globs",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "build_config_globs"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Glob-шаблоны файлов каталога capabilities и скиллов для анализа влияния изменений (change_impact).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": "string",
+      "label": "capabilities_globs",
+      "minimum": null,
+      "path": [
+        "repo_map_policy",
+        "capabilities_globs"
+      ],
+      "recommendation": null,
+      "type": "array"
     },
     {
       "choices": [],

@@ -656,7 +656,9 @@ def test_dispatch_status_observes_every_supervised_dispatch_over_one_connection(
         for dispatch_id in ("dispatch-1", "dispatch-2", "dispatch-3")
     ]
     # The store, the ledger and the startup verdict stay out: only the runtime connection counts.
-    monkeypatch.setattr(delivery, "store_is_authority", lambda _root: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda _root: True)
     monkeypatch.setattr(delivery, "_status_records", lambda *_a, **_k: iter(records))
     monkeypatch.setattr(delivery, "read_state", lambda _ledger, _repo: nullcontext())
     monkeypatch.setattr(qa_lane, "lane_summary", lambda _ledger: None)
@@ -1344,7 +1346,7 @@ def test_a_runtime_directory_open_to_others_or_a_symlink_is_never_trusted(
     directory.chmod(0o700)
     moved = directory.with_name("elsewhere")
     directory.rename(moved)
-    directory.symlink_to(moved)
+    directory.symlink_to(moved, target_is_directory=True)
     with pytest.raises(RuntimeClientError) as linked:
         RuntimeClient(dirs.repo, environ=dirs.environ).call("status", operation_id="l")
 

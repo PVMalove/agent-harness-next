@@ -390,6 +390,54 @@ def render(template: str, values: dict[str, str]) -> str:
     return template
 
 
+def build_project_json(
+    template: str,
+    *,
+    language: str,
+    base_branch: str,
+    branch_pattern: str,
+    qa_gate_commands: list[str],
+    tracker: JsonObject | None = None,
+    test_paths: list[str] | None = None,
+    test_runner: JsonObject | None = None,
+) -> str:
+    """Собрать валидный JSON для `.harness/project.json` на основе шаблона без строковой инъекции."""
+    skeleton = render(
+        template,
+        {
+            "LANGUAGE": "",
+            "PR_BASE_BRANCH": "",
+            "BRANCH_PATTERN": "",
+            "QA_GATE_COMMANDS": "[]",
+            "TRACKER_FIELD": "",
+            "TEST_FIELDS": "",
+        },
+    )
+    defaults = json.loads(skeleton)
+    if not isinstance(defaults, dict):
+        raise ValueError("project.json.tmpl must decode to a JSON object")
+
+    document: JsonObject = {}
+    for key, value in defaults.items():
+        if key == "language":
+            document[key] = language
+        elif key == "base_branch":
+            document[key] = base_branch
+        elif key == "branch_pattern":
+            document[key] = branch_pattern
+        elif key == "qa_gate_commands":
+            document[key] = list(qa_gate_commands)
+            if tracker is not None:
+                document["tracker"] = tracker
+            if test_paths:
+                document["test_paths"] = list(test_paths)
+            if test_runner is not None:
+                document["test_runner"] = test_runner
+        else:
+            document[key] = value
+    return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
 def load_lock(repo: Path) -> JsonObject | None:
     """Загрузить и распарсить файл блокировки .harness/harness.lock репозитория."""
     path = repo / LOCK_REL

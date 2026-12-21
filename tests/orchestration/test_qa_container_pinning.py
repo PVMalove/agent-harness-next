@@ -5,7 +5,6 @@ historical host path."""
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,15 +15,9 @@ from harness.orchestration import container_executor, runtime_access
 from harness.orchestration.core.config import _execution_policy
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.workflow import dispatch as dispatch_workflow
+from tests._support.git import init_git_repo as _repo
 
 WORKER_ID = "sha256:" + "a" * 64
-
-
-def _repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    return repo
 
 
 def _config(*, operations: bool) -> JsonObject:
@@ -199,7 +192,9 @@ def test_qa_execution_pins_the_command_timeout_only_where_the_runtime_serves_qa_
     plan = _plan(repo)
     brief = _brief(plan, repo)
     config: JsonObject = {"execution_policy": {"qa_command_timeout_seconds": 900}}
-    monkeypatch.setattr(dispatch_workflow, "store_is_authority", lambda root: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda root: True)
     from harness.orchestration import runtime_client
 
     monkeypatch.setattr(runtime_client, "RuntimeClient", _Client)
@@ -220,6 +215,6 @@ def test_qa_execution_pins_the_command_timeout_only_where_the_runtime_serves_qa_
     _Client.features = ["status", "execution.launch"]
     with pytest.raises(CoordinatorError, match="qa.run"):
         dispatch_workflow._qa_execution_section(repo, tmp_path, config, brief)
-    monkeypatch.setattr(dispatch_workflow, "store_is_authority", lambda root: False)
+    monkeypatch.setattr(repository, "store_is_authority", lambda root: False)
     with pytest.raises(CoordinatorError, match="runtime store"):
         dispatch_workflow._qa_execution_section(repo, tmp_path, config, brief)

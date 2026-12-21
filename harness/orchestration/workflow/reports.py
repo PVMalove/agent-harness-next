@@ -65,6 +65,7 @@ from harness.orchestration.core.constants import (
     REPORT_OPTIONAL_FIELDS,
     REPORT_OUTCOMES,
     SPEC_CRITERION_STATUSES,
+    SPEC_UNVERIFIED_REASONS,
     REVIEW_SEVERITIES,
     TELEMETRY_FIELDS,
     TELEMETRY_SESSION_KINDS,
@@ -97,6 +98,7 @@ from harness.orchestration.core.workspace import (
     _reject_non_english,
 )
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _ledger_lock,
     _load_batch,
     _load_dispatch,
@@ -143,6 +145,9 @@ from harness.orchestration.workflow.history import (
     _validate_dispatch,
 )
 from harness.orchestration.workflow import risk
+from harness.orchestration.workflow.models import (
+    ReportSubmissionSummary as ReportSubmissionSummary,
+)
 from harness.orchestration.workflow.risk import (
     _risk_triggers,
     _validate_trigger_names,
@@ -1216,35 +1221,57 @@ def _persist_report(
 
 def _validate_spec_criteria(evidence: JsonObject, dispatch: JsonObject) -> None:
     rows = evidence["criteria"]
-    if (
-        not isinstance(rows, list)
-        or not all(
-            isinstance(row, dict)
-            and set(row) == {"criterion", "status", "evidence"}
-            and _non_empty(row["criterion"])
+    required_keys = {"criterion", "status", "evidence"}
+
+    def _valid_row(row: object) -> bool:
+        if not isinstance(row, dict):
+            return False
+        keys = set(row)
+        if not required_keys <= keys or keys - required_keys - {"unverified_reason"}:
+            return False
+        if not (
+            _non_empty(row["criterion"])
             and _non_empty(row["evidence"])
             and row["status"] in SPEC_CRITERION_STATUSES
-            for row in rows
-        )
+        ):
+            return False
+        if "unverified_reason" in row:
+            return (
+                row["status"] == "unverified"
+                and row["unverified_reason"] in SPEC_UNVERIFIED_REASONS
+            )
+        return True
+
+    if (
+        not isinstance(rows, list)
+        or not all(_valid_row(row) for row in rows)
         or [row["criterion"] for row in rows] != dispatch["definition_of_done"]
     ):
         raise CoordinatorError(
             "Spec review criteria must account for every criterion in the approved brief",
-            remedy="list the original criteria in brief order with status and evidence",
+            remedy="list the original criteria in brief order with status and evidence (optional unverified_reason: environment | evidence-missing when status is unverified)",
         )
     findings = evidence["findings"]
-    if any(
-        row["status"] != "met"
-        and not any(
-            finding["severity"] in ("warning", "blocker")
+
+    def _finding_satisfies(row: JsonObject) -> bool:
+        if row["status"] == "met":
+            return True
+        allowed_severities: tuple[str, ...] = (
+            ("info", "warning", "blocker")
+            if row["status"] == "unverified"
+            and row.get("unverified_reason") == "environment"
+            else ("warning", "blocker")
+        )
+        return any(
+            finding["severity"] in allowed_severities
             and row["criterion"] in finding["summary"]
             for finding in findings
         )
-        for row in rows
-    ):
+
+    if any(not _finding_satisfies(row) for row in rows):
         raise CoordinatorError(
             "Spec review has unresolved criteria without actionable findings",
-            remedy="cite each unresolved criterion verbatim in a warning or blocker finding",
+            remedy="cite each unresolved criterion verbatim in a warning or blocker finding (or an info finding naming where proof appears when status is unverified with unverified_reason='environment')",
         )
 
 
@@ -1720,6 +1747,89 @@ def scope_extension_paths(report: JsonObject) -> list[str]:
     return paths
 
 
+def _validate_context_seeds(
+    report: JsonObject, dispatch: JsonObject, repo: Path | None
+) -> None:
+    """An architect's optional ``context_seeds`` (issue #1425) names the extra read inputs of the
+    developer package: ``{"paths": [...], "reason": "..."}`` of literal tracked files at the
+    snapshot that the Repo Map policy allows, no more than ``max_starting_files``."""
+    if "context_seeds" not in report:
+        return
+
+    def refuse(message: str, hint: str) -> CoordinatorError:
+        return CoordinatorError(
+            f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID
+        )
+
+    if dispatch.get("role") != "architect":
+        raise refuse(
+            "only an architect completion report carries context_seeds",
+            "drop context_seeds from the completion report",
+        )
+    seeds = report["context_seeds"]
+    if (
+        not isinstance(seeds, dict)
+        or set(seeds) != {"paths", "reason"}
+        or not _non_empty(seeds.get("reason"))
+    ):
+        raise refuse(
+            "completion report context_seeds must be {\"paths\": [...], \"reason\": \"...\"} "
+            "with a non-empty reason",
+            "report context_seeds as an object with a list of tracked file paths and the "
+            "reason the developer needs them",
+        )
+    paths = _strings(seeds["paths"], "completion report context_seeds.paths")
+    for path in paths:
+        if (
+            path.startswith("/")
+            or "\\" in path
+            or ".." in path.split("/")
+            or any(character in path for character in "*?[")
+        ):
+            raise refuse(
+                f"completion report context_seeds path {path!r} is not a canonical "
+                "repository-relative literal path",
+                "name tracked files without a leading '/', a backslash, '..' or glob "
+                "characters (*, ?, [)",
+            )
+    unique = list(dict.fromkeys(paths))
+    ceiling = core_config._context_package_policy(
+        core_config._config(repo) if repo is not None else {}
+    )["max_starting_files"]
+    if len(unique) > ceiling:
+        raise refuse(
+            f"completion report context_seeds names {len(unique)} paths, over "
+            f"max_starting_files={ceiling}",
+            f"name at most {ceiling} files the developer must read first",
+        )
+    if repo is None:
+        return
+    snapshot = cast(str, dispatch["snapshot_commit"])
+    from harness.orchestration.core.git_utils import _git
+    from harness.repo_map.policy import load_policy, path_allowed
+
+    tracked = set(
+        _git(repo, "ls-tree", "-r", "-z", "--name-only", snapshot, "--", *unique).split(
+            "\0"
+        )
+    )
+    untracked = [path for path in unique if path not in tracked]
+    if untracked:
+        raise refuse(
+            f"completion report context_seeds path {untracked[0]!r} is not tracked at the "
+            f"snapshot {snapshot}",
+            "name only files tracked at the dispatch snapshot_commit",
+        )
+    policy = load_policy(repo / ".harness" / "orchestration.json", explicit=False)
+    denied = [path for path in unique if not path_allowed(path, policy)]
+    if denied:
+        raise refuse(
+            f"completion report context_seeds path {denied[0]!r} is excluded by the Repo Map "
+            "policy",
+            "drop paths that repo_map_policy or the built-in Repo Map exclusions forbid",
+        )
+
+
 def _validate_report(
     report: JsonObject,
     dispatch: JsonObject,
@@ -1778,6 +1888,7 @@ def _validate_report(
     _validate_tooling_blocker(report, dispatch)
     _validate_incomplete_items(report, role)
     _validate_reported_commit_plan(report, dispatch, allowed_paths)
+    _validate_context_seeds(report, dispatch, repo)
     for field in ("output", "next_coordinator_action"):
         if not _non_empty(report[field]):
             raise CoordinatorError(
@@ -2217,7 +2328,7 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
             )
         if entry and entry.get("report") and (report_relay is not None or compact):
             recorded_path = _records_root(root) / entry["report"]
-            recorded = _read_object(recorded_path, "recorded report")
+            recorded = read_state_record(root, recorded_path, "recorded report")
             prior_relay = entry.get("report_relay") or {}
             if recorded != report or (
                 report_relay is not None

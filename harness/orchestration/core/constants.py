@@ -14,7 +14,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import cast
 
-STATE_REL = Path(".harness/orchestration/state")
+from harness.storage import ORCHESTRATION_STATE_REL
+
+STATE_REL = ORCHESTRATION_STATE_REL
+
 SENSITIVE_KEY = re.compile(
     r"(?:api[_-]?key|credential|password|secret|(?:access|auth|refresh|id|bearer)[_-]?token|(?:^|[_-])token(?:$|[_-](?:id|value|secret|key)$))",
     re.IGNORECASE,
@@ -414,6 +417,7 @@ RECOVERY_EVIDENCE_COMMANDS = (
 )
 REVIEW_SEVERITIES = {"none", "clean", "warning", "blocker"}
 SPEC_CRITERION_STATUSES = ("met", "missing", "unverified")
+SPEC_UNVERIFIED_REASONS = ("environment", "evidence-missing")
 FINDING_SEVERITIES = {"info", "warning", "blocker"}
 # Retry thresholds ordered by rank; `error` is a threshold only and ranks with `blocker`.
 AUTO_RETRY_SEVERITY_RANKS = {"info": 0, "warning": 1, "error": 2, "blocker": 2}
@@ -599,6 +603,7 @@ REPORT_OPTIONAL_FIELDS = {
     "qa_stages",
     "commit_plan",
     "scope_extension",
+    "context_seeds",
 }
 # Per-stage evidence of a clean-room QA run (issue #618): the preparation commands, then the gate, in
 # one checkout. ``qa_stages`` is present only when the project declares ``qa_preparation``; a report
@@ -739,8 +744,10 @@ DEFAULT_CONTEXT_PACKAGE_POLICY = {
     "symbol_graph_depth": 2,
     "max_related_tests": 25,
     "min_starting_files": 5,
-    "max_starting_files": 10,
+    "max_starting_files": 30,
     "section_index_min_tokens": 20_000,
+    "max_precedent_cards": 5,
+    "precedent_cards_max_tokens": 10_000,
 }
 DEFAULT_EXECUTION_POLICY = {
     "worker_startup_timeout_seconds": 120,
@@ -783,6 +790,8 @@ DEFAULT_ATTENTION_POLICY = {
 ZERO_ALLOWED_POLICY_FIELDS = {
     ("retry_policy", "max_developer_retries"),
     ("attention_policy", "max_infrastructure_retries"),
+    ("context_package_policy", "max_precedent_cards"),
+    ("context_package_policy", "precedent_cards_max_tokens"),
 }
 APPROVAL_CLOCK_SKEW_SECONDS = 300
 # `approval_policy: auto` (issue #643): every approval the policy gives is one hashed, append-only
@@ -846,6 +855,8 @@ AUTO_STOP_REASONS = {
         "continuation_policy.max_rate_limit_resumes",
         "attention_policy.max_infrastructure_retries",
         "tooling-retry-repeated",
+        "narrowed-retry-repeated",
+        "review-retry-repeated",
     ),
     "integrity-failure": (
         "runtime-unavailable",
@@ -864,6 +875,8 @@ AUTO_STOP_REASONS = {
         "qa-environment-failure",
         "carried-items-not-closed",
         "verification-plan-failure",
+        "review-late-findings",
+        "review-deferred-evidence",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

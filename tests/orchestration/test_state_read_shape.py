@@ -6,8 +6,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -70,8 +68,9 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> type[_Runtime]:
     monkeypatch.setattr(runtime_client, "RuntimeClient", Runtime)
     monkeypatch.setattr(cleanup, "RuntimeClient", Runtime)
     monkeypatch.setattr(console_ledger, "RuntimeClient", Runtime)
-    monkeypatch.setattr(cleanup, "store_is_authority", lambda _state: True)
-    monkeypatch.setattr(console_ledger, "store_is_authority", lambda _state: True)
+    from harness.orchestration.ledger import repository
+
+    monkeypatch.setattr(repository, "store_is_authority", lambda _state: True)
     return Runtime
 
 
@@ -172,58 +171,29 @@ def test_every_reader_reads_an_empty_store_as_empty(
     reader(tmp_path)
 
 
-def _fake_tree(repo: Path, result: JsonObject) -> None:
-    """The analysed repository's coordinator, whose runtime client answers ``result``."""
-    coordinator = repo / ".harness" / "orchestration" / "coordinator.py"
-    coordinator.parent.mkdir(parents=True)
-    coordinator.write_text(
-        "import sys, types\n"
-        "for name in ('harness', 'harness.orchestration'):\n"
-        "    sys.modules[name] = types.ModuleType(name)\n"
-        "client = types.ModuleType('harness.orchestration.runtime_client')\n"
-        "class RuntimeClientError(Exception):\n"
-        "    code = 'internal'\n"
-        "class Reply:\n"
-        f"    result = {json.dumps(result)!s}\n"
-        "class RuntimeClient:\n"
-        "    def __init__(self, repo):\n"
-        "        pass\n"
-        "    def call(self, *args, **kwargs):\n"
-        "        return Reply()\n"
-        "client.RuntimeClient, client.RuntimeClientError = RuntimeClient, RuntimeClientError\n"
-        "sys.modules['harness.orchestration.runtime_client'] = client\n",
-        encoding="utf-8",
-    )
-
-
 @pytest.mark.parametrize(
     "result",
     [{}, {"records": []}, {"records": "batches"}],
     ids=["no-records", "list-records", "text-records"],
 )
 def test_delivery_stats_report_a_malformed_answer_as_unavailable(
-    tmp_path: Path, result: JsonObject
+    runtime: type[_Runtime], tmp_path: Path, result: JsonObject
 ) -> None:
-    _fake_tree(tmp_path, result)
+    runtime.result = result
     with pytest.raises(delivery_stats._StoreUnavailable, match="invalid_response"):
         delivery_stats._store_call(tmp_path, {"collections": ["batches"]})
 
 
 def test_delivery_stats_read_an_answer_without_records_as_an_empty_store(
-    tmp_path: Path,
+    runtime: type[_Runtime], tmp_path: Path
 ) -> None:
-    _fake_tree(tmp_path, {"records": {}})
+    runtime.result = {"records": {}}
     assert delivery_stats._store_call(tmp_path, {"collections": ["batches"]}) == {}
 
 
 def test_delivery_stats_refuse_records_that_are_not_an_object(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    runtime: type[_Runtime], tmp_path: Path
 ) -> None:
-    _fake_tree(tmp_path, {})
-
-    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 0, json.dumps({"records": []}), "")
-
-    monkeypatch.setattr(subprocess, "run", run)
+    runtime.result = {"records": []}
     with pytest.raises(delivery_stats._StoreUnavailable, match="invalid_response"):
         delivery_stats._store_call(tmp_path, {"collections": ["batches"]})

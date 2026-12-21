@@ -2163,6 +2163,14 @@
       "en": "Task worktrees are created in worktrees; without write access a task cannot be isolated from the main checkout.",
       "ru": "Рабочие копии задач создаются в worktrees; без записи задачу нельзя изолировать от основного checkout."
     },
+    "environment.antigravity_sandbox": {
+      "en": "Without terminal sandboxing configured in ~/.gemini/antigravity-cli/settings.json Antigravity CLI commands run without isolation or cannot reach the runtime socket.",
+      "ru": "Без настроенной терминальной песочницы в ~/.gemini/antigravity-cli/settings.json команды Antigravity CLI работают без изоляции или без доступа к сокету runtime."
+    },
+    "environment.antigravity_uv_cache": {
+      "en": "If the Antigravity CLI terminal sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+      "ru": "Если терминальная песочница Antigravity CLI не может писать в кэш uv, установка зависимостей и QA внутри неё падают."
+    },
     "environment.c_linker": {
       "en": "Without the cc C linker cargo cannot link Rust binaries, and Rust tests in QA fail.",
       "ru": "Без C-компоновщика cc cargo не собирает Rust-бинарники, и Rust-тесты в QA падают."
@@ -2186,6 +2194,14 @@
     "environment.dev_env": {
       "en": "A .harness/.venv that differs from uv.lock runs tests on other dependency versions than CI.",
       "ru": ".harness/.venv, не совпадающий с uv.lock, даёт тесты на других версиях зависимостей, чем в CI."
+    },
+    "environment.gemini_sandbox": {
+      "en": "Without sandboxing enabled in ~/.gemini/settings.json Gemini CLI tools run without isolation.",
+      "ru": "Без включённой песочницы в ~/.gemini/settings.json инструменты Gemini CLI работают без изоляции."
+    },
+    "environment.gemini_uv_cache": {
+      "en": "If the Gemini CLI sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+      "ru": "Если sandbox Gemini CLI не может писать в кэш uv, установка зависимостей и QA внутри него падают."
     },
     "environment.git": {
       "en": "Branches, worktrees and integrity checks rely on git; without a suitable version the workflow does not work.",
@@ -2379,6 +2395,10 @@
       "en": "Without a running harness-runtime serve, orchestration and worktree cleanup do not work.",
       "ru": "Без запущенного harness-runtime serve оркестрация и очистка worktree не работают."
     },
+    "orchestration.runtime_build": {
+      "en": "A stale or unbuilt release binary under native/harness-runtime is refused by the runtime-autostart hook and stalls orchestration on the next runtime restart.",
+      "ru": "Устаревший или несобранный release-бинарник в native/harness-runtime не запускается хуком runtime-autostart, и оркестрация прерывается при следующем перезапуске runtime."
+    },
     "orchestration.stale_dispatches": {
       "en": "A dispatch without a heartbeat has likely hung or lost its worker and holds the slot.",
       "ru": "Dispatch без heartbeat, скорее всего, завис или потерял worker и держит слот."
@@ -2388,8 +2408,8 @@
       "ru": "Незавершённые batch держат ветки и worktree; список показывает, что ещё ждёт решения."
     },
     "orchestration.worker_binaries": {
-      "en": "The runtime starts workers in the serve environment; without claude or codex on its PATH an external worker does not start.",
-      "ru": "Runtime запускает worker в окружении serve; без claude или codex в его PATH внешний worker не стартует."
+      "en": "The runtime starts workers in the serve environment; without claude, codex or gemini on its PATH an external worker does not start.",
+      "ru": "Runtime запускает worker в окружении serve; без claude, codex или gemini в его PATH внешний worker не стартует."
     },
     "repo_map.tier": {
       "en": "Dispatches get their context from the Repo Map; an incomplete map gives roles a wrong picture of the code.",
@@ -2786,6 +2806,14 @@
       "en": "Worktrees directory",
       "ru": "Каталог рабочих копий"
     },
+    "environment.antigravity_sandbox": {
+      "en": "Antigravity CLI sandbox",
+      "ru": "Песочница Antigravity CLI"
+    },
+    "environment.antigravity_uv_cache": {
+      "en": "uv cache for Antigravity CLI",
+      "ru": "Кэш uv для Antigravity CLI"
+    },
     "environment.c_linker": {
       "en": "C linker for Rust",
       "ru": "C-компоновщик для Rust"
@@ -2809,6 +2837,14 @@
     "environment.dev_env": {
       "en": "Development environment",
       "ru": "Окружение разработки"
+    },
+    "environment.gemini_sandbox": {
+      "en": "Gemini CLI sandbox",
+      "ru": "Песочница Gemini CLI"
+    },
+    "environment.gemini_uv_cache": {
+      "en": "uv cache for Gemini CLI",
+      "ru": "Кэш uv для Gemini CLI"
     },
     "environment.git": {
       "en": "Git binary",
@@ -3001,6 +3037,10 @@
     "orchestration.runtime": {
       "en": "Runtime process",
       "ru": "Процесс runtime"
+    },
+    "orchestration.runtime_build": {
+      "en": "Runtime build",
+      "ru": "Сборка runtime"
     },
     "orchestration.stale_dispatches": {
       "en": "Stale dispatches",

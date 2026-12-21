@@ -427,8 +427,10 @@
           "description": "Максимальное количество связанных тестов в пакете (целое число >= 1, по умолчанию 25)."
         },
         "min_starting_files": {"type": "integer", "minimum": 1, "default": 5, "description": "Минимальное количество стартовых файлов при ручной регистрации Context Package."},
-        "max_starting_files": {"type": "integer", "minimum": 1, "default": 10, "description": "Максимальное количество стартовых файлов в Context Package."},
-        "section_index_min_tokens": {"type": "integer", "minimum": 1, "default": 20000, "description": "Порог оценки токенов, начиная с которого Markdown- или Python-файл попадает в Context Package как индекс разделов или символов с диапазонами строк, а не целиком (целое число, по умолчанию 20000)."}
+        "max_starting_files": {"type": "integer", "minimum": 1, "default": 30, "description": "Потолок, а не целевое число стартовых файлов в Context Package: seeds берутся в порядке брифа, отрезанные потолком пути записываются в map_selection.seeds_truncated."},
+        "section_index_min_tokens": {"type": "integer", "minimum": 1, "default": 20000, "description": "Порог оценки токенов, начиная с которого Markdown- или Python-файл попадает в Context Package как индекс разделов или символов с диапазонами строк, а не целиком (целое число, по умолчанию 20000)."},
+        "max_precedent_cards": {"type": "integer", "minimum": 0, "default": 5, "description": "Максимальное количество эвристических карточек ADR-прецедентов в Context Package без активной памяти по ADR (целое число >= 0, 0 отключает карточки, по умолчанию 5)."},
+        "precedent_cards_max_tokens": {"type": "integer", "minimum": 0, "default": 10000, "description": "Максимальный бюджет токенов для эвристических карточек ADR-прецедентов (целое число >= 0, 0 отключает карточки, по умолчанию 10000)."}
       }
     },
     "repo_map_policy": {
@@ -462,7 +464,9 @@
         },
         "parser_bundle_registry_paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Пути к локальным реестрам бандлов офлайн-парсера tree-sitter."},
         "parser_bundle_timeout_seconds": {"type": "integer", "minimum": 1, "default": 30, "description": "Таймаут выполнения парсер-бандла в секундах (по умолчанию 30)."},
-        "parser_bundle_max_output_bytes": {"type": "integer", "minimum": 1, "default": 10000000, "description": "Максимальный размер вывода парсер-бандла в байтах (по умолчанию 10000000)."}
+        "parser_bundle_max_output_bytes": {"type": "integer", "minimum": 1, "default": 10000000, "description": "Максимальный размер вывода парсер-бандла в байтах (по умолчанию 10000000)."},
+        "build_config_globs": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Glob-шаблоны файлов конфигурации сборки и проверок для анализа влияния изменений (change_impact)."},
+        "capabilities_globs": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Glob-шаблоны файлов каталога capabilities и скиллов для анализа влияния изменений (change_impact)."}
       }
     },
     "continuation_policy": {
@@ -747,7 +751,7 @@
           "additionalProperties": {
             "$ref": "#/definitions/runtimeAssignment"
           },
-          "description": "Словарь назначенных рантаймов (например, 'claude', 'codex')."
+          "description": "Словарь назначенных рантаймов (например, 'claude', 'codex', 'gemini', 'antigravity')."
         }
       }
     },
@@ -762,7 +766,7 @@
           "items": {"type": "string", "minLength": 1},
           "description": "Список используемых профилей провайдеров из provider_profiles."
         },
-        "model": {"type": "string", "minLength": 1, "description": "Имя используемой модели LLM. Варианты: 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6.1-sol', 'gpt-6-luna' и др."},
+        "model": {"type": "string", "minLength": 1, "description": "Имя используемой модели LLM. Варианты: 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6.1-sol', 'gpt-6-luna', 'gemini-3-pro-preview', 'gemini-3-flash-preview', 'gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen-medium' и др."},
         "effort": {"type": "string", "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], "minLength": 1, "description": "Уровень усилий рассуждения (reasoning effort). Варианты: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'."}
       }
     },

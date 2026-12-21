@@ -26,13 +26,11 @@
 //! installed is named by no record, so a repeat replaces it. The archive the record names is
 //! never replaced.
 
+use contracts::ErrorCode;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-use contracts::ErrorCode;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
-use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{AUTHORITY_NAME, Authority, Epoch, FILE_LEDGER, STORE_NAME, epoch};
@@ -43,6 +41,7 @@ use crate::hooks;
 use crate::legacy::{GENERATIONS, LEGACY_VERSION, POINTER_NAME, read_pointer};
 use crate::lock;
 use crate::migrate::STATE_REL;
+use crate::open::{Access, BUSY, store_open};
 use crate::parity;
 use crate::platform;
 use crate::schema;
@@ -153,11 +152,33 @@ fn read_mark(state: &Path) -> Result<Option<Mark>> {
     };
     Ok(Some(Mark {
         store_id: field("rolled_back_from")?,
-        generation: field("generation")?,
-        export: field("export")?,
+        generation: plain_name("AUTHORITY.json", "generation", field("generation")?)?,
+        export: relative_path("AUTHORITY.json", "export", field("export")?)?,
         export_sha256: field("export_sha256")?,
         rolled_back_at: field("rolled_back_at")?,
     }))
+}
+
+/// `value` of `key` in `source` when it is one plain file name, the name of a generation.
+fn plain_name(source: &str, key: &str, value: String) -> Result<String> {
+    if crate::read::valid_name(&value) {
+        Ok(value)
+    } else {
+        Err(Error::invariant(format!(
+            "{source} names the {key} {value:?}, which is not a plain name"
+        )))
+    }
+}
+
+/// `value` of `key` in `source` when it is a relative path of plain names under the state root.
+fn relative_path(source: &str, key: &str, value: String) -> Result<String> {
+    if crate::read::valid_path(&value) {
+        Ok(value)
+    } else {
+        Err(Error::invariant(format!(
+            "{source} names the {key} {value:?}, which is not a plain name"
+        )))
+    }
 }
 
 fn outcome(mark: Mark, already_rolled_back: bool) -> Outcome {
@@ -275,21 +296,12 @@ fn recorded_rollback(connection: &Connection) -> Result<Option<Recorded>> {
             ))
         })
     };
+    let source = "the runtime-rollback audit record";
     Ok(Some(Recorded {
-        generation: field("generation")?,
-        export: field("export")?,
+        generation: plain_name(source, "generation", field("generation")?)?,
+        export: relative_path(source, "export", field("export")?)?,
         export_sha256: field("export_sha256")?,
     }))
-}
-
-fn open_store(state: &Path) -> Result<Connection> {
-    let connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
-    Ok(connection)
 }
 
 /// Step 5: nothing runs and the QA lane is free: its row may stay, without an owner.
@@ -382,7 +394,7 @@ fn write_export(
 /// then continues from the record, and `finish` only compares the archive with it.
 fn discard_unfinished_archive(state: &Path, store_id: &str, bytes: &[u8]) -> Result<()> {
     // `write_archive` refuses a store_id that names no plain file name.
-    if store_id.is_empty() || store_id.contains(['/', '\\']) || store_id.starts_with('.') {
+    if !crate::read::valid_name(store_id) || store_id.starts_with('.') {
         return Ok(());
     }
     let path = state
@@ -391,7 +403,8 @@ fn discard_unfinished_archive(state: &Path, store_id: &str, bytes: &[u8]) -> Res
     match fs::read(&path) {
         Ok(existing) if existing == bytes => Ok(()),
         Ok(_) => {
-            fs::remove_file(&path)?;
+            // `archive::install` left it read-only.
+            platform::remove_file_writable(&path)?;
             Ok(())
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -405,7 +418,7 @@ fn remove_generation(state: &Path, name: &str) {
 
 /// Steps 4 to 9 from a store that is the authority.
 fn from_store(state: &Path, authority: &Authority, approval: &Approval) -> Result<Outcome> {
-    let mut connection = open_store(state)?;
+    let mut connection = store_open(&state.join(STORE_NAME), Access::Write, Some(BUSY))?;
     schema::upgrade(&mut connection)?;
     if let Some(recorded) = recorded_rollback(&connection)? {
         seal_read_only(connection, state)?;

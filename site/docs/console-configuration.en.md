@@ -122,7 +122,7 @@ Detection does not cover all secrets. Keep authentication in the standard CLI st
 
 ## CLI hints
 
-AI is off by default. "Check CLI" determines whether `codex` and `claude` are present, support the
+AI is off by default. "Check CLI" determines whether `codex`, `claude`, and `gemini` are present, support the
 required flags and are authenticated, without asking a model. To make a request, select an available
 CLI and choose "Ask AI". The wizard uses existing CLI authentication and does not ask for keys.
 
@@ -152,8 +152,8 @@ The web console "Settings" section (`#/configuration`) has five tabs:
   with secrets masked. A version that cannot be read shows the reason instead of an empty panel.
   Restoring a version is available in the TUI only.
 
-AI hints on the "Parameters" tab are off by default: choose "Codex CLI" or "Claude Code CLI" instead
-of "No AI". "Check CLI" shows CLI presence, version support and authorization separately and never
+AI hints on the "Parameters" tab are off by default: choose "Codex CLI", "Claude Code CLI", or
+"Gemini CLI" instead of "No AI". "Check CLI" shows CLI presence, version support and authorization separately and never
 calls a model. A request is sent only by the "Ask AI" button. The browser sends the server only the
 file and path of the parameter; the server reads the saved files and sends the CLI the same
 allowlisted facts as the TUI. An answer is bounded by 90 seconds. "Cancel", moving to another

@@ -102,8 +102,17 @@ impl From<io::Error> for Error {
     }
 }
 
+/// A lock another process holds is `store_busy` (exit code 2): the statement that met it rolls
+/// back with its transaction, so a repeat is safe. Any other failure of the store interrupts.
 impl From<rusqlite::Error> for Error {
     fn from(err: rusqlite::Error) -> Self {
+        if crate::store_error::is_busy(&err) {
+            return Self::refused(
+                ErrorCode::StoreBusy,
+                format!("the store is busy: {err}"),
+                "repeat the command once the other writer of the store finishes",
+            );
+        }
         Self::Interrupted(format!("the store failed: {err}"))
     }
 }
@@ -127,5 +136,25 @@ mod tests {
             Error::unreadable(Path::new("/p"), &io::Error::other("x")).code(),
             ErrorCode::Internal
         );
+    }
+
+    #[test]
+    fn a_lock_another_process_holds_is_a_store_busy_refusal() {
+        let busy = Error::from(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            None,
+        ));
+        let full = Error::from(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            None,
+        ));
+
+        assert_eq!((busy.code(), busy.exit_code()), (ErrorCode::StoreBusy, 2));
+        assert!(
+            busy.remedy().starts_with("repeat the command"),
+            "{}",
+            busy.remedy()
+        );
+        assert_eq!((full.code(), full.exit_code()), (ErrorCode::Internal, 3));
     }
 }

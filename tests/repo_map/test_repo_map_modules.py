@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests._support.git import run_git as _git
 from tests.repo_map._parser_bundle_fixtures import build_bundle_dir, write_worker_script
 
 from harness.health.checks import files as files_check
@@ -22,11 +23,6 @@ from harness.repo_map.graph import GRAMMAR_FAMILIES, Diagnostic, EdgeRecord
 # The worker imports `tree_sitter*` for type checking only and is checked by the separate bundle mypy
 # run; importing it by name keeps the main mypy run from following it.
 worker = importlib.import_module("harness.repo_map.tree_sitter_worker")
-
-
-def _git(repo: Path, *args: str) -> str:
-    """Выполнить команду git в указанном репозитории и вернуть вывод."""
-    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
 def _reference_selection(
@@ -89,9 +85,17 @@ def test_linear_budget_selects_exactly_what_full_reserialization_selects(
         """Сформировать базовую структуру полезной нагрузки карты репозитория."""
         return {"commit": "0" * 40, "tier": "full", "estimated_tokens": 0}
 
-    assert budget.select_within_budget(
+    selected = json.loads(
+        budget.select_within_budget(
+            payload(), ordered, files, edges, diagnostics, max_tokens
+        )
+    )
+    omitted = selected.pop("omitted")
+    assert budget.encode(selected) == _reference_selection(
         payload(), ordered, files, edges, diagnostics, max_tokens
-    ) == _reference_selection(payload(), ordered, files, edges, diagnostics, max_tokens)
+    )
+    kept = {item["path"] for item in selected["files"]}
+    assert omitted == {"budget": sorted(set(paths) - kept), "unreachable": []}
 
 
 def test_read_blobs_reads_every_object_kind_in_two_git_processes(
@@ -276,3 +280,45 @@ def test_failed_worker_run_keeps_the_tail_of_its_stderr(tmp_path: Path) -> None:
     assert len(text.encode("utf-8")) <= bundle_worker.STDERR_TAIL_BYTES + len(
         "reason: parser subprocess failed\n"
     )
+
+
+def test_parse_name_status_z_handles_copy_status_without_cursor_desync() -> None:
+    """Статус `C<score>` потребляет 3 NUL-токена и не сбивает разбор последующих файлов."""
+    from harness.repo_map.git_source import ChangedPath, parse_name_status_z
+
+    raw = b"C100\x00src/orig.py\x00src/copy.py\x00R090\x00old.py\x00new.py\x00M\x00app.py\x00"
+    parsed = parse_name_status_z(raw)
+    assert parsed == [
+        ChangedPath("modified", "app.py", None),
+        ChangedPath("renamed", "new.py", "old.py"),
+        ChangedPath("copied", "src/copy.py", "src/orig.py"),
+    ]
+
+
+def test_change_impact_uses_repo_map_policy_globs() -> None:
+    """`path_unknown_code` учитывает пользовательские `build_config_globs` и `capabilities_globs`."""
+    from harness.repo_map.change_impact import (
+        UNKNOWN_BUILD_CONFIG,
+        UNKNOWN_CAPABILITIES,
+        path_unknown_code,
+    )
+    from harness.repo_map.policy import RepoMapPolicy
+
+    custom = RepoMapPolicy(
+        build_config_globs=("ci/*.yml",),
+        capabilities_globs=("catalog/*.json",),
+    )
+    assert path_unknown_code("ci/build.yml", policy=custom) == UNKNOWN_BUILD_CONFIG
+    assert path_unknown_code("catalog/items.json", policy=custom) == UNKNOWN_CAPABILITIES
+    assert path_unknown_code(".github/ci.yml", policy=custom) is None
+
+
+def test_importing_repo_map_does_not_mutate_sys_modules_harness() -> None:
+    """Импорт `repo_map.py` не подменяет `sys.modules['harness']` (bootstrap только при `__main__`)."""
+    import importlib
+
+    import harness.repo_map.repo_map as repo_map_module
+
+    before = sys.modules["harness"]
+    importlib.reload(repo_map_module)
+    assert sys.modules["harness"] is before

@@ -24,12 +24,12 @@ import hashlib
 import shutil
 import subprocess
 import sys
-from contextlib import nullcontext
 from pathlib import Path
 
 from harness.configuration import read_config_json
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 
+from .. import runtime_build
 from ..context import HealthContext
 from ..model import CheckResult, Fix, JsonObject
 from ..tree_usage import measure as measure_tree
@@ -69,14 +69,14 @@ class _LedgerState:
     ) -> None:
         from harness.orchestration.core.constants import STATE_REL
         from harness.orchestration.core import state_view
-        from harness.orchestration.ledger.ledger_ops import read_state
         from harness.orchestration.ledger.lifecycle import (
             LedgerError,
             LifecycleLedger,
-            store_is_authority,
         )
+        from harness.orchestration.ledger.repository import open_state_repository
 
         self.ledger = LifecycleLedger(repo / STATE_REL)
+        state_repo = open_state_repository(self.ledger.root, ledger=self.ledger)
         self.error: str | None = None
         # The runtime error code behind `error`, so a check can tell an unavailable runtime.
         self.error_code: str | None = None
@@ -84,19 +84,14 @@ class _LedgerState:
         self.batches: list[JsonObject] = []
         self.dispatch_statuses: dict[str, JsonObject] = {}
         self.records_root: Path | None = None
-        if unavailable is not None and store_is_authority(self.ledger.root):
+        if unavailable is not None and state_repo.is_runtime_store:
             self.error = str(unavailable)
             code = getattr(unavailable, "code", None)
             self.error_code = code if isinstance(code, str) else None
             return
         try:
             # File health stays lock-free and never initializes an empty state directory.
-            reader = (
-                read_state(self.ledger, repo)
-                if store_is_authority(self.ledger.root)
-                else nullcontext()
-            )
-            with reader:
+            with state_repo.health_read_scope(repo):
                 self.status = self.ledger.status()
                 if self.needs_migration:
                     return
@@ -143,11 +138,11 @@ def _serve_fix(context: HealthContext) -> Fix:
     )
 
 
-def _store_is_authority(repo: Path) -> bool:
+def _state_repository(repo: Path):  # type: ignore[no-untyped-def]
     from harness.orchestration.core.constants import STATE_REL
-    from harness.orchestration.ledger.lifecycle import store_is_authority
+    from harness.orchestration.ledger.repository import open_state_repository
 
-    return store_is_authority(repo / STATE_REL)
+    return open_state_repository(repo / STATE_REL)
 
 
 _RUNTIME_STATUS_KEY = "orchestration.runtime_status"
@@ -201,7 +196,7 @@ def check_runtime(context: HealthContext) -> CheckResult:
     check_id = "orchestration.runtime"
     if not context.orchestration_enabled():
         return _skipped(check_id, context)
-    if not _store_is_authority(context.repo):
+    if not _state_repository(context.repo).is_runtime_store:
         return CheckResult(
             id=check_id,
             group="orchestration",
@@ -242,6 +237,67 @@ def check_runtime(context: HealthContext) -> CheckResult:
             f"runtime работает: pid={reply.result.get('pid', '?')} "
             f"server_version={reply.hello.get('server_version', '?')} протокол={version}"
         ),
+    )
+
+
+def check_runtime_build(context: HealthContext) -> CheckResult:
+    """Whether the release build of `native/harness-runtime` is present and fresh (#1524).
+
+    Uses the exact same rule as `.claude/hooks/runtime_autostart.py` via `runtime_build.binary`.
+    Repositories without `native/harness-runtime` never receive a false warning.
+    """
+    check_id = "orchestration.runtime_build"
+    has_workspace = (context.repo / runtime_build.WORKSPACE / "Cargo.toml").is_file()
+    if not context.orchestration_enabled() and not has_workspace:
+        return _skipped(check_id, context)
+    kind, path = runtime_build.binary(context.repo)
+    if kind == "source":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="ok",
+            message=f"release-сборка harness-runtime актуальна ({path})",
+        )
+    if kind == "stale":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="warn",
+            message=(
+                f"release-сборка harness-runtime устарела ({path}): исходники новее бинарника "
+                "или отсутствует dep-info; хук runtime-autostart откажется её запускать"
+            ),
+            fix=Fix(
+                text="пересоберите release-сборку harness-runtime",
+                command=runtime_build.BUILD,
+            ),
+        )
+    if kind == "unbuilt":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="warn",
+            message=f"release-бинарник harness-runtime не собран ({path})",
+            fix=Fix(
+                text="соберите release-сборку harness-runtime",
+                command=runtime_build.BUILD,
+            ),
+        )
+    if kind == "path":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="skipped",
+            message=(
+                "workspace native/harness-runtime отсутствует; используется установленный "
+                f"бинарник из PATH ({path})"
+            ),
+        )
+    return CheckResult(
+        id=check_id,
+        group="orchestration",
+        status="skipped",
+        message="workspace native/harness-runtime отсутствует: проверка свежести сборки не применяется",
     )
 
 
@@ -547,7 +603,7 @@ def check_orphaned_worktrees(context: HealthContext) -> CheckResult:
     from harness.storage import sandboxes_root, storage_root
 
     repo = context.repo
-    if _store_is_authority(repo) and _runtime_unavailable(context) is not None:
+    if _state_repository(repo).is_runtime_store and _runtime_unavailable(context) is not None:
         return CheckResult(
             id=check_id,
             group="orchestration",
@@ -635,7 +691,9 @@ def check_disposable_data(context: HealthContext) -> CheckResult:
     from harness.cleanup import plan_cleanup
 
     unavailable = (
-        _runtime_unavailable(context) if _store_is_authority(context.repo) else None
+        _runtime_unavailable(context)
+        if _state_repository(context.repo).is_runtime_store
+        else None
     )
     try:
         plan = plan_cleanup(
@@ -682,7 +740,12 @@ def check_disposable_data(context: HealthContext) -> CheckResult:
     )
 
 
-_ADAPTERS = (".harness/adapters/claude_worker.py", ".harness/adapters/codex_worker.py")
+_ADAPTERS = (
+    ".harness/adapters/claude_worker.py",
+    ".harness/adapters/codex_worker.py",
+    ".harness/adapters/gemini_worker.py",
+    ".harness/adapters/antigravity_worker.py",
+)
 
 
 def check_adapters(context: HealthContext) -> CheckResult:
@@ -716,11 +779,17 @@ def check_adapters(context: HealthContext) -> CheckResult:
         id=check_id,
         group="orchestration",
         status="ok",
-        message=f"адаптеры claude и codex совпадают с версией harness {version}",
+        message=f"адаптеры claude, codex, gemini и antigravity совпадают с версией harness {version}",
     )
 
 
-_WORKER_BINARIES = ("claude", "codex")
+_WORKER_BINARY_BY_RUNTIME: dict[str, str] = {
+    "claude": "claude",
+    "codex": "codex",
+    "gemini": "gemini",
+    "antigravity": "agy",
+}
+_WORKER_BINARIES = ("claude", "codex", "gemini", "agy")
 
 
 _IMAGE_TIMEOUT_SECONDS = 10
@@ -766,7 +835,11 @@ def _external_needs(repo: Path) -> tuple[set[str], dict[str, set[str]]]:
             if isinstance(runtimes, dict)
             else []
         )
-        binaries.update(name for name in names if name in _WORKER_BINARIES)
+        binaries.update(
+            _WORKER_BINARY_BY_RUNTIME[name]
+            for name in names
+            if name in _WORKER_BINARY_BY_RUNTIME
+        )
     return binaries, images
 
 
@@ -786,9 +859,9 @@ def _role_container(policy: object, role: str) -> dict[str, object]:
 
 
 def _find_binary(name: str, search_path: str) -> str | None:
-    """`name` on the serve PATH; `claude` also in `~/.local/bin`, as its adapter looks (#1123)."""
+    """`name` on the serve PATH; `claude`/`agy` also in `~/.local/bin`, as their adapters look."""
     found = shutil.which(name, path=search_path)
-    if found is None and name == "claude":
+    if found is None and name in ("claude", "agy"):
         found = shutil.which(name, path=str(Path.home() / ".local" / "bin"))
     return found
 
@@ -809,7 +882,7 @@ def _image_present(engine: str, tag: str) -> bool:
 
 
 def check_worker_binaries(context: HealthContext) -> CheckResult:
-    """Whether `claude` and `codex` resolve on the PATH of the `harness-runtime serve` environment,
+    """Whether `claude`, `codex` and `gemini` resolve on the PATH of the `harness-runtime serve` environment,
     where the supervised adapters look them up. A binary an external role needs is a failure.
 
     A role the container executor runs needs the engine on that PATH and its images in the
@@ -817,7 +890,7 @@ def check_worker_binaries(context: HealthContext) -> CheckResult:
     check_id = "orchestration.worker_binaries"
     if not context.orchestration_enabled():
         return _skipped(check_id, context)
-    if not _store_is_authority(context.repo):
+    if not _state_repository(context.repo).is_runtime_store:
         return CheckResult(
             id=check_id,
             group="orchestration",

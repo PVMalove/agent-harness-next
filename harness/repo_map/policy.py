@@ -25,6 +25,18 @@ DEFAULT_MAX_SIGNATURE_LENGTH = 2_048
 DEFAULT_TIMEOUT_SECONDS = 10
 DEFAULT_PARSER_BUNDLE_TIMEOUT_SECONDS = 30
 DEFAULT_PARSER_BUNDLE_MAX_OUTPUT_BYTES = 10_000_000
+DEFAULT_BUILD_CONFIG_NAMES = frozenset(
+    {"pyproject.toml", "uv.lock", "Makefile", "conftest.py"}
+)
+DEFAULT_BUILD_CONFIG_GLOBS: tuple[str, ...] = (
+    ".github/*",
+    "scripts/verify.py",
+    "scripts/verification/*",
+)
+DEFAULT_CAPABILITIES_GLOBS: tuple[str, ...] = (
+    "harness/CAPABILITIES.json",
+    "skills/*",
+)
 EXCLUDED_DIRS = frozenset(
     {
         ".git",
@@ -107,6 +119,8 @@ class RepoMapPolicy:
     parser_bundle_registry_paths: tuple[str, ...] = ()
     parser_bundle_timeout_seconds: int = DEFAULT_PARSER_BUNDLE_TIMEOUT_SECONDS
     parser_bundle_max_output_bytes: int = DEFAULT_PARSER_BUNDLE_MAX_OUTPUT_BYTES
+    build_config_globs: tuple[str, ...] = DEFAULT_BUILD_CONFIG_GLOBS
+    capabilities_globs: tuple[str, ...] = DEFAULT_CAPABILITIES_GLOBS
     sha256: str | None = None
 
     @property
@@ -122,6 +136,8 @@ _PATTERN_FIELDS = (
     "redact_paths",
     "redact_symbols",
     "python_source_roots",
+    "build_config_globs",
+    "capabilities_globs",
 )
 # Validation order is part of the contract: the first invalid field is the one reported.
 _POSITIVE_INT_FIELDS = (

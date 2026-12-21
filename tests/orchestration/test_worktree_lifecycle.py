@@ -981,3 +981,52 @@ def test_the_real_runtime_creates_and_removes_a_managed_worktree(
         assert _git(project, "branch", "--list", branch) != ""
     finally:
         runtime.stop()
+
+
+def test_worktree_session_prepare_supports_gemini_and_rejects_network_access(
+    tmp_path: Path,
+) -> None:
+    import argparse
+
+    from harness.orchestration import worktree_session
+
+    project = tmp_path / "repo"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=project, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=project, check=True)
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=project, check=True)
+    (project / "README.md").write_text("hi\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=project, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=project, check=True)
+    wt = tmp_path / "wt"
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "-b", "feature/issue-1-demo", str(wt)],
+        cwd=project,
+        check=True,
+    )
+
+    ok_args = argparse.Namespace(
+        repo=str(project),
+        worktree=str(wt),
+        runtime="gemini",
+        network_access=None,
+        launch=False,
+        state_dir=None,
+    )
+    result = worktree_session.prepare_session(ok_args)
+    argv = result["argv"]
+    assert isinstance(argv, list)
+    assert argv[0] == "gemini"
+    assert "--include-directories" in argv
+    assert str(wt.resolve()) in argv
+
+    bad_args = argparse.Namespace(
+        repo=str(project),
+        worktree=str(wt),
+        runtime="gemini",
+        network_access="enabled",
+        launch=False,
+        state_dir=None,
+    )
+    with pytest.raises(CoordinatorError, match="--network-access"):
+        worktree_session.prepare_session(bad_args)

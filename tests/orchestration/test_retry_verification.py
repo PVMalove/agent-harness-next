@@ -12,6 +12,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 from harness.configuration_schema import value_problems
@@ -159,9 +160,11 @@ class RetryVerificationDispatchTests(unittest.TestCase):
     def _add_related_test(self) -> None:
         """A test that imports the module every developer commit of the fixture changes.
 
-        Without the offline parser bundle the Repo Map stays path-only and has no import edges,
-        so only the Context Builder's related-test lookup is replaced: it returns the test the
-        parser would find. The coordinator, the ledger and the brief stay real.
+        Without the offline parser bundle the Repo Map stays path-only and has no import edges.
+        A task map keeps only files reachable from its seeds (#1431), so the test would be left
+        out as `unreachable`. Only the Repo Map output is completed with the `import` edge the
+        parser would find, which also puts the test into the task map. The related-test lookup,
+        the coordinator, the ledger and the brief stay real.
         """
         tests = self.fx.repo / "tests"
         tests.mkdir(exist_ok=True)
@@ -179,17 +182,35 @@ class RetryVerificationDispatchTests(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
-        related = mock.patch.object(
-            context_builder,
-            "_related_tests",
-            side_effect=lambda _graph, files, starting: (
-                ["tests/test_x.py"]
-                if "services/x.py" in starting and "tests/test_x.py" in files
-                else []
-            ),
+        run_repo_map = context_builder._run_repo_map
+
+        def with_import_edge(
+            repository: Path, commit: str, seeds: list[str]
+        ) -> dict[str, object]:
+            payload = run_repo_map(repository, commit, seeds)
+            files = cast("list[JsonObject]", payload["files"])
+            omitted = cast("dict[str, list[str]]", payload.get("omitted") or {})
+            unreachable = omitted.get("unreachable", [])
+            if "tests/test_x.py" in unreachable and any(
+                entry["path"] == "services/x.py" for entry in files
+            ):
+                unreachable.remove("tests/test_x.py")
+                files.append({"path": "tests/test_x.py"})
+                cast("list[JsonObject]", payload["edges"]).append(
+                    {
+                        "source": "tests/test_x.py",
+                        "target": "services/x.py",
+                        "kind": "import",
+                        "confidence": "high",
+                    }
+                )
+            return payload
+
+        repo_map = mock.patch.object(
+            context_builder, "_run_repo_map", side_effect=with_import_edge
         )
-        related.start()
-        self.addCleanup(related.stop)
+        repo_map.start()
+        self.addCleanup(repo_map.stop)
 
     def _retry_brief(self) -> tuple[str, JsonObject, JsonObject]:
         """First developer and review briefs, a code finding, then the developer-retry brief."""

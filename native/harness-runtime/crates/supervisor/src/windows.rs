@@ -32,7 +32,6 @@
 //! 137. The stop is proven when the job holds no live member of the execution and the leader is
 //! gone.
 
-use std::collections::HashMap;
 use std::io::{self, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -176,10 +175,15 @@ pub(crate) fn find(execution: &Execution) -> io::Result<Option<(i64, String)>> {
     let Some(job) = Job::open(&job_name(execution), JobAccess::Control)? else {
         return Ok(None);
     };
-    let parents = parent_pids()?;
-    let members = members(&job, None, Some(&parents))?;
+    let mut members = members(&job, None)?;
     if job::execution_members(&members) == 0 {
         return Ok(None);
+    }
+    // The snapshot of the creators is taken only for a live member: an empty job is `lost` even
+    // when no snapshot can be taken.
+    let parents = parent_pids()?;
+    for member in &mut members {
+        member.parent = parents.get(&member.pid).copied();
     }
     let (launcher, started) = launcher_of(execution).ok_or_else(|| {
         io::Error::other("the intent records no readable identity of the runtime that launched it")
@@ -199,19 +203,15 @@ pub(crate) fn find(execution: &Execution) -> io::Result<Option<(i64, String)>> {
     Ok(Some((i64::from(pid), created.to_string())))
 }
 
-/// The live members of `job`, with their creation time, their creator from the snapshot
-/// `parents` when one is given, and the console host told apart by its executable image
-/// (`job::is_console_host`). The recorded leader `leader` is never the console host. A member that
-/// has ended or left the job since the list is left out.
+/// The live members of `job`, with their creation time and the console host told apart by its
+/// executable image (`job::is_console_host`); their creator is not looked up. The recorded leader
+/// `leader` is never the console host. A member that has ended or left the job since the list is
+/// left out.
 ///
 /// # Errors
 /// The error of the OS: the job cannot be listed, or a member or the system directory cannot be
 /// read. Nothing is proven then.
-fn members(
-    job: &Job,
-    leader: Option<u32>,
-    parents: Option<&HashMap<u32, u32>>,
-) -> io::Result<Vec<job::Member>> {
+fn members(job: &Job, leader: Option<u32>) -> io::Result<Vec<job::Member>> {
     let system_dir = system_directory()?;
     let system_dir = system_dir.to_string_lossy();
     let mut members = Vec::new();
@@ -234,7 +234,7 @@ fn members(
         };
         members.push(job::Member {
             pid,
-            parent: parents.and_then(|parents| parents.get(&pid).copied()),
+            parent: None,
             created: process.creation_time()?,
             console_host,
         });
@@ -263,7 +263,7 @@ pub(crate) fn observe(
     let opened = Job::open(&job_name(execution), JobAccess::Control);
     let job_seen = match &opened {
         Ok(None) => JobSeen::NameAbsent,
-        Ok(Some(job)) => members(job, u32::try_from(recorded.pid).ok(), None).map_or_else(
+        Ok(Some(job)) => members(job, u32::try_from(recorded.pid).ok()).map_or_else(
             |err| JobSeen::Unknown(format!("the job object cannot be observed: {err}")),
             |members| JobSeen::Members(job::execution_members(&members)),
         ),
@@ -274,6 +274,8 @@ pub(crate) fn observe(
     let mut facts = json!({"verdict": leader_seen.as_str(), "job": job_seen.as_str()});
     let mut exit = None;
     match &outcome {
+        // The held leader stays until the end of the row is recorded (`release_leader`): a stop
+        // that begins from here still reads its exit code.
         Outcome::Exited(code) => {
             facts["source"] = json!("process-handle");
             exit = Some(json!({
@@ -284,13 +286,9 @@ pub(crate) fn observe(
                 "ended_at": iso_now(),
                 "logs": logs(&supervisor.log_paths(&execution.id)),
             }));
-            guard(&supervisor.inner.held).remove(&execution.id);
-        }
-        Outcome::Lost => {
-            guard(&supervisor.inner.held).remove(&execution.id);
         }
         Outcome::Unknown(reason) => facts["reason"] = json!(reason),
-        Outcome::Running => {}
+        Outcome::Lost | Outcome::Running => {}
     }
     Observed {
         to: outcome.state(),
@@ -354,8 +352,8 @@ fn look_at(
     }
 }
 
-/// Close the handles this runtime held to the leader of the execution `id`: a stop recorded its
-/// row `exited`.
+/// Close the handles this runtime held to the leader of the execution `id`: a stop or reconcile
+/// recorded the end of its row.
 pub(crate) fn release_leader(supervisor: &Supervisor, id: &str) {
     guard(&supervisor.inner.held).remove(id);
 }
@@ -498,7 +496,7 @@ impl Group {
     /// Why the job cannot be observed.
     pub(crate) fn members_alive(&self) -> Result<bool, String> {
         self.job.as_ref().map_or(Ok(false), |job| {
-            members(job, u32::try_from(self.leader.pid).ok(), None)
+            members(job, u32::try_from(self.leader.pid).ok())
                 .map(|members| job::execution_members(&members) > 0)
                 .map_err(|err| format!("the job object cannot be observed: {err}"))
         })
@@ -559,10 +557,6 @@ impl Group {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    let mut stderr = String::new();
-                    if let Some(mut pipe) = child.stderr.take() {
-                        let _ = pipe.read_to_string(&mut stderr);
-                    }
                     return match status.code() {
                         Some(0) => CtrlBreak::Delivered,
                         Some(code) if code == i32::from(CTRL_BREAK_NO_MEMBER) => {
@@ -570,7 +564,7 @@ impl Group {
                         }
                         code => CtrlBreak::Failed(format!(
                             "the ctrl-break helper ended with {code:?}: {}",
-                            stderr.trim()
+                            helper_stderr(child.stderr.take())
                         )),
                     };
                 }
@@ -603,6 +597,21 @@ impl Group {
                 .map_err(|err| format!("TerminateJobObject failed: {err}"))
         })
     }
+}
+
+/// The most of the standard error of the ctrl-break helper a failure reports.
+const HELPER_STDERR_LIMIT: u64 = 4 * 1024;
+
+/// The start of the standard error of an ended ctrl-break helper, or why it cannot be read.
+fn helper_stderr(pipe: Option<std::process::ChildStderr>) -> String {
+    pipe.map_or_else(
+        || Ok(String::new()),
+        |pipe| io::read_to_string(pipe.take(HELPER_STDERR_LIMIT)),
+    )
+    .map_or_else(
+        |err| format!("its standard error cannot be read: {err}"),
+        |text| text.trim().to_owned(),
+    )
 }
 
 /// The exit code `TerminateJobObject` gives every member of a stopped job: 128 + 9, as SIGKILL on
@@ -649,16 +658,38 @@ pub fn ctrl_break(job: &str, group: u32, pid: u32, created: &str) -> CtrlBreak {
             .is_ok_and(|time| time.to_string() == created)
             && live(leader)
     });
-    let member = leader.or_else(|| {
-        members(&job, None, None)
-            .ok()?
-            .into_iter()
-            .filter(|member| !member.console_host)
-            .filter_map(|member| Process::open(member.pid).ok().flatten())
-            .find(|process| live(process))
-    });
-    let Some(member) = member else {
-        return CtrlBreak::NoMember;
+    let member = match leader {
+        Some(leader) => leader,
+        // `NoMember` only when the job proves that no member is left: a member that cannot be
+        // listed or opened is a failure.
+        None => {
+            let listed = match members(&job, None) {
+                Ok(listed) => listed,
+                Err(err) => {
+                    return CtrlBreak::Failed(format!("the job object cannot be listed: {err}"));
+                }
+            };
+            let mut found = None;
+            for member in listed.iter().filter(|member| !member.console_host) {
+                match Process::open(member.pid) {
+                    Ok(Some(process)) if live(&process) => {
+                        found = Some(process);
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        return CtrlBreak::Failed(format!(
+                            "the member {} cannot be opened: {err}",
+                            member.pid
+                        ));
+                    }
+                }
+            }
+            let Some(found) = found else {
+                return CtrlBreak::NoMember;
+            };
+            found
+        }
     };
     match send_ctrl_break(&member, group) {
         Ok(()) => CtrlBreak::Delivered,
@@ -760,6 +791,19 @@ mod tests {
         let exit = observed.exit.unwrap();
         assert_eq!(exit["exit_code"], 5, "{exit}");
         assert_eq!(exit["source"], "process-handle", "{exit}");
+        // The observation alone keeps the held leader: only the recorded end of the row releases
+        // it, so a stop that begins now still reads the exit code.
+        assert!(guard(&supervisor.inner.held).contains_key(&id));
+        let stopping = Execution {
+            state: ExecutionState::Stopping,
+            ..execution.clone()
+        };
+        let mut leader = Leader::adopted(&supervisor, &stopping).unwrap();
+        assert!(
+            matches!(leader.look(), Seen::Gone(Some(Exit { code: 5, .. }))),
+            "the stop of a stopping row reads the exit code of the held leader"
+        );
+        release_leader(&supervisor, &id);
         assert!(!guard(&supervisor.inner.held).contains_key(&id));
         let _ = fs::remove_dir_all(&dir);
     }

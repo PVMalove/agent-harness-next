@@ -15,7 +15,11 @@ import os
 from pathlib import Path
 from typing import Callable
 
-from harness.storage import sandboxes_root, storage_root
+from harness.storage import (
+    ORCHESTRATION_STATE_REL as ORCHESTRATION_STATE_REL,
+    sandboxes_root,
+    storage_root,
+)
 
 from ..context import HealthContext
 from ..model import CheckResult, Fix
@@ -32,10 +36,6 @@ SANDBOX_CATEGORY_ORDER: tuple[str, ...] = (
     "reports",
     "worktrees",
 )
-
-# Coordinator ledger state; mirrors harness/orchestration/core/constants.py's STATE_REL, which is
-# not importable here (orchestration ships only with backend-orchestration).
-ORCHESTRATION_STATE_REL = Path(".harness/orchestration/state")
 
 
 def _display(repo: Path, path: Path) -> str:
@@ -100,7 +100,7 @@ def directory_result(check_id: str, repo: Path, path: Path) -> CheckResult:
             message=f"каталог {shown} доступен на запись",
         )
     ancestor = _nearest_existing_ancestor(path)
-    if ancestor.is_dir() and not ancestor.is_symlink() and _writable(ancestor):
+    if not ancestor.is_symlink() and ancestor.is_dir() and _writable(ancestor):
         return CheckResult(
             id=check_id,
             group=_GROUP,

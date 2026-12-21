@@ -33,8 +33,9 @@ const ConsoleContext = createContext<ConsoleValue | null>(null);
 
 /** The client of the page's own server: ws://<host>/ws, probing /health/live on failure. */
 export function browserClient(): ConsoleClient {
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
   return createConsoleClient({
-    url: `ws://${window.location.host}/ws`,
+    url: `${scheme}//${window.location.host}/ws`,
     // The browser socket satisfies SocketLike; only its handler event types are wider.
     WebSocket: window.WebSocket as unknown as SocketFactory,
     timers: {
@@ -43,7 +44,7 @@ export function browserClient(): ConsoleClient {
     },
     probeHealth: () =>
       fetch("/health/live", { cache: "no-store", credentials: "same-origin" }).then(
-        () => true,
+        (response) => response.ok,
         () => false,
       ),
   });

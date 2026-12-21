@@ -48,6 +48,22 @@ pub const CLOSED_BATCH_STATES: [&str; 4] = ["completed", "not-required", "abando
 /// `DELETABLE_BATCH_STATES`: the only states a batch moves to `deleting` from (ADR 0048).
 pub const DELETABLE_BATCH_STATES: [&str; 3] = ["completed", "not-required", "abandoned"];
 
+/// `BATCH_WRITER_ROLES`: the roles a batch names as its `writer_role`.
+pub const BATCH_WRITER_ROLES: [&str; 3] =
+    ["developer", "database-migrations", "messaging-integration"];
+
+/// `EXTENSION_FIELDS` of `core/scope.py`: the fields of one `scope_extensions` entry (issue
+/// #1330, ADR 0045), sorted.
+pub const EXTENSION_FIELDS: [&str; 7] = [
+    "approved_at",
+    "approved_by",
+    "approver",
+    "dispatch_id",
+    "extended_at",
+    "paths",
+    "reason",
+];
+
 /// `RecoveryRoute`.
 pub const RECOVERY_ROUTES: [&str; 18] = [
     "developer-retry",
@@ -198,12 +214,14 @@ pub const AUTO_EVIDENCE_DECISION: [&str; 9] = [
 pub const AUTO_EVIDENCE_CARRY_OVER: [&str; 2] = ["carried_item_ids", "report_sha256"];
 
 /// `AUTO_STOP_REASONS` of the category `budget-exhausted`.
-pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 5] = [
+pub const AUTO_STOP_BUDGET_EXHAUSTED: [&str; 7] = [
     "retry_policy.max_developer_retries",
     "continuation_policy.max_continuations",
     "continuation_policy.max_rate_limit_resumes",
     "attention_policy.max_infrastructure_retries",
     "tooling-retry-repeated",
+    "narrowed-retry-repeated",
+    "review-retry-repeated",
 ];
 
 /// `AUTO_STOP_REASONS` of the category `integrity-failure`.
@@ -219,13 +237,15 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 6] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 8] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
     "qa-environment-failure",
     "carried-items-not-closed",
     "verification-plan-failure",
+    "review-late-findings",
+    "review-deferred-evidence",
 ];
 
 /// `AUTO_STOP_FIELDS`, sorted.

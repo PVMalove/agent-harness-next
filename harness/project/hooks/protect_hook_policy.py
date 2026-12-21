@@ -50,6 +50,8 @@ else:
     # .claude/hooks must stay prunable by uninstall: never leave __pycache__ next to it.
     sys.dont_write_bytecode = True
     import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+    if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
+        raise ImportError("pr_commands.py is truncated")
 
 PROJECT = "project"
 CONFIG = "config"
@@ -190,6 +192,44 @@ WRAPPERS = {
 SED_IN_PLACE = re.compile(r"-[A-Za-z]*i.*|--in-place(?:=.*)?")
 GLOB_CHARACTERS = re.compile(r"[*?\[]")
 PROJECT_NAME = re.compile(r"project\.json", re.IGNORECASE)
+PYTHON_NAME = re.compile(r"python(?:\d+(?:\.\d+)*)?$", re.IGNORECASE)
+PYTHON_FLAGS = frozenset("bBdEOPqsSuvx")
+PYTHON_VALUE_OPTIONS = frozenset("WX")
+COORDINATOR_VALUE_OPTIONS = frozenset({"--repo", "--state-dir"})
+COORDINATOR_SAFE_GROUPS = frozenset(
+    {
+        "batch",
+        "config",
+        "context-package",
+        "integration",
+        "ledger",
+        "qa",
+        "recovery",
+        "report",
+        "risk",
+        "runtime",
+    }
+)
+COORDINATOR_SAFE_DISPATCH = frozenset(
+    {
+        "cancel",
+        "checkpoint",
+        "create",
+        "heartbeat",
+        "logs",
+        "observe",
+        "preflight",
+        "publish",
+        "resume",
+        "runtime-probe",
+        "self-report",
+        "status",
+        "wait",
+    }
+)
+COORDINATOR_SAFE_WORKTREE = frozenset(
+    {"check", "commit", "create", "merge", "prepare", "rebase", "remove"}
+)
 # Outside the strict subset the redirection targets are not recorded: look for them in the text.
 RAW_REDIRECT = re.compile(r">[>|]?\s*[\"']?[^\s;&|<>]*project\.json", re.IGNORECASE)
 RAW_ASSIGNMENT = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*=\S*project\.json", re.IGNORECASE)
@@ -214,7 +254,7 @@ def classify(real: str) -> Optional[str]:
     if len(parts) >= 2 and parts[-2] == ".claude":
         if fnmatch.fnmatchcase(parts[-1], "settings*.json"):
             return CONFIG
-    if parts[-2:] == [".codex", "hooks.json"]:
+    if parts[-2:] in ([".codex", "hooks.json"], [".agents", "hooks.json"]):
         return CONFIG
     for index in range(len(parts) - 1):
         if parts[index] in (".claude", ".codex") and parts[index + 1] == "hooks":
@@ -396,7 +436,125 @@ def _unwrapped(argv: Sequence[str]) -> Sequence[str]:
     return argv
 
 
-def _writes(argv: Sequence[str]) -> bool:
+def _allowed_coordinators(root: str) -> Tuple[str, ...]:
+    """Канонические пути `.harness/orchestration/coordinator.py` проекта и его основного checkout."""
+    real_root = os.path.realpath(root)
+    allowed = [os.path.join(real_root, ".harness", "orchestration", "coordinator.py")]
+    git_marker = os.path.join(real_root, ".git")
+    if os.path.isfile(git_marker):
+        try:
+            first_line = Path(git_marker).read_text(encoding="utf-8").splitlines()[0]
+        except (OSError, UnicodeError, IndexError):
+            first_line = ""
+        if first_line.startswith("gitdir:"):
+            raw_gitdir = first_line[len("gitdir:") :].strip()
+            if raw_gitdir:
+                gitdir = Path(_real(raw_gitdir, real_root))
+                if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+                    main_root = os.path.realpath(str(gitdir.parent.parent.parent))
+                    allowed.append(
+                        os.path.join(main_root, ".harness", "orchestration", "coordinator.py")
+                    )
+    return tuple(dict.fromkeys(allowed))
+
+
+def _python_script(argv: Sequence[str]) -> Optional[Tuple[str, Sequence[str]]]:
+    """Путь скрипта и остаток аргументов для `python [безопасные опции] <script> ...`."""
+    index = 1
+    while index < len(argv):
+        word = argv[index]
+        if word == "-":
+            return None
+        if word.startswith("--"):
+            return None
+        if word.startswith("-") and len(word) > 1:
+            letters = word[1:]
+            pos = 0
+            while pos < len(letters):
+                letter = letters[pos]
+                if letter in PYTHON_FLAGS:
+                    pos += 1
+                    continue
+                if letter in PYTHON_VALUE_OPTIONS:
+                    if pos + 1 < len(letters):
+                        index += 1
+                    else:
+                        index += 2
+                    break
+                return None
+            else:
+                index += 1
+            continue
+        return word, argv[index + 1 :]
+    return None
+
+
+def _coordinator_next_word(
+    args: Sequence[str], start: int
+) -> Optional[Tuple[Optional[str], int]]:
+    """Следующее позиционное слово coordinator.py после `--repo`/`--state-dir`; None при неизвестной опции."""
+    index = start
+    while index < len(args):
+        word = args[index]
+        if word in ("-h", "--help"):
+            return None, index
+        if word in COORDINATOR_VALUE_OPTIONS:
+            if index + 1 >= len(args):
+                return None
+            index += 2
+            continue
+        if any(word.startswith(f"{opt}=") for opt in COORDINATOR_VALUE_OPTIONS):
+            index += 1
+            continue
+        if word.startswith("-"):
+            return None
+        return word, index + 1
+    return None
+
+
+def _is_safe_coordinator_subcommand(args: Sequence[str]) -> bool:
+    """Подкоманда coordinator.py, которая не пишет `.harness/project.json` и не запускает произвольный адаптер."""
+    first = _coordinator_next_word(args, 0)
+    if first is None:
+        return False
+    group, next_index = first
+    if group is None:
+        return True
+    if group in COORDINATOR_SAFE_GROUPS:
+        return True
+    if group in ("dispatch", "worktree"):
+        second = _coordinator_next_word(args, next_index)
+        if second is None:
+            return False
+        action, _ = second
+        if action is None:
+            return True
+        allowed_actions = (
+            COORDINATOR_SAFE_DISPATCH if group == "dispatch" else COORDINATOR_SAFE_WORKTREE
+        )
+        return action in allowed_actions
+    return False
+
+
+def _is_safe_coordinator(
+    argv: Sequence[str], step_cwds: Sequence[str], root: str
+) -> bool:
+    """Является ли команда прямым вызовом проверенного `.harness/orchestration/coordinator.py`."""
+    if not PYTHON_NAME.fullmatch(pr_commands.program(argv[0])):
+        return False
+    parsed = _python_script(argv)
+    if parsed is None:
+        return False
+    script, rest = parsed
+    if not _is_safe_coordinator_subcommand(rest):
+        return False
+    allowed = _allowed_coordinators(root)
+    return bool(step_cwds) and all(_real(script, base) in allowed for base in step_cwds)
+
+
+def _writes(
+    argv: Sequence[str], step_cwds: Sequence[str] = (), root: str = ""
+) -> bool:
     """Может ли программа команды изменить файл, названный в её аргументах."""
     argv = _unwrapped(argv)
     if not argv:
@@ -408,6 +566,8 @@ def _writes(argv: Sequence[str]) -> bool:
         return any(SED_IN_PLACE.fullmatch(word) for word in argv[1:])
     if name == "git":
         return _git_subcommand(argv) not in GIT_READ | {None}
+    if root and _is_safe_coordinator(argv, step_cwds, root):
+        return False
     return True
 
 
@@ -463,9 +623,25 @@ def check_bash(command: str, cwd: str, root: str) -> None:
     for operator, target in redirects or []:
         if operator in WRITE_REDIRECTS and _mentions(target, bases):
             raise refusal
+    current_cwd: Optional[str] = cwd if steps is not None else None
     for argv in argvs:
-        if _writes(argv) and any(_mentions(word, bases) for word in argv[1:]):
+        unwrapped = _unwrapped(argv)
+        step_cwds: Sequence[str] = (
+            (current_cwd,) if current_cwd is not None else bases
+        )
+        if _writes(argv, step_cwds, root) and any(
+            _mentions(word, bases) for word in argv[1:]
+        ):
             raise refusal
+        if current_cwd is not None and unwrapped:
+            prog = pr_commands.program(unwrapped[0])
+            if prog in ("cd", "pushd"):
+                if len(unwrapped) == 2 and unwrapped[1] != "-" and not unwrapped[1].startswith("-"):
+                    current_cwd = os.path.join(current_cwd, unwrapped[1])
+                else:
+                    current_cwd = None
+            elif prog == "popd":
+                current_cwd = None
 
 
 def _read_text(real: str) -> Optional[str]:

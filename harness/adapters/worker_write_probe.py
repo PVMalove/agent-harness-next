@@ -17,6 +17,9 @@ _SECRET_ASSIGNMENT = re.compile(
     r"(?i)([\w-]*(?:api[_-]?key|token|secret|password|authorization)[\w-]*[\"']?\s*[:=]\s*[\"']?)"
     r"([^\s,;\"'}]+)"
 )
+_SECRET_TOKEN = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|glpat-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,})\b"
+)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -30,14 +33,17 @@ def prepare_directories(directories: Iterable[Path]) -> None:
             raise ValueError(f"check directory must be canonical, without a symlink: {directory}")
 
 
-def safe_detail(text: str) -> str:
-    """The tail of a native error with configured secrets and credential assignments masked."""
+def safe_detail(
+    text: str, *, limit: int = DETAIL_CHARACTERS, keep_head: bool = False
+) -> str:
+    """Redact configured secrets and credential assignments, bounding length."""
     for key, value in os.environ.items():
         if len(value) >= 4 and _SECRET_KEY.search(key):
             text = text.replace(value, "<redacted>")
     text = _SECRET_ASSIGNMENT.sub(r"\1<redacted>", text)
+    text = _SECRET_TOKEN.sub("<redacted>", text)
     text = " ".join(_CONTROL.sub(" ", text).split())
-    return text[-DETAIL_CHARACTERS:]
+    return text[:limit] if keep_head else text[-limit:]
 
 
 def write_targets(

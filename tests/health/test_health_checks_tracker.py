@@ -11,83 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.health._helpers import (
+    Responses,
+    read_tool_invocations as _invocations,
+    write_fake_tool as _fake_tool,
+)
+
 HARNESS = Path(__file__).resolve().parents[2] / "harness" / "bin" / "harness.py"
 REAL_GIT = shutil.which("git")
-
-_FAKE_TOOL = """
-import json, os, subprocess, sys
-from pathlib import Path
-
-spec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-args = sys.argv[2:]
-if spec["glab"] and args[:1] == ["api"]:
-    # Like glab 1.120.0: a port in --hostname is rejected before any request, while GITLAB_HOST
-    # names the host (with its port) and is recorded as the shell prefix it stands for.
-    hostname = args[args.index("--hostname") + 1:][:1] if "--hostname" in args else []
-    if hostname and ":" in hostname[0]:
-        sys.stderr.write("ERROR Error parsing --hostname: invalid hostname.\\n")
-        sys.exit(1)
-    if os.environ.get("GITLAB_HOST"):
-        args = ["GITLAB_HOST=" + os.environ["GITLAB_HOST"], *args]
-with open(spec["log"], "a", encoding="utf-8") as log:
-    log.write(json.dumps(args) + "\\n")
-key = list(args)
-while len(key) >= 2 and key[0] in ("-c", "-C"):
-    key = key[2:]
-response = spec["responses"].get(" ".join(key))
-if response is not None:
-    code, out, err = response
-    sys.stdout.write(out)
-    sys.stderr.write(err)
-    sys.exit(code)
-if spec["passthrough"]:
-    sys.exit(subprocess.run([spec["passthrough"], *args]).returncode)
-sys.stderr.write("fake tool: unexpected arguments " + " ".join(args) + "\\n")
-sys.exit(2)
-"""
-
-Responses = dict[str, tuple[int, str, str]]
-
-
-def _fake_tool(
-    bin_dir: Path, name: str, responses: Responses, *, passthrough: str | None = None
-) -> Path:
-    """Создать фиктивную утилиту с имитацией ответов и логированием вызовов."""
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    log = bin_dir / f"{name}.log"
-    spec = bin_dir / f"{name}.json"
-    spec.write_text(
-        json.dumps(
-            {
-                "responses": responses,
-                "passthrough": passthrough,
-                "log": str(log),
-                "glab": name == "glab",
-            }
-        ),
-        encoding="utf-8",
-    )
-    script = bin_dir / f"{name}_fake.py"
-    script.write_text(_FAKE_TOOL, encoding="utf-8")
-    if os.name == "nt":
-        (bin_dir / f"{name}.cmd").write_text(
-            f'@"{sys.executable}" "{script}" "{spec}" %*\r\n', encoding="utf-8"
-        )
-    else:
-        launcher = bin_dir / name
-        launcher.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" "{script}" "{spec}" "$@"\n',
-            encoding="utf-8",
-        )
-        launcher.chmod(0o755)
-    return log
-
-
-def _invocations(log: Path) -> list[list[str]]:
-    """Прочитать список зарегистрированных вызовов фиктивной утилиты из лога."""
-    if not log.is_file():
-        return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
 
 def _fake_git(bin_dir: Path, responses: Responses | None = None) -> Path:

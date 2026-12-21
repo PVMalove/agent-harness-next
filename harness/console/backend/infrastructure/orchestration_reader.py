@@ -13,8 +13,8 @@ from harness.orchestration.ledger.lifecycle import (
     POINTER_NAME,
     JsonObject,
     LifecycleLedger,
-    store_is_authority,
 )
+from harness.orchestration.ledger.repository import open_state_repository
 
 from ...kernel.json_fields import text
 from ..application.ports import SourceUnavailable
@@ -230,7 +230,7 @@ class ProjectReader:
             raise SourceUnavailable(
                 "missing", "The project has no orchestration ledger."
             )
-        if store_is_authority(state):
+        if open_state_repository(state).is_runtime_store:
             return self._read_store()
         root = LifecycleLedger(state).records_root_lenient()
         if root is None:

@@ -148,7 +148,7 @@ commands will succeed: health does not run them.
 ## Rust runtime and the service environment
 
 Backend orchestration requires the `harness-runtime` executable. Building from source requires
-Rust 1.89 or newer, the runtime workspace's `rust-version`. The compiler is needed for building;
+Rust 1.100.1 or newer, the runtime workspace's `rust-version`. The compiler is needed for building;
 using a prebuilt binary does not make it a separate execution dependency.
 
 When moving the ledger to the runtime store, perform the one-time migration described in the

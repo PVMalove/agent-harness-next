@@ -7,6 +7,7 @@ import pytest
 
 from harness.health.labels_table import parse_canonical_labels
 from tests.core.test_developer_skill import _harness
+from tests.core._skill_helpers import collapsed_text as _text
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINEERING = ROOT / "skills/first-party/engineering"
@@ -25,10 +26,6 @@ TYPE_LABELS = (
 )
 MODEL_INVOKED_BUDGET = 1445
 DIAGNOSING_BUGS_LIMIT = 176
-
-
-def _text(path: Path) -> str:
-    return " ".join(path.read_text(encoding="utf-8").split())
 
 
 def _description(path: Path) -> str:

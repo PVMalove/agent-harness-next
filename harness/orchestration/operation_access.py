@@ -232,10 +232,10 @@ def _probe_ledger_lock(root: Path) -> tuple[AccessCheckState, str]:
         LedgerLockBusy,
         LedgerSandboxDenied,
         LifecycleLedger,
-        store_is_authority,
     )
+    from .ledger.repository import open_state_repository
 
-    if store_is_authority(root):
+    if open_state_repository(root).is_runtime_store:
         # The store answers only for the state directory of its own repository; a
         # non-standard --state-dir would otherwise ask the runtime of another repository.
         try:

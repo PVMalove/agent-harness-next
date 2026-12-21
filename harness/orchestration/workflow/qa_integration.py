@@ -48,6 +48,10 @@ def qa_evidence(args: argparse.Namespace) -> JsonObject:
     return qa_lane.qa_evidence(args, _ops())
 
 
+def qa_log(args: argparse.Namespace) -> JsonObject:
+    return qa_lane.qa_log(args, _ops())
+
+
 def run_qa(args: argparse.Namespace) -> JsonObject:
     """Run the repository-scoped QA lane without coupling it to CLI wiring."""
     try:
@@ -70,10 +74,11 @@ def run_qa(args: argparse.Namespace) -> JsonObject:
     if result.get("state") != "reported":
         return result
     from harness.orchestration.core import config as core_config
-    from harness.orchestration.core.utils import _read_object, _repo
+    from harness.orchestration.core.utils import _repo
     from harness.orchestration.ledger.ledger_ops import (
         _load_dispatch,
         _state_root,
+        read_state_record,
     )
     from harness.orchestration.workflow.decisions import (
         _auto_accept_policy,
@@ -84,7 +89,7 @@ def run_qa(args: argparse.Namespace) -> JsonObject:
     root = _state_root(args, repo)
     dispatch = _load_dispatch(root, args.dispatch)
     batch = ledger_ops._load_batch(root, dispatch["batch_id"])
-    report = _read_object(Path(result["report"]), "QA completion report")
+    report = read_state_record(root, Path(result["report"]), "QA completion report")
     from harness.orchestration.pinned_configuration import read_snapshot
     from harness.orchestration.core.utils import CoordinatorError
 

@@ -16,7 +16,8 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 from subprocess import run as run_tracker
 
-from harness.cleanup import _git, _registered_worktrees
+from harness.configuration import read_config_file
+from harness.git_worktrees import git_run, registered_worktrees
 
 TRACKER_TIMEOUT_SECONDS = 30
 
@@ -34,11 +35,11 @@ def delete_merged_branch(repo: Path, branch: str) -> dict[str, str]:
             f"branch '{branch}' does not match branch_pattern '{pattern}' of .harness/project.json"
         )
     ref = f"refs/heads/{branch}"
-    tip = _git(checkout, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    tip = git_run(checkout, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
     if tip.returncode != 0:
         raise BranchDeleteRefused(f"there is no local branch '{branch}'")
     head = tip.stdout.strip()
-    registered = _registered_worktrees(checkout)
+    registered = registered_worktrees(checkout)
     if registered is None:
         raise BranchDeleteRefused("git worktree list failed; the checkouts are unknown")
     for path, checked_out in registered.items():
@@ -52,18 +53,21 @@ def delete_merged_branch(repo: Path, branch: str) -> dict[str, str]:
             "branch and head commit; push the branch or merge its PR/MR first"
         )
     # The old value makes the deletion atomic: a tip that moved after the checks stays.
-    deleted = _git(checkout, "update-ref", "-d", ref, head)
+    deleted = git_run(checkout, "update-ref", "-d", ref, head)
     if deleted.returncode != 0:
         raise BranchDeleteRefused(deleted.stderr.strip() or "git update-ref -d failed")
     # The upstream settings of the branch; a write-protected .git/config keeps them, harmlessly.
-    _git(checkout, "config", "--remove-section", f"branch.{branch}")
+    git_run(checkout, "config", "--remove-section", f"branch.{branch}")
     return {"status": "deleted", "branch": branch, "tip": head, "evidence": evidence}
 
 
 def _branch_pattern(checkout: Path) -> str:
     project = checkout / ".harness" / "project.json"
     try:
-        pattern = json.loads(project.read_text(encoding="utf-8"))["branch_pattern"]
+        raw = read_config_file(project)
+        if raw is None:
+            raise FileNotFoundError(str(project))
+        pattern = json.loads(raw)["branch_pattern"]
         re.compile(pattern)
     except (OSError, ValueError, KeyError, TypeError, re.error) as exc:
         raise BranchDeleteRefused(
@@ -75,7 +79,7 @@ def _branch_pattern(checkout: Path) -> str:
 
 
 def _on_origin(checkout: Path, head: str) -> str | None:
-    containing = _git(
+    containing = git_run(
         checkout,
         "for-each-ref",
         "--contains",

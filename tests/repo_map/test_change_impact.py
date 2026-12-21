@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,13 +17,17 @@ from harness.repo_map.change_impact import (
 )
 from harness.repo_map.git_source import read_blobs
 from harness.repo_map.policy import RepoMapPolicy
+from tests._support.git import (
+    init_configured_repo,
+    run_git,
+    write_files,
+)
+
+_git = run_git
+_write = write_files
 
 _IMPORT = re.compile(r"^import ([\w.]+)$", re.MULTILINE)
 _FROM = re.compile(r"^from ([\w.]+) import ([\w, ]+)$", re.MULTILINE)
-
-
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
 class RegexBackend:
@@ -88,16 +91,7 @@ class UnavailableBackend:
 
 
 def _init(repo: Path) -> None:
-    repo.mkdir(parents=True, exist_ok=True)
-    _git(repo, "init", "-q")
-    _git(repo, "config", "user.email", "test@example.invalid")
-    _git(repo, "config", "user.name", "Test")
-
-
-def _write(repo: Path, files: dict[str, str]) -> None:
-    for name, content in files.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(content, encoding="utf-8", newline="\n")
+    init_configured_repo(repo, name="Test", email="test@example.invalid")
 
 
 def _commit(repo: Path, message: str) -> str:

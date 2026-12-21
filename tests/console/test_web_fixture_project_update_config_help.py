@@ -42,6 +42,7 @@ from harness.console.tui.screens.configuration import _ADAPTER_STATUS
 from harness.json_types import JsonObject
 
 from ._posix import posix
+from tests.console._label_helpers import format_fixture_json as _text
 
 FIXTURES = Path(__file__).resolve().parents[1] / "web" / "fixtures"
 REPO = "/work/project"
@@ -349,10 +350,6 @@ def fixtures() -> JsonObject:
         "update-catalog.json": catalog("update"),
         "configuration-catalog.json": catalog("configuration"),
     }
-
-
-def _text(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
 def _committed(name: str) -> JsonObject:

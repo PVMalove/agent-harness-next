@@ -241,3 +241,14 @@ fn an_exit_code_follows_the_shared_32_bit_range_of_the_python_writer() {
         assert!(refused(|d| d["stages"][1]["exit_code"] = json!(code)));
     }
 }
+
+#[test]
+fn a_document_that_is_not_json_keeps_the_parser_error_as_its_source() {
+    use std::error::Error as _;
+
+    let error = StageEvidenceDocument::from_json_str("{not json").expect_err("not JSON");
+
+    let source = error.source().expect("the parser error is kept");
+    assert!(source.is::<serde_json::Error>());
+    assert!(error.to_string().starts_with("stage evidence: "));
+}

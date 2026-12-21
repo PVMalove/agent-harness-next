@@ -115,7 +115,7 @@ def test_a_finished_configuration_job_drops_the_cached_digests_of_both_screens(
     async def run(command_id: str) -> None:
         job = jobs.start({"command_id": command_id, "client": "browser", "confirmed": True})
         while job.phase == "running":
-            await asyncio.sleep(0.01)
+            await job.next_change.wait()
         assert job.phase == "completed"
 
     async def scenario() -> None:

@@ -25,14 +25,15 @@ from harness.json_types import JsonObject
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import QaOwnerKind
 from harness.orchestration.core.utils import CoordinatorError
-from harness.orchestration.ledger.lifecycle import LifecycleLedger, store_is_authority
+from harness.orchestration.ledger.lifecycle import LifecycleLedger
+from harness.orchestration.ledger.repository import open_state_repository
 
 LEASE_PATH = "qa-lane/lease.json"
 
 
 def active(ledger: LifecycleLedger) -> bool:
     """Whether the runtime store owns the lane of ``ledger``."""
-    return store_is_authority(ledger.root)
+    return open_state_repository(ledger.root, ledger=ledger).capabilities.uses_runtime_qa_lease
 
 
 def _owner_document(kind: str, identity: str) -> JsonObject:

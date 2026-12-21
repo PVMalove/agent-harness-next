@@ -57,6 +57,12 @@ from harness.orchestration.workflow.history import (
     _validate_batch_integrity,
     _validate_context_package,
 )
+from harness.orchestration.workflow.models import ContextPackageSummaryView
+
+
+def summarize_context_package(package: JsonObject) -> ContextPackageSummaryView:
+    """Return a typed summary view for a registered Context Package record."""
+    return ContextPackageSummaryView.from_package(package)
 
 def show_context_package(args: argparse.Namespace) -> JsonObject:
     """Read the package pinned to the immutable dispatch, including historical dispatches."""
@@ -93,6 +99,34 @@ def show_context_package(args: argparse.Namespace) -> JsonObject:
                 )
             return {"context_package_id": package_id, section: package[section]}
         return package
+
+
+def _task_seed_paths(root: Path, batch: JsonObject) -> list[str]:
+    """The task seeds of the batch's shared package, in brief order (issue #1425).
+
+    After an accepted architect report with ``context_seeds``: the literal
+    ``commit_plan[].expected_paths`` in entry order, then ``context_seeds.paths``. A glob entry
+    such as ``tests/**`` names no file and is not a seed. Otherwise the preflight
+    ``expected_files``, so a batch without ``context_seeds`` keeps its earlier package.
+    """
+    from harness.orchestration.core.constants import ACCEPTED_DECISIONS
+    from harness.orchestration.workflow import commit_plan as plan_rules
+    from harness.orchestration.workflow.history import _pending_report
+
+    for item in plan_rules.decided_entries(batch, "architect", ACCEPTED_DECISIONS):
+        seeds = _pending_report(root, batch, item).get("context_seeds")
+        if not isinstance(seeds, dict):
+            break
+        planned = [
+            path
+            for entry in batch.get("commit_plan", [])
+            for path in entry.get("expected_paths", [])
+            if isinstance(path, str) and not any(char in path for char in "*?[")
+        ]
+        return list(dict.fromkeys([*planned, *seeds["paths"]]))
+    scope = batch.get("scope_preflight")
+    expected_files = scope.get("expected_files", []) if isinstance(scope, dict) else []
+    return [path for path in expected_files if isinstance(path, str)]
 
 
 def _persist_context_package(
@@ -133,8 +167,21 @@ def _persist_context_package(
         ).hexdigest(),
         "selection_policy": "fts-type-quota-v1",
     }
+    # The task seeds come first, the standard files after them; the seed set is part of the
+    # package identity, so new seeds on the same snapshot build a new package.
+    seed_files = list(
+        dict.fromkeys(
+            [
+                *_task_seed_paths(root, batch),
+                "AGENTS.md",
+                "README.md",
+                ".harness/orchestration/roles/common.md",
+                ".harness/orchestration/contract.py",
+            ]
+        )
+    )
     reusable = _reusable_context_package(
-        repo, root, batch, package_base, snapshot, identity
+        repo, root, batch, package_base, snapshot, identity, seed_paths=seed_files
     )
     required = list(dict.fromkeys(starting_files or []))
     if any(
@@ -203,16 +250,12 @@ def _persist_context_package(
         "diagnostic": memory.get("diagnostic", ""),
         "identity": identity,
     }
-    scope = batch.get("scope_preflight")
-    expected_files = scope.get("expected_files", []) if isinstance(scope, dict) else []
-    task_files = [path for path in expected_files if isinstance(path, str)]
-    seed_files = [
-        *task_files,
-        "AGENTS.md",
-        "README.md",
-        ".harness/orchestration/roles/common.md",
-        ".harness/orchestration/contract.py",
-    ]
+    memory_covers_adr = (
+        mode != "bypass"
+        and memory_policy is not None
+        and memory_policy.active
+        and "adr" in memory_policy.source_types
+    )
     try:
         built = build_context_package(
             repo,
@@ -227,6 +270,9 @@ def _persist_context_package(
             seed_paths=seed_files,
             required_paths=required,
             section_index_min_tokens=policy["section_index_min_tokens"],
+            include_precedent_cards=not memory_covers_adr,
+            max_precedent_cards=policy["max_precedent_cards"],
+            precedent_cards_max_tokens=policy["precedent_cards_max_tokens"],
             goal=goal,
             definition_of_done=dod,
             memory=memory,
@@ -236,6 +282,8 @@ def _persist_context_package(
             else 1000,
         )
     except ContextPackageError as exc:
+        if exc.fmea is not None:
+            raise CoordinatorError(exc.message, fmea=exc.fmea) from exc
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
     package = {
         "context_package_id": f"context-package-{uuid.uuid4()}",

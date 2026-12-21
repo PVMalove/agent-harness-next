@@ -14,19 +14,10 @@ import os
 import re
 import subprocess
 import threading
-import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
-
-from harness.orchestration.core.constants import STATE_REL
-from harness.orchestration.ledger.lifecycle import LifecycleLedger, store_is_authority
-from harness.orchestration.runtime_client import (
-    RuntimeClient,
-    RuntimeClientError,
-    read_state,
-)
 
 from ...kernel.batch_commits import (
     COMMIT_LIMIT,
@@ -48,6 +39,7 @@ from ...kernel.batch_commits import (
 from ...kernel.context_map import map_payload
 from ...kernel.repo_map import RepoMapView, cached_map
 from ..domain.worker_steps import valid_dispatch_id
+from .state_store import read_store_records
 
 STORE_READ_SECONDS = 2
 GIT_TIMEOUT_SECONDS = 5.0
@@ -69,31 +61,13 @@ class LedgerUnavailable(RuntimeError):
 
 def read_records(repo: Path, paths: Sequence[str]) -> Records:
     """The ledger records at `paths` (`<collection>/<id>.json`) that exist and are objects."""
-    state = repo / STATE_REL
-    if store_is_authority(state):
-        try:
-            raw = read_state(
-                RuntimeClient(repo),
-                {"collections": [], "paths": list(paths)},
-                operation_id=f"console.batch-git-{uuid.uuid4().hex}",
-                timeout_seconds=STORE_READ_SECONDS,
-            ).records
-        except RuntimeClientError as exc:
-            raise LedgerUnavailable(f"{exc.code}: {exc.message}") from None
-        return {
-            path: record
-            for path, record in raw.items()
-            if path in paths and isinstance(record, dict)
-        }
-    root = LifecycleLedger(state).records_root_lenient()
-    if root is None:
-        return {}
-    found: Records = {}
-    for path in paths:
-        record = LifecycleLedger.read_record_lenient(root / path)
-        if record is not None:
-            found[path] = record
-    return found
+    return read_store_records(
+        repo,
+        paths,
+        operation_prefix="console.batch-git",
+        timeout_seconds=STORE_READ_SECONDS,
+        unavailable_error=LedgerUnavailable,
+    )
 
 
 def run_git(cwd: Path, argv: Sequence[str]) -> tuple[int, str] | None:

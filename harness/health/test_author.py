@@ -39,6 +39,7 @@ RUNTIME_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 ADAPTERS = {
     "claude": ".claude/hooks/test-author-preflight.sh",
     "codex": ".harness/health/codex_test_author.py",
+    "gemini": ".harness/health/gemini_test_author.py",
 }
 PREFLIGHT_REASONS = frozenset(
     {
@@ -218,6 +219,16 @@ def preflight_author(
         except (OSError, ValueError, subprocess.TimeoutExpired):
             raise AuthorUnavailable("preflight_failed") from None
         return
+    if selection["runtime"] == "gemini":
+        from harness.health import gemini_test_author
+
+        try:
+            gemini_test_author.preflight(repo, _object(brief) if brief else None)
+        except gemini_test_author.GeminiRefused as exc:
+            raise AuthorUnavailable(str(exc)) from None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise AuthorUnavailable("preflight_failed") from None
+        return
     bash = shutil.which("bash")
     if bash is None:
         raise AuthorUnavailable("runner_unavailable")
@@ -269,6 +280,20 @@ def run_author(
                 brief=_object(brief) if brief else None,
             )
         except codex_test_author.CodexRefused as exc:
+            raise AuthorUnavailable(str(exc)) from None
+        except isolated_runner.Refused as exc:
+            raise AuthorUnavailable(exc.reason) from None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise AuthorUnavailable("author_unavailable") from None
+    if selection["runtime"] == "gemini":
+        from harness.health import gemini_test_author, isolated_runner
+
+        try:
+            return gemini_test_author.run(
+                repo, binary, selection, prompt,
+                brief=_object(brief) if brief else None,
+            )
+        except gemini_test_author.GeminiRefused as exc:
             raise AuthorUnavailable(str(exc)) from None
         except isolated_runner.Refused as exc:
             raise AuthorUnavailable(exc.reason) from None

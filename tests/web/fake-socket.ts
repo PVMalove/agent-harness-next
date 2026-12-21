@@ -1,5 +1,6 @@
 /* Deterministic seams for the console client: a scripted WebSocket and a manual clock. */
-import type { SocketLike, Timers } from "../../harness/console/frontend/src/ws/client";
+import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
+import type { ConsoleClient, SocketLike, Timers } from "../../harness/console/frontend/src/ws/client";
 
 export class FakeSocket implements SocketLike {
   static instances: FakeSocket[] = [];
@@ -92,6 +93,24 @@ export class ManualClock implements Timers {
   pending(): number[] {
     return [...this.tasks.values()].map((task) => task.at - this.now).sort((a, b) => a - b);
   }
+}
+
+/** Create and open a console client bound to `FakeSocket` and `ManualClock`. */
+export function openConsoleClient(
+  subscribe?: (client: ConsoleClient) => void,
+  url = "ws://127.0.0.1:4242/ws",
+): { clock: ManualClock; client: ConsoleClient; socket: FakeSocket } {
+  const clock = new ManualClock();
+  const client = createConsoleClient({
+    url,
+    WebSocket: FakeSocket,
+    timers: clock,
+    probeHealth: async () => false,
+  });
+  subscribe?.(client);
+  client.start();
+  FakeSocket.last.open();
+  return { clock, client, socket: FakeSocket.last };
 }
 
 export const SNAPSHOT = {

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Write};
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -17,16 +18,16 @@ const KILLED: i32 = 137;
 /// until the engine stops or kills its container by the name of its `--name`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
-    stdout: String,
-    stderr: String,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
     code: Option<i32>,
     /// Whether `stop` ends a hanging run; `kill` always does.
     stoppable: bool,
 }
 
 impl Run {
-    /// A command that writes both streams and exits `code`.
-    pub fn finish(stdout: impl Into<String>, stderr: impl Into<String>, code: i32) -> Self {
+    /// A command that writes both streams, as raw bytes, and exits `code`.
+    pub fn finish(stdout: impl Into<Vec<u8>>, stderr: impl Into<Vec<u8>>, code: i32) -> Self {
         Self {
             stdout: stdout.into(),
             stderr: stderr.into(),
@@ -37,7 +38,7 @@ impl Run {
 
     /// A command that writes both streams and runs until its container is stopped (143) or
     /// killed (137).
-    pub fn until_stopped(stdout: impl Into<String>, stderr: impl Into<String>) -> Self {
+    pub fn until_stopped(stdout: impl Into<Vec<u8>>, stderr: impl Into<Vec<u8>>) -> Self {
         Self {
             stdout: stdout.into(),
             stderr: stderr.into(),
@@ -47,7 +48,7 @@ impl Run {
     }
 
     /// A command that ignores the stop of its container and ends only when it is killed.
-    pub fn until_killed(stdout: impl Into<String>, stderr: impl Into<String>) -> Self {
+    pub fn until_killed(stdout: impl Into<Vec<u8>>, stderr: impl Into<Vec<u8>>) -> Self {
         Self {
             stoppable: false,
             ..Self::until_stopped(stdout, stderr)
@@ -107,6 +108,8 @@ pub struct Scripted {
     calls: Mutex<Vec<Vec<String>>>,
     /// The containers `stop` or `kill` ended, by name or id, with their exit code.
     ended: Ended,
+    /// The upstream proxies the test set; none by default, whatever the test process runs behind.
+    upstream: Mutex<Vec<(String, Ipv4Addr)>>,
 }
 
 impl Scripted {
@@ -118,7 +121,17 @@ impl Scripted {
             runs: Mutex::new(Vec::new()),
             calls: Mutex::new(Vec::new()),
             ended: Arc::default(),
+            upstream: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Answer these upstream proxy names and addresses as the runtime's own proxies.
+    pub fn upstream(&self, proxies: &[(&str, Ipv4Addr)]) -> &Self {
+        *lock_unpoisoned(&self.upstream) = proxies
+            .iter()
+            .map(|(name, address)| ((*name).to_owned(), *address))
+            .collect();
+        self
     }
 
     /// Run every attached command that starts with `prefix` as `run`; the longest prefix wins.
@@ -198,8 +211,8 @@ impl Engine for Scripted {
             .map(|(_, run)| run.clone())
             .ok_or_else(|| format!("no scripted run for {argv:?}"))?;
         stdout
-            .write_all(run.stdout.as_bytes())
-            .and_then(|()| stderr.write_all(run.stderr.as_bytes()))
+            .write_all(&run.stdout)
+            .and_then(|()| stderr.write_all(&run.stderr))
             .map_err(|err| err.to_string())?;
         let name = argv
             .iter()
@@ -214,5 +227,9 @@ impl Engine for Scripted {
             ended: Arc::clone(&self.ended),
             killed: false,
         }))
+    }
+
+    fn upstream_proxies(&self) -> Vec<(String, Ipv4Addr)> {
+        lock_unpoisoned(&self.upstream).clone()
     }
 }

@@ -202,6 +202,14 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "Без файлового sandbox и разрешения на локальные Unix-сокеты Claude не достучится до runtime харнесса.",
         "Without the filesystem sandbox and local Unix socket permission Claude cannot reach the harness runtime.",
     ),
+    "environment.gemini_sandbox": (
+        "Без включённой песочницы в ~/.gemini/settings.json инструменты Gemini CLI работают без изоляции.",
+        "Without sandboxing enabled in ~/.gemini/settings.json Gemini CLI tools run without isolation.",
+    ),
+    "environment.antigravity_sandbox": (
+        "Без настроенной терминальной песочницы в ~/.gemini/antigravity-cli/settings.json команды Antigravity CLI работают без изоляции или без доступа к сокету runtime.",
+        "Without terminal sandboxing configured in ~/.gemini/antigravity-cli/settings.json Antigravity CLI commands run without isolation or cannot reach the runtime socket.",
+    ),
     "environment.codex_uv_cache": (
         "Если sandbox Codex не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
         "If the Codex sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
@@ -209,6 +217,14 @@ RATIONALES: dict[str, tuple[str, str]] = {
     "environment.claude_uv_cache": (
         "Если sandbox Claude Code не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
         "If the Claude Code sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+    ),
+    "environment.gemini_uv_cache": (
+        "Если sandbox Gemini CLI не может писать в кэш uv, установка зависимостей и QA внутри него падают.",
+        "If the Gemini CLI sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
+    ),
+    "environment.antigravity_uv_cache": (
+        "Если терминальная песочница Antigravity CLI не может писать в кэш uv, установка зависимостей и QA внутри неё падают.",
+        "If the Antigravity CLI terminal sandbox cannot write the uv cache, dependency installs and QA inside it fail.",
     ),
     "environment.long_paths": (
         "Без длинных путей Windows не открывает файлы глубже 260 символов, и checkout или тесты падают.",
@@ -319,12 +335,16 @@ RATIONALES: dict[str, tuple[str, str]] = {
         "An outdated or missing adapter starts the worker other than the runtime expects, and the dispatch gets blocked.",
     ),
     "orchestration.worker_binaries": (
-        "Runtime запускает worker в окружении serve; без claude или codex в его PATH внешний worker не стартует.",
-        "The runtime starts workers in the serve environment; without claude or codex on its PATH an external worker does not start.",
+        "Runtime запускает worker в окружении serve; без claude, codex или gemini в его PATH внешний worker не стартует.",
+        "The runtime starts workers in the serve environment; without claude, codex or gemini on its PATH an external worker does not start.",
     ),
     "orchestration.rebaser_route": (
         "Без доступной роли rebaser сдвинутую базу переносит developer-retry rebase-fix-forward, а кандидат снова проходит code-review.",
         "Without an available rebaser role a developer-retry rebase-fix-forward carries the moved base, and the candidate goes through code-review again.",
+    ),
+    "orchestration.runtime_build": (
+        "Устаревший или несобранный release-бинарник в native/harness-runtime не запускается хуком runtime-autostart, и оркестрация прерывается при следующем перезапуске runtime.",
+        "A stale or unbuilt release binary under native/harness-runtime is refused by the runtime-autostart hook and stalls orchestration on the next runtime restart.",
     ),
 }
 
@@ -385,8 +405,18 @@ TITLES: dict[str, tuple[str, str]] = {
     "environment.git_config": ("Запись в .git/config", "Writing .git/config"),
     "environment.codex_sandbox": ("Песочница Codex", "Codex sandbox"),
     "environment.claude_sandbox": ("Песочница Claude Code", "Claude Code sandbox"),
+    "environment.gemini_sandbox": ("Песочница Gemini CLI", "Gemini CLI sandbox"),
+    "environment.antigravity_sandbox": (
+        "Песочница Antigravity CLI",
+        "Antigravity CLI sandbox",
+    ),
     "environment.codex_uv_cache": ("Кэш uv для Codex", "uv cache for Codex"),
     "environment.claude_uv_cache": ("Кэш uv для Claude Code", "uv cache for Claude Code"),
+    "environment.gemini_uv_cache": ("Кэш uv для Gemini CLI", "uv cache for Gemini CLI"),
+    "environment.antigravity_uv_cache": (
+        "Кэш uv для Antigravity CLI",
+        "uv cache for Antigravity CLI",
+    ),
     "environment.long_paths": ("Длинные пути", "Long paths"),
     "environment.path_length": ("Длина путей", "Path length"),
     "environment.pytest_temp": ("Временный каталог pytest", "pytest temporary directory"),
@@ -407,6 +437,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "tracker.labels": ("Метки трекера", "Tracker labels"),
     "tracker.git_base": ("Базовая ветка Git", "Git base branch"),
     "orchestration.runtime": ("Процесс runtime", "Runtime process"),
+    "orchestration.runtime_build": ("Сборка runtime", "Runtime build"),
     "orchestration.ledger_summary": ("Сводка ledger", "Ledger summary"),
     "orchestration.unfinished_batches": ("Незавершённые batch", "Unfinished batches"),
     "orchestration.blocked_batches": ("Заблокированные batch", "Blocked batches"),

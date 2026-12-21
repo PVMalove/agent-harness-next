@@ -566,6 +566,48 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         self.assertIn(claude_worker.BACKGROUND_TASKS_STOPPED, stderr.getvalue())
 
     @POSIX_ONLY
+    def test_the_worker_foreground_ceiling_follows_the_qa_command_timeout(self) -> None:
+        """#1427: without background tasks a check longer than 600 s needs a higher ceiling."""
+        brief = json.loads(self.brief.read_text())
+        brief["execution"] = {"kind": "process"}
+        self.brief.write_text(json.dumps(brief))
+        (self.repo / ".harness").mkdir(exist_ok=True)
+        (self.repo / ".harness/orchestration.json").write_text(
+            json.dumps({"execution_policy": {"qa_command_timeout_seconds": 2700}})
+        )
+        env_dump = self.bin.parent / "bash-timeout.txt"
+        self.fake_claude(
+            0,
+            after_prompt=(
+                f"Path({str(env_dump)!r}).write_text("
+                "os.environ.get('BASH_MAX_TIMEOUT_MS', ''))\n"
+                "emit({'type': 'result', 'subtype': 'success', 'is_error': False,"
+                " 'result': 'done'})\n"
+            ),
+        )
+
+        self.assertEqual(self.run_adapter(), 0)
+
+        self.assertEqual(env_dump.read_text(), "2700000")
+        self.assertIn("timeout of up to 2700000 ms", self.prompt_dump.read_text())
+
+    def test_the_foreground_ceiling_defaults_to_the_core_qa_command_timeout(self) -> None:
+        from harness.orchestration.core.constants import DEFAULT_EXECUTION_POLICY
+
+        self.assertEqual(
+            claude_worker.DEFAULT_FOREGROUND_TIMEOUT_SECONDS,
+            DEFAULT_EXECUTION_POLICY["qa_command_timeout_seconds"],
+        )
+        self.assertEqual(
+            claude_worker.foreground_timeout_seconds(self.repo),
+            claude_worker.DEFAULT_FOREGROUND_TIMEOUT_SECONDS,
+        )
+        prompt = claude_worker.build_prompt(
+            json.loads(self.brief.read_text()), self.brief, self.repo, self.worktree, "0" * 40
+        )
+        self.assertIn("timeout of up to 3600000 ms", prompt)
+
+    @POSIX_ONLY
     def test_the_worker_hooks_bind_to_its_own_worktree(self) -> None:
         """#1331: an inherited CLAUDE_PROJECT_DIR of the coordinator's checkout is replaced."""
         brief = json.loads(self.brief.read_text())

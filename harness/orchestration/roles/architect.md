@@ -41,6 +41,15 @@ item. When the proposed plan differs from it, set `risks.status: present` and sa
 `approval_policy: auto`, `batch auto-decide` records the risk as accepted. Either accept pins the
 reported plan without a plan file.
 
+When the developer must read files beyond the plan's literal `expected_paths`, the report may add
+`context_seeds: {"paths": [...], "reason": "..."}`. Each path is a literal repository-relative file
+tracked at the dispatch `snapshot_commit` that the Repo Map policy allows; globs, `..` and more than
+`context_package_policy.max_starting_files` unique paths are refused at `report submit`, which names
+the reason. The paths are read inputs, so they need not lie inside `allowed_paths`. After the accept,
+the coordinator builds the developer Context Package on the same snapshot from the literal
+`commit_plan[].expected_paths` followed by `context_seeds.paths`; without `context_seeds` the
+developer reuses the architect package.
+
 Escalate a blocker naming the missing ADR or precedent card when the Context Package lacks one the
 decision needs, rather than reading the repository at large to reconstruct it.
 

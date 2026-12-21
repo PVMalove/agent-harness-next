@@ -24,10 +24,10 @@ from harness.orchestration.core.git_utils import _candidate_commit
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
-    _read_object,
     _repo,
 )
 from harness.orchestration.ledger.ledger_ops import (
+    read_state_record,
     _ledger_lock,
     _load_batch,
     _load_dispatch,
@@ -101,7 +101,7 @@ def _chain_state(root: Path, dispatch_id: str) -> JsonObject:
                 "its report",
             )
         report_path = _records_root(root) / entry["report"]
-        report = _read_object(report_path, "completion report")
+        report = read_state_record(root, report_path, "completion report")
     return {
         "dispatch": dispatch,
         "status": status,

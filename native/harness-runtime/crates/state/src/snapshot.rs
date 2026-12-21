@@ -91,11 +91,17 @@ pub fn create(snapshots: &Path, state: &Path) -> Result<Snapshot> {
     let base = snapshot_name(&at);
     let mut dir = snapshots.join(&base);
     let mut attempt = 1;
-    while dir.exists() {
-        dir = snapshots.join(format!("{base}-{attempt}"));
-        attempt += 1;
+    // Creating the directory is the check: no other process takes the name in between.
+    loop {
+        match fs::create_dir(&dir) {
+            Ok(()) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                dir = snapshots.join(format!("{base}-{attempt}"));
+                attempt += 1;
+            }
+            Err(err) => return Err(err.into()),
+        }
     }
-    fs::create_dir(&dir)?;
     let result = copy_into(&dir, state, &at);
     match result {
         Ok(files) => {

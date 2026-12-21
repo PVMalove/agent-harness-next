@@ -314,7 +314,7 @@ jobs:
   verify-linux-unit:
     name: Linux / Unit
     if: >-
-      always() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
+      !cancelled() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
       ((startsWith(github.base_ref, 'integration/') && needs.verify-light.result == 'success') ||
       (!startsWith(github.base_ref, 'integration/') && needs.lint.result == 'success' && needs.runtime-build.result == 'success'))
     needs: [docs, lint, verify-light, runtime-build]
@@ -329,14 +329,14 @@ jobs:
           targets: &unit-targets >-
             --pytest-target tests/core --pytest-target tests/health
             --pytest-target tests/console --pytest-target tests/reporting
-            --pytest-target tests/test_author
+            --pytest-target tests/test_author --pytest-target tests/fmea
           junit: .harness/.sandboxes/logs/junit-Linux-unit.xml
           requires-runtime: "true"
 
   verify-linux-integration:
     name: Linux / Integration
     if: >-
-      always() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
+      !cancelled() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
       ((startsWith(github.base_ref, 'integration/') && needs.verify-light.result == 'success') ||
       (!startsWith(github.base_ref, 'integration/') && needs.lint.result == 'success' && needs.runtime-build.result == 'success'))
     needs: [docs, lint, verify-light, runtime-build]
@@ -360,7 +360,7 @@ jobs:
   verify-windows-unit:
     name: Windows / Unit
     if: >-
-      always() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
+      !cancelled() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
       ((startsWith(github.base_ref, 'integration/') && needs.verify-light.result == 'success') ||
       (!startsWith(github.base_ref, 'integration/') && needs.lint.result == 'success'))
     needs: [docs, lint, verify-light]
@@ -394,7 +394,7 @@ jobs:
   verify-windows-integration:
     name: Windows / Integration
     if: >-
-      always() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
+      !cancelled() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
       ((startsWith(github.base_ref, 'integration/') && needs.verify-light.result == 'success') ||
       (!startsWith(github.base_ref, 'integration/') && needs.lint.result == 'success'))
     needs: [docs, lint, verify-light]
@@ -417,7 +417,7 @@ jobs:
 
   verify-test-groups:
     # One visible roll-up node for the four platform/type test jobs.
-    if: always() && github.event_name == 'pull_request'
+    if: "!cancelled() && github.event_name == 'pull_request'"
     needs:
       [verify-linux-unit, verify-linux-integration, verify-windows-unit, verify-windows-integration]
     runs-on: ubuntu-latest
@@ -832,7 +832,7 @@ jobs:
     # too, so the job gets a long timeout (ADR 0018).
     needs: [lint, docs, verify-windows-unit, verify-windows-integration]
     if: >-
-      always() && (github.event_name != 'pull_request' || !startsWith(github.base_ref, 'integration/')) &&
+      !cancelled() && (github.event_name != 'pull_request' || !startsWith(github.base_ref, 'integration/')) &&
       needs.docs.result == 'success' &&
       (github.event_name != 'pull_request' || needs.lint.result == 'success')
     name: verify-windows (${{ matrix.part }})
@@ -1000,6 +1000,12 @@ jobs:
       - name: Rust IPC contract tests
         working-directory: native/harness-runtime
         run: cargo test --locked --no-fail-fast -p ipc -p platform-ffi
+      # What the runtime store asks of Windows: a flush by path, the removal of a read-only
+      # archive, the lock of the ledger owner record and the epoch of a store held for a moment.
+      - name: Rust runtime store platform tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: native/harness-runtime
+        run: cargo test --locked --no-fail-fast -p state --test platform
       # The job objects of the supervisor: launch, identity, deadline stop with CTRL_BREAK and
       # TerminateJobObject, and reconcile after a killed runtime. The executions are Python scripts
       # of the `python` set up above. Each step runs after a successful build, whatever failed.
@@ -1027,7 +1033,7 @@ jobs:
   dashboard:
     # One page for the whole run: which jobs passed, which failed, which tests and why. It runs
     # after every other job, whatever their results, and only reads what they leave.
-    if: always()
+    if: "!cancelled()"
     needs:
       [private-terms, docs, lint, rust, runtime-build, parser-bundle, verify-light, verify-test-groups, console-spa, verify, diff-coverage, docker-smoke, fault-injection, repo-map-bundle, verify-windows, runtime-ipc-windows]
     runs-on: ubuntu-latest

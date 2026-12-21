@@ -19,6 +19,11 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
+from harness.git_worktrees import (
+    GIT_TIMEOUT_SECONDS as GIT_TIMEOUT_SECONDS,
+    git_run,
+    registered_worktrees,
+)
 from harness.json_types import JsonObject
 from harness.orchestration import container_executor
 from harness.orchestration.core.constants import (
@@ -28,7 +33,7 @@ from harness.orchestration.core.constants import (
     DispatchState,
 )
 from harness.orchestration.core.state_view import read_with_batches
-from harness.orchestration.ledger.lifecycle import store_is_authority
+from harness.orchestration.ledger.repository import open_state_repository
 from harness.orchestration.runtime_client import (
     RuntimeClient,
     RuntimeClientError,
@@ -48,8 +53,6 @@ LEGACY_TOP_LEVEL_DIRS = LEGACY_STORAGE_DIRS
 _INSTALL_DIR_RE = re.compile(
     rf"[0-9a-f]{{{INSTALL_DIR_HASH_PREFIX}}}-cp[0-9]+-[A-Za-z0-9_]+"
 )
-# Bound of each local git call; generous because `git worktree remove` deletes a whole checkout.
-GIT_TIMEOUT_SECONDS = 300
 # Where the agent application keeps the worktrees it creates itself (Claude Code `EnterWorktree`).
 # `git worktree move` cannot bring one into `.sandboxes/worktrees` inside the agent sandbox (#1180).
 AGENT_WORKTREES = Path(".claude") / "worktrees"
@@ -220,7 +223,7 @@ def sandbox_residue(path: Path) -> bool:
                     return False
     except OSError:
         return False
-    return path.is_dir() and not path.is_symlink()
+    return not path.is_symlink() and path.is_dir()
 
 
 def _raise(error: OSError) -> None:
@@ -252,7 +255,7 @@ def _remove_registered_worktree(checkout: Path, root: Path, path: Path) -> None:
     `.git/worktrees` is read-only (#1180). A runtime that does not serve the operation, and the
     file-ledger epoch, leave the removal to the local git.
     """
-    if store_is_authority(root / "orchestration" / "state"):
+    if open_state_repository(root / "orchestration" / "state").capabilities.uses_runtime_worktree_ops:
         try:
             RuntimeClient(checkout).call(
                 "worktree.remove",
@@ -287,25 +290,8 @@ def remove_worktree(repo: Path, path: Path) -> None:
 
 
 def _git(repo: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Выполнить команду Git в указанном репозитории без возбуждения исключения при ошибке.
-
-    Git, который не запустился или не ответил за GIT_TIMEOUT_SECONDS, даёт неуспешный результат
-    с причиной в stderr: вызывающий код считает состояние неизвестным и ничего не удаляет.
-    """
-    checkout = repo.resolve()
-    argv = ["git", "-c", f"safe.directory={checkout}", "-C", str(checkout), *arguments]
-    try:
-        return subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-            timeout=GIT_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return subprocess.CompletedProcess(argv, 1, "", f"git unavailable: {exc}")
+    """Выполнить команду Git в указанном репозитории без возбуждения исключения при ошибке."""
+    return git_run(repo, *arguments, timeout=GIT_TIMEOUT_SECONDS)
 
 
 def _inside(root: Path, candidate: Path) -> bool:
@@ -379,21 +365,7 @@ def _run_active(path: Path) -> bool:
 
 def _registered_worktrees(repo: Path) -> dict[Path, str | None] | None:
     """Получить зарегистрированные в Git worktree и связанные с ними ветки."""
-    result = _git(repo, "worktree", "list", "--porcelain")
-    if result.returncode != 0:
-        return None
-    entries: dict[Path, str | None] = {}
-    path: Path | None = None
-    branch: str | None = None
-    for line in [*result.stdout.splitlines(), ""]:
-        if line.startswith("worktree "):
-            path = Path(line.removeprefix("worktree ")).resolve()
-        elif line.startswith("branch refs/heads/"):
-            branch = line.removeprefix("branch refs/heads/")
-        elif not line and path is not None:
-            entries[path] = branch
-            path, branch = None, None
-    return entries
+    return registered_worktrees(repo, runner=_git)
 
 
 def _active_worktrees(root: Path) -> set[Path] | None:
@@ -433,7 +405,7 @@ def _read_batches(root: Path) -> dict[str, JsonObject] | _Unread:
     state = root / "orchestration" / "state"
     if not state.exists():
         return {}
-    if store_is_authority(state):
+    if open_state_repository(state).is_runtime_store:
 
         def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
             return read_state(
@@ -797,6 +769,256 @@ def _stale_bundle_installs(bundle_root: Path, min_age_hours: float) -> list[Path
     ]
 
 
+def _plan_runs(
+    root: Path,
+    sandboxes: Path,
+    *,
+    registered: dict[Path, str | None] | None,
+    min_age_hours: float,
+    keep_dispatch_input: Callable[[Path, str, str], bool],
+    remove: list[CleanupItem],
+    skipped: list[dict[str, str]],
+) -> None:
+    """Plan cleanup entries under `.sandboxes/runs` (including `tests` and `qa` subtrees)."""
+    runs_dir = sandboxes / "runs"
+    if not runs_dir.is_dir() or runs_dir.is_symlink():
+        return
+
+    def _process_run_entry(path: Path, is_qa: bool = False) -> None:
+        if path.is_symlink() or not _inside(root, path):
+            skipped.append({"path": str(path), "reason": "not a local directory"})
+        elif path.is_file():
+            if _old_enough(path, min_age_hours):
+                if (
+                    path.parent == runs_dir
+                    and path.name.startswith(f"{REVIEW_CONTEXT_PREFIX}dispatch-")
+                    and path.suffix == ".json"
+                    and keep_dispatch_input(
+                        path,
+                        path.stem.removeprefix(REVIEW_CONTEXT_PREFIX),
+                        "review context",
+                    )
+                ):
+                    return
+                remove.append({"kind": "file", "path": str(path)})
+            else:
+                skipped.append(
+                    {
+                        "path": str(path),
+                        "reason": "active or newer than minimum age",
+                    }
+                )
+        elif path.is_dir():
+            if is_qa and (
+                registered is None
+                or any(tree.is_relative_to(path.resolve()) for tree in registered)
+            ):
+                skipped.append(
+                    {
+                        "path": str(path),
+                        "reason": "registered QA worktree or Git unavailable",
+                    }
+                )
+            elif _run_active(path) or not _old_enough(path, min_age_hours):
+                skipped.append(
+                    {
+                        "path": str(path),
+                        "reason": "active or newer than minimum age",
+                    }
+                )
+            else:
+                remove.append({"kind": "directory", "path": str(path)})
+
+    for entry in sorted(runs_dir.iterdir()):
+        if (
+            not entry.is_symlink()
+            and entry.is_dir()
+            and entry.name in ("tests", "qa")
+            and not (entry / ".active.json").is_file()
+        ):
+            for child in sorted(entry.iterdir()):
+                _process_run_entry(child, is_qa=(entry.name == "qa"))
+        else:
+            _process_run_entry(entry, is_qa=False)
+
+
+def _plan_transit_files(
+    root: Path,
+    sandboxes: Path,
+    *,
+    min_age_hours: float,
+    keep_dispatch_input: Callable[[Path, str, str], bool],
+    remove: list[CleanupItem],
+    skipped: list[dict[str, str]],
+) -> None:
+    """Plan cleanup for transit files in `scratch`, `pr_body`, and `logs`."""
+    inbox = root.parent / AGENT_INBOX_REL
+    for category in ("scratch", "pr_body", "logs"):
+        parent = sandboxes / category
+        if not parent.is_dir() or parent.is_symlink():
+            continue
+        for path in sorted(parent.rglob("*")):
+            if (
+                path.is_file()
+                and _inside(root, path)
+                and _old_enough(path, min_age_hours)
+            ):
+                if (
+                    path.parent == inbox
+                    and path.name.startswith("dispatch-")
+                    and path.suffix == ".json"
+                    and keep_dispatch_input(path, path.stem, "staged report")
+                ):
+                    continue
+                remove.append({"kind": "file", "path": str(path)})
+            elif path.is_file() and _inside(root, path):
+                skipped.append(
+                    {
+                        "path": str(path),
+                        "reason": "active or newer than minimum age",
+                    }
+                )
+
+
+def _plan_legacy_dirs(
+    root: Path,
+    *,
+    min_age_hours: float,
+    remove: list[CleanupItem],
+    skipped: list[dict[str, str]],
+) -> None:
+    """Plan cleanup for legacy top-level directories outside `.sandboxes`."""
+    for name in LEGACY_TOP_LEVEL_DIRS:
+        legacy_dir = root / name
+        if (
+            not legacy_dir.is_dir()
+            or legacy_dir.is_symlink()
+            or not _inside(root, legacy_dir)
+        ):
+            continue
+        if (
+            not _old_enough(legacy_dir, min_age_hours)
+            or _run_active(legacy_dir)
+            or any(_run_active(sub) for sub in legacy_dir.rglob("*") if sub.is_dir())
+        ):
+            skipped.append(
+                {
+                    "path": str(legacy_dir),
+                    "reason": "active or newer than minimum age",
+                }
+            )
+        else:
+            remove.append({"kind": "directory", "path": str(legacy_dir)})
+
+
+def _plan_hard_cache_and_reports(
+    root: Path,
+    sandboxes: Path,
+    *,
+    min_age_hours: float,
+    remove: list[CleanupItem],
+) -> None:
+    """Plan hard-mode cleanup under `.sandboxes/cache` and `.sandboxes/reports`."""
+    for category in ("cache", "reports"):
+        parent = sandboxes / category
+        if not parent.is_dir() or parent.is_symlink():
+            continue
+        for entry in sorted(parent.iterdir()):
+            if (
+                category == "cache"
+                and entry.name == "repo_map"
+                and not entry.is_symlink()
+                and entry.is_dir()
+                and _inside(root, entry)
+            ):
+                results = entry / "results"
+                if (
+                    not results.is_symlink()
+                    and results.is_dir()
+                    and _inside(root, results)
+                ):
+                    remove.append({"kind": "directory", "path": str(results)})
+                bundle_root = entry / "parser_bundle"
+                remove.extend(
+                    {"kind": "directory", "path": str(path)}
+                    for path in _stale_bundle_installs(bundle_root, min_age_hours)
+                )
+                continue
+            if entry.is_file() and _inside(root, entry):
+                remove.append({"kind": "file", "path": str(entry)})
+            elif not entry.is_symlink() and entry.is_dir() and _inside(root, entry):
+                remove.append({"kind": "directory", "path": str(entry)})
+
+
+def _plan_hard_worktrees(
+    checkout: Path,
+    root: Path,
+    sandboxes: Path,
+    *,
+    registered: dict[Path, str | None] | None,
+    records: dict[str, JsonObject] | _Unread,
+    min_age_hours: float,
+    remove: list[CleanupItem],
+    skipped: list[dict[str, str]],
+) -> None:
+    """Plan hard-mode cleanup for managed worktrees and sandbox residues."""
+    worktree_roots = [sandboxes / "worktrees"]
+    if (root / "worktrees").resolve() != (sandboxes / "worktrees").resolve():
+        worktree_roots.append(root / "worktrees")
+    worktree_roots.append(checkout / AGENT_WORKTREES)
+
+    batches = _worktree_batches(root, records)
+    active = _active_paths(batches)
+    for worktrees in worktree_roots:
+        if not worktrees.is_dir() or worktrees.is_symlink():
+            continue
+        if registered is None or isinstance(active, _Unread):
+            skipped.append(
+                {
+                    "path": str(worktrees),
+                    "reason": (
+                        LEDGER_UNAVAILABLE
+                        if registered is None or not isinstance(active, _Unread)
+                        else active.reason
+                    ),
+                }
+            )
+            continue
+        for path, branch in registered.items():
+            if path == checkout or not path.is_relative_to(worktrees.resolve()):
+                continue
+            reason = _worktree_fact(
+                checkout, root, path, branch, active, min_age_hours
+            ).reason
+            batch = None if isinstance(batches, _Unread) else batches.get(path)
+            if reason:
+                kept = {"path": str(path), "reason": reason}
+                if batch is not None:
+                    kept.update(batch_id=batch[0], state=batch[1])
+                skipped.append(kept)
+            else:
+                item: CleanupItem = {
+                    "kind": "worktree",
+                    "path": str(path),
+                    "branch": branch,
+                }
+                if batch is not None:
+                    item["batch_id"], item["state"] = batch
+                remove.append(item)
+        for entry in sorted(worktrees.iterdir()):
+            resolved = entry.resolve()
+            if (
+                resolved in registered
+                or resolved in active
+                or not sandbox_residue(entry)
+            ):
+                continue
+            if holds_mount(entry):
+                skipped.append({"path": str(entry), "reason": SANDBOX_MOUNT})
+            else:
+                remove.append({"kind": "residue", "path": str(entry)})
+
+
 def plan_cleanup(
     repo: Path,
     mode: str,
@@ -851,213 +1073,43 @@ def plan_cleanup(
         skipped.append({"path": str(path), "reason": reason})
         return True
 
-    # 1. Runs: .sandboxes/runs
-    runs_dir = sandboxes / "runs"
-    if runs_dir.is_dir() and not runs_dir.is_symlink():
-
-        def _process_run_entry(path: Path, is_qa: bool = False) -> None:
-            """Классифицировать и обработать запись в директории запусков runs."""
-            if path.is_symlink() or not _inside(root, path):
-                skipped.append({"path": str(path), "reason": "not a local directory"})
-            elif path.is_file():
-                if _old_enough(path, min_age_hours):
-                    if (
-                        path.parent == runs_dir
-                        and path.name.startswith(f"{REVIEW_CONTEXT_PREFIX}dispatch-")
-                        and path.suffix == ".json"
-                        and keep_dispatch_input(
-                            path,
-                            path.stem.removeprefix(REVIEW_CONTEXT_PREFIX),
-                            "review context",
-                        )
-                    ):
-                        return
-                    remove.append({"kind": "file", "path": str(path)})
-                else:
-                    skipped.append(
-                        {
-                            "path": str(path),
-                            "reason": "active or newer than minimum age",
-                        }
-                    )
-            elif path.is_dir():
-                if is_qa and (
-                    registered is None
-                    or any(tree.is_relative_to(path.resolve()) for tree in registered)
-                ):
-                    skipped.append(
-                        {
-                            "path": str(path),
-                            "reason": "registered QA worktree or Git unavailable",
-                        }
-                    )
-                elif _run_active(path) or not _old_enough(path, min_age_hours):
-                    skipped.append(
-                        {
-                            "path": str(path),
-                            "reason": "active or newer than minimum age",
-                        }
-                    )
-                else:
-                    remove.append({"kind": "directory", "path": str(path)})
-
-        for entry in sorted(runs_dir.iterdir()):
-            if (
-                entry.is_dir()
-                and not entry.is_symlink()
-                and entry.name in ("tests", "qa")
-                and not (entry / ".active.json").is_file()
-            ):
-                for child in sorted(entry.iterdir()):
-                    _process_run_entry(child, is_qa=(entry.name == "qa"))
-            else:
-                _process_run_entry(entry, is_qa=False)
-
-    # 2. Transit files in scratch, PR bodies, and logs.
-    inbox = root.parent / AGENT_INBOX_REL
-    for category in ("scratch", "pr_body", "logs"):
-        parent = sandboxes / category
-        if parent.is_dir() and not parent.is_symlink():
-            for path in sorted(parent.rglob("*")):
-                if (
-                    path.is_file()
-                    and _inside(root, path)
-                    and _old_enough(path, min_age_hours)
-                ):
-                    if (
-                        path.parent == inbox
-                        and path.name.startswith("dispatch-")
-                        and path.suffix == ".json"
-                        and keep_dispatch_input(path, path.stem, "staged report")
-                    ):
-                        continue
-                    remove.append({"kind": "file", "path": str(path)})
-                elif path.is_file() and _inside(root, path):
-                    skipped.append(
-                        {
-                            "path": str(path),
-                            "reason": "active or newer than minimum age",
-                        }
-                    )
-
-    # 3. Legacy top-level folders outside .sandboxes: (.cache, test-logs, tmp, reports)
-    for name in LEGACY_TOP_LEVEL_DIRS:
-        legacy_dir = root / name
-        if (
-            legacy_dir.is_dir()
-            and not legacy_dir.is_symlink()
-            and _inside(root, legacy_dir)
-        ):
-            if (
-                not _old_enough(legacy_dir, min_age_hours)
-                or _run_active(legacy_dir)
-                or any(
-                    _run_active(sub) for sub in legacy_dir.rglob("*") if sub.is_dir()
-                )
-            ):
-                skipped.append(
-                    {
-                        "path": str(legacy_dir),
-                        "reason": "active or newer than minimum age",
-                    }
-                )
-            else:
-                remove.append({"kind": "directory", "path": str(legacy_dir)})
-
-    # Hard mode additional cleanups:
+    _plan_runs(
+        root,
+        sandboxes,
+        registered=registered,
+        min_age_hours=min_age_hours,
+        keep_dispatch_input=keep_dispatch_input,
+        remove=remove,
+        skipped=skipped,
+    )
+    _plan_transit_files(
+        root,
+        sandboxes,
+        min_age_hours=min_age_hours,
+        keep_dispatch_input=keep_dispatch_input,
+        remove=remove,
+        skipped=skipped,
+    )
+    _plan_legacy_dirs(
+        root,
+        min_age_hours=min_age_hours,
+        remove=remove,
+        skipped=skipped,
+    )
     if mode == "hard":
-        # 4. Cache & Reports: .sandboxes/cache and .sandboxes/reports
-        for category in ("cache", "reports"):
-            parent = sandboxes / category
-            if parent.is_dir() and not parent.is_symlink():
-                for entry in sorted(parent.iterdir()):
-                    if (
-                        category == "cache"
-                        and entry.name == "repo_map"
-                        and entry.is_dir()
-                        and not entry.is_symlink()
-                        and _inside(root, entry)
-                    ):
-                        results = entry / "results"
-                        if (
-                            results.is_dir()
-                            and not results.is_symlink()
-                            and _inside(root, results)
-                        ):
-                            remove.append({"kind": "directory", "path": str(results)})
-                        bundle_root = entry / "parser_bundle"
-                        remove.extend(
-                            {"kind": "directory", "path": str(path)}
-                            for path in _stale_bundle_installs(
-                                bundle_root, min_age_hours
-                            )
-                        )
-                        continue
-                    if entry.is_file() and _inside(root, entry):
-                        remove.append({"kind": "file", "path": str(entry)})
-                    elif (
-                        entry.is_dir()
-                        and not entry.is_symlink()
-                        and _inside(root, entry)
-                    ):
-                        remove.append({"kind": "directory", "path": str(entry)})
-
-        # 5. Worktrees: .sandboxes/worktrees (and legacy root/worktrees)
-        worktree_roots = [sandboxes / "worktrees"]
-        if (root / "worktrees").resolve() != (sandboxes / "worktrees").resolve():
-            worktree_roots.append(root / "worktrees")
-        worktree_roots.append(checkout / AGENT_WORKTREES)
-
-        batches = _worktree_batches(root, batch_records())
-        active = _active_paths(batches)
-        for worktrees in worktree_roots:
-            if not worktrees.is_dir() or worktrees.is_symlink():
-                continue
-            if registered is None or isinstance(active, _Unread):
-                skipped.append(
-                    {
-                        "path": str(worktrees),
-                        "reason": (
-                            LEDGER_UNAVAILABLE
-                            if registered is None or not isinstance(active, _Unread)
-                            else active.reason
-                        ),
-                    }
-                )
-            else:
-                for path, branch in registered.items():
-                    if path == checkout or not path.is_relative_to(worktrees.resolve()):
-                        continue
-                    reason = _worktree_fact(
-                        checkout, root, path, branch, active, min_age_hours
-                    ).reason
-                    batch = None if isinstance(batches, _Unread) else batches.get(path)
-                    if reason:
-                        kept = {"path": str(path), "reason": reason}
-                        if batch is not None:
-                            kept.update(batch_id=batch[0], state=batch[1])
-                        skipped.append(kept)
-                    else:
-                        item: CleanupItem = {
-                            "kind": "worktree",
-                            "path": str(path),
-                            "branch": branch,
-                        }
-                        if batch is not None:
-                            item["batch_id"], item["state"] = batch
-                        remove.append(item)
-                for entry in sorted(worktrees.iterdir()):
-                    resolved = entry.resolve()
-                    if (
-                        resolved in registered
-                        or resolved in active
-                        or not sandbox_residue(entry)
-                    ):
-                        continue
-                    if holds_mount(entry):
-                        skipped.append({"path": str(entry), "reason": SANDBOX_MOUNT})
-                    else:
-                        remove.append({"kind": "residue", "path": str(entry)})
+        _plan_hard_cache_and_reports(
+            root, sandboxes, min_age_hours=min_age_hours, remove=remove
+        )
+        _plan_hard_worktrees(
+            checkout,
+            root,
+            sandboxes,
+            registered=registered,
+            records=batch_records(),
+            min_age_hours=min_age_hours,
+            remove=remove,
+            skipped=skipped,
+        )
     _plan_containers(checkout, root, remove, skipped, runtime_unavailable=runtime_down)
     return {
         "mode": mode,

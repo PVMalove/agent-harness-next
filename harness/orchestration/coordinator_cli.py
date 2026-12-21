@@ -253,7 +253,9 @@ def build_parser(
         "prepare",
         help="prepare shared directories and build a native coordinator launch command",
     )
-    prepare.add_argument("--runtime", choices=("codex", "claude"), required=True)
+    prepare.add_argument(
+        "--runtime", choices=("codex", "claude", "gemini", "antigravity"), required=True
+    )
     prepare.add_argument(
         "--network-access",
         choices=("disabled", "enabled"),
@@ -1095,6 +1097,18 @@ def build_parser(
     qa_evidence_command.add_argument("--branch", required=True)
     qa_evidence_command.add_argument("--candidate-commit", required=True)
     qa_evidence_command.set_defaults(handler=handlers.qa_evidence)
+    qa_log_command = qa_commands.add_parser(
+        "log",
+        help="read the recorded QA report and sanitised artifact log of any QA dispatch (including failed runs)",
+    )
+    _common(qa_log_command)
+    qa_log_command.add_argument("--dispatch", required=True)
+    qa_log_command.add_argument(
+        "--tail",
+        type=int,
+        help="optional maximum number of trailing lines to return from the QA log",
+    )
+    qa_log_command.set_defaults(handler=handlers.qa_log)
     qa_clear = qa_commands.add_parser("clear-stale-lease")
     _common(qa_clear)
     qa_clear.add_argument("--approved-by", required=True)

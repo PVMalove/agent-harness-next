@@ -1,4 +1,4 @@
-//! The schema of the store, version 7 (`PRAGMA user_version = 7`; ADR 0020, sections 3, 4 and 7).
+//! The schema of the store, version 8 (`PRAGMA user_version = 8`; ADR 0020, sections 3, 4 and 7).
 //!
 //! Version 2 adds the `operations` table of the idempotent writes (ADR 0021, section 4), a
 //! `revision` to every row that a command may change, the denormalised `execution_state` of a
@@ -15,8 +15,9 @@
 //! its receipt, because each command of the run has its own container (ADR 0022, section 3).
 //! Version 7 adds the `dispatch_batch_id` index: a read filtered by batch selects the dispatches of
 //! one batch without scanning the table, and a filtered `dispatch-status` joins through it (ADR
-//! 0020, section 3). A store of version 1 to 6 is upgraded in place by `upgrade` when the runtime
-//! starts or before its first write.
+//! 0020, section 3). Version 8 adds the `record_collection` index: a read of one collection selects
+//! its records without scanning the table. A store of version 1 to 7 is upgraded in place by
+//! `upgrade` when the runtime starts or before its first write.
 //!
 //! One table holds one kind of record. A column named like a field of the legacy record (`state`,
 //! `batch_id`, the risk fields of a batch) carries that field when the field has the type the
@@ -25,17 +26,18 @@
 //! bytes it had. `id` is the file name of the legacy record without `.json`.
 
 use contracts::ErrorCode;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{Map, Value, json};
 
 use crate::audit;
 use crate::authority::{Epoch, STORE_NAME, epoch};
 use crate::error::{Error, Result};
+use crate::open::{Access, BUSY, store_open};
 use crate::store_error::RESTORE_REMEDY;
 use crate::time::iso_now;
 
 /// The schema version this build writes and the newest it serves.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 macro_rules! audit_checkpoint_table {
     () => {
@@ -281,6 +283,9 @@ CREATE TABLE record (
     body_json  TEXT NOT NULL
 ) STRICT;
 
+-- A read of one collection selects its records without scanning the table.
+CREATE INDEX record_collection ON record (collection);
+
 CREATE TABLE artifact (
     path   TEXT PRIMARY KEY,
     bytes  BLOB NOT NULL,
@@ -490,18 +495,21 @@ pub fn upgrade(connection: &mut Connection) -> Result<bool> {
         upgrade_2_to_3(&transaction)?;
     }
     match from {
-        // Version 4 (now 7): the executions of the supervisor; no row of an older store changes.
+        // Version 4 (now 8): the executions of the supervisor; no row of an older store changes.
         ..4 => {
             transaction.execute_batch(executions_table!("executions"))?;
             transaction.execute_batch(executions_triggers!())?;
         }
         4 => rebuild_executions(&transaction, EXECUTIONS_V4_COLUMNS)?,
         5 => rebuild_executions(&transaction, EXECUTIONS_V5_COLUMNS)?,
-        // Version 6 already has the executions in the current shape; version 7 adds the index.
+        // Version 6 already has the executions in the current shape; versions 7 and 8 add indexes.
         _ => {}
     }
     if from < 7 {
         transaction.execute_batch("CREATE INDEX dispatch_batch_id ON dispatch (batch_id);")?;
+    }
+    if from < 8 {
+        transaction.execute_batch("CREATE INDEX record_collection ON record (collection);")?;
     }
     audit::append(
         &transaction,
@@ -543,12 +551,7 @@ pub fn upgrade_store(state: &std::path::Path) -> Result<bool> {
     if !matches!(epoch(state), Epoch::Store(_)) {
         return Ok(false);
     }
-    let mut connection = Connection::open_with_flags(
-        state.join(STORE_NAME),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
+    let mut connection = store_open(&state.join(STORE_NAME), Access::Write, Some(BUSY))?;
     let changed = upgrade(&mut connection)?;
     // An offline repair may have drained WAL before it could publish its intent. Every serve
     // restores the normal journal mode, even when no schema migration was necessary.

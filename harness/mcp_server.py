@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 from collections.abc import Callable
@@ -76,27 +75,14 @@ TOOLS = [
 
 
 def _qa(repo: Path, arguments: JsonObject) -> JsonObject:
-    from harness.orchestration.core.constants import STATE_REL
-    from harness.orchestration.ledger.ledger_ops import command_state
-    from harness.orchestration.workflow.history import (
-        _accepted_qa_for_candidate,
-        _batch_for_ticket_branch,
-    )
+    from harness.orchestration.queries import read_accepted_qa
 
-    candidate = arguments["candidate_commit"]
-    if not (repo / STATE_REL.parent).is_dir():
-        return {"error": {"code": "orchestration_not_installed", "retryable": False}}
-    root = (repo / STATE_REL).resolve()
-    with command_state(argparse.Namespace(repo=str(repo))):
-        batch = _batch_for_ticket_branch(
-            root, arguments["ticket"], arguments["branch"], candidate
-        )
-        report = _accepted_qa_for_candidate(root, batch, candidate)
-    return {
-        "candidate_commit": candidate,
-        "batch_id": batch["batch_id"],
-        "outcome": report["outcome"],
-    }
+    return read_accepted_qa(
+        repo,
+        ticket=arguments["ticket"],
+        branch=arguments["branch"],
+        candidate_commit=arguments["candidate_commit"],
+    )
 
 
 def _repo_map(repo: Path, args: JsonObject) -> JsonObject:
@@ -119,35 +105,14 @@ def _repo_map(repo: Path, args: JsonObject) -> JsonObject:
 
 
 def _context(repo: Path, args: JsonObject) -> JsonObject:
-    from harness.orchestration.core.constants import STATE_REL
-    from harness.orchestration.ledger.ledger_ops import (
-        _load_batch,
-        _load_context_package,
-        command_state,
-    )
-    from harness.orchestration.workflow.history import (
-        _context_package_summary,
-        _validate_batch_integrity,
-        _validate_context_package,
-    )
+    from harness.orchestration.queries import read_context_package
 
-    root = (repo / STATE_REL).resolve()
-    with command_state(argparse.Namespace(repo=str(repo))):
-        batch = _load_batch(root, args["batch_id"])
-        _validate_batch_integrity(root, batch)
-        package = _load_context_package(root, args["package_id"])
-        _validate_context_package(root, batch, package)
-    section = args.get("section", "summary")
-    if section == "full":
-        return package
-    data = (
-        _context_package_summary(package) if section == "summary" else package[section]
+    return read_context_package(
+        repo,
+        batch_id=args["batch_id"],
+        package_id=args["package_id"],
+        section=args.get("section", "summary"),
     )
-    return {
-        "context_package_id": package["context_package_id"],
-        "candidate_commit": package["candidate_commit"],
-        section: data,
-    }
 
 
 def _error(code: int, message: str) -> JsonObject:
@@ -164,6 +129,96 @@ def _tool_result(value: JsonObject, *, error: bool = False) -> JsonObject:
             "isError": error,
         }
     }
+
+
+ToolHandler = Callable[
+    [Path, JsonObject, Callable[[Path], JsonObject]], JsonObject
+]
+
+
+def _handle_inventory(
+    repo: Path, arguments: JsonObject, inventory: Callable[[Path], JsonObject]
+) -> JsonObject:
+    if not set(arguments) <= {"name"}:
+        return _error(-32602, "Unknown tool or invalid arguments")
+    all_artifacts = inventory(repo)
+    result = {
+        key: all_artifacts[key] for key in ("schema_version", "discovery", "skills")
+    }
+    if "name" in arguments:
+        result["skills"] = [
+            skill for skill in result["skills"] if skill["name"] == arguments["name"]
+        ]
+    return _tool_result(result)
+
+
+def _handle_artifacts(
+    repo: Path, arguments: JsonObject, inventory: Callable[[Path], JsonObject]
+) -> JsonObject:
+    if not set(arguments) <= {"kind"}:
+        return _error(-32602, "Unknown tool or invalid arguments")
+    kind = arguments.get("kind")
+    if kind is not None and kind not in KINDS:
+        return _error(-32602, "kind must be discovery, skills, hooks or templates")
+    artifact_result = inventory(repo)
+    if kind:
+        artifact_result = {
+            "schema_version": artifact_result["schema_version"],
+            kind: artifact_result[kind],
+        }
+    return _tool_result(artifact_result)
+
+
+def _handle_repo_map(
+    repo: Path, arguments: JsonObject, _inventory: Callable[[Path], JsonObject]
+) -> JsonObject:
+    if "commit" not in arguments or not set(arguments) <= {"commit", "seed"}:
+        return _error(-32602, "Unknown tool or invalid arguments")
+    if not COMMIT.fullmatch(arguments["commit"]):
+        return _error(-32602, "commit must be a full lowercase Git object ID")
+    return _tool_result(_repo_map(repo, arguments))
+
+
+def _handle_context(
+    repo: Path, arguments: JsonObject, _inventory: Callable[[Path], JsonObject]
+) -> JsonObject:
+    if not {"batch_id", "package_id"} <= set(arguments) <= {
+        "batch_id",
+        "package_id",
+        "section",
+    }:
+        return _error(-32602, "Unknown tool or invalid arguments")
+    if arguments.get("section", "summary") not in CONTEXT_SECTIONS:
+        return _error(-32602, "Unknown Context Package section")
+    return _tool_result(_context(repo, arguments))
+
+
+def _handle_qa(
+    repo: Path, arguments: JsonObject, _inventory: Callable[[Path], JsonObject]
+) -> JsonObject:
+    if arguments.keys() != set(QA_KEYS):
+        return _error(-32602, "Unknown tool or invalid arguments")
+    if not COMMIT.fullmatch(arguments["candidate_commit"]):
+        return _error(
+            -32602, "candidate_commit must be a full lowercase Git object ID"
+        )
+    try:
+        answer = _qa(repo, arguments)
+    except HarnessError:
+        return _tool_result(
+            {"error": {"code": "qa_evidence_unavailable", "retryable": True}},
+            error=True,
+        )
+    return _tool_result(answer, error="error" in answer)
+
+
+_TOOL_HANDLERS: dict[str, ToolHandler] = {
+    INVENTORY: _handle_inventory,
+    ARTIFACTS: _handle_artifacts,
+    REPO_MAP: _handle_repo_map,
+    CONTEXT: _handle_context,
+    QA: _handle_qa,
+}
 
 
 def _request(
@@ -193,59 +248,10 @@ def _request(
         isinstance(value, str) and value.strip() for value in arguments.values()
     ):
         return _error(-32602, "Expected non-empty string arguments")
-    if name == INVENTORY and set(arguments) <= {"name"}:
-        all_artifacts = inventory(repo)
-        result = {
-            key: all_artifacts[key] for key in ("schema_version", "discovery", "skills")
-        }
-        if "name" in arguments:
-            result["skills"] = [
-                skill
-                for skill in result["skills"]
-                if skill["name"] == arguments["name"]
-            ]
-        return _tool_result(result)
-    if name == ARTIFACTS and set(arguments) <= {"kind"}:
-        kind = arguments.get("kind")
-        if kind is not None and kind not in KINDS:
-            return _error(-32602, "kind must be discovery, skills, hooks or templates")
-        artifact_result = inventory(repo)
-        if kind:
-            artifact_result = {
-                "schema_version": artifact_result["schema_version"],
-                kind: artifact_result[kind],
-            }
-        return _tool_result(artifact_result)
-    if (
-        name == REPO_MAP
-        and "commit" in arguments
-        and set(arguments) <= {"commit", "seed"}
-    ):
-        if not COMMIT.fullmatch(arguments["commit"]):
-            return _error(-32602, "commit must be a full lowercase Git object ID")
-        return _tool_result(_repo_map(repo, arguments))
-    if name == CONTEXT and {"batch_id", "package_id"} <= set(arguments) <= {
-        "batch_id",
-        "package_id",
-        "section",
-    }:
-        if arguments.get("section", "summary") not in CONTEXT_SECTIONS:
-            return _error(-32602, "Unknown Context Package section")
-        return _tool_result(_context(repo, arguments))
-    if name == QA and arguments.keys() == set(QA_KEYS):
-        if not COMMIT.fullmatch(arguments["candidate_commit"]):
-            return _error(
-                -32602, "candidate_commit must be a full lowercase Git object ID"
-            )
-        try:
-            answer = _qa(repo, arguments)
-        except HarnessError:
-            return _tool_result(
-                {"error": {"code": "qa_evidence_unavailable", "retryable": True}},
-                error=True,
-            )
-        return _tool_result(answer, error="error" in answer)
-    return _error(-32602, "Unknown tool or invalid arguments")
+    handler = _TOOL_HANDLERS.get(name) if isinstance(name, str) else None
+    if handler is None:
+        return _error(-32602, "Unknown tool or invalid arguments")
+    return handler(repo, arguments, inventory)
 
 
 def _response(

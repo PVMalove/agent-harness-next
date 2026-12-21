@@ -45,10 +45,6 @@ _INLINE_CODE = re.compile(r"`[^`]*`")
 _TRAILING = ".,;:)"
 _HIDDEN_FRONTMATTER = re.compile(r"^disable-model-invocation:\s*true\s*$", re.MULTILINE)
 _IMPLICIT_OFF = re.compile(r"^\s+allow_implicit_invocation:\s*false\s*$")
-_OUTSIDE = {
-    "claude": ("~/.claude/CLAUDE.md", "~/.claude/skills"),
-    "codex": ("~/.agents/skills",),
-}
 
 
 @dataclass(frozen=True)
@@ -328,7 +324,11 @@ def _config(repo: Path, orchestration_enabled: bool) -> _Config:
 
 
 def _outside(adapter: NativeAdapter, home: Path | None) -> Outside:
-    paths = _OUTSIDE.get(adapter.runtime, ())
+    paths = (
+        adapter.start_context.outside_context_paths
+        if adapter.start_context is not None
+        else ()
+    )
     if home is None:
         return Outside(adapter.runtime, paths, None)
     tokens = 0

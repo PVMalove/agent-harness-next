@@ -10,6 +10,7 @@
 //! endpoint is the named pipe `\\\\.\\pipe\\harness-runtime-<repo-id>` and the path hashed is the one
 //! without the `\\\\?\\` prefix.
 
+use std::borrow::Cow;
 use std::env;
 use std::ffi::OsString;
 use std::fmt;
@@ -19,6 +20,8 @@ use std::path::{Path, PathBuf};
 
 use contracts::ErrorCode;
 use sha2::{Digest, Sha256};
+
+use crate::token::lower_hex;
 
 /// A Unix socket path longer than this does not fit `sockaddr_un` on every platform.
 pub const MAX_SOCKET_PATH_BYTES: usize = 100;
@@ -72,7 +75,16 @@ impl fmt::Display for PathError {
     }
 }
 
-impl std::error::Error for PathError {}
+impl std::error::Error for PathError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::NotARepository(_) | Self::SocketPathTooLong { .. } | Self::NoRuntimeDirectory => {
+                None
+            }
+        }
+    }
+}
 
 impl PathError {
     /// The protocol error code that the first `REMEDY:` line of `harness-runtime serve` shows.
@@ -162,25 +174,25 @@ pub(crate) fn canonical(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// The bytes of a path that are hashed: the raw bytes on Unix, UTF-8 on Windows.
-fn path_bytes(path: &Path) -> Vec<u8> {
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        path.as_os_str().as_bytes().to_vec()
+        Cow::Borrowed(path.as_os_str().as_bytes())
     }
     #[cfg(not(unix))]
     {
-        path.to_string_lossy().into_owned().into_bytes()
+        match path.to_string_lossy() {
+            Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
+            Cow::Owned(text) => Cow::Owned(text.into_bytes()),
+        }
     }
 }
 
 /// The first 16 hex digits of the SHA-256 of the path's bytes.
 pub fn repo_id(common_git_dir: &Path) -> String {
     let digest = Sha256::digest(path_bytes(common_git_dir));
-    digest[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    lower_hex(&digest[..8])
 }
 
 /// The IPC endpoint: a Unix socket file in the runtime directory, whose path must fit
@@ -314,6 +326,25 @@ pub fn resolve_paths(repo_root: &Path, env: &Environment) -> Result<RuntimePaths
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_io_path_error_names_its_cause_and_the_others_have_none() {
+        use std::error::Error;
+
+        let io = PathError::Io {
+            path: PathBuf::from("/x"),
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        };
+
+        assert!(io.source().is_some());
+        assert_eq!(io.to_string(), "cannot read /x: permission denied");
+        assert!(PathError::NoRuntimeDirectory.source().is_none());
+        assert!(
+            PathError::NotARepository(PathBuf::from("/x"))
+                .source()
+                .is_none()
+        );
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("hr-paths-{name}-{}", std::process::id()));

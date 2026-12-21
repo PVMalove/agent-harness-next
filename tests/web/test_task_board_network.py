@@ -253,12 +253,23 @@ def test_the_status_change_data_and_job_round_trip(
             assert started["ok"] is True
             job = cast(dict[str, object], started["job"])
             assert job["command_id"] == "board-status" and job["mutating"] is True
-            while not job["done"]:
-                reply = await send(
-                    socket, {"id": "follow", "type": "job.subscribe", "job_id": job["id"], "cursor": 0}
+            output = list(cast(list[dict[str, str]], job["output"]))
+            if not job["done"]:
+                await socket.send_text(
+                    json.dumps(
+                        {
+                            "id": "follow",
+                            "type": "job.subscribe",
+                            "job_id": job["id"],
+                            "cursor": job["cursor"],
+                        }
+                    )
                 )
-                job = cast(dict[str, object], reply["job"])
-            output = cast(list[dict[str, str]], job["output"])
+                while not job["done"]:
+                    reply = json.loads(await socket.receive_text())
+                    assert isinstance(reply, dict) and reply["ok"] is True
+                    job = cast(dict[str, object], reply["job"])
+                    output.extend(cast(list[dict[str, str]], job["output"]))
             assert json.loads("".join(item["text"] for item in output)) == RESULT
             holder = await send(socket, {"id": "hold", "type": "job.start", "command_id": "memory-build"})
             assert holder["ok"] is True

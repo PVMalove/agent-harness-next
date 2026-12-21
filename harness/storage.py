@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 
 SANDBOXES_DIR = ".sandboxes"
+ORCHESTRATION_STATE_REL = Path(".harness/orchestration/state")
 SANDBOX_CATEGORIES = frozenset(
     {"cache", "logs", "scratch", "pr_body", "runs", "reports", "worktrees"}
 )

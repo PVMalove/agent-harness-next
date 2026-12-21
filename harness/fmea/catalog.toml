@@ -634,3 +634,66 @@ detection = "`main()` of `harness/orchestration/coordinator_cli.py` reads `<repo
 recovery = "cd back to the main checkout, the directory that holds the .git directory; read worktree files only by absolute path (rg <pattern> <abs worktree>, git -C <abs worktree>, cargo --manifest-path <abs Cargo.toml>), then repeat the command with --repo ."
 test = "tests/fmea/test_coordinator_repo_recovery.py::test_coordinator_repo_is_linked_worktree_recovers_from_the_main_checkout"
 residual_risk = "commands other than coordinator.py (git, rg, tests) still run in the worktree after a stray cd; only the next coordinator command detects the move."
+
+[[failure_mode]]
+id = "3bd2e19c-11ff-4382-be61-2d1b0adb7311"
+title = "review-retry-no-convergence"
+mode = "Under `approval_policy: auto`, `batch auto-decide` routes every code-review with a warning finding into fix-forward; each fix brings a new defect of the same class, or the delta-review reports a defect in code the fix did not change, so the batch spends the developer retry budget without reaching QA."
+detection = "`review_repeat_stop` in `harness/orchestration/workflow/auto_policy.py` sees a code-review fix-forward after two code-reviews in a row that the policy also retried to fix-forward and records the `budget-exhausted`/`review-retry-repeated` stop; `late_review_stop` sees a delta-review whose findings at or above the retry threshold all name `path:line` references outside the lines the fix-forward changed and records the `no-automatic-route`/`review-late-findings` stop. Both stops carry `fmea` = this id."
+recovery = "show batch auto-report to a human; the human reads the findings history, then rewinds with batch rewind --to architect, accepts the remaining risk with batch decide --decision override-warning, or decides batch decide --decision retry for one more fix-forward; a human decision restarts the count"
+test = "tests/fmea/test_review_retry_recovery.py::test_review_retry_no_convergence_recovers_after_a_human_decision"
+residual_risk = "a genuine sequence of independent defects in the fixes also stops for a human decision; a late finding whose text names no `path:line`, or names a changed line, keeps the fix-forward and spends a developer retry until the repeat stop."
+
+[[failure_mode]]
+id = "19179492-fc75-4fb5-ae75-733de8fe4eb7"
+title = "context-package-precedent-cards-unbounded"
+mode = "The Context Package exceeds `max_package_tokens` and ADR `precedent_cards` dominate the token estimate (largest section or over half of the package budget); the dispatch brief cannot be built."
+detection = "`build_context_package` in `harness/context_builder/context_builder.py` computes the per-section token breakdown (`diff`, `starting_files`, `precedent_cards`, `memory`) on a `max_package_tokens` overflow and raises `ContextPackageError` with `fmea=FmeaId.CONTEXT_PACKAGE_PRECEDENT_CARDS_UNBOUNDED` when non-empty `precedent_cards` dominate."
+recovery = "enable project memory for adr sources (which disables heuristic precedent_cards) or lower max_precedent_cards / precedent_cards_max_tokens in context_package_policy (0 disables cards), then retry"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_precedent_cards_unbounded_recovers_with_bounded_cards"
+residual_risk = "disabling or capping heuristic precedent_cards without a fresh ADR memory index can omit relevant ADRs from the starting brief; roles can still read docs/adr/ on demand."
+
+[[failure_mode]]
+id = "c58581ef-2d7e-40de-a7d8-496df7d3d444"
+title = "gemini-acp-startup-timeout"
+mode = "`gemini_worker.py` timed out waiting for Gemini CLI ACP `initialize` or `session/new` handshake, typically because `~/.gemini/settings.json` enables `tools.sandbox=true` and Gemini CLI stalls pulling or relaunching a missing sandbox image."
+detection = "`AcpClient.receive` in `harness/adapters/gemini_worker.py` raises `AcpTimeoutError` during `initialize` or `session/new` and prints `FMEA: c58581ef-2d7e-40de-a7d8-496df7d3d444 (gemini-acp-startup-timeout)` with the RPC method name and child `stderr` tail."
+recovery = "pass --sandbox=false (or set tools.sandbox=false in ~/.gemini/settings.json / pull the Gemini sandbox image), verify Gemini CLI authentication (GEMINI_API_KEY or gemini OAuth login), and retry the dispatch"
+test = "tests/fmea/test_gemini_acp_startup_timeout_recovery.py::test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled"
+residual_risk = "slow cold starts or network stalls during Gemini CLI initialization can still exceed STARTUP_CHECK_SECONDS even with --sandbox=false."
+
+[[failure_mode]]
+id = "adfd2532-bcd4-46d9-9bf2-5c2c32efa5cc"
+title = "context-package-exceeds-role-budget"
+mode = "dispatch create refuses a role because the Context Package, built up to context_package_policy.max_tokens, exceeds the effective adaptive_continuation_policy.context_limit"
+detection = "`create_dispatch` in `harness/orchestration/workflow/dispatch.py` compares `estimated_tokens` with the effective `adaptive_continuation_policy.context_limit` before brief creation and raises `CoordinatorError` with `fmea=FmeaId.CONTEXT_PACKAGE_EXCEEDS_ROLE_BUDGET`; the message prints both effective ceilings."
+recovery = "set context_package_policy.max_tokens at or below adaptive_continuation_policy.context_limit (or raise adaptive_continuation_policy.context_limit) in the project orchestration config (owner decision) and retry dispatch create on the same batch"
+test = "tests/fmea/test_package_budget_recovery.py::test_context_package_exceeds_role_budget_recovers_with_fitting_policy"
+residual_risk = "a role budget below the package ceiling still forces section indexes for large tickets; worker reads more ranges on demand."
+
+[[failure_mode]]
+id = "d24cc5ef-1c12-45d6-8f35-e5981d6f5b57"
+title = "review-unverifiable-criterion-developer-retry"
+mode = "A code-review marks a definition-of-done criterion unverified because the evidence needs an environment the batch cannot reach (Windows CI, a missing target); auto-decide pauses on review-deferred-evidence before spending a developer-retry budget"
+detection = "`deferred_evidence_stop` in `harness/orchestration/workflow/auto_policy.py` detects a code-review report with `recommendation: accept` whose only blocking criteria or findings are deferred to an unavailable environment (`unverified_reason: environment`) and records a `no-automatic-route` stop (`review-deferred-evidence`) with `fmea=FmeaId.REVIEW_UNVERIFIABLE_CRITERION_DEVELOPER_RETRY.value`"
+recovery = "run batch resume-stop --resume-auto, then record batch decide --decision override-warning with a note naming the deferred environment evidence (for example the CI job that runs on the integration-to-master PR)"
+test = "tests/fmea/test_review_deferred_evidence_recovery.py::test_review_unverifiable_criterion_pauses_before_developer_retry_and_recovers_with_override"
+residual_risk = "the environment-only part of the criterion stays unproven until the CI run on the later PR; a human must track it"
+
+[[failure_mode]]
+id = "1cef9999-d155-440e-8ca6-b922bacf0603"
+title = "verification-route-empty-risk-diff"
+mode = "A follow-up batch created on a branch whose head already carries the change accepts the unchanged candidate through the verification route, then report complete and risk assess refuse it: the diff from branch_start_commit is empty and changed_files must be non-empty"
+detection = "`assess_risk` in `harness/orchestration/workflow/risk.py` checks `_candidate_changed_files(repo, base, candidate)` and raises `CoordinatorError` with `fmea=FmeaId.VERIFICATION_ROUTE_EMPTY_RISK_DIFF` when the diff from `batch_base` is empty; `_continues_a_candidate` in `harness/orchestration/workflow/decisions.py` also compares `snapshot_commit` against `rebase.batch_base(repo, batch)` so new follow-up batches never enter a dead-end verification route"
+recovery = "abandon the follow-up batch and create a superseding batch (batch create --supersedes) so batch_base falls back to the integration base, then run verification, risk, review, QA and publish again"
+test = "tests/fmea/test_verification_route_empty_risk_diff_recovery.py::test_verification_route_empty_risk_diff_recovers_with_superseding_batch"
+residual_risk = "a follow-up batch for an out-of-band commit still cannot register that commit without a superseding batch"
+
+[[failure_mode]]
+id = "b859759a-4b6c-4b96-a11e-b1c9715f6a28"
+title = "antigravity-write-probe-unverified"
+mode = "`antigravity_worker.py` exits during `_run_probe_turn` because the Antigravity CLI probe command failed with a non-zero exit code (for example exit code 127 or Errno 30 Read-only file system under Antigravity terminal sandbox) or ended without printing the write-probe success marker."
+detection = "`_run_probe_turn` in `harness/adapters/antigravity_worker.py` inspects `rawOutput.exit_code`, redacted `tool_call_update` output, `agent_message_chunk` text, observed tool names, and `stopReason`, raises `WriteProbeError`, and prints `FMEA: b859759a-4b6c-4b96-a11e-b1c9715f6a28 (antigravity-write-probe-unverified)` with the redacted diagnostics."
+recovery = "inspect the redacted probe diagnostics (exit_code, tool_output, cli_message), disable Antigravity terminal sandbox or grant write access to the reported worktree, inbox, and .git directories for the selected --agy-bin profile, and retry the dispatch"
+test = "tests/fmea/test_antigravity_write_probe_unverified_recovery.py::test_antigravity_write_probe_unverified_reports_diagnostics_and_recovers"
+residual_risk = "a profile-level Antigravity terminal sandbox or quota refusal in an external --agy-bin wrapper still blocks startup until the operator updates that profile or switches runtime."

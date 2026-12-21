@@ -34,6 +34,18 @@
       "output": 0.0,
       "cache_write_multiplier": 1.0,
       "cache_read_multiplier": 0.1
+    },
+    "gemini-3-pro-preview": {
+      "input": 0.0,
+      "output": 0.0,
+      "cache_write_multiplier": 1.0,
+      "cache_read_multiplier": 0.1
+    },
+    "gemini-3-flash-preview": {
+      "input": 0.0,
+      "output": 0.0,
+      "cache_write_multiplier": 1.0,
+      "cache_read_multiplier": 0.1
     }
   }
 }

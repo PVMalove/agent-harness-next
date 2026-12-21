@@ -319,8 +319,8 @@ def test_budget(repo: Path) -> None:
     (repo / ".harness/standards.json").write_text('{"scale_profile":"highload"}')
     for key, tier, repeats in (
         ("H", "highload", 500),
-        ("P", "production", 350),
-        ("Z", "core", 350),
+        ("P", "production", 250),
+        ("Z", "core", 250),
     ):
         path = rule(repo, key, "developer", tier)
         with path.open("a") as stream:

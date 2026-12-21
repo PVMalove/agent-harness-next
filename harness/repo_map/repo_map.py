@@ -12,18 +12,20 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-# `harness/bin/harness.py` copies this file verbatim into target projects as
-# `.harness/repo_map/repo_map.py`. Alias `harness` to whichever of the two this
-# file actually lives under so this standalone CLI has the same imports in both
-# source and installed layouts. See docs/adr/0001.
-_HARNESS_ROOT: Path = Path(__file__).resolve().parents[1]
-_REPO_ROOT: Path = _HARNESS_ROOT.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-if _HARNESS_ROOT.name != "harness" or not (_HARNESS_ROOT / "__init__.py").is_file():
-    _spec = importlib.machinery.ModuleSpec("harness", None, is_package=True)
-    _spec.submodule_search_locations = [str(_HARNESS_ROOT)]
-    sys.modules["harness"] = importlib.util.module_from_spec(_spec)
+def _bootstrap_standalone_package() -> None:
+    """Alias ``harness`` only when executed as a standalone installed script (`.harness/repo_map/repo_map.py`)."""
+    harness_root: Path = Path(__file__).resolve().parents[1]
+    repo_root: Path = harness_root.parent
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    if harness_root.name != "harness" or not (harness_root / "__init__.py").is_file():
+        spec = importlib.machinery.ModuleSpec("harness", None, is_package=True)
+        spec.submodule_search_locations = [str(harness_root)]
+        sys.modules["harness"] = importlib.util.module_from_spec(spec)
+
+
+if __name__ == "__main__":
+    _bootstrap_standalone_package()
 
 from harness.errors import HarnessError, PolicyError, print_and_exit
 from harness.fmea import triggers
@@ -109,7 +111,12 @@ def _build_map(
             files = parsed.records
             diagnostics = parsed.diagnostics
             edges = build_graph(
-                files, parsed.facts, diagnostics, policy, parsed.extension_grammars
+                files,
+                parsed.facts,
+                diagnostics,
+                policy,
+                parsed.extension_grammars,
+                manifests=parsed.manifests,
             )
     payload: dict[str, object] = {
         "schema_version": 1,
@@ -132,16 +139,21 @@ def _build_map(
             f"--max-tokens={max_tokens} is too small for Repo Map metadata",
             fmea=FmeaId.REPO_MAP_BUDGET_EXCEEDED,
         )
+    rankings = [
+        rank_paths(list(files), edges, sorted(set(seeds) & files.keys()))
+        for seeds in seed_sets
+    ]
     return [
         select_within_budget(
             dict(payload),
-            rank_paths(list(files), edges, sorted(set(seeds) & files.keys())),
+            ranking.ordered,
             files,
             edges,
             diagnostics,
             max_tokens,
+            unreachable=ranking.unreachable,
         )
-        for seeds in seed_sets
+        for ranking in rankings
     ]
 
 

@@ -87,12 +87,34 @@ def _check_multipliers(path: Path, model: object, card: object) -> None:
             ) from exc
 
 
+def _token_components(bucket: JsonObject) -> tuple[int, int, int, int]:
+    """Извлечь (fresh_input, cache_write, cache_read, output) из бакета модели любого runtime."""
+    if (
+        "cache_creation_input_tokens" in bucket
+        or "cache_read_input_tokens" in bucket
+    ):
+        return (
+            int(bucket.get("input_tokens", 0)),
+            int(bucket.get("cache_creation_input_tokens", 0)),
+            int(bucket.get("cache_read_input_tokens", 0)),
+            int(bucket.get("output_tokens", 0)),
+        )
+    cached = int(bucket.get("cached_input_tokens", 0))
+    fresh = max(0, int(bucket.get("input_tokens", 0)) - cached)
+    cache_write = int(bucket.get("cache_write_input_tokens", 0))
+    return (fresh, cache_write, cached, int(bucket.get("output_tokens", 0)))
+
+
 def estimate_cost(
-    claude: JsonObject, codex: JsonObject, rates: JsonObject
+    claude: JsonObject,
+    codex: JsonObject,
+    rates: JsonObject,
+    *extra_sources: JsonObject,
 ) -> JsonObject:
     """Оценить стоимость использования моделей только по переданной тарифной сетке.
 
-    В инструмент не встроены предустановленные цены.
+    В инструмент не встроены предустановленные цены. Поддерживает произвольный набор
+    источников usage с сохранением обратной совместимости вызова `(claude, codex, rates)`.
     """
     if rates.get("status") != "ok":
         return {"status": MISSING, "reason": rates.get("reason", "тариф не настроен")}
@@ -134,24 +156,17 @@ def estimate_cost(
             }
         )
 
-    if claude.get("status") == "ok":
-        for model, bucket in claude["models"].items():
-            price(
-                model,
-                bucket["input_tokens"],
-                bucket["cache_creation_input_tokens"],
-                bucket["cache_read_input_tokens"],
-                bucket["output_tokens"],
-            )
-    if codex.get("status") == "ok":
-        for model, bucket in codex["models"].items():
-            price(
-                model,
-                bucket["input_tokens"] - bucket["cached_input_tokens"],
-                bucket["cache_write_input_tokens"],
-                bucket["cached_input_tokens"],
-                bucket["output_tokens"],
-            )
+    for source in (claude, codex, *extra_sources):
+        if not isinstance(source, dict) or source.get("status") != "ok":
+            continue
+        models = source.get("models")
+        if not isinstance(models, dict):
+            continue
+        for model, bucket in models.items():
+            if not isinstance(bucket, dict):
+                continue
+            fresh, cache_write, cache_read, output = _token_components(bucket)
+            price(model, fresh, cache_write, cache_read, output)
 
     per_model.sort(key=lambda item: item["cost"], reverse=True)
     return {

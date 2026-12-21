@@ -89,12 +89,14 @@ impl Lifetime {
     }
 
     /// Add `key` as an owner, or renew it; `identity` is the process it named, when the runtime
-    /// observed one. A runtime that decided to stop adds nothing.
-    pub fn attach(&self, key: &str, identity: Option<Identity>, now: Instant) {
-        if self.is_exiting() {
-            return;
-        }
+    /// observed one. A runtime that decided to stop adds nothing; the answer is whether the owner
+    /// was added. The check and the insert hold the owners' lock, which the decision to stop holds
+    /// too, so an attach never lands in a runtime that is exiting.
+    pub fn attach(&self, key: &str, identity: Option<Identity>, now: Instant) -> bool {
         let mut owners = self.owners();
+        if self.is_exiting() {
+            return false;
+        }
         let owner = owners.entry(key.to_owned()).or_insert(Owner {
             last_seen: now,
             identity: None,
@@ -103,6 +105,7 @@ impl Lifetime {
         if identity.is_some() {
             owner.identity = identity;
         }
+        true
     }
 
     /// Remove the owner `key`; whether it was one.
@@ -128,7 +131,16 @@ impl Lifetime {
     /// Remove every owner whose process `judge` finds dead or replaced, or that has not attached
     /// for the time to live; the keys removed.
     pub fn sweep_with(&self, now: Instant, judge: &dyn Fn(&Identity) -> Verdict) -> Vec<String> {
-        let mut owners = self.owners();
+        self.sweep_locked(&mut self.owners(), now, judge)
+    }
+
+    /// [`Lifetime::sweep_with`] over the owners whose lock the caller holds.
+    fn sweep_locked(
+        &self,
+        owners: &mut BTreeMap<String, Owner>,
+        now: Instant,
+        judge: &dyn Fn(&Identity) -> Verdict,
+    ) -> Vec<String> {
         let gone: Vec<String> = owners
             .iter()
             .filter(|(_, owner)| {
@@ -147,7 +159,7 @@ impl Lifetime {
 
     /// [`Lifetime::sweep_with`] with the liveness verdict of this runtime.
     pub fn sweep(&self, now: Instant) -> Vec<String> {
-        self.sweep_with(now, &|identity| state::identity::judge(Some(identity)))
+        self.sweep_with(now, &judge)
     }
 
     /// A connection was accepted; the returned guard counts it until it is dropped.
@@ -164,16 +176,19 @@ impl Lifetime {
     /// open and `idle` proves the store idle. The answer `true` is final: the runtime is exiting.
     /// The accept loop asks it on its own thread, so it accepts nothing after the decision. A
     /// connection the kernel queued in the backlog after the decision is closed at exit: the client
-    /// sees `NotRunning` and `ensure` starts a new serve and retries.
+    /// sees `NotRunning` and `ensure` starts a new serve and retries. The owners' lock is held
+    /// from the sweep to the decision, so a concurrent [`Lifetime::attach`] comes before it or
+    /// adds nothing; `idle` runs under that lock.
     pub fn should_exit(&self, now: Instant, idle: impl FnOnce() -> bool) -> bool {
         if !self.owned {
             return false;
         }
+        let mut owners = self.owners();
         if self.is_exiting() {
             return true;
         }
-        self.sweep(now);
-        if !self.owners().is_empty() || self.open_connections() != 0 || !idle() {
+        self.sweep_locked(&mut owners, now, &judge);
+        if !owners.is_empty() || self.open_connections() != 0 || !idle() {
             return false;
         }
         self.exiting.store(true, Ordering::SeqCst);
@@ -181,8 +196,14 @@ impl Lifetime {
     }
 }
 
+/// The liveness verdict of this runtime on the process an owner named.
+fn judge(identity: &Identity) -> Verdict {
+    state::identity::judge(Some(identity))
+}
+
 /// Counts one open connection of a [`Lifetime`].
 #[derive(Debug)]
+#[must_use = "the connection is counted only while the guard lives"]
 pub struct ConnectionGuard(std::sync::Arc<Lifetime>);
 
 impl Drop for ConnectionGuard {
@@ -262,6 +283,45 @@ mod tests {
 
         assert!(lifetime.owner_keys().is_empty());
         assert_eq!(lifetime.describe(&[])["exiting"], true);
+    }
+
+    #[test]
+    fn attach_answers_whether_it_added_the_owner() {
+        let lifetime = Lifetime::owned(DEFAULT_OWNER_TTL);
+        let now = Instant::now();
+
+        assert!(lifetime.attach("s", None, now));
+        assert!(lifetime.release("s"));
+        assert!(lifetime.should_exit(now, || true));
+        assert!(!lifetime.attach("late", None, now));
+        assert!(lifetime.owner_keys().is_empty());
+    }
+
+    /// An attach that races the decision to stop either wins, and the runtime stays, or loses
+    /// and adds nothing: an exiting runtime never holds an owner.
+    #[test]
+    fn an_attach_racing_the_exit_decision_never_leaves_an_owner_in_an_exiting_runtime() {
+        for _ in 0..500 {
+            let lifetime = Arc::new(Lifetime::owned(DEFAULT_OWNER_TTL));
+            let start = Arc::new(std::sync::Barrier::new(2));
+            let attacher = {
+                let lifetime = Arc::clone(&lifetime);
+                let start = Arc::clone(&start);
+                std::thread::spawn(move || {
+                    start.wait();
+                    lifetime.attach("s", None, Instant::now())
+                })
+            };
+            start.wait();
+            while !attacher.is_finished() && !lifetime.should_exit(Instant::now(), || true) {}
+            let attached = attacher.join().unwrap();
+
+            let exiting = lifetime.is_exiting();
+            assert_ne!(attached, exiting, "attached {attached}, exiting {exiting}");
+            if exiting {
+                assert!(lifetime.owner_keys().is_empty());
+            }
+        }
     }
 
     #[test]

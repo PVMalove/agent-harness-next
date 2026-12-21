@@ -665,10 +665,31 @@ def _verify_missing_bwrap(project: Path, test_root: Path) -> None:
         sys.exit("isolated-test-runner: the marker test ran without isolation")
 
 
+def _copy_tree_preserving_symlinks(src: Path, dst: Path) -> None:
+    """Copy a directory tree without `shutil.copytree(..., symlinks=True)` Windows dir-link bugs."""
+    deferred_links: list[tuple[Path, str, bool]] = []
+
+    def _ignore_symlinks(directory: str, names: list[str]) -> list[str]:
+        ignored: list[str] = []
+        src_dir = Path(directory)
+        for name in names:
+            entry = src_dir / name
+            if entry.is_symlink():
+                deferred_links.append((entry.relative_to(src), os.readlink(entry), entry.is_dir()))
+                ignored.append(name)
+        return ignored
+
+    shutil.copytree(src, dst, ignore=_ignore_symlinks)
+    for rel, target, is_dir in deferred_links:
+        link_path = dst / rel
+        link_path.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, link_path, target_is_directory=is_dir)
+
+
 def _verify_control_run(project: Path, test_root: Path) -> None:
     """Without the runner the same attacks change a disposable copy: they are not empty."""
     copy = test_root / "runner_control"
-    shutil.copytree(project, copy, symlinks=True)
+    _copy_tree_preserving_symlinks(project, copy)
     for name, target in ATTACKS.items():
         before = hashlib.sha256((copy / target).read_bytes()).hexdigest()
         run_step(
