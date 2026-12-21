@@ -7,8 +7,8 @@ is written in `harness/VERSION`, `pyproject.toml`, the `CHANGELOG.md` section he
 `vMAJOR.MINOR.PATCH`. `harness/VERSION` is the verifiable version source for CD.
 
 The GitHub workflow [release.yml](https://github.com/PVMalove/agent-harness-next/blob/master/.github/workflows/release.yml) runs on a push to `master`
-and on a push of a tag strictly of the form `vMAJOR.MINOR.PATCH`. For a push to `master` the tag is derived from
-`harness/VERSION`. If that tag already exists, the workflow ends without publishing. Then the job
+or to a release branch `release/**`, and on a push of a tag strictly of the form `vMAJOR.MINOR.PATCH`. For a push to a branch the tag is derived from
+`harness/VERSION`. If that tag already exists, the workflow ends without publishing, so a hotfix merge into `release/X.Y` that does not change the version publishes nothing. Then the job
 `preflight` checks within seconds that the tag equals `harness/VERSION`, and that the section and its categories exist in
 `CHANGELOG.md` (`python scripts/build_release.py --tag vX.Y.Z --check`; the same check can be
 run locally before the merge). After that, all checks of
@@ -16,22 +16,57 @@ run locally before the merge). After that, all checks of
 and no tag are created. A successful run creates the tag on the verified commit (if it does not exist yet) and
 a GitHub Release with two Assets:
 `claude-agent-harness-vX.Y.Z.tar.gz` and `claude-agent-harness-vX.Y.Z.tar.gz.sha256`.
+The Release is marked Latest only when its version is the highest among the published tags:
+a `2.2.4` release after `2.3.0` does not become the latest.
 The Release Notes body is taken from the `[X.Y.Z]` section in `CHANGELOG.md`.
 
 The archive contains `harness/`, `skills/`, `global/`, `global-skills/`, `bin/`, `third_party/`,
 the `native/` sources to build `harness-runtime`, the built web console `harness/console/frontend/dist/`,
 `README.md`, and the license files. `docs/`, `tests/`, and `.github/` are not in the archive.
 
+## Release model
+
+ADR 0053 describes the model. Its basis: a ticket PR never touches the version, and a separate PR releases it.
+
+- **Changelog fragments.** A ticket PR that changes behavior for the user adds the fragment
+  `changelog.d/<issue>.md`: the `bump` level, a Keep a Changelog category and one entry. A ticket PR
+  does not edit `CHANGELOG.md` and does not change the version in `harness/VERSION` and `pyproject.toml`;
+  CI rejects such an edit everywhere except in a release PR. `changelog.d/README.md` describes the
+  fragment format.
+- **Release branches.** A released line `X.Y` gets a protected `release/X.Y` branch on demand: the
+  first hotfix of the line creates it from the latest `vX.Y.Z` tag after a human confirms. Direct
+  commits and pushes to `release/*` are blocked as for `master` and `integration/*`; only a push that
+  creates a `release/X.Y` absent on the remote is allowed.
+- **Hotfix.** A `type::hotfix` ticket goes into `release/X.Y` of the latest released line, and an
+  explicit choice of line allows an older one. A fix already merged into `master` after the line's tag
+  reaches the release branch through a separate hotfix ticket that cherry-picks the commit. A
+  `type::bug` ticket goes into the epic's integration branch.
+- **Rule G1.** After a human confirms, a bug without an epic becomes a child ticket of the epic of its
+  target integration branch, so the epic's integration PR counts it as an ordinary child ticket.
+- **Sync-PR.** The released changes of a release branch return through a chain of Sync-PRs labeled `pr::sync`.
+
 ## Release
 
-1. In the issue branch, change `harness/VERSION` and `pyproject.toml` to one version. Add a
-   `CHANGELOG.md` section `[X.Y.Z]` only with those Keep a Changelog categories that have entries
-   (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, `Breaking Changes`). Do not write empty
-   categories or placeholders; `build_release.py` rejects a category without entries. Run the checks and the
-   usual PR process; the developer does the merge.
-2. After the merge to `master`, the `release` workflow publishes the version automatically: it creates the tag `vX.Y.Z`
-   on the merge commit and the GitHub Release; no manual tag is needed. If the automatic release
-   did not happen, after you fix the cause you can publish the tag by hand on the verified commit:
+A human chooses the moment of release, and one version may collect several tickets.
+
+1. Run `/release` for `master` or `/release --line X.Y` for `release/X.Y`. The skill computes the
+   version: the branch's current version raised by the highest level of its fragments. It shows the
+   version and every fragment and waits for the first confirmation; without fragments it stops.
+2. After the first "yes", the skill creates the ticket "Release vX.Y.Z" (`type::chore`) and its issue
+   branch from the released branch, assembles the fragments into the section `## [X.Y.Z] - <date>`,
+   deletes them and bumps the version in `harness/VERSION` and `pyproject.toml`. The section has no
+   empty categories: `build_release.py` rejects a category without entries.
+3. The skill opens the release PR into the released branch only after a second, separate "yes".
+   The release PR title is exactly the ticket title, "Release vX.Y.Z" ("Выпуск vX.Y.Z" in a `ru`
+   project), with no prefix: the CI changelog check recognizes a release PR only by it and otherwise
+   rejects the `CHANGELOG.md` and version edits. A
+   release PR may be merged only after a full run on its final SHA: the full `/qa-gate` and full CI; a
+   light diff test run and the `ticket-impact` selection never confirm a release. The developer does
+   the merge.
+4. After the merge, the `release` workflow publishes the version automatically: it creates the tag
+   `vX.Y.Z` on the merge commit and the GitHub Release; no manual tag is needed. If the automatic
+   release did not happen, after you fix the cause you can publish the tag by hand on the verified
+   commit of the released branch (for a release branch, replace `master` with `release/X.Y`):
 
    ```bash
    git switch master
@@ -40,7 +75,13 @@ the `native/` sources to build `harness-runtime`, the built web console `harness
    git push origin vX.Y.Z
    ```
 
-3. Wait for the `release` workflow to succeed. Download the Assets on the
+5. After a release of `release/X.Y`, the skill offers a Sync-PR from `release/X.Y` into `master`, and
+   after its merge a Sync-PR from `master` into each open `integration/*` branch. No Sync-PR goes from
+   the release branch directly into an `integration/*` branch, otherwise the same conflicts would be
+   resolved in every branch. Each Sync-PR is opened after a separate confirmation, carries `pr::sync`,
+   carries no `type::*` label and closes no ticket. The next `master` release counts its version from
+   the `harness/VERSION` that the Sync-PR brought.
+6. Wait for the `release` workflow to succeed. Download the Assets on the
    [GitHub Releases](https://github.com/PVMalove/agent-harness-next/releases) page or through the CLI:
 
    ```bash

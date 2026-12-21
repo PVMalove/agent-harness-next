@@ -306,3 +306,36 @@ def test_triage_labels_move_the_epic_to_done() -> None:
     machine = _section(INSTRUCTIONS / "triage-labels.md", "State machine")
     assert "an epic moves from `status::specs` to `status::done`" in machine
     assert "integration PR into `base_branch`" in machine
+
+
+def test_git_workflow_describes_the_release_model() -> None:
+    """#1541: hotfix into `release/X.Y`, G1, fragments, `/release` and the Sync-PR chain."""
+    workflow = _text(INSTRUCTIONS / "git-workflow.md")
+    for rule in (
+        "branches from `release/X.Y` of the latest released line",
+        "**Bug without an epic (G1):**",
+        "adds `changelog.d/<issue>.md`",
+        "is not `base_branch`, `integration/*` or `release/*`",
+        "**Release (`/release [--line X.Y]`):**",
+        "after a second, separate confirmation",
+        "only after a full run on its final SHA",
+        "**Sync-PR (`pr::sync`):**",
+        "never from the release branch directly into an `integration/*` branch",
+    ):
+        assert rule in workflow, rule
+    rule_text = _text(ROOT / "harness/project/rules/git-delivery.md")
+    assert "every `release/*` branch are protected targets" in rule_text
+
+
+def test_triage_labels_define_the_sync_pr_label_and_the_hotfix_target() -> None:
+    """#1541: `pr::sync` carries no `type::*`; `type::hotfix` goes into `release/X.Y`."""
+    labels = _text(INSTRUCTIONS / "triage-labels.md")
+    assert "| `pr::sync` |" in labels
+    assert "It carries no `type::*` label and no closing keyword" in labels
+    assert "it goes into `release/X.Y` of the latest released line" in labels
+
+
+def test_integration_pr_counts_a_g1_bug_as_a_child_and_keeps_the_fragments() -> None:
+    release = _text(REFERENCES / "release.md")
+    assert "changelog fragments reach `base_branch` as they are" in release
+    assert "under rule G1" in release

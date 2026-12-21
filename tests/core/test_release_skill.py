@@ -1,0 +1,249 @@
+"""The /release skill: `release_cut.py plan/apply` over `harness.release` and the SKILL.md contract."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from harness.bin.harness import package_files
+from tests.core.test_developer_skill import _frontmatter, _section
+
+ROOT = Path(__file__).resolve().parents[2]
+SKILL_DIR = ROOT / "skills/first-party/engineering/release"
+RELEASE_CUT = SKILL_DIR / "scripts/release_cut.py"
+
+
+def _fragment(bump: str, category: str, text: str) -> str:
+    return f"---\nbump: {bump}\ncategory: {category}\n---\n\n{text}\n"
+
+
+def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
+    repo = tmp_path / "repo"
+    for relative, content in files.items():
+        target = repo / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    return repo
+
+
+def _run(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(RELEASE_CUT), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+BASE = {
+    "harness/VERSION": "2.2.3\n",
+    "pyproject.toml": '[project]\nname = "demo"\nversion = "2.2.3"\n',
+    "CHANGELOG.md": "# Changelog\n\n## [2.2.3] - 2026-12-01\n\n### Fixed\n\n- Old fix. (#1)\n",
+    ".harness/project.json": json.dumps(
+        {"release": {"version_files": ["harness/VERSION", "pyproject.toml"]}}
+    ),
+}
+
+
+def test_plan_without_fragments_stops_with_nothing_to_release(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, BASE)
+
+    result = _run("plan", "--repo", str(repo))
+
+    assert result.returncode == 1
+    assert "changelog.d" in result.stderr
+    assert result.stdout == ""
+
+
+def test_plan_stops_on_ambiguous_root_version_files_and_names_both(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            "VERSION": "1.0.0\n",
+            "package.json": '{"name": "demo", "version": "1.0.0"}\n',
+            "CHANGELOG.md": "# Changelog\n",
+            "changelog.d/7.md": _fragment("patch", "Fixed", "- Fix. (#7)"),
+        },
+    )
+
+    result = _run("plan", "--repo", str(repo))
+
+    assert result.returncode == 1
+    assert "VERSION" in result.stderr
+    assert "package.json" in result.stderr
+
+
+def test_plan_shows_the_computed_version_and_fragments_without_writing(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            **BASE,
+            "changelog.d/10.md": _fragment("patch", "Fixed", "- **Fix:** Fixed. (#10)"),
+            "changelog.d/12.md": _fragment("minor", "Added", "- **New:** Added. (#12)"),
+        },
+    )
+    before = {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()}
+
+    result = _run("plan", "--repo", str(repo))
+
+    assert result.returncode == 0, result.stderr
+    plan = json.loads(result.stdout)
+    assert plan["current"] == "2.2.3"
+    assert plan["version"] == "2.3.0"
+    assert plan["version_files"] == ["harness/VERSION", "pyproject.toml"]
+    assert plan["changelog"] == "CHANGELOG.md"
+    assert [(item["issue"], item["bump"], item["category"]) for item in plan["fragments"]] == [
+        (10, "patch", "Fixed"),
+        (12, "minor", "Added"),
+    ]
+    assert plan["fragments"][0]["path"] == "changelog.d/10.md"
+    assert plan["fragments"][1]["text"] == "- **New:** Added. (#12)"
+    assert {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()} == before
+
+
+def test_apply_refuses_a_version_that_differs_from_the_plan_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path, {**BASE, "changelog.d/10.md": _fragment("patch", "Fixed", "- Fix. (#10)")})
+    before = {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()}
+
+    result = _run("apply", "--repo", str(repo), "--version", "2.3.0", "--date", "2026-12-21")
+
+    assert result.returncode == 1
+    assert "2.2.4" in result.stderr
+    assert {path: path.read_bytes() for path in repo.rglob("*") if path.is_file()} == before
+
+
+def test_apply_assembles_the_section_removes_fragments_and_bumps_every_version_file(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            **BASE,
+            "changelog.d/10.md": _fragment("patch", "Fixed", "- **Fix:** Fixed. (#10)"),
+            "changelog.d/11.md": _fragment("patch", "Changed", "- **Change:** Changed. (#11)"),
+        },
+    )
+
+    result = _run("apply", "--repo", str(repo), "--version", "2.2.4", "--date", "2026-12-21")
+
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["version"] == "2.2.4"
+    assert report["changed"] == ["CHANGELOG.md", "harness/VERSION", "pyproject.toml"]
+    assert report["removed"] == ["changelog.d/10.md", "changelog.d/11.md"]
+    changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## [2.2.4] - 2026-12-21" in changelog
+    assert changelog.index("## [2.2.4]") < changelog.index("## [2.2.3]")
+    assert "- **Fix:** Fixed. (#10)" in changelog
+    assert not (repo / "changelog.d/10.md").exists()
+    assert (repo / "harness/VERSION").read_text(encoding="utf-8") == "2.2.4\n"
+    assert 'version = "2.2.4"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_apply_stops_on_divergent_version_files_and_lists_their_values(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            **BASE,
+            "pyproject.toml": '[project]\nname = "demo"\nversion = "2.2.2"\n',
+            "changelog.d/10.md": _fragment("patch", "Fixed", "- Fix. (#10)"),
+        },
+    )
+
+    result = _run("apply", "--repo", str(repo), "--version", "2.2.4", "--date", "2026-12-21")
+
+    assert result.returncode == 1
+    assert "harness/VERSION=2.2.3" in result.stderr
+    assert "pyproject.toml=2.2.2" in result.stderr
+    assert (repo / "changelog.d/10.md").exists()
+
+
+SKILL = SKILL_DIR / "SKILL.md"
+
+
+def _skill_text() -> str:
+    return " ".join(SKILL.read_text(encoding="utf-8").split())
+
+
+def test_release_skill_is_explicit_only_and_names_the_line_option() -> None:
+    fields = _frontmatter(SKILL)
+    assert fields["name"] == "release"
+    assert fields["disable-model-invocation"] == "true"
+    assert "--line X.Y" in fields["description"]
+    codex = (SKILL_DIR / "agents/openai.yaml").read_text(encoding="utf-8")
+    assert "allow_implicit_invocation: false" in codex
+
+
+def test_release_shows_the_plan_before_the_first_yes_and_writes_only_after_it() -> None:
+    plan = _section(SKILL, "2. Show the plan")
+    assert "`release_cut.py plan" in plan
+    assert "computed version" in plan
+    assert "every fragment" in plan
+    assert "first confirmation" in plan
+    assert "before any tracker or Git write" in plan
+    ticket = _section(SKILL, "3. Create the release ticket and branch")
+    assert "Only after the first confirmation" in ticket
+    assert "`type::chore`" in ticket
+    assert "`Release vX.Y.Z`" in ticket
+    assert "from the recorded SHA of the released branch" in ticket
+    text = _skill_text()
+    assert text.index("first confirmation") < text.index("gh issue create")
+    assert text.index("gh issue create") < text.index("`release_cut.py apply")
+
+
+def test_release_opens_the_pr_only_after_a_separate_second_yes() -> None:
+    pr = _section(SKILL, "5. Confirm and open the release PR")
+    assert "second, separate confirmation" in pr
+    assert "never merged with the first" in pr
+    assert "`pr::ticket`" in pr and "`type::chore`" in pr
+    text = _skill_text()
+    assert text.index("second, separate confirmation") < text.index("gh pr create")
+
+
+def test_release_pr_title_is_exactly_the_ticket_title_that_ci_recognizes() -> None:
+    pr = _section(SKILL, "5. Confirm and open the release PR")
+    assert "exactly the ticket title" in pr
+    assert "`Выпуск vX.Y.Z`" in pr
+    assert "no prefix" in pr
+    assert "--title 'Release vX.Y.Z'" not in pr
+    assert "--title '<ticket-title>'" in pr
+    assert "--title '<title>' --label pr::ticket" not in pr
+    for page in ("site/docs/skills/release.md", "site/docs/skills/release.en.md"):
+        assert "<ticket-title>" in (ROOT / page).read_text(encoding="utf-8"), page
+    releases_ru = " ".join((ROOT / "site/docs/agents/releases.md").read_text(encoding="utf-8").split())
+    assert "Заголовок PR выпуска в точности совпадает с заголовком тикета" in releases_ru
+    releases_en = " ".join((ROOT / "site/docs/agents/releases.en.md").read_text(encoding="utf-8").split())
+    assert "The release PR title is exactly the ticket title" in releases_en
+
+
+def test_release_requires_a_full_run_on_the_final_sha_before_merge() -> None:
+    full = _section(SKILL, "6. Require the full run before merge")
+    assert "`/qa-gate`" in full
+    assert "full CI" in full
+    assert "final SHA" in full
+    assert "`ticket-impact`" in full
+    assert "must not be merged" in full
+    assert "Never merge" in _skill_text()
+
+
+def test_release_offers_the_sync_pr_chain_after_the_merge_and_the_tag() -> None:
+    sync = _section(SKILL, "7. Offer the Sync-PR chain")
+    assert "`vX.Y.Z` tag exists" in sync
+    assert "into `base_branch`" in sync
+    assert "each open `integration/*` branch" in sync
+    assert "after its merge" in sync
+    assert "`pr::sync`" in sync
+    assert "no `type::*` label" in sync
+    assert "no closing keyword" in sync
+    assert "separate confirmation" in sync
+    assert "never directly into an `integration/*` branch" in sync
+
+
+def test_engineering_suite_ships_the_release_skill_and_its_script() -> None:
+    files = package_files(["engineering-suite"])
+    for relative in ("release/SKILL.md", "release/scripts/release_cut.py"):
+        assert files[f".harness/skills/{relative}"] == (SKILL_DIR.parent / relative).read_bytes()
