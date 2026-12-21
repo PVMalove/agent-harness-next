@@ -102,10 +102,13 @@ default branch, otherwise `Related to #<ID>`.
 Ask the developer for a second, separate confirmation that the branch becomes the release PR; this
 question is never merged with the first. Name the target branch, the version and the final SHA.
 Stop for the answer. After a yes, open the PR into the released branch with the labels `pr::ticket`
-and `type::chore`, one publication command per shell call:
+and `type::chore`, one publication command per shell call. The PR title is exactly the ticket title
+from step 3 (`Release vX.Y.Z`; for `ru`: `Выпуск vX.Y.Z`), with no prefix, type or other text: the
+CI changelog check recognizes a release PR only by this title, and treats a PR with any other title
+as a ticket PR that must not edit the changelog or the version files.
 
-- GitHub: `gh pr create --base <released-branch> --head <branch> --title '<title>' --label pr::ticket --label type::chore --body-file <path>`.
-- GitLab: `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<branch> -f target_branch=<released-branch> -f title='<title>' -f labels='pr::ticket,type::chore' -F description=@<path>`.
+- GitHub: `gh pr create --base <released-branch> --head <branch> --title '<ticket-title>' --label pr::ticket --label type::chore --body-file <path>`.
+- GitLab: `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<branch> -f target_branch=<released-branch> -f title='<ticket-title>' -f labels='pr::ticket,type::chore' -F description=@<path>`.
 
 Delete the body file only after the command succeeds.
 

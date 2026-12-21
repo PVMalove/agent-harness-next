@@ -56,7 +56,10 @@ A human chooses the moment of release, and one version may collect several ticke
    branch from the released branch, assembles the fragments into the section `## [X.Y.Z] - <date>`,
    deletes them and bumps the version in `harness/VERSION` and `pyproject.toml`. The section has no
    empty categories: `build_release.py` rejects a category without entries.
-3. The skill opens the release PR into the released branch only after a second, separate "yes". A
+3. The skill opens the release PR into the released branch only after a second, separate "yes".
+   The release PR title is exactly the ticket title, "Release vX.Y.Z" ("Выпуск vX.Y.Z" in a `ru`
+   project), with no prefix: the CI changelog check recognizes a release PR only by it and otherwise
+   rejects the `CHANGELOG.md` and version edits. A
    release PR may be merged only after a full run on its final SHA: the full `/qa-gate` and full CI; a
    light diff test run and the `ticket-impact` selection never confirm a release. The developer does
    the merge.

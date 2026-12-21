@@ -64,10 +64,10 @@ disable-model-invocation: true
 
 Подготовьте тело по `.harness/instructions/git-workflow.md` §3 в `.harness/.sandboxes/pr_body/pr-body-<ID>-release-vX-Y-Z.md`: версия, собранная секция, результат `/qa-gate` и финальный SHA. Футер — `Closes #<ID>`, если выпускаемая ветка является веткой по умолчанию, иначе `Related to #<ID>`.
 
-Запросите у разработчика второе, отдельное подтверждение, что ветка становится PR выпуска; этот вопрос никогда не объединяется с первым. Назовите целевую ветку, версию и финальный SHA и остановитесь до ответа. После согласия откройте PR в выпускаемую ветку с метками `pr::ticket` и `type::chore`, одной командой публикации на вызов shell:
+Запросите у разработчика второе, отдельное подтверждение, что ветка становится PR выпуска; этот вопрос никогда не объединяется с первым. Назовите целевую ветку, версию и финальный SHA и остановитесь до ответа. После согласия откройте PR в выпускаемую ветку с метками `pr::ticket` и `type::chore`, одной командой публикации на вызов shell. Заголовок PR в точности совпадает с заголовком тикета из шага 3 (`Release vX.Y.Z`; для `ru`: `Выпуск vX.Y.Z`), без префикса, типа и другого текста: проверка changelog в CI узнаёт PR выпуска только по этому заголовку, а PR с любым другим заголовком считает PR тикета, которому запрещено менять changelog и файлы версии.
 
-- GitHub: `gh pr create --base <released-branch> --head <branch> --title '<title>' --label pr::ticket --label type::chore --body-file <path>`.
-- GitLab: `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<branch> -f target_branch=<released-branch> -f title='<title>' -f labels='pr::ticket,type::chore' -F description=@<path>`.
+- GitHub: `gh pr create --base <released-branch> --head <branch> --title '<ticket-title>' --label pr::ticket --label type::chore --body-file <path>`.
+- GitLab: `GITLAB_HOST=<host> glab api projects/<project-id>/merge_requests -X POST -f source_branch=<branch> -f target_branch=<released-branch> -f title='<ticket-title>' -f labels='pr::ticket,type::chore' -F description=@<path>`.
 
 Удаляйте файл тела только после успешной команды.
 
