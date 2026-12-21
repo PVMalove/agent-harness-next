@@ -374,6 +374,70 @@
     },
     {
       "choices": [],
+      "default": true,
+      "description": "Enable local hybrid RAG search over engineering standards.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: включён",
+      "minimum": null,
+      "path": [
+        "standards_rag",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": 5,
+      "description": "Maximum number of standards chunks returned per search query.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: top_k",
+      "minimum": 1,
+      "path": [
+        "standards_rag",
+        "top_k"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 0.75,
+      "description": "Minimum Recall@5 threshold for standards RAG evaluation.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: минимум Recall@5",
+      "minimum": 0,
+      "path": [
+        "standards_rag",
+        "min_recall_at_5"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": 0.5,
+      "description": "Maximum allowed noise ratio for standards RAG evaluation.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: максимум шума",
+      "minimum": 0,
+      "path": [
+        "standards_rag",
+        "max_noise_ratio"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
       "default": null,
       "description": "",
       "file": "orchestration.json",
