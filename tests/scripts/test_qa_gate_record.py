@@ -39,6 +39,10 @@ def python3_only_path(tmp_path: Path) -> str:
 
 
 @pytest.mark.fmea
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="symlinking a venv python.exe without pyvenv.cfg fails on Windows (exit 106)",
+)
 def test_record_hook_writes_the_marker_when_path_offers_only_python3(
     tmp_path: Path,
 ) -> None:
