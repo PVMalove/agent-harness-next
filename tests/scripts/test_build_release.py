@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -135,3 +137,74 @@ def test_release_archive_carries_the_untracked_console_build(tmp_path: Path) -> 
         "harness/console/frontend/dist/index.html",
         "harness/console/frontend/dist/assets/app.js",
     } <= names
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=Release", "-c", "user.email=release@example.invalid", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_check_passes_on_a_release_branch_cut_from_a_release_line(tmp_path: Path) -> None:
+    """[R17] A release branch from release/2.2 with the assembled section passes --check for v2.2.4."""
+    root = Path(__file__).resolve().parents[2]
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "master")
+    for relative, content in {
+        "harness/VERSION": "2.2.3\n",
+        "pyproject.toml": '[project]\nname = "demo"\nversion = "2.2.3"\n',
+        "README.md": "# Agent Harness\n",
+        "CHANGELOG.md": "# Changelog\n\n## [2.2.3] - 2026-12-01\n\n### Fixed\n\n- Old fix. (#1)\n",
+        ".harness/project.json": '{"release": {"version_files": ["harness/VERSION", "pyproject.toml"]}}\n',
+    }.items():
+        (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+        (repo / relative).write_text(content, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "chore: выпуск v2.2.3")
+    _git(repo, "tag", "v2.2.3")
+    _git(repo, "switch", "-q", "-c", "release/2.2", "v2.2.3")
+    for issue, text in ((20, "- **Hotfix A:** Fixed A. (#20)"), (21, "- **Hotfix B:** Fixed B. (#21)")):
+        fragment = repo / "changelog.d" / f"{issue}.md"
+        fragment.parent.mkdir(exist_ok=True)
+        fragment.write_text(f"---\nbump: patch\ncategory: Fixed\n---\n\n{text}\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "fix: два hotfix")
+    _git(repo, "switch", "-q", "-c", "feature/issue-30-release-v2-2-4")
+
+    cut = subprocess.run(
+        [
+            sys.executable,
+            str(root / "skills/first-party/engineering/release/scripts/release_cut.py"),
+            "apply",
+            "--repo",
+            str(repo),
+            "--version",
+            "2.2.4",
+            "--date",
+            "2026-12-21",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cut.returncode == 0, cut.stderr
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "chore: выпуск v2.2.4")
+    (repo / "scripts").mkdir()
+    shutil.copy2(root / "scripts/build_release.py", repo / "scripts/build_release.py")
+
+    check = subprocess.run(
+        [sys.executable, "scripts/build_release.py", "--tag", "v2.2.4", "--check"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert check.returncode == 0, check.stderr
+    assert "v2.2.4: release checks passed" in check.stdout
+    assert "Hotfix A" in release_notes((repo / "CHANGELOG.md").read_text(encoding="utf-8"), "2.2.4")
