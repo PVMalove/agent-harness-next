@@ -400,6 +400,105 @@ The service has its own environment, not the environment of your shell:
   same value. If the shell has no such variable, the runtime and the clients diverge: the client
   looks for the socket in `/tmp/harness-<uid>`.
 
+## 6. Everyday work {#daily-work}
+
+After installation, work goes ticket by ticket: `/implement` or `/fast-implement` brings a ticket to
+a branch, and `/to-pull-requests` opens the PR. The four processes below complement this flow.
+
+### Fixing a bug {#fix-bug}
+
+A bug is fixed through a bugfix batch rather than an ordinary ticket, because its cause has to be
+proved first. The [`/fix-bug`](../skills/fix-bug.md) command works only in a project with the
+`backend-orchestration` opt-in; without it, use `/fast-implement`.
+
+```text
+/fix-bug #<ID>
+/fix-bug #<ID> --target integration=integration/<branch>
+/fix-bug #<ID> --target hotfix
+```
+
+1. **Ticket.** The ticket carries the `type::bug` label (the fix goes to the epic's integration
+   branch) or `type::hotfix` (the fix goes to `release/X.Y` of a released line). `--target`
+   changes the target; the command changes the label, attaches the bug to an epic or creates
+   `release/X.Y` from the line's tag only after your confirmation.
+2. **Diagnostician.** The `diagnostician` role writes a red test that must fail on base. A test
+   that is green on base is rejected.
+3. **Cause.** The developer starts only after the `confirm-cause` decision. The `auto` policy takes
+   it itself when the cause matches; a hotfix always waits for a human.
+4. **Fix.** The developer fixes the code, the `changelog` stage adds a `patch`/`Fixed` fragment,
+   then review, QA and publish follow. `/to-pull-requests --target` opens the PR into the batch
+   target.
+
+If the cause is still unclear, start with [`/diagnosing-bugs`](../skills/diagnosing-bugs.md): it
+builds a red feedback loop and finds the cause before any code change.
+
+### Releasing {#release}
+
+Only a release changes the version and `CHANGELOG.md`, so ticket PRs never conflict on them
+([release model](../agents/releases.md), ADR 0053).
+
+- **A fragment in every PR.** A ticket PR that changes user-visible behavior adds a
+  `changelog.d/<issue>.md` file: a version bump (`major`, `minor`, `patch`), a Keep a Changelog
+  category and one entry. A documentation-only PR needs no fragment. CI rejects a ticket PR
+  without a fragment and a ticket PR that edits `CHANGELOG.md` or the version.
+- **Release.** The [`/release`](../skills/release.md) command releases `base_branch`, and
+  `/release --line X.Y` releases `release/X.Y`. It shows the plan: the current and new version,
+  the version files and every fragment. After the first confirmation it creates the release
+  ticket and branch, assembles the `CHANGELOG.md` section, deletes the fragments and bumps the
+  version. After the second it opens the PR. A human merges the PR, and only after full green CI.
+- **Publication.** After the merge, the publication workflow creates the `vX.Y.Z` tag and the
+  GitHub Release. A release of `release/X.Y` then returns to `base_branch` and the integration
+  branches through Sync-PRs.
+
+The `release` object in `.harness/project.json` sets the version files:
+
+```json
+{
+  "release": {
+    "version_files": ["VERSION", "pyproject.toml"],
+    "changelog": "CHANGELOG.md"
+  }
+}
+```
+
+Without it, the command looks for one version file in the repository root and stops when it finds
+several.
+
+### FMEA and RCA {#fmea-rca}
+
+The harness separates errors with a verified recovery from all others.
+
+- **The [FMEA catalog](../concepts/fmea.md)** stores analyzed failure modes: how a failure shows,
+  how to detect it and how to recover. When an error's output contains the line
+  `FMEA: <guid> (<title>)`, the agent applies the entry's `recovery` and retries the step itself,
+  at most twice.
+- **[Stop and RCA](../concepts/error-stops.md).** An error without an `FMEA:` line, or its third
+  occurrence, is a stop. The agent leaves the work as it is, runs RCA through `/diagnosing-bugs`
+  (up to five evidence-backed "why" steps) and writes a draft to `docs/tasks/rca-<slug>/`. When
+  the root cause is in the harness, the agent files a bug ticket at once and takes the next free
+  ticket of the epic.
+- **A new catalog entry.** The RCA draft proposes an FMEA entry for the harness catalog. The entry
+  enters the catalog together with a recovery test, and after a harness update the same failure
+  no longer stops the agent.
+
+### Engineering standards library {#standards}
+
+The [engineering standards library](../guides/standards-library.md) gives the `architect`,
+`developer` and `code-review` roles one source of rules on architecture, style and code quality for
+Python and C#. The architect relies on it when designing, the developer gets the applicable rules
+in the task's Context Package, and code-review checks the Standards axis against them.
+
+```bash {.ah-code-wrap}
+harness standards rag-install
+harness standards search "error handling and retry"
+harness standards eval
+```
+
+`rag-install` downloads the pinned ONNX embedding model to a local cache; without it, search uses
+only the FTS5 full-text index. The optional `standards_rag` section in `.harness/project.json` sets
+the search options, and `harness health` shows the state of the index and the model
+(`standards.rag`, `standards.rag_model`).
+
 ## Next
 
 - [Workflow](../guides/workflow.md)
