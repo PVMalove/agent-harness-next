@@ -765,6 +765,7 @@ def test_flow_recovery_snapshots_and_monotonic_rewind(
     dev_snap = batch["flow_contract"]["profiles"]["dev"]["snapshot"]
     snap_dir = repo / ".harness/.sandboxes/resource-snapshots" / dev_snap
     (snap_dir / "skills/alpha").chmod(0o755)
+    (snap_dir / "skills/alpha/SKILL.md").chmod(0o644)
     (snap_dir / "skills/alpha/SKILL.md").unlink()
     with pytest.raises(CoordinatorError, match="not intact"):
         flow_execution.verify_recovery_snapshots(repo, batch)

@@ -192,6 +192,17 @@ def test_container_review_starts_with_focus_and_can_read_the_pinned_package(
     runtime = None
     try:
         repo = fixture.repo
+        adapter = repo / ".harness/adapters/claude_worker.py"
+        adapter.parent.mkdir(parents=True)
+        source_adapters = Path(__file__).resolve().parents[2] / "harness/adapters"
+        for name in (
+            adapter.name,
+            "worker_common.py",
+            "worker_write_probe.py",
+            "skill_session.py",
+            "worktree_profile_lock.py",
+        ):
+            shutil.copyfile(source_adapters / name, adapter.parent / name)
         fixture.state_dir = repo / STATE_REL
         seed_file_ledger(fixture.state_dir)
         batch = fixture._create_batch()["batch_id"]
@@ -207,17 +218,6 @@ def test_container_review_starts_with_focus_and_can_read_the_pinned_package(
         config["access_policy"] = policy()
         config["extensions"] = {"runtime_access": "docker"}
         (repo / ".harness/orchestration.json").write_text(json.dumps(config))
-        adapter = repo / ".harness/adapters/claude_worker.py"
-        adapter.parent.mkdir(parents=True)
-        source_adapters = Path(__file__).resolve().parents[2] / "harness/adapters"
-        for name in (
-            adapter.name,
-            "worker_common.py",
-            "worker_write_probe.py",
-            "skill_session.py",
-            "worktree_profile_lock.py",
-        ):
-            shutil.copyfile(source_adapters / name, adapter.parent / name)
         engine = ScriptedEngine(tmp_path / "engine", "podman")
         engine.update(lambda state: state["images"].update({WORKER_TAG: WORKER_BARE}))
         assert migrate(repo).returncode == 0
