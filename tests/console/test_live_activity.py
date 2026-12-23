@@ -6,14 +6,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import cast
 
+import pytest
+
+from harness.console.backend.api.protocol.steps import replies as step_replies
+from harness.console.backend.application.events import JournalPage
 from harness.console.backend.application.live_steps import (
     EXECUTION_AFTER_END_SECONDS,
     EXECUTION_SECONDS,
     LiveSteps,
 )
+from harness.console.backend.application.worker_steps import WorkerStepsQuery
 from harness.console.backend.domain.events import BatchFacts, Observation, compact, diff
 from harness.console.backend.domain.live_steps import (
     RosterDispatch,
@@ -28,11 +34,16 @@ from harness.console.backend.domain.worker_steps import (
     select_source,
 )
 from harness.console.backend.infrastructure.orchestration_reader import _observation
-from harness.console.backend.infrastructure.worker_steps import read_execution_summary
+from harness.console.backend.infrastructure.worker_steps import (
+    read_execution_summary,
+    read_worker_log,
+)
+from harness.orchestration.core.constants import STATE_REL
 from harness.orchestration.ledger.lifecycle import JsonObject
 from harness.orchestration.worker_observation import (
     QA_STAGE_STRIDE,
     QA_TAIL_LINES,
+    qa_commands_dir,
     read_qa_stage_steps,
 )
 
@@ -321,6 +332,124 @@ def test_a_container_qa_run_has_stages_and_a_host_run_says_why_it_has_none() -> 
     assert (page.reason, page.structure) == ("qa_on_host", "unavailable")
     stages = page_from_reading("dispatch-q", {"source": "stages", "state": "waiting"})
     assert (stages.source, stages.structure) == ("stages", "available")
+
+
+def test_steps_subscribe_does_not_fail_with_collect_failed_when_qa_partial_record_is_renamed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reproduces #1608: during a container QA run, `qa::runner::write_record` creates
+    `NNN.json.partial` and atomically renames it to `NNN.json`. When that rename happens between
+    `entry.is_file()` and `entry.stat()` in `read_qa_stage_steps`, `steps.subscribe` must keep
+    streaming stage steps instead of failing with `collect_failed` (`FileNotFoundError`)."""
+    dispatch: JsonObject = {
+        "dispatch_id": "dispatch-q",
+        "batch_id": "batch-1",
+        "role": "qa",
+        "resolved_runtime": "antigravity",
+        "qa_execution": {"supervisor": "harness-runtime"},
+    }
+    status: JsonObject = {"dispatch_id": "dispatch-q", "state": "working", "attempt": 1}
+    commands, reason = qa_commands_dir(tmp_path / STATE_REL, dispatch, status)
+    assert commands is not None and reason is None
+    commands.mkdir(parents=True)
+    (commands / "gate-1.stdout.log").write_text("test ok\n", encoding="utf-8")
+    partial = commands / "000.json.partial"
+    final = commands / "000.json"
+    partial.write_text(
+        json.dumps(
+            {
+                "index": 0,
+                "stage_id": "gate-1",
+                "result": "ran",
+                "exit_code": 0,
+                "domain": None,
+                "duration_ms": 1500,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    real_stat = Path.stat
+    renamed = False
+
+    def stat_with_rename(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        nonlocal renamed
+        result = real_stat(self, follow_symlinks=follow_symlinks)
+        if not renamed and self == partial:
+            renamed = True
+            os.replace(partial, final)
+        return result
+
+    monkeypatch.setattr(Path, "stat", stat_with_rename)
+
+    view: dict[str, object] = {
+        "store": "file",
+        "batches": {
+            "batch-1": {
+                "ticket": "#1608",
+                "state": "active",
+                "dispatches": [["dispatch-q", "qa", "working"]],
+                "decisions": 0,
+            }
+        },
+        "dispatch_states": {"dispatch-q": "working"},
+        "qa_outcomes": {},
+        "qa_attempts": {},
+    }
+
+    class _Journal:
+        async def ensure_started(self) -> None:
+            return None
+
+        def read_after(self, position: int, limit: int) -> JournalPage | None:
+            del position, limit
+            return JournalPage(
+                journal_id="0123456789abcdef",
+                floor=0,
+                head=0,
+                events=[],
+                view=view,
+                available=True,
+            )
+
+    workers = WorkerStepsQuery(
+        tmp_path,
+        facts=lambda _repo, dispatch_id: (
+            WorkerFacts(dispatch_id, dispatch, status)
+            if dispatch_id == "dispatch-q"
+            else None
+        ),
+        log=read_worker_log,
+        checkpoints=lambda _repo, _facts: [],
+    )
+
+    async def _no_sleep(_seconds: float) -> None:
+        await asyncio.sleep(0)
+
+    feed = LiveSteps(
+        _Journal(),
+        workers,
+        now=lambda: "2026-12-23T13:00:00+00:00",
+        live_states={"working"},
+        sleep=_no_sleep,
+    )
+
+    async def _collect() -> list[dict[str, object]]:
+        stream = step_replies(json.dumps({"id": "1", "type": "steps.subscribe"}), feed)
+        try:
+            first = json.loads(await anext(stream))
+            second = json.loads(await anext(stream))
+            return [cast(dict[str, object], first), cast(dict[str, object], second)]
+        finally:
+            await stream.aclose()
+
+    roster, second = asyncio.run(_collect())
+
+    assert roster["ok"] is True and roster["kind"] == "roster"
+    assert second["ok"] is True, second.get("error")
+    assert second["kind"] == "steps"
+    steps = cast(list[dict[str, object]], second["steps"])
+    assert any(step["kind"] == "stage" and step["text"] == "gate-1" for step in steps)
 
 
 # -- what the runtime observes of an execution -----------------------------------------------
