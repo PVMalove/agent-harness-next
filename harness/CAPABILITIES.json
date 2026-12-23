@@ -95,6 +95,9 @@
     "extends": "engineering-suite",
     "resources": [
       "orchestration",
+      "resource_snapshots.py",
+      "worktree_profiles.py",
+      "worktree_skills.py",
       "diagnostics.py",
       "public_metadata.py",
       "configuration_schema.py",

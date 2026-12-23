@@ -99,7 +99,7 @@ from harness.orchestration.ledger.repository import (
 )
 from harness.orchestration.ledger.recovery_chain import terminal
 from harness.orchestration.workflow import approval as approvals
-from harness.orchestration.workflow import supersede
+from harness.orchestration.workflow import flow_execution, supersede
 from harness.orchestration.workflow.batch_progress import batch_progress
 from harness.orchestration.workflow.preserved_progress import PRESERVED_REWIND_REMEDY
 from harness.orchestration.workflow.approval import (
@@ -571,8 +571,19 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     developer_commands, review_commands = _batch_verification_commands(
         config, allowed_paths
     )
+    batch_id = f"batch-{uuid.uuid4()}"
+    project_snapshot = getattr(config, "project_snapshot", None)
+    if not isinstance(project_snapshot, dict):
+        project_snapshot = core_config._project(repo)
+    pinned_flow = flow_execution.pin_flow_contract(
+        repo,
+        batch_id,
+        getattr(args, "flow", None),
+        config=config,
+        project_snapshot=project_snapshot,
+    )
     record: JsonObject = {
-        "batch_id": f"batch-{uuid.uuid4()}",
+        "batch_id": batch_id,
         "created_at": utils._now(),
         "base_commit": pinned_base,
         "integration_ref": integration_ref.strip()
@@ -608,6 +619,13 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         "risk_escalations": [],
         "risk_reassessment_required": False,
     }
+    if pinned_flow is not None:
+        flow_contract, flow_state = pinned_flow
+        record["flow_contract"] = flow_contract
+        record["flow_state"] = flow_state
+        next_action = flow_execution.stage_next_action(record)
+        if next_action is not None:
+            record["next_action"] = next_action
     if getattr(args, "writer_role", None) is not None:
         record["writer_role"] = writer_role
     # Frozen like the command lists, and only when configured: a legacy batch keeps its shape.
@@ -620,51 +638,61 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
         record["repo_map_policy"] = (
             repo_map_policy if isinstance(repo_map_policy, dict) else {}
         )
-    _reject_sensitive(record, "batch")
-    ledger = LifecycleLedger(root)
     try:
-        # Before the snapshot of the runtime: a refused batch leaves nothing behind.
-        ledger.refuse_new_project(repo)
-    except LedgerError as exc:
-        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-    _store_runtime_snapshot(
-        root, _runtime_snapshot_root(repo).parent, record["harness_runtime_sha256"]
-    )
-    with _ledger_lock(ledger):
+        _reject_sensitive(record, "batch")
+        ledger = LifecycleLedger(root)
         try:
-            ledger.ensure()
+            # Before the snapshot of the runtime: a refused batch leaves nothing behind.
+            ledger.refuse_new_project(repo)
         except LedgerError as exc:
             raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
-        _safe_id(record["batch_id"], "batch")
-        _reject_duplicate_work(
-            root, record["ticket"], record["branch"], record["worktree"]
+        _store_runtime_snapshot(
+            root, _runtime_snapshot_root(repo).parent, record["harness_runtime_sha256"]
         )
-        audit = (
-            supersede.attach(repo, root, record, *superseded)
-            if superseded is not None
-            else None
-        )
-        _write_record(
-            ledger,
-            PlanRecord.from_dict(
-                {
-                    **{field: record[field] for field in PLAN_FIELDS},
-                    "goal": record["goal"],
-                    **({"writer_role": writer_role} if "writer_role" in record else {}),
-                    # The link is immutable: integrity compares it with the batch's own copy.
-                    **(
-                        {"supersedes": record["supersedes"]}
-                        if "supersedes" in record
-                        else {}
-                    ),
-                }
-            ),
-        )
-        _write_record(ledger, BatchRecord.from_dict(record))
-        if audit is not None:
-            # The supersede decision is stored on a batch transition audit record, as every
-            # `batch decide` decision is; the planned batch itself does not change.
-            _replace_record(ledger, BatchRecord.from_dict(record), decision=audit)
+        with _ledger_lock(ledger):
+            try:
+                ledger.ensure()
+            except LedgerError as exc:
+                raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+            _safe_id(record["batch_id"], "batch")
+            _reject_duplicate_work(
+                root, record["ticket"], record["branch"], record["worktree"]
+            )
+            audit = (
+                supersede.attach(repo, root, record, *superseded)
+                if superseded is not None
+                else None
+            )
+            _write_record(
+                ledger,
+                PlanRecord.from_dict(
+                    {
+                        **{field: record[field] for field in PLAN_FIELDS},
+                        "goal": record["goal"],
+                        **({"writer_role": writer_role} if "writer_role" in record else {}),
+                        # The link is immutable: integrity compares it with the batch's own copy.
+                        **(
+                            {"supersedes": record["supersedes"]}
+                            if "supersedes" in record
+                            else {}
+                        ),
+                        **(
+                            {"flow_contract": record["flow_contract"]}
+                            if "flow_contract" in record
+                            else {}
+                        ),
+                    }
+                ),
+            )
+            _write_record(ledger, BatchRecord.from_dict(record))
+            if audit is not None:
+                # The supersede decision is stored on a batch transition audit record, as every
+                # `batch decide` decision is; the planned batch itself does not change.
+                _replace_record(ledger, BatchRecord.from_dict(record), decision=audit)
+    except BaseException:
+        if pinned_flow is not None:
+            flow_execution.release_flow_pins(repo, record)
+        raise
     return record
 
 

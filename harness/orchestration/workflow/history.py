@@ -1117,6 +1117,9 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
                 "batch record is incomplete",
                 remedy="restore the batch record so it has every required field, or run 'ledger clean'",
             )
+    from harness.orchestration.workflow import flow_execution
+
+    flow_execution.validate_flow_batch(batch, plan)
     # A batch planned before explicit scopes existed has no allowed_paths on either record and was
     # bounded by its zone; both stay valid. A scope present on both records must be identical.
     if (

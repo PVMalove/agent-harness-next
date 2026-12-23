@@ -360,6 +360,10 @@ def build_parser(
     create.add_argument(
         "--architect-confirmed-at", help="time of the --carry-architect confirmation"
     )
+    create.add_argument(
+        "--flow",
+        help="named flow from .harness/flows.json to pin for this batch (defaults to default_flow when the file exists)",
+    )
     create.set_defaults(handler=handlers.create_batch)
     batch_preflight = batch_commands.add_parser(
         "preflight", help="reject an oversized ticket before creating a batch"

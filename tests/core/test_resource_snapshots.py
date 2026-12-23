@@ -545,3 +545,36 @@ def test_the_listing_marks_a_corrupted_snapshot(main: Path, worktree: Path) -> N
     assert answer["snapshots"] == [
         {"id": held.name, "status": "corrupted", "holders": [f"worktree:{admin_dir(worktree).name}"]}
     ]
+
+
+def test_prepare_and_pin_profiles_returns_relative_links_and_pins_holder(
+    main: Path,
+) -> None:
+    from harness import flows, resource_snapshots
+
+    two_profiles(main)
+    config, problems = flows.load_config(main)
+    assert not problems and config is not None
+    digest = hashlib.sha256(worktree_profile_lock.canonical_json(config)).hexdigest()
+
+    pinned = resource_snapshots.prepare_and_pin_profiles(
+        main,
+        ["work", "other"],
+        holder="batch-00000000-0000-4000-8000-000000000001",
+        config=config,
+        flows_sha256=digest,
+    )
+
+    assert set(pinned) == {"work", "other"}
+    for entry in pinned.values():
+        assert isinstance(entry["snapshot"], str) and len(entry["snapshot"]) == 64
+        for target in entry["links"].values():
+            assert not Path(target).is_absolute()
+    held = resource_snapshots.references(main)
+    for entry in pinned.values():
+        assert "run:batch-00000000-0000-4000-8000-000000000001" in held[entry["snapshot"]]
+    resource_snapshots.release(main, "batch-00000000-0000-4000-8000-000000000001")
+    assert all(
+        "run:batch-00000000-0000-4000-8000-000000000001" not in holders
+        for holders in resource_snapshots.references(main).values()
+    )

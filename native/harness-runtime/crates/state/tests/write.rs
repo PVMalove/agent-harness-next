@@ -1879,3 +1879,27 @@ fn evidence_of_a_deleting_batch_is_never_deleted() {
         assert_eq!(code(&error), ErrorCode::InvariantViolation, "{path}");
     }
 }
+
+#[test]
+fn replacing_a_batch_cannot_add_remove_or_mutate_flow_contract() {
+    let repo = cut_over("flow-contract-immutable");
+    let path = format!("batches/{BATCH}.json");
+    let (mut added, revision) = stored(&repo, &path).unwrap();
+    added.insert(
+        "flow_contract".to_owned(),
+        json!({"schema_version": 1, "flow_name": "default"}),
+    );
+
+    let err = write(
+        &repo.state(),
+        &request(
+            "op-add-flow",
+            Some(BATCH),
+            Some(revision),
+            json!([{"op": "replace", "path": path, "expected_revision": revision, "content": canonical(&Value::Object(added))}]),
+        ),
+    )
+    .unwrap_err();
+
+    assert_eq!(code(&err), ErrorCode::InvariantViolation);
+}
