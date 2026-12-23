@@ -1524,7 +1524,7 @@ def autopilot_policy_problems(value: object) -> list[str]:
     for int_field in ("max_fix_chain_steps", "veto_breaker_threshold"):
         if int_field in value and value[int_field] is not None:
             item = value[int_field]
-            if not _is_int(item) or cast(int, item) < 1:
+            if not _is_int(item) or item < 1:
                 problems.append(
                     f"orchestration autopilot_policy.{int_field} must be a positive integer (>= 1)"
                 )
