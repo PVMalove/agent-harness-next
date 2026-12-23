@@ -807,3 +807,122 @@ def test_check_worktree_branch_name_accepts_only_the_release_line_form(
         hook="check-worktree-branch-name.sh",
     )
     assert result.returncode == code, result.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"git push origin --delete {ISSUE_BRANCH}",
+        f"git push origin -d {ISSUE_BRANCH}",
+        f"git push origin :{ISSUE_BRANCH}",
+        f"git push --delete origin {ISSUE_BRANCH}",
+        f"git push origin {ISSUE_BRANCH}",
+        f"git push origin HEAD:{ISSUE_BRANCH}",
+        f"git push origin HEAD:refs/heads/{ISSUE_BRANCH}",
+        f"git push origin {ISSUE_BRANCH} feature/issue-2-other",
+        f"git push -o ci.skip origin {ISSUE_BRANCH}",
+        f"git push origin +refs/heads/{ISSUE_BRANCH}",
+    ],
+)
+def test_explicit_unprotected_push_refspecs_pass_from_protected_checkout(
+    direct_commits: ModuleType, tmp_path: Path, command: str
+) -> None:
+    repo = _repo(tmp_path, "master")
+    assert direct_commits.block_reason(command, repo, repo) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push",
+        "git push origin",
+        "git push -u origin",
+        "git push origin HEAD",
+        "git push origin @",
+        "git push origin :",
+        "git push origin HEAD:",
+        "git push -o ci.skip origin",
+        "git push --push-option ci.skip origin",
+        "git push --receive-pack /bin/cat origin",
+        "git push --exec /bin/cat origin",
+        "git push --repo origin",
+        f"git push origin {ISSUE_BRANCH} HEAD",
+        "git commit -m change",
+        f"git push origin {ISSUE_BRANCH} && git commit -m change",
+    ],
+)
+def test_implicit_push_and_commit_stay_blocked_from_protected_checkout(
+    direct_commits: ModuleType, tmp_path: Path, command: str
+) -> None:
+    repo = _repo(tmp_path, "master")
+    assert "запрещён" in direct_commits.block_reason(command, repo, repo)
+
+
+@pytest.mark.parametrize("checkout", ["master", ISSUE_BRANCH])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin --delete master",
+        "git push origin -d master",
+        "git push origin :master",
+        "git push origin :refs/heads/master",
+        "git push origin HEAD:master",
+        "git push origin -- master",
+        "git push origin --delete main",
+        "git push origin HEAD:main",
+        "git push origin --delete develop",
+        "git push origin HEAD:develop",
+        "git push origin --delete integration/existing",
+        "git push origin :integration/existing",
+        "git push origin HEAD:integration/existing",
+        f"git push origin --delete {RELEASE_BRANCH}",
+        f"git push origin :{RELEASE_BRANCH}",
+        f"git push origin HEAD:{RELEASE_BRANCH}",
+        "git push origin --delete release/next",
+        "git push origin HEAD:release/next",
+        f"git push origin {ISSUE_BRANCH} master",
+        f"git push origin {ISSUE_BRANCH} --delete master",
+        "git push --all origin",
+        "git push origin --branches",
+        "git push --mirror origin",
+        "git push origin 'refs/heads/*:refs/heads/*'",
+    ],
+)
+def test_protected_ref_delete_or_update_stays_blocked(
+    direct_commits: ModuleType, tmp_path: Path, checkout: str, command: str
+) -> None:
+    repo = _repo(tmp_path, checkout)
+    harness_dir = repo / ".harness"
+    harness_dir.mkdir()
+    (harness_dir / "project.json").write_text(
+        json.dumps({"base_branch": "develop"}), encoding="utf-8"
+    )
+    _with_origin(tmp_path, repo, "integration/existing", RELEASE_BRANCH)
+    reason = direct_commits.block_reason(command, repo, repo)
+    assert "запрещён" in reason, (checkout, command, reason)
+
+
+def test_missing_integration_branch_creation_still_passes_from_master(
+    direct_commits: ModuleType, tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path, "master")
+    _with_origin(tmp_path, repo)
+    assert (
+        direct_commits.block_reason("git push origin HEAD:integration/new", repo, repo)
+        == ""
+    )
+
+
+def test_block_direct_master_allows_explicit_delete_and_blocks_protected_delete(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path, "master")
+    allowed = _direct_master(
+        _exec_payload(repo, command=f"git push origin --delete {ISSUE_BRANCH}"), repo
+    )
+    assert allowed.returncode == 0, allowed.stderr
+    blocked = _direct_master(
+        _exec_payload(repo, command="git push origin --delete master"), repo
+    )
+    assert blocked.returncode == 2, blocked.stderr
+    assert "master" in blocked.stderr
