@@ -339,3 +339,34 @@ def test_integration_pr_counts_a_g1_bug_as_a_child_and_keeps_the_fragments() -> 
     release = _text(REFERENCES / "release.md")
     assert "changelog fragments reach `base_branch` as they are" in release
     assert "under rule G1" in release
+
+
+def test_github_pr_links_ticket_in_development_via_add_close_issue_references() -> None:
+    """#1610: GitHub PRs link the ticket in Development via `addCloseIssueReferences`."""
+    skill_step6 = _step(PR_SKILL, 6)
+    assert "addCloseIssueReferences" in skill_step6
+    assert "gh api graphql" in skill_step6
+    assert "issueId" in skill_step6
+    assert "pullRequestIds" in skill_step6
+    assert "--json id" in skill_step6
+    assert "Development" in skill_step6
+    assert "warning" in skill_step6.lower()
+    assert (
+        skill_step6.index("gh pr create")
+        < skill_step6.index("addCloseIssueReferences")
+        < skill_step6.index("6a.")
+    )
+
+    workflow_step1 = _step(INSTRUCTIONS / "git-workflow.md", 1)
+    assert (
+        "GitHub then lists the ticket in the Development section of every PR from that branch, "
+        "whatever its target"
+    ) not in workflow_step1
+    assert "gh issue develop" in workflow_step1
+    assert "addCloseIssueReferences" in workflow_step1
+
+    workflow_step6 = _step(INSTRUCTIONS / "git-workflow.md", 6)
+    assert "addCloseIssueReferences" in workflow_step6
+    assert workflow_step6.index("gh pr create") < workflow_step6.index("addCloseIssueReferences")
+    assert "Related to #<ID>" in workflow_step6
+
