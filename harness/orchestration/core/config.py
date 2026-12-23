@@ -26,13 +26,23 @@ from harness.orchestration import extensions
 from harness.orchestration.config_boundary import inspect_configuration
 from harness.orchestration.contract import (
     APPROVAL_POLICIES,
+    AUTO_PILOT_TTY_PROBLEM,
     AUTO_TTY_PROBLEM,
     COMMUNICATION_POLICY_FIELDS,
+    DEFAULT_AUTOPILOT_BUDGET_CEILING,
+    DEFAULT_AUTOPILOT_PLATFORM_BREAKER,
+    DEFAULT_AUTOPILOT_POLICY,
+    DEFAULT_LOGGING_FILE_SINK,
+    DEFAULT_LOGGING_OVERRIDES,
+    DEFAULT_LOGGING_SQLITE_SINK,
     EFFORT_LEVELS,
     HUMAN_APPROVAL_GATES,
+    LOGGING_ENRICH_FIELDS,
     ROLE_CONTRACT_STEMS,
     ContractError,
+    autopilot_policy_problems,
     load_role_manifest,
+    logging_problems,
     qa_gate_commands,
     reject_sensitive,
     resolve_assignment,
@@ -565,8 +575,8 @@ def _approval_policy(config: JsonObject) -> str:
     policy = config.get("approval_policy", "manual_all")
     if policy not in APPROVAL_POLICIES:
         raise CoordinatorError(
-            "approval_policy must be manual_all, milestone, low_risk or auto",
-            remedy="set approval_policy to 'manual_all', 'milestone', 'low_risk' or 'auto' in the project orchestration config",
+            "approval_policy must be manual_all, milestone, low_risk, auto or auto_pilot",
+            remedy="set approval_policy to 'manual_all', 'milestone', 'low_risk', 'auto' or 'auto_pilot' in the project orchestration config",
         )
     if policy == "auto" and _human_approval_gate(config) == "tty":
         # `auto` approves by policy, `tty` demands a human on a terminal: no step could ever run.
@@ -574,7 +584,117 @@ def _approval_policy(config: JsonObject) -> str:
             AUTO_TTY_PROBLEM,
             remedy="set human_approval_gate to 'trusted', or choose an approval_policy other than 'auto'",
         )
+    if policy == "auto_pilot" and _human_approval_gate(config) == "tty":
+        raise CoordinatorError(
+            AUTO_PILOT_TTY_PROBLEM,
+            remedy="set human_approval_gate to 'trusted', or choose an approval_policy other than 'auto_pilot'",
+        )
     return cast(str, policy)
+
+
+def _autopilot_policy(config: JsonObject) -> JsonObject:
+    """Strictly validate ``autopilot_policy`` and fill omitted fields with documented defaults."""
+    if "autopilot_policy" in config:
+        problems = autopilot_policy_problems(config["autopilot_policy"])
+        if problems:
+            raise CoordinatorError(
+                "; ".join(problems),
+                remedy="fix autopilot_policy in .harness/orchestration.json",
+            )
+    raw = config.get("autopilot_policy")
+    authored = cast(JsonObject, raw) if isinstance(raw, dict) else {}
+    raw_breaker = authored.get("platform_breaker")
+    breaker = {
+        **DEFAULT_AUTOPILOT_PLATFORM_BREAKER,
+        **(cast(JsonObject, raw_breaker) if isinstance(raw_breaker, dict) else {}),
+    }
+    raw_ceiling = authored.get("budget_ceiling")
+    ceiling = {
+        **DEFAULT_AUTOPILOT_BUDGET_CEILING,
+        **(cast(JsonObject, raw_ceiling) if isinstance(raw_ceiling, dict) else {}),
+    }
+    triggers = authored.get("auto_accept_risk_triggers", [])
+    return {
+        "profile": authored.get("profile", DEFAULT_AUTOPILOT_POLICY["profile"]),
+        "on_ticket_failure": authored.get(
+            "on_ticket_failure", DEFAULT_AUTOPILOT_POLICY["on_ticket_failure"]
+        ),
+        "auto_accept_risk_triggers": list(cast(list[str], triggers)),
+        "max_fix_chain_steps": authored.get(
+            "max_fix_chain_steps", DEFAULT_AUTOPILOT_POLICY["max_fix_chain_steps"]
+        ),
+        "veto_breaker_threshold": authored.get(
+            "veto_breaker_threshold", DEFAULT_AUTOPILOT_POLICY["veto_breaker_threshold"]
+        ),
+        "platform_breaker": breaker,
+        "final_pr_mode": authored.get(
+            "final_pr_mode", DEFAULT_AUTOPILOT_POLICY["final_pr_mode"]
+        ),
+        "budget_ceiling": ceiling,
+    }
+
+
+def _logging_config(config: JsonObject) -> JsonObject:
+    """Strictly validate ``logging`` and fill omitted fields with Serilog-style defaults."""
+    if "logging" in config:
+        problems = logging_problems(config["logging"])
+        if problems:
+            raise CoordinatorError(
+                "; ".join(problems),
+                remedy="fix logging in .harness/orchestration.json",
+            )
+    raw = config.get("logging")
+    authored = cast(JsonObject, raw) if isinstance(raw, dict) else {}
+    raw_min = authored.get("minimum_level")
+    min_level = cast(JsonObject, raw_min) if isinstance(raw_min, dict) else {}
+    raw_override = min_level.get("override")
+    override = {
+        **DEFAULT_LOGGING_OVERRIDES,
+        **(cast(JsonObject, raw_override) if isinstance(raw_override, dict) else {}),
+    }
+    raw_write_to = authored.get("write_to")
+    write_to = cast(JsonObject, raw_write_to) if isinstance(raw_write_to, dict) else {}
+    raw_file = write_to.get("file")
+    file_sink = {
+        **DEFAULT_LOGGING_FILE_SINK,
+        **(cast(JsonObject, raw_file) if isinstance(raw_file, dict) else {}),
+    }
+    raw_sqlite = write_to.get("sqlite")
+    sqlite_sink = {
+        **DEFAULT_LOGGING_SQLITE_SINK,
+        **(cast(JsonObject, raw_sqlite) if isinstance(raw_sqlite, dict) else {}),
+    }
+    enrich = authored.get("enrich")
+    return {
+        "minimum_level": {
+            "default": min_level.get("default", "Information"),
+            "override": override,
+        },
+        "enrich": list(
+            cast(list[str], enrich) if isinstance(enrich, list) else LOGGING_ENRICH_FIELDS
+        ),
+        "redact_secrets": authored.get("redact_secrets", True),
+        "redirect_in_tui": authored.get("redirect_in_tui", True),
+        "write_to": {
+            "file": file_sink,
+            "sqlite": sqlite_sink,
+        },
+    }
+
+
+def resolve_log_level(config: JsonObject, source_context: str) -> str:
+    """Resolve the effective Serilog log level for ``source_context`` by longest segment prefix."""
+    logging_cfg = _logging_config(config)
+    minimum = cast(JsonObject, logging_cfg["minimum_level"])
+    overrides = cast(dict[str, str], minimum["override"])
+    best_prefix: str | None = None
+    for prefix in overrides:
+        if source_context == prefix or source_context.startswith(prefix + "."):
+            if best_prefix is None or len(prefix) > len(best_prefix):
+                best_prefix = prefix
+    if best_prefix is not None:
+        return overrides[best_prefix]
+    return cast(str, minimum["default"])
 
 
 def _resolve_assignment(

@@ -261,6 +261,9 @@ def test_the_defaults_and_groups_of_the_inventory() -> None:
         "worktree.session_network_access": "disabled",
         "dispatch.purpose": "work",
         "config.approval_policy": "manual_all",
+        "config.autopilot_profile": "prod",
+        "config.autopilot_on_ticket_failure": "stop",
+        "config.autopilot_final_pr_mode": "draft",
         "config.human_approval_gate": "trusted",
         "config.auto_retry_min_severity": "info",
         "role.transport": "in-process",
@@ -314,6 +317,7 @@ def test_the_fields_that_drive_no_automatic_decision() -> None:
         "diagnostic.severity",
         "attention.event_kind",
         "config.communication_language",
+        "config.logging_enrich_field",
         "assignment.effort",
         "extension.kind",
         "context_package.role",
@@ -795,6 +799,18 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
     "config.approval_policy": {
         "contract.APPROVAL_POLICIES": contract.APPROVAL_POLICIES
     },
+    "config.autopilot_profile": {
+        "contract.AUTOPILOT_PROFILES": contract.AUTOPILOT_PROFILES
+    },
+    "config.autopilot_on_ticket_failure": {
+        "contract.AUTOPILOT_ON_TICKET_FAILURE": contract.AUTOPILOT_ON_TICKET_FAILURE
+    },
+    "config.autopilot_final_pr_mode": {
+        "contract.AUTOPILOT_FINAL_PR_MODES": contract.AUTOPILOT_FINAL_PR_MODES
+    },
+    "config.logging_enrich_field": {
+        "contract.LOGGING_ENRICH_FIELDS": contract.LOGGING_ENRICH_FIELDS
+    },
     "config.human_approval_gate": {
         "contract.HUMAN_APPROVAL_GATES": contract.HUMAN_APPROVAL_GATES
     },
@@ -902,6 +918,17 @@ SCHEMA_BINDINGS = {
     "/properties/access_policy/properties/roles/propertyNames": "pipeline.role",
     "/properties/access_policy/properties/operations/propertyNames": "access.operation",
     "/properties/approval_policy": "config.approval_policy",
+    "/properties/autopilot_policy/properties/profile": "config.autopilot_profile",
+    "/properties/autopilot_policy/properties/on_ticket_failure": (
+        "config.autopilot_on_ticket_failure"
+    ),
+    "/properties/autopilot_policy/properties/auto_accept_risk_triggers/items": (
+        "risk.trigger"
+    ),
+    "/properties/autopilot_policy/properties/final_pr_mode": (
+        "config.autopilot_final_pr_mode"
+    ),
+    "/properties/logging/properties/enrich/items": "config.logging_enrich_field",
     "/properties/human_approval_gate": "config.human_approval_gate",
     "/properties/tool_policy/properties/modes/propertyNames": "role.mode",
     "/properties/repo_map_policy/properties/tier": _TIER,
@@ -1402,6 +1429,21 @@ CONFIG_VALUES: dict[str, tuple[str, Setter, str]] = {
         "config.approval_policy",
         _at("approval_policy"),
         "orchestration approval_policy",
+    ),
+    "autopilot_policy profile": (
+        "config.autopilot_profile",
+        _at("autopilot_policy", "profile"),
+        "orchestration autopilot_policy.profile",
+    ),
+    "autopilot_policy on_ticket_failure": (
+        "config.autopilot_on_ticket_failure",
+        _at("autopilot_policy", "on_ticket_failure"),
+        "orchestration autopilot_policy.on_ticket_failure",
+    ),
+    "autopilot_policy final_pr_mode": (
+        "config.autopilot_final_pr_mode",
+        _at("autopilot_policy", "final_pr_mode"),
+        "orchestration autopilot_policy.final_pr_mode",
     ),
     "human_approval_gate": (
         "config.human_approval_gate",
