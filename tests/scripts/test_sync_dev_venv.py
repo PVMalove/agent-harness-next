@@ -92,7 +92,8 @@ def test_an_own_venv_keeps_an_installed_optional_group(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     site = main / ".harness" / ".venv" / "lib" / "python3.12" / "site-packages"
-    (site / "onnxruntime-1.22.1.dist-info").mkdir(parents=True)
+    for dist_info in ("numpy-2.2.6.dist-info", "onnxruntime-1.22.1.dist-info"):
+        (site / dist_info).mkdir(parents=True)
     uv_log = tmp_path / "uv.log"
 
     result = run(main, uv_log)

@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from harness.configuration import read_config_json
+from harness.dependency_groups import group_args, installed_optional_groups
 
 from ..context import HealthContext
 from ..model import CheckResult, Fix
@@ -471,52 +472,9 @@ def is_harness_source_repo(repo: Path) -> bool:
     return isinstance(project, dict) and project.get("name") == HARNESS_PROJECT_NAME
 
 
-_REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-def _normalize_dist_name(name: str) -> str:
-    return re.sub(r"[-_.]+", "_", name).lower()
-
-
-def installed_optional_groups(repo: Path, venv: Path) -> list[str]:
-    """Необязательные группы зависимостей, хотя бы один пакет которых уже стоит в venv (#1598).
-
-    `uv sync --locked` без `--group` считает пакеты такой группы лишними, поэтому установленная
-    группа (например, `standards-rag`) проверяется и синхронизируется вместе с `dev`.
-    """
-    try:
-        import tomllib
-
-        data = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))
-    except (ImportError, OSError, ValueError):
-        return []
-    groups = data.get("dependency-groups")
-    if not isinstance(groups, dict):
-        return []
-    site_dirs = [*venv.glob("lib/python*/site-packages"), venv / "Lib" / "site-packages"]
-    installed = {
-        _normalize_dist_name(entry.name.split("-", 1)[0])
-        for site in site_dirs
-        for entry in site.glob("*.dist-info")
-    }
-    kept: list[str] = []
-    for group, requirements in groups.items():
-        if group == "dev" or not isinstance(requirements, list):
-            continue
-        names = {
-            _normalize_dist_name(match.group(0))
-            for requirement in requirements
-            if isinstance(requirement, str) and (match := _REQUIREMENT_NAME.match(requirement))
-        }
-        if names & installed:
-            kept.append(str(group))
-    return kept
-
-
 def _dev_sync_command(groups: list[str]) -> str:
     """Сформировать команду синхронизации dev-окружения для текущей платформы."""
-    group_args = [arg for group in groups for arg in ("--group", group)]
-    sync = shlex.join(["uv", "sync", "--locked", *group_args])
+    sync = shlex.join(["uv", "sync", "--locked", *group_args(groups)])
     if os.name == "nt":
         return f"$env:UV_PROJECT_ENVIRONMENT='.harness\\.venv'; {sync}"
     return f"UV_PROJECT_ENVIRONMENT=.harness/.venv {sync}"
@@ -541,8 +499,7 @@ def check_dev_environment(context: HealthContext) -> CheckResult:
         )
     venv = context.repo / DEV_VENV_REL
     groups = installed_optional_groups(context.repo, venv)
-    group_args = [arg for group in groups for arg in ("--group", group)]
-    argv = [executable, "sync", "--locked", *group_args, "--check"]
+    argv = [executable, "sync", "--locked", *group_args(groups), "--check"]
     if not context.online:
         argv.append("--offline")
     env = dict(os.environ, UV_PROJECT_ENVIRONMENT=str(venv))

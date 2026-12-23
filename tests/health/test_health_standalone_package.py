@@ -20,6 +20,7 @@ _FILE_RESOURCES = (
     "storage.py",
     "token_estimator.py",
     "configuration.py",
+    "dependency_groups.py",
     "configuration_schema.py",
     "skill_profiles.py",
     "context_budget.py",
