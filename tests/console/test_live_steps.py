@@ -904,3 +904,49 @@ def test_an_unavailable_ledger_leaves_the_count_unknown_and_asks_again() -> None
 
     assert {entry.commits for entry in first} == {None}
     assert asked == ["batch-1", "batch-1"]
+
+
+def test_steps_subscribe_logs_redacted_exception_details_on_collect_failed(
+    caplog: object,
+) -> None:
+    import json
+    import logging
+
+    import pytest
+
+    from harness.console.backend.api.protocol.steps import replies
+
+    assert isinstance(caplog, pytest.LogCaptureFixture)
+
+    class FailingFeed:
+        async def subscribe(self) -> AsyncGenerator[RosterItem | StepsItem, None]:
+            if False:
+                yield  # pragma: no cover
+            raise RuntimeError("boom token=super-secret-value")
+
+    async def _run() -> dict[str, object]:
+        stream = replies(
+            json.dumps({"id": "req-42", "type": "steps.subscribe"}),
+            cast(LiveSteps, FailingFeed()),
+        )
+        try:
+            return cast(dict[str, object], json.loads(await anext(stream)))
+        finally:
+            await stream.aclose()
+
+    with caplog.at_level(
+        logging.ERROR, logger="harness.console.backend.api.protocol.steps"
+    ):
+        reply = asyncio.run(_run())
+
+    assert reply["ok"] is False
+    assert reply["error"] == {
+        "code": "collect_failed",
+        "message": "RuntimeError",
+    }
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert "req-42" in message
+    assert "RuntimeError" in message
+    assert "super-secret-value" not in message
+    assert "<redacted>" in message

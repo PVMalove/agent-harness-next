@@ -1077,4 +1077,19 @@ describe("the trash icon of a batch header (#1355)", () => {
     sessionTab("События");
     expect(rows()).toEqual(["lint", "line one", "line two", "lint: pass · exit 0 · 0.5 s"]);
   });
+
+  test("shows the error type next to collect_failed when steps.subscribe fails", () => {
+    const { socket, id } = renderActivity();
+    act(() =>
+      socket.reply({
+        v: 1,
+        id,
+        type: "steps.subscribe",
+        ok: false,
+        error: { code: "collect_failed", message: "FileNotFoundError" },
+      }),
+    );
+    const alert = document.querySelector('[role="alert"][data-code="collect_failed"]') as HTMLElement;
+    expect(alert.textContent).toContain("Поток шагов не получен: collect_failed (FileNotFoundError)");
+  });
 });

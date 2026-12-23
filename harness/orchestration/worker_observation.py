@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import os
 import re
+import stat
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -523,10 +524,31 @@ def _stage_tail(path: Path, start: int) -> tuple[list[str], int]:
     return lines[-QA_TAIL_LINES:], begin + end + 1
 
 
+def _qa_stage_mtimes(directory: Path) -> list[float]:
+    """Modification times of regular files in a QA commands directory, tolerating concurrent renames."""
+    times: list[float] = []
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return times
+    for entry in entries:
+        try:
+            info = entry.stat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            times.append(info.st_mtime)
+    return times
+
+
 def _running_stage(directory: Path, finished: set[str]) -> str | None:
     """The stage whose stdout log exists but whose command has no record yet; the newest."""
     running: list[tuple[float, str]] = []
-    for entry in directory.glob("*.stdout.log"):
+    try:
+        entries = list(directory.glob("*.stdout.log"))
+    except OSError:
+        return None
+    for entry in entries:
         stage = entry.name[: -len(".stdout.log")]
         if stage not in finished:
             try:
@@ -581,7 +603,7 @@ def read_qa_stage_steps(path: Path, offset: int, budget: int) -> JsonObject:
             lines, end = _stage_tail(directory / f"{running}.stdout.log", position - 1)
             steps.extend({"kind": "output", "text": line} for line in lines)
             position = end + 1
-    times = [entry.stat().st_mtime for entry in directory.iterdir() if entry.is_file()]
+    times = _qa_stage_mtimes(directory)
     age = max(0, int(time.time() - max(times))) if times else None
     return _step_page(
         "stages",
