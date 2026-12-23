@@ -333,6 +333,36 @@ for line in sys.stdin:
     assert not any("hidden" in e.get("text", "") for e in events)
 
 
+def test_format_tool_summary_and_extract_tool_output_cover_all_shapes(tmp_path: Path) -> None:
+    inside = tmp_path / "src" / "app.py"
+    inside.parent.mkdir(parents=True)
+    inside.write_text("x = 1\n", encoding="utf-8")
+
+    # Shell command, relative path inside worktree, query/pattern, title fallback, empty.
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"CommandLine": "git status"}}, "run_command", tmp_path
+    ) == "git status"
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"Path": str(inside)}}, "read_file", tmp_path
+    ) == "src/app.py"
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"Query": "needle"}}, "grep_search", tmp_path
+    ) == "needle"
+    assert antigravity_worker._format_tool_summary(
+        {"title": "Inspect config"}, "custom_tool", tmp_path
+    ) == "Inspect config"
+    assert antigravity_worker._format_tool_summary(
+        {"title": "custom_tool"}, "custom_tool", tmp_path
+    ) == ""
+
+    # Output extraction: str, dict output, dict exit_code, content list, empty.
+    assert antigravity_worker._extract_tool_output({"rawOutput": "ok"}) == "ok"
+    assert antigravity_worker._extract_tool_output({"rawOutput": {"stdout": "done"}}) == "done"
+    assert antigravity_worker._extract_tool_output({"rawOutput": {"exit_code": 0}}) == "exit_code=0"
+    assert antigravity_worker._extract_tool_output({"content": [{"text": "hello"}]}) == "hello"
+    assert antigravity_worker._extract_tool_output({}) == ""
+
+
 def test_serve_turn_reports_early_exit_failure_in_receipt(tmp_path: Path) -> None:
     crashing = tmp_path / "crash_agy.py"
     crashing.write_text("import sys; sys.stderr.write('boom\\n'); raise SystemExit(7)\n", encoding="utf-8")
