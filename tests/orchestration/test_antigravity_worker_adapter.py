@@ -301,10 +301,10 @@ for line in sys.stdin:
                 "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "hidden"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call", "name": "read_file"}
+                "update": {"sessionUpdate": "tool_call", "toolCallId": "tc-1", "name": "read_file", "rawInput": {"Path": "demo.py"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call_update", "name": "read_file", "status": "completed"}
+                "update": {"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "name": "read_file", "status": "completed", "rawOutput": {"output": "print('hi')"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
                 "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": "task complete"}}
@@ -325,10 +325,42 @@ for line in sys.stdin:
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code == 0
-    assert any(e["kind"] == "tool" and e["text"] == "read_file" for e in events)
-    assert any(e["kind"] == "tool-result" and "completed" in e["text"] for e in events)
+    assert any(e["kind"] == "tool" and e["text"] == "read_file: demo.py" for e in events)
+    assert any(e["kind"] == "tool-result" and e["text"] == "print('hi')" for e in events)
     assert any(e["kind"] == "output" and e["text"] == "task complete" for e in events)
+    assert any(e["kind"] == "result" and e["text"] == "task complete" for e in events)
+    assert not any("Turn end_turn" in e.get("text", "") for e in events)
     assert not any("hidden" in e.get("text", "") for e in events)
+
+
+def test_format_tool_summary_and_extract_tool_output_cover_all_shapes(tmp_path: Path) -> None:
+    inside = tmp_path / "src" / "app.py"
+    inside.parent.mkdir(parents=True)
+    inside.write_text("x = 1\n", encoding="utf-8")
+
+    # Shell command, relative path inside worktree, query/pattern, title fallback, empty.
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"CommandLine": "git status"}}, "run_command", tmp_path
+    ) == "git status"
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"Path": str(inside)}}, "read_file", tmp_path
+    ) == "src/app.py"
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"Query": "needle"}}, "grep_search", tmp_path
+    ) == "needle"
+    assert antigravity_worker._format_tool_summary(
+        {"title": "Inspect config"}, "custom_tool", tmp_path
+    ) == "Inspect config"
+    assert antigravity_worker._format_tool_summary(
+        {"title": "custom_tool"}, "custom_tool", tmp_path
+    ) == ""
+
+    # Output extraction: str, dict output, dict exit_code, content list, empty.
+    assert antigravity_worker._extract_tool_output({"rawOutput": "ok"}) == "ok"
+    assert antigravity_worker._extract_tool_output({"rawOutput": {"stdout": "done"}}) == "done"
+    assert antigravity_worker._extract_tool_output({"rawOutput": {"exit_code": 0}}) == "exit_code=0"
+    assert antigravity_worker._extract_tool_output({"content": [{"text": "hello"}]}) == "hello"
+    assert antigravity_worker._extract_tool_output({}) == ""
 
 
 def test_serve_turn_reports_early_exit_failure_in_receipt(tmp_path: Path) -> None:

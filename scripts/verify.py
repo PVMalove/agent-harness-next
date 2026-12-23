@@ -291,6 +291,10 @@ def _static_checks(test_env: dict[str, str]) -> None:
         [sys.executable, str(ROOT / "scripts" / "check_license_headers.py")],
         env=test_env,
     )
+    run_ok(
+        [sys.executable, str(ROOT / "scripts" / "check_posix_paths.py")],
+        env=test_env,
+    )
     _check_documentation()
 
 

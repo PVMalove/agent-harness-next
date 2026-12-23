@@ -25,6 +25,7 @@ import re
 import shutil
 import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -100,7 +101,10 @@ _WORD_RE = re.compile(r"\w+", flags=re.UNICODE)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _SLUG_BAD_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_REQUIRED_RUNTIME_MODULES = ("onnxruntime", "tokenizers", "numpy")
+# Optional packages of the vector path; without them search runs in `fts5_fallback`.
+RAG_RUNTIME_MODULES = ("onnxruntime", "tokenizers", "numpy")
+# Dependency group of pyproject.toml with the pinned `RAG_RUNTIME_MODULES` packages (#1598).
+RAG_RUNTIME_GROUP = "standards-rag"
 _REQUIRED_TABLES = frozenset(
     {
         "manifest",
@@ -329,6 +333,19 @@ class RagInstallResult:
             "total_bytes": self.total_bytes,
             "manifest_path": str(self.manifest_path),
         }
+
+
+@dataclass(frozen=True)
+class RagRuntimeInstall:
+    """Summary returned after `install_rag_runtime` installed and imported the runtime packages."""
+
+    python: str
+    group: str
+    modules: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        """Serialize the install summary to a JSON-compatible dictionary."""
+        return {"python": self.python, "group": self.group, "modules": list(self.modules)}
 
 
 @dataclass(frozen=True)
@@ -587,7 +604,7 @@ def _sha256_file(path: Path) -> tuple[str, int]:
 
 def _missing_runtime_modules() -> list[str]:
     return [
-        name for name in _REQUIRED_RUNTIME_MODULES if importlib.util.find_spec(name) is None
+        name for name in RAG_RUNTIME_MODULES if importlib.util.find_spec(name) is None
     ]
 
 
@@ -757,6 +774,74 @@ def _https_fetch(artifact: ModelArtifact, dest_path: Path) -> None:
             f"got {digest.hexdigest()}",
             remedy="do not use unverified weights; retry `harness standards rag-install`",
         )
+
+
+def install_rag_runtime(source_root: Path, python: str | None = None) -> RagRuntimeInstall:
+    """Install the `standards-rag` group of `source_root/uv.lock` into the Python that runs harness.
+
+    `check_rag_model` finds the packages on the running interpreter's `sys.path`, so the install
+    targets that interpreter (`python`, by default `sys.executable`), not a venv chosen by path.
+    `uv export` writes the group's locked versions with their hashes, and `uv pip install
+    --require-hashes` adds exactly those, leaving other packages of the environment untouched. An
+    import of every module in the target interpreter confirms the result (#1598).
+    """
+    target = python or sys.executable
+    uv = shutil.which("uv")
+    if uv is None:
+        raise StandardsError(
+            "uv is not available on PATH",
+            remedy="install uv and retry `harness standards rag-runtime-install`",
+        )
+    if not (source_root / "pyproject.toml").is_file() or not (source_root / "uv.lock").is_file():
+        raise StandardsError(
+            f"{source_root} has no pyproject.toml and uv.lock of the harness source checkout",
+            remedy="reinstall harness from its source checkout and retry",
+        )
+    with tempfile.TemporaryDirectory(prefix="harness-rag-runtime-") as workdir:
+        requirements = Path(workdir) / "requirements.txt"
+        _run_uv(
+            [
+                uv, "export", "--locked", "--only-group", RAG_RUNTIME_GROUP,
+                "--no-emit-project", "--format", "requirements-txt",
+                "--output-file", str(requirements),
+            ],
+            source_root,
+            failure=f"uv export of the {RAG_RUNTIME_GROUP} group from uv.lock failed",
+            remedy="run `uv lock` in the harness source checkout if uv.lock is out of date",
+        )  # fmt: skip
+        _run_uv(
+            [
+                uv, "pip", "install", "--python", target, "--require-hashes",
+                "--requirement", str(requirements),
+            ],
+            source_root,
+            failure=f"uv pip install of the {RAG_RUNTIME_GROUP} group into {target} failed",
+            remedy=(
+                "check network access to PyPI; for an externally managed system Python, "
+                "run harness from a virtual environment"
+            ),
+        )  # fmt: skip
+    probe = subprocess.run(
+        [target, "-c", f"import {', '.join(RAG_RUNTIME_MODULES)}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        detail = probe.stderr.strip().splitlines()[-1:] or [f"exit code {probe.returncode}"]
+        raise StandardsError(
+            f"{target} cannot import {', '.join(RAG_RUNTIME_MODULES)} after the install: {detail[0]}",
+            remedy="check that the uv wheels of uv.lock support this Python version and platform",
+        )
+    importlib.invalidate_caches()
+    return RagRuntimeInstall(python=target, group=RAG_RUNTIME_GROUP, modules=RAG_RUNTIME_MODULES)
+
+
+def _run_uv(argv: list[str], cwd: Path, *, failure: str, remedy: str) -> None:
+    """Run one `uv` step of `install_rag_runtime`; its output goes to the terminal."""
+    result = subprocess.run(argv, cwd=cwd, check=False)
+    if result.returncode != 0:
+        raise StandardsError(f"{failure} (exit code {result.returncode})", remedy=remedy)
 
 
 def install_rag_model(

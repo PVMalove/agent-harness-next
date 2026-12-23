@@ -283,10 +283,33 @@ def test_supervised_dispatch_sets_model_and_emits_events_and_terminal(tmp_path: 
     assert any(ev["kind"] == "tool-result" and ev["text"] == "Bash: completed" for ev in events)
     assert any(ev["kind"] == "output" and "Antigravity observable done." in ev["text"] for ev in events)
     assert not any("secret thought" in ev.get("text", "") for ev in events)
-    assert any(ev["kind"] == "result" for ev in events)
+    assert any(ev["kind"] == "result" and "Antigravity observable done." in ev["text"] for ev in events)
+    assert not any("Turn end_turn" in ev.get("text", "") for ev in events)
 
     terminal = json.loads(Path(str(receipt["terminal_path"])).read_text(encoding="utf-8"))
     assert terminal["exit_code"] == 0
+
+
+def test_format_tool_summary_and_extract_tool_output_cover_all_shapes() -> None:
+    assert agy_adapter._format_tool_summary(
+        {"rawInput": {"CommandLine": "ls -la"}}, "Bash"
+    ) == "ls -la"
+    assert agy_adapter._format_tool_summary(
+        {"rawInput": {"Path": "src/main.py"}}, "Read"
+    ) == "src/main.py"
+    assert agy_adapter._format_tool_summary(
+        {"rawInput": {"Pattern": "*.py"}}, "Glob"
+    ) == "*.py"
+    assert agy_adapter._format_tool_summary(
+        {"title": "Custom step"}, "Custom"
+    ) == "Custom step"
+    assert agy_adapter._format_tool_summary({"title": "Custom"}, "Custom") == ""
+
+    assert agy_adapter._extract_tool_output({"rawOutput": "raw text"}) == "raw text"
+    assert agy_adapter._extract_tool_output({"rawOutput": {"stderr": "warn"}}) == "warn"
+    assert agy_adapter._extract_tool_output({"rawOutput": {"exit_code": 2}}) == "exit_code=2"
+    assert agy_adapter._extract_tool_output({"content": [{"text": "from content"}]}) == "from content"
+    assert agy_adapter._extract_tool_output({}) == ""
 
 
 def test_interactive_permissions_allow_deny_and_reject_disallowed_tool(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+from harness.storage import rel_posix
 from scripts.clean_room.support import HARNESS, run_step, spec_criteria
 
 
@@ -350,7 +351,7 @@ def run(ctx: SimpleNamespace) -> None:
 
     def ledger_bytes() -> dict:
         return {
-            str(p.relative_to(state)): p.read_bytes()
+            rel_posix(p, state): p.read_bytes()
             for p in state.rglob("*")
             if p.is_file()
         }

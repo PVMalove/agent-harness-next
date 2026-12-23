@@ -10,7 +10,11 @@ because the worktree then needs a venv of its own.
 
     sync_dev_venv.py <venv> <python>
 
-Standard library only: it runs with the bootstrap Python before the venv exists.
+An installed optional dependency group, such as `standards-rag`, is synced with `--group`, so the
+sync keeps it (`harness/dependency_groups.py`, #1598).
+
+Standard library only: it runs with the bootstrap Python before the venv exists. The one harness
+module it imports, `harness.dependency_groups`, is standard library only too.
 """
 
 from __future__ import annotations
@@ -18,6 +22,10 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from harness.dependency_groups import group_args, installed_optional_groups  # noqa: E402
 
 LOCK_FILES = ("pyproject.toml", "uv.lock")
 STAMP_NAME = ".requirements-installed"
@@ -46,7 +54,10 @@ def sync(checkout: Path, venv: Path, python: str) -> int:
             file=sys.stderr,
         )
         return 1
-    result = subprocess.run(["uv", "sync", "--locked", "--python", python], check=False)
+    groups = group_args(installed_optional_groups(checkout, venv))
+    result = subprocess.run(
+        ["uv", "sync", "--locked", "--python", python] + groups, check=False
+    )
     if result.returncode == 0:
         (venv / STAMP_NAME).touch()
     return result.returncode

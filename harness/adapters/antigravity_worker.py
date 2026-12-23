@@ -398,6 +398,68 @@ def evaluate_permission(
     return True, tool_name, "tool allowed by brief"
 
 
+def _format_tool_summary(
+    tool_call: dict[str, object], tool_name: str, worktree: Path
+) -> str:
+    """Return a compact, redacted argument summary for an ACP tool call."""
+    if tool_name in ANTIGRAVITY_SHELL_TOOLS:
+        cmd = _extract_shell_command(tool_call)
+        return worker_write_probe.safe_detail(cmd, limit=240, keep_head=True) if cmd else ""
+    paths = _extract_tool_paths(tool_call)
+    if paths:
+        raw = paths[0]
+        try:
+            candidate = Path(raw)
+            if candidate.is_absolute():
+                resolved_wt = worktree.resolve()
+                resolved_p = candidate.resolve()
+                raw = (
+                    resolved_p.relative_to(resolved_wt).as_posix()
+                    if resolved_p.is_relative_to(resolved_wt)
+                    else raw
+                )
+        except (OSError, ValueError):
+            pass
+        return worker_write_probe.safe_detail(raw, limit=240, keep_head=True)
+    for container_key in ("rawInput", "args"):
+        container = tool_call.get(container_key)
+        if isinstance(container, dict):
+            for key in ("Query", "Pattern", "query", "pattern", "SearchPath", "Path"):
+                val = container.get(key)
+                if isinstance(val, str) and val.strip():
+                    return worker_write_probe.safe_detail(
+                        val.strip(), limit=240, keep_head=True
+                    )
+    title = tool_call.get("title")
+    if isinstance(title, str) and title.strip() and title.strip() != tool_name:
+        return worker_write_probe.safe_detail(title.strip(), limit=240, keep_head=True)
+    return ""
+
+
+def _extract_tool_output(update: dict[str, object]) -> str:
+    """Extract a bounded, redacted text output from an ACP tool_call_update."""
+    raw_output = update.get("rawOutput")
+    text = ""
+    if isinstance(raw_output, str):
+        text = raw_output
+    elif isinstance(raw_output, dict):
+        for key in ("output", "stdout", "stderr", "content", "text", "error"):
+            val = raw_output.get(key)
+            if isinstance(val, str) and val.strip():
+                text = val
+                break
+        if not text:
+            code = raw_output.get("exit_code")
+            if isinstance(code, int):
+                text = f"exit_code={code}"
+    if not text:
+        text = _extract_update_text(update.get("content"))
+    text = text.strip()
+    if not text:
+        return ""
+    return worker_write_probe.safe_detail(text, limit=1200, keep_head=True)
+
+
 def _extract_update_text(content: object) -> str:
     if isinstance(content, str):
         return content
@@ -812,6 +874,9 @@ def serve_turn(
                 "self-report. Still probe Git in your actual CWD and stop on any mismatch.\n"
             )
 
+        pending_tools: dict[str, str] = {}
+        last_output_chunks: list[str] = []
+
         def handle_task_request(message: dict[str, object]) -> dict[str, object] | None:
             if message.get("method") != "session/request_permission":
                 return None
@@ -819,12 +884,14 @@ def serve_turn(
             if not isinstance(params, dict):
                 reason = "permission request missing params"
                 if emit is not None:
+                    last_output_chunks.clear()
                     emit({"kind": "permission", "text": reason})
                 return {"outcome": {"outcome": "selected", "optionId": "cancel"}}
             allow, tool_name, reason = evaluate_permission(params, brief, worktree)
             if not allow:
                 safe_reason = worker_write_probe.safe_detail(reason)
                 if emit is not None:
+                    last_output_chunks.clear()
                     emit({"kind": "permission", "text": safe_reason})
                 print(
                     f"antigravity worker permission denied ({tool_name}): {safe_reason}",
@@ -850,19 +917,43 @@ def serve_turn(
                 text = _extract_update_text(update.get("content"))
                 if not text:
                     return
+                last_output_chunks.append(text)
                 if emit is None:
                     print(text, end="", flush=True)
                 else:
                     emit({"kind": "output", "text": text})
             elif emit is not None and update_type == "tool_call":
+                last_output_chunks.clear()
                 tool_name = _extract_tool_name(update)
                 if tool_name:
-                    emit({"kind": "tool", "text": tool_name})
+                    call_id = update.get("toolCallId")
+                    if isinstance(call_id, str) and call_id:
+                        pending_tools[call_id] = tool_name
+                    summary = _format_tool_summary(update, tool_name, worktree)
+                    emit(
+                        {
+                            "kind": "tool",
+                            "text": f"{tool_name}: {summary}" if summary else tool_name,
+                        }
+                    )
             elif emit is not None and update_type == "tool_call_update":
                 status = update.get("status")
-                tool_name = _extract_tool_name(update) or "tool"
                 if isinstance(status, str) and status in ("completed", "failed"):
-                    emit({"kind": "tool-result", "text": f"{tool_name}: {status}"})
+                    last_output_chunks.clear()
+                    call_id = update.get("toolCallId")
+                    remembered = (
+                        pending_tools.pop(call_id, "")
+                        if isinstance(call_id, str) and call_id
+                        else ""
+                    )
+                    tool_name = _extract_tool_name(update) or remembered or "tool"
+                    out = _extract_tool_output(update)
+                    emit(
+                        {
+                            "kind": "tool-result",
+                            "text": out if out else f"{tool_name}: {status}",
+                        }
+                    )
 
         turn_result = client.request(
             "session/prompt",
@@ -878,7 +969,11 @@ def serve_turn(
         stop_label = stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
         ok = stop_label in ("end_turn", "completed")
         if emit is not None:
-            emit({"kind": "result" if ok else "error", "text": f"Turn {stop_label}"})
+            final_text = "".join(last_output_chunks).strip()
+            result_text = (
+                (final_text or "Completed") if ok else f"Turn {stop_label}"
+            )
+            emit({"kind": "result" if ok else "error", "text": result_text})
         if not ok:
             raise ValueError(f"native worker turn did not complete: {stop_label}")
         return 0

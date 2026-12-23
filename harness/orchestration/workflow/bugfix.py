@@ -12,6 +12,7 @@ import argparse
 import uuid
 from pathlib import Path
 
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.constants import (
     BATCH_KINDS,
     BUGFIX_QA_SCOPES,
@@ -124,7 +125,6 @@ _STAGE_OF_DISPATCH: dict[tuple[str, str], str] = {
     ("qa", "work"): BugfixStage.QA.value,
 }
 _NEXT_STEP: dict[str, str] = {
-    BugfixStage.DEVELOPER.value: "dispatch the developer",
     BugfixStage.CODE_REVIEW.value: "dispatch the code-review of the candidate",
     BugfixStage.CHANGELOG.value: "run `batch changelog` to commit the changelog fragment",
     BugfixStage.QA.value: "assess the risk of the candidate and dispatch QA",
@@ -134,9 +134,13 @@ _NEXT_STEP: dict[str, str] = {
 
 def stage_gate(
     batch: JsonObject, role_name: str, purpose: str, writer_role: str
-) -> tuple[str, str] | None:
-    """The refusal (message, remedy) of a dispatch that the stage of the bugfix ``batch`` does
-    not allow, or ``None``. A batch without a stage is never refused here."""
+) -> CoordinatorError | None:
+    """The refusal of a dispatch that the stage of the bugfix ``batch`` does not allow, or
+    ``None``. A batch without a stage is never refused here.
+
+    The dispatch already matches the batch's ``next_action``. A code-review or QA dispatch at the
+    stage ``developer`` therefore means the stage lags the general route: its refusal names that
+    failure mode instead of advising another developer dispatch, which would loop (#1603)."""
     stage = batch.get("bugfix_stage")
     if not isinstance(stage, str):
         return None
@@ -148,10 +152,14 @@ def stage_gate(
         needed = _STAGE_OF_DISPATCH.get((role_name, purpose), stage)
     if needed == stage:
         return None
-    return (
+    message = (
         f"a {role_name}/{purpose} dispatch of a bugfix batch needs the stage {needed!r}; the "
-        f"batch is at the stage {stage!r}",
-        _NEXT_STEP.get(stage, "finish the current stage of the batch first"),
+        f"batch is at the stage {stage!r}"
+    )
+    if stage == BugfixStage.DEVELOPER.value:
+        return CoordinatorError(message, fmea=FmeaId.BUGFIX_STAGE_BEHIND_ROUTE)
+    return CoordinatorError(
+        message, remedy=_NEXT_STEP.get(stage, "finish the current stage of the batch first")
     )
 
 

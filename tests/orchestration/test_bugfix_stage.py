@@ -11,9 +11,12 @@ from harness.orchestration.core.constants import (
     BUGFIX_REWIND_STAGES,
     BugfixStage,
 )
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core.utils import JsonObject
 from harness.orchestration.ledger.records import LedgerError, _validate_record_state
 from harness.orchestration.ledger.state_machine import BugfixStageMachine
+from harness.orchestration.workflow import bugfix, decisions
+from tests.fmea._helpers import assert_fmea
 
 BUG = "integration/epic-x"
 HOTFIX = "release/1.2"
@@ -186,3 +189,43 @@ def test_a_new_bugfix_batch_starts_at_diagnose() -> None:
     BugfixStageMachine.validate_new({"batch_id": "batch-1", "state": "planned"})
     with pytest.raises(LedgerError):
         BugfixStageMachine.validate_new(_batch("developer"))
+
+
+@pytest.mark.fmea
+def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification() -> None:
+    """#1603: the route asks for the code review while the stage lags at ``developer``; the
+    refusal names the failure mode, and the accepted verification moves the stage on."""
+    batch = _batch(BugfixStage.DEVELOPER.value)
+    verification: JsonObject = {"role": "verification", "purpose": "work"}
+
+    refusal = bugfix.stage_gate(batch, "code-review", "work", "developer")
+    assert refusal is not None
+    assert_fmea(refusal, FmeaId.BUGFIX_STAGE_BEHIND_ROUTE)
+
+    later = decisions._later_bugfix_stage(
+        batch, verification, {"role": "verification"}, {"decision": "accept"}
+    )
+    assert later == BugfixStage.CODE_REVIEW.value
+    batch["bugfix_stage"] = later
+    assert bugfix.stage_gate(batch, "code-review", "work", "developer") is None
+
+
+@pytest.mark.parametrize("decision", ["retry", "block"])
+def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(decision: str) -> None:
+    batch = _batch(BugfixStage.DEVELOPER.value)
+    verification: JsonObject = {"role": "verification", "purpose": "work"}
+
+    assert (
+        decisions._later_bugfix_stage(
+            batch, verification, {"role": "verification"}, {"decision": decision}
+        )
+        is None
+    )
+
+
+def test_a_refusal_after_the_developer_stage_names_the_next_step() -> None:
+    refusal = bugfix.stage_gate(_batch(BugfixStage.CHANGELOG.value), "qa", "work", "developer")
+
+    assert refusal is not None
+    assert refusal.fmea is None
+    assert refusal.remedy == "run `batch changelog` to commit the changelog fragment"

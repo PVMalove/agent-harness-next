@@ -12,6 +12,7 @@ from typing import Literal
 
 from harness.configuration_schema import PACKAGE
 from harness.errors import HarnessError
+from harness.storage import rel_posix
 from harness.health.model import JsonObject
 
 from .catalog import SETUP_COMMANDS, CatalogEntry
@@ -92,7 +93,7 @@ def inspect_target(value: str) -> ProjectTarget:
     except (ValueError, KeyError, TypeError):
         raise ValueError(LOCK_BROKEN) from None
     conflicts = tuple(
-        str(path.relative_to(repo))
+        rel_posix(path, repo)
         for path in (
             repo / ".agents/skills",
             repo / ".claude/skills",
@@ -207,7 +208,7 @@ def installation_blockers(target: ProjectTarget, capability: str) -> tuple[str, 
             if parent == repo:
                 break
             if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
-                blocked.add(str(parent.relative_to(repo)))
+                blocked.add(rel_posix(parent, repo))
     if lock:
         try:
             diff = snapshot_diff(repo, [capability])

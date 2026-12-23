@@ -30,6 +30,7 @@ import { useLazyScreen } from "./useLazyScreen";
 import { parseTimeline } from "../ws/ledger";
 import {
   SessionRoute,
+  dispatchRole,
   formatMinutes,
   isLive,
   ranMinutes,
@@ -159,6 +160,11 @@ const toolSummaryLine = (name: string, text: string) => {
   const first = firstLine(text);
   return first.startsWith(`${name}: `) ? first.slice(name.length + 2) : first;
 };
+const splitToolText = (raw: string): readonly [name: string, arg: string] => {
+  const idx = raw.indexOf(": ");
+  return idx > 0 ? [raw.slice(0, idx), raw.slice(idx + 2)] : [raw, ""];
+};
+const SYNTHETIC_TURN_RESULTS: ReadonlySet<string> = new Set(["Turn end_turn", "Turn completed"]);
 
 /** Why a session shows no steps, or what its steps are, in one muted line. */
 function StreamNote({ page, error }: { page: WorkerPage | null; error: string | null }) {
@@ -206,6 +212,12 @@ function turns(steps: readonly WorkerStepItem[], coalesceOutput = false): Turn[]
     } else if (coalesceOutput && step.kind === "output" && last && last.step.kind === "output") {
       // Antigravity streams output as small token fragments; join them into one readable block.
       last.step = { ...last.step, text: last.step.text + step.text };
+    } else if (step.kind === "result" && last && last.step.kind === "output" && SYNTHETIC_TURN_RESULTS.has(step.text.trim())) {
+      // Older Antigravity logs ended with a bare "Turn end_turn"; promote the final message to result.
+      last.step = { kind: "result", text: last.step.text.trim() };
+    } else if (step.kind === "result" && last && last.step.kind === "output" && last.step.text.trim() === step.text.trim()) {
+      // Avoid repeating the final assistant message when both output and result carry it.
+      last.step = step;
     } else {
       found.push({ step, results: [] });
     }
@@ -220,10 +232,13 @@ const VERB_TONE: Readonly<Record<string, string>> = {
   Write: "edit",
   NotebookEdit: "edit",
   apply_patch: "edit",
+  edit_file: "edit",
+  write_file: "edit",
   Bash: "bash",
   shell: "bash",
   exec: "bash",
   exec_command: "bash",
+  run_command: "bash",
 };
 
 export type CodeLine = { tone: "hunk" | "add" | "del" | "ctx"; text: string };
@@ -287,7 +302,7 @@ function Thread({
                 <span className="ds-aa-pin ds-aa-pin-msg" aria-hidden="true" />
                 {more ? null : (
                   <div className="ds-aa-step-meta">
-                    <b>{roleName(session.role)}</b>
+                    <b>{roleName(dispatchRole(session))}</b>
                   </div>
                 )}
                 <div className="ds-aa-step-text">{step.kind === "output" ? <Markdown text={step.text} breaks /> : step.text}</div>
@@ -295,14 +310,16 @@ function Thread({
             );
           }
           if (step.kind === "tool") {
+            const [verb, callArg] = splitToolText(step.text);
             const text = results.map((item) => item.text).join("\n");
             const rows = text ? codeLines(text) : [];
             const added = rows.filter((row) => row.tone === "add").length;
             const deleted = rows.filter((row) => row.tone === "del").length;
+            const argText = callArg || (rows.length ? toolSummaryLine(verb, text) : "");
             const head = (
               <>
-                <span className={`ds-aa-verb ds-aa-verb-${VERB_TONE[step.text] ?? "read"}`}>{step.text}</span>
-                <span className="ds-aa-arg">{rows.length ? toolSummaryLine(step.text, text) : ""}</span>
+                <span className={`ds-aa-verb ds-aa-verb-${VERB_TONE[verb] ?? "read"}`}>{verb}</span>
+                <span className="ds-aa-arg">{argText}</span>
                 <span className="ds-aa-delta">
                   {added ? <span className="ds-aa-add">+{added}</span> : null}
                   {deleted ? <span className="ds-aa-del">−{deleted}</span> : null}
@@ -422,7 +439,7 @@ const CHECK_TONE: Readonly<Record<string, string>> = { ok: "ds-dot-ok", fail: "d
 const CHECK_LABEL: Readonly<Record<string, string>> = { ok: "подтверждено", fail: "опровергнуто", skipped: "не проверено" };
 
 /** «Доступы»: the launch facts of the TUI's context panel and its environment checks. */
-function Access({ context, error }: { context: WorkerContext | null; error: string | null }) {
+function Access({ context, error, purpose }: { context: WorkerContext | null; error: string | null; purpose?: string | null }) {
   const { t } = useI18n();
   if (error) {
     return (
@@ -437,7 +454,7 @@ function Access({ context, error }: { context: WorkerContext | null; error: stri
       ? [["Причина", context.failure_error || context.failure_kind, "err"] as [string, string, string]]
       : []),
     ["Dispatch", shortDispatch(context.dispatch_id), ""],
-    ["Роль", roleName(context.role) || "—", ""],
+    ["Роль", roleName(dispatchRole({ role: context.role, purpose })) || "—", ""],
     ["Runtime", runtimeName(context.runtime) || "—", ""],
     ["Модель", context.model || "—", ""],
     ["Усилие", context.effort || "—", ""],
@@ -475,6 +492,7 @@ export function SessionPanel({
   session,
   dispatches,
   prState,
+  prUrl = "",
   now,
   reload,
   onCommits,
@@ -482,6 +500,7 @@ export function SessionPanel({
   session: RosterDispatch;
   dispatches: readonly RosterDispatch[];
   prState: string | null;
+  prUrl?: string;
   now: number;
   /** A new value reads the commits, the map and the chronology again. */
   reload: number;
@@ -534,7 +553,7 @@ export function SessionPanel({
       <div className="ds-aa-sess-head">
         <div className="ds-aa-sess-title">
           <h2 className="ds-aa-h">
-            {session.ticket || t("Без задачи")} · {roleName(session.role)}
+            {session.ticket || t("Без задачи")} · {roleName(dispatchRole(session))}
           </h2>
           <span className="ds-aa-pill ds-aa-mono" title={session.branch || session.batch_id}>
             ⎇ {session.branch || "—"}
@@ -552,7 +571,7 @@ export function SessionPanel({
           </span>
         ) : null}
       </div>
-      <SessionRoute session={session} dispatches={dispatches} prState={prState} />
+      <SessionRoute session={session} dispatches={dispatches} prState={prState} prUrl={prUrl} />
       <div className="ds-aa-tabs-bar">
         <PipeTabs id="work-session" label={t("Вкладки сессии")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
         {tab === "events" ? (
@@ -592,7 +611,7 @@ export function SessionPanel({
               </div>
             )
           ) : (
-            <Access context={context} error={contextError} />
+            <Access context={context} error={contextError} purpose={session.purpose} />
           )}
         </TabPanel>
       ))}

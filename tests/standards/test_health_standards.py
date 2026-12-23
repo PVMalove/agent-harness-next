@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from harness.health import registry
 from harness.package_snapshot import package_files
 from harness.standards import (
@@ -15,7 +17,8 @@ from harness.standards import (
     rebuild_rag_cache,
     resolve_rag_paths,
 )
-from harness.standards.rag import ModelArtifact
+from harness.standards import rag
+from harness.standards.rag import ModelArtifact, RagModelStatus
 
 
 def _install_standards_fixture(
@@ -312,3 +315,26 @@ def test_health_standards_rag_and_model_checks_are_non_blocking_read_only(
     bad_model = _check_map(registry.run(tmp_path))
     assert bad_model["standards.rag_model"].status == "warn"  # type: ignore[attr-defined]
     assert "не прошла проверку целостности" in bad_model["standards.rag_model"].message  # type: ignore[attr-defined]
+
+
+def test_health_rag_runtime_missing_names_the_package_install_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_standards_fixture(tmp_path, with_config=True)
+    generate_index(tmp_path)
+    runtime_missing = RagModelStatus(
+        state="runtime_missing",
+        model_id="intfloat/multilingual-e5-small",
+        revision="0" * 40,
+        model_dir=tmp_path,
+        diagnostic="optional runtime packages are missing: onnxruntime",
+    )
+    monkeypatch.setattr(rag, "check_rag_model", lambda *_args, **_kwargs: runtime_missing)
+
+    check = _check_map(registry.run(tmp_path))["standards.rag_model"]
+
+    assert check.status == "warn"  # type: ignore[attr-defined]
+    assert check.fix is not None  # type: ignore[attr-defined]
+    command = check.fix.command or ""  # type: ignore[attr-defined]
+    assert "standards rag-runtime-install" in command
+    assert "standards rag-install" not in command

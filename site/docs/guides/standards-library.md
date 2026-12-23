@@ -18,6 +18,9 @@
 # Скачать и проверить закреплённую ONNX-модель эмбеддингов в локальный кеш
 harness standards rag-install
 
+# Установить закреплённые пакеты векторного поиска (onnxruntime, tokenizers, numpy) в Python харнесса
+harness standards rag-runtime-install
+
 # Пересобрать локальный индекс / кеш RAG
 harness standards index --rebuild-cache
 
@@ -28,12 +31,39 @@ harness standards search "обработка ошибок и retry"
 harness standards eval
 ```
 
+## Пакеты векторного поиска
+
+Векторному поиску нужны пакеты `onnxruntime`, `tokenizers` и `numpy`. Они не входят в базовую
+установку: их версии закреплены в необязательной группе зависимостей `standards-rag` файла
+`pyproject.toml` и записаны в `uv.lock`.
+
+Команда `harness standards rag-runtime-install` ставит эти пакеты в тот Python, которым запущен
+`harness`, потому что именно в нём поиск ищет пакеты. Глобальная команда `harness` запускается
+первым `python3` из `PATH`, поэтому выполняйте установку в том же окружении, в котором потом
+вызываете `harness`, например при активированном `.harness/.venv`. Команда берёт из `uv.lock` точные
+версии пакетов с хэшами (`uv export`), ставит их через `uv pip install --require-hashes` и не трогает
+другие пакеты окружения, а затем проверяет, что пакеты импортируются. Системный Python, защищённый от
+изменений (PEP 668), команда не меняет: запускайте `harness` из виртуального окружения. Флаг `--json`
+печатает интерпретатор, группу и пакеты в виде JSON.
+
+После установки пакетов и модели (`harness standards rag-install`) команда
+`harness standards index --rebuild-cache` строит индекс с векторами, а `harness standards search`
+работает в режиме `hybrid` вместо `fts5_fallback`.
+
+Если пакеты стоят в `.harness/.venv` репозитория харнесса, синхронизация окружения их сохраняет:
+`make` (через `scripts/sync_dev_venv.py`) и проверка `environment.dev_env` находят все пакеты группы
+в venv, добавляют `--group standards-rag` к `uv sync` и поэтому не удаляют эти пакеты и не считают
+окружение рассинхронизированным.
+
 ## Проверки здоровья
 
 `harness health` выполняет неблокирующие проверки состояния библиотеки и RAG:
 
 - `standards.rag` — проверяет доступность локального индекса стандартов.
 - `standards.rag_model` — проверяет наличие и целостность скачанных артефактов модели из `rag_lock.json`.
+  Если модель на месте, но в Python, которым запущен `harness`, нет пакетов векторного поиска,
+  проверка предупреждает, называет этот Python и советует `harness standards rag-runtime-install`;
+  поиск при этом продолжает работать на FTS5.
 
 ## Настройки в `.harness/project.json`
 

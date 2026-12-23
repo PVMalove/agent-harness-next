@@ -76,6 +76,7 @@
       "cleanup.py",
       "git_worktrees.py",
       "configuration.py",
+      "dependency_groups.py",
       "storage.py",
       "repo_map",
       "project/instructions/project-memory.md",
