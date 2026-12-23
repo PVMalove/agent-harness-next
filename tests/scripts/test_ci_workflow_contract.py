@@ -41,6 +41,11 @@ PLATFORM_GROUP_JOBS = {
     "verify-windows-unit",
     "verify-windows-integration",
 }
+PR_GROUP_JOBS = {
+    "verify-linux-unit",
+    "verify-linux-integration",
+    "verify-windows-unit",
+}
 # The fast gate of the full path: no tests, but every suite waits for it.
 GATE_JOB = "lint"
 # The one debug build of harness-runtime on the full path: it waits for nothing, runs beside the
@@ -87,13 +92,12 @@ STAGES = {
         GATE_JOB,
         "docs",
         "verify-windows-unit",
-        "verify-windows-integration",
     },
     "verify-linux-unit": {"docs", GATE_JOB, LIGHT_JOB, BUILD_JOB},
     "verify-linux-integration": {"docs", GATE_JOB, LIGHT_JOB, BUILD_JOB},
     "verify-windows-unit": {"docs", GATE_JOB, LIGHT_JOB},
-    "verify-windows-integration": {"docs", GATE_JOB, LIGHT_JOB},
-    GROUPS_JOB: PLATFORM_GROUP_JOBS,
+    "verify-windows-integration": {"docs", GATE_JOB},
+    GROUPS_JOB: PR_GROUP_JOBS,
     "diff-coverage": {GATE_JOB, "docs", BUILD_JOB},
     "repo-map-bundle": {"parser-bundle", GATE_JOB},
     "runtime-ipc-windows": {GATE_JOB},
@@ -112,6 +116,9 @@ FULL_SUITE_MARKERS = (
 TRIGGERS = (
     "on:\n"
     "  workflow_call:\n"
+    "  workflow_dispatch:\n"
+    "  schedule:\n"
+    '    - cron: "0 3 * * *"\n'
     "  pull_request:\n"
     "    types: [opened, synchronize, reopened, edited]\n"
     "  push:\n"
@@ -192,13 +199,15 @@ def _running(event: str, base_ref: str) -> set[str]:
         name for name, job in _jobs().items() if _runs(_condition(job), event, base_ref)
     }
     if event == "pull_request":
-        running.update(PLATFORM_GROUP_JOBS | {GROUPS_JOB})
+        running.update(PR_GROUP_JOBS | {GROUPS_JOB})
+        running.discard("verify-windows-integration")
         if base_ref.startswith("integration/"):
             running.discard("verify-windows")
         else:
             running.add("verify-windows")
     else:
-        running.difference_update(PLATFORM_GROUP_JOBS | {GROUPS_JOB})
+        running.difference_update(PR_GROUP_JOBS | {GROUPS_JOB})
+        running.add("verify-windows-integration")
         running.add("verify-windows")
     return running
 
@@ -265,7 +274,7 @@ class LightPathTests(unittest.TestCase):
             {
                 LIGHT_JOB,
                 GROUPS_JOB,
-                *PLATFORM_GROUP_JOBS,
+                *PR_GROUP_JOBS,
                 "private-terms",
                 "parser-bundle",
                 "dashboard",
@@ -449,24 +458,29 @@ class FullPathTests(unittest.TestCase):
     ) -> None:
         running = _running("pull_request", "master")
 
-        self.assertEqual(running, ALL_JOBS - {LIGHT_JOB})
+        self.assertEqual(running, ALL_JOBS - {LIGHT_JOB, "verify-windows-integration"})
 
     def test_a_pull_request_into_another_branch_runs_the_full_jobs(self) -> None:
         self.assertEqual(
             _running("pull_request", "release/1.x"),
-            ALL_JOBS - {LIGHT_JOB},
+            ALL_JOBS - {LIGHT_JOB, "verify-windows-integration"},
         )
         # A branch that only starts with the word is no integration branch.
         self.assertEqual(
             _running("pull_request", "integrations"),
-            ALL_JOBS - {LIGHT_JOB},
+            ALL_JOBS - {LIGHT_JOB, "verify-windows-integration"},
         )
+
+    def test_windows_integration_runs_only_outside_pull_requests(self) -> None:
+        job = _jobs()["verify-windows-integration"]
+        self.assertIn("github.event_name != 'pull_request'", job)
+        self.assertIn("!cancelled()", job)
 
     def test_a_push_to_master_and_a_call_from_another_workflow_run_the_full_jobs(
         self,
     ) -> None:
         # A called workflow sees the event of its caller; none of them is a pull request here.
-        for event in ("push", "workflow_dispatch"):
+        for event in ("push", "workflow_dispatch", "schedule"):
             with self.subTest(event=event):
                 self.assertEqual(
                     _running(event, ""),
@@ -474,7 +488,7 @@ class FullPathTests(unittest.TestCase):
                     - {
                         LIGHT_JOB,
                         GROUPS_JOB,
-                        *PLATFORM_GROUP_JOBS,
+                        *PR_GROUP_JOBS,
                         "diff-coverage",
                         "private-terms",
                         FRAGMENT_JOB,

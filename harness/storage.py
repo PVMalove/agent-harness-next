@@ -168,6 +168,15 @@ def storage_path(repo: Path, *parts: str) -> Path:
     return target
 
 
+def rel_posix(path: Path, root: Path) -> str:
+    """Return ``path`` relative to ``root`` as a normalized POSIX string (``/`` separators).
+
+    Use this at every boundary that serializes or compares relative paths (JSON, logs, UI,
+    reports, ledger) so Windows ``\\`` separators never leak into platform-neutral contracts.
+    """
+    return path.relative_to(root).as_posix()
+
+
 def _windows_comparable(path: Path) -> Path:
     """Сравнивать пути Windows без учёта регистра и без префикса `\\\\?\\`.
 
@@ -193,7 +202,7 @@ def sandboxes_health(repo: Path) -> list[str]:
         ]
 
     try:
-        rel_sandboxes = sandboxes.relative_to(repo).as_posix()
+        rel_sandboxes = rel_posix(sandboxes, repo)
     except ValueError:
         rel_sandboxes = str(sandboxes)
 
@@ -216,7 +225,7 @@ def sandboxes_health(repo: Path) -> list[str]:
         parent = sandboxes.parent
         if parent.exists() and not os.access(parent, os.W_OK):
             try:
-                rel_parent = parent.relative_to(repo).as_posix()
+                rel_parent = rel_posix(parent, repo)
             except ValueError:
                 rel_parent = str(parent)
             lines.append(

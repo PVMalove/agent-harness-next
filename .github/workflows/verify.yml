@@ -6,6 +6,9 @@ run-name: >-
 
 on:
   workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"
   pull_request:
     types: [opened, synchronize, reopened, edited]
   push:
@@ -428,11 +431,13 @@ jobs:
 
   verify-windows-integration:
     name: Windows / Integration
+    # Heavy Windows integration suite runs on master pushes, nightly schedule, manual dispatch,
+    # and release workflow_call instead of blocking every PR (Windows / Unit, runtime-ipc-windows
+    # and check_posix_paths.py keep PRs fast and guarded).
     if: >-
-      !cancelled() && github.event_name == 'pull_request' && needs.docs.result == 'success' &&
-      ((startsWith(github.base_ref, 'integration/') && needs.verify-light.result == 'success') ||
-      (!startsWith(github.base_ref, 'integration/') && needs.lint.result == 'success'))
-    needs: [docs, lint, verify-light]
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.docs.result == 'success' && needs.lint.result == 'success'
+    needs: [docs, lint]
     runs-on: windows-latest
     timeout-minutes: 180
     defaults:
@@ -451,13 +456,13 @@ jobs:
           junit: .harness/.sandboxes/logs/junit-Windows-integration.xml
 
   verify-test-groups:
-    # One visible roll-up node for the four platform/type test jobs.
+    # One visible roll-up node for the PR platform/type test jobs.
     if: "!cancelled() && github.event_name == 'pull_request'"
     needs:
-      [verify-linux-unit, verify-linux-integration, verify-windows-unit, verify-windows-integration]
+      [verify-linux-unit, verify-linux-integration, verify-windows-unit]
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm all four test groups passed
+      - name: Confirm all PR test groups passed
         env:
           GROUP_RESULTS: ${{ toJSON(needs) }}
         run: |
@@ -471,7 +476,7 @@ jobs:
           if failed:
               print("Test groups not successful: " + ", ".join(sorted(failed)))
               sys.exit(1)
-          print("Linux/Windows unit and integration groups passed.")
+          print("Linux unit/integration and Windows unit groups passed.")
           PY
   # ============================================================================
   # STAGE 2B: Web suite (both paths)
@@ -865,7 +870,7 @@ jobs:
     # Two parallel parts so a slow pytest run cannot starve the clean-room install run of its time
     # budget. A pull request into a branch other than `integration/**` runs the full suite of the tests
     # too, so the job gets a long timeout (ADR 0018).
-    needs: [lint, docs, verify-windows-unit, verify-windows-integration]
+    needs: [lint, docs, verify-windows-unit]
     if: >-
       !cancelled() && (github.event_name != 'pull_request' || !startsWith(github.base_ref, 'integration/')) &&
       needs.docs.result == 'success' &&
@@ -953,12 +958,12 @@ jobs:
           import sys
 
           results = json.loads(os.environ["GROUP_RESULTS"])
-          required = ("verify-windows-unit", "verify-windows-integration")
+          required = ("verify-windows-unit",)
           failed = [name for name in required if results[name]["result"] != "success"]
           if failed:
               print("Windows test groups not successful: " + ", ".join(failed))
               sys.exit(1)
-          print("Windows unit and integration groups passed.")
+          print("Windows unit group passed.")
           PY
       - name: Save the pytest cache
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}

@@ -7,6 +7,7 @@ import json
 import sys
 from types import SimpleNamespace
 
+from harness.storage import rel_posix
 from scripts.clean_room.support import ROOT, capture, capture_json
 
 SUPERSEDED_MODULES = ("runtime_state_store", "runtime_intent")
@@ -26,7 +27,7 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("installed system_fields.v1.json differs from the source registry")
 
     revived = sorted(
-        str(path.relative_to(project))
+        rel_posix(path, project)
         for path in harness_dir.rglob("*")
         if path.stem in SUPERSEDED_MODULES
     )
