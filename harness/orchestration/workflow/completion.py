@@ -344,7 +344,7 @@ def _run_policy_chain(
                 and isinstance(flow_next_stage.get("role"), str)
             ):
                 dispatch = state["dispatch"]
-                role = cast(str, flow_next_stage["role"])
+                role = str(flow_next_stage["role"])
                 prepared = create_dispatch(
                     argparse.Namespace(
                         repo=str(repo),

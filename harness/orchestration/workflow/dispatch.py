@@ -1390,7 +1390,7 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     )
                 review_base = rebase_rules.batch_base(repo, batch)
                 review_scope = (
-                    _changed_files_between(repo, review_base, cast(str, candidate))
+                    _changed_files_between(repo, review_base, candidate)
                     if review_base and candidate
                     else []
                 )
