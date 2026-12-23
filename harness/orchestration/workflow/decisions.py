@@ -2145,16 +2145,19 @@ def _later_bugfix_stage(
 
     Each move needs the stage it leaves: an accepted writer work report leaves ``developer``, an
     accepted code review ``code-review`` and an accepted QA ``qa``. ``changelog`` moves only
-    through ``batch changelog``; the accepted publish completes the batch and moves nothing."""
+    through ``batch changelog``; the accepted publish completes the batch and moves nothing.
+
+    An accepted ``verification`` report also leaves ``developer`` (#1603): it accepts the writer
+    candidate an infrastructure retry registered, unchanged, so the review of that candidate
+    follows, as the general route's ``risk-assessment`` already says."""
     if decision.get("decision") not in {"accept", "override-warning"}:
         return None
     stage = batch.get("bugfix_stage")
     role = report.get("role")
-    if (
-        role == batch_writer_role(batch)
-        and dispatch.get("purpose", "work") == "work"
-        and stage == "developer"
-    ):
+    writer_work = (
+        role == batch_writer_role(batch) and dispatch.get("purpose", "work") == "work"
+    )
+    if (writer_work or role == "verification") and stage == "developer":
         return "code-review"
     if role == "code-review" and stage == "code-review":
         return "changelog"
