@@ -15,12 +15,14 @@ Standard library only: it runs with the bootstrap Python before the venv exists.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 LOCK_FILES = ("pyproject.toml", "uv.lock")
 STAMP_NAME = ".requirements-installed"
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _read(path: Path) -> bytes | None:
@@ -28,6 +30,47 @@ def _read(path: Path) -> bytes | None:
         return path.read_bytes()
     except OSError:
         return None
+
+
+def _normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "_", name).lower()
+
+
+def installed_groups(checkout: Path, venv: Path) -> list[str]:
+    """Optional dependency groups with a package already in the venv (#1598).
+
+    `uv sync --locked` removes packages of a group it is not given, so an installed optional
+    group such as `standards-rag` is synced with `--group` and kept.
+    """
+    try:
+        import tomllib
+
+        groups = tomllib.loads(
+            (checkout / "pyproject.toml").read_text(encoding="utf-8")
+        ).get("dependency-groups", {})
+    except (ImportError, OSError, ValueError):
+        return []
+    site_dirs = [
+        *venv.glob("lib/python*/site-packages"),
+        venv / "Lib" / "site-packages",
+    ]
+    installed = {
+        _normalize(entry.name.split("-", 1)[0])
+        for site in site_dirs
+        for entry in site.glob("*.dist-info")
+    }
+    kept = []
+    for group, requirements in groups.items() if isinstance(groups, dict) else ():
+        if group == "dev" or not isinstance(requirements, list):
+            continue
+        names = {
+            _normalize(match.group(0))
+            for requirement in requirements
+            if isinstance(requirement, str) and (match := _NAME.match(requirement))
+        }
+        if names & installed:
+            kept.append(group)
+    return kept
 
 
 def sync(checkout: Path, venv: Path, python: str) -> int:
@@ -46,7 +89,12 @@ def sync(checkout: Path, venv: Path, python: str) -> int:
             file=sys.stderr,
         )
         return 1
-    result = subprocess.run(["uv", "sync", "--locked", "--python", python], check=False)
+    group_args = [
+        arg for group in installed_groups(checkout, venv) for arg in ("--group", group)
+    ]
+    result = subprocess.run(
+        ["uv", "sync", "--locked", *group_args, "--python", python], check=False
+    )
     if result.returncode == 0:
         (venv / STAMP_NAME).touch()
     return result.returncode

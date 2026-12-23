@@ -108,6 +108,7 @@ from harness.standards import (
     evaluate_standards_rag,
     generate_index as generate_standards_index,
     install_rag_model as install_standards_rag_model,
+    install_rag_runtime as install_standards_rag_runtime,
     load_config as load_standards_config,
     lock_local_standards,
     rebuild_rag_cache as rebuild_standards_rag_cache,
@@ -1803,6 +1804,14 @@ def cmd_standards(args: argparse.Namespace) -> int:
                 )
         return 0 if search_result.status == "ok" else 2
 
+    if operation == "rag-runtime-install":
+        argv = install_standards_rag_runtime(ROOT)
+        print(
+            f"installed the standards RAG runtime into {ROOT / '.harness' / '.venv'}: "
+            f"{' '.join(argv[1:])}"
+        )
+        return 0
+
     repo = Path(args.repo).expanduser().resolve()
     if operation == "index":
         index_result = generate_standards_index(repo)
@@ -2644,6 +2653,15 @@ def parser() -> argparse.ArgumentParser:
     )
     standards_rag_install.add_argument("--json", action="store_true")
     standards_rag_install.set_defaults(func=cmd_standards)
+
+    standards_rag_runtime_install = standards_commands.add_parser(
+        "rag-runtime-install",
+        help=(
+            "install the pinned onnxruntime/tokenizers/numpy group from uv.lock into "
+            "the harness .harness/.venv"
+        ),
+    )
+    standards_rag_runtime_install.set_defaults(func=cmd_standards)
 
     standards_eval = standards_commands.add_parser(
         "eval",

@@ -25,6 +25,7 @@ import re
 import shutil
 import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -101,6 +102,8 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _SLUG_BAD_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _REQUIRED_RUNTIME_MODULES = ("onnxruntime", "tokenizers", "numpy")
+# Dependency group of pyproject.toml with the pinned `_REQUIRED_RUNTIME_MODULES` packages (#1598).
+RAG_RUNTIME_GROUP = "standards-rag"
 _REQUIRED_TABLES = frozenset(
     {
         "manifest",
@@ -757,6 +760,34 @@ def _https_fetch(artifact: ModelArtifact, dest_path: Path) -> None:
             f"got {digest.hexdigest()}",
             remedy="do not use unverified weights; retry `harness standards rag-install`",
         )
+
+
+def install_rag_runtime(source_root: Path) -> list[str]:
+    """Install the pinned optional runtime group into `<source_root>/.harness/.venv` by uv.lock.
+
+    Returns the `uv` argv that ran. `scripts/sync_dev_venv.py` and the `environment.dev_env`
+    health check keep an installed group, so later syncs do not remove its packages (#1598).
+    """
+    uv = shutil.which("uv")
+    if uv is None:
+        raise StandardsError(
+            "uv is not available on PATH",
+            remedy="install uv and retry `harness standards rag-runtime-install`",
+        )
+    if not (source_root / "pyproject.toml").is_file() or not (source_root / "uv.lock").is_file():
+        raise StandardsError(
+            f"{source_root} has no pyproject.toml and uv.lock of the harness source checkout",
+            remedy="run `harness standards rag-runtime-install` from a harness source checkout",
+        )
+    argv = [uv, "sync", "--locked", "--group", RAG_RUNTIME_GROUP]
+    env = dict(os.environ, UV_PROJECT_ENVIRONMENT=str(source_root / ".harness" / ".venv"))
+    result = subprocess.run(argv, cwd=source_root, env=env, check=False)
+    if result.returncode != 0:
+        raise StandardsError(
+            f"uv sync of the {RAG_RUNTIME_GROUP} group exited with {result.returncode}",
+            remedy="check network access to PyPI and retry `harness standards rag-runtime-install`",
+        )
+    return argv
 
 
 def install_rag_model(

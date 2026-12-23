@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
+
+import pytest
 
 from harness.standards.rag import _REQUIRED_RUNTIME_MODULES
 
@@ -41,3 +46,33 @@ def test_rag_runtime_packages_are_a_pinned_optional_group_recorded_in_uv_lock() 
     )
     locked = {str(pkg.get("name", "")).lower() for pkg in lock.get("package", [])}
     assert required <= locked, f"uv.lock lacks: {sorted(required - locked)}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake uv is a shell script")
+def test_rag_runtime_install_syncs_the_group_into_the_harness_venv(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "uv.log"
+    fake_uv = bin_dir / "uv"
+    fake_uv.write_text(
+        f'#!/bin/sh\necho "$PWD|$UV_PROJECT_ENVIRONMENT|$*" >> {log}\n',
+        encoding="utf-8",
+    )
+    fake_uv.chmod(0o755)
+
+    result = subprocess.run(
+        [sys.executable, str(_REPO / "harness" / "bin" / "harness.py"), "standards",
+         "rag-runtime-install"],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # fmt: skip
+
+    assert result.returncode == 0, result.stderr
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        f"{_REPO}|{_REPO / '.harness' / '.venv'}|sync --locked --group standards-rag"
+    ]

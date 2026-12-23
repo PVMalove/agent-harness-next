@@ -394,6 +394,30 @@ def test_dev_env_out_of_sync_warns_with_uv_sync_command(tmp_path: Path) -> None:
     } <= {check_id for check_id in checks if check_id.startswith("files.")}
 
 
+def test_dev_env_checks_an_installed_optional_group_with_it(tmp_path: Path) -> None:
+    repo = _harness_like_repo(tmp_path / "repo")
+    with (repo / "pyproject.toml").open("a", encoding="utf-8") as pyproject:
+        pyproject.write(
+            '[dependency-groups]\ndev = ["pytest==9.1.1"]\n'
+            'standards-rag = ["numpy==2.2.6", "onnxruntime==1.22.1"]\n'
+        )
+    site = repo / ".harness" / ".venv" / "lib" / "python3.12" / "site-packages"
+    (site / "onnxruntime-1.22.1.dist-info").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    _fake_git(bin_dir)
+    check = ["sync", "--locked", "--group", "standards-rag", "--check", "--offline"]
+    uv_log = _fake_tool(
+        bin_dir,
+        "uv",
+        {"--version": (0, "uv 9.9.9\n", ""), " ".join(check): (0, "", "")},
+    )
+
+    _, checks = _health(repo, bin_dir)
+
+    assert checks["environment.dev_env"]["status"] == "ok"
+    assert check in _invocations(uv_log)
+
+
 # --- glab --------------------------------------------------------------------------------------
 
 
