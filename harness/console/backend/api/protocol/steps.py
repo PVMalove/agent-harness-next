@@ -9,12 +9,17 @@ orchestration steps, each tagged by ``origin``). The stream ends with the connec
 from __future__ import annotations
 
 import contextlib
+import logging
+import traceback
 from collections.abc import AsyncGenerator
+
+from harness.orchestration.worker_observation import redact_visible
 
 from ....kernel.protocol import MAX_ID_CHARS, PROTOCOL_VERSION
 from ...application.live_steps import LiveSteps, RosterItem, StepsItem
 from . import Rejected, encode, error_reply, parse_envelope
 
+_logger = logging.getLogger(__name__)
 STEPS_SUBSCRIBE = "steps.subscribe"
 FIELDS = frozenset({"id", "type"})
 
@@ -67,4 +72,10 @@ async def replies(raw: str, steps: LiveSteps) -> AsyncGenerator[str, None]:
                         }
                     )
     except Exception as exc:
+        _logger.error(
+            "steps.subscribe failed request_id=%s error_type=%s\n%s",
+            request_id,
+            type(exc).__name__,
+            redact_visible(traceback.format_exc()),
+        )
         yield error_reply("collect_failed", request_id, kind, type(exc).__name__)

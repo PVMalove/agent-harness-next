@@ -9,6 +9,8 @@ import type { StepsState } from "../ws/steps";
 export interface LiveSteps extends StepsState {
   /** The code of the last refusal of the feed, if any. */
   error: string | null;
+  /** The diagnostic message of the last refusal of the feed, if any. */
+  errorMessage: string | null;
 }
 
 interface Store {
@@ -21,13 +23,13 @@ const stores = new WeakMap<ConsoleClient, Store>();
 function storeOf(client: ConsoleClient): Store {
   const known = stores.get(client);
   if (known) return known;
-  let value: LiveSteps = { ...EMPTY_STEPS, error: null };
+  let value: LiveSteps = { ...EMPTY_STEPS, error: null, errorMessage: null };
   const listeners = new Set<() => void>();
   client.subscribeSteps((event) => {
     value =
       event.type === "steps-error"
-        ? { ...value, error: event.code }
-        : { ...reduceSteps(value, event), error: null };
+        ? { ...value, error: event.code, errorMessage: event.message || null }
+        : { ...reduceSteps(value, event), error: null, errorMessage: null };
     for (const listener of [...listeners]) listener();
   });
   const store: Store = {

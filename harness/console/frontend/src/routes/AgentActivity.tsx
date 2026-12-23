@@ -121,7 +121,10 @@ export function AgentActivity() {
       {live.error ? (
         <div className="ds-alert ds-alert-err" role="alert" data-code={live.error}>
           <div>
-            <b>{t("Поток шагов не получен: {code}", { code: live.error })}</b>
+            <b>
+              {t("Поток шагов не получен: {code}", { code: live.error })}
+              {live.errorMessage ? ` (${live.errorMessage})` : ""}
+            </b>
             <p>{t("Консоль переподключится сама; если ошибка повторяется, откройте Диагностику.")}</p>
           </div>
         </div>

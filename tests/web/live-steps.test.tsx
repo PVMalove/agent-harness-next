@@ -1105,4 +1105,39 @@ describe("the trash icon of a batch header (#1355)", () => {
     expect(document.querySelector('#work-route [data-retries="1"]')).not.toBeNull();
     expect(document.querySelector('[data-retry-from="Review"]')!.textContent).toContain("Review → Developer");
   });
+
+  test("renders Antigravity QA stage output line by line without coalescing", () => {
+    const qa = { ...ROSTER[0], dispatch_id: "dispatch-qa-agy", runtime: "antigravity", role: "qa" };
+    const { socket } = renderActivity([qa]);
+    answerSteps(
+      socket,
+      [
+        { kind: "stage", text: "lint" },
+        { kind: "output", text: "line one" },
+        { kind: "output", text: "line two" },
+        { kind: "stage-result", text: "lint: pass · exit 0 · 0.5 s" },
+      ],
+      { source: "stages" },
+    );
+    const chat = document.querySelector("#work-chat") as HTMLElement;
+    const outputs = [...chat.querySelectorAll('.ds-aa-step[data-kind="output"]')];
+    expect(outputs.map((item) => item.querySelector(".ds-aa-step-text")?.textContent)).toEqual(["line one", "line two"]);
+    sessionTab("События");
+    expect(rows()).toEqual(["lint", "line one", "line two", "lint: pass · exit 0 · 0.5 s"]);
+  });
+
+  test("shows the error type next to collect_failed when steps.subscribe fails", () => {
+    const { socket, id } = renderActivity();
+    act(() =>
+      socket.reply({
+        v: 1,
+        id,
+        type: "steps.subscribe",
+        ok: false,
+        error: { code: "collect_failed", message: "FileNotFoundError" },
+      }),
+    );
+    const alert = document.querySelector('[role="alert"][data-code="collect_failed"]') as HTMLElement;
+    expect(alert.textContent).toContain("Поток шагов не получен: collect_failed (FileNotFoundError)");
+  });
 });
