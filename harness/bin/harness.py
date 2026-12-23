@@ -1745,7 +1745,7 @@ def _format_standard_issue(issue: object) -> dict[str, object]:
 
 
 def cmd_standards(args: argparse.Namespace) -> int:
-    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local, search, rag-install, eval."""
+    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local, search, rag-install, rag-runtime-install, eval."""
     operation = args.standards_operation
     if operation == "verify-local":
         if args.standard_id is None:
@@ -1805,11 +1805,14 @@ def cmd_standards(args: argparse.Namespace) -> int:
         return 0 if search_result.status == "ok" else 2
 
     if operation == "rag-runtime-install":
-        argv = install_standards_rag_runtime(ROOT)
-        print(
-            f"installed the standards RAG runtime into {ROOT / '.harness' / '.venv'}: "
-            f"{' '.join(argv[1:])}"
-        )
+        runtime = install_standards_rag_runtime(ROOT)
+        if args.json:
+            print(json.dumps(runtime.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"installed the {runtime.group} group ({', '.join(runtime.modules)}) "
+                f"into {runtime.python}"
+            )
         return 0
 
     repo = Path(args.repo).expanduser().resolve()
@@ -2657,10 +2660,11 @@ def parser() -> argparse.ArgumentParser:
     standards_rag_runtime_install = standards_commands.add_parser(
         "rag-runtime-install",
         help=(
-            "install the pinned onnxruntime/tokenizers/numpy group from uv.lock into "
-            "the harness .harness/.venv"
+            "install the pinned onnxruntime/tokenizers/numpy group of uv.lock into "
+            "the Python that runs harness"
         ),
     )
+    standards_rag_runtime_install.add_argument("--json", action="store_true")
     standards_rag_runtime_install.set_defaults(func=cmd_standards)
 
     standards_eval = standards_commands.add_parser(
