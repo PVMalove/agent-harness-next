@@ -137,6 +137,15 @@
         "resolve-conflict": "Return to the conflict-resolver stage."
       }
     },
+    "flow.gate_outcome": {
+      "description": "Human outcome recorded for a flow-graph human-approval gate via batch gate --outcome.",
+      "automatic_decisions": false,
+      "unrecognized": "reject",
+      "values": {
+        "approved": "The human approved the gate transition.",
+        "rejected": "The human rejected the gate transition."
+      }
+    },
     "batch.decision": {
       "description": "Decision recorded on a pending report by batch decide or by the automatic policy.",
       "automatic_decisions": true,

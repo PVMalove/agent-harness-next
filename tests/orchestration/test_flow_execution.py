@@ -832,3 +832,13 @@ def test_legacy_batch_not_migrated_and_supersedes_rejects_flow(
         ]
     )
     assert parsed.to == "custom_stage"
+
+
+def test_crlf_skill_frontmatter_is_accepted_on_pin() -> None:
+    from harness.health.project_files import frontmatter_text_metadata
+
+    name, description = frontmatter_text_metadata(
+        "---\r\nname: alpha\r\ndescription: Windows CRLF skill.\r\n---\r\n# alpha\r\n",
+        "skills/alpha/SKILL.md",
+    )
+    assert (name, description) == ("alpha", "Windows CRLF skill.")

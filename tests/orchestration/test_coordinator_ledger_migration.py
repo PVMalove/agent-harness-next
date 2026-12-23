@@ -1758,7 +1758,9 @@ class PinnedRuntimeSnapshotTests(unittest.TestCase):
             # An installed runtime has no top-level __init__.py (#626).
             if item.is_file() and item.suffix == ".py" and item.name != "__init__.py":
                 shutil.copy2(item, installed / item.name)
-            elif item.is_dir() and (item / "__init__.py").is_file():
+            elif item.is_dir() and (
+                item.name == "adapters" or (item / "__init__.py").is_file()
+            ):
                 shutil.copytree(
                     item, installed / item.name, ignore=ignore, dirs_exist_ok=True
                 )

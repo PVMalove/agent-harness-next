@@ -178,7 +178,7 @@ def frontmatter_metadata(path: Path) -> tuple[str, str]:
 
 def frontmatter_text_metadata(text: str, where: str) -> tuple[str, str]:
     """Извлечь имя и описание из YAML-заголовка текста; `where` называет источник в ошибке."""
-    if not text.startswith("---\n"):
+    if not text.startswith(("---\n", "---\r\n")):
         raise ValueError(f"missing YAML frontmatter: {where}")
     sections = text.split("---", 2)
     if len(sections) < 3:
