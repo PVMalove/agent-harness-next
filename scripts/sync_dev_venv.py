@@ -56,7 +56,7 @@ def sync(checkout: Path, venv: Path, python: str) -> int:
         return 1
     groups = group_args(installed_optional_groups(checkout, venv))
     result = subprocess.run(
-        ["uv", "sync", "--locked", "--python", python, *groups], check=False
+        ["uv", "sync", "--locked", "--python", python] + groups, check=False
     )
     if result.returncode == 0:
         (venv / STAMP_NAME).touch()
