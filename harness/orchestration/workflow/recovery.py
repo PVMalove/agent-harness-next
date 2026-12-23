@@ -457,6 +457,11 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
         batch = _load_batch(root, args.batch)
         operational_hold.require_no_hold(root, args.batch)
         _validate_batch_integrity(root, batch)
+        from harness.orchestration.workflow import flow_execution
+
+        if flow_execution.has_flow(batch):
+            flow_execution.check_resume_allowed(batch)
+            flow_execution.verify_recovery_snapshots(repo, batch)
         _recoverable(batch)
         if (repeated := _repeated_resume(batch)) is not None:
             return _recovery_result(batch, repeated)
@@ -701,11 +706,6 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
 
     approver, note = human_approval(args), _note(args)
     target = getattr(args, "to", None)
-    if target not in REWIND_STAGES:
-        raise CoordinatorError(
-            "unknown rewind gate", remedy=f"choose --to from {', '.join(REWIND_STAGES)}"
-        )
-    target_rank = STAGE_RANKS[target]
     repo = _repo(args)
     root = _state_root(args, repo)
     ledger = LifecycleLedger(root)
@@ -714,6 +714,76 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         batch = _load_batch(root, args.batch)
         operational_hold.require_no_hold(root, args.batch)
         _validate_batch_integrity(root, batch)
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(batch)
+        if is_flow:
+            flow_execution.verify_recovery_snapshots(repo, batch)
+            if not isinstance(target, str):
+                raise CoordinatorError(
+                    "unknown rewind stage",
+                    remedy="pass --to naming a reached stage of the pinned flow",
+                )
+            _recoverable(batch)
+            _no_live_worker(root, batch, repo=repo)
+            _restore_skill_sessions(repo, batch)
+            before = batch["state"]
+            moment = utils._now()
+            next_action = flow_execution.prepare_rewind(
+                batch, target, moment=moment, approver=approver["approved_by"]
+            )
+            retired = _abandon_open_dispatches(ledger, root, batch, moment)
+            batch["state"] = (
+                "awaiting-approval" if batch.get("coordinator_approval") else "planned"
+            )
+            batch["next_action"] = next_action
+            batch.pop("required_next_role", None)
+            batch.pop("environmental_restart", None)
+            flow_evidence: JsonObject = {
+                "superseded_dispatches": [],
+                "superseded_risks": [],
+                "writer_start_commit": None,
+                "retired_dispatches": retired,
+                "target": target,
+            }
+            flow_evidence.update(
+                approval.resume_evidence(args, core_config._config(repo), batch)
+            )
+            batch["manual_recovery"] = True
+            upgrade_runtime(repo, root, batch, flow_evidence)
+            event = append_event(
+                root,
+                batch,
+                kind="rewind",
+                before=before,
+                approver=approver,
+                note=note,
+                evidence=flow_evidence,
+            )
+            _record_recovery(
+                ledger,
+                repo,
+                batch,
+                event,
+                retired,
+                {
+                    "decision": "rewind",
+                    **approver,
+                    "note": note,
+                    "next_role": next_action,
+                    "routing": {
+                        "route": "rewind",
+                        "candidate_commit": None,
+                        "recovery_event_sha256": event["record_sha256"],
+                    },
+                },
+            )
+            return {**_recovery_result(batch, event), "next_action": next_action}
+        if target not in REWIND_STAGES:
+            raise CoordinatorError(
+                "unknown rewind gate", remedy=f"choose --to from {', '.join(REWIND_STAGES)}"
+            )
+        target_rank = STAGE_RANKS[target]
         _recoverable(batch)
         _no_live_worker(root, batch, repo=repo)
         _restore_skill_sessions(repo, batch)

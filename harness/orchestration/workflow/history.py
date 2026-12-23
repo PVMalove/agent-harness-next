@@ -1242,6 +1242,9 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
                 "batch record is incomplete",
                 remedy="restore the batch record so it has every required field, or run 'ledger clean'",
             )
+    from harness.orchestration.workflow import flow_execution
+
+    flow_execution.validate_flow_batch(batch, plan)
     # A batch planned before explicit scopes existed has no allowed_paths on either record and was
     # bounded by its zone; both stay valid. A scope present on both records must be identical.
     if (
@@ -1617,6 +1620,8 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         # The pinned role skill profile and its digest (issue #1316), only for a role with a profile.
         "skill_profile",
         "skill_profile_sha256",
+        # The pinned flow stage and profile snapshot (issue #1168), only for flow-graph batches.
+        "flow_stage",
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",

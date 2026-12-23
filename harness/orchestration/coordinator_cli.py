@@ -374,6 +374,10 @@ def build_parser(
     create.add_argument(
         "--architect-confirmed-at", help="time of the --carry-architect confirmation"
     )
+    create.add_argument(
+        "--flow",
+        help="named flow from .harness/flows.json to pin for this batch (defaults to default_flow when the file exists)",
+    )
     create.set_defaults(handler=handlers.create_batch)
     batch_preflight = batch_commands.add_parser(
         "preflight", help="reject an oversized ticket before creating a batch"
@@ -552,15 +556,7 @@ def build_parser(
     rewind.add_argument(
         "--to",
         required=True,
-        choices=[
-            "architect",
-            "developer",
-            "code-review",
-            "qa",
-            "publish",
-            "verification",
-            "resolve-conflict",
-        ],
+        help="gate or reached flow stage id to rewind to",
     )
     rewind.add_argument("--approved-by", required=True)
     rewind.add_argument("--approved-at", required=True)
@@ -610,6 +606,18 @@ def build_parser(
         "--reason", required=True, help="evidence that no implementation is required"
     )
     batch_not_required.set_defaults(handler=handlers.mark_batch_not_required)
+    gate = batch_commands.add_parser(
+        "gate", help="resolve a human-approval gate stage of a flow-graph batch"
+    )
+    _common(gate)
+    gate.add_argument("--batch", required=True)
+    gate.add_argument(
+        "--outcome", choices=("approved", "rejected"), required=True
+    )
+    gate.add_argument("--approved-by", required=True)
+    gate.add_argument("--approved-at", required=True)
+    gate.add_argument("--note", default="none")
+    gate.set_defaults(handler=handlers.decide_flow_gate)
     batch_red_test = batch_commands.add_parser(
         "red-test",
         help="run the red_test of the pending diagnostician report of a bugfix batch in a "

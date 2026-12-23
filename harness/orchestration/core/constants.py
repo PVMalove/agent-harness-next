@@ -265,6 +265,7 @@ COORDINATOR_DECISIONS = (
     "pause",
     "startup-evidence",
     "report-relay",
+    "flow-gate",
     "bugfix-stage",
     "red-test",
 )
@@ -931,6 +932,7 @@ AUTO_STOP_REASONS = {
         "tooling-retry-repeated",
         "narrowed-retry-repeated",
         "review-retry-repeated",
+        "flow.max_visits",
     ),
     "integrity-failure": (
         "runtime-unavailable",
@@ -951,6 +953,8 @@ AUTO_STOP_REASONS = {
         "verification-plan-failure",
         "review-late-findings",
         "review-deferred-evidence",
+        "flow.human-approval",
+        "flow.halted",
         "cause-confirmation-required",
     ),
 }

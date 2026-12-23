@@ -46,6 +46,38 @@ class WorktreeProfileError(SkillProfileError):
     """`harness worktree-profile` refused; `remedy` names the next step."""
 
 
+def _apply_prepared(
+    main: Path,
+    target: Path,
+    git_dir: Path,
+    *,
+    profile: str,
+    snapshot: str,
+    links: Mapping[str, str],
+    flows_sha256: str,
+    restored: tuple[str, ...] = (),
+) -> JsonObject:
+    """Apply an already-verified snapshot and link map inside `_switch` + `store_lock`."""
+    extra: JsonObject = {"profile": profile, "snapshot": snapshot}
+    if restored:
+        extra["restored"] = list(restored)
+    current = _manifest(git_dir)
+    roots = current["roots"] if current else {root: _root_state(target, root) for root in ROOTS}
+    old_links: dict[str, str] = dict(current["links"]) if current else {}
+    _check_apply(main, target, old_links, links)
+    wanted: JsonObject = {
+        "profile": profile,
+        "flows_sha256": flows_sha256,
+        "snapshot": snapshot,
+        "roots": roots,
+        "links": dict(links),
+    }
+    if current == {**wanted, "schema": profile_lock.SCHEMA} and _settled(target, links):
+        return _answer("unchanged", target, **extra, links=sorted(links))
+    _transact(target, git_dir, "apply", current, wanted)
+    return _answer("applied", target, **extra, links=sorted(links))
+
+
 def apply_profile(repo: Path, worktree: Path, name: str) -> JsonObject:
     """Give the worktree the managed links of profile `name`; every check runs before a write.
 
@@ -56,25 +88,66 @@ def apply_profile(repo: Path, worktree: Path, name: str) -> JsonObject:
     main, target = _linked_worktree(repo, worktree)
     with _switch(main, target) as git_dir, resource_snapshots.store_lock(main):
         prepared = resource_snapshots.prepare_profile(main, name)
-        links = prepared.links
-        extra: JsonObject = {"profile": name, "snapshot": prepared.snapshot}
-        if prepared.restored:
-            extra["restored"] = list(prepared.restored)
-        current = _manifest(git_dir)
-        roots = current["roots"] if current else {root: _root_state(target, root) for root in ROOTS}
-        old_links: dict[str, str] = dict(current["links"]) if current else {}
-        _check_apply(main, target, old_links, links)
-        wanted: JsonObject = {
-            "profile": name,
-            "flows_sha256": prepared.flows_sha256,
-            "snapshot": prepared.snapshot,
-            "roots": roots,
-            "links": links,
-        }
-        if current == {**wanted, "schema": profile_lock.SCHEMA} and _settled(target, links):
-            return _answer("unchanged", target, **extra, links=sorted(links))
-        _transact(target, git_dir, "apply", current, wanted)
-    return _answer("applied", target, **extra, links=sorted(links))
+        return _apply_prepared(
+            main,
+            target,
+            git_dir,
+            profile=name,
+            snapshot=prepared.snapshot,
+            links=prepared.links,
+            flows_sha256=prepared.flows_sha256,
+            restored=prepared.restored,
+        )
+
+
+def apply_pinned_profile(
+    repo: Path,
+    worktree: Path,
+    *,
+    profile: str,
+    snapshot: str,
+    links: Mapping[str, str],
+    flows_sha256: str,
+) -> JsonObject:
+    """Apply a profile pinned in a flow contract without reading `.harness/flows.json` (#1168).
+
+    Takes `_switch` -> `store_lock`, verifies the pinned snapshot fail-closed, resolves every
+    snapshot-relative target inside `store / snapshot`, and atomically switches managed links.
+    """
+    main, target = _linked_worktree(repo, worktree)
+    with _switch(main, target) as git_dir, resource_snapshots.store_lock(main) as store:
+        problems = profile_lock.verify_snapshot(store, snapshot)
+        if problems:
+            raise WorktreeProfileError(
+                f"the pinned resource snapshot {snapshot} for profile '{profile}' is not intact: "
+                f"{problems[0]}",
+                remedy="restore the pinned snapshot from backup; running flow stages never "
+                "re-read .harness/flows.json",
+            )
+        root = (store / snapshot).resolve()
+        resolved_links: dict[str, str] = {}
+        for wt_rel, snap_rel in links.items():
+            if not isinstance(snap_rel, str) or not snap_rel or os.path.isabs(snap_rel):
+                raise WorktreeProfileError(
+                    f"pinned link target '{snap_rel}' for '{wt_rel}' must be snapshot-relative",
+                    remedy="restore the immutable flow_contract before continuing",
+                )
+            candidate = (root / snap_rel).resolve()
+            if not candidate.is_relative_to(root):
+                raise WorktreeProfileError(
+                    f"pinned link target '{snap_rel}' for '{wt_rel}' escapes snapshot {snapshot}",
+                    remedy="restore the immutable flow_contract before continuing",
+                )
+            resolved_links[wt_rel] = str(candidate)
+        return _apply_prepared(
+            main,
+            target,
+            git_dir,
+            profile=profile,
+            snapshot=snapshot,
+            links=resolved_links,
+            flows_sha256=flows_sha256,
+        )
 
 
 def reset_profile(repo: Path, worktree: Path) -> JsonObject:

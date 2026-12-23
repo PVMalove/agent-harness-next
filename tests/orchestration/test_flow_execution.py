@@ -1,0 +1,845 @@
+"""Tests for flow graph execution in the orchestrator (#1168)."""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import shutil
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from harness.orchestration.core import config as core_config
+from harness.orchestration.core.utils import CoordinatorError
+from harness.orchestration.ledger import (
+    BatchRecord,
+    LifecycleLedger,
+    ledger_ops,
+)
+from harness.orchestration.workflow import batch as batch_workflow
+from harness.orchestration.workflow import flow_execution, history
+from tests.orchestration.legacy_state import seed_file_ledger
+
+
+def _git(repo: Path, *args: str) -> str:
+    import subprocess
+
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, f"git {' '.join(args)} failed: {result.stderr}"
+    return result.stdout.strip()
+
+
+def _write_json(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _copy_role(repo: Path, name: str) -> None:
+    src = Path(__file__).resolve().parents[2] / "harness/orchestration/roles" / f"{name}.md"
+    dst = repo / ".harness/orchestration/roles" / f"{name}.md"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
+def _skill_text(name: str, body: str = "Do work.") -> str:
+    return f"---\nname: {name}\ndescription: {name} skill.\n---\n\n{body}\n"
+
+
+@pytest.fixture
+def flow_repo(tmp_path: Path) -> tuple[Path, Path]:
+    repo = (tmp_path / "repo").resolve()
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    (repo / ".gitignore").write_text(
+        "/.harness/\n/.agents/\n/.claude/*\n", encoding="utf-8"
+    )
+    (repo / "README.md").write_text("demo\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "test: initial commit")
+    origin = (tmp_path / "origin.git").resolve()
+    _git(tmp_path, "init", "--bare", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "-u", "origin", "main")
+
+    wt = (tmp_path / "wt").resolve()
+    _git(repo, "worktree", "add", "-b", "feature/issue-1168-demo", str(wt), "main")
+
+    # Minimal .harness setup
+    _write_json(
+        repo / ".harness/project.json",
+        {
+            "base_branch": "main",
+            "branch_pattern": "^feature/issue-[0-9]+-.+",
+            "language": "ru",
+        },
+    )
+    _write_json(
+        repo / ".harness/orchestration.json",
+        {
+            "concurrency_budget": 2,
+            "verification_commands": ["true"],
+            "provider_profiles": {
+                "local": {
+                    "capabilities": [
+                        "architecture-analysis",
+                        "backend-development",
+                        "code-review",
+                    ],
+                    "fallback": [],
+                    "known_limitations": [],
+                }
+            },
+            "assignment_plans": {
+                "architect": {
+                    "default_runtime": "codex",
+                    "transport": "in-process",
+                    "write_paths": ["**"],
+                    "runtimes": {
+                        "codex": {
+                            "model": "test-model",
+                            "effort": "low",
+                            "profiles": ["local"],
+                        }
+                    },
+                },
+                "developer": {
+                    "default_runtime": "codex",
+                    "transport": "in-process",
+                    "write_paths": ["**"],
+                    "runtimes": {
+                        "codex": {
+                            "model": "test-model",
+                            "effort": "low",
+                            "profiles": ["local"],
+                        }
+                    },
+                },
+                "code-review": {
+                    "default_runtime": "codex",
+                    "transport": "in-process",
+                    "write_paths": ["**"],
+                    "runtimes": {
+                        "codex": {
+                            "model": "test-model",
+                            "effort": "low",
+                            "profiles": ["local"],
+                        }
+                    },
+                },
+            },
+        },
+    )
+    for role_name in ("architect", "developer", "code-review"):
+        _copy_role(repo, role_name)
+
+    # Skills
+    alpha = repo / ".harness/skills/alpha/SKILL.md"
+    alpha.parent.mkdir(parents=True, exist_ok=True)
+    alpha.write_text(_skill_text("alpha", "Version 1."), encoding="utf-8")
+    beta = repo / ".harness/skills/beta/SKILL.md"
+    beta.parent.mkdir(parents=True, exist_ok=True)
+    beta.write_text(_skill_text("beta", "Review v1."), encoding="utf-8")
+
+    # flows.json
+    _write_json(
+        repo / ".harness/flows.json",
+        {
+            "version": 1,
+            "default_flow": "dev_review",
+            "resources": {
+                "alpha": {
+                    "kind": "skill",
+                    "source": {"type": "local", "path": ".harness/skills/alpha"},
+                },
+                "beta": {
+                    "kind": "skill",
+                    "source": {"type": "local", "path": ".harness/skills/beta"},
+                },
+            },
+            "profiles": {
+                "dev": {"resources": ["alpha"]},
+                "review": {"resources": ["beta"]},
+            },
+            "flows": {
+                "dev_review": {
+                    "start": "implement",
+                    "stages": {
+                        "implement": {
+                            "kind": "role",
+                            "role": "developer",
+                            "profile": "dev",
+                            "max_visits": 2,
+                            "on": {
+                                "completed": "review",
+                                "blocked": "halt",
+                                "failed": "halt",
+                            },
+                        },
+                        "review": {
+                            "kind": "role",
+                            "role": "code-review",
+                            "profile": "review",
+                            "max_visits": 2,
+                            "on": {
+                                "completed": "end",
+                                "changes_requested": "implement",
+                                "blocked": "halt",
+                                "failed": "halt",
+                            },
+                        },
+                    },
+                },
+                "with_gate": {
+                    "start": "plan",
+                    "stages": {
+                        "plan": {
+                            "kind": "role",
+                            "role": "architect",
+                            "on": {"completed": "approve", "blocked": "halt"},
+                        },
+                        "approve": {
+                            "kind": "gate",
+                            "gate": "human-approval",
+                            "on": {"approved": "implement", "rejected": "halt"},
+                        },
+                        "implement": {
+                            "kind": "role",
+                            "role": "developer",
+                            "profile": "dev",
+                            "max_visits": 2,
+                            "on": {"completed": "review", "blocked": "halt"},
+                        },
+                        "review": {
+                            "kind": "role",
+                            "role": "code-review",
+                            "profile": "review",
+                            "max_visits": 2,
+                            "on": {
+                                "completed": "end",
+                                "changes_requested": "implement",
+                                "blocked": "halt",
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    )
+    return repo, wt
+
+
+def _create_batch_args(
+    repo: Path,
+    wt: Path,
+    *,
+    flow: str | None = None,
+    ticket: str = "#1168",
+    branch: str = "feature/issue-1168-demo",
+) -> argparse.Namespace:
+    return argparse.Namespace(
+        repo=str(repo),
+        state_dir=None,
+        ticket=ticket,
+        branch=branch,
+        worktree=str(wt),
+        writer_role=None,
+        allowed_path=["**"],
+        zone=None,
+        integration_ref=None,
+        goal="Execute custom flow graph in orchestrator.",
+        auto_retry_min_severity=None,
+        definition_of_done=["Flow graph executes with pinned snapshots."],
+        prohibited_change=["Do not auto-migrate existing batches."],
+        required_gate=None,
+        dependency=None,
+        expected_file=["harness/orchestration/workflow/flow_execution.py"],
+        expected_service=["orchestration"],
+        expected_changed_lines=100,
+        expected_context_tokens=1000,
+        supersedes=None,
+        approved_by=None,
+        approved_at=None,
+        carry_architect=None,
+        architect_report_sha256=None,
+        architect_confirmed_by=None,
+        architect_confirmed_at=None,
+        flow=flow,
+    )
+
+
+def _seed_state(repo: Path) -> Path:
+    root = ledger_ops._state_root(argparse.Namespace(state_dir=None), repo)
+    seed_file_ledger(root)
+    return root
+
+
+def test_batch_create_pins_flow_contract_and_survives_config_edits(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    assert "flow_contract" in created
+    assert "flow_state" in created
+    contract = created["flow_contract"]
+    assert contract["flow_name"] == "with_gate"
+    assert contract["selected_by"] == "explicit"
+    assert set(contract["roles"]) == {"architect", "developer", "code-review"}
+    assert set(contract["profiles"]) == {"dev", "review"}
+    # Links must be snapshot-relative, never absolute host paths.
+    for prof in contract["profiles"].values():
+        assert isinstance(prof["snapshot"], str) and len(prof["snapshot"]) == 64
+        for target in prof["links"].values():
+            assert not Path(target).is_absolute()
+    # Pin file must exist in snapshot store refs/<batch_id>.json
+    pin_file = repo / ".harness/.sandboxes/resource-snapshots/refs" / f"{created['batch_id']}.json"
+    assert pin_file.is_file()
+    pin_data = json.loads(pin_file.read_text(encoding="utf-8"))
+    expected_snaps = sorted({p["snapshot"] for p in contract["profiles"].values()})
+    assert pin_data["snapshots"] == expected_snaps
+
+    # Plan record carries identical flow_contract
+    plan = json.loads(
+        (ledger_ops._records_root(root) / "plans" / f"{created['batch_id']}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert plan["flow_contract"] == contract
+
+    # Editing flows.json, role manifest, and skill after create does not break integrity
+    # or change the pinned contract.
+    (repo / ".harness/flows.json").write_text("{}", encoding="utf-8")
+    (repo / ".harness/orchestration/roles/developer.md").write_text(
+        (repo / ".harness/orchestration/roles/developer.md")
+        .read_text(encoding="utf-8")
+        .replace("mode: write", "mode: read-only"),
+        encoding="utf-8",
+    )
+    (repo / ".harness/skills/alpha/SKILL.md").write_text(
+        _skill_text("alpha", "MUTATED"), encoding="utf-8"
+    )
+    reloaded = ledger_ops._load_batch(root, created["batch_id"])
+    history._validate_batch_integrity(root, reloaded)
+    assert reloaded["flow_contract"] == contract
+    assert reloaded["flow_contract"]["roles"]["developer"]["manifest"]["mode"] == "write"
+    assert reloaded["next_action"] == "architect"
+
+
+def test_validate_flow_batch_rejects_tampered_contract_or_mismatch(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    plan = json.loads(
+        (ledger_ops._records_root(root) / "plans" / f"{created['batch_id']}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    # Valid passes
+    flow_execution.validate_flow_batch(created, plan)
+    # Missing from plan fails
+    plan_no_flow = copy.deepcopy(plan)
+    plan_no_flow.pop("flow_contract")
+    with pytest.raises(CoordinatorError, match="flow_contract"):
+        flow_execution.validate_flow_batch(created, plan_no_flow)
+    # Tampered digest fails
+    tampered = copy.deepcopy(created)
+    tampered["flow_contract"]["flow_name"] = "other"
+    tampered_plan = copy.deepcopy(plan)
+    tampered_plan["flow_contract"]["flow_name"] = "other"
+    with pytest.raises(CoordinatorError, match="contract_sha256"):
+        flow_execution.validate_flow_batch(tampered, tampered_plan)
+
+
+def test_batch_create_releases_pin_on_ledger_failure(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    _seed_state(repo)
+    with mock.patch.object(
+        batch_workflow, "_write_record", side_effect=RuntimeError("boom")
+    ):
+        with pytest.raises(RuntimeError, match="boom"):
+            batch_workflow.create_batch(_create_batch_args(repo, wt))
+    refs_dir = repo / ".harness/.sandboxes/resource-snapshots/refs"
+    assert not refs_dir.exists() or list(refs_dir.glob("batch-*.json")) == []
+
+
+def test_batch_create_without_flows_json_stays_legacy(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    _seed_state(repo)
+    (repo / ".harness/flows.json").unlink()
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    assert "flow_contract" not in created
+    assert "flow_state" not in created
+
+
+def _approve_batch(repo: Path, batch_id: str) -> None:
+    from datetime import UTC, datetime
+
+    batch_workflow.approve_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            note="approved",
+        )
+    )
+
+
+def _dispatch_args(
+    repo: Path,
+    batch_id: str,
+    role: str,
+    *,
+    propose: bool = False,
+    transition_digest: str | None = None,
+    candidate_commit: str | None = None,
+) -> argparse.Namespace:
+    from datetime import UTC, datetime
+
+    return argparse.Namespace(
+        repo=str(repo),
+        state_dir=None,
+        batch=batch_id,
+        role=role,
+        runtime="codex",
+        purpose="work",
+        candidate_commit=candidate_commit,
+        delta_review_of=None,
+        model="test-model",
+        effort="low",
+        propose=propose,
+        transition_digest=transition_digest,
+        approved_by="alice" if not propose else None,
+        approved_at=datetime.now(UTC).isoformat() if not propose else None,
+        no_memory=True,
+    )
+
+
+def test_flow_developer_starts_without_architect_and_skips_skill_profiles(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import dispatch as dispatch_workflow
+
+    repo, wt = flow_repo
+    _seed_state(repo)
+    # Write a live skill-profiles.json that must NOT leak into flow dispatches.
+    _write_json(
+        repo / ".harness/skill-profiles.json",
+        {"version": 1, "profiles": {"developer": ["alpha"]}},
+    )
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    _approve_batch(repo, created["batch_id"])
+
+    proposal = dispatch_workflow.create_dispatch(
+        _dispatch_args(repo, created["batch_id"], "developer", propose=True)
+    )
+    assert "skill_profile" not in proposal
+    assert proposal["flow_stage"]["stage_id"] == "implement"
+    assert proposal["flow_stage"]["profile"] == "dev"
+    assert "flow_stage_sha256" in proposal["transition"]
+
+    # Mutate flows.json before creating the dispatch: contract stays pinned.
+    (repo / ".harness/flows.json").unlink()
+    created_dispatch = dispatch_workflow.create_dispatch(
+        _dispatch_args(
+            repo,
+            created["batch_id"],
+            "developer",
+            transition_digest=proposal["transition_digest"],
+        )
+    )
+    brief = created_dispatch["brief"]
+    assert "skill_profile" not in brief
+    assert brief["flow_stage"]["stage_id"] == "implement"
+    assert brief["accepted_design"] is None
+
+    # A second open dispatch in the same flow batch is rejected (both via create_dispatch and guard).
+    with pytest.raises(CoordinatorError, match="awaiting explicit approval"):
+        dispatch_workflow.create_dispatch(
+            _dispatch_args(repo, created["batch_id"], "developer", propose=True)
+        )
+    root = ledger_ops._state_root(argparse.Namespace(state_dir=None), repo)
+    active_batch = ledger_ops._load_batch(root, created["batch_id"])
+    with pytest.raises(CoordinatorError, match="open stage dispatch"):
+        flow_execution.require_dispatch_allowed(active_batch, "developer", "work")
+
+
+def test_apply_stage_profile_applies_pinned_and_resets_when_none(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.adapters import skill_session
+
+    repo, wt = flow_repo
+    _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    # Remove flows.json and mutate skill source after pinning.
+    (repo / ".harness/flows.json").unlink()
+    (repo / ".harness/skills/alpha/SKILL.md").write_text(
+        _skill_text("alpha", "MUTATED"), encoding="utf-8"
+    )
+    # Apply dev profile from contract
+    dev_stage = {
+        "flow_name": "with_gate",
+        "stage_id": "implement",
+        "visit": 1,
+        "role": "developer",
+        "profile": "dev",
+        "snapshot": created["flow_contract"]["profiles"]["dev"]["snapshot"],
+        "links": created["flow_contract"]["profiles"]["dev"]["links"],
+    }
+    res = flow_execution.apply_stage_profile(repo, wt, {"flow_stage": dev_stage}, created)
+    assert res is not None and res["status"] == "applied"
+    skill_md = (wt / ".claude/skills/alpha/SKILL.md").read_text(encoding="utf-8")
+    assert "Version 1." in skill_md
+    # skill_session verifies matching flow stage
+    skill_session.require_profile_settled(
+        repo, wt, role_profile=False, expected_flow_stage=dev_stage
+    )
+    # Transitioning to a stage with profile=None resets the applied profile.
+    none_stage = {
+        "flow_name": "with_gate",
+        "stage_id": "plan",
+        "visit": 1,
+        "role": "architect",
+        "profile": None,
+        "snapshot": None,
+        "links": {},
+    }
+    with pytest.raises(skill_session.SkillSessionError, match="no profile"):
+        skill_session.require_profile_settled(
+            repo, wt, role_profile=False, expected_flow_stage=none_stage
+        )
+    reset_res = flow_execution.apply_stage_profile(
+        repo, wt, {"flow_stage": none_stage}, created
+    )
+    assert reset_res is not None and reset_res["status"] == "reset"
+    skill_session.require_profile_settled(
+        repo, wt, role_profile=False, expected_flow_stage=none_stage
+    )
+
+
+def test_delivery_select_checkout_rejects_other_worktree_for_flow_stage(
+    flow_repo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from harness.orchestration.workflow import delivery
+
+    repo, wt = flow_repo
+    other_wt = (tmp_path / "other-wt").resolve()
+    other_wt.mkdir()
+    head = _git(wt, "rev-parse", "HEAD")
+    dispatch = {
+        "role": "code-review",
+        "branch": "feature/issue-1168-demo",
+        "worktree": str(wt),
+        "snapshot_commit": head,
+        "candidate_commit": head,
+        "review_base": head,
+        "review_scope": [],
+        "flow_stage": {
+            "flow_name": "dev_review",
+            "stage_id": "review",
+            "visit": 1,
+            "role": "code-review",
+            "profile": "review",
+            "snapshot": "0" * 64,
+            "links": {},
+        },
+    }
+    # Reject different --worktree
+    with pytest.raises(CoordinatorError, match="batch worktree"):
+        delivery._select_checkout(
+            argparse.Namespace(worktree=str(other_wt), checkout=None), repo, dispatch
+        )
+    # Reject different --checkout
+    with pytest.raises(CoordinatorError, match="batch worktree"):
+        delivery._select_checkout(
+            argparse.Namespace(worktree=None, checkout=str(other_wt)), repo, dispatch
+        )
+    # Default uses batch worktree without requiring --checkout
+    launch = delivery._select_checkout(
+        argparse.Namespace(worktree=None, checkout=None), repo, dispatch
+    )
+    assert Path(launch["worktree"]).resolve() == wt
+
+
+def _gate_args(
+    repo: Path,
+    batch_id: str,
+    outcome: str,
+    *,
+    approved_by: str = "alice",
+) -> argparse.Namespace:
+    from datetime import UTC, datetime
+
+    return argparse.Namespace(
+        repo=str(repo),
+        state_dir=None,
+        batch=batch_id,
+        outcome=outcome,
+        approved_by=approved_by,
+        approved_at=datetime.now(UTC).isoformat(),
+        note="gate decision",
+    )
+
+
+def test_flow_advance_transitions_gate_and_max_visits(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import auto_policy, batch_progress
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    _approve_batch(repo, created["batch_id"])
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+
+    # plan -> approve (gate)
+    step1 = flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    assert step1["current_stage"] == "approve"
+    assert batch["next_action"] == "flow-gate"
+    # Policy actor cannot approve human gate
+    with pytest.raises(CoordinatorError, match="policy"):
+        flow_execution.decide_flow_gate(
+            _gate_args(repo, created["batch_id"], "approved", approved_by="policy:auto")
+        )
+    # Persist gate state to test batch gate CLI handler & auto stop
+    ledger = LifecycleLedger(root)
+    ledger_ops._replace_record(ledger, BatchRecord.from_dict(batch))
+    flow_stop = flow_execution.auto_stop_for_flow(batch)
+    assert flow_stop is not None and flow_stop[:2] == (
+        "no-automatic-route",
+        "flow.human-approval",
+    )
+    derived = auto_policy.derive_stop(repo, root, core_config._config(repo), batch)
+    assert derived is not None and derived.reason == "flow.human-approval"
+
+    # Dispatch during gate is refused
+    with pytest.raises(CoordinatorError, match="human-approval gate"):
+        flow_execution.require_dispatch_allowed(batch, "developer", "work")
+
+    # Human approves gate -> implement
+    after_gate = flow_execution.decide_flow_gate(
+        _gate_args(repo, created["batch_id"], "approved")
+    )
+    assert after_gate["flow_state"]["current_stage"] == "implement"
+    assert after_gate["next_action"] == "developer"
+
+    # implement -> review -> changes_requested -> implement -> review -> end
+    flow_execution.advance(after_gate, outcome="completed", dispatch_id="d2", moment="2026-12-23T12:01:00+00:00")
+    assert after_gate["flow_state"]["current_stage"] == "review"
+    flow_execution.advance(after_gate, outcome="changes_requested", dispatch_id="d3", moment="2026-12-23T12:02:00+00:00")
+    assert after_gate["flow_state"]["current_stage"] == "implement"
+    assert after_gate["flow_state"]["visits"]["implement"] == 2
+    flow_execution.advance(after_gate, outcome="completed", dispatch_id="d4", moment="2026-12-23T12:03:00+00:00")
+    assert after_gate["flow_state"]["current_stage"] == "review"
+    assert after_gate["flow_state"]["visits"]["review"] == 2
+    end_res = flow_execution.advance(after_gate, outcome="completed", dispatch_id="d5", moment="2026-12-23T12:04:00+00:00")
+    assert end_res["status"] == "completed"
+    assert after_gate["state"] == "completed"
+    assert "next_action" not in after_gate
+
+    prog = batch_progress.batch_progress(after_gate)
+    assert [s["status"] for s in prog["segments"]] == ["done", "done", "done", "done"]
+
+    # Completing releases pin
+    flow_execution.release_flow_pins(repo, after_gate)
+    pin_file = repo / ".harness/.sandboxes/resource-snapshots/refs" / f"{created['batch_id']}.json"
+    assert not pin_file.exists()
+
+
+def test_flow_max_visits_exhausted_halts_and_stops_auto(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    # dev_review starts at implement (visit 1, max 2)
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    flow_execution.advance(batch, outcome="changes_requested", dispatch_id="d2", moment="2026-12-23T12:01:00+00:00")
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d3", moment="2026-12-23T12:02:00+00:00")
+    # Another changes_requested tries visit 3 on implement (max 2) -> halt!
+    res = flow_execution.advance(batch, outcome="changes_requested", dispatch_id="d4", moment="2026-12-23T12:03:00+00:00")
+    assert res["status"] == "halted"
+    assert res["halt_reason"] == "max_visits_exhausted"
+    assert batch["state"] == "blocked"
+    assert "next_action" not in batch
+    flow_stop = flow_execution.auto_stop_for_flow(batch)
+    assert flow_stop is not None and flow_stop[:2] == (
+        "budget-exhausted",
+        "flow.max_visits",
+    )
+    with pytest.raises(CoordinatorError, match="not running"):
+        flow_execution.require_dispatch_allowed(batch, "developer", "work")
+
+
+def test_flow_gate_rejected_halts_run(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    _approve_batch(repo, created["batch_id"])
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch))
+
+    halted = flow_execution.decide_flow_gate(
+        _gate_args(repo, created["batch_id"], "rejected")
+    )
+    assert halted["flow_state"]["status"] == "halted"
+    assert halted["flow_state"]["halt_reason"] == "terminal_halt"
+    assert halted["state"] == "blocked"
+    flow_stop = flow_execution.auto_stop_for_flow(halted)
+    assert flow_stop is not None and flow_stop[:2] == (
+        "no-automatic-route",
+        "flow.halted",
+    )
+
+
+def test_flow_recovery_snapshots_and_monotonic_rewind(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.recovery_status import batch_state, resume
+    from harness.orchestration.recovery_status.survey import Survey
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+
+    # Deleting flows.json does not break recovery snapshot verification.
+    (repo / ".harness/flows.json").unlink()
+    flow_execution.verify_recovery_snapshots(repo, batch)
+
+    # lifecycle_view carries flow summary; _next_transition names role stage.
+    view = batch_state.lifecycle_view(batch)
+    assert view["flow"]["flow_name"] == "with_gate"
+    assert view["flow"]["status"] == "running"
+    survey = Survey(repo, root, created["batch_id"])
+    survey.batch = batch
+    nxt = resume._next_transition(root, survey)
+    assert nxt is not None and "dispatch propose" in nxt["command"]
+
+    # Move to gate -> _next_transition returns batch gate command.
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    nxt_gate = resume._next_transition(root, survey)
+    assert nxt_gate is not None and "batch gate" in nxt_gate["command"]
+
+    # Advance to implement (visit 1 of 2), then rewind cannot skip to unreached 'review'.
+    flow_execution.advance(batch, outcome="approved", dispatch_id=None, moment="2026-12-23T12:01:00+00:00")
+    with pytest.raises(CoordinatorError, match="unreached"):
+        flow_execution.prepare_rewind(batch, "review", moment="2026-12-23T12:02:00+00:00")
+
+    # Rewind to implement consumes visit 2 monotonically.
+    next_act = flow_execution.prepare_rewind(batch, "implement", moment="2026-12-23T12:02:00+00:00")
+    assert next_act == "developer"
+    assert batch["flow_state"]["visits"]["implement"] == 2
+    # A second rewind to implement is refused because max_visits=2 is exhausted.
+    with pytest.raises(CoordinatorError, match="visit budget exhausted"):
+        flow_execution.prepare_rewind(batch, "implement", moment="2026-12-23T12:03:00+00:00")
+
+    # Halted batch cannot resume-stop.
+    flow_execution.advance(batch, outcome="blocked", dispatch_id="d2", moment="2026-12-23T12:04:00+00:00")
+    with pytest.raises(CoordinatorError, match="halted flow batch"):
+        flow_execution.check_resume_allowed(batch)
+
+    # Corrupt snapshot -> fail-closed recovery.
+    dev_snap = batch["flow_contract"]["profiles"]["dev"]["snapshot"]
+    snap_dir = repo / ".harness/.sandboxes/resource-snapshots" / dev_snap
+    (snap_dir / "skills/alpha").chmod(0o755)
+    (snap_dir / "skills/alpha/SKILL.md").chmod(0o644)
+    (snap_dir / "skills/alpha/SKILL.md").unlink()
+    with pytest.raises(CoordinatorError, match="not intact"):
+        flow_execution.verify_recovery_snapshots(repo, batch)
+
+
+def test_legacy_batch_not_migrated_and_supersedes_rejects_flow(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from datetime import UTC, datetime
+    from harness.orchestration.coordinator_cli import build_parser
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    saved_flows = (repo / ".harness/flows.json").read_text(encoding="utf-8")
+    (repo / ".harness/flows.json").unlink()
+
+    # Create legacy batch without flows.json.
+    legacy = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    assert "flow_contract" not in legacy
+
+    # Restore flows.json afterwards: legacy batch stays valid and non-migrated.
+    (repo / ".harness/flows.json").write_text(saved_flows, encoding="utf-8")
+    reloaded = ledger_ops._load_batch(root, legacy["batch_id"])
+    history._validate_batch_integrity(root, reloaded)
+    assert "flow_contract" not in reloaded
+
+    # Abandon legacy batch, then verify --supersedes rules.
+    batch_workflow.abandon_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=legacy["batch_id"],
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            reason="dead end",
+        )
+    )
+    # Explicit --flow on legacy supersede is rejected.
+    sup_args = _create_batch_args(repo, wt, flow="dev_review")
+    sup_args.supersedes = legacy["batch_id"]
+    sup_args.approved_by = "alice"
+    sup_args.approved_at = datetime.now(UTC).isoformat()
+    with pytest.raises(CoordinatorError, match="legacy batch"):
+        batch_workflow.create_batch(sup_args)
+
+    # CLI rewind parser accepts custom flow stage names (no rigid choices).
+    from harness.orchestration import coordinator
+    from harness.orchestration.core import constants
+
+    parser = build_parser(coordinator, constants)
+    parsed = parser.parse_args(
+        [
+            "batch",
+            "rewind",
+            "--batch",
+            legacy["batch_id"],
+            "--to",
+            "custom_stage",
+            "--approved-by",
+            "alice",
+            "--approved-at",
+            datetime.now(UTC).isoformat(),
+            "--note",
+            "rewind",
+        ]
+    )
+    assert parsed.to == "custom_stage"
+
+
+def test_crlf_skill_frontmatter_is_accepted_on_pin() -> None:
+    from harness.health.project_files import frontmatter_text_metadata
+
+    name, description = frontmatter_text_metadata(
+        "---\r\nname: alpha\r\ndescription: Windows CRLF skill.\r\n---\r\n# alpha\r\n",
+        "skills/alpha/SKILL.md",
+    )
+    assert (name, description) == ("alpha", "Windows CRLF skill.")

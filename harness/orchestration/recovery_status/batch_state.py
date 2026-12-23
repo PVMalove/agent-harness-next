@@ -81,9 +81,10 @@ def stopped_route(batch: JsonObject) -> str | None:
 
 def lifecycle_view(batch: JsonObject) -> JsonObject:
     """The lifecycle facts recovery preserves and shows; it never changes them itself."""
+    from harness.orchestration.workflow import flow_execution
     from harness.orchestration.workflow.recovery import STOPPED_STATES
 
-    return {
+    view: JsonObject = {
         "state": batch["state"],
         "next_action": batch.get("next_action"),
         "terminal": batch["state"] in TERMINAL_BATCH_STATES,
@@ -93,3 +94,7 @@ def lifecycle_view(batch: JsonObject) -> JsonObject:
         "auto_stop": batch.get("auto_stop") is not None,
         "manual_recovery": bool(batch.get("manual_recovery", False)),
     }
+    flow = flow_execution.lifecycle_summary(batch)
+    if flow is not None:
+        view["flow"] = flow
+    return view

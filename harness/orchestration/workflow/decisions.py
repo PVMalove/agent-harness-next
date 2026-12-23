@@ -1784,8 +1784,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 "only a recorded review warning, a not-covered definition-of-done item, a carried item that is not closed or a change outside the approved scope can be overridden",
                 remedy="only override a recorded review warning, a not-covered definition-of-done item, a carried item that is not closed or a change outside the approved scope",
             )
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(batch)
         routing: JsonObject | None = None
-        if args.decision == "retry":
+        if args.decision == "retry" and not is_flow:
             routing = getattr(args, "_auto_routing", None) or _decide_retry_route(
                 repo, root, batch, dispatch, report, args
             )
@@ -1820,7 +1823,8 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     remedy="block, fail, or abandon (with --reason) this batch, then split or re-plan the work",
                 )
         if (
-            routing is None
+            not is_flow
+            and routing is None
             and args.decision in {"accept", "override-warning"}
             and not conditional
             and not findings
@@ -1994,7 +1998,36 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         if routing is not None:
             decision_entry["next_role"] = routing["next_role"]
         batch.setdefault("coordinator_decisions", []).append(decision_entry)
-        if routing is not None:
+        if is_flow:
+            if args.decision == "abandon":
+                batch.pop("next_action", None)
+                batch.pop("required_next_role", None)
+                batch["state"] = "abandoned"
+            else:
+                outcome = flow_execution.decision_to_outcome(
+                    "accept-conditional" if conditional else args.decision
+                )
+                if outcome is not None:
+                    flow_execution.advance(
+                        batch,
+                        outcome=outcome,
+                        dispatch_id=pending[0]["dispatch_id"],
+                        moment=decision["approved_at"],
+                        approver=decision["approved_by"],
+                    )
+                if auto_inputs is not None:
+                    flow_stop = flow_execution.auto_stop_for_flow(batch)
+                    if flow_stop is not None:
+                        auto_policy.record_stop(
+                            repo,
+                            root,
+                            config,
+                            batch,
+                            auto_policy.Stop(*flow_stop),
+                            detected_by="batch auto-decide",
+                            moment=utils._now(),
+                        )
+        elif routing is not None:
             next_action = routing["next_action"]
             batch["required_next_role"] = dispatch_role_for_action(batch, next_action)
             batch["retry_candidate_required"] = (
@@ -2085,17 +2118,18 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         moment=utils._now(),
                     )
         abandoned: list[str] = []
-        if args.decision in {"block", "fail", "abandon"}:
-            # A terminal decision starts nothing: no next action is left behind to be picked up.
-            batch.pop("next_action", None)
-            batch.pop("required_next_role", None)
-            batch["state"] = {
-                "block": "blocked",
-                "fail": "failed",
-                "abandon": "abandoned",
-            }[args.decision]
-        elif batch.get("state") not in {"completed", "paused"}:
-            batch["state"] = "awaiting-approval"
+        if not is_flow:
+            if args.decision in {"block", "fail", "abandon"}:
+                # A terminal decision starts nothing: no next action is left behind to be picked up.
+                batch.pop("next_action", None)
+                batch.pop("required_next_role", None)
+                batch["state"] = {
+                    "block": "blocked",
+                    "fail": "failed",
+                    "abandon": "abandoned",
+                }[args.decision]
+            elif batch.get("state") not in {"completed", "paused"}:
+                batch["state"] = "awaiting-approval"
         if args.decision == "abandon":
             moment = utils._now()
             abandoned = _abandon_open_dispatches(ledger, root, batch, moment)
@@ -2120,6 +2154,8 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         _move_bugfix_stage_after(ledger, batch, dispatch, report, decision, routing)
         if args.decision == "abandon":
             _discard_batch_leftovers(repo, ledger, batch, abandoned)
+        if is_flow and batch.get("state") in {"completed", "abandoned"}:
+            flow_execution.release_flow_pins(repo, batch)
     return batch
 
 

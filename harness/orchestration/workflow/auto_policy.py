@@ -1468,6 +1468,11 @@ def derive_stop(
 ) -> Stop | None:
     """The first stop of the closed list a validated batch shows now: its ledger facts, then
     the decision table on its pending report."""
+    from harness.orchestration.workflow import flow_execution
+
+    flow_stop = flow_execution.auto_stop_for_flow(batch)
+    if flow_stop is not None:
+        return Stop(*flow_stop)
     stops = fact_stops(repo, root, config, batch, utils._now())
     return stops[0] if stops else pending_stop(repo, root, config, batch)
 

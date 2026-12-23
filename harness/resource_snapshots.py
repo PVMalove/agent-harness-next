@@ -21,8 +21,8 @@ import shutil
 import stat
 import subprocess
 import uuid
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from harness import flows
@@ -103,6 +103,7 @@ class PreparedProfile:
     links: dict[str, str]
     flows_sha256: str
     restored: tuple[str, ...]
+    relative_links: dict[str, str] = field(default_factory=dict)
 
 
 def store_path(main: Path) -> Path:
@@ -131,6 +132,46 @@ def store_lock(main: Path) -> Iterator[Path]:
         yield store
 
 
+def _prepare_from_config(
+    main: Path, name: str, config: JsonObject, flows_sha256: str
+) -> PreparedProfile:
+    """Check and store the snapshot of profile `name` from a validated `config`."""
+    main = main.resolve()
+    profiles: dict[str, JsonObject] = config.get("profiles", {})
+    if name not in profiles:
+        raise ResourceSnapshotError(
+            f"unknown profile '{name}' (defined: {', '.join(sorted(profiles)) or 'none'})",
+            remedy="pass a profile defined in .harness/flows.json",
+        )
+    catalog: dict[str, JsonObject] = config["resources"]
+    resources = [
+        _collect(main, resource_id, catalog[resource_id])
+        for resource_id in profiles[name]["resources"]
+    ]
+    for resource in resources:
+        _check_runtime(resource)
+    links_in_snapshot = _links(name, resources)
+    _check_siblings(main, name, resources)
+    provenance: JsonObject = {
+        "schema": 1,
+        "resources": [
+            _provenance(resource)
+            for resource in sorted(resources, key=lambda item: item.resource_id)
+        ],
+    }
+    snapshot_id = hashlib.sha256(profile_lock.canonical_json(provenance)).hexdigest()
+    store = store_path(main)
+    restored = _store(store, snapshot_id, provenance, resources)
+    root = store / snapshot_id
+    return PreparedProfile(
+        snapshot=snapshot_id,
+        links={link: str(root / inside) for link, inside in links_in_snapshot.items()},
+        flows_sha256=flows_sha256,
+        restored=restored,
+        relative_links=dict(links_in_snapshot),
+    )
+
+
 def prepare_profile(main: Path, name: str) -> PreparedProfile:
     """Check and store the snapshot of profile `name`; the caller holds `store_lock(main)`.
 
@@ -141,31 +182,74 @@ def prepare_profile(main: Path, name: str) -> PreparedProfile:
     """
     main = main.resolve()
     config, digest = _load_profile(main, name)
-    catalog: dict[str, JsonObject] = config["resources"]
-    resources = [
-        _collect(main, resource_id, catalog[resource_id])
-        for resource_id in config["profiles"][name]["resources"]
-    ]
-    for resource in resources:
-        _check_runtime(resource)
-    links_in_snapshot = _links(name, resources)
-    _check_siblings(main, name, resources)
-    provenance: JsonObject = {
-        "schema": 1,
-        "resources": [_provenance(resource) for resource in sorted(
-            resources, key=lambda item: item.resource_id
-        )],
-    }
-    snapshot_id = hashlib.sha256(profile_lock.canonical_json(provenance)).hexdigest()
-    store = store_path(main)
-    restored = _store(store, snapshot_id, provenance, resources)
-    root = store / snapshot_id
-    return PreparedProfile(
-        snapshot=snapshot_id,
-        links={link: str(root / inside) for link, inside in links_in_snapshot.items()},
-        flows_sha256=digest,
-        restored=restored,
+    return _prepare_from_config(main, name, config, digest)
+
+
+def _pin_locked(store: Path, holder: str, snapshot_ids: Sequence[str]) -> None:
+    """Write `refs/<holder>.json` while the caller holds `store_lock`."""
+    unique = sorted(set(snapshot_ids))
+    for snapshot_id in unique:
+        problems = profile_lock.verify_snapshot(store, snapshot_id)
+        if problems:
+            raise ResourceSnapshotError(
+                problems[0], remedy="apply the profile again to restore the snapshot"
+            )
+    (store / REFS_DIR).mkdir(exist_ok=True)
+    profile_lock.write(
+        store / REFS_DIR / f"{holder}.json",
+        {"holder": holder, "snapshots": unique},
     )
+
+
+def prepare_and_pin_profiles_locked(
+    main: Path,
+    profile_names: Sequence[str],
+    *,
+    holder: str,
+    config: JsonObject,
+    flows_sha256: str,
+) -> dict[str, JsonObject]:
+    """Prepare and pin every named profile while the caller holds `store_lock(main)`.
+
+    Returns `{profile_name: {"resources": [...], "snapshot": "<64-hex>", "links": {wt_rel: snap_rel}}}`
+    with snapshot-relative link targets only (no absolute host paths).
+    """
+    if not HOLDER_PATTERN.fullmatch(holder):
+        raise ResourceSnapshotError(
+            f"invalid snapshot holder {holder!r}",
+            remedy=f"use a name matching {HOLDER_PATTERN.pattern}",
+        )
+    main = main.resolve()
+    store = store_path(main)
+    profiles_cfg: dict[str, JsonObject] = config.get("profiles", {})
+    pinned: dict[str, JsonObject] = {}
+    snapshots: list[str] = []
+    for name in dict.fromkeys(profile_names):
+        prepared = _prepare_from_config(main, name, config, flows_sha256)
+        pinned[name] = {
+            "resources": list(profiles_cfg[name]["resources"]),
+            "snapshot": prepared.snapshot,
+            "links": dict(prepared.relative_links),
+        }
+        snapshots.append(prepared.snapshot)
+    if snapshots:
+        _pin_locked(store, holder, snapshots)
+    return pinned
+
+
+def prepare_and_pin_profiles(
+    main: Path,
+    profile_names: Sequence[str],
+    *,
+    holder: str,
+    config: JsonObject,
+    flows_sha256: str,
+) -> dict[str, JsonObject]:
+    """Prepare and pin every named profile inside one `store_lock(main)`."""
+    with store_lock(main):
+        return prepare_and_pin_profiles_locked(
+            main, profile_names, holder=holder, config=config, flows_sha256=flows_sha256
+        )
 
 
 def references(main: Path) -> dict[str, list[str]]:
@@ -229,17 +313,7 @@ def pin(main: Path, holder: str, snapshot_ids: list[str]) -> None:
             f"invalid snapshot holder {holder!r}", remedy=f"use a name matching {HOLDER_PATTERN.pattern}"
         )
     with store_lock(main) as store:
-        for snapshot_id in snapshot_ids:
-            problems = profile_lock.verify_snapshot(store, snapshot_id)
-            if problems:
-                raise ResourceSnapshotError(
-                    problems[0], remedy="apply the profile again to restore the snapshot"
-                )
-        (store / REFS_DIR).mkdir(exist_ok=True)
-        profile_lock.write(
-            store / REFS_DIR / f"{holder}.json",
-            {"holder": holder, "snapshots": sorted(set(snapshot_ids))},
-        )
+        _pin_locked(store, holder, snapshot_ids)
 
 
 def release(main: Path, holder: str) -> None:
