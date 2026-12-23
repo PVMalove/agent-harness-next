@@ -80,3 +80,25 @@ def test_an_own_venv_is_synced_and_stamped(tmp_path: Path) -> None:
         "sync", "--locked", "--python", "python3",
     ]  # fmt: skip
     assert (main / ".harness" / ".venv" / ".requirements-installed").is_file()
+
+
+def test_an_own_venv_keeps_an_installed_optional_group(tmp_path: Path) -> None:
+    main, _ = checkouts(tmp_path)
+    (main / "pyproject.toml").write_text(
+        "[project]\n[dependency-groups]\n"
+        'dev = ["pytest==9.1.1"]\n'
+        'standards-rag = ["numpy==2.2.6", "onnxruntime==1.22.1"]\n'
+        'unused = ["textual==6.5.0"]\n',
+        encoding="utf-8",
+    )
+    site = main / ".harness" / ".venv" / "lib" / "python3.12" / "site-packages"
+    for dist_info in ("numpy-2.2.6.dist-info", "onnxruntime-1.22.1.dist-info"):
+        (site / dist_info).mkdir(parents=True)
+    uv_log = tmp_path / "uv.log"
+
+    result = run(main, uv_log)
+
+    assert result.returncode == 0, result.stderr
+    assert uv_log.read_text(encoding="utf-8").split() == [
+        "sync", "--locked", "--python", "python3", "--group", "standards-rag",
+    ]  # fmt: skip

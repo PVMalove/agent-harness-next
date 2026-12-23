@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -453,11 +454,16 @@ def check_rag_model(context: HealthContext) -> CheckResult:
             group=_GROUP,
             status="warn",
             message=(
-                f"модель {status.model_id} верифицирована, но опциональные пакеты "
-                f"не установлены ({status.diagnostic or 'onnxruntime/tokenizers/numpy'}); "
+                f"модель {status.model_id} верифицирована, но в Python {sys.executable} "
+                f"не установлены опциональные пакеты "
+                f"({status.diagnostic or '/'.join(standards_mod.rag.RAG_RUNTIME_MODULES)}); "
                 "поиск работает в режиме fts5_fallback"
             ),
-            fix=remedy,
+            fix=Fix(
+                "Установите закреплённые в uv.lock пакеты векторного поиска в Python, "
+                "которым запускается harness.",
+                context.harness_command("standards", "rag-runtime-install"),
+            ),
         )
     return CheckResult(
         id="standards.rag_model",

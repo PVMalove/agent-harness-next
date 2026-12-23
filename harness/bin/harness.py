@@ -108,6 +108,7 @@ from harness.standards import (
     evaluate_standards_rag,
     generate_index as generate_standards_index,
     install_rag_model as install_standards_rag_model,
+    install_rag_runtime as install_standards_rag_runtime,
     load_config as load_standards_config,
     lock_local_standards,
     rebuild_rag_cache as rebuild_standards_rag_cache,
@@ -1744,7 +1745,7 @@ def _format_standard_issue(issue: object) -> dict[str, object]:
 
 
 def cmd_standards(args: argparse.Namespace) -> int:
-    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local, search, rag-install, eval."""
+    """Выполнить операции каталога стандартов: index, validate, lock-local, verify-local, search, rag-install, rag-runtime-install, eval."""
     operation = args.standards_operation
     if operation == "verify-local":
         if args.standard_id is None:
@@ -1802,6 +1803,17 @@ def cmd_standards(args: argparse.Namespace) -> int:
                     f"{hit.rel_path} — {hit.title}"
                 )
         return 0 if search_result.status == "ok" else 2
+
+    if operation == "rag-runtime-install":
+        runtime = install_standards_rag_runtime(ROOT)
+        if args.json:
+            print(json.dumps(runtime.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"installed the {runtime.group} group ({', '.join(runtime.modules)}) "
+                f"into {runtime.python}"
+            )
+        return 0
 
     repo = Path(args.repo).expanduser().resolve()
     if operation == "index":
@@ -2644,6 +2656,16 @@ def parser() -> argparse.ArgumentParser:
     )
     standards_rag_install.add_argument("--json", action="store_true")
     standards_rag_install.set_defaults(func=cmd_standards)
+
+    standards_rag_runtime_install = standards_commands.add_parser(
+        "rag-runtime-install",
+        help=(
+            "install the pinned onnxruntime/tokenizers/numpy group of uv.lock into "
+            "the Python that runs harness"
+        ),
+    )
+    standards_rag_runtime_install.add_argument("--json", action="store_true")
+    standards_rag_runtime_install.set_defaults(func=cmd_standards)
 
     standards_eval = standards_commands.add_parser(
         "eval",

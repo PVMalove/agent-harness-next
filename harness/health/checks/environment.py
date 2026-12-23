@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from harness.configuration import read_config_json
+from harness.dependency_groups import group_args, installed_optional_groups
 
 from ..context import HealthContext
 from ..model import CheckResult, Fix
@@ -471,11 +472,12 @@ def is_harness_source_repo(repo: Path) -> bool:
     return isinstance(project, dict) and project.get("name") == HARNESS_PROJECT_NAME
 
 
-def _dev_sync_command() -> str:
+def _dev_sync_command(groups: list[str]) -> str:
     """Сформировать команду синхронизации dev-окружения для текущей платформы."""
+    sync = shlex.join(["uv", "sync", "--locked", *group_args(groups)])
     if os.name == "nt":
-        return "$env:UV_PROJECT_ENVIRONMENT='.harness\\.venv'; uv sync --locked"
-    return "UV_PROJECT_ENVIRONMENT=.harness/.venv uv sync --locked"
+        return f"$env:UV_PROJECT_ENVIRONMENT='.harness\\.venv'; {sync}"
+    return f"UV_PROJECT_ENVIRONMENT=.harness/.venv {sync}"
 
 
 def check_dev_environment(context: HealthContext) -> CheckResult:
@@ -496,7 +498,8 @@ def check_dev_environment(context: HealthContext) -> CheckResult:
             message="uv недоступен: синхронность dev-окружения не проверена",
         )
     venv = context.repo / DEV_VENV_REL
-    argv = [executable, "sync", "--locked", "--check"]
+    groups = installed_optional_groups(context.repo, venv)
+    argv = [executable, "sync", "--locked", *group_args(groups), "--check"]
     if not context.online:
         argv.append("--offline")
     env = dict(os.environ, UV_PROJECT_ENVIRONMENT=str(venv))
@@ -520,7 +523,7 @@ def check_dev_environment(context: HealthContext) -> CheckResult:
         message=f"{DEV_VENV_REL.as_posix()} не синхронизировано с uv.lock: {detail or 'без подробностей'}",
         fix=Fix(
             text="синхронизируйте dev-окружение по uv.lock (или выполните make bootstrap)",
-            command=_dev_sync_command(),
+            command=_dev_sync_command(groups),
         ),
     )
 
