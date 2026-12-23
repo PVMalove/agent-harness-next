@@ -1,0 +1,380 @@
+{
+  "vectors": [
+    {
+      "name": "legacy_defaults",
+      "config": {},
+      "expect_valid": true,
+      "expected_autopilot_policy": {
+        "profile": "prod",
+        "on_ticket_failure": "stop",
+        "auto_accept_risk_triggers": [],
+        "max_fix_chain_steps": 3,
+        "veto_breaker_threshold": 3,
+        "platform_breaker": {
+          "enabled": true,
+          "failure_threshold": 3,
+          "window_seconds": 600
+        },
+        "final_pr_mode": "draft",
+        "budget_ceiling": {
+          "max_tickets": 20,
+          "max_total_dispatches": 200,
+          "max_wall_seconds": 28800
+        }
+      },
+      "expected_logging": {
+        "minimum_level": {
+          "default": "Information",
+          "override": {
+            "harness.runtime.saga": "Debug",
+            "harness.runtime.autopilot": "Debug",
+            "harness.runtime.ipc": "Warning",
+            "harness.runtime.poll": "Warning",
+            "harness.orchestration.poll": "Warning"
+          }
+        },
+        "enrich": [
+          "saga_id",
+          "step_id",
+          "epic_id",
+          "batch_id",
+          "dispatch_id",
+          "ticket",
+          "correlation_id"
+        ],
+        "redact_secrets": true,
+        "redirect_in_tui": true,
+        "write_to": {
+          "file": {
+            "enabled": true,
+            "max_size": 10485760,
+            "max_age": 14,
+            "retained_files": 10
+          },
+          "sqlite": {
+            "enabled": true,
+            "retention_days": 14,
+            "max_rows": 100000
+          }
+        }
+      },
+      "resolve_levels": [
+        {"source_context": "harness.other", "expected": "Information"},
+        {"source_context": "harness.runtime.saga", "expected": "Debug"},
+        {"source_context": "harness.runtime.saga.step", "expected": "Debug"},
+        {"source_context": "harness.runtime.autopilot", "expected": "Debug"},
+        {"source_context": "harness.runtime.ipc", "expected": "Warning"},
+        {"source_context": "harness.runtime.poll.tick", "expected": "Warning"},
+        {"source_context": "harness.orchestration.poll", "expected": "Warning"},
+        {"source_context": "harness.runtime.ipc_v2", "expected": "Information"}
+      ]
+    },
+    {
+      "name": "valid_full_autopilot_and_logging",
+      "config": {
+        "approval_policy": "auto_pilot",
+        "human_approval_gate": "trusted",
+        "worker_attestation_required": true,
+        "autopilot_policy": {
+          "profile": "stage",
+          "on_ticket_failure": "defer",
+          "auto_accept_risk_triggers": ["api-public-contract", "transactions"],
+          "max_fix_chain_steps": 5,
+          "veto_breaker_threshold": 2,
+          "platform_breaker": {
+            "enabled": false,
+            "failure_threshold": 4,
+            "window_seconds": 900
+          },
+          "final_pr_mode": "ready",
+          "budget_ceiling": {
+            "max_tickets": 10,
+            "max_total_dispatches": 100,
+            "max_wall_seconds": 3600
+          }
+        },
+        "logging": {
+          "minimum_level": {
+            "default": "Warning",
+            "override": {
+              "harness.runtime": "Information",
+              "harness.runtime.saga": "Verbose",
+              "harness.runtime.saga.tx": "Error"
+            }
+          },
+          "enrich": ["saga_id", "ticket"],
+          "redact_secrets": false,
+          "redirect_in_tui": false,
+          "write_to": {
+            "file": {
+              "enabled": true,
+              "max_size": 1024,
+              "max_age": 7,
+              "retained_files": 3
+            },
+            "sqlite": {
+              "enabled": false,
+              "retention_days": 5,
+              "max_rows": 500
+            }
+          }
+        }
+      },
+      "expect_valid": true,
+      "expected_autopilot_policy": {
+        "profile": "stage",
+        "on_ticket_failure": "defer",
+        "auto_accept_risk_triggers": ["api-public-contract", "transactions"],
+        "max_fix_chain_steps": 5,
+        "veto_breaker_threshold": 2,
+        "platform_breaker": {
+          "enabled": false,
+          "failure_threshold": 4,
+          "window_seconds": 900
+        },
+        "final_pr_mode": "ready",
+        "budget_ceiling": {
+          "max_tickets": 10,
+          "max_total_dispatches": 100,
+          "max_wall_seconds": 3600
+        }
+      },
+      "expected_logging": {
+        "minimum_level": {
+          "default": "Warning",
+          "override": {
+            "harness.runtime": "Information",
+            "harness.runtime.saga": "Verbose",
+            "harness.runtime.saga.tx": "Error",
+            "harness.runtime.autopilot": "Debug",
+            "harness.runtime.ipc": "Warning",
+            "harness.runtime.poll": "Warning",
+            "harness.orchestration.poll": "Warning"
+          }
+        },
+        "enrich": ["saga_id", "ticket"],
+        "redact_secrets": false,
+        "redirect_in_tui": false,
+        "write_to": {
+          "file": {
+            "enabled": true,
+            "max_size": 1024,
+            "max_age": 7,
+            "retained_files": 3
+          },
+          "sqlite": {
+            "enabled": false,
+            "retention_days": 5,
+            "max_rows": 500
+          }
+        }
+      },
+      "resolve_levels": [
+        {"source_context": "harness.other", "expected": "Warning"},
+        {"source_context": "harness.runtime.other", "expected": "Information"},
+        {"source_context": "harness.runtime.saga", "expected": "Verbose"},
+        {"source_context": "harness.runtime.saga.tx", "expected": "Error"},
+        {"source_context": "harness.runtime.saga.tx.commit", "expected": "Error"},
+        {"source_context": "harness.runtime.saga.tx2", "expected": "Verbose"},
+        {"source_context": "harness.runtime.autopilot", "expected": "Debug"}
+      ]
+    },
+    {
+      "name": "valid_partial_merges_defaults",
+      "config": {
+        "autopilot_policy": {
+          "profile": "dev",
+          "platform_breaker": {"failure_threshold": 7}
+        },
+        "logging": {
+          "minimum_level": {"override": {"harness.runtime.ipc": "Error"}},
+          "write_to": {"file": {"max_size": 4096}}
+        }
+      },
+      "expect_valid": true,
+      "resolve_levels": [
+        {"source_context": "harness.runtime.ipc", "expected": "Error"},
+        {"source_context": "harness.runtime.saga", "expected": "Debug"},
+        {"source_context": "harness.other", "expected": "Information"}
+      ]
+    },
+    {
+      "name": "auto_pilot_missing_attestation",
+      "config": {"approval_policy": "auto_pilot"},
+      "expect_valid": false,
+      "error_contains": "worker_attestation_required"
+    },
+    {
+      "name": "auto_pilot_with_tty",
+      "config": {
+        "approval_policy": "auto_pilot",
+        "human_approval_gate": "tty",
+        "worker_attestation_required": true
+      },
+      "expect_valid": false,
+      "error_contains": "tty"
+    },
+    {
+      "name": "autopilot_unknown_field",
+      "config": {"autopilot_policy": {"unknown_field": 1}},
+      "expect_valid": false,
+      "error_contains": "unknown_field"
+    },
+    {
+      "name": "autopilot_bad_profile",
+      "config": {"autopilot_policy": {"profile": "staging"}},
+      "expect_valid": false,
+      "error_contains": "profile"
+    },
+    {
+      "name": "autopilot_bad_on_ticket_failure",
+      "config": {"autopilot_policy": {"on_ticket_failure": "retry"}},
+      "expect_valid": false,
+      "error_contains": "on_ticket_failure"
+    },
+    {
+      "name": "autopilot_bad_final_pr_mode",
+      "config": {"autopilot_policy": {"final_pr_mode": "merge"}},
+      "expect_valid": false,
+      "error_contains": "final_pr_mode"
+    },
+    {
+      "name": "autopilot_unknown_risk_trigger",
+      "config": {"autopilot_policy": {"auto_accept_risk_triggers": ["unknown-trigger"]}},
+      "expect_valid": false,
+      "error_contains": "auto_accept_risk_triggers"
+    },
+    {
+      "name": "autopilot_duplicate_risk_trigger",
+      "config": {"autopilot_policy": {"auto_accept_risk_triggers": ["outbox", "outbox"]}},
+      "expect_valid": false,
+      "error_contains": "auto_accept_risk_triggers"
+    },
+    {
+      "name": "autopilot_max_fix_chain_steps_zero",
+      "config": {"autopilot_policy": {"max_fix_chain_steps": 0}},
+      "expect_valid": false,
+      "error_contains": "max_fix_chain_steps"
+    },
+    {
+      "name": "autopilot_max_fix_chain_steps_bool",
+      "config": {"autopilot_policy": {"max_fix_chain_steps": true}},
+      "expect_valid": false,
+      "error_contains": "max_fix_chain_steps"
+    },
+    {
+      "name": "autopilot_veto_breaker_negative",
+      "config": {"autopilot_policy": {"veto_breaker_threshold": -1}},
+      "expect_valid": false,
+      "error_contains": "veto_breaker_threshold"
+    },
+    {
+      "name": "autopilot_platform_breaker_unknown_field",
+      "config": {"autopilot_policy": {"platform_breaker": {"extra_breaker": true}}},
+      "expect_valid": false,
+      "error_contains": "extra_breaker"
+    },
+    {
+      "name": "autopilot_budget_ceiling_zero",
+      "config": {"autopilot_policy": {"budget_ceiling": {"max_tickets": 0}}},
+      "expect_valid": false,
+      "error_contains": "max_tickets"
+    },
+    {
+      "name": "autopilot_null_section",
+      "config": {"autopilot_policy": null},
+      "expect_valid": false,
+      "error_contains": "autopilot_policy"
+    },
+    {
+      "name": "logging_unknown_level",
+      "config": {"logging": {"minimum_level": {"default": "Trace"}}},
+      "expect_valid": false,
+      "error_contains": "default"
+    },
+    {
+      "name": "logging_lowercase_level",
+      "config": {"logging": {"minimum_level": {"default": "debug"}}},
+      "expect_valid": false,
+      "error_contains": "default"
+    },
+    {
+      "name": "logging_invalid_override_key",
+      "config": {"logging": {"minimum_level": {"override": {"bad..key": "Debug"}}}},
+      "expect_valid": false,
+      "error_contains": "override"
+    },
+    {
+      "name": "logging_trailing_newline_override_key",
+      "config": {"logging": {"minimum_level": {"override": {"harness.runtime.saga\n": "Debug"}}}},
+      "expect_valid": false,
+      "error_contains": "override"
+    },
+    {
+      "name": "logging_unknown_sink_seq",
+      "config": {"logging": {"write_to": {"seq": {"url": "http://localhost"}}}},
+      "expect_valid": false,
+      "error_contains": "seq"
+    },
+    {
+      "name": "logging_unknown_sink_otlp",
+      "config": {"logging": {"write_to": {"otlp": {"enabled": true}}}},
+      "expect_valid": false,
+      "error_contains": "otlp"
+    },
+    {
+      "name": "logging_file_max_size_zero",
+      "config": {"logging": {"write_to": {"file": {"max_size": 0}}}},
+      "expect_valid": false,
+      "error_contains": "max_size"
+    },
+    {
+      "name": "logging_file_max_age_zero",
+      "config": {"logging": {"write_to": {"file": {"max_age": 0}}}},
+      "expect_valid": false,
+      "error_contains": "max_age"
+    },
+    {
+      "name": "logging_file_retained_files_zero",
+      "config": {"logging": {"write_to": {"file": {"retained_files": 0}}}},
+      "expect_valid": false,
+      "error_contains": "retained_files"
+    },
+    {
+      "name": "logging_sqlite_retention_days_zero",
+      "config": {"logging": {"write_to": {"sqlite": {"retention_days": 0}}}},
+      "expect_valid": false,
+      "error_contains": "retention_days"
+    },
+    {
+      "name": "logging_sqlite_max_rows_zero",
+      "config": {"logging": {"write_to": {"sqlite": {"max_rows": 0}}}},
+      "expect_valid": false,
+      "error_contains": "max_rows"
+    },
+    {
+      "name": "logging_sqlite_max_rows_float",
+      "config": {"logging": {"write_to": {"sqlite": {"max_rows": 1.5}}}},
+      "expect_valid": false,
+      "error_contains": "max_rows"
+    },
+    {
+      "name": "logging_unknown_enrich_field",
+      "config": {"logging": {"enrich": ["saga_id", "unknown_enrich"]}},
+      "expect_valid": false,
+      "error_contains": "enrich"
+    },
+    {
+      "name": "logging_duplicate_enrich_field",
+      "config": {"logging": {"enrich": ["saga_id", "saga_id"]}},
+      "expect_valid": false,
+      "error_contains": "enrich"
+    },
+    {
+      "name": "logging_null_section",
+      "config": {"logging": null},
+      "expect_valid": false,
+      "error_contains": "logging"
+    }
+  ]
+}
