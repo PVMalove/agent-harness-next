@@ -1057,4 +1057,24 @@ describe("the trash icon of a batch header (#1355)", () => {
     sessionTab("События");
     expect(rows()).toEqual(["read_file: completed", "Отчёт `code-review` готов.", "Turn end_turn"]);
   });
+
+  test("renders Antigravity QA stage output line by line without coalescing", () => {
+    const qa = { ...ROSTER[0], dispatch_id: "dispatch-qa-agy", runtime: "antigravity", role: "qa" };
+    const { socket } = renderActivity([qa]);
+    answerSteps(
+      socket,
+      [
+        { kind: "stage", text: "lint" },
+        { kind: "output", text: "line one" },
+        { kind: "output", text: "line two" },
+        { kind: "stage-result", text: "lint: pass · exit 0 · 0.5 s" },
+      ],
+      { source: "stages" },
+    );
+    const chat = document.querySelector("#work-chat") as HTMLElement;
+    const outputs = [...chat.querySelectorAll('.ds-aa-step[data-kind="output"]')];
+    expect(outputs.map((item) => item.querySelector(".ds-aa-step-text")?.textContent)).toEqual(["line one", "line two"]);
+    sessionTab("События");
+    expect(rows()).toEqual(["lint", "line one", "line two", "lint: pass · exit 0 · 0.5 s"]);
+  });
 });

@@ -508,7 +508,7 @@ export function SessionPanel({
   }, [commits.data, onCommits]);
   const live = isLive(session);
   const runtime = context?.runtime || session.runtime;
-  const coalesceOutput = runtime === "antigravity";
+  const coalesceOutput = runtime === "antigravity" && steps.page?.source !== "stages" && session.role !== "qa";
   const source = steps.page?.source === "plain" ? "plain" : steps.page?.source === "structured" ? "structured" : runtimeSource(runtime);
   const executionEmpty = !session.observation && !session.execution;
   const tabs: { id: Tab; label: string; count?: number }[] = [
