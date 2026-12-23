@@ -101,8 +101,8 @@ dev = [
     "textual==6.5.0",
 ]
 # Optional runtime of Standards RAG vector search (harness/standards/rag.py); outside `default-groups`,
-# so the base install stays without it. Install: `harness standards rag-runtime-install`. The pins
-# match .github/workflows/standards-rag-eval.yml.
+# so the base install stays without it. `harness standards rag-runtime-install` installs it into the
+# Python that runs harness; the standards-rag-eval workflow installs it the same way.
 standards-rag = [
     "numpy==2.2.6",
     "onnxruntime==1.22.1",
