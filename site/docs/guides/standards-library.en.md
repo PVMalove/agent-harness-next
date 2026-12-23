@@ -18,6 +18,9 @@ The engineering standards library gives the `architect`, `developer`, and `code-
 # Download and verify the pinned ONNX embedding model into the local cache
 harness standards rag-install
 
+# Install the pinned vector search packages (onnxruntime, tokenizers, numpy) into .harness/.venv
+harness standards rag-runtime-install
+
 # Rebuild the local RAG index / cache
 harness standards index --rebuild-cache
 
@@ -28,12 +31,29 @@ harness standards search "error handling and retry"
 harness standards eval
 ```
 
+## Vector Search Packages
+
+Vector search needs the `onnxruntime`, `tokenizers` and `numpy` packages. They are not part of the
+base install: their versions are pinned in the optional `standards-rag` dependency group of
+`pyproject.toml` and recorded in `uv.lock`. `harness standards rag-runtime-install` runs
+`uv sync --locked --group standards-rag` into `.harness/.venv` of the harness source checkout, so run
+it from the main checkout. After the packages and the model (`harness standards rag-install`) are
+installed, `harness standards index --rebuild-cache` builds an index with vectors, and
+`harness standards search` runs in `hybrid` mode instead of `fts5_fallback`.
+
+An installed group does not break environment syncing: `make` (through `scripts/sync_dev_venv.py`)
+and the `environment.dev_env` check find the group's packages in `.harness/.venv` and add
+`--group standards-rag` to `uv sync`, so they neither remove these packages nor report the
+environment as out of sync.
+
 ## Health Checks
 
 `harness health` runs non-blocking checks for the library and RAG:
 
 - `standards.rag` — checks local standards index readiness.
 - `standards.rag_model` — checks presence and integrity of downloaded model artifacts from `rag_lock.json`.
+  When the model is present but the vector search packages are missing, the check warns and suggests
+  `harness standards rag-runtime-install`; search keeps working on FTS5.
 
 ## Settings in `.harness/project.json`
 
