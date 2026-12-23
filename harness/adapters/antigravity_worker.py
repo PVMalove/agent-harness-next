@@ -414,7 +414,7 @@ def _format_tool_summary(
                 resolved_wt = worktree.resolve()
                 resolved_p = candidate.resolve()
                 raw = (
-                    str(resolved_p.relative_to(resolved_wt))
+                    resolved_p.relative_to(resolved_wt).as_posix()
                     if resolved_p.is_relative_to(resolved_wt)
                     else raw
                 )
