@@ -733,3 +733,12 @@ detection = "PermissionError raised from shutil.rmtree in the gate runner's clea
 recovery = "make the parent directory writable (chmod u+rwx) before retrying the failed unlink or rmdir in the cleanup handler, then retry qa run"
 test = "tests/core/test_gate_runner.py::test_clean_checkout_removes_a_read_only_directory_with_read_only_files"
 residual_risk = "a test that changes ownership or immutable attributes of temp files can still block cleanup"
+
+[[failure_mode]]
+id = "ff4cb97a-2d13-40ac-9315-f1601c81f7b9"
+title = "bugfix-stage-behind-route"
+mode = "The bugfix stage of a batch stays at `developer` after the general route has moved past the writer: an accepted report left `developer` without a `BugfixStage` transition (before #1603, an accepted `verification` of the registered writer candidate). The code-review or QA dispatch the route asks for is refused, and the old advice to dispatch the developer looped through developer retries that change nothing."
+detection = "`stage_gate` in `harness/orchestration/workflow/bugfix.py` refuses a code-review or QA dispatch of a batch at the stage `developer` with `fmea` = this id; the dispatch already matched the coordinator-prepared `next_action`, so the stage lags the route. `_later_bugfix_stage` in `harness/orchestration/workflow/decisions.py` moves the stage to `code-review` on an accepted writer work or `verification` report."
+recovery = "stop dispatching the developer: the stage leaves developer only on an accepted writer work or verification report of the candidate; if that report is already accepted, file a bug against the BugfixStage transitions and finish the batch by hand from the accepted candidate"
+test = "tests/orchestration/test_bugfix_stage.py::test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification"
+residual_risk = "another report that moves the general route past the writer without a matching `BugfixStage` transition (for example a future role) still strands the batch; the refusal names this failure mode but cannot move the stage itself."

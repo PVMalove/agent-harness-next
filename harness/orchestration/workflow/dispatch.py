@@ -1311,10 +1311,11 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             if role_name in BATCH_WRITER_ROLES and purpose == "work"
             else None
         )
-        if refusal is None:
-            refusal = bugfix.stage_gate(batch, role_name, purpose, writer_role)
         if refusal is not None:
             raise CoordinatorError(refusal[0], remedy=refusal[1])
+        stage_refusal = bugfix.stage_gate(batch, role_name, purpose, writer_role)
+        if stage_refusal is not None:
+            raise stage_refusal
         role, ceiling, profile_id, model, effort, transport, resolved_runtime = (
             _resolve_assignment(
                 repo,
