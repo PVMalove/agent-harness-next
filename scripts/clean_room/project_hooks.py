@@ -1485,6 +1485,7 @@ def run(ctx: SimpleNamespace) -> None:
         ("git push -u origin feature/issue-2-wt", direct_wt),
         (f"git -C {wt} commit -m x", None),
         (f"git -C {wt} push origin feature/issue-2-wt", None),
+        (f"git -C {repo} push origin HEAD:feature/issue-2-wt", None),
         (f"cd {wt} && git commit -m x", None),
         (f"cd {wt}; git commit -m x", None),
         (f"cd {wt} && git add -A && git commit -m x && git push", None),
@@ -1551,7 +1552,7 @@ def run(ctx: SimpleNamespace) -> None:
         (direct_wt, f"git -C {repo} commit -m x", None),
         (direct_wt, f"cd {repo} && git commit -m x", None),
         (direct_wt, f"git -C {repo} push", None),
-        (direct_wt, f"git -C {repo} push origin HEAD:feature/issue-2-wt", None),
+        (direct_wt, f"git -C {repo} push origin HEAD", None),
         (direct_wt, "git commit -m x", direct_repo),
         # A `cd` that may not run, or runs in a subshell, a pipeline or the background, does
         # not move a later call out of the protected checkout.
