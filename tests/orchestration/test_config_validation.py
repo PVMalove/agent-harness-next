@@ -511,3 +511,295 @@ def test_context_package_policy_precedent_card_limits_validation(project: Path) 
         write_config(project, authored_neg)
         result = run_cli(project, "--json")
         assert result.returncode == 2, field
+
+
+def test_auto_pilot_alias_and_constraints(project: Path) -> None:
+    from harness.orchestration.core.config import _approval_policy
+    from harness.orchestration.core.utils import CoordinatorError
+
+    write_config(
+        project,
+        {
+            "approval_policy": " AUTO-PILOT ",
+            "worker_attestation_required": True,
+            "human_approval_gate": "trusted",
+        },
+    )
+    result = run_cli(project, "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    output = json.loads(result.stdout)
+    assert output["document"]["approval_policy"] == "auto_pilot"
+    assert _approval_policy(output["document"]) == "auto_pilot"
+
+    with pytest.raises(CoordinatorError, match="auto_pilot"):
+        _approval_policy(
+            {
+                "approval_policy": "auto_pilot",
+                "human_approval_gate": "tty",
+                "worker_attestation_required": True,
+            }
+        )
+
+    write_config(project, {"approval_policy": "auto_pilot"})
+    missing_att = run_cli(project, "--json")
+    assert missing_att.returncode == 2
+    assert "worker_attestation_required" in missing_att.stdout
+
+
+def test_autopilot_policy_defaults_valid_and_invalid(project: Path) -> None:
+    from harness.orchestration.contract import configuration_problems
+    from harness.orchestration.core.config import _autopilot_policy
+    from harness.orchestration.core.utils import CoordinatorError
+
+    roles = project / ".harness/orchestration/roles"
+    authored = read_config(project)
+
+    # Legacy config without autopilot_policy gets documented defaults
+    assert not configuration_problems(authored, roles)
+    defaults = _autopilot_policy(authored)
+    assert defaults == {
+        "profile": "prod",
+        "on_ticket_failure": "stop",
+        "auto_accept_risk_triggers": [],
+        "max_fix_chain_steps": 3,
+        "veto_breaker_threshold": 3,
+        "platform_breaker": {
+            "enabled": True,
+            "failure_threshold": 3,
+            "window_seconds": 600,
+        },
+        "final_pr_mode": "draft",
+        "budget_ceiling": {
+            "max_tickets": 20,
+            "max_total_dispatches": 200,
+            "max_wall_seconds": 28800,
+        },
+    }
+    # Defaults must be fresh copies
+    defaults["auto_accept_risk_triggers"].append("outbox")
+    defaults["platform_breaker"]["enabled"] = False
+    assert _autopilot_policy(authored)["auto_accept_risk_triggers"] == []
+    assert _autopilot_policy(authored)["platform_breaker"]["enabled"] is True
+
+    # Full valid section with all 8 fields
+    full = {
+        "profile": "stage",
+        "on_ticket_failure": "defer",
+        "auto_accept_risk_triggers": ["api-public-contract", "transactions"],
+        "max_fix_chain_steps": 5,
+        "veto_breaker_threshold": 2,
+        "platform_breaker": {
+            "enabled": False,
+            "failure_threshold": 4,
+            "window_seconds": 900,
+        },
+        "final_pr_mode": "ready",
+        "budget_ceiling": {
+            "max_tickets": 10,
+            "max_total_dispatches": 100,
+            "max_wall_seconds": 3600,
+        },
+    }
+    assert not configuration_problems({**authored, "autopilot_policy": full}, roles)
+    assert _autopilot_policy({**authored, "autopilot_policy": full}) == full
+    write_config(project, {**authored, "autopilot_policy": full})
+    result = run_cli(project, "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    # Partial section preserves documented defaults for omitted fields
+    partial = {
+        "profile": "dev",
+        "platform_breaker": {"failure_threshold": 7},
+        "budget_ceiling": {"max_tickets": 5},
+    }
+    resolved_partial = _autopilot_policy({**authored, "autopilot_policy": partial})
+    assert resolved_partial["profile"] == "dev"
+    assert resolved_partial["on_ticket_failure"] == "stop"
+    assert resolved_partial["platform_breaker"] == {
+        "enabled": True,
+        "failure_threshold": 7,
+        "window_seconds": 600,
+    }
+    assert resolved_partial["budget_ceiling"] == {
+        "max_tickets": 5,
+        "max_total_dispatches": 200,
+        "max_wall_seconds": 28800,
+    }
+
+    # Invalid cases must fail in both contract.configuration_problems and _autopilot_policy
+    invalid_cases: list[tuple[object, str]] = [
+        ("invalid", "autopilot_policy"),
+        (None, "autopilot_policy"),
+        ({"unknown_field": 1}, "unknown_field"),
+        ({"profile": "staging"}, "profile"),
+        ({"on_ticket_failure": "retry"}, "on_ticket_failure"),
+        ({"auto_accept_risk_triggers": "outbox"}, "auto_accept_risk_triggers"),
+        ({"auto_accept_risk_triggers": ["unknown-trigger"]}, "auto_accept_risk_triggers"),
+        ({"auto_accept_risk_triggers": ["outbox", "outbox"]}, "auto_accept_risk_triggers"),
+        ({"max_fix_chain_steps": 0}, "max_fix_chain_steps"),
+        ({"max_fix_chain_steps": True}, "max_fix_chain_steps"),
+        ({"max_fix_chain_steps": 1.5}, "max_fix_chain_steps"),
+        ({"veto_breaker_threshold": -1}, "veto_breaker_threshold"),
+        ({"veto_breaker_threshold": False}, "veto_breaker_threshold"),
+        ({"platform_breaker": "bad"}, "platform_breaker"),
+        ({"platform_breaker": {"extra": True}}, "extra"),
+        ({"platform_breaker": {"enabled": "yes"}}, "enabled"),
+        ({"platform_breaker": {"failure_threshold": 0}}, "failure_threshold"),
+        ({"platform_breaker": {"window_seconds": True}}, "window_seconds"),
+        ({"final_pr_mode": "merge"}, "final_pr_mode"),
+        ({"budget_ceiling": []}, "budget_ceiling"),
+        ({"budget_ceiling": {"extra": 1}}, "extra"),
+        ({"budget_ceiling": {"max_tickets": 0}}, "max_tickets"),
+        ({"budget_ceiling": {"max_total_dispatches": False}}, "max_total_dispatches"),
+        ({"budget_ceiling": {"max_wall_seconds": -5}}, "max_wall_seconds"),
+        ({"profile": None}, "null"),
+    ]
+    for bad, needle in invalid_cases:
+        problems = configuration_problems({**authored, "autopilot_policy": bad}, roles)
+        assert problems and any(needle in p for p in problems), (bad, problems)
+        with pytest.raises(CoordinatorError, match=needle):
+            _autopilot_policy({**authored, "autopilot_policy": bad})
+
+    write_config(project, {**authored, "autopilot_policy": {"unknown_field": 1}})
+    assert run_cli(project, "--json").returncode == 2
+
+
+def test_logging_defaults_prefix_resolution_and_validation(project: Path) -> None:
+    from harness.orchestration.contract import configuration_problems
+    from harness.orchestration.core.config import _logging_config, resolve_log_level
+    from harness.orchestration.core.utils import CoordinatorError
+
+    roles = project / ".harness/orchestration/roles"
+    authored = read_config(project)
+
+    assert not configuration_problems(authored, roles)
+    defaults = _logging_config(authored)
+    assert defaults == {
+        "minimum_level": {
+            "default": "Information",
+            "override": {
+                "harness.runtime.saga": "Debug",
+                "harness.runtime.autopilot": "Debug",
+                "harness.runtime.ipc": "Warning",
+                "harness.runtime.poll": "Warning",
+                "harness.orchestration.poll": "Warning",
+            },
+        },
+        "enrich": [
+            "saga_id",
+            "step_id",
+            "epic_id",
+            "batch_id",
+            "dispatch_id",
+            "ticket",
+            "correlation_id",
+        ],
+        "redact_secrets": True,
+        "redirect_in_tui": True,
+        "write_to": {
+            "file": {
+                "enabled": True,
+                "max_size": 10_485_760,
+                "max_age": 14,
+                "retained_files": 10,
+            },
+            "sqlite": {
+                "enabled": True,
+                "retention_days": 14,
+                "max_rows": 100_000,
+            },
+        },
+    }
+
+    # Longest-prefix matching with segment boundary
+    assert resolve_log_level(authored, "harness.other") == "Information"
+    assert resolve_log_level(authored, "harness.runtime.saga") == "Debug"
+    assert resolve_log_level(authored, "harness.runtime.saga.step") == "Debug"
+    assert resolve_log_level(authored, "harness.runtime.autopilot") == "Debug"
+    assert resolve_log_level(authored, "harness.runtime.ipc") == "Warning"
+    assert resolve_log_level(authored, "harness.runtime.poll.loop") == "Warning"
+    assert resolve_log_level(authored, "harness.orchestration.poll") == "Warning"
+    # Segment boundary: ipc_v2 must NOT match harness.runtime.ipc
+    assert resolve_log_level(authored, "harness.runtime.ipc_v2") == "Information"
+
+    custom = {
+        **authored,
+        "logging": {
+            "minimum_level": {
+                "default": "Warning",
+                "override": {
+                    "harness.runtime": "Information",
+                    "harness.runtime.saga": "Verbose",
+                    "harness.runtime.saga.tx": "Error",
+                },
+            },
+            "enrich": ["saga_id", "ticket"],
+            "redact_secrets": False,
+            "redirect_in_tui": False,
+            "write_to": {
+                "file": {
+                    "enabled": True,
+                    "max_size": 1024,
+                    "max_age": 7,
+                    "retained_files": 3,
+                },
+                "sqlite": {
+                    "enabled": False,
+                    "retention_days": 5,
+                    "max_rows": 500,
+                },
+            },
+        },
+    }
+    assert not configuration_problems(custom, roles)
+    assert resolve_log_level(custom, "harness.other") == "Warning"
+    assert resolve_log_level(custom, "harness.runtime.other") == "Information"
+    assert resolve_log_level(custom, "harness.runtime.saga") == "Verbose"
+    assert resolve_log_level(custom, "harness.runtime.saga.tx") == "Error"
+    assert resolve_log_level(custom, "harness.runtime.saga.tx.commit") == "Error"
+    assert resolve_log_level(custom, "harness.runtime.saga.tx2") == "Verbose"
+    # Default override kept when not overridden
+    assert resolve_log_level(custom, "harness.runtime.autopilot") == "Debug"
+
+    write_config(project, custom)
+    result = run_cli(project, "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    invalid_cases: list[tuple[object, str]] = [
+        ("invalid", "logging"),
+        (None, "logging"),
+        ({"extra": 1}, "extra"),
+        ({"minimum_level": {"default": "Trace"}}, "default"),
+        ({"minimum_level": {"default": "debug"}}, "default"),
+        ({"minimum_level": {"override": {"harness.runtime.saga": "info"}}}, "override"),
+        ({"minimum_level": {"override": {"": "Debug"}}}, "override"),
+        ({"minimum_level": {"override": {"bad..name": "Debug"}}}, "override"),
+        ({"minimum_level": {"override": {"harness.runtime.saga\n": "Debug"}}}, "override"),
+        ({"minimum_level": {"extra": 1}}, "extra"),
+        ({"enrich": ["saga_id", "unknown_field"]}, "enrich"),
+        ({"enrich": ["saga_id", "saga_id"]}, "enrich"),
+        ({"redact_secrets": "true"}, "redact_secrets"),
+        ({"redirect_in_tui": 1}, "redirect_in_tui"),
+        ({"write_to": {"seq": {"url": "http://localhost"}}}, "seq"),
+        ({"write_to": {"otlp": {"enabled": True}}}, "otlp"),
+        ({"write_to": {"file": {"max_size": 0}}}, "max_size"),
+        ({"write_to": {"file": {"max_size": True}}}, "max_size"),
+        ({"write_to": {"file": {"max_age": -1}}}, "max_age"),
+        ({"write_to": {"file": {"retained_files": 0}}}, "retained_files"),
+        ({"write_to": {"file": {"enabled": "yes"}}}, "enabled"),
+        ({"write_to": {"file": {"extra": 1}}}, "extra"),
+        ({"write_to": {"sqlite": {"retention_days": 0}}}, "retention_days"),
+        ({"write_to": {"sqlite": {"max_rows": 0}}}, "max_rows"),
+        ({"write_to": {"sqlite": {"max_rows": 1.5}}}, "max_rows"),
+        ({"write_to": {"sqlite": {"enabled": 0}}}, "enabled"),
+        ({"write_to": {"sqlite": {"extra": 1}}}, "extra"),
+    ]
+    for bad, needle in invalid_cases:
+        problems = configuration_problems({**authored, "logging": bad}, roles)
+        assert problems and any(needle in p for p in problems), (bad, problems)
+        with pytest.raises(CoordinatorError, match=needle):
+            _logging_config({**authored, "logging": bad})
+
+    write_config(project, {**authored, "logging": {"write_to": {"seq": {}}}})
+    assert run_cli(project, "--json").returncode == 2
+

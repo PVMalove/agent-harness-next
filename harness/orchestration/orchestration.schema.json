@@ -30,7 +30,14 @@
   "allOf": [
     {
       "if": {
-        "properties": {"approval_policy": {"const": "auto"}},
+        "properties": {
+          "approval_policy": {
+            "anyOf": [
+              {"const": "auto"},
+              {"const": "auto_pilot"}
+            ]
+          }
+        },
         "required": ["approval_policy"]
       },
       "then": {
@@ -316,9 +323,9 @@
       "description": "Цель: идентификация тестовых файлов. За что отвечает: glob-шаблоны путей к тестам для определения delta-review (оптимизация проверки при изменении только тестов). Варианты: массив glob-строк (например, ['tests/**', '**/test_*.py'])."
     },
     "approval_policy": {
-      "enum": ["manual_all", "milestone", "low_risk", "auto"],
+      "enum": ["manual_all", "milestone", "low_risk", "auto", "auto_pilot"],
       "default": "manual_all",
-      "description": "Цель: контроль безопасности изменений. За что отвечает: политика человеческого согласования шагов оркестрации. Варианты: 'manual_all' (ручной аппрув на КАЖДЫЙ шаг, по умолчанию), 'milestone' (ручной аппрув только на ключевых вехах: QA, публикации, рисках), 'low_risk' (авто-продолжение для batch, чей allowed_paths целиком лежит в low_risk_paths), 'auto' (автоматический путь от batch approve до принятого publish: координатор сам согласует batch, каждый dispatch, включая publish, риск-триггеры, bypass-rerun и rebase target, плановое продолжение и решения batch auto-decide; каждое решение пишется как policy:auto с обоснованием и evidence в batch.auto_decisions; закрытый список остановок (budget-exhausted, integrity-failure, no-automatic-route) фиксируется явной командой batch auto-decide в batch.auto_stop и переводит batch в paused; batch auto-report только читает состояние; человеческие resume-stop и rewind записывают событие, сохраняют историю и включают manual_all для последующих шагов, включая 429; исторический итоговый отчёт сохраняется в batch.auto_report; PR открывает только человек, auto-merge запрещён; требует human_approval_gate 'trusted' и worker_attestation_required true)."
+      "description": "Цель: контроль безопасности изменений. За что отвечает: политика человеческого согласования шагов оркестрации. Варианты: 'manual_all' (ручной аппрув на КАЖДЫЙ шаг, по умолчанию), 'milestone' (ручной аппрув только на ключевых вехах: QA, публикации, рисках), 'low_risk' (авто-продолжение для batch, чей allowed_paths целиком лежит в low_risk_paths), 'auto' (автоматический путь от batch approve до принятого publish: координатор сам согласует batch, каждый dispatch, включая publish, риск-триггеры, bypass-rerun и rebase target, плановое продолжение и решения batch auto-decide; каждое решение пишется как policy:auto с обоснованием и evidence в batch.auto_decisions; закрытый список остановок (budget-exhausted, integrity-failure, no-automatic-route) фиксируется явной командой batch auto-decide в batch.auto_stop и переводит batch в paused; batch auto-report только читает состояние; человеческие resume-stop и rewind записывают событие, сохраняют историю и включают manual_all для последующих шагов, включая 429; исторический итоговый отчёт сохраняется в batch.auto_report; PR открывает только человек, auto-merge запрещён; требует human_approval_gate 'trusted' и worker_attestation_required true), 'auto_pilot' (режим автопилота с теми же ограничениями безопасности, что и 'auto', управляемый секцией autopilot_policy)."
     },
     "human_approval_gate": {
       "enum": ["trusted", "tty"],
@@ -550,9 +557,178 @@
         "estimated_tokens_per_changed_line": {"type": "integer", "minimum": 1, "default": 20, "description": "Оценка токенов на одну изменённую строку для preflight."},
         "estimated_tokens_per_file": {"type": "integer", "minimum": 1, "default": 2000, "description": "Оценка токенов на один затронутый файл для preflight."}
       }
+    },
+    "autopilot_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Политика режима auto_pilot: профиль, реакция на сбой тикета, риск-триггеры авто-приёмки, лимиты цепочек исправлений и предохранителей, режим финального PR и потолок бюджета.",
+      "properties": {
+        "profile": {
+          "enum": ["dev", "stage", "prod"],
+          "default": "prod",
+          "description": "Профиль окружения автопилота."
+        },
+        "on_ticket_failure": {
+          "enum": ["stop", "defer", "skip"],
+          "default": "stop",
+          "description": "Поведение при сбое тикета."
+        },
+        "auto_accept_risk_triggers": {
+          "type": "array",
+          "uniqueItems": true,
+          "default": [],
+          "items": {
+            "enum": [
+              "api-public-contract",
+              "schema-change",
+              "data-migration",
+              "outbox",
+              "queues",
+              "message-schema-routing",
+              "transactions",
+              "authorization-security",
+              "concurrency-retry",
+              "retry-dlq"
+            ]
+          },
+          "description": "Список риск-триггеров, допускающих авто-приёмку."
+        },
+        "max_fix_chain_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Максимальное число шагов цепочки исправлений."
+        },
+        "veto_breaker_threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Порог срабатывания предохранителя по вето."
+        },
+        "platform_breaker": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Параметры предохранителя платформенных сбоев.",
+          "properties": {
+            "enabled": {"type": "boolean", "default": true},
+            "failure_threshold": {"type": "integer", "minimum": 1, "default": 3},
+            "window_seconds": {"type": "integer", "minimum": 1, "default": 600}
+          }
+        },
+        "final_pr_mode": {
+          "enum": ["draft", "ready"],
+          "default": "draft",
+          "description": "Режим финального PR (авто-merge запрещён)."
+        },
+        "budget_ceiling": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Потолок бюджета запуска автопилота.",
+          "properties": {
+            "max_tickets": {"type": "integer", "minimum": 1, "default": 20},
+            "max_total_dispatches": {"type": "integer", "minimum": 1, "default": 200},
+            "max_wall_seconds": {"type": "integer", "minimum": 1, "default": 28800}
+          }
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Конфигурация логирования в стиле Serilog: уровни, обогащение, редактирование секретов, перенаправление в TUI и локальные sink'и (file, sqlite).",
+      "properties": {
+        "minimum_level": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "$ref": "#/definitions/logLevel",
+              "default": "Information"
+            },
+            "override": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"
+              },
+              "additionalProperties": {
+                "$ref": "#/definitions/logLevel"
+              }
+            }
+          }
+        },
+        "enrich": {
+          "type": "array",
+          "uniqueItems": true,
+          "default": [
+            "saga_id",
+            "step_id",
+            "epic_id",
+            "batch_id",
+            "dispatch_id",
+            "ticket",
+            "correlation_id"
+          ],
+          "items": {
+            "enum": [
+              "saga_id",
+              "step_id",
+              "epic_id",
+              "batch_id",
+              "dispatch_id",
+              "ticket",
+              "correlation_id"
+            ]
+          }
+        },
+        "redact_secrets": {
+          "type": "boolean",
+          "default": true
+        },
+        "redirect_in_tui": {
+          "type": "boolean",
+          "default": true
+        },
+        "write_to": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean", "default": true},
+                "max_size": {"type": "integer", "minimum": 1, "default": 10485760},
+                "max_age": {"type": "integer", "minimum": 1, "default": 14},
+                "retained_files": {"type": "integer", "minimum": 1, "default": 10}
+              }
+            },
+            "sqlite": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean", "default": true},
+                "retention_days": {"type": "integer", "minimum": 1, "default": 14},
+                "max_rows": {"type": "integer", "minimum": 1, "default": 100000}
+              }
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
+    "logLevel": {
+      "type": "string",
+      "anyOf": [
+        {"const": "Verbose"},
+        {"const": "Debug"},
+        {"const": "Information"},
+        {"const": "Warning"},
+        {"const": "Error"},
+        {"const": "Fatal"}
+      ]
+    },
     "accessComponent": {
       "type": "object",
       "additionalProperties": false,

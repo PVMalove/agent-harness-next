@@ -45,7 +45,11 @@ NORMALIZATION_FIELDS = {
 # Only documented aliases per field. No generic separator/fuzzy conversion or null default.
 ALIASES: dict[str, dict[str, str]] = {
     "role.transport": {"in_process": "in-process"},
-    "config.approval_policy": {"manual-all": "manual_all", "low-risk": "low_risk"},
+    "config.approval_policy": {
+        "manual-all": "manual_all",
+        "low-risk": "low_risk",
+        "auto-pilot": "auto_pilot",
+    },
 }
 
 

@@ -1118,6 +1118,34 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
                 },
                 [],
             ),
+            ({"approval_policy": "auto_pilot"}, [contract.AUTO_PILOT_ATTESTATION_PROBLEM]),
+            (
+                {"approval_policy": "auto_pilot", "worker_attestation_required": False},
+                [contract.AUTO_PILOT_ATTESTATION_PROBLEM],
+            ),
+            (
+                {
+                    "approval_policy": "auto_pilot",
+                    "worker_attestation_required": True,
+                    "human_approval_gate": "tty",
+                },
+                [contract.AUTO_PILOT_TTY_PROBLEM],
+            ),
+            (
+                {"approval_policy": "auto_pilot", "human_approval_gate": "tty"},
+                [
+                    contract.AUTO_PILOT_TTY_PROBLEM,
+                    contract.AUTO_PILOT_ATTESTATION_PROBLEM,
+                ],
+            ),
+            (
+                {
+                    "approval_policy": "auto_pilot",
+                    "worker_attestation_required": True,
+                    "human_approval_gate": "trusted",
+                },
+                [],
+            ),
         )
         for policy, expected in cases:
             with self.subTest(policy=policy):
@@ -1148,7 +1176,10 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
             for rule in schema["allOf"]
             if "approval_policy" in rule["if"]["properties"]
         ]
-        self.assertEqual(rule["if"]["properties"]["approval_policy"], {"const": "auto"})
+        self.assertEqual(
+            rule["if"]["properties"]["approval_policy"],
+            {"anyOf": [{"const": "auto"}, {"const": "auto_pilot"}]},
+        )
         self.assertEqual(
             rule["then"]["properties"],
             {
@@ -1158,7 +1189,13 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
         )
         self.assertEqual(rule["then"]["required"], ["worker_attestation_required"])
         description = schema["properties"]["approval_policy"]["description"]
-        for term in ("policy:auto", "auto_stop", "auto_report", "batch auto-report"):
+        for term in (
+            "policy:auto",
+            "auto_stop",
+            "auto_report",
+            "batch auto-report",
+            "auto_pilot",
+        ):
             with self.subTest(term=term):
                 self.assertIn(term, description)
 

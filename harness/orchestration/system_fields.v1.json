@@ -881,7 +881,54 @@
         "manual_all": "A human accepts every report.",
         "milestone": "The policy accepts a clean report, except QA, publish and batches with matched risk triggers.",
         "low_risk": "As milestone, only for a batch whose allowed paths lie inside low_risk_paths.",
-        "auto": "The policy takes every path decision and records each as a hashed auto decision; a closed list of stops halts it."
+        "auto": "The policy takes every path decision and records each as a hashed auto decision; a closed list of stops halts it.",
+        "auto_pilot": "Autopilot mode sharing the safety constraints of auto (human_approval_gate trusted and worker_attestation_required true) and governed by autopilot_policy."
+      }
+    },
+    "config.autopilot_profile": {
+      "description": "Environment profile of autopilot_policy.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "prod",
+      "values": {
+        "dev": "Development autopilot profile.",
+        "stage": "Staging autopilot profile.",
+        "prod": "Production autopilot profile (strict default)."
+      }
+    },
+    "config.autopilot_on_ticket_failure": {
+      "description": "Policy action when a ticket fails during an autopilot run.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "stop",
+      "values": {
+        "stop": "Stop the autopilot run on ticket failure.",
+        "defer": "Defer the failing ticket and continue when safe.",
+        "skip": "Skip the failing ticket and record it."
+      }
+    },
+    "config.autopilot_final_pr_mode": {
+      "description": "State of the final integration PR created under autopilot_policy; auto-merge is prohibited.",
+      "automatic_decisions": true,
+      "unrecognized": "reject",
+      "default": "draft",
+      "values": {
+        "draft": "Open the final PR as a draft.",
+        "ready": "Open the final PR marked ready for human review."
+      }
+    },
+    "config.logging_enrich_field": {
+      "description": "Allowed structured enrichment field names in logging.enrich.",
+      "automatic_decisions": false,
+      "unrecognized": "reject",
+      "values": {
+        "saga_id": "Saga identifier enrichment field.",
+        "step_id": "Step identifier enrichment field.",
+        "epic_id": "Epic identifier enrichment field.",
+        "batch_id": "Batch identifier enrichment field.",
+        "dispatch_id": "Dispatch identifier enrichment field.",
+        "ticket": "Ticket identifier enrichment field.",
+        "correlation_id": "Correlation identifier enrichment field."
       }
     },
     "config.human_approval_gate": {
