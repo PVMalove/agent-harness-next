@@ -517,15 +517,7 @@ def build_parser(
     rewind.add_argument(
         "--to",
         required=True,
-        choices=[
-            "architect",
-            "developer",
-            "code-review",
-            "qa",
-            "publish",
-            "verification",
-            "resolve-conflict",
-        ],
+        help="gate or reached flow stage id to rewind to",
     )
     rewind.add_argument("--approved-by", required=True)
     rewind.add_argument("--approved-at", required=True)

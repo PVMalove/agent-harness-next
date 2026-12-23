@@ -12,12 +12,10 @@ from unittest import mock
 import pytest
 
 from harness.orchestration.core import config as core_config
-from harness.orchestration.core import utils
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.ledger import (
     BatchRecord,
     LifecycleLedger,
-    PlanRecord,
     ledger_ops,
 )
 from harness.orchestration.workflow import batch as batch_workflow
@@ -624,11 +622,13 @@ def test_flow_advance_transitions_gate_and_max_visits(
     # Persist gate state to test batch gate CLI handler & auto stop
     ledger = LifecycleLedger(root)
     ledger_ops._replace_record(ledger, BatchRecord.from_dict(batch))
-    assert flow_execution.auto_stop_for_flow(batch)[:2] == (
+    flow_stop = flow_execution.auto_stop_for_flow(batch)
+    assert flow_stop is not None and flow_stop[:2] == (
         "no-automatic-route",
         "flow.human-approval",
     )
-    assert auto_policy.derive_stop(repo, root, core_config._config(repo), batch).reason == "flow.human-approval"
+    derived = auto_policy.derive_stop(repo, root, core_config._config(repo), batch)
+    assert derived is not None and derived.reason == "flow.human-approval"
 
     # Dispatch during gate is refused
     with pytest.raises(CoordinatorError, match="human-approval gate"):
@@ -681,7 +681,8 @@ def test_flow_max_visits_exhausted_halts_and_stops_auto(
     assert res["halt_reason"] == "max_visits_exhausted"
     assert batch["state"] == "blocked"
     assert "next_action" not in batch
-    assert flow_execution.auto_stop_for_flow(batch)[:2] == (
+    flow_stop = flow_execution.auto_stop_for_flow(batch)
+    assert flow_stop is not None and flow_stop[:2] == (
         "budget-exhausted",
         "flow.max_visits",
     )
@@ -706,7 +707,128 @@ def test_flow_gate_rejected_halts_run(
     assert halted["flow_state"]["status"] == "halted"
     assert halted["flow_state"]["halt_reason"] == "terminal_halt"
     assert halted["state"] == "blocked"
-    assert flow_execution.auto_stop_for_flow(halted)[:2] == (
+    flow_stop = flow_execution.auto_stop_for_flow(halted)
+    assert flow_stop is not None and flow_stop[:2] == (
         "no-automatic-route",
         "flow.halted",
     )
+
+
+def test_flow_recovery_snapshots_and_monotonic_rewind(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.recovery_status import batch_state, resume
+    from harness.orchestration.recovery_status.survey import Survey
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+
+    # Deleting flows.json does not break recovery snapshot verification.
+    (repo / ".harness/flows.json").unlink()
+    flow_execution.verify_recovery_snapshots(repo, batch)
+
+    # lifecycle_view carries flow summary; _next_transition names role stage.
+    view = batch_state.lifecycle_view(batch)
+    assert view["flow"]["flow_name"] == "with_gate"
+    assert view["flow"]["status"] == "running"
+    survey = Survey(repo, root, created["batch_id"])
+    survey.batch = batch
+    nxt = resume._next_transition(root, survey)
+    assert nxt is not None and "dispatch propose" in nxt["command"]
+
+    # Move to gate -> _next_transition returns batch gate command.
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    nxt_gate = resume._next_transition(root, survey)
+    assert nxt_gate is not None and "batch gate" in nxt_gate["command"]
+
+    # Advance to implement (visit 1 of 2), then rewind cannot skip to unreached 'review'.
+    flow_execution.advance(batch, outcome="approved", dispatch_id=None, moment="2026-12-23T12:01:00+00:00")
+    with pytest.raises(CoordinatorError, match="unreached"):
+        flow_execution.prepare_rewind(batch, "review", moment="2026-12-23T12:02:00+00:00")
+
+    # Rewind to implement consumes visit 2 monotonically.
+    next_act = flow_execution.prepare_rewind(batch, "implement", moment="2026-12-23T12:02:00+00:00")
+    assert next_act == "developer"
+    assert batch["flow_state"]["visits"]["implement"] == 2
+    # A second rewind to implement is refused because max_visits=2 is exhausted.
+    with pytest.raises(CoordinatorError, match="visit budget exhausted"):
+        flow_execution.prepare_rewind(batch, "implement", moment="2026-12-23T12:03:00+00:00")
+
+    # Halted batch cannot resume-stop.
+    flow_execution.advance(batch, outcome="blocked", dispatch_id="d2", moment="2026-12-23T12:04:00+00:00")
+    with pytest.raises(CoordinatorError, match="halted flow batch"):
+        flow_execution.check_resume_allowed(batch)
+
+    # Corrupt snapshot -> fail-closed recovery.
+    dev_snap = batch["flow_contract"]["profiles"]["dev"]["snapshot"]
+    snap_dir = repo / ".harness/.sandboxes/resource-snapshots" / dev_snap
+    (snap_dir / "skills/alpha").chmod(0o755)
+    (snap_dir / "skills/alpha/SKILL.md").unlink()
+    with pytest.raises(CoordinatorError, match="not intact"):
+        flow_execution.verify_recovery_snapshots(repo, batch)
+
+
+def test_legacy_batch_not_migrated_and_supersedes_rejects_flow(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from datetime import UTC, datetime
+    from harness.orchestration.coordinator_cli import build_parser
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    saved_flows = (repo / ".harness/flows.json").read_text(encoding="utf-8")
+    (repo / ".harness/flows.json").unlink()
+
+    # Create legacy batch without flows.json.
+    legacy = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    assert "flow_contract" not in legacy
+
+    # Restore flows.json afterwards: legacy batch stays valid and non-migrated.
+    (repo / ".harness/flows.json").write_text(saved_flows, encoding="utf-8")
+    reloaded = ledger_ops._load_batch(root, legacy["batch_id"])
+    history._validate_batch_integrity(root, reloaded)
+    assert "flow_contract" not in reloaded
+
+    # Abandon legacy batch, then verify --supersedes rules.
+    batch_workflow.abandon_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=legacy["batch_id"],
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            reason="dead end",
+        )
+    )
+    # Explicit --flow on legacy supersede is rejected.
+    sup_args = _create_batch_args(repo, wt, flow="dev_review")
+    sup_args.supersedes = legacy["batch_id"]
+    sup_args.approved_by = "alice"
+    sup_args.approved_at = datetime.now(UTC).isoformat()
+    with pytest.raises(CoordinatorError, match="legacy batch"):
+        batch_workflow.create_batch(sup_args)
+
+    # CLI rewind parser accepts custom flow stage names (no rigid choices).
+    from harness.orchestration import coordinator
+    from harness.orchestration.core import constants
+
+    parser = build_parser(coordinator, constants)
+    parsed = parser.parse_args(
+        [
+            "batch",
+            "rewind",
+            "--batch",
+            legacy["batch_id"],
+            "--to",
+            "custom_stage",
+            "--approved-by",
+            "alice",
+            "--approved-at",
+            datetime.now(UTC).isoformat(),
+            "--note",
+            "rewind",
+        ]
+    )
+    assert parsed.to == "custom_stage"

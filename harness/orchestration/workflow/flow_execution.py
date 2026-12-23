@@ -20,7 +20,7 @@ from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import ContractError, load_role_manifest
 from harness.orchestration.core import config as core_config
-from harness.orchestration.core import state_view, utils
+from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import OPEN_DISPATCH_STATUSES
 from harness.orchestration.core.utils import (
     CoordinatorError,
@@ -874,6 +874,122 @@ def flow_progress(batch: Mapping[str, object]) -> JsonObject:
         label = str(stage.get("role") if stage.get("kind") == "role" else stage.get("gate", stage_id))
         segments.append({"role": label, "status": status, "attempts": attempts})
     return {"segments": segments}
+
+
+def verify_recovery_snapshots(repo: Path, batch: Mapping[str, object]) -> None:
+    """Verify every resource snapshot pinned in `flow_contract.profiles`; fail-closed."""
+    if not has_flow(batch):
+        return
+    contract = cast(Mapping[str, object], batch["flow_contract"])
+    profiles = cast(Mapping[str, Mapping[str, object]], contract.get("profiles", {}))
+    if not profiles:
+        return
+    with resource_snapshots.store_lock(repo.resolve()) as store:
+        for prof_name, prof in sorted(profiles.items()):
+            snapshot_id = prof.get("snapshot")
+            if not isinstance(snapshot_id, str):
+                raise CoordinatorError(
+                    f"flow_contract profile '{prof_name}' has no snapshot id",
+                    remedy="restore the immutable flow_contract before recovery",
+                )
+            problems = profile_lock.verify_snapshot(store, snapshot_id)
+            if problems:
+                raise CoordinatorError(
+                    f"pinned snapshot {snapshot_id} for profile '{prof_name}' is not intact: "
+                    f"{problems[0]}",
+                    remedy="restore the original pinned snapshot; recovery never re-reads "
+                    ".harness/flows.json",
+                )
+
+
+def check_resume_allowed(batch: Mapping[str, object]) -> None:
+    """Refuse `batch resume-stop` when a flow batch halted on a limit or terminal halt."""
+    if not has_flow(batch):
+        return
+    state = batch.get("flow_state")
+    if isinstance(state, dict) and state.get("status") == "halted":
+        reason = state.get("halt_reason")
+        raise CoordinatorError(
+            f"cannot resume a halted flow batch (halt_reason={reason!r}); "
+            "limits and terminal halts cannot be bypassed by resume-stop",
+            remedy="inspect flow_state.halt_details; use batch rewind only to an already-reached "
+            "stage with remaining visit budget, or abandon the batch",
+        )
+
+
+def prepare_rewind(
+    batch: JsonObject, target: str, *, moment: str, approver: str | None = None
+) -> str:
+    """Rewind a flow batch to an already-reached stage without resetting monotonic visit counts."""
+    contract = cast(JsonObject, batch["flow_contract"])
+    state = cast(JsonObject, batch["flow_state"])
+    stages = cast(dict[str, JsonObject], contract["stages"])
+    if target not in stages:
+        known = ", ".join(sorted(stages))
+        raise CoordinatorError(
+            f"unknown flow rewind stage {target!r} (defined: {known})",
+            remedy=f"choose --to from the pinned flow stages: {known}",
+        )
+    visits = cast(dict[str, int], state["visits"])
+    used = int(visits.get(target, 0))
+    if used < 1:
+        raise CoordinatorError(
+            f"cannot rewind to unreached flow stage {target!r}",
+            remedy="choose a stage this flow run has already visited",
+        )
+    limit = effective_limit(stages[target])
+    if used >= limit:
+        raise CoordinatorError(
+            f"cannot rewind to flow stage {target!r}: visit budget exhausted ({used}/{limit})",
+            remedy="visits are strictly monotonic and rewind cannot bypass max_visits; "
+            "choose another reached stage with remaining budget or abandon the batch",
+        )
+    current_total = cast(int, state["total_transitions"])
+    budget = total_transition_budget(contract)
+    if current_total + 1 > budget:
+        raise CoordinatorError(
+            f"cannot rewind flow batch: total transition budget exhausted ({current_total}/{budget})",
+            remedy="abandon the batch and plan a new run",
+        )
+    prev_stage = state.get("current_stage")
+    state["status"] = "running"
+    state["current_stage"] = target
+    visits[target] = used + 1
+    state["total_transitions"] = current_total + 1
+    state["halt_reason"] = None
+    state["halt_details"] = None
+    entry: JsonObject = {
+        "from_stage": prev_stage,
+        "outcome": "rewind",
+        "target": target,
+        "dispatch_id": None,
+        "at": moment,
+    }
+    if approver is not None:
+        entry["approved_by"] = approver
+    cast(list[JsonObject], state.setdefault("history", [])).append(entry)
+    next_action = stage_next_action(batch)
+    if next_action is None:
+        raise CoordinatorError(
+            f"rewound flow stage {target!r} produced no next_action",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    return next_action
+
+
+def lifecycle_summary(batch: Mapping[str, object]) -> JsonObject | None:
+    """Return a compact flow summary for `lifecycle_view`, or None for legacy batches."""
+    if not has_flow(batch):
+        return None
+    contract = cast(Mapping[str, object], batch["flow_contract"])
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    return {
+        "flow_name": contract.get("flow_name"),
+        "status": state.get("status"),
+        "current_stage": state.get("current_stage"),
+        "halt_reason": state.get("halt_reason"),
+        "total_transitions": state.get("total_transitions"),
+    }
 
 
 def validate_flow_batch(

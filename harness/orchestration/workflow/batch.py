@@ -571,6 +571,19 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     developer_commands, review_commands = _batch_verification_commands(
         config, allowed_paths
     )
+    requested_flow = getattr(args, "flow", None)
+    allow_default_flow = True
+    if superseded is not None:
+        source_batch = supersede._load_source(root, superseded[0])
+        if not flow_execution.has_flow(source_batch):
+            if requested_flow is not None:
+                raise CoordinatorError(
+                    f"cannot pass --flow {requested_flow!r} when superseding legacy batch "
+                    f"{superseded[0]} without a flow_contract",
+                    remedy="omit --flow to keep the superseded batch on the built-in pipeline, "
+                    "or create a new batch without --supersedes",
+                )
+            allow_default_flow = False
     batch_id = f"batch-{uuid.uuid4()}"
     project_snapshot = getattr(config, "project_snapshot", None)
     if not isinstance(project_snapshot, dict):
@@ -578,9 +591,10 @@ def create_batch(args: argparse.Namespace) -> JsonObject:
     pinned_flow = flow_execution.pin_flow_contract(
         repo,
         batch_id,
-        getattr(args, "flow", None),
+        requested_flow,
         config=config,
         project_snapshot=project_snapshot,
+        allow_default=allow_default_flow,
     )
     record: JsonObject = {
         "batch_id": batch_id,
@@ -883,29 +897,38 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="inspect the dispatch status and preserve its immutable evidence before retrying",
             )
         next_action = batch.get("next_action")
-        if not isinstance(next_action, str):
-            if latest.get("role") == batch_writer_role(batch) and _accepted_architect(
-                batch
-            ):
-                next_action = (
-                    "publish" if latest.get("purpose") == "publish" else "developer"
+        if flow_execution.has_flow(batch):
+            flow_execution.verify_recovery_snapshots(repo, batch)
+            next_action = flow_execution.stage_next_action(batch)
+            if not isinstance(next_action, str):
+                raise CoordinatorError(
+                    "blocked flow batch has no resumable stage",
+                    remedy="inspect flow_state before choosing a recovery path",
                 )
-            else:
-                next_action = latest.get("role")
-        if not isinstance(next_action, str) or next_action not in {
-            "architect",
-            "developer",
-            "developer-retry",
-            "verification",
-            "code-review",
-            "qa",
-            "publish",
-            "resolve-conflict",
-        }:
-            raise CoordinatorError(
-                "blocked batch has no resumable next action",
-                remedy="inspect the accepted ledger history and choose an explicit recovery path",
-            )
+        else:
+            if not isinstance(next_action, str):
+                if latest.get("role") == batch_writer_role(batch) and _accepted_architect(
+                    batch
+                ):
+                    next_action = (
+                        "publish" if latest.get("purpose") == "publish" else "developer"
+                    )
+                else:
+                    next_action = latest.get("role")
+            if not isinstance(next_action, str) or next_action not in {
+                "architect",
+                "developer",
+                "developer-retry",
+                "verification",
+                "code-review",
+                "qa",
+                "publish",
+                "resolve-conflict",
+            }:
+                raise CoordinatorError(
+                    "blocked batch has no resumable next action",
+                    remedy="inspect the accepted ledger history and choose an explicit recovery path",
+                )
         moment = utils._now()
         retired = _abandon_open_dispatches(ledger, root, batch, moment)
         if stale_worker:
