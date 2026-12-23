@@ -46,6 +46,7 @@ export const ROLE_NAMES: Record<string, string> = {
   "code-review": "Review",
   review: "Review",
   qa: "QA",
+  publish: "Publisher",
 };
 export const ROLE_ICON: Record<string, string> = {
   architect: "architect",
@@ -53,7 +54,11 @@ export const ROLE_ICON: Record<string, string> = {
   "code-review": "review",
   review: "review",
   qa: "qa",
+  publish: "upload",
 };
+/** The role label key of a roster dispatch: publish runs use `publish` (Publisher). */
+export const dispatchRole = (entry: { role: string; purpose?: string | null }): string =>
+  entry.purpose === "publish" ? "publish" : entry.role;
 export const roleName = (role: string): string => ROLE_NAMES[role] ?? role;
 export const roleIcon = (role: string): string => ROLE_ICON[role] ?? "activity";
 
@@ -212,6 +217,48 @@ function onStage(name: string, roles: string[], entry: RosterDispatch): boolean 
 
 type StageState = "pending" | "done" | "current";
 
+export interface RetryLoop {
+  from: string;
+  count: number;
+}
+
+/** Detect developer retries after a later stage (Review, QA, Publish) from chronological batch order. */
+export function developerRetries(batch: readonly RosterDispatch[]): { devRuns: number; loops: RetryLoop[] } {
+  const ordered = batch
+    .map((entry, index) => ({ entry, index, at: Date.parse(entry.started_at || entry.last_event_at) }))
+    .sort((a, b) => {
+      const aOk = !Number.isNaN(a.at);
+      const bOk = !Number.isNaN(b.at);
+      if (aOk && bOk && a.at !== b.at) return a.at - b.at;
+      return a.index - b.index;
+    })
+    .map(({ entry }) => entry);
+  const stageOf = (entry: RosterDispatch): string | null => {
+    for (const [name, roles] of ROUTE) {
+      if (onStage(name, roles, entry)) return name;
+    }
+    return null;
+  };
+  let devRuns = 0;
+  let lastAfterDev: string | null = null;
+  const counts = new Map<string, number>();
+  for (const entry of ordered) {
+    const stage = stageOf(entry);
+    if (!stage) continue;
+    if (stage === "Developer") {
+      if (devRuns > 0 && lastAfterDev) {
+        counts.set(lastAfterDev, (counts.get(lastAfterDev) ?? 0) + 1);
+      }
+      devRuns += 1;
+      lastAfterDev = null;
+    } else if (stage === "Review" || stage === "QA" || stage === "Publish") {
+      if (devRuns > 0) lastAfterDev = stage;
+    }
+  }
+  const loops = [...counts.entries()].map(([from, count]) => ({ from, count }));
+  return { devRuns, loops };
+}
+
 /** The route of the selected session's batch: Architect › Developer › Review › QA › Publish › PR in
     one raised row (the mockup's animation 3); the stage of the shown session is raised. The working stage carries the orange pulse; when no
     stage works and the session waits for a decision, its stage carries the warning radar. The
@@ -220,21 +267,32 @@ export function SessionRoute({
   session,
   dispatches,
   prState,
+  prUrl = "",
 }: {
   session: RosterDispatch;
   dispatches: readonly RosterDispatch[];
   prState: string | null;
+  prUrl?: string;
 }) {
   const { t, state: stateText } = useI18n();
   const batch = dispatches.filter((entry) => entry.batch_id === session.batch_id);
+  const retries = developerRetries(batch);
+  const retryFrom = new Set(retries.loops.map((loop) => loop.from));
   const steps = ROUTE.map(([name, roles]) => {
     const entry = batch.filter((item) => onStage(name, roles, item)).at(-1);
     const state: StageState = !entry ? "pending" : sessionStatus(entry) === "running" ? "current" : "done";
     return { name, state, entry, self: onStage(name, roles, session), label: entry ? stateText(entry.state) : t("Не начат") };
   });
   // Only a PR the tracker found passes the stage; a missing one is not open, an unknown one unchecked.
-  const prLabel = prState === "found" ? t("Открыт") : prState === "missing" ? t("Не открыт") : t("Не начат");
-  steps.push({ name: "PR", state: prState === "found" ? "done" : "pending", entry: undefined, self: false, label: prLabel });
+  const prFound = prState === "found";
+  const prLabel = prFound
+    ? prUrl
+      ? t("Открыт · {url}", { url: prUrl })
+      : t("Открыт")
+    : prState === "missing"
+      ? t("Не открыт")
+      : t("Не начат");
+  steps.push({ name: "PR", state: prFound ? "done" : "pending", entry: undefined, self: false, label: prLabel });
   // No stage works and the session waits: its own stage is the current one, in the warning tone.
   const waiting = !steps.some((step) => step.state === "current") && sessionStatus(session) === "awaiting";
   const shown = steps.map((step) => ({
@@ -242,27 +300,24 @@ export function SessionRoute({
     warn: waiting && step.entry?.dispatch_id === session.dispatch_id,
     state: waiting && step.entry?.dispatch_id === session.dispatch_id ? ("current" as StageState) : step.state,
   }));
+  const devRetryCount = Math.max(0, retries.devRuns - 1);
   return (
-    <div className="ds-aa-route" id="work-route" role="list" aria-label={t("Маршрут сессии")}>
-      {shown.map((step, index) => {
-        const next = shown[index + 1];
-        const chevrons = !next
-          ? null
-          : next.state === "current"
-            ? `ds-aa-chevs ds-aa-chevs-active${next.warn ? " ds-aa-chevs-warn" : ""}`
-            : step.state === "done" && next.state === "done"
-              ? "ds-aa-chevs ds-aa-chevs-done"
-              : "ds-aa-chevs";
-        return (
-          <Fragment key={step.name}>
-            <span
-              role="listitem"
-              className={`ds-aa-node ds-aa-node-${step.state}${step.warn ? " ds-aa-node-warn" : ""}${step.self ? " ds-aa-node-self" : ""}`}
-              aria-current={step.self ? "step" : undefined}
-              data-step={step.name}
-              data-state={step.state}
-              title={step.label}
-            >
+    <div className="ds-aa-route-wrap">
+      <div className="ds-aa-route" id="work-route" role="list" aria-label={t("Маршрут сессии")}>
+        {shown.map((step, index) => {
+          const next = shown[index + 1];
+          const hasBackArrow = step.name === "Developer" && retryFrom.size > 0;
+          const chevrons = !next
+            ? null
+            : next.state === "current"
+              ? `ds-aa-chevs ds-aa-chevs-active${next.warn ? " ds-aa-chevs-warn" : ""}`
+              : step.state === "done" && next.state === "done"
+                ? "ds-aa-chevs ds-aa-chevs-done"
+                : "ds-aa-chevs";
+          const isPrLink = step.name === "PR" && prFound && Boolean(prUrl);
+          const nodeClass = `ds-aa-node ds-aa-node-${step.state}${step.warn ? " ds-aa-node-warn" : ""}${step.self ? " ds-aa-node-self" : ""}${isPrLink ? " ds-aa-node-link" : ""}`;
+          const nodeBody = (
+            <>
               {step.state === "current" && !step.warn ? (
                 <Pulse />
               ) : (
@@ -272,18 +327,73 @@ export function SessionRoute({
                 </span>
               )}
               <span>{step.name}</span>
+              {step.name === "Developer" && devRetryCount > 0 ? (
+                <span className="ds-aa-retry-badge" data-retries={devRetryCount} title={t("Повторы разработчика: {count}", { count: devRetryCount })}>
+                  ↺{devRetryCount}
+                </span>
+              ) : null}
               <span className="ds-sr"> · {step.label}</span>
-            </span>
-            {chevrons ? (
-              <span className={chevrons} aria-hidden="true">
-                <i>›</i>
-                <i>›</i>
-                <i>›</i>
+            </>
+          );
+          return (
+            <Fragment key={step.name}>
+              {isPrLink ? (
+                <a
+                  role="listitem"
+                  className={nodeClass}
+                  href={prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-step={step.name}
+                  data-state={step.state}
+                  title={step.label}
+                >
+                  {nodeBody}
+                </a>
+              ) : (
+                <span
+                  role="listitem"
+                  className={nodeClass}
+                  aria-current={step.self ? "step" : undefined}
+                  data-step={step.name}
+                  data-state={step.state}
+                  title={step.label}
+                >
+                  {nodeBody}
+                </span>
+              )}
+              {chevrons ? (
+                <span className={`${chevrons}${hasBackArrow ? " ds-aa-chevs-retry" : ""}`} aria-hidden="true">
+                  <span className="ds-aa-chev-row">
+                    <i>›</i>
+                    <i>›</i>
+                    <i>›</i>
+                  </span>
+                  {hasBackArrow ? (
+                    <span className="ds-aa-chev-back" data-retry-back="true">
+                      <i>‹</i>
+                      <i>‹</i>
+                      <i>‹</i>
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+            </Fragment>
+          );
+        })}
+      </div>
+      {retries.loops.length > 0 ? (
+        <div className="ds-aa-retry-row" data-retry-loops="true" role="status">
+          {retries.loops.map((loop) => (
+            <span className="ds-aa-retry-chip" key={loop.from} data-retry-from={loop.from}>
+              <span className="ds-aa-retry-arrows" aria-hidden="true">‹‹‹</span>
+              <span>
+                {loop.from} → Developer · {t("повтор")} ×{loop.count}
               </span>
-            ) : null}
-          </Fragment>
-        );
-      })}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

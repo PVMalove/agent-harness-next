@@ -301,10 +301,10 @@ for line in sys.stdin:
                 "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "hidden"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call", "name": "read_file"}
+                "update": {"sessionUpdate": "tool_call", "toolCallId": "tc-1", "name": "read_file", "rawInput": {"Path": "demo.py"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call_update", "name": "read_file", "status": "completed"}
+                "update": {"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "name": "read_file", "status": "completed", "rawOutput": {"output": "print('hi')"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
                 "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": "task complete"}}
@@ -325,9 +325,11 @@ for line in sys.stdin:
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code == 0
-    assert any(e["kind"] == "tool" and e["text"] == "read_file" for e in events)
-    assert any(e["kind"] == "tool-result" and "completed" in e["text"] for e in events)
+    assert any(e["kind"] == "tool" and e["text"] == "read_file: demo.py" for e in events)
+    assert any(e["kind"] == "tool-result" and e["text"] == "print('hi')" for e in events)
     assert any(e["kind"] == "output" and e["text"] == "task complete" for e in events)
+    assert any(e["kind"] == "result" and e["text"] == "task complete" for e in events)
+    assert not any("Turn end_turn" in e.get("text", "") for e in events)
     assert not any("hidden" in e.get("text", "") for e in events)
 
 

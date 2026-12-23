@@ -96,7 +96,9 @@ export function AgentActivity() {
     setNotice(markDeleteNotice(job, request?.values.batch ?? "", t));
     ledger.refresh(true);
   };
-  const prState = session ? (ledger.data?.ledger.batches.find((item) => item.batch_id === session.batch_id)?.pr_state ?? null) : null;
+  const batchEntry = session ? (ledger.data?.ledger.batches.find((item) => item.batch_id === session.batch_id) ?? null) : null;
+  const prState = batchEntry?.pr_state ?? null;
+  const prUrl = batchEntry?.pr_url ?? "";
   const tabs = [
     { id: "overview", label: tabLabel("Обзор") },
     { id: "timeline", label: t("Таймлайн") },
@@ -173,6 +175,7 @@ export function AgentActivity() {
                 session={session}
                 dispatches={live.dispatches}
                 prState={prState}
+                prUrl={prUrl}
                 now={now}
                 reload={reload}
                 onCommits={onCommits}

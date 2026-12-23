@@ -279,6 +279,7 @@ class ScreenService:
     def orchestration_changed(self) -> None:
         """Drop orchestration-backed caches when the event poller records transitions."""
         self._ledger.drop()
+        self._pr_view.drop()
         self._history.drop()
         self._bugfix.drop()
         self._fmea.drop()

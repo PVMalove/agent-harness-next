@@ -16,6 +16,7 @@ import {
   STATUS_LABEL,
   STATUS_TONE,
   batchTarget,
+  dispatchRole,
   formatMinutes,
   isLive,
   ranMinutes,
@@ -99,7 +100,10 @@ export function StepFilters({
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
   const shown = dispatches.filter(
-    (entry) => (filter.role === null || entry.role === filter.role) && (status === "all" || sessionStatus(entry) === status),
+    (entry) => (filter.role === null || dispatchRole(entry) === filter.role) && (status === "all" || sessionStatus(entry) === status),
+  );
+  const roleOptions = [...new Set([...rosterRoles(dispatches), ...dispatches.map(dispatchRole)])].filter(
+    (role) => role !== "developer" || dispatches.some((entry) => dispatchRole(entry) === "developer"),
   );
   const list = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -177,7 +181,7 @@ export function StepFilters({
             onChange={(event) => onChange({ ...filter, role: event.target.value || null })}
           >
             <option value="">{t("Все роли")}</option>
-            {rosterRoles(dispatches).map((role) => (
+            {roleOptions.map((role) => (
               <option key={role} value={role}>
                 {roleName(role)}
               </option>
@@ -254,11 +258,11 @@ export function StepFilters({
                           <span className="ds-sr">{label}</span>
                         </span>
                         <span className="ds-aa-badge">
-                          <Icon name={roleIcon(entry.role)} />
+                          <Icon name={roleIcon(dispatchRole(entry))} />
                         </span>
                         <span className="ds-aa-row-main">
                           <span className="ds-aa-row-top">
-                            <b>{roleName(entry.role)}</b>
+                            <b>{roleName(dispatchRole(entry))}</b>
                             <span className="ds-aa-id">{shortDispatch(entry.dispatch_id)}</span>
                           </span>
                           <span className="ds-aa-row-sub">

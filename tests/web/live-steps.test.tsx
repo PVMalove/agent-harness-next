@@ -1034,27 +1034,75 @@ describe("the trash icon of a batch header (#1355)", () => {
     expect(listed).toEqual(many.map((entry) => entry.dispatch_id));
   });
 
-  test("coalesces consecutive Antigravity output chunks, trims repeated tool prefix, and lists Antigravity in the legend", () => {
+  test("coalesces consecutive Antigravity output chunks, promotes Turn end_turn to result, and renders tool args", () => {
     const agy = { ...ROSTER[0], dispatch_id: "dispatch-agy", runtime: "antigravity", role: "code-review" };
     const { socket } = renderActivity([agy]);
     const legend = document.querySelector(".ds-aa-sources [data-source='structured']") as HTMLElement;
     expect(legend.textContent).toContain("Claude Code, Antigravity");
     answerSteps(socket, [
-      { kind: "tool", text: "read_file" },
+      { kind: "tool", text: "read_file: harness/orchestration/contract.py" },
       { kind: "tool-result", text: "read_file: completed" },
       { kind: "output", text: "Отчёт `code" },
       { kind: "output", text: "-review` готов." },
       { kind: "result", text: "Turn end_turn" },
     ]);
     const chat = document.querySelector("#work-chat") as HTMLElement;
-    const outputs = [...chat.querySelectorAll('.ds-aa-step[data-kind="output"]')];
-    expect(outputs).toHaveLength(1);
-    // The session thread renders the message's Markdown: the backticks become a code element.
-    expect(outputs[0]!.querySelector(".ds-aa-step-text")!.textContent).toBe("Отчёт code-review готов.");
-    expect(outputs[0]!.querySelector(".ds-aa-step-text code")!.textContent).toBe("code-review");
+    // Older Antigravity logs ending with Turn end_turn promote the final assistant message into Итог.
+    expect(chat.querySelectorAll('.ds-aa-step[data-kind="output"]')).toHaveLength(0);
+    const result = chat.querySelector('.ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(result.querySelector(".ds-aa-step-text")!.textContent).toBe("Отчёт code-review готов.");
+    expect(result.querySelector(".ds-aa-step-text code")!.textContent).toBe("code-review");
+    expect(result.textContent).not.toContain("Turn end_turn");
+    const verb = chat.querySelector('.ds-aa-step[data-kind="tool"] .ds-aa-verb') as HTMLElement;
     const arg = chat.querySelector('.ds-aa-step[data-kind="tool"] .ds-aa-arg') as HTMLElement;
-    expect(arg.textContent).toBe("completed");
+    expect(verb.textContent).toBe("read_file");
+    expect(arg.textContent).toBe("harness/orchestration/contract.py");
     sessionTab("События");
-    expect(rows()).toEqual(["read_file: completed", "Отчёт `code-review` готов.", "Turn end_turn"]);
+    expect(rows()).toEqual(["read_file: completed", "Отчёт `code-review` готов."]);
+  });
+
+  test("renders publish dispatches as Publisher, links opened PR, and shows retry back-arrows", () => {
+    const baseBatch = { ...ROSTER[0], ticket: "#1591", batch_id: "batch-1591", runtime: "antigravity" };
+    const entries = [
+      { ...baseBatch, dispatch_id: "d-arch", role: "architect", purpose: "work", state: "reported", started_at: "2026-12-23T06:56:00Z", last_event_at: "2026-12-23T07:03:00Z" },
+      { ...baseBatch, dispatch_id: "d-dev-1", role: "developer", purpose: "work", state: "reported", started_at: "2026-12-23T07:04:00Z", last_event_at: "2026-12-23T07:10:00Z" },
+      { ...baseBatch, dispatch_id: "d-rev-1", role: "code-review", purpose: "work", state: "reported", started_at: "2026-12-23T07:11:00Z", last_event_at: "2026-12-23T07:13:00Z" },
+      { ...baseBatch, dispatch_id: "d-dev-2", role: "developer", purpose: "work", state: "reported", started_at: "2026-12-23T07:14:00Z", last_event_at: "2026-12-23T07:18:00Z" },
+      { ...baseBatch, dispatch_id: "d-pub", role: "developer", purpose: "publish", state: "reported", started_at: "2026-12-23T07:20:00Z", last_event_at: "2026-12-23T07:20:05Z" },
+    ];
+    const ledgerWithPr = {
+      ...ORCH,
+      ledger: {
+        ...ORCH.ledger,
+        batches: [
+          {
+            batch_id: "batch-1591",
+            ticket: "#1591",
+            state: "completed",
+            created_at: "2026-12-23T06:55:00Z",
+            branch: "feature/issue-1591-config",
+            pr_created_at: "2026-12-23T07:25:00Z",
+            pr_url: "https://github.com/PVMalove/agent-harness-next/pull/1599",
+            pr_state: "found",
+          },
+        ],
+      },
+    };
+    const { socket } = renderActivity(entries);
+    const orchReq = socket.sent.find((frame) => frame.type === "orchestration.snapshot");
+    if (orchReq) act(() => socket.reply(screenPage(orchReq.id, "orchestration.snapshot", JSON.stringify(ledgerWithPr))));
+    // Publish row and session header show Publisher instead of Developer.
+    expect(row("d-pub").querySelector(".ds-aa-row-top b")!.textContent).toBe("Publisher");
+    expect(row("d-pub").querySelector(".ds-aa-badge [data-icon]")!.getAttribute("data-icon")).toBe("upload");
+    expect(document.querySelector("#work-session .ds-aa-h")!.textContent).toContain("Publisher");
+    // PR node is an active link with done state.
+    const prNode = document.querySelector('#work-route a[data-step="PR"]') as HTMLAnchorElement;
+    expect(prNode).not.toBeNull();
+    expect(prNode.getAttribute("href")).toBe("https://github.com/PVMalove/agent-harness-next/pull/1599");
+    expect(prNode.getAttribute("data-state")).toBe("done");
+    // Retry back-arrows and loop chip show Review -> Developer retry.
+    expect(document.querySelector('#work-route [data-retry-back="true"]')).not.toBeNull();
+    expect(document.querySelector('#work-route [data-retries="1"]')).not.toBeNull();
+    expect(document.querySelector('[data-retry-from="Review"]')!.textContent).toContain("Review → Developer");
   });
 });

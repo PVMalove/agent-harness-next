@@ -283,7 +283,8 @@ def test_supervised_dispatch_sets_model_and_emits_events_and_terminal(tmp_path: 
     assert any(ev["kind"] == "tool-result" and ev["text"] == "Bash: completed" for ev in events)
     assert any(ev["kind"] == "output" and "Antigravity observable done." in ev["text"] for ev in events)
     assert not any("secret thought" in ev.get("text", "") for ev in events)
-    assert any(ev["kind"] == "result" for ev in events)
+    assert any(ev["kind"] == "result" and "Antigravity observable done." in ev["text"] for ev in events)
+    assert not any("Turn end_turn" in ev.get("text", "") for ev in events)
 
     terminal = json.loads(Path(str(receipt["terminal_path"])).read_text(encoding="utf-8"))
     assert terminal["exit_code"] == 0
