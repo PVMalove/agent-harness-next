@@ -457,7 +457,11 @@ def check_rag_model(context: HealthContext) -> CheckResult:
                 f"не установлены ({status.diagnostic or 'onnxruntime/tokenizers/numpy'}); "
                 "поиск работает в режиме fts5_fallback"
             ),
-            fix=remedy,
+            fix=Fix(
+                "Установите закреплённые пакеты onnxruntime, tokenizers и numpy "
+                "в .harness/.venv харнесса по uv.lock.",
+                context.harness_command("standards", "rag-runtime-install"),
+            ),
         )
     return CheckResult(
         id="standards.rag_model",
