@@ -19,7 +19,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from harness.orchestration import operational_guards
+from harness.orchestration import contract, operational_guards
 from harness.orchestration.core import constants, scope
 from harness.orchestration.core.constants import BatchState, DispatchState
 from harness.orchestration.ledger.lifecycle import _canonical
@@ -200,6 +200,34 @@ def test_the_rust_batch_contract_lists_equal_their_python_sources() -> None:
         if field not in _rust_list("PLAN_FIELDS_BEFORE_PIN")
     )
     assert legacy == constants.LEGACY_PLAN_FIELDS
+
+
+def test_the_rust_orchestration_config_vocabularies_equal_python_contract() -> None:
+    """``crates/state/src/orchestration_config.rs`` validates against the same vocabularies as
+    ``harness/orchestration/contract.py``."""
+    ordered: dict[str, Iterable[object]] = {
+        "AUTOPILOT_PROFILES": contract.AUTOPILOT_PROFILES,
+        "AUTOPILOT_ON_TICKET_FAILURE": contract.AUTOPILOT_ON_TICKET_FAILURE,
+        "AUTOPILOT_FINAL_PR_MODES": contract.AUTOPILOT_FINAL_PR_MODES,
+        "LOGGING_LEVELS": contract.LOGGING_LEVELS,
+        "LOGGING_ENRICH_FIELDS": contract.LOGGING_ENRICH_FIELDS,
+        "LOGGING_WRITE_TO_SINKS": contract.LOGGING_WRITE_TO_SINKS,
+    }
+    for name, source in ordered.items():
+        assert _rust_list(name) == [str(item) for item in source], name
+    sets: dict[str, Iterable[str]] = {
+        "APPROVAL_POLICIES": contract.APPROVAL_POLICIES,
+        "AUTOPILOT_POLICY_FIELDS": contract.AUTOPILOT_POLICY_FIELDS,
+        "AUTOPILOT_PLATFORM_BREAKER_FIELDS": contract.AUTOPILOT_PLATFORM_BREAKER_FIELDS,
+        "AUTOPILOT_BUDGET_CEILING_FIELDS": contract.AUTOPILOT_BUDGET_CEILING_FIELDS,
+        "CODE_REVIEW_REQUIRED_RISK_TRIGGERS": contract.CODE_REVIEW_REQUIRED_RISK_TRIGGERS,
+        "LOGGING_FIELDS": contract.LOGGING_FIELDS,
+        "LOGGING_MINIMUM_LEVEL_FIELDS": contract.LOGGING_MINIMUM_LEVEL_FIELDS,
+        "LOGGING_FILE_SINK_FIELDS": contract.LOGGING_FILE_SINK_FIELDS,
+        "LOGGING_SQLITE_SINK_FIELDS": contract.LOGGING_SQLITE_SINK_FIELDS,
+    }
+    for name, source in sets.items():
+        assert _rust_list(name) == sorted(source), name
 
 
 def test_the_shared_vocabulary_registry_equals_the_rust_vocabularies() -> None:

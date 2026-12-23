@@ -400,3 +400,93 @@ pub const PLAN_FIELDS_BEFORE_PIN: [&str; 4] = [
     "harness_runtime_sha256",
     "communication_policy",
 ];
+
+/// `APPROVAL_POLICIES` of `harness/orchestration/contract.py`, sorted.
+pub const APPROVAL_POLICIES: [&str; 5] =
+    ["auto", "auto_pilot", "low_risk", "manual_all", "milestone"];
+
+/// `AUTOPILOT_PROFILES` of `harness/orchestration/contract.py`.
+pub const AUTOPILOT_PROFILES: [&str; 3] = ["dev", "stage", "prod"];
+
+/// `AUTOPILOT_ON_TICKET_FAILURE` of `harness/orchestration/contract.py`.
+pub const AUTOPILOT_ON_TICKET_FAILURE: [&str; 3] = ["stop", "defer", "skip"];
+
+/// `AUTOPILOT_FINAL_PR_MODES` of `harness/orchestration/contract.py`.
+pub const AUTOPILOT_FINAL_PR_MODES: [&str; 2] = ["draft", "ready"];
+
+/// `AUTOPILOT_POLICY_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const AUTOPILOT_POLICY_FIELDS: [&str; 8] = [
+    "auto_accept_risk_triggers",
+    "budget_ceiling",
+    "final_pr_mode",
+    "max_fix_chain_steps",
+    "on_ticket_failure",
+    "platform_breaker",
+    "profile",
+    "veto_breaker_threshold",
+];
+
+/// `AUTOPILOT_PLATFORM_BREAKER_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const AUTOPILOT_PLATFORM_BREAKER_FIELDS: [&str; 3] =
+    ["enabled", "failure_threshold", "window_seconds"];
+
+/// `AUTOPILOT_BUDGET_CEILING_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const AUTOPILOT_BUDGET_CEILING_FIELDS: [&str; 3] =
+    ["max_tickets", "max_total_dispatches", "max_wall_seconds"];
+
+/// `CODE_REVIEW_REQUIRED_RISK_TRIGGERS` of `harness/orchestration/contract.py`, sorted.
+pub const CODE_REVIEW_REQUIRED_RISK_TRIGGERS: [&str; 10] = [
+    "api-public-contract",
+    "authorization-security",
+    "concurrency-retry",
+    "data-migration",
+    "message-schema-routing",
+    "outbox",
+    "queues",
+    "retry-dlq",
+    "schema-change",
+    "transactions",
+];
+
+/// `LOGGING_LEVELS` of `harness/orchestration/contract.py`.
+pub const LOGGING_LEVELS: [&str; 6] = [
+    "Verbose",
+    "Debug",
+    "Information",
+    "Warning",
+    "Error",
+    "Fatal",
+];
+
+/// `LOGGING_ENRICH_FIELDS` of `harness/orchestration/contract.py`.
+pub const LOGGING_ENRICH_FIELDS: [&str; 7] = [
+    "saga_id",
+    "step_id",
+    "epic_id",
+    "batch_id",
+    "dispatch_id",
+    "ticket",
+    "correlation_id",
+];
+
+/// `LOGGING_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_FIELDS: [&str; 5] = [
+    "enrich",
+    "minimum_level",
+    "redact_secrets",
+    "redirect_in_tui",
+    "write_to",
+];
+
+/// `LOGGING_MINIMUM_LEVEL_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_MINIMUM_LEVEL_FIELDS: [&str; 2] = ["default", "override"];
+
+/// `LOGGING_WRITE_TO_SINKS` of `harness/orchestration/contract.py`.
+pub const LOGGING_WRITE_TO_SINKS: [&str; 2] = ["file", "sqlite"];
+
+/// `LOGGING_FILE_SINK_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_FILE_SINK_FIELDS: [&str; 4] =
+    ["enabled", "max_age", "max_size", "retained_files"];
+
+/// `LOGGING_SQLITE_SINK_FIELDS` of `harness/orchestration/contract.py`, sorted.
+pub const LOGGING_SQLITE_SINK_FIELDS: [&str; 3] = ["enabled", "max_rows", "retention_days"];
