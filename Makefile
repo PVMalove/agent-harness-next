@@ -24,7 +24,7 @@ help: ## Показать список команд с описанием
 export UV_PROJECT_ENVIRONMENT := $(HARNESS_VENV)
 export PYTHONPATH := .
 
-# A worktree venv linked to the main checkout's is compared by lock contents, never re-synced (#1188).
+# A worktree venv linked to the main checkout's is compared by lock contents; when they differ, it is replaced with an own venv (#1188, #1602).
 $(HARNESS_ENV_STAMP): pyproject.toml uv.lock
 	$(PYTHON_BOOTSTRAP) scripts/sync_dev_venv.py $(HARNESS_VENV) $(PYTHON_BOOTSTRAP)
 
