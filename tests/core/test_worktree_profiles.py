@@ -500,3 +500,43 @@ def test_worktree_skills_refuses_a_worktree_with_an_applied_profile(
         worktree_skills.clear_worktree_skills(main, worktree)
 
     assert "--reset" in refused.value.remedy
+
+
+def test_apply_pinned_profile_does_not_read_flows_json_and_refuses_corruption(
+    main: Path, worktree: Path
+) -> None:
+    import hashlib
+    from harness import flows, resource_snapshots
+
+    config, problems = flows.load_config(main)
+    assert not problems and config is not None
+    digest = hashlib.sha256(worktree_profile_lock.canonical_json(config)).hexdigest()
+    pinned = resource_snapshots.prepare_and_pin_profiles(
+        main, ["full"], holder="batch-1", config=config, flows_sha256=digest
+    )["full"]
+    (main / ".harness/flows.json").unlink()
+
+    res = worktree_profiles.apply_pinned_profile(
+        main,
+        worktree,
+        profile="full",
+        snapshot=pinned["snapshot"],
+        links=pinned["links"],
+        flows_sha256=digest,
+    )
+    assert res["status"] == "applied"
+    assert (worktree / ".claude/skills/alpha/SKILL.md").is_file()
+
+    # Corrupt snapshot -> fail-closed
+    snap_dir = main / worktree_profile_lock.SNAPSHOTS_REL / pinned["snapshot"]
+    (snap_dir / "skills/alpha").chmod(0o755)
+    (snap_dir / "skills/alpha/SKILL.md").unlink()
+    with pytest.raises(worktree_profiles.WorktreeProfileError, match="not intact"):
+        worktree_profiles.apply_pinned_profile(
+            main,
+            worktree,
+            profile="work",
+            snapshot=pinned["snapshot"],
+            links=pinned["links"],
+            flows_sha256=digest,
+        )

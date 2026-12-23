@@ -98,13 +98,21 @@ def skip_reason(brief: Mapping[str, object], environ: Mapping[str, str]) -> str 
     return None
 
 
-def require_profile_settled(main: Path, worktree: Path, *, role_profile: bool) -> None:
+def require_profile_settled(
+    main: Path,
+    worktree: Path,
+    *,
+    role_profile: bool,
+    expected_flow_stage: Mapping[str, object] | None = None,
+) -> None:
     """Refuse a launch while a worktree profile switch runs or after an interrupted one (#1165).
 
     Only reads the switch files of `worktree_profile_lock`. A role profile session switches whole
     discovery roots, so `role_profile=True` also refuses a worktree with an applied profile.
-    Otherwise an applied profile must name its resource snapshot (#1166), the snapshot must be
-    intact, and every managed link must point at its recorded target.
+    For a flow stage (`expected_flow_stage`), verifies that the applied manifest matches the stage's
+    pinned profile and snapshot (or is absent when `profile` is None). Otherwise an applied profile
+    must name its resource snapshot (#1166), the snapshot must be intact, and every managed link
+    must point at its recorded target.
     """
     # Imported here: the coordinator loads this module by path to restore sessions, without the
     # adapter directory on sys.path.
@@ -129,6 +137,21 @@ def require_profile_settled(main: Path, worktree: Path, *, role_profile: bool) -
             remedy=f"run {command} --recover, then send the dispatch again",
         )
     manifest_path = git_directory / profile_lock.MANIFEST_NAME
+    if expected_flow_stage is not None:
+        expected_profile = expected_flow_stage.get("profile")
+        if expected_profile is None:
+            if manifest_path.exists():
+                raise SkillSessionError(
+                    f"worktree '{worktree}' still has an applied resource profile, "
+                    "but this flow stage specifies no profile",
+                    remedy=f"reset the worktree profile ({command} --reset) before launching this stage",
+                )
+            return
+        if not manifest_path.exists():
+            raise SkillSessionError(
+                f"flow stage requires profile '{expected_profile}', but '{worktree}' has no applied profile",
+                remedy="send the dispatch through coordinator.py dispatch send so it applies the pinned profile",
+            )
     if not manifest_path.exists():
         return
     if role_profile:
@@ -144,6 +167,16 @@ def require_profile_settled(main: Path, worktree: Path, *, role_profile: bool) -
             str(exc), remedy=f"restore '{manifest_path}' or run {command} --reset"
         ) from None
     assert manifest is not None
+    if expected_flow_stage is not None:
+        expected_profile = expected_flow_stage.get("profile")
+        expected_snapshot = expected_flow_stage.get("snapshot")
+        if manifest.get("profile") != expected_profile or manifest.get("snapshot") != expected_snapshot:
+            raise SkillSessionError(
+                f"worktree '{worktree}' profile manifest ({manifest.get('profile')!r}, "
+                f"{manifest.get('snapshot')!r}) does not match flow stage "
+                f"({expected_profile!r}, {expected_snapshot!r})",
+                remedy="send the dispatch through coordinator.py dispatch send to apply the pinned stage profile",
+            )
     reapply = f"{command} --profile {manifest.get('profile')}"
     snapshot = manifest.get("snapshot")
     if not isinstance(snapshot, str):

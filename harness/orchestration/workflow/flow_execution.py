@@ -14,12 +14,16 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from harness import flows, resource_snapshots
+from harness import flows, resource_snapshots, worktree_profiles
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import ContractError, load_role_manifest
 from harness.orchestration.core import config as core_config
+from harness.orchestration.core import state_view
+from harness.orchestration.core.constants import OPEN_DISPATCH_STATUSES
 from harness.orchestration.core.utils import CoordinatorError, JsonObject, _canonical
+from harness.orchestration.ledger.ledger_ops import _load_dispatch_status, _records_root
+from harness.orchestration.ledger.repository import read_state_record
 from harness.skill_profiles import disk_roles
 
 FLOW_CONTRACT_SCHEMA_VERSION = 1
@@ -344,6 +348,247 @@ def _validate_flow_state(state: object, contract: Mapping[str, object]) -> None:
             "batch flow_state history must be a list",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+
+
+FLOW_STAGE_FIELDS = frozenset(
+    {"flow_name", "stage_id", "visit", "role", "profile", "snapshot", "links"}
+)
+_SETTLED_ENTRY_STATES = frozenset({"reported", "abandoned", "cancelled"})
+
+
+def pinned_role_manifest(
+    batch: Mapping[str, object], role_name: str
+) -> JsonObject | None:
+    """Return the pinned role manifest from `flow_contract.roles`, or None for legacy batches."""
+    contract = batch.get("flow_contract")
+    if not isinstance(contract, dict):
+        return None
+    roles = contract.get("roles")
+    entry = roles.get(role_name) if isinstance(roles, dict) else None
+    manifest = entry.get("manifest") if isinstance(entry, dict) else None
+    return copy.deepcopy(cast(JsonObject, manifest)) if isinstance(manifest, dict) else None
+
+
+def pinned_orchestration_config(
+    batch: Mapping[str, object],
+) -> tuple[JsonObject | None, JsonObject | None]:
+    """Return `(config, project_snapshot)` from `flow_contract.orchestration_snapshot`."""
+    contract = batch.get("flow_contract")
+    if not isinstance(contract, dict):
+        return None, None
+    snap = contract.get("orchestration_snapshot")
+    if not isinstance(snap, dict):
+        return None, None
+    cfg = snap.get("config")
+    proj = snap.get("project")
+    return (
+        copy.deepcopy(cast(JsonObject, cfg)) if isinstance(cfg, dict) else None,
+        copy.deepcopy(cast(JsonObject, proj)) if isinstance(proj, dict) else None,
+    )
+
+
+def require_dispatch_allowed(
+    batch: Mapping[str, object], role_name: str, purpose: str
+) -> None:
+    """Enforce sequential single-stage dispatch rules for a flow batch."""
+    state = batch.get("flow_state")
+    if not isinstance(state, dict) or state.get("status") != "running":
+        status = state.get("status") if isinstance(state, dict) else None
+        reason = state.get("halt_reason") if isinstance(state, dict) else None
+        raise CoordinatorError(
+            f"flow batch is not running (status={status!r}, halt_reason={reason!r}); "
+            "no new dispatch may start",
+            remedy="inspect batch status; use batch rewind only if a stage remains within its visit budget",
+        )
+    open_entries = [
+        item
+        for item in cast(list[dict[str, object]], batch.get("dispatches", []))
+        if isinstance(item, dict) and item.get("state") not in _SETTLED_ENTRY_STATES
+    ]
+    if open_entries:
+        ids = ", ".join(str(item.get("dispatch_id")) for item in open_entries)
+        raise CoordinatorError(
+            f"flow batch already has an open stage dispatch ({ids}); "
+            "at most one stage may run in a worktree at a time",
+            remedy="finish or cancel the active stage dispatch before starting another stage",
+        )
+    stage = current_stage(batch)
+    stage_id = current_stage_id(batch)
+    if stage is None or stage_id is None:
+        raise CoordinatorError(
+            "flow batch has no active current_stage",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if stage.get("kind") == "gate":
+        raise CoordinatorError(
+            f"current flow stage '{stage_id}' is a human-approval gate, not a role dispatch",
+            remedy=f"resolve it with: coordinator.py batch gate --batch {batch.get('batch_id')} "
+            "--outcome approved|rejected --approved-by <human> --approved-at <ISO-8601>",
+        )
+    expected_role = stage.get("role")
+    if (role_name, purpose) != (expected_role, "work"):
+        raise CoordinatorError(
+            f"dispatch {role_name}/{purpose} does not match current flow stage "
+            f"'{stage_id}' (role={expected_role!r}, purpose='work')",
+            remedy=f"propose dispatch for --role {expected_role} --purpose work",
+        )
+
+
+def build_flow_stage(batch: Mapping[str, object]) -> JsonObject:
+    """Build the immutable `flow_stage` brief section for the active role stage."""
+    contract = cast(JsonObject, batch["flow_contract"])
+    state = cast(JsonObject, batch["flow_state"])
+    stage_id = cast(str, state["current_stage"])
+    stage = cast(JsonObject, cast(dict[str, object], contract["stages"])[stage_id])
+    visits = cast(dict[str, int], state["visits"])
+    profile_name = stage.get("profile")
+    if isinstance(profile_name, str):
+        profiles = cast(dict[str, JsonObject], contract["profiles"])
+        prof = profiles[profile_name]
+        snapshot: str | None = cast(str, prof["snapshot"])
+        links: dict[str, str] = copy.deepcopy(cast(dict[str, str], prof["links"]))
+    else:
+        profile_name = None
+        snapshot = None
+        links = {}
+    return {
+        "flow_name": contract["flow_name"],
+        "stage_id": stage_id,
+        "visit": visits.get(stage_id, 1),
+        "role": stage["role"],
+        "profile": profile_name,
+        "snapshot": snapshot,
+        "links": links,
+    }
+
+
+def validate_flow_stage(batch: Mapping[str, object], dispatch: Mapping[str, object]) -> None:
+    """Verify `dispatch['flow_stage']` matches `batch['flow_contract']`."""
+    in_dispatch = "flow_stage" in dispatch
+    in_batch = has_flow(batch)
+    if in_dispatch != in_batch:
+        raise CoordinatorError(
+            "dispatch flow_stage presence does not match batch flow_contract",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if not in_dispatch:
+        return
+    contract = cast(Mapping[str, object], batch["flow_contract"])
+    flow_stage = dispatch.get("flow_stage")
+    if not isinstance(flow_stage, dict) or set(flow_stage) != FLOW_STAGE_FIELDS:
+        raise CoordinatorError(
+            "dispatch flow_stage is malformed",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    stages = cast(Mapping[str, object], contract["stages"])
+    stage_id = flow_stage["stage_id"]
+    stage = stages.get(stage_id) if isinstance(stage_id, str) else None
+    if not isinstance(stage, dict) or stage.get("kind") != "role":
+        raise CoordinatorError(
+            f"dispatch flow_stage names unknown or non-role stage {stage_id!r}",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if (
+        flow_stage["flow_name"] != contract["flow_name"]
+        or flow_stage["role"] != stage.get("role")
+        or flow_stage["role"] != dispatch.get("role")
+        or isinstance(flow_stage["visit"], bool)
+        or not isinstance(flow_stage["visit"], int)
+        or flow_stage["visit"] < 1
+    ):
+        raise CoordinatorError(
+            "dispatch flow_stage does not match flow_contract",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    expected_profile = stage.get("profile")
+    if flow_stage["profile"] != expected_profile:
+        raise CoordinatorError(
+            "dispatch flow_stage profile does not match flow_contract",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if expected_profile is None:
+        if flow_stage["snapshot"] is not None or flow_stage["links"] != {}:
+            raise CoordinatorError(
+                "dispatch flow_stage without profile must carry null snapshot and empty links",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+    else:
+        profiles = cast(Mapping[str, JsonObject], contract["profiles"])
+        prof = profiles.get(cast(str, expected_profile))
+        if (
+            not isinstance(prof, dict)
+            or flow_stage["snapshot"] != prof.get("snapshot")
+            or flow_stage["links"] != prof.get("links")
+        ):
+            raise CoordinatorError(
+                "dispatch flow_stage snapshot or links do not match flow_contract",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+
+
+def require_single_worktree_dispatch(
+    root: Path,
+    worktree: Path,
+    dispatch: Mapping[str, object],
+    batch: Mapping[str, object],
+) -> None:
+    """Refuse launching a flow stage if the worktree already has a live/open dispatch or busy switch."""
+    resolved = worktree.resolve()
+    git_dir = profile_lock.git_dir(resolved)
+    if git_dir is not None and profile_lock.busy(git_dir):
+        raise CoordinatorError(
+            f"a worktree profile switch is currently running in '{resolved}'",
+            remedy="wait until the profile switch finishes, then send the dispatch again",
+        )
+    current_id = dispatch.get("dispatch_id")
+    for path in state_view.glob(_records_root(root) / "batches", "batch-*.json"):
+        other = read_state_record(root, path, "batch record")
+        other_wt = other.get("worktree")
+        if not isinstance(other_wt, str) or Path(other_wt).resolve() != resolved:
+            continue
+        for item in cast(list[dict[str, object]], other.get("dispatches", [])):
+            did = item.get("dispatch_id")
+            if not isinstance(did, str) or did == current_id:
+                continue
+            if item.get("state") in _SETTLED_ENTRY_STATES:
+                continue
+            status = _load_dispatch_status(root, did)
+            if status.get("state") in OPEN_DISPATCH_STATUSES:
+                raise CoordinatorError(
+                    f"worktree '{resolved}' already has open dispatch {did} "
+                    f"(state={status.get('state')!r}); only one stage may run in a worktree at a time",
+                    remedy="finish or cancel the active dispatch before sending another stage",
+                )
+
+
+def apply_stage_profile(
+    repo: Path,
+    worktree: Path,
+    dispatch: Mapping[str, object],
+    batch: Mapping[str, object],
+) -> JsonObject | None:
+    """Apply the stage's pinned profile (or reset any previous profile) before worker launch."""
+    flow_stage = dispatch.get("flow_stage")
+    if not isinstance(flow_stage, dict):
+        return None
+    profile_name = flow_stage.get("profile")
+    try:
+        if isinstance(profile_name, str):
+            flows_sha256 = str(cast(Mapping[str, object], batch["flow_contract"])["flows_sha256"])
+            return worktree_profiles.apply_pinned_profile(
+                repo,
+                worktree,
+                profile=profile_name,
+                snapshot=str(flow_stage["snapshot"]),
+                links=cast(Mapping[str, str], flow_stage["links"]),
+                flows_sha256=flows_sha256,
+            )
+        git_dir = profile_lock.git_dir(worktree)
+        if git_dir is not None and (git_dir / profile_lock.MANIFEST_NAME).exists():
+            return worktree_profiles.reset_profile(repo, worktree)
+        return None
+    except (worktree_profiles.WorktreeProfileError, resource_snapshots.ResourceSnapshotError) as exc:
+        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
 
 
 def validate_flow_batch(

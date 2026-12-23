@@ -387,3 +387,195 @@ def test_batch_create_without_flows_json_stays_legacy(
     created = batch_workflow.create_batch(_create_batch_args(repo, wt))
     assert "flow_contract" not in created
     assert "flow_state" not in created
+
+
+def _approve_batch(repo: Path, batch_id: str) -> None:
+    from datetime import UTC, datetime
+
+    batch_workflow.approve_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            note="approved",
+        )
+    )
+
+
+def _dispatch_args(
+    repo: Path,
+    batch_id: str,
+    role: str,
+    *,
+    propose: bool = False,
+    transition_digest: str | None = None,
+    candidate_commit: str | None = None,
+) -> argparse.Namespace:
+    from datetime import UTC, datetime
+
+    return argparse.Namespace(
+        repo=str(repo),
+        state_dir=None,
+        batch=batch_id,
+        role=role,
+        runtime="codex",
+        purpose="work",
+        candidate_commit=candidate_commit,
+        delta_review_of=None,
+        model="test-model",
+        effort="low",
+        propose=propose,
+        transition_digest=transition_digest,
+        approved_by="alice" if not propose else None,
+        approved_at=datetime.now(UTC).isoformat() if not propose else None,
+        no_memory=True,
+    )
+
+
+def test_flow_developer_starts_without_architect_and_skips_skill_profiles(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import dispatch as dispatch_workflow
+
+    repo, wt = flow_repo
+    _seed_state(repo)
+    # Write a live skill-profiles.json that must NOT leak into flow dispatches.
+    _write_json(
+        repo / ".harness/skill-profiles.json",
+        {"version": 1, "profiles": {"developer": ["alpha"]}},
+    )
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    _approve_batch(repo, created["batch_id"])
+
+    proposal = dispatch_workflow.create_dispatch(
+        _dispatch_args(repo, created["batch_id"], "developer", propose=True)
+    )
+    assert "skill_profile" not in proposal
+    assert proposal["flow_stage"]["stage_id"] == "implement"
+    assert proposal["flow_stage"]["profile"] == "dev"
+    assert "flow_stage_sha256" in proposal["transition"]
+
+    # Mutate flows.json before creating the dispatch: contract stays pinned.
+    (repo / ".harness/flows.json").unlink()
+    created_dispatch = dispatch_workflow.create_dispatch(
+        _dispatch_args(
+            repo,
+            created["batch_id"],
+            "developer",
+            transition_digest=proposal["transition_digest"],
+        )
+    )
+    brief = created_dispatch["brief"]
+    assert "skill_profile" not in brief
+    assert brief["flow_stage"]["stage_id"] == "implement"
+    assert brief["accepted_design"] is None
+
+    # A second open dispatch in the same flow batch is rejected (both via create_dispatch and guard).
+    with pytest.raises(CoordinatorError, match="awaiting explicit approval"):
+        dispatch_workflow.create_dispatch(
+            _dispatch_args(repo, created["batch_id"], "developer", propose=True)
+        )
+    root = ledger_ops._state_root(argparse.Namespace(state_dir=None), repo)
+    active_batch = ledger_ops._load_batch(root, created["batch_id"])
+    with pytest.raises(CoordinatorError, match="open stage dispatch"):
+        flow_execution.require_dispatch_allowed(active_batch, "developer", "work")
+
+
+def test_apply_stage_profile_applies_pinned_and_resets_when_none(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.adapters import skill_session
+
+    repo, wt = flow_repo
+    _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    # Remove flows.json and mutate skill source after pinning.
+    (repo / ".harness/flows.json").unlink()
+    (repo / ".harness/skills/alpha/SKILL.md").write_text(
+        _skill_text("alpha", "MUTATED"), encoding="utf-8"
+    )
+    # Apply dev profile from contract
+    dev_stage = {
+        "flow_name": "with_gate",
+        "stage_id": "implement",
+        "visit": 1,
+        "role": "developer",
+        "profile": "dev",
+        "snapshot": created["flow_contract"]["profiles"]["dev"]["snapshot"],
+        "links": created["flow_contract"]["profiles"]["dev"]["links"],
+    }
+    res = flow_execution.apply_stage_profile(repo, wt, {"flow_stage": dev_stage}, created)
+    assert res is not None and res["status"] == "applied"
+    skill_md = (wt / ".claude/skills/alpha/SKILL.md").read_text(encoding="utf-8")
+    assert "Version 1." in skill_md
+    # skill_session verifies matching flow stage
+    skill_session.require_profile_settled(
+        repo, wt, role_profile=False, expected_flow_stage=dev_stage
+    )
+    # Transitioning to a stage with profile=None resets the applied profile.
+    none_stage = {
+        "flow_name": "with_gate",
+        "stage_id": "plan",
+        "visit": 1,
+        "role": "architect",
+        "profile": None,
+        "snapshot": None,
+        "links": {},
+    }
+    with pytest.raises(skill_session.SkillSessionError, match="no profile"):
+        skill_session.require_profile_settled(
+            repo, wt, role_profile=False, expected_flow_stage=none_stage
+        )
+    reset_res = flow_execution.apply_stage_profile(
+        repo, wt, {"flow_stage": none_stage}, created
+    )
+    assert reset_res is not None and reset_res["status"] == "reset"
+    skill_session.require_profile_settled(
+        repo, wt, role_profile=False, expected_flow_stage=none_stage
+    )
+
+
+def test_delivery_select_checkout_rejects_other_worktree_for_flow_stage(
+    flow_repo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    from harness.orchestration.workflow import delivery
+
+    repo, wt = flow_repo
+    other_wt = (tmp_path / "other-wt").resolve()
+    other_wt.mkdir()
+    head = _git(wt, "rev-parse", "HEAD")
+    dispatch = {
+        "role": "code-review",
+        "branch": "feature/issue-1168-demo",
+        "worktree": str(wt),
+        "snapshot_commit": head,
+        "candidate_commit": head,
+        "review_base": head,
+        "review_scope": [],
+        "flow_stage": {
+            "flow_name": "dev_review",
+            "stage_id": "review",
+            "visit": 1,
+            "role": "code-review",
+            "profile": "review",
+            "snapshot": "0" * 64,
+            "links": {},
+        },
+    }
+    # Reject different --worktree
+    with pytest.raises(CoordinatorError, match="batch worktree"):
+        delivery._select_checkout(
+            argparse.Namespace(worktree=str(other_wt), checkout=None), repo, dispatch
+        )
+    # Reject different --checkout
+    with pytest.raises(CoordinatorError, match="batch worktree"):
+        delivery._select_checkout(
+            argparse.Namespace(worktree=None, checkout=str(other_wt)), repo, dispatch
+        )
+    # Default uses batch worktree without requiring --checkout
+    launch = delivery._select_checkout(
+        argparse.Namespace(worktree=None, checkout=None), repo, dispatch
+    )
+    assert Path(launch["worktree"]).resolve() == wt

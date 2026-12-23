@@ -1493,6 +1493,8 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         # The pinned role skill profile and its digest (issue #1316), only for a role with a profile.
         "skill_profile",
         "skill_profile_sha256",
+        # The pinned flow stage and profile snapshot (issue #1168), only for flow-graph batches.
+        "flow_stage",
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",
