@@ -183,3 +183,56 @@ class ChangelogStageTests(BugfixBatchBase):
         batch = self._batch_record(batch_id)
         self.assertEqual(batch["next_action"], "developer-retry")
         self.assertEqual(batch["bugfix_stage"], "developer")
+
+    def test_an_accepted_verification_moves_the_developer_stage_to_code_review(self) -> None:
+        """#1603: a failed check, a developer retry that changes nothing and a
+        verification-infrastructure retry end at an accepted verification of the same writer
+        candidate. Its accept must move the stage on, or no code-review dispatch is possible."""
+        batch_id, _ = self._submitted_diagnosis(RED_BODY)
+        self._red_test(batch_id)
+        self._decide(batch_id, "accept")
+        developer = self._dispatch(batch_id, "developer")["brief"]
+        self._start(developer["dispatch_id"])
+        candidate, changed = self._developer_commit("x")
+        changed = self._changed(batch_id, candidate)
+        self._submit(
+            developer["dispatch_id"],
+            self._developer_report(
+                developer,
+                candidate,
+                changed,
+                outcome="failed",
+                checks_run=self._checks(developer, "fail"),
+            ),
+        )
+        self._decide(batch_id, "retry", reason_category="code")
+        retry = self._dispatch(batch_id, "developer")["brief"]
+        self._start(retry["dispatch_id"])
+        self._submit(
+            retry["dispatch_id"],
+            BugfixBatchBase._developer_report(
+                self,
+                retry,
+                candidate,
+                changed,
+                outcome="blocked",
+                commit_map=[],
+                blockers={
+                    "status": "present",
+                    "details": "the checks pass on the candidate; no code change is needed",
+                },
+            ),
+        )
+        self._decide(batch_id, "retry", reason_category="verification-infrastructure")
+        verification = self._dispatch(batch_id, "verification", candidate=candidate)["brief"]
+        self._start(verification["dispatch_id"], checkout=self.worktree)
+        self._submit(
+            verification["dispatch_id"], self._base_report(verification, "verification")
+        )
+
+        self._decide(batch_id, "accept")
+
+        self.assertEqual(self._stage(batch_id), "code-review")
+        self._assess(batch_id, candidate, changed)
+        review = self._reported_review(batch_id, candidate)
+        self.assertEqual(review["candidate_commit"], candidate)
