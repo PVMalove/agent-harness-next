@@ -290,7 +290,10 @@ def _run_policy_chain(
             return result
 
         report = state["report"]
-        assessed = report.get("role") in RISK_ASSESSED_ROLES
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(state["batch"])
+        assessed = (not is_flow) and (report.get("role") in RISK_ASSESSED_ROLES)
         if not assessed:
             steps[step] = ChainStepStatus.NOT_APPLICABLE
         elif (
@@ -325,9 +328,47 @@ def _run_policy_chain(
             state = _chain_state(root, dispatch_id)
         next_action = state["batch"].get("next_action")
         result["next_action"] = next_action
+        flow_next_stage = (
+            flow_execution.current_stage(state["batch"])
+            if is_flow
+            and state["batch"].get("flow_state", {}).get("status") == "running"
+            else None
+        )
         if state["following"]:
             steps[step] = ChainStepStatus.ALREADY_DONE
             result["next_dispatch_id"] = state["following"][0]["dispatch_id"]
+        elif is_flow:
+            if (
+                flow_next_stage is not None
+                and flow_next_stage.get("kind") == "role"
+                and isinstance(flow_next_stage.get("role"), str)
+            ):
+                dispatch = state["dispatch"]
+                role = str(flow_next_stage["role"])
+                prepared = create_dispatch(
+                    argparse.Namespace(
+                        repo=str(repo),
+                        state_dir=state_dir,
+                        batch=batch_id,
+                        role=role,
+                        runtime=None
+                        if role in SPECIALIST_WRITER_ROLES
+                        else dispatch.get("resolved_runtime"),
+                        purpose="work",
+                        candidate_commit=None,
+                        delta_review_of=None,
+                        model=dispatch.get("resolved_model"),
+                        effort=dispatch.get("resolved_effort"),
+                        propose=False,
+                        transition_digest=None,
+                        approved_by=None,
+                        approved_at=None,
+                    )
+                )
+                steps[step] = ChainStepStatus.DONE
+                result["next_dispatch_id"] = prepared["dispatch_id"]
+            else:
+                steps[step] = ChainStepStatus.NOT_APPLICABLE
         elif next_action == "developer" or (
             next_action == "qa"
             and policy in {"low_risk", "auto"}

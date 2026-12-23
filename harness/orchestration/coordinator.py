@@ -142,6 +142,9 @@ from harness.orchestration.workflow.batch import (
 from harness.orchestration.workflow.batch import preflight_batch as preflight_batch
 from harness.orchestration.workflow.batch import purge_batch as purge_batch
 from harness.orchestration.workflow.batch import resume_batch as resume_batch
+from harness.orchestration.workflow.flow_execution import (
+    decide_flow_gate as decide_flow_gate,
+)
 from harness.orchestration.workflow.recovery import (
     resume_stopped_batch as resume_stopped_batch,
 )

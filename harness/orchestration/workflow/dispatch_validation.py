@@ -304,6 +304,9 @@ def _validate_identity_and_context_package(
     if "transition" in dispatch:
         history_mod._validate_transition_binding(dispatch, batch)
     history_mod._validate_skill_profile(dispatch)
+    from harness.orchestration.workflow import flow_execution
+
+    flow_execution.validate_flow_stage(batch, dispatch)
     if "transition" in dispatch:
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
@@ -474,6 +477,15 @@ def _validate_candidate_and_risk_binding(
                 remedy="set the dispatch's candidate_commit to its full resolved commit SHA",
             )
         risk = history_mod._risk_for_candidate(root, batch, candidate)
+        from harness.orchestration.workflow import flow_execution
+
+        is_flow = flow_execution.has_flow(batch)
+        if (
+            risk is None
+            and is_flow
+            and dispatch.get("risk_assessment_id") is None
+        ):
+            return
         if (
             risk is None
             and (

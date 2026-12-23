@@ -915,8 +915,12 @@ def start(args: argparse.Namespace) -> int:
             file=sys.stderr,
             flush=True,
         )
+    flow_stage = brief.get("flow_stage")
     skill_session.require_profile_settled(
-        repo, worktree, role_profile=skip is None and "skill_profile" in brief
+        repo,
+        worktree,
+        role_profile=skip is None and "skill_profile" in brief,
+        expected_flow_stage=flow_stage if isinstance(flow_stage, dict) else None,
     )
     if args.dry_run:
         if skip is None:

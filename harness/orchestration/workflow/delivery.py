@@ -92,7 +92,7 @@ from harness.orchestration.ledger.lifecycle import (
 )
 from harness.orchestration.runtime_attestation import ISSUE_WORKTREE_WRITER_ROLES
 from harness.orchestration.worker_observation import PROTOCOL
-from harness.orchestration.workflow import execution_reaction, preserved_progress
+from harness.orchestration.workflow import execution_reaction, flow_execution, preserved_progress
 from harness.orchestration.workflow import startup as worker_startup
 from harness.orchestration.workflow.attention import _flag_stale_dispatch
 from harness.orchestration.workflow.history import (
@@ -507,6 +507,11 @@ def _reserve_handoff(
         require_committable_worktree(repo, dispatch["worktree"])
     # A developer is told to read the installed skill: refuse before anything is recorded.
     skill = developer_skill(repo) if dispatch.get("role") == "developer" else None
+    if flow_execution.has_flow(batch):
+        flow_execution.require_single_worktree_dispatch(
+            root, Path(launch["worktree"]), dispatch, batch
+        )
+        flow_execution.apply_stage_profile(repo, Path(launch["worktree"]), dispatch, batch)
     if transport == "in-process":
         require_in_process_artifacts(repo, root, role=dispatch["role"], prepare=True)
     brief_path = _worker_brief_path(repo, root, dispatch)
@@ -602,6 +607,36 @@ def _select_checkout(
     args: argparse.Namespace, repo: Path, dispatch: JsonObject
 ) -> JsonObject:
     """The verified worker checkout; a code-review checkout is pinned at its candidate."""
+    if "flow_stage" in dispatch:
+        expected_wt = Path(dispatch["worktree"]).resolve()
+        arg_wt = getattr(args, "worktree", None)
+        arg_co = getattr(args, "checkout", None)
+        if arg_wt and Path(arg_wt).resolve() != expected_wt:
+            raise CoordinatorError(
+                f"flow stage dispatch must run in the batch worktree '{expected_wt}', "
+                f"not '{Path(arg_wt).resolve()}'",
+                remedy=f"omit --worktree or pass --worktree {expected_wt}",
+            )
+        if arg_co and Path(arg_co).resolve() != expected_wt:
+            raise CoordinatorError(
+                f"flow stage dispatch must use the batch worktree '{expected_wt}' as --checkout, "
+                f"not '{Path(arg_co).resolve()}'",
+                remedy=f"omit --checkout or pass --checkout {expected_wt}",
+            )
+        worker_path = str(expected_wt)
+        launch = verified_checkout(
+            repo,
+            {**dispatch, "worker_worktree": str(expected_wt)},
+            worker_path,
+        )
+        if dispatch["role"] == "code-review":
+            _validate_checkout(
+                expected_wt,
+                dispatch["candidate_commit"],
+                dispatch["review_base"],
+                dispatch["review_scope"],
+            )
+        return launch
     worker_path = getattr(args, "worktree", None) or (
         args.checkout if dispatch["role"] == "code-review" else dispatch["worktree"]
     )

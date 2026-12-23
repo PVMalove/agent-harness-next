@@ -1046,6 +1046,9 @@ impl Applying<'_> {
                     // Issue #1330: a scope extension is appended, never rewritten or dropped.
                     crate::policy::scope_extensions_append_only(&stored.record, &record)
                         .map_err(|problem| invariant(format!("{path}: {problem}")))?;
+                    // Issue #1168: a batch's flow_contract is pinned once and never mutated.
+                    crate::policy::flow_contract_immutable(&stored.record, &record)
+                        .map_err(|problem| invariant(format!("{path}: {problem}")))?;
                 }
                 if spec.table == BATCH.table && stored.record.get("state") != record.get("state") {
                     let from = stored.record.get("state").and_then(Value::as_str);

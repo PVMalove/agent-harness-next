@@ -945,10 +945,14 @@ fn immutable_plan(records: &Records<'_>, batch: &Object) -> Check {
         "communication_policy",
         "allowed_paths",
         "writer_role",
+        "flow_contract",
     ] {
         if batch.contains_key(key) != plan.contains_key(key) {
             return fail("batch record is incomplete");
         }
+    }
+    if field(batch, "flow_contract") != field(plan, "flow_contract") {
+        return fail("batch flow_contract does not match its immutable plan");
     }
     if field(batch, "allowed_paths") != field(plan, "allowed_paths")
         || field(batch, "writer_role") != field(plan, "writer_role")
@@ -1018,6 +1022,16 @@ pub fn scope_extensions(batch: &Object) -> Check {
         if !well_formed {
             return fail("batch scope_extensions holds a malformed entry");
         }
+    }
+    Ok(())
+}
+
+/// A replaced batch keeps its pinned `flow_contract` unchanged: never added, removed or altered.
+pub fn flow_contract_immutable(before: &Object, after: &Object) -> Check {
+    if before.get("flow_contract") != after.get("flow_contract") {
+        return fail(
+            "batch flow_contract is immutable: it cannot be added, removed or modified after creation",
+        );
     }
     Ok(())
 }
@@ -1097,6 +1111,22 @@ mod tests {
         let mut human_less = extension(&["a/**"]);
         human_less["approver"] = Value::from("robot");
         assert!(scope_extensions(&batch_with(vec![human_less])).is_err());
+    }
+
+    #[test]
+    fn flow_contract_is_immutable_on_batch_replace() {
+        let mut legacy = Object::new();
+        legacy.insert("batch_id".to_owned(), json!("batch-1"));
+        let mut with_flow = legacy.clone();
+        with_flow.insert("flow_contract".to_owned(), json!({"flow_name": "a"}));
+        let mut altered_flow = legacy.clone();
+        altered_flow.insert("flow_contract".to_owned(), json!({"flow_name": "b"}));
+
+        assert!(flow_contract_immutable(&legacy, &legacy).is_ok());
+        assert!(flow_contract_immutable(&with_flow, &with_flow).is_ok());
+        assert!(flow_contract_immutable(&legacy, &with_flow).is_err());
+        assert!(flow_contract_immutable(&with_flow, &legacy).is_err());
+        assert!(flow_contract_immutable(&with_flow, &altered_flow).is_err());
     }
 
     #[test]

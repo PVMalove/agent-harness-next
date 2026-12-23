@@ -135,18 +135,59 @@ def isolated_temp_env(base: Mapping[str, str], run_tmp: Path) -> dict[str, str]:
     return env
 
 
+def _make_writable_tree(root: Path) -> None:
+    """Снять атрибут «только чтение» сверху вниз, не переходя по ссылкам."""
+    for current, dirs, files in os.walk(root, topdown=True, followlinks=False):
+        if not os.path.islink(current):
+            os.chmod(current, stat.S_IRWXU)
+        for name in dirs:
+            entry = os.path.join(current, name)
+            if not os.path.islink(entry):
+                os.chmod(entry, stat.S_IRWXU)
+        for name in files:
+            entry = os.path.join(current, name)
+            if not os.path.islink(entry):
+                os.chmod(entry, stat.S_IREAD | stat.S_IWRITE)
+
+
 def _clear_read_only(
-    func: Callable[[str], object], path: str, _exc: BaseException
+    func: Callable[[str], object],
+    path: str,
+    _exc: BaseException,
+    *,
+    boundary: Path | None = None,
 ) -> None:
-    """Снять атрибут «только чтение» и повторить удаление: git оставляет такие объекты на Windows."""
-    mode = stat.S_IRWXU if os.path.isdir(path) else (stat.S_IREAD | stat.S_IWRITE)
-    os.chmod(path, mode)
+    """Снять атрибут «только чтение» и повторить удаление: git и снимки ресурсов оставляют такие пути."""
+    is_link = os.path.islink(path)
+    is_dir = not is_link and os.path.isdir(path)
+    if not is_link:
+        os.chmod(path, stat.S_IRWXU if is_dir else (stat.S_IREAD | stat.S_IWRITE))
+    parent = Path(os.path.abspath(path)).parent
+    if (
+        boundary is not None
+        and (parent == boundary or boundary in parent.parents)
+        and parent.is_dir()
+        and not parent.is_symlink()
+    ):
+        os.chmod(parent, stat.S_IRWXU)
+
+    def _retry(f: Callable[[str], object], p: str, e: BaseException) -> None:
+        _clear_read_only(f, p, e, boundary=boundary)
+
     if func is os.open:  # type: ignore[comparison-overlap]
-        shutil.rmtree(path, onexc=_clear_read_only)
+        shutil.rmtree(path, onexc=_retry)
+    elif is_dir and func is os.rmdir:
+        _make_writable_tree(Path(path))
+        shutil.rmtree(path, onexc=_retry)
     else:
         func(path)
 
 
 def remove_tree(path: Path) -> None:
-    """Удалить каталог целиком, включая файлы только для чтения."""
-    shutil.rmtree(path, onexc=_clear_read_only)
+    """Удалить каталог целиком, включая файлы и каталоги только для чтения."""
+    root = Path(os.path.abspath(path))
+
+    def _onexc(func: Callable[[str], object], target: str, exc: BaseException) -> None:
+        _clear_read_only(func, target, exc, boundary=root)
+
+    shutil.rmtree(root, onexc=_onexc)

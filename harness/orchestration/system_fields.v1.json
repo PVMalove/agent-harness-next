@@ -137,6 +137,15 @@
         "resolve-conflict": "Return to the conflict-resolver stage."
       }
     },
+    "flow.gate_outcome": {
+      "description": "Human outcome recorded for a flow-graph human-approval gate via batch gate --outcome.",
+      "automatic_decisions": false,
+      "unrecognized": "reject",
+      "values": {
+        "approved": "The human approved the gate transition.",
+        "rejected": "The human rejected the gate transition."
+      }
+    },
     "batch.decision": {
       "description": "Decision recorded on a pending report by batch decide or by the automatic policy.",
       "automatic_decisions": true,
@@ -185,7 +194,8 @@
         "rewind": "batch rewind: a human returned the batch to an earlier gate; a recovery event binds the approval and Git history is unchanged.",
         "pause": "Audit record only: the automatic policy paused the batch with a recovery event; a human resumes or rewinds it.",
         "startup-evidence": "Audit record only: binds the startup evidence point of a restart or of the first rate-limit resume of a dispatch to the batch transition.",
-        "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry."
+        "report-relay": "Audit record only: report submit --relayed-by delivered an existing report file; it binds the author, the relaying sender and the hash of the original bytes to the batch transition and spends no retry.",
+        "flow-gate": "batch gate: a human approved or rejected a human-approval gate stage of a flow-graph batch."
       },
       "groups": {
         "continuation": [
@@ -345,7 +355,10 @@
         "carried-items-not-closed": "A developer-retry report marks carried items not_closed with reasons; a retry cannot close them, so a human decides override-warning or retry.",
         "verification-plan-failure": "A verification plan stage failed on its frozen configuration before its tests ran, or failed with the same evidence as its previous run; a developer retry cannot fix it.",
         "review-late-findings": "Every finding of a delta-review at or above the retry threshold points at code the fix-forward did not change; a human decides retry, override-warning or a rewind to the architect.",
-        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry."
+        "review-deferred-evidence": "A code-review report recommends accept and its only unresolved criteria are deferred to an unavailable environment (for example CI on a later PR); a developer retry cannot provide that evidence, so a human decides override-warning or retry.",
+        "flow.max_visits": "A flow-graph transition would exceed a stage's max_visits limit or the total flow transition budget.",
+        "flow.human-approval": "The flow graph reached a human-approval gate stage; a human must resolve it with batch gate.",
+        "flow.halted": "The flow graph reached a terminal halt transition or an unmapped outcome."
       },
       "groups": {
         "budget-exhausted": [
@@ -355,7 +368,8 @@
           "attention_policy.max_infrastructure_retries",
           "tooling-retry-repeated",
           "narrowed-retry-repeated",
-          "review-retry-repeated"
+          "review-retry-repeated",
+          "flow.max_visits"
         ],
         "integrity-failure": [
           "runtime-unavailable",
@@ -375,7 +389,9 @@
           "carried-items-not-closed",
           "verification-plan-failure",
           "review-late-findings",
-          "review-deferred-evidence"
+          "review-deferred-evidence",
+          "flow.human-approval",
+          "flow.halted"
         ]
       }
     },

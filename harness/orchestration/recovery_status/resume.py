@@ -242,6 +242,29 @@ def _next_transition(root: Path, survey: Survey) -> JsonObject | None:
                 "reason": "a worker may still run; no second one is started",
             }
     action = str(batch.get("next_action"))
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        if batch.get("state") in TERMINAL_BATCH_STATES:
+            return None
+        stage = flow_execution.current_stage(batch)
+        if stage is None or batch.get("flow_state", {}).get("status") != "running":
+            return None
+        if action == flow_execution.FLOW_GATE_ACTION or stage.get("kind") == "gate":
+            return {
+                "command": (
+                    f"batch gate --batch {batch['batch_id']} "
+                    "--outcome approved|rejected --approved-by <human> --approved-at <ISO-8601>"
+                ),
+                "reason": "a human-approval flow gate awaits its decision",
+            }
+        pinned_role = stage.get("role")
+        if not isinstance(pinned_role, str):
+            return None
+        return {
+            "command": f"dispatch propose --batch {batch['batch_id']} --role {pinned_role}",
+            "reason": "the next flow stage needs an approval with its current digest",
+        }
     role = dispatch_role_for_action(batch, action)
     if role is None or batch.get("state") in TERMINAL_BATCH_STATES:
         return None
