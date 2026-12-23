@@ -99,5 +99,5 @@ def test_an_own_venv_keeps_an_installed_optional_group(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert uv_log.read_text(encoding="utf-8").split() == [
-        "sync", "--locked", "--group", "standards-rag", "--python", "python3",
+        "sync", "--locked", "--python", "python3", "--group", "standards-rag",
     ]  # fmt: skip
