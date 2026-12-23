@@ -575,6 +575,18 @@ def build_parser(
         "--reason", required=True, help="evidence that no implementation is required"
     )
     batch_not_required.set_defaults(handler=handlers.mark_batch_not_required)
+    gate = batch_commands.add_parser(
+        "gate", help="resolve a human-approval gate stage of a flow-graph batch"
+    )
+    _common(gate)
+    gate.add_argument("--batch", required=True)
+    gate.add_argument(
+        "--outcome", choices=("approved", "rejected"), required=True
+    )
+    gate.add_argument("--approved-by", required=True)
+    gate.add_argument("--approved-at", required=True)
+    gate.add_argument("--note", default="none")
+    gate.set_defaults(handler=handlers.decide_flow_gate)
     decide = batch_commands.add_parser("decide")
     _common(decide)
     decide.add_argument("--batch", required=True)

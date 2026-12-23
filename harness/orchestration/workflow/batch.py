@@ -1010,6 +1010,7 @@ def abandon_batch(args: argparse.Namespace) -> JsonObject:
             },
         )
         _discard_batch_leftovers(repo, ledger, batch, open_dispatches)
+        flow_execution.release_flow_pins(repo, batch)
     return {
         "batch_id": batch["batch_id"],
         "ticket": batch["ticket"],
@@ -1073,6 +1074,7 @@ def mark_batch_not_required(args: argparse.Namespace) -> JsonObject:
             }
         )
         _replace_record(ledger, BatchRecord.from_dict(batch))
+        flow_execution.release_flow_pins(repo, batch)
     return {
         "batch_id": batch["batch_id"],
         "ticket": batch["ticket"],
@@ -1318,7 +1320,9 @@ _PURGE_MARK_DELETE_REMEDY = (
 )
 
 
-def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str, JsonObject]:
+def _purge_one(
+    repo: Path, ledger: LifecycleLedger, root: Path, batch_id: str
+) -> tuple[str, JsonObject]:
     """Delete every row of one batch marked ``deleting`` in one store request.
 
     The rows come from reads filtered by the batch, because the store refuses the batch while any
@@ -1335,6 +1339,7 @@ def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str,
                     "batch purge works only in the runtime-store epoch",
                     remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
                 )
+            batch_record = _load_batch(root, batch_id)
             statuses = view.collection(DispatchStatusRecord.directory, batch_id=batch_id)
             dispatches = view.collection(DispatchRecord.directory, batch_id=batch_id)
             for relative in sorted(statuses) + sorted(dispatches):
@@ -1345,6 +1350,7 @@ def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str,
             ledger.delete(
                 records / BatchRecord.directory / f"{batch_id}.json", reason=PURGE_REASON
             )
+            flow_execution.release_flow_pins(repo, batch_record)
     except RuntimeClientError as exc:
         if exc.code != "invariant_violation":
             raise
@@ -1387,6 +1393,6 @@ def purge_batch(args: argparse.Namespace) -> JsonObject:
     ledger = LifecycleLedger(root)
     answer: JsonObject = {"purged": [], "refused": []}
     for batch_id in batch_ids:
-        bucket, entry = _purge_one(ledger, root, batch_id)
+        bucket, entry = _purge_one(repo, ledger, root, batch_id)
         cast(list[JsonObject], answer[bucket]).append(entry)
     return answer

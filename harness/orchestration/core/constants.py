@@ -226,6 +226,7 @@ COORDINATOR_DECISIONS = (
     "pause",
     "startup-evidence",
     "report-relay",
+    "flow-gate",
 )
 # coordinator_decisions entries the budgets count by these exact spellings: continuations and
 # rate-limit resumes per dispatch, developer retries per batch and infrastructure retries per
@@ -857,6 +858,7 @@ AUTO_STOP_REASONS = {
         "tooling-retry-repeated",
         "narrowed-retry-repeated",
         "review-retry-repeated",
+        "flow.max_visits",
     ),
     "integrity-failure": (
         "runtime-unavailable",
@@ -877,6 +879,8 @@ AUTO_STOP_REASONS = {
         "verification-plan-failure",
         "review-late-findings",
         "review-deferred-evidence",
+        "flow.human-approval",
+        "flow.halted",
     ),
 }
 AUTO_STOP_FIELDS = frozenset(

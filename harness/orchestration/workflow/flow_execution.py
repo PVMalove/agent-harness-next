@@ -7,6 +7,7 @@ A batch created with `.harness/flows.json` (or explicit `--flow`) pins an immuta
 
 from __future__ import annotations
 
+import argparse
 import copy
 import hashlib
 import re
@@ -19,11 +20,27 @@ from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import ContractError, load_role_manifest
 from harness.orchestration.core import config as core_config
-from harness.orchestration.core import state_view
+from harness.orchestration.core import state_view, utils
 from harness.orchestration.core.constants import OPEN_DISPATCH_STATUSES
-from harness.orchestration.core.utils import CoordinatorError, JsonObject, _canonical
-from harness.orchestration.ledger.ledger_ops import _load_dispatch_status, _records_root
+from harness.orchestration.core.utils import (
+    CoordinatorError,
+    JsonObject,
+    _canonical,
+    _non_empty,
+    _repo,
+    _safe_id,
+)
+from harness.orchestration.ledger.ledger_ops import (
+    _ledger_lock,
+    _load_batch,
+    _load_dispatch_status,
+    _records_root,
+    _replace_record,
+    _state_root,
+)
+from harness.orchestration.ledger.lifecycle import BatchRecord, LifecycleLedger
 from harness.orchestration.ledger.repository import read_state_record
+from harness.orchestration.workflow.approval import _approval
 from harness.skill_profiles import disk_roles
 
 FLOW_CONTRACT_SCHEMA_VERSION = 1
@@ -589,6 +606,274 @@ def apply_stage_profile(
         return None
     except (worktree_profiles.WorktreeProfileError, resource_snapshots.ResourceSnapshotError) as exc:
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+
+
+_DECISION_OUTCOME_MAP: Mapping[str, str] = {
+    "accept": "completed",
+    "override-warning": "completed",
+    "accept-conditional": "completed",
+    "retry": "changes_requested",
+    "block": "blocked",
+    "fail": "failed",
+}
+
+
+def effective_limit(stage: Mapping[str, object]) -> int:
+    """Return the finite visit limit of one flow stage (default 1)."""
+    raw = stage.get("max_visits", 1)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1 else 1
+
+
+def total_transition_budget(contract: Mapping[str, object]) -> int:
+    """Return the finite upper bound on transitions across all stages in a flow."""
+    stages = cast(Mapping[str, Mapping[str, object]], contract["stages"])
+    return sum(effective_limit(stage) for stage in stages.values())
+
+
+def decision_to_outcome(decision: str) -> str | None:
+    """Map a coordinator `batch decide` decision to a fixed flow role outcome."""
+    return _DECISION_OUTCOME_MAP.get(decision)
+
+
+def _halt_batch(
+    batch: JsonObject,
+    state: JsonObject,
+    reason: str,
+    details: JsonObject,
+) -> None:
+    state["status"] = "halted"
+    state["halt_reason"] = reason
+    state["halt_details"] = details
+    batch["state"] = "blocked"
+    batch.pop("next_action", None)
+    batch.pop("required_next_role", None)
+
+
+def advance(
+    batch: JsonObject,
+    *,
+    outcome: str,
+    dispatch_id: str | None = None,
+    moment: str,
+    approver: str | None = None,
+) -> JsonObject:
+    """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
+    contract = cast(JsonObject, batch["flow_contract"])
+    state = cast(JsonObject, batch["flow_state"])
+    stages = cast(dict[str, JsonObject], contract["stages"])
+    stage_id = cast(str, state["current_stage"])
+    stage = stages[stage_id]
+    transitions = cast(dict[str, object], stage.get("on", {}))
+    target = transitions.get(outcome)
+    history = cast(list[JsonObject], state.setdefault("history", []))
+    entry: JsonObject = {
+        "from_stage": stage_id,
+        "outcome": outcome,
+        "target": target,
+        "dispatch_id": dispatch_id,
+        "at": moment,
+    }
+    if approver is not None:
+        entry["approved_by"] = approver
+    history.append(entry)
+
+    if not isinstance(target, str):
+        _halt_batch(batch, state, "unmapped_outcome", {"stage_id": stage_id, "outcome": outcome})
+    elif target == "halt":
+        _halt_batch(batch, state, "terminal_halt", {"stage_id": stage_id, "outcome": outcome})
+    elif target == "end":
+        state["status"] = "completed"
+        state["current_stage"] = None
+        state["halt_reason"] = None
+        state["halt_details"] = None
+        batch["state"] = "completed"
+        batch.pop("next_action", None)
+        batch.pop("required_next_role", None)
+    elif target not in stages:
+        _halt_batch(
+            batch,
+            state,
+            "unmapped_outcome",
+            {"stage_id": stage_id, "outcome": outcome, "target": target},
+        )
+    else:
+        visits = cast(dict[str, int], state["visits"])
+        current_visits = visits.get(target, 0)
+        limit = effective_limit(stages[target])
+        current_total = cast(int, state["total_transitions"])
+        budget = total_transition_budget(contract)
+        if current_visits + 1 > limit or current_total + 1 > budget:
+            _halt_batch(
+                batch,
+                state,
+                "max_visits_exhausted",
+                {
+                    "stage_id": target,
+                    "visits": current_visits,
+                    "max_visits": limit,
+                    "total_transitions": current_total,
+                    "total_budget": budget,
+                    "from_stage": stage_id,
+                    "outcome": outcome,
+                },
+            )
+        else:
+            state["current_stage"] = target
+            visits[target] = current_visits + 1
+            state["total_transitions"] = current_total + 1
+            state["halt_reason"] = None
+            state["halt_details"] = None
+            batch["state"] = "awaiting-approval"
+            batch["next_action"] = stage_next_action(batch)
+            batch.pop("required_next_role", None)
+    return {
+        "status": state["status"],
+        "current_stage": state["current_stage"],
+        "target": target,
+        "halt_reason": state["halt_reason"],
+        "halt_details": state["halt_details"],
+        "next_action": batch.get("next_action"),
+    }
+
+
+def auto_stop_for_flow(
+    batch: Mapping[str, object],
+) -> tuple[str, str, JsonObject] | None:
+    """Return `(category, reason, evidence)` when `approval_policy: auto` must pause a flow batch."""
+    if not has_flow(batch):
+        return None
+    state = batch.get("flow_state")
+    if not isinstance(state, dict):
+        return None
+    if state.get("status") == "halted":
+        details = state.get("halt_details")
+        evidence: JsonObject = dict(details) if isinstance(details, dict) else {}
+        if state.get("halt_reason") == "max_visits_exhausted":
+            return ("budget-exhausted", "flow.max_visits", evidence)
+        evidence["halt_reason"] = state.get("halt_reason")
+        return ("no-automatic-route", "flow.halted", evidence)
+    if state.get("status") == "running":
+        stage = current_stage(batch)
+        if stage is not None and stage.get("kind") == "gate":
+            return (
+                "no-automatic-route",
+                "flow.human-approval",
+                {"stage_id": state.get("current_stage"), "gate": stage.get("gate")},
+            )
+    return None
+
+
+def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
+    """Resolve a `human-approval` gate stage of a flow batch; never approved by policy."""
+    approval = _approval(args)
+    if approval["approved_by"].startswith("policy:"):
+        raise CoordinatorError(
+            "a human-approval flow gate cannot be approved by a policy actor",
+            remedy="pass --approved-by naming a human approver",
+        )
+    outcome = getattr(args, "outcome", None)
+    if outcome not in flows.GATE_OUTCOMES:
+        raise CoordinatorError(
+            f"invalid flow gate outcome {outcome!r}",
+            remedy=f"choose --outcome from {', '.join(flows.GATE_OUTCOMES)}",
+        )
+    note = args.note.strip() if _non_empty(getattr(args, "note", None)) else "none"
+    repo = _repo(args)
+    root = _state_root(args, repo)
+    ledger = LifecycleLedger(root)
+    with _ledger_lock(ledger):
+        batch = _load_batch(root, args.batch)
+        if not has_flow(batch):
+            raise CoordinatorError(
+                f"batch {args.batch} is not a flow-graph batch",
+                remedy="use batch gate only on batches created with .harness/flows.json or --flow",
+            )
+        from harness.orchestration.workflow.history import _validate_batch_integrity
+
+        _validate_batch_integrity(root, batch)
+        state = cast(JsonObject, batch["flow_state"])
+        if state.get("status") != "running":
+            raise CoordinatorError(
+                f"flow batch is not running (status={state.get('status')!r})",
+                remedy="inspect batch status before resolving a gate",
+            )
+        stage = current_stage(batch)
+        stage_id = current_stage_id(batch)
+        if stage is None or stage_id is None or stage.get("kind") != "gate":
+            raise CoordinatorError(
+                f"current flow stage {stage_id!r} is not a human-approval gate",
+                remedy="dispatch and decide the active role stage before calling batch gate",
+            )
+        open_entries = [
+            item
+            for item in cast(list[dict[str, object]], batch.get("dispatches", []))
+            if isinstance(item, dict) and item.get("state") not in _SETTLED_ENTRY_STATES
+        ]
+        if open_entries:
+            raise CoordinatorError(
+                "cannot resolve flow gate while a stage dispatch is still open",
+                remedy="finish or cancel the active dispatch first",
+            )
+        if batch.get("state") not in {"awaiting-approval", "paused"}:
+            raise CoordinatorError(
+                f"batch state {batch.get('state')!r} cannot resolve a flow gate",
+                remedy="move the batch to awaiting-approval or paused before resolving the gate",
+            )
+        batch.setdefault("coordinator_decisions", []).append(
+            {
+                "decision": FLOW_GATE_ACTION,
+                "stage_id": stage_id,
+                "outcome": outcome,
+                "approved_by": approval["approved_by"],
+                "approved_at": approval["approved_at"],
+                "note": note,
+            }
+        )
+        advance(
+            batch,
+            outcome=str(outcome),
+            moment=approval["approved_at"],
+            approver=approval["approved_by"],
+        )
+        _safe_id(batch["batch_id"], "batch")
+        _replace_record(
+            ledger,
+            BatchRecord.from_dict(batch),
+            decision={
+                "decision": FLOW_GATE_ACTION,
+                "stage_id": stage_id,
+                "outcome": outcome,
+                "approver": {"kind": "human", "name": approval["approved_by"]},
+                "approved_at": approval["approved_at"],
+            },
+        )
+        if batch.get("state") == "completed":
+            release_flow_pins(repo, batch)
+    return batch
+
+
+def flow_progress(batch: Mapping[str, object]) -> JsonObject:
+    """Build `{'segments': [...]}` for `batch list` from `flow_contract` and `flow_state`."""
+    contract = cast(Mapping[str, object], batch["flow_contract"])
+    state = cast(Mapping[str, object], batch["flow_state"])
+    stages = cast(Mapping[str, Mapping[str, object]], contract["stages"])
+    visits = cast(Mapping[str, int], state.get("visits", {}))
+    current = state.get("current_stage")
+    flow_status = state.get("status")
+    segments: list[JsonObject] = []
+    for stage_id, stage in stages.items():
+        attempts = int(visits.get(stage_id, 0))
+        if stage_id == current and flow_status == "running":
+            status = "awaiting-decision" if stage.get("kind") == "gate" else "running"
+        elif flow_status == "halted" and stage_id == current:
+            status = "blocked"
+        elif attempts > 0:
+            status = "done"
+        else:
+            status = "waiting"
+        label = str(stage.get("role") if stage.get("kind") == "role" else stage.get("gate", stage_id))
+        segments.append({"role": label, "status": status, "attempts": attempts})
+    return {"segments": segments}
 
 
 def validate_flow_batch(

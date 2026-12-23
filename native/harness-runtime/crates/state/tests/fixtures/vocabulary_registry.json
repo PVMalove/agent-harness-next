@@ -194,7 +194,8 @@
     "attention_policy.max_infrastructure_retries",
     "tooling-retry-repeated",
     "narrowed-retry-repeated",
-    "review-retry-repeated"
+    "review-retry-repeated",
+    "flow.max_visits"
   ],
   "AUTO_STOP_INTEGRITY_FAILURE": [
     "runtime-unavailable",
@@ -214,7 +215,9 @@
     "carried-items-not-closed",
     "verification-plan-failure",
     "review-late-findings",
-    "review-deferred-evidence"
+    "review-deferred-evidence",
+    "flow.human-approval",
+    "flow.halted"
   ],
   "AUTO_STOP_FIELDS": [
     "category",

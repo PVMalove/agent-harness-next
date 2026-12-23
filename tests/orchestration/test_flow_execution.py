@@ -579,3 +579,134 @@ def test_delivery_select_checkout_rejects_other_worktree_for_flow_stage(
         argparse.Namespace(worktree=None, checkout=None), repo, dispatch
     )
     assert Path(launch["worktree"]).resolve() == wt
+
+
+def _gate_args(
+    repo: Path,
+    batch_id: str,
+    outcome: str,
+    *,
+    approved_by: str = "alice",
+) -> argparse.Namespace:
+    from datetime import UTC, datetime
+
+    return argparse.Namespace(
+        repo=str(repo),
+        state_dir=None,
+        batch=batch_id,
+        outcome=outcome,
+        approved_by=approved_by,
+        approved_at=datetime.now(UTC).isoformat(),
+        note="gate decision",
+    )
+
+
+def test_flow_advance_transitions_gate_and_max_visits(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import auto_policy, batch_progress
+
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    _approve_batch(repo, created["batch_id"])
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+
+    # plan -> approve (gate)
+    step1 = flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    assert step1["current_stage"] == "approve"
+    assert batch["next_action"] == "flow-gate"
+    # Policy actor cannot approve human gate
+    with pytest.raises(CoordinatorError, match="policy"):
+        flow_execution.decide_flow_gate(
+            _gate_args(repo, created["batch_id"], "approved", approved_by="policy:auto")
+        )
+    # Persist gate state to test batch gate CLI handler & auto stop
+    ledger = LifecycleLedger(root)
+    ledger_ops._replace_record(ledger, BatchRecord.from_dict(batch))
+    assert flow_execution.auto_stop_for_flow(batch)[:2] == (
+        "no-automatic-route",
+        "flow.human-approval",
+    )
+    assert auto_policy.derive_stop(repo, root, core_config._config(repo), batch).reason == "flow.human-approval"
+
+    # Dispatch during gate is refused
+    with pytest.raises(CoordinatorError, match="human-approval gate"):
+        flow_execution.require_dispatch_allowed(batch, "developer", "work")
+
+    # Human approves gate -> implement
+    after_gate = flow_execution.decide_flow_gate(
+        _gate_args(repo, created["batch_id"], "approved")
+    )
+    assert after_gate["flow_state"]["current_stage"] == "implement"
+    assert after_gate["next_action"] == "developer"
+
+    # implement -> review -> changes_requested -> implement -> review -> end
+    flow_execution.advance(after_gate, outcome="completed", dispatch_id="d2", moment="2026-12-23T12:01:00+00:00")
+    assert after_gate["flow_state"]["current_stage"] == "review"
+    flow_execution.advance(after_gate, outcome="changes_requested", dispatch_id="d3", moment="2026-12-23T12:02:00+00:00")
+    assert after_gate["flow_state"]["current_stage"] == "implement"
+    assert after_gate["flow_state"]["visits"]["implement"] == 2
+    flow_execution.advance(after_gate, outcome="completed", dispatch_id="d4", moment="2026-12-23T12:03:00+00:00")
+    assert after_gate["flow_state"]["current_stage"] == "review"
+    assert after_gate["flow_state"]["visits"]["review"] == 2
+    end_res = flow_execution.advance(after_gate, outcome="completed", dispatch_id="d5", moment="2026-12-23T12:04:00+00:00")
+    assert end_res["status"] == "completed"
+    assert after_gate["state"] == "completed"
+    assert "next_action" not in after_gate
+
+    prog = batch_progress.batch_progress(after_gate)
+    assert [s["status"] for s in prog["segments"]] == ["done", "done", "done", "done"]
+
+    # Completing releases pin
+    flow_execution.release_flow_pins(repo, after_gate)
+    pin_file = repo / ".harness/.sandboxes/resource-snapshots/refs" / f"{created['batch_id']}.json"
+    assert not pin_file.exists()
+
+
+def test_flow_max_visits_exhausted_halts_and_stops_auto(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt))
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    # dev_review starts at implement (visit 1, max 2)
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    flow_execution.advance(batch, outcome="changes_requested", dispatch_id="d2", moment="2026-12-23T12:01:00+00:00")
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d3", moment="2026-12-23T12:02:00+00:00")
+    # Another changes_requested tries visit 3 on implement (max 2) -> halt!
+    res = flow_execution.advance(batch, outcome="changes_requested", dispatch_id="d4", moment="2026-12-23T12:03:00+00:00")
+    assert res["status"] == "halted"
+    assert res["halt_reason"] == "max_visits_exhausted"
+    assert batch["state"] == "blocked"
+    assert "next_action" not in batch
+    assert flow_execution.auto_stop_for_flow(batch)[:2] == (
+        "budget-exhausted",
+        "flow.max_visits",
+    )
+    with pytest.raises(CoordinatorError, match="not running"):
+        flow_execution.require_dispatch_allowed(batch, "developer", "work")
+
+
+def test_flow_gate_rejected_halts_run(
+    flow_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = flow_repo
+    root = _seed_state(repo)
+    created = batch_workflow.create_batch(_create_batch_args(repo, wt, flow="with_gate"))
+    _approve_batch(repo, created["batch_id"])
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    flow_execution.advance(batch, outcome="completed", dispatch_id="d1", moment="2026-12-23T12:00:00+00:00")
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch))
+
+    halted = flow_execution.decide_flow_gate(
+        _gate_args(repo, created["batch_id"], "rejected")
+    )
+    assert halted["flow_state"]["status"] == "halted"
+    assert halted["flow_state"]["halt_reason"] == "terminal_halt"
+    assert halted["state"] == "blocked"
+    assert flow_execution.auto_stop_for_flow(halted)[:2] == (
+        "no-automatic-route",
+        "flow.halted",
+    )
