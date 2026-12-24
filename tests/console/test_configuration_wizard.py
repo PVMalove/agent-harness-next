@@ -64,6 +64,7 @@ def test_known_parameters_sit_in_their_groups() -> None:
         "milestone",
         "low_risk",
         "auto",
+        "auto_pilot",
     ]
     assert by_key[("project.json", "language")]["group"] == "project"
     assert (

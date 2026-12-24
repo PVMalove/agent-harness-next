@@ -95,10 +95,11 @@
         "manual_all",
         "milestone",
         "low_risk",
-        "auto"
+        "auto",
+        "auto_pilot"
       ],
       "default": "manual_all",
-      "description": "Цель: контроль безопасности изменений. За что отвечает: политика человеческого согласования шагов оркестрации. Варианты: 'manual_all' (ручной аппрув на КАЖДЫЙ шаг, по умолчанию), 'milestone' (ручной аппрув только на ключевых вехах: QA, публикации, рисках), 'low_risk' (авто-продолжение для batch, чей allowed_paths целиком лежит в low_risk_paths), 'auto' (автоматический путь от batch approve до принятого publish: координатор сам согласует batch, каждый dispatch, включая publish, риск-триггеры, bypass-rerun и rebase target, плановое продолжение и решения batch auto-decide; каждое решение пишется как policy:auto с обоснованием и evidence в batch.auto_decisions; закрытый список остановок (budget-exhausted, integrity-failure, no-automatic-route) фиксируется явной командой batch auto-decide в batch.auto_stop и переводит batch в paused; batch auto-report только читает состояние; человеческие resume-stop и rewind записывают событие, сохраняют историю и включают manual_all для последующих шагов, включая 429; исторический итоговый отчёт сохраняется в batch.auto_report; PR открывает только человек, auto-merge запрещён; требует human_approval_gate 'trusted' и worker_attestation_required true).",
+      "description": "Цель: контроль безопасности изменений. За что отвечает: политика человеческого согласования шагов оркестрации. Варианты: 'manual_all' (ручной аппрув на КАЖДЫЙ шаг, по умолчанию), 'milestone' (ручной аппрув только на ключевых вехах: QA, публикации, рисках), 'low_risk' (авто-продолжение для batch, чей allowed_paths целиком лежит в low_risk_paths), 'auto' (автоматический путь от batch approve до принятого publish: координатор сам согласует batch, каждый dispatch, включая publish, риск-триггеры, bypass-rerun и rebase target, плановое продолжение и решения batch auto-decide; каждое решение пишется как policy:auto с обоснованием и evidence в batch.auto_decisions; закрытый список остановок (budget-exhausted, integrity-failure, no-automatic-route) фиксируется явной командой batch auto-decide в batch.auto_stop и переводит batch в paused; batch auto-report только читает состояние; человеческие resume-stop и rewind записывают событие, сохраняют историю и включают manual_all для последующих шагов, включая 429; исторический итоговый отчёт сохраняется в batch.auto_report; PR открывает только человек, auto-merge запрещён; требует human_approval_gate 'trusted' и worker_attestation_required true), 'auto_pilot' (режим автопилота с теми же ограничениями безопасности, что и 'auto', управляемый секцией autopilot_policy).",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
@@ -1760,6 +1761,431 @@
       "path": [
         "preflight_policy",
         "estimated_tokens_per_file"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [
+        "dev",
+        "stage",
+        "prod"
+      ],
+      "default": "prod",
+      "description": "Профиль окружения автопилота.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "profile",
+      "minimum": null,
+      "path": [
+        "autopilot_policy",
+        "profile"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [
+        "stop",
+        "defer",
+        "skip"
+      ],
+      "default": "stop",
+      "description": "Поведение при сбое тикета.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "on_ticket_failure",
+      "minimum": null,
+      "path": [
+        "autopilot_policy",
+        "on_ticket_failure"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": [],
+      "description": "Список риск-триггеров, допускающих авто-приёмку.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "auto_accept_risk_triggers",
+      "minimum": null,
+      "path": [
+        "autopilot_policy",
+        "auto_accept_risk_triggers"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": 3,
+      "description": "Максимальное число шагов цепочки исправлений.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "max_fix_chain_steps",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "max_fix_chain_steps"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 3,
+      "description": "Порог срабатывания предохранителя по вето.",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "veto_breaker_threshold",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "veto_breaker_threshold"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "platform_breaker.enabled",
+      "minimum": null,
+      "path": [
+        "autopilot_policy",
+        "platform_breaker",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": 3,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "platform_breaker.failure_threshold",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "platform_breaker",
+        "failure_threshold"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 600,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "platform_breaker.window_seconds",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "platform_breaker",
+        "window_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [
+        "draft",
+        "ready"
+      ],
+      "default": "draft",
+      "description": "Режим финального PR (авто-merge запрещён).",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "final_pr_mode",
+      "minimum": null,
+      "path": [
+        "autopilot_policy",
+        "final_pr_mode"
+      ],
+      "recommendation": null,
+      "type": "enum"
+    },
+    {
+      "choices": [],
+      "default": 20,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "budget_ceiling.max_tickets",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "budget_ceiling",
+        "max_tickets"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 200,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "budget_ceiling.max_total_dispatches",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "budget_ceiling",
+        "max_total_dispatches"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 28800,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "budget_ceiling.max_wall_seconds",
+      "minimum": 1,
+      "path": [
+        "autopilot_policy",
+        "budget_ceiling",
+        "max_wall_seconds"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": "Information",
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "minimum_level.default",
+      "minimum": null,
+      "path": [
+        "logging",
+        "minimum_level",
+        "default"
+      ],
+      "recommendation": null,
+      "type": "json"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "minimum_level.override",
+      "minimum": null,
+      "path": [
+        "logging",
+        "minimum_level",
+        "override"
+      ],
+      "recommendation": null,
+      "type": "object"
+    },
+    {
+      "choices": [],
+      "default": [
+        "saga_id",
+        "step_id",
+        "epic_id",
+        "batch_id",
+        "dispatch_id",
+        "ticket",
+        "correlation_id"
+      ],
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "enrich",
+      "minimum": null,
+      "path": [
+        "logging",
+        "enrich"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "redact_secrets",
+      "minimum": null,
+      "path": [
+        "logging",
+        "redact_secrets"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "redirect_in_tui",
+      "minimum": null,
+      "path": [
+        "logging",
+        "redirect_in_tui"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.file.enabled",
+      "minimum": null,
+      "path": [
+        "logging",
+        "write_to",
+        "file",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": 10485760,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.file.max_size",
+      "minimum": 1,
+      "path": [
+        "logging",
+        "write_to",
+        "file",
+        "max_size"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 14,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.file.max_age",
+      "minimum": 1,
+      "path": [
+        "logging",
+        "write_to",
+        "file",
+        "max_age"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 10,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.file.retained_files",
+      "minimum": 1,
+      "path": [
+        "logging",
+        "write_to",
+        "file",
+        "retained_files"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": true,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.sqlite.enabled",
+      "minimum": null,
+      "path": [
+        "logging",
+        "write_to",
+        "sqlite",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": 14,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.sqlite.retention_days",
+      "minimum": 1,
+      "path": [
+        "logging",
+        "write_to",
+        "sqlite",
+        "retention_days"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 100000,
+      "description": "",
+      "file": "orchestration.json",
+      "group": "orchestrator",
+      "item_type": null,
+      "label": "write_to.sqlite.max_rows",
+      "minimum": 1,
+      "path": [
+        "logging",
+        "write_to",
+        "sqlite",
+        "max_rows"
       ],
       "recommendation": null,
       "type": "integer"
