@@ -148,6 +148,8 @@ def visible_events(record: object) -> list[JsonObject]:
         "tool",
         "tool-result",
         "result",
+        "check-result",
+        "report-submit",
         "error",
         "system",
         "permission",

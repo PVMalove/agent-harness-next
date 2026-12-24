@@ -30,6 +30,7 @@ import { useLazyScreen } from "./useLazyScreen";
 import { parseTimeline, parseReport } from "../ws/ledger";
 import type { ReportBody } from "../ws/ledger";
 import { ReportBlock } from "./ReportBlocks";
+import { relativeToWorktree } from "./reportModel";
 import {
   SessionRoute,
   dispatchRole,
@@ -57,6 +58,8 @@ export const KIND_LOOK: Readonly<Record<string, readonly [icon: string, label: s
   tool: ["terminal", "инструмент", "ok"],
   "tool-result": ["chevron", "результат", ""],
   result: ["check", "отчёт", "ok"],
+  "check-result": ["check", "результат проверок", ""],
+  "report-submit": ["check", "отправка отчёта", ""],
   error: ["x", "ошибка", "err"],
   stderr: ["warning", "stderr", "warn"],
   permission: ["lock", "разрешение", "warn"],
@@ -67,6 +70,110 @@ export const KIND_LOOK: Readonly<Record<string, readonly [icon: string, label: s
   omitted: ["menu", "пропущено", ""],
 };
 const look = (kind: string) => KIND_LOOK[kind] ?? (["info", kind, ""] as const);
+
+interface QaStageGroup {
+  type: "qa-stage";
+  name: string;
+  lines: string[];
+  resultText: string;
+  hasError: boolean;
+}
+
+type ThreadEntry = { type: "turn"; turn: Turn } | QaStageGroup;
+
+/** Groups container QA step streams (`stage` -> `output`/`log`/`stderr`/`error` -> `stage-result`)
+    into single collapsible CI stage cards so stdout floods never bury the session rail. */
+function groupThreadEntries(items: readonly Turn[]): ThreadEntry[] {
+  const entries: ThreadEntry[] = [];
+  let active: QaStageGroup | null = null;
+  for (const turn of items) {
+    const { kind, text } = turn.step;
+    if (kind === "stage") {
+      active = { type: "qa-stage", name: text.trim(), lines: [], resultText: "", hasError: false };
+      entries.push(active);
+      continue;
+    }
+    if (active && (kind === "output" || kind === "log" || kind === "stderr" || kind === "error")) {
+      if (kind === "stderr" || kind === "error") active.hasError = true;
+      for (let i = 0; i < turn.count; i += 1) active.lines.push(text);
+      continue;
+    }
+    if (active && kind === "stage-result") {
+      active.resultText = text.trim();
+      active = null;
+      continue;
+    }
+    active = null;
+    entries.push({ type: "turn", turn });
+  }
+  return entries;
+}
+
+function QaStageCard({ group }: { group: QaStageGroup }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const finished = Boolean(group.resultText);
+  const bodyText = group.lines.join("\n");
+  const autoOpen = group.hasError || (!finished && group.lines.length > 0);
+  const copy = () => {
+    void navigator.clipboard?.writeText(bodyText).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
+  return (
+    <div
+      className={`ds-aa-step ${finished ? "ds-aa-step-key" : "ds-aa-step-sub"}`}
+      data-kind="stage"
+      data-qa-stage-card={group.name}
+      data-key-event={finished ? "true" : "false"}
+    >
+      <span className={`ds-aa-pin ${finished ? "ds-aa-pin-key" : "ds-aa-pin-sub"}`} aria-hidden="true" />
+      <details className="ds-aa-fold ds-aa-qa-stage-card" open={autoOpen || undefined}>
+        <summary>
+          <span className="ds-aa-chev" aria-hidden="true">
+            ▸
+          </span>
+          <span className="ds-aa-fold-title ds-aa-mono">{group.name || t("стадия QA")}</span>
+          {group.resultText ? (
+            <span className="ds-aa-fold-meta">{group.resultText}</span>
+          ) : (
+            <span className="ds-aa-fold-meta">{t("{count} строк", { count: group.lines.length })}</span>
+          )}
+        </summary>
+        {group.lines.length > 0 ? (
+          <div className="ds-aa-fold-body">
+            <div className="ds-aa-term" data-term-output="true">
+              <div className="ds-aa-term-head">
+                <span className="ds-aa-term-meta">
+                  <span>{t("{count} строк", { count: group.lines.length })}</span>
+                </span>
+                <button type="button" className="ds-aa-term-copy" onClick={copy}>
+                  {copied ? "✓" : t("Копировать")}
+                </button>
+              </div>
+              <pre className="ds-aa-term-body">{bodyText}</pre>
+            </div>
+          </div>
+        ) : null}
+      </details>
+    </div>
+  );
+}
+
+/** Key timeline events determined strictly by step kind (never by command text). */
+export const KEY_STEP_KINDS: ReadonlySet<string> = new Set([
+  "result",
+  "check-result",
+  "report-submit",
+  "error",
+  "stderr",
+  "permission",
+  "stage-result",
+]);
+
+/** Step kinds that should open immediately so blockers and errors are never hidden. */
+const AUTO_OPEN_STEP_KINDS: ReadonlySet<string> = new Set(["error", "stderr", "permission"]);
 
 /** The filters of the «События» tab, as the TUI names them. */
 export const EVENT_FILTERS: readonly (readonly [id: string, label: string, kinds: readonly string[] | null])[] = [
@@ -158,7 +265,13 @@ function useWorkerContext(dispatchId: string | null, enabled: boolean): { contex
   return found.dispatchId === dispatchId ? found : { context: null, error: null };
 }
 
-const firstLine = (text: string) => text.split("\n", 1)[0] ?? "";
+const firstLine = (text: string) => {
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed) return trimmed;
+  }
+  return "";
+};
 const toolSummaryLine = (name: string, text: string) => {
   const first = firstLine(text);
   return first.startsWith(`${name}: `) ? first.slice(name.length + 2) : first;
@@ -200,10 +313,11 @@ function StreamNote({ page, error }: { page: WorkerPage | null; error: string | 
   return null;
 }
 
-/** One tool call with the results that followed it. */
+/** One tool call with the results that followed it, plus consecutive identical-step repeat count. */
 interface Turn {
   step: WorkerStepItem;
   results: WorkerStepItem[];
+  count: number;
 }
 
 function turns(steps: readonly WorkerStepItem[], coalesceOutput = false): Turn[] {
@@ -222,10 +336,30 @@ function turns(steps: readonly WorkerStepItem[], coalesceOutput = false): Turn[]
       // Avoid repeating the final assistant message when both output and result carry it.
       last.step = step;
     } else {
-      found.push({ step, results: [] });
+      found.push({ step, results: [], count: 1 });
     }
   }
-  return found;
+  const collapsed: Turn[] = [];
+  for (const item of found) {
+    // Drop whitespace-only ghost steps so empty dots/chevrons never interrupt the rail.
+    if (item.step.kind !== "result" && !item.step.text.trim() && item.results.length === 0) {
+      continue;
+    }
+    const prev = collapsed.at(-1);
+    if (
+      prev &&
+      item.step.kind !== "result" &&
+      prev.step.kind === item.step.kind &&
+      prev.step.text === item.step.text &&
+      prev.results.length === item.results.length &&
+      prev.results.every((r, idx) => r.text === item.results[idx]?.text)
+    ) {
+      prev.count += item.count;
+    } else {
+      collapsed.push(item);
+    }
+  }
+  return collapsed;
 }
 
 /** The tone of a tool's name: reading tools, editing tools and shell commands. */
@@ -267,9 +401,9 @@ export function codeLines(text: string): CodeLine[] {
 
 const SIGN: Readonly<Record<CodeLine["tone"], string>> = { hunk: "", add: "+", del: "−", ctx: "" };
 
-/** «Сессия»: the open thread. Each step is a pin on one rail: a message under its role name, a tool
-    call as its name and the first line of its result folded over the whole result, the outcome,
-    an error, a permission wait and a QA stage in their tone, system notes muted. */
+/** «Сессия»: compact timeline rail. Key events (by step kind) sit on the left with a filled
+    light dot and bold text; regular steps indent ~18px right with a hollow dot and muted text
+    that brightens on hover/focus. Consecutive identical steps collapse with a ×N badge. */
 function Thread({
   session,
   steps,
@@ -279,6 +413,7 @@ function Thread({
   commits,
   prState,
   prUrl,
+  worktree,
   footer,
 }: {
   session: RosterDispatch;
@@ -289,6 +424,7 @@ function Thread({
   commits: BatchCommits | null;
   prState: string | null;
   prUrl: string;
+  worktree: string;
   footer: ReactNode;
 }) {
   const { t } = useI18n();
@@ -298,109 +434,156 @@ function Thread({
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [count]);
+  const items = turns(steps.steps, coalesceOutput);
+  const entries = groupThreadEntries(items);
+  const hasResultStep = items.some((item) => item.step.kind === "result");
   return (
     <>
       <div className="ds-aa-thread" id="work-chat" ref={log} role="log" aria-live="polite" aria-label={t("Сессия")} tabIndex={0} data-scroll="text">
         <StreamNote page={steps.page} error={steps.error} />
-        {!count ? steps.page || steps.error ? <div className="ds-aa-empty">{t("Шагов пока нет")}</div> : <Loading /> : null}
-        {turns(steps.steps, coalesceOutput).map(({ step, results }, index, all) => {
-          const [, label, tone] = look(step.kind);
-          if (step.kind === "output" || step.kind === "log") {
-            // A run of messages names the role once, on its first message.
-            const more = all[index - 1]?.step.kind === step.kind;
+        {!count && !report ? steps.page || steps.error ? <div className="ds-aa-empty">{t("Шагов пока нет")}</div> : <Loading /> : null}
+        {entries.map((entry, index) => {
+          if (entry.type === "qa-stage") {
+            return <QaStageCard key={`stage-${entry.name}-${index}`} group={entry} />;
+          }
+          const { step, results, count: repeatCount } = entry.turn;
+          const [, label] = look(step.kind);
+          const isKey = KEY_STEP_KINDS.has(step.kind);
+          const stepClass = `ds-aa-step ${isKey ? "ds-aa-step-key" : "ds-aa-step-sub"}`;
+          const pinClass = `ds-aa-pin ${isKey ? "ds-aa-pin-key" : "ds-aa-pin-sub"}`;
+          const repeatBadge = repeatCount > 1 ? <span className="ds-aa-repeat" aria-label={t("Повторений: {count}", { count: repeatCount })}>×{repeatCount}</span> : null;
+
+          if (step.kind === "result") {
             return (
-              <div className={`ds-aa-step${more ? " ds-aa-step-more" : ""}`} key={index} data-kind={step.kind}>
-                <span className="ds-aa-pin ds-aa-pin-msg" aria-hidden="true" />
-                {more ? null : (
-                  <div className="ds-aa-step-meta">
-                    <b>{roleName(dispatchRole(session))}</b>
-                  </div>
-                )}
-                <div className="ds-aa-step-text">{step.kind === "output" ? <Markdown text={step.text} breaks /> : step.text}</div>
+              <div className={stepClass} key={index} data-kind={step.kind} data-key-event="true">
+                <span className={pinClass} aria-hidden="true" />
+                <div className="ds-aa-step-row ds-aa-step-key-row">
+                  <span className="ds-aa-step-key-label">{t("Отчёт")} · {roleName(dispatchRole(session))}</span>
+                  {repeatBadge}
+                </div>
+                <ReportBlock
+                  role={session.role}
+                  purpose={session.purpose}
+                  report={report}
+                  commits={commits}
+                  session={session}
+                  prState={prState}
+                  prUrl={prUrl}
+                  worktree={worktree}
+                />
               </div>
             );
           }
+
           if (step.kind === "tool") {
             const [verb, callArg] = splitToolText(step.text);
-            const text = results.map((item) => item.text).join("\n");
-            const rows = text ? codeLines(text) : [];
+            const resultText = results.map((item) => item.text).join("\n");
+            const rows = resultText ? codeLines(resultText) : [];
             const added = rows.filter((row) => row.tone === "add").length;
             const deleted = rows.filter((row) => row.tone === "del").length;
-            const argText = callArg || (rows.length ? toolSummaryLine(verb, text) : "");
-            const head = (
+            const rawArg = callArg || (rows.length ? toolSummaryLine(verb, resultText) : "");
+            const displayArg = rawArg ? relativeToWorktree(rawArg, worktree) : "";
+            const hasFull = Boolean(rawArg || resultText);
+            const summaryContent = (
               <>
                 <span className={`ds-aa-verb ds-aa-verb-${VERB_TONE[verb] ?? "read"}`}>{verb}</span>
-                <span className="ds-aa-arg">{argText}</span>
-                <span className="ds-aa-delta">
-                  {added ? <span className="ds-aa-add">+{added}</span> : null}
-                  {deleted ? <span className="ds-aa-del">−{deleted}</span> : null}
-                  {rows.length > 1 ? <span className="ds-aa-tag">{t("{count} строк", { count: rows.length })}</span> : null}
+                <span className="ds-aa-arg" title={rawArg || undefined}>
+                  {displayArg}
                 </span>
+                {added || deleted ? (
+                  <span className="ds-aa-delta">
+                    {added ? <span className="ds-aa-add">+{added}</span> : null}
+                    {deleted ? <span className="ds-aa-del">−{deleted}</span> : null}
+                  </span>
+                ) : null}
+                {repeatBadge}
               </>
             );
             return (
-              <div className="ds-aa-step" key={index} data-kind={step.kind}>
-                <span className="ds-aa-pin ds-aa-pin-tool" aria-hidden="true" />
-                {rows.length ? (
-                  <details className="ds-aa-tool">
+              <div className={stepClass} key={index} data-kind={step.kind} data-key-event={isKey ? "true" : "false"}>
+                <span className={pinClass} aria-hidden="true" />
+                {hasFull ? (
+                  <details className="ds-aa-tool ds-aa-row-fold">
                     <summary>
-                      {head}
+                      {summaryContent}
                       <span className="ds-aa-chev" aria-hidden="true">
                         ▸
                       </span>
                     </summary>
-                    <div className="ds-aa-code">
-                      {rows.map((row, line) => (
-                        <div className={`ds-aa-cline ds-aa-cline-${row.tone}`} key={line}>
-                          <span className="ds-aa-ln">{line + 1}</span>
-                          <span className="ds-aa-sig">{SIGN[row.tone]}</span>
-                          <span>{row.tone === "add" || row.tone === "del" ? row.text.slice(1) : row.text}</span>
+                    <div className="ds-aa-row-detail">
+                      {callArg ? <pre className="ds-aa-stderr">{step.text}</pre> : null}
+                      {rows.length ? (
+                        <div className="ds-aa-code">
+                          {rows.map((row, line) => (
+                            <div className={`ds-aa-cline ds-aa-cline-${row.tone}`} key={line}>
+                              <span className="ds-aa-ln">{line + 1}</span>
+                              <span className="ds-aa-sig">{SIGN[row.tone]}</span>
+                              <span>{row.tone === "add" || row.tone === "del" ? row.text.slice(1) : row.text}</span>
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      ) : null}
                     </div>
                   </details>
                 ) : (
-                  <div className="ds-aa-tool-head">{head}</div>
+                  <div className="ds-aa-tool-head">{summaryContent}</div>
                 )}
               </div>
             );
           }
-          if (["result", "error", "permission", "stage", "stage-result", "tool-result"].includes(step.kind)) {
-            const name = step.kind === "permission" ? t("Ожидает решения") : step.kind === "result" ? t("Отчёт") : t(label);
-            return (
-              <div className="ds-aa-step" key={index} data-kind={step.kind}>
-                <span className={`ds-aa-pin ds-aa-pin-${tone || "msg"}`} aria-hidden="true" />
-                <div className="ds-aa-step-meta">
-                  <b className={tone ? `ds-aa-tone-${tone}` : undefined}>{name}</b>
-                </div>
-                {step.kind === "result" ? (
-                  <ReportBlock
-                    role={session.role}
-                    purpose={session.purpose}
-                    report={report}
-                    commits={commits}
-                    session={session}
-                    steps={steps.steps}
-                    prState={prState}
-                    prUrl={prUrl}
-                    stepText={step.text}
-                  />
-                ) : (
-                  <div className="ds-aa-step-text">{step.text}</div>
-                )}
-              </div>
-            );
-          }
+
+          const displayFull = relativeToWorktree(step.text, worktree);
+          const summaryLine = firstLine(displayFull);
+          const autoOpen = AUTO_OPEN_STEP_KINDS.has(step.kind);
+          const keyLabel = step.kind === "permission" ? t("Ожидает решения") : isKey ? t(label) : "";
+
           return (
-            <div className="ds-aa-step ds-aa-step-note" key={index} data-kind={step.kind}>
-              <span className="ds-aa-pin" aria-hidden="true" />
-              <div className="ds-aa-step-meta">
-                <b>{t(label)}</b>
-              </div>
-              <div className="ds-aa-step-text">{step.text}</div>
+            <div className={stepClass} key={index} data-kind={step.kind} data-key-event={isKey ? "true" : "false"}>
+              <span className={pinClass} aria-hidden="true" />
+              <details className="ds-aa-row-fold" open={autoOpen || undefined}>
+                <summary>
+                  {keyLabel ? <span className="ds-aa-step-key-label">{keyLabel}</span> : null}
+                  <span className="ds-aa-step-text ds-aa-step-gist" title={displayFull}>
+                    {summaryLine}
+                  </span>
+                  {repeatBadge}
+                  <span className="ds-aa-chev" aria-hidden="true">
+                    ▸
+                  </span>
+                </summary>
+                <div className="ds-aa-row-detail">
+                  {step.kind === "output" ? (
+                    <div className="ds-aa-step-full">
+                      <Markdown text={step.text} breaks />
+                    </div>
+                  ) : (
+                    <pre className="ds-aa-stderr">{step.text}</pre>
+                  )}
+                </div>
+              </details>
             </div>
           );
         })}
+        {!hasResultStep && report ? (
+          <div className="ds-aa-step ds-aa-step-key" data-kind="result" data-key-event="true">
+            <span className="ds-aa-pin ds-aa-pin-key" aria-hidden="true" />
+            <div className="ds-aa-step-row ds-aa-step-key-row">
+              <span className="ds-aa-step-key-label">
+                {t("Отчёт")} · {roleName(dispatchRole(session))}
+              </span>
+            </div>
+            <ReportBlock
+              role={session.role}
+              purpose={session.purpose}
+              report={report}
+              commits={commits}
+              session={session}
+              prState={prState}
+              prUrl={prUrl}
+              worktree={worktree}
+            />
+          </div>
+        ) : null}
       </div>
       {live ? footer : null}
     </>
@@ -640,6 +823,7 @@ export function SessionPanel({
               commits={commits.data}
               prState={prState}
               prUrl={prUrl}
+              worktree={context?.worktree ?? ""}
               footer={footer}
             />
           ) : id === "events" ? (

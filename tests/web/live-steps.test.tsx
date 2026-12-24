@@ -212,75 +212,61 @@ describe("the agent activity route", () => {
     expect(document.querySelector("#work-observation")).toBeNull();
   });
 
-  test("the session tab is a thread: messages under the role, a tool call folded over its result, outcome pins", () => {
+  test("the session tab is a compact timeline: key events left-aligned by kind, sub-steps indented, ×N repeats collapsed", () => {
     const { socket } = renderActivity();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ход работы");
     expect(socket.sent.filter((body) => body.type === "steps.subscribe")).toHaveLength(1);
-    // The newest session is shown and its steps are read from the start of its log.
-    const ask = answerSteps(socket, DIALOGUE);
+    const ask = answerSteps(socket, [
+      { kind: "check-result", text: "933 passed · 34 s" },
+      { kind: "tool", text: "Read: /repo/wt/src/app.ts" },
+      { kind: "tool", text: "Read: /repo/wt/src/app.ts" },
+      { kind: "output", text: "Смотрю тесты" },
+      { kind: "error", text: "boom" },
+      { kind: "result", text: "Готово" },
+    ]);
+    answerContext(socket, { worktree: "/repo/wt" });
     expect(ask).toMatchObject({ dispatch_id: "dispatch-dev", offset: 0 });
     const chat = document.querySelector("#work-chat") as HTMLElement;
     expect(chat.getAttribute("role")).toBe("log");
     expect(chat.getAttribute("data-scroll")).toBe("text");
-    const message = chat.querySelector('.ds-aa-step[data-kind="output"]') as HTMLElement;
-    expect(message.querySelector(".ds-aa-step-meta b")!.textContent).toBe("Developer");
-    expect(message.querySelector(".ds-aa-step-text")!.textContent).toBe("Смотрю тесты");
-    const tool = chat.querySelector('.ds-aa-step[data-kind="tool"] details') as HTMLElement;
+    const checkRow = chat.querySelector('.ds-aa-step[data-kind="check-result"]') as HTMLElement;
+    expect(checkRow.getAttribute("data-key-event")).toBe("true");
+    expect(checkRow.querySelector(".ds-aa-pin")!.className).toContain("ds-aa-pin-key");
+    const tool = chat.querySelector('.ds-aa-step[data-kind="tool"]') as HTMLElement;
+    expect(tool.getAttribute("data-key-event")).toBe("false");
+    expect(tool.className).toContain("ds-aa-step-sub");
     expect(tool.querySelector(".ds-aa-verb")!.textContent).toBe("Read");
-    expect(tool.querySelector(".ds-aa-verb")!.className).toContain("ds-aa-verb-read");
-    expect(tool.querySelector(".ds-aa-arg")!.textContent).toBe("line 1");
-    expect(tool.querySelector(".ds-aa-tag")!.textContent).toBe("2 строк");
-    expect([...tool.querySelectorAll(".ds-aa-cline")].map((line) => line.textContent)).toEqual(["1line 1", "2line 2"]);
-    // A tool result joins its call: no pin of its own.
-    expect(chat.querySelector('.ds-aa-step[data-kind="tool-result"]')).toBeNull();
-    expect([...chat.querySelectorAll('.ds-aa-step[data-kind="error"], .ds-aa-step[data-kind="result"]')].map((step) => step.querySelector("b")!.className)).toEqual([
-      "ds-aa-tone-err",
-      "ds-aa-tone-ok",
-    ]);
-    // A running session says the thread is live, with its runtime.
+    expect(tool.querySelector(".ds-aa-arg")!.textContent).toBe("src/app.ts");
+    expect(tool.querySelector(".ds-aa-repeat")!.textContent).toBe("×2");
+    const err = chat.querySelector('.ds-aa-step[data-kind="error"]') as HTMLElement;
+    expect(err.getAttribute("data-key-event")).toBe("true");
+    expect((err.querySelector("details") as HTMLDetailsElement).open).toBe(true);
+    const result = chat.querySelector('.ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(result.getAttribute("data-key-event")).toBe("true");
+    expect(result.querySelector(".ds-aa-step-key-label")!.textContent).toBe("Отчёт · Developer");
+    expect(result.querySelector(".ds-aa-report")).not.toBeNull();
+    // Running session shows live footer.
     expect(document.querySelector("#work-live")!.textContent).toContain("Claude Code");
     const runtime = document.querySelector("#work-runtime") as HTMLElement;
     expect(runtime.getAttribute("data-source")).toBe("structured");
     expect(runtime.textContent).toBe("Claude Code");
   });
 
-  test("an agent message and the outcome show their Markdown as markup, never its signs", () => {
+  test("an expanded agent message renders Markdown without raw HTML, and result hides raw report text", () => {
     const { socket } = renderActivity();
     answerSteps(socket, [
       { kind: "output", text: "Первая строка\nвторая `строка`" },
-      {
-        kind: "result",
-        text: [
-          "I recommend `7784acd`.",
-          "",
-          "- **Verification:** `make lint` passed.",
-          "- **Defects:** none. Findings:",
-          "  - The skill wording contradicts step 5.1.",
-          "  - Three criteria stay unverified.",
-          "",
-          "```",
-          "make verify",
-          "```",
-          "<b>raw</b>",
-        ].join("\n"),
-      },
+      { kind: "result", text: "RAW-REPORT-BODY-NEVER-SHOWN" },
     ]);
     const chat = document.querySelector("#work-chat") as HTMLElement;
-    const message = chat.querySelector('.ds-aa-step[data-kind="output"] .ds-aa-step-text') as HTMLElement;
-    // A single line break inside a message stays a break.
-    expect(message.querySelector("br")).not.toBeNull();
-    expect(message.querySelector("code")!.textContent).toBe("строка");
-    const outcome = chat.querySelector('.ds-aa-step[data-kind="result"] .ds-aa-step-text') as HTMLElement;
-    expect(outcome.textContent).not.toMatch(/\*\*|`|^- /m);
-    expect([...outcome.querySelectorAll(":scope .ds-md > ul > li > b")].map((item) => item.textContent)).toEqual(["Verification:", "Defects:"]);
-    expect([...outcome.querySelectorAll("ul ul > li")].map((item) => item.textContent)).toEqual([
-      "The skill wording contradicts step 5.1.",
-      "Three criteria stay unverified.",
-    ]);
-    expect(outcome.querySelector("pre code")!.textContent).toBe("make verify");
-    // Raw HTML stays text: the renderer makes elements only.
-    expect(outcome.querySelectorAll("b")).toHaveLength(2);
-    expect(outcome.textContent).toContain("<b>raw</b>");
+    const details = chat.querySelector('.ds-aa-step[data-kind="output"] details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    const full = chat.querySelector('.ds-aa-step[data-kind="output"] .ds-aa-step-full') as HTMLElement;
+    expect(full.querySelector("br")).not.toBeNull();
+    expect(full.querySelector("code")!.textContent).toBe("строка");
+    const outcome = chat.querySelector('.ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(outcome.textContent).not.toContain("RAW-REPORT-BODY-NEVER-SHOWN");
+    expect(outcome.querySelector(".ds-aa-report")).not.toBeNull();
   });
 
   test("a tool result that is a unified diff marks its added, deleted and hunk lines", () => {
@@ -479,12 +465,13 @@ describe("the agent activity route", () => {
     expect(socket.sent.some((body) => body.type === "job.catalog" && body.section === "agent-activity")).toBe(false);
   });
 
-  test("renames result step heading to Отчёт and renders structured architect report after timeline settles", () => {
+  test("renders result step heading Отчёт and unified structured report after timeline settles", () => {
     const arch = { ...ROSTER[0], dispatch_id: "dispatch-arch", role: "architect", state: "reported" };
     const { socket } = renderActivity([arch]);
     answerSteps(socket, [{ kind: "result", text: "Raw summary" }]);
     const step = document.querySelector('#work-chat .ds-aa-step[data-kind="result"]') as HTMLElement;
-    expect(step.querySelector(".ds-aa-step-meta b.ds-aa-tone-ok")!.textContent).toBe("Отчёт");
+    expect(step.querySelector(".ds-aa-step-key-label")!.textContent).toBe("Отчёт · Architect");
+    expect(step.querySelector(".ds-aa-pin")!.className).toContain("ds-aa-pin-key");
     answerContext(socket);
     failScreen(socket, "batch.commits", "not_found");
     failScreen(socket, "context_package.map", "not_found");
@@ -495,8 +482,35 @@ describe("the agent activity route", () => {
       risks: { status: "none", details: "" },
       output: "## Вывод\nГотово.",
     });
-    expect(step.querySelectorAll("details[data-arch-section]")).toHaveLength(8);
-    expect((step.querySelector("details[data-raw-report='true']") as HTMLDetailsElement).open).toBe(false);
+    expect(step.querySelector('[data-report-section="summary"]')).not.toBeNull();
+    expect((step.querySelector('details[data-commit-plan="true"]') as HTMLDetailsElement).open).toBe(true);
+    expect(step.querySelector('details[data-report-section="boundaries"]')).not.toBeNull();
+    expect(step.querySelector('details[data-report-section="risks"]')).not.toBeNull();
+    expect(step.querySelector('details[data-report-section="checks"]')).not.toBeNull();
+    expect(step.textContent).not.toContain("Raw summary");
+  });
+
+  test("renders structured QA report even when worker.steps has no result step (e.g. qa_on_host)", () => {
+    const qa = { ...ROSTER[0], dispatch_id: "dispatch-qa-host", role: "qa", state: "reported" };
+    const { socket } = renderActivity([qa]);
+    answerSteps(socket, [], { source: "none", structure: "unavailable", state: "unavailable", reason: "qa_on_host" });
+    answerContext(socket);
+    failScreen(socket, "batch.commits", "not_found");
+    failScreen(socket, "context_package.map", "not_found");
+    failScreen(socket, "reports.timeline", "not_found");
+    answerScreen(socket, "reports.report", {
+      role: "qa",
+      outcome: "completed",
+      checks_run: [{ command: "make lint", result: "pass", evidence: "ok", duration_seconds: 3.1 }],
+      risks: { status: "none", details: "" },
+      blockers: { status: "none", details: "" },
+      next_coordinator_action: "Publish PR.",
+    });
+    const step = document.querySelector('#work-chat .ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(step).not.toBeNull();
+    expect(step.querySelector(".ds-aa-step-key-label")!.textContent).toBe("Отчёт · QA");
+    expect(step.querySelector('[data-report-section="summary"]')!.textContent).toContain("Publish PR.");
+    expect(step.querySelector('details[data-report-section="checks"]')!.textContent).toContain("3.1 с");
   });
 
   test("«Обновить» reads the ledger again and re-runs the session reads in order", () => {
@@ -1070,11 +1084,10 @@ describe("the trash icon of a batch header (#1355)", () => {
       { kind: "result", text: "Turn end_turn" },
     ]);
     const chat = document.querySelector("#work-chat") as HTMLElement;
-    // Older Antigravity logs ending with Turn end_turn promote the final assistant message into Итог.
+    // Older Antigravity logs ending with Turn end_turn promote the final assistant message into result (no raw text).
     expect(chat.querySelectorAll('.ds-aa-step[data-kind="output"]')).toHaveLength(0);
     const result = chat.querySelector('.ds-aa-step[data-kind="result"]') as HTMLElement;
-    expect(result.querySelector(".ds-aa-step-text")!.textContent).toBe("Отчёт code-review готов.");
-    expect(result.querySelector(".ds-aa-step-text code")!.textContent).toBe("code-review");
+    expect(result.querySelector(".ds-aa-step-key-label")!.textContent).toBe("Отчёт · Review");
     expect(result.textContent).not.toContain("Turn end_turn");
     const verb = chat.querySelector('.ds-aa-step[data-kind="tool"] .ds-aa-verb') as HTMLElement;
     const arg = chat.querySelector('.ds-aa-step[data-kind="tool"] .ds-aa-arg') as HTMLElement;
@@ -1129,7 +1142,7 @@ describe("the trash icon of a batch header (#1355)", () => {
     expect(document.querySelector('[data-retry-from="Review"]')!.textContent).toContain("Review → Developer");
   });
 
-  test("renders Antigravity QA stage output line by line without coalescing", () => {
+  test("renders Antigravity QA stage output line by line inside a collapsible stage card without coalescing", () => {
     const qa = { ...ROSTER[0], dispatch_id: "dispatch-qa-agy", runtime: "antigravity", role: "qa" };
     const { socket } = renderActivity([qa]);
     answerSteps(
@@ -1143,8 +1156,10 @@ describe("the trash icon of a batch header (#1355)", () => {
       { source: "stages" },
     );
     const chat = document.querySelector("#work-chat") as HTMLElement;
-    const outputs = [...chat.querySelectorAll('.ds-aa-step[data-kind="output"]')];
-    expect(outputs.map((item) => item.querySelector(".ds-aa-step-text")?.textContent)).toEqual(["line one", "line two"]);
+    const card = chat.querySelector('[data-qa-stage-card="lint"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector(".ds-aa-fold-meta")!.textContent).toBe("lint: pass · exit 0 · 0.5 s");
+    expect(card.querySelector(".ds-aa-term-body")!.textContent).toBe("line one\nline two");
     sessionTab("События");
     expect(rows()).toEqual(["lint", "line one", "line two", "lint: pass · exit 0 · 0.5 s"]);
   });

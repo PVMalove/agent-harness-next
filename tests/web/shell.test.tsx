@@ -7,7 +7,7 @@ import type { HomeSnapshot } from "../../harness/console/frontend/src/ws/types";
 import fixture from "./fixtures/home-snapshot.json";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { createConsoleClient } from "../../harness/console/frontend/src/ws/client";
-import { FakeSocket, ManualClock } from "./fake-socket";
+import { FakeSocket, ManualClock, answerHarness } from "./fake-socket";
 
 function renderApp() {
   return render(
@@ -124,6 +124,10 @@ describe("the shell", () => {
     const current = within(navigation()).getByRole("link", { name: "Harness" });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Harness");
+    expect(document.getElementById("harness-loading")).toBeTruthy();
+    const socket = FakeSocket.last;
+    act(() => socket.open());
+    act(() => answerHarness(socket));
     // The command catalog lives in the «Обслуживание и команды» tab, mounted even while another tab is shown.
     expect(screen.getAllByRole("heading", { level: 2, name: "Каталог команд Harness", hidden: true }).length).toBeGreaterThan(0);
     expect(document.querySelector("#harness-commands")?.closest("main")).toBeTruthy();

@@ -7,6 +7,7 @@ import { count, exact, flag, isObject, list, nullable, string } from "./ledger";
 import type { Check } from "./ledger";
 import { harnessState } from "./screens";
 import type { HarnessOverview } from "./screens";
+import { isStoreFacts } from "./types";
 import type { StoreFacts } from "./types";
 
 export type SetupAction = "init" | "adopt" | "update";
@@ -231,15 +232,7 @@ const openProject = exact({
   ),
   contents: (value) => isObject(value) && Object.values(value).every(capabilityContents),
 });
-const storeFacts = exact({
-  authority: string,
-  schema: nullable(count),
-  generation: nullable(string),
-  audit_records: nullable(count),
-  cutover_at: nullable(string),
-  reason: string,
-  start_command: string,
-});
+const storeFacts: Check = (value) => isStoreFacts(value);
 const diffStat = exact({ added: count, removed: count });
 const updateHarness = exact({
   state: harnessState,

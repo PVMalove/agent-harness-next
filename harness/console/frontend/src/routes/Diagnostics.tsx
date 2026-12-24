@@ -174,7 +174,7 @@ export function Diagnostics() {
             <button id="diag-export" className="ds-btn" type="button" disabled={!report} onClick={exportReport}>
               {t("Экспорт JSON")}
             </button>
-            <RefreshButton id="diag-refresh" className="ds-btn ds-btn-primary" onClick={refresh}>
+            <RefreshButton id="diag-refresh" className="ds-btn ds-btn-primary" loading={screen.loading || features.loading} onClick={refresh}>
               {" "}{t("Проверить")}
             </RefreshButton>
           </>

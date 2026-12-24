@@ -1,26 +1,31 @@
-/* Variant B raised report blocks for the Agent Activity «Сессия» tab.
-   Every collapsible block uses the same <details className="ds-aa-fold"> + <summary> with one
-   rotating chevron arrow. Raw report text stays collapsed whenever a structured report is loaded. */
+/* Role-tailored structured report blocks rendered at the bottom of the «Сессия» timeline.
+   Follows one consistent visual system across all roles (Architect, Developer, QA, Code Review,
+   Diagnostician, Verification, Publish):
+   - No raw report text anywhere in the UI.
+   - No regex parsing of free text and no invented values.
+   - Top OPEN card «Вывод» with verdict + role-specific badges, next action, and status flags.
+   - Hairline-separated rows (.ds-aa-ln) inside unified collapsible <details className="ds-aa-fold">
+     blocks with summary on the left and count/status on the right.
+   - Blockers, errors, blocker findings, and failed checks open immediately.
+   - Distinct display for "нет данных" (missing/null) vs "нет замечаний" / "нет" (explicit empty). */
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Markdown } from "../help/Markdown";
 import { useI18n } from "../i18n";
 import type { BatchCommits } from "../ws/batchCommits";
 import type { ReportBody } from "../ws/ledger";
 import type { RosterDispatch } from "../ws/steps";
-import type { WorkerStepItem } from "../ws/worker";
-import {
-  normalizeReportRole,
-  parseArchitectReport,
-  parseDeveloperReport,
-  parseDiagnosticianReport,
-  parsePublishReport,
-  parseQaReport,
-  parseReviewReport,
-  parseVerificationReport,
-  rawReportText,
+import { formatDurationSeconds, parseUnifiedReport, relativeToWorktree, shortRelativePath } from "./reportModel";
+import type {
+  CarriedClosureItem,
+  CheckItem,
+  CheckedItem,
+  CommitPlanEntry,
+  DeveloperCommitEntry,
+  DodCoverageItem,
+  ReviewFindingItem,
+  StatusDetail,
+  UnifiedReportModel,
 } from "./reportModel";
-import type { CommitPlanEntry, StatusDetail } from "./reportModel";
 
 export function Fold({
   summary,
@@ -39,565 +44,954 @@ export function Fold({
   return (
     <details className={`ds-aa-fold ${className}`.trim()} open={defaultOpen || undefined} {...rest}>
       <summary>
-        <span className="ds-aa-fold-title">{summary}</span>
-        {meta ? <span className="ds-aa-fold-meta">{meta}</span> : null}
         <span className="ds-aa-chev" aria-hidden="true">
           ▸
         </span>
+        <span className="ds-aa-fold-title">{summary}</span>
+        {meta ? <span className="ds-aa-fold-meta">{meta}</span> : null}
       </summary>
       <div className="ds-aa-fold-body">{children}</div>
     </details>
   );
 }
 
-export function RawReportFold({ text }: { text: string }) {
+function verdictBadgeClass(verdict: string): string {
+  const v = verdict.toLowerCase();
+  if (["accept", "completed", "clean", "none", "pass"].includes(v)) return "ds-aa-vbadge ds-aa-vbadge-ok";
+  if (["retry", "warning", "warn"].includes(v)) return "ds-aa-vbadge ds-aa-vbadge-warn";
+  if (["failed", "blocked", "blocker", "fail", "reject"].includes(v)) return "ds-aa-vbadge ds-aa-vbadge-err";
+  return "ds-aa-vbadge";
+}
+
+function verdictSymbol(verdict: string): string {
+  const v = verdict.toLowerCase();
+  if (["accept", "completed", "clean", "pass"].includes(v)) return "✓ ";
+  if (["failed", "blocked", "blocker", "fail"].includes(v)) return "✕ ";
+  return "";
+}
+
+function statusDotClass(detail: StatusDetail, kind: "risks" | "blockers" | "prohibited"): string {
+  if (detail.status === "missing") return "";
+  if (detail.status === "none") return "ds-dot-ok";
+  return kind === "risks" ? "ds-dot-warn" : "ds-dot-err";
+}
+
+function statusInlineLabel(detail: StatusDetail, t: (key: string) => string): string {
+  if (detail.status === "missing") return t("нет данных");
+  if (detail.status === "none") return t("нет");
+  return t("есть");
+}
+
+function StatusRow({
+  risks,
+  blockers,
+  prohibitedChanges,
+  extraFlags,
+}: {
+  risks?: StatusDetail;
+  blockers: StatusDetail;
+  prohibitedChanges?: StatusDetail;
+  extraFlags?: ReactNode;
+}) {
   const { t } = useI18n();
-  if (!text.trim()) return null;
+  const entries: { key: "risks" | "blockers" | "prohibited"; label: string; detail: StatusDetail }[] = [];
+  if (risks) entries.push({ key: "risks", label: t("Риски"), detail: risks });
+  entries.push({ key: "blockers", label: t("Блокеры"), detail: blockers });
+  if (prohibitedChanges) entries.push({ key: "prohibited", label: t("Запрещённые изменения"), detail: prohibitedChanges });
+  const present = entries.filter((item) => item.detail.status === "present");
   return (
-    <Fold summary={t("Сырой текст отчёта")} className="ds-aa-raw-fold" data-raw-report="true">
-      <div className="ds-aa-step-text">
-        <Markdown text={text} breaks />
+    <div className="ds-aa-rstatus-wrap">
+      <div className="ds-aa-rstatus-line">
+        {entries.map(({ key, label, detail }) => (
+          <span className="ds-aa-rstatus-item" key={key} data-status-field={key} data-status={detail.status}>
+            <span className="ds-aa-rstatus-label">{label}</span>
+            <i className={`ds-dot ${statusDotClass(detail, key)}`.trim()} aria-hidden="true" />
+            <span className={detail.status === "missing" ? "ds-aa-meta" : "ds-aa-rstatus-val"}>{statusInlineLabel(detail, t)}</span>
+          </span>
+        ))}
+        {extraFlags}
+      </div>
+      {present.length > 0 ? (
+        <div className="ds-aa-rstatus-details">
+          {present.map(({ key, label, detail }) => (
+            <div
+              className={`ds-aa-rcard ds-aa-status-open ${key === "risks" ? "ds-aa-status-risks" : "ds-aa-status-blockers"}`}
+              key={key}
+              data-status-expanded={key}
+            >
+              <div className="ds-aa-rcard-head">
+                <b>{label}</b>
+              </div>
+              <p className="ds-aa-rcard-text">{detail.details || t("нет данных")}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CommitPlanFold({ entries, worktree, defaultOpen = false }: { entries: readonly CommitPlanEntry[]; worktree: string; defaultOpen?: boolean }) {
+  const { t } = useI18n();
+  if (!entries.length) {
+    return (
+      <Fold summary={t("План коммитов")} meta={t("нет данных")} data-commit-plan="true">
+        <span className="ds-aa-meta" data-empty-kind="no-data">
+          {t("нет данных")}
+        </span>
+      </Fold>
+    );
+  }
+  return (
+    <Fold summary={t("План коммитов")} meta={t("{count} шагов", { count: entries.length })} defaultOpen={defaultOpen} data-commit-plan="true">
+      <div className="ds-aa-rlns">
+        {entries.map((entry) => {
+          const firstPath = entry.expectedPaths[0] ? shortRelativePath(relativeToWorktree(entry.expectedPaths[0], worktree)) : "";
+          const moreCount = entry.expectedPaths.length > 1 ? ` +${entry.expectedPaths.length - 1}` : "";
+          const rowTitle = `${entry.id}${entry.summary ? ` · ${entry.summary}` : ""}`;
+          return (
+            <details className="ds-aa-rln-fold" key={entry.id} data-commit-plan-entry={entry.id}>
+              <summary className="ds-aa-rln">
+                <span className="ds-aa-chev" aria-hidden="true">
+                  ▸
+                </span>
+                <span className="ds-aa-rln-main" title={rowTitle}>
+                  {rowTitle}
+                </span>
+                <em className="ds-aa-rln-meta ds-aa-mono">{firstPath ? `${firstPath}${moreCount}` : t("нет данных")}</em>
+              </summary>
+              <div className="ds-aa-rln-body">
+                {entry.covers.length ? (
+                  <div className="ds-aa-rbadges">
+                    {entry.covers.map((item) => (
+                      <span className="ds-aa-rbadge" key={item}>
+                        DoD {item}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                {entry.expectedPaths.length ? (
+                  <ul className="ds-aa-rpaths">
+                    {entry.expectedPaths.map((path) => (
+                      <li key={path} title={path}>
+                        <code>{relativeToWorktree(path, worktree)}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="ds-aa-meta">{t("нет данных")}</span>
+                )}
+              </div>
+            </details>
+          );
+        })}
       </div>
     </Fold>
   );
 }
 
-export function StatusCard({ label, detail, kind }: { label: string; detail: StatusDetail; kind: "risks" | "blockers" }) {
+function sumCommitDelta(files: readonly DeveloperCommitEntry["files"][number][]): { added: number; deleted: number; hasDelta: boolean } {
+  let added = 0;
+  let deleted = 0;
+  let hasDelta = false;
+  for (const file of files) {
+    if (file.added !== null) {
+      added += file.added;
+      hasDelta = true;
+    }
+    if (file.deleted !== null) {
+      deleted += file.deleted;
+      hasDelta = true;
+    }
+  }
+  return { added, deleted, hasDelta };
+}
+
+function DeveloperCommitsFold({ commits, worktree, defaultOpen = true }: { commits: readonly DeveloperCommitEntry[] | null; worktree: string; defaultOpen?: boolean }) {
   const { t } = useI18n();
-  const present = detail.status === "present";
-  const unknown = detail.status === "unknown";
-  const dotClass = present ? (kind === "blockers" ? "ds-dot-err" : "ds-dot-warn") : unknown ? "" : "ds-dot-ok";
-  const word = present ? t("есть") : unknown ? "—" : t("нет");
+  let meta = t("нет данных");
+  if (commits !== null) {
+    const allFiles = commits.flatMap((c) => c.files);
+    const uniqueFiles = new Set(allFiles.map((f) => f.path)).size;
+    const total = sumCommitDelta(allFiles);
+    const parts = [String(commits.length)];
+    if (uniqueFiles > 0) parts.push(t("{files} файлов", { files: uniqueFiles }));
+    if (total.hasDelta) parts.push(`+${total.added} −${total.deleted}`);
+    meta = parts.join(" · ");
+  }
   return (
-    <div className={`ds-aa-rcard ds-aa-status-card${present ? ` ds-aa-status-${kind}` : ""}`} data-status-card={kind} data-status={detail.status}>
-      <div className="ds-aa-rcard-head">
-        <b>{label}</b>
-        <span className="ds-aa-status-pill">
-          <i className={`ds-dot ${dotClass}`.trim()} />
-          {word}
+    <Fold summary={t("Коммиты")} meta={meta} defaultOpen={defaultOpen && Boolean(commits?.length)} data-report-section="commits">
+      {commits === null ? (
+        <span className="ds-aa-meta" data-empty-kind="no-data">
+          {t("нет данных")}
         </span>
-      </div>
-      {present && detail.details ? <p className="ds-aa-rcard-text">{detail.details}</p> : null}
-    </div>
-  );
-}
-
-export function CommitPlanCards({ entries }: { entries: readonly CommitPlanEntry[] }) {
-  const { t } = useI18n();
-  if (!entries.length) return null;
-  return (
-    <div className="ds-aa-rcard-list" data-commit-plan="true">
-      <div className="ds-aa-rsection-label">{t("План коммитов")}</div>
-      {entries.map((entry) => (
-        <div className="ds-aa-rcard" key={entry.id} data-commit-plan-entry={entry.id}>
-          <div className="ds-aa-rcard-head">
-            <span className="ds-aa-mono ds-aa-rcard-id">{entry.id}</span>
-            {entry.covers.length ? (
-              <span className="ds-aa-rbadges">
-                {entry.covers.map((item) => (
-                  <span className="ds-aa-rbadge" key={item}>
-                    DoD {item}
-                  </span>
-                ))}
-              </span>
-            ) : null}
-          </div>
-          {entry.summary ? <div className="ds-aa-rcard-text">{entry.summary}</div> : null}
-          <Fold
-            className="ds-aa-fold-inner"
-            summary={t("Файлов: {count}", { count: entry.expectedPaths.length })}
-            data-commit-plan-files={entry.id}
-          >
-            {entry.expectedPaths.length ? (
-              <ul className="ds-aa-rpaths">
-                {entry.expectedPaths.map((path) => (
-                  <li key={path} title={path}>
-                    <code>{path}</code>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="ds-aa-meta">{t("Нет ожидаемых путей")}</span>
-            )}
-          </Fold>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function ArchitectReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
-  const { t, language } = useI18n();
-  const model = parseArchitectReport(report, stepText);
-  return (
-    <div className="ds-aa-report" data-report-role="architect">
-      <CommitPlanCards entries={model.commitPlan} />
-      <div className="ds-aa-fold-list" data-arch-sections="true">
-        {model.sections.map((section) => {
-          const title = language === "en" ? section.titleEn : section.titleRu;
-          const hasContent = Boolean(section.body) || section.items.length > 0;
-          const meta =
-            section.id === "risks"
-              ? model.risks.status === "present"
-                ? t("есть")
-                : t("нет")
-              : section.items.length > 0
-                ? String(section.items.length)
-                : !hasContent
-                  ? "—"
-                  : undefined;
-          return (
-            <Fold key={section.id} summary={title} meta={meta} data-arch-section={section.id}>
-              {section.body ? (
-                <div className="ds-aa-step-text">
-                  <Markdown text={section.body} breaks />
-                </div>
-              ) : null}
-              {section.items.length ? (
-                <ul className="ds-aa-rlist">
-                  {section.items.map((item, idx) => (
-                    <li key={idx}>{item === "none" ? t("нет") : item}</li>
-                  ))}
-                </ul>
-              ) : null}
-              {!hasContent ? <span className="ds-aa-meta">{t("Нет данных в секции")}</span> : null}
-            </Fold>
-          );
-        })}
-      </div>
-      <RawReportFold text={model.rawText} />
-    </div>
-  );
-}
-
-export function DeveloperReportBlock({
-  report,
-  commits = null,
-  session = null,
-  stepText = "",
-}: {
-  report: ReportBody | null;
-  commits?: BatchCommits | null;
-  session?: Pick<RosterDispatch, "dispatch_id"> | null;
-  stepText?: string;
-}) {
-  const { t } = useI18n();
-  const model = parseDeveloperReport(report, commits, session, stepText);
-  return (
-    <div className="ds-aa-report" data-report-role="developer">
-      <div className="ds-aa-rkpi-row" data-dev-kpis="true">
-        <div className="ds-aa-rkpi">
-          <span>{t("Исход")}</span>
-          <b>{model.outcome || "—"}</b>
-        </div>
-        <div className="ds-aa-rkpi">
-          <span>{t("Коммиты")}</span>
-          <b>{model.commitCount}</b>
-        </div>
-        <div className="ds-aa-rkpi">
-          <span>{t("Файлы")}</span>
-          <b>{model.fileCount}</b>
-        </div>
-        {model.addedLines !== null || model.deletedLines !== null ? (
-          <div className="ds-aa-rkpi">
-            <span>{t("Дельта")}</span>
-            <b className="ds-aa-delta">
-              <span className="ds-aa-add">+{model.addedLines ?? 0}</span>
-              <span className="ds-aa-del">−{model.deletedLines ?? 0}</span>
-            </b>
-          </div>
-        ) : null}
-        <div className="ds-aa-rkpi">
-          <span>{t("Проверки")}</span>
-          <b>
-            {model.checksPassed}/{model.checksTotal}
-          </b>
-        </div>
-      </div>
-
-      {model.commits.length ? (
-        <div className="ds-aa-fold-list" data-dev-commits="true">
-          {model.commits.map((commit, idx) => (
-            <Fold
-              key={`${commit.sha}-${idx}`}
-              data-dev-commit={commit.sha}
-              summary={
-                <span className="ds-aa-rcommit-head">
-                  <span className="ds-aa-sha">{commit.sha.slice(0, 8)}</span>
-                  <span className="ds-aa-subj">{commit.subject || "—"}</span>
-                </span>
-              }
-              meta={t("Файлов: {count}", { count: commit.files.length })}
-            >
-              {commit.files.length ? (
-                <div className="ds-aa-gfiles">
-                  {commit.files.map((file) => (
-                    <div className="ds-aa-gfile" key={file.path} data-status={file.status}>
-                      <span className={`ds-aa-gst ds-aa-gst-${file.status === "?" ? "U" : file.status}`}>{file.status}</span>
-                      <span className="ds-aa-path" title={file.path}>
-                        {file.shortPath}
-                      </span>
-                      {file.added !== null || file.deleted !== null ? (
-                        <span className="ds-aa-delta">
-                          <span className="ds-aa-add">+{file.added ?? 0}</span>
-                          <span className="ds-aa-del">−{file.deleted ?? 0}</span>
-                        </span>
-                      ) : (
-                        <span className="ds-aa-delta">—</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <span className="ds-aa-meta">{t("Нет ожидаемых путей")}</span>
-              )}
-            </Fold>
-          ))}
-        </div>
+      ) : commits.length === 0 ? (
+        <span className="ds-aa-meta" data-empty-kind="empty">
+          {t("Нет коммитов")}
+        </span>
       ) : (
-        <span className="ds-aa-meta">{t("Нет коммитов")}</span>
-      )}
-
-      <div className="ds-aa-status-grid">
-        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
-        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
-      </div>
-      <RawReportFold text={model.rawText} />
-    </div>
-  );
-}
-
-export function ReviewReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
-  const { t, language } = useI18n();
-  const model = parseReviewReport(report, stepText);
-  const conclusionLabel = language === "en" ? "Conclusion" : "Вывод";
-  return (
-    <div className="ds-aa-report" data-report-role="code-review">
-      <div className="ds-aa-rcard" data-review-findings="true">
-        <div className="ds-aa-rcard-head">
-          <b>{t("Находки")}</b>
-          <span className="ds-aa-fold-meta">{model.findings.length}</span>
-        </div>
-        {model.findings.length ? (
-          <div className="ds-aa-findings">
-            {model.findings.map((finding, idx) => (
-              <div
-                className="ds-aa-finding"
-                key={idx}
-                data-severity={finding.severity}
-                data-axis={finding.axis}
-                title={finding.evidence || finding.summary}
-              >
-                <span className={`ds-aa-fsev ds-aa-fsev-${finding.severity}`}>{finding.severity}</span>
-                <span className="ds-aa-rbadge">{finding.axis}</span>
-                {finding.location ? <code className="ds-aa-floc">{finding.location}</code> : null}
-                <span className="ds-aa-ftext">{finding.summary}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <span className="ds-aa-meta">{t("Нет находок")}</span>
-        )}
-      </div>
-
-      <Fold
-        summary={conclusionLabel}
-        meta={model.recommendation || undefined}
-        data-review-conclusion="true"
-      >
-        {model.recommendation ? (
-          <div className="ds-aa-rcard-head">
-            <span className="ds-aa-meta">{t("Рекомендация")}</span>
-            <span className="ds-aa-rbadge">{model.recommendation}</span>
-          </div>
-        ) : null}
-        {model.axes.length ? (
-          <div className="ds-aa-rbadges">
-            {model.axes.map((axis) => (
-              <span className="ds-aa-rbadge" key={axis.axis} title={axis.summary || undefined}>
-                {axis.axis}: {axis.verdict || "—"}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {model.nextAction ? (
-          <div className="ds-aa-rcard-text">
-            <b>{t("Следующий шаг")}:</b> <code>{model.nextAction}</code>
-          </div>
-        ) : null}
-        <div className="ds-aa-status-grid">
-          <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
-          <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
-        </div>
-        {model.conclusionMarkdown ? (
-          <div className="ds-aa-step-text">
-            <Markdown text={model.conclusionMarkdown} breaks />
-          </div>
-        ) : null}
-      </Fold>
-
-      <RawReportFold text={model.rawText} />
-    </div>
-  );
-}
-
-type QaFilter = "all" | "fail" | "skip";
-
-export function QaReportBlock({
-  report,
-  steps = [],
-  stepText = "",
-}: {
-  report: ReportBody | null;
-  steps?: readonly WorkerStepItem[];
-  stepText?: string;
-}) {
-  const { t } = useI18n();
-  const [filter, setFilter] = useState<QaFilter>("all");
-  const model = parseQaReport(report, steps, stepText);
-  const total = model.stages.length || 1;
-  const shown = model.stages.filter((stage) => filter === "all" || stage.status === filter);
-  return (
-    <div className="ds-aa-report" data-report-role="qa">
-      <div className="ds-aa-rcard" data-qa-summary="true">
-        <div className="ds-aa-rcard-head">
-          <b>{t("Стадии QA")}</b>
-          <div className="ds-aa-rbadges" data-qa-counts="true">
-            <span className="ds-aa-rbadge ds-aa-tone-ok" data-qa-count="pass">
-              pass {model.passed}
-            </span>
-            <span className="ds-aa-rbadge ds-aa-tone-err" data-qa-count="fail">
-              fail {model.failed}
-            </span>
-            <span className="ds-aa-rbadge" data-qa-count="skip">
-              skip {model.skipped}
-            </span>
-          </div>
-        </div>
-        <div className="ds-aa-qa-bar" role="img" aria-label={`pass ${model.passed}, fail ${model.failed}, skip ${model.skipped}`}>
-          {model.passed ? <i className="ds-aa-qa-seg-ok" style={{ width: `${(model.passed / total) * 100}%` }} /> : null}
-          {model.failed ? <i className="ds-aa-qa-seg-err" style={{ width: `${(model.failed / total) * 100}%` }} /> : null}
-          {model.skipped ? <i className="ds-aa-qa-seg-skip" style={{ width: `${(model.skipped / total) * 100}%` }} /> : null}
-        </div>
-        <div className="ds-aa-qa-tools">
-          <div className="ds-aa-scope" role="group" aria-label={t("Стадии QA")} data-qa-filter="true">
-            {(
-              [
-                ["all", t("Все")],
-                ["fail", t("Сбой")],
-                ["skip", t("Пропущено")],
-              ] as const
-            ).map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={filter === id} data-qa-filter-btn={id} onClick={() => setFilter(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {model.artifactSha256 ? (
-            <a
-              className="ds-aa-rbadge ds-aa-mono ds-aa-qa-artifact"
-              href="#/reports"
-              title={`sha256:${model.artifactSha256}`}
-              data-qa-artifact={model.artifactSha256}
-            >
-              sha256:{model.artifactSha256.slice(0, 12)}
-            </a>
-          ) : null}
-        </div>
-      </div>
-
-      {shown.length ? (
-        <div className="ds-aa-fold-list" data-qa-stages="true">
-          {shown.map((stage) => {
-            const meta = [
-              stage.status,
-              stage.exitCode !== null ? `exit ${stage.exitCode}` : "",
-              stage.durationSeconds !== null ? `${stage.durationSeconds}s` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ");
+        <div className="ds-aa-rlns">
+          {commits.map((commit, idx) => {
+            const delta = sumCommitDelta(commit.files);
             return (
-              <Fold
-                key={stage.id}
-                data-qa-stage={stage.name}
-                data-qa-status={stage.status}
-                summary={
-                  <span className="ds-aa-rcommit-head">
-                    <i className={`ds-dot ${stage.status === "pass" ? "ds-dot-ok" : stage.status === "fail" ? "ds-dot-err" : ""}`.trim()} />
-                    <span>{stage.name}</span>
+              <details className="ds-aa-rln-fold" key={`${commit.sha || "c"}-${idx}`} data-dev-commit={commit.sha || `idx-${idx}`}>
+                <summary className="ds-aa-rln">
+                  <span className="ds-aa-chev" aria-hidden="true">
+                    ▸
                   </span>
-                }
-                meta={meta}
-              >
-                {stage.details ? (
-                  <pre className="ds-aa-stderr">{stage.details}</pre>
-                ) : (
-                  <span className="ds-aa-meta">{t("Нет данных в секции")}</span>
-                )}
-              </Fold>
+                  <span className="ds-aa-rln-main" title={commit.subject || undefined}>
+                    {commit.subject || (commit.sha ? commit.sha.slice(0, 7) : t("Коммит"))}
+                  </span>
+                  <em className="ds-aa-rln-meta ds-aa-mono">
+                    <span className="ds-aa-rln-count">{t("Файлов: {count}", { count: commit.files.length })}</span>
+                    {delta.hasDelta ? (
+                      <span className="ds-aa-delta">
+                        <span className="ds-aa-add">+{delta.added}</span>
+                        <span className="ds-aa-del">−{delta.deleted}</span>
+                      </span>
+                    ) : null}
+                    {commit.sha ? <code>{commit.sha.slice(0, 7)}</code> : null}
+                  </em>
+                </summary>
+                <div className="ds-aa-rln-body">
+                  {commit.files.length ? (
+                    <div className="ds-aa-gfiles">
+                      {commit.files.map((file) => {
+                        const rel = relativeToWorktree(file.path, worktree);
+                        return (
+                          <div className="ds-aa-gfile" key={file.path} data-status={file.status}>
+                            <span className={`ds-aa-gst ds-aa-gst-${file.status === "?" ? "U" : file.status}`}>{file.status}</span>
+                            <span className="ds-aa-path" title={file.path}>
+                              {rel}
+                            </span>
+                            {file.added !== null || file.deleted !== null ? (
+                              <span className="ds-aa-delta">
+                                <span className="ds-aa-add">+{file.added ?? 0}</span>
+                                <span className="ds-aa-del">−{file.deleted ?? 0}</span>
+                              </span>
+                            ) : (
+                              <span className="ds-aa-delta">—</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span className="ds-aa-meta">{t("нет данных")}</span>
+                  )}
+                </div>
+              </details>
             );
           })}
         </div>
-      ) : (
-        <span className="ds-aa-meta">{t("Нет стадий QA")}</span>
       )}
-
-      <div className="ds-aa-status-grid">
-        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
-        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
-      </div>
-      <RawReportFold text={model.rawText} />
-    </div>
+    </Fold>
   );
 }
 
-export function DiagnosticianReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
+function DodCoverageFold({ items, label }: { items: readonly DodCoverageItem[] | null; label: string }) {
   const { t } = useI18n();
-  const model = parseDiagnosticianReport(report, stepText);
+  const meta =
+    items === null
+      ? t("нет данных")
+      : `${items.filter((i) => i.commits.length > 0).length}/${items.length}`;
   return (
-    <div className="ds-aa-report" data-report-role="diagnostician">
-      {model.rootCause ? (
-        <div className="ds-aa-rcard" data-diag-root-cause="true">
-          <div className="ds-aa-rcard-head">
-            <b>{t("Первопричина")}</b>
-            <span className="ds-aa-rbadges">
-              {model.rootCause.source ? <span className="ds-aa-rbadge">{model.rootCause.source}</span> : null}
-              {model.rootCause.node ? <span className="ds-aa-rbadge ds-aa-mono">{model.rootCause.node}</span> : null}
-            </span>
-          </div>
-          {model.rootCause.statement ? <p className="ds-aa-rcard-text">{model.rootCause.statement}</p> : null}
-        </div>
-      ) : null}
-      {model.redTest ? (
-        <div className="ds-aa-rcard" data-diag-red-test="true">
-          <div className="ds-aa-rcard-head">
-            <b>{t("Красный тест")}</b>
-          </div>
-          <div className="ds-aa-rcard-text ds-aa-mono">
-            {model.redTest.path ? <div title={model.redTest.path}>{model.redTest.path}</div> : null}
-            {model.redTest.testId ? <div>{model.redTest.testId}</div> : null}
-          </div>
-        </div>
-      ) : null}
-      <CommitPlanCards entries={model.commitPlan} />
-      <div className="ds-aa-status-grid">
-        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
-        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
-      </div>
-      <RawReportFold text={model.rawText} />
-    </div>
-  );
-}
-
-export function VerificationReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
-  const { t } = useI18n();
-  const model = parseVerificationReport(report, stepText);
-  return (
-    <div className="ds-aa-report" data-report-role="verification">
-      <div className="ds-aa-rkpi-row">
-        <div className="ds-aa-rkpi">
-          <span>{t("Закреплённый коммит")}</span>
-          <b className="ds-aa-mono" title={model.commitSha || undefined}>
-            {model.commitSha ? model.commitSha.slice(0, 8) : "—"}
-          </b>
-        </div>
-        <div className="ds-aa-rkpi">
-          <span>{t("Проверки")}</span>
-          <b>
-            {model.passed}/{model.checks.length}
-          </b>
-        </div>
-      </div>
-      {model.checks.length ? (
-        <div className="ds-aa-fold-list" data-verification-checks="true">
-          {model.checks.map((check, idx) => (
-            <Fold
-              key={`${check.command}-${idx}`}
-              summary={check.command}
-              meta={check.result}
-            >
-              {check.evidence ? <pre className="ds-aa-stderr">{check.evidence}</pre> : <span className="ds-aa-meta">{t("Нет данных в секции")}</span>}
-            </Fold>
-          ))}
-        </div>
+    <Fold summary={label} meta={meta} data-report-section="dod">
+      {items === null ? (
+        <span className="ds-aa-meta" data-empty-kind="no-data">
+          {t("нет данных")}
+        </span>
+      ) : items.length === 0 ? (
+        <span className="ds-aa-meta" data-empty-kind="empty">
+          {t("0 пунктов")}
+        </span>
       ) : (
-        <span className="ds-aa-meta">{t("Нет проверок")}</span>
+        <div className="ds-aa-rlns">
+          {items.map((item, idx) => {
+            const covered = item.commits.length > 0;
+            return (
+              <div className="ds-aa-rln" key={`${item.dodItem}-${idx}`}>
+                <span className="ds-aa-rln-main">DoD {item.dodItem}</span>
+                <em className={`ds-aa-rln-meta ${covered ? "ds-aa-rln-good" : "ds-aa-rln-bad"}`}>
+                  {covered ? item.commits.map((c) => c.slice(0, 7)).join(", ") : item.notCovered || t("не указана")}
+                </em>
+              </div>
+            );
+          })}
+        </div>
       )}
-      <div className="ds-aa-status-grid">
-        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
-        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
-      </div>
-      <RawReportFold text={model.rawText} />
+    </Fold>
+  );
+}
+
+function CarriedClosuresFold({ items }: { items: readonly CarriedClosureItem[] | null }) {
+  const { t } = useI18n();
+  if (items === null) return null;
+  const hasOpen = items.some((i) => i.commits.length === 0);
+  return (
+    <Fold
+      summary={t("Исправления после возврата")}
+      meta={String(items.length)}
+      defaultOpen={hasOpen}
+      data-report-section="carried-closures"
+    >
+      {items.length === 0 ? (
+        <span className="ds-aa-meta" data-empty-kind="no-issues">
+          {t("нет замечаний")}
+        </span>
+      ) : (
+        <div className="ds-aa-rlns">
+          {items.map((item, idx) => {
+            const closed = item.commits.length > 0;
+            return (
+              <div className="ds-aa-rln" key={`${item.itemId}-${idx}`}>
+                <span className="ds-aa-rln-main">{item.itemId}</span>
+                <em className={`ds-aa-rln-meta ${closed ? "ds-aa-rln-good" : "ds-aa-rln-warn"}`}>
+                  {closed ? t("исправлено") : item.notClosed || t("не указана")}
+                </em>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Fold>
+  );
+}
+
+function checksMetaSummary(checks: readonly CheckItem[] | null, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  if (checks === null) return t("нет данных");
+  if (checks.length === 0) return t("0 проверок");
+  const passed = checks.filter((c) => c.result === "pass").length;
+  const failed = checks.filter((c) => c.result === "fail").length;
+  const notRun = checks.filter((c) => c.result === "not_run").length;
+  const parts: string[] = [];
+  if (passed > 0) parts.push(t("{count} пройдено", { count: passed }));
+  if (failed > 0) parts.push(t("{count} сбой", { count: failed }));
+  if (notRun > 0) parts.push(t("{count} не запускалась", { count: notRun }));
+  return parts.join(" · ") || String(checks.length);
+}
+
+function CheckProgressBar({ checks }: { checks: readonly CheckItem[] }) {
+  if (checks.length === 0) return null;
+  const passed = checks.filter((c) => c.result === "pass").length;
+  const failed = checks.filter((c) => c.result === "fail").length;
+  const notRun = checks.length - passed - failed;
+  const total = checks.length;
+  return (
+    <div
+      className="ds-aa-qa-bar"
+      role="img"
+      aria-label={`${passed} / ${total}`}
+      data-checks-bar="true"
+    >
+      {passed > 0 ? <i className="ds-aa-qa-seg-ok" style={{ width: `${(passed / total) * 100}%` }} /> : null}
+      {failed > 0 ? <i className="ds-aa-qa-seg-err" style={{ width: `${(failed / total) * 100}%` }} /> : null}
+      {notRun > 0 ? <i className="ds-aa-qa-seg-skip" style={{ width: `${(notRun / total) * 100}%` }} /> : null}
     </div>
   );
 }
 
-export function PublishReportBlock({
-  report,
-  branch = "",
-  prState = null,
-  prUrl = "",
-  stepText = "",
-}: {
-  report: ReportBody | null;
-  branch?: string;
-  prState?: string | null;
-  prUrl?: string;
-  stepText?: string;
-}) {
+function TermOutput({ text, check }: { text: string; check: CheckItem }) {
   const { t } = useI18n();
-  const model = parsePublishReport(report, { branch, prState, prUrl }, stepText);
-  const prFound = model.prState === "found" && Boolean(model.prUrl);
-  const checksPassed = model.checks.filter((c) => c.result === "pass").length;
+  const [copied, setCopied] = useState(false);
+  const lines = text.split("\n");
+  const copy = () => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
   return (
-    <div className="ds-aa-report" data-report-role="publish">
-      <div className="ds-aa-rkpi-row">
-        <div className="ds-aa-rkpi">
-          <span>{t("Опубликованный коммит")}</span>
-          <b className="ds-aa-mono" title={model.commitSha || undefined}>
-            {model.commitSha ? model.commitSha.slice(0, 8) : "—"}
-          </b>
-        </div>
-        <div className="ds-aa-rkpi">
-          <span>{t("Ветка")}</span>
-          <b className="ds-aa-mono">{model.branch || "—"}</b>
-        </div>
-        <div className="ds-aa-rkpi">
-          <span>{t("Проверки")}</span>
-          <b>
-            {checksPassed}/{model.checks.length}
-          </b>
-        </div>
-        {prFound ? (
-          <div className="ds-aa-rkpi">
-            <span>Pull Request</span>
-            <b>
-              <a href={model.prUrl} target="_blank" rel="noreferrer" data-publish-pr="true">
-                {model.prUrl}
-              </a>
-            </b>
+    <div className="ds-aa-term" data-term-output="true">
+      <div className="ds-aa-term-head">
+        <span className="ds-aa-term-meta">
+          {check.stage ? <span className="ds-aa-rbadge">{check.stage}</span> : null}
+          {check.exitCode !== null ? <span>exit {check.exitCode}</span> : null}
+          <span>{t("{count} строк", { count: lines.length })}</span>
+        </span>
+        <button type="button" className="ds-aa-term-copy" onClick={copy}>
+          {copied ? "✓" : t("Копировать")}
+        </button>
+      </div>
+      <pre className="ds-aa-term-body">{text}</pre>
+    </div>
+  );
+}
+
+function CheckLine({ check, worktree, autoOpenFailed = true }: { check: CheckItem; worktree: string; autoOpenFailed?: boolean }) {
+  const { t } = useI18n();
+  const displayCmd = relativeToWorktree(check.command, worktree);
+  const symbol = check.result === "pass" ? "✓" : check.result === "fail" ? "✕" : "";
+  const statusCls = check.result === "pass" ? "ds-aa-rln-good" : check.result === "fail" ? "ds-aa-rln-bad" : "";
+  const shortInlineEvidence =
+    check.evidence && !check.evidence.includes("\n") && check.evidence.length <= 72 ? check.evidence : "";
+  const hasStructuredMeta = check.exitCode !== null || check.durationSeconds !== null || check.result === "not_run";
+  const metaParts = [
+    symbol,
+    check.exitCode !== null ? `exit ${check.exitCode}` : "",
+    check.durationSeconds !== null ? formatDurationSeconds(check.durationSeconds) : "",
+    check.result === "not_run" ? t("не запускалась") : "",
+  ].filter(Boolean);
+  const right = metaParts.join(" · ") || check.result;
+  const needsFold = check.result === "fail" || (Boolean(check.evidence) && !shortInlineEvidence) || (check.result === "not_run" && Boolean(check.notRunReason));
+  const inlineNote = shortInlineEvidence && (!hasStructuredMeta || check.durationSeconds === null) ? (
+    <span className="ds-aa-rln-ev" title={check.evidence}>
+      {shortInlineEvidence}
+    </span>
+  ) : null;
+  const stageBadge = check.stage ? <span className="ds-aa-rbadge ds-aa-rbadge-inline">{check.stage}</span> : null;
+  if (!needsFold) {
+    return (
+      <div className="ds-aa-rln" data-check-result={check.result}>
+        {stageBadge}
+        <span className="ds-aa-rln-main ds-aa-mono" title={check.command}>
+          {displayCmd}
+        </span>
+        <em className={`ds-aa-rln-meta ${statusCls}`}>
+          {inlineNote}
+          <span>{right}</span>
+        </em>
+      </div>
+    );
+  }
+  return (
+    <details className="ds-aa-rln-fold" open={(autoOpenFailed && check.result === "fail") || undefined} data-check-result={check.result}>
+      <summary className="ds-aa-rln">
+        <span className="ds-aa-chev" aria-hidden="true">
+          ▸
+        </span>
+        {stageBadge}
+        <span className="ds-aa-rln-main ds-aa-mono" title={check.command}>
+          {displayCmd}
+        </span>
+        <em className={`ds-aa-rln-meta ${statusCls}`}>
+          {inlineNote}
+          <span>{right}</span>
+        </em>
+      </summary>
+      <div className="ds-aa-rln-body">
+        {check.result === "not_run" ? (
+          <div className="ds-aa-check-reason">
+            <span className="ds-aa-rstatus-label">{t("Причина")}:</span> <span>{check.notRunReason || t("не указана")}</span>
           </div>
         ) : null}
+        {check.evidence && check.evidence !== check.notRunReason ? <TermOutput text={check.evidence} check={check} /> : null}
       </div>
-      <Fold summary={t("Файлов: {count}", { count: model.changedFiles.length })} data-publish-files="true">
-        {model.changedFiles.length ? (
-          <ul className="ds-aa-rpaths">
-            {model.changedFiles.map((path) => (
-              <li key={path} title={path}>
-                <code>{path}</code>
-              </li>
+    </details>
+  );
+}
+
+function ChecksFold({
+  checks,
+  worktree,
+  title,
+  dataSection = "checks",
+}: {
+  checks: readonly CheckItem[] | null;
+  worktree: string;
+  title?: string;
+  dataSection?: string;
+}) {
+  const { t } = useI18n();
+  const hasFail = checks?.some((c) => c.result === "fail") ?? false;
+  return (
+    <Fold
+      summary={title ?? t("Проверки")}
+      meta={checksMetaSummary(checks, t)}
+      defaultOpen={hasFail}
+      className={hasFail ? "ds-aa-fold-err" : ""}
+      data-report-section={dataSection}
+    >
+      {checks === null ? (
+        <span className="ds-aa-meta" data-empty-kind="no-data">
+          {t("нет данных")}
+        </span>
+      ) : checks.length === 0 ? (
+        <span className="ds-aa-meta" data-empty-kind="empty">
+          {t("Проверки не запускались.")}
+        </span>
+      ) : (
+        <>
+          <CheckProgressBar checks={checks} />
+          <div className="ds-aa-rlns">
+            {checks.map((check, idx) => (
+              <CheckLine key={`${check.command}-${idx}`} check={check} worktree={worktree} />
             ))}
-          </ul>
+          </div>
+        </>
+      )}
+    </Fold>
+  );
+}
+
+function checkedMetaSummary(items: readonly CheckedItem[] | null, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  if (items === null) return t("нет данных");
+  if (items.length === 0) return t("0 пунктов");
+  const met = items.filter((i) => i.status === "met" || i.status === "pass").length;
+  const hasStatus = items.some((i) => Boolean(i.status));
+  return hasStatus ? `${met} из ${items.length}` : t("{count} пунктов", { count: items.length });
+}
+
+function CheckedItemsFold({ items, title }: { items: readonly CheckedItem[] | null; title?: string }) {
+  const { t } = useI18n();
+  const hasUnmet = items?.some((item) => item.status === "unmet" || item.status === "fail") ?? false;
+  return (
+    <Fold
+      summary={title ?? t("Что проверено")}
+      meta={checkedMetaSummary(items, t)}
+      defaultOpen={hasUnmet}
+      className={hasUnmet ? "ds-aa-fold-err" : ""}
+      data-report-section="checked"
+    >
+      {items === null ? (
+        <span className="ds-aa-meta" data-empty-kind="no-data">
+          {t("нет данных")}
+        </span>
+      ) : items.length === 0 ? (
+        <span className="ds-aa-meta" data-empty-kind="empty">
+          {t("Список проверенных пунктов пуст.")}
+        </span>
+      ) : (
+        <div className="ds-aa-rlns">
+          {items.map((item, idx) => {
+            const isFailed = item.status === "unmet" || item.status === "fail";
+            const isMet = item.status === "met" || item.status === "pass";
+            const mark = isMet ? "✓" : isFailed ? "✕" : item.status || "";
+            const cls = isMet ? "ds-aa-rln-good" : isFailed ? "ds-aa-rln-bad" : "";
+            return (
+              <details className="ds-aa-rln-fold" key={`${item.title}-${idx}`} open={isFailed || undefined} data-checked-status={item.status || "none"}>
+                <summary className="ds-aa-rln">
+                  <span className="ds-aa-chev" aria-hidden="true">
+                    ▸
+                  </span>
+                  <span className="ds-aa-rln-main ds-aa-checked-title" title={item.title}>
+                    {item.title}
+                  </span>
+                  {mark ? <em className={`ds-aa-rln-meta ${cls}`}>{mark}</em> : null}
+                </summary>
+                <div className="ds-aa-rln-body">
+                  {item.unverifiedReason ? (
+                    <div className="ds-aa-check-reason">
+                      <span className="ds-aa-rstatus-label">{t("Причина")}:</span> <span>{item.unverifiedReason}</span>
+                    </div>
+                  ) : null}
+                  {item.details ? <p className="ds-aa-ftext">{item.details}</p> : <span className="ds-aa-meta">{t("нет данных")}</span>}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      )}
+    </Fold>
+  );
+}
+
+function findingsMetaSummary(findings: readonly ReviewFindingItem[] | null, t: (key: string) => string): string {
+  if (findings === null) return t("нет данных");
+  if (findings.length === 0) return t("нет замечаний");
+  const blockers = findings.filter((f) => f.severity === "blocker").length;
+  const warnings = findings.filter((f) => f.severity === "warning").length;
+  const infos = findings.filter((f) => f.severity === "info").length;
+  const labels: string[] = [];
+  if (blockers) labels.push(blockers > 1 ? `${blockers} blocker` : "blocker");
+  if (warnings) labels.push(warnings > 1 ? `${warnings} warning` : "warning");
+  if (infos) labels.push("info");
+  return `${findings.length} · ${labels.join(", ")}`;
+}
+
+function FindingsFold({ findings, worktree }: { findings: readonly ReviewFindingItem[] | null; worktree: string }) {
+  const { t } = useI18n();
+  const hasBlocker = findings?.some((f) => f.severity === "blocker") ?? false;
+  return (
+    <Fold
+      summary={t("Находки")}
+      meta={findingsMetaSummary(findings, t)}
+      defaultOpen={hasBlocker}
+      className={hasBlocker ? "ds-aa-fold-err" : ""}
+      data-report-section="findings"
+    >
+      {findings === null ? (
+        <span className="ds-aa-meta" data-empty-kind="no-data">
+          {t("нет данных")}
+        </span>
+      ) : findings.length === 0 ? (
+        <span className="ds-aa-meta" data-empty-kind="no-issues">
+          {t("нет замечаний")}
+        </span>
+      ) : (
+        <div className="ds-aa-findings">
+          {findings.map((finding, idx) => {
+            const relFile = finding.file ? relativeToWorktree(finding.file, worktree) : "";
+            const fullLoc = relFile ? (finding.line !== null ? `${relFile}:${finding.line}` : relFile) : "";
+            return (
+              <div className="ds-aa-finding" key={idx} data-severity={finding.severity} data-axis={finding.axis}>
+                <div className="ds-aa-finding-head">
+                  <span className={`ds-aa-fsev ds-aa-fsev-${finding.severity}`}>{finding.severity}</span>
+                  <span className="ds-aa-rbadge">{finding.axis}</span>
+                  {fullLoc ? (
+                    <code className="ds-aa-floc" title={finding.file + (finding.line !== null ? `:${finding.line}` : "")}>
+                      {fullLoc}
+                    </code>
+                  ) : null}
+                </div>
+                <p className="ds-aa-ftext">{finding.summary}</p>
+                {finding.evidence && finding.evidence !== finding.summary ? (
+                  <p className="ds-aa-fevidence">{finding.evidence}</p>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Fold>
+  );
+}
+
+function SummaryCard({
+  model,
+  badges,
+  extraFlags,
+  hideRisks = false,
+  children,
+}: {
+  model: UnifiedReportModel;
+  badges: ReactNode;
+  extraFlags?: ReactNode;
+  hideRisks?: boolean;
+  children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="ds-aa-rcard ds-aa-report-summary" aria-label={t("Вывод")} data-report-section="summary">
+      <div className="ds-aa-rcard-head">
+        <b>{t("Вывод")}</b>
+        {model.qaArtifact ? (
+          <a className="ds-aa-rbadge ds-aa-mono ds-aa-qa-artifact" href="#/reports" title={model.qaArtifact.path} data-qa-artifact={model.qaArtifact.sha256}>
+            sha256:{model.qaArtifact.sha256.slice(0, 12)}
+          </a>
+        ) : null}
+        {model.prUrl ? (
+          <a className="ds-aa-rbadge ds-aa-qa-artifact" href={model.prUrl} target="_blank" rel="noreferrer" data-publish-pr="true">
+            PR
+          </a>
+        ) : null}
+      </div>
+      <div className="ds-aa-rbadges" data-report-badges="true">
+        {badges}
+      </div>
+      <div className="ds-aa-rnext" data-report-next="true">
+        <span className="ds-aa-rnext-label">{t("Следующий шаг")}:</span>{" "}
+        <span className={model.nextAction ? "ds-aa-rnext-text" : "ds-aa-meta"}>{model.nextAction || t("нет данных")}</span>
+      </div>
+      <StatusRow
+        risks={hideRisks ? undefined : model.risks}
+        blockers={model.blockers}
+        prohibitedChanges={model.prohibitedChanges}
+        extraFlags={extraFlags}
+      />
+      {children}
+    </section>
+  );
+}
+
+function ArchitectView({ model, worktree }: { model: UnifiedReportModel; worktree: string }) {
+  const { t } = useI18n();
+  const riskBadge =
+    model.risks.status === "missing"
+      ? t("нет данных")
+      : model.risks.status === "none"
+        ? "0"
+        : "1";
+  return (
+    <>
+      <SummaryCard
+        model={model}
+        hideRisks
+        badges={
+          <>
+            <span className={verdictBadgeClass(model.verdict)} data-report-verdict={model.verdict || "missing"}>
+              {model.verdict ? `${verdictSymbol(model.verdict)}${model.verdict}` : t("нет данных")}
+            </span>
+            <span className="ds-aa-rbadge" data-report-badge="plan-commits">
+              {t("коммитов в плане: {count}", { count: model.commitPlan.length })}
+            </span>
+            {model.dod ? (
+              <span className="ds-aa-rbadge" data-report-badge="dod">
+                {t("критериев DoD: {count}", { count: model.dod.total })}
+              </span>
+            ) : null}
+            <span className="ds-aa-rbadge" data-report-badge="risks">
+              {t("рисков: {value}", { value: riskBadge })}
+            </span>
+          </>
+        }
+      />
+      <CommitPlanFold entries={model.commitPlan} worktree={worktree} defaultOpen />
+      <CheckedItemsFold items={model.checkedItems} title={t("Критерии готовности (DoD)")} />
+      <Fold summary={t("Границы изменений")} meta="allowed / prohibited" data-report-section="boundaries">
+        <div className="ds-aa-rlns">
+          <div className="ds-aa-rln">
+            <span className="ds-aa-rln-main">{t("Расширение scope")}</span>
+            <em className="ds-aa-rln-meta ds-aa-mono">
+              {model.scopeExtensionPaths === null
+                ? t("нет данных")
+                : model.scopeExtensionPaths.length === 0
+                  ? t("нет")
+                  : model.scopeExtensionPaths.join(", ")}
+            </em>
+          </div>
+          <div className="ds-aa-rln">
+            <span className="ds-aa-rln-main">{t("Запрещённые изменения")}</span>
+            <em className={`ds-aa-rln-meta ${model.prohibitedChanges.status === "present" ? "ds-aa-rln-bad" : ""}`}>
+              {model.prohibitedChanges.status === "missing"
+                ? t("нет данных")
+                : model.prohibitedChanges.status === "none"
+                  ? t("нет")
+                  : model.prohibitedChanges.details || t("есть")}
+            </em>
+          </div>
+        </div>
+      </Fold>
+      <Fold
+        summary={t("Риски")}
+        meta={model.risks.status === "missing" ? t("нет данных") : model.risks.status === "none" ? t("нет") : "1"}
+        defaultOpen={model.risks.status === "present"}
+        data-report-section="risks"
+      >
+        <span className={model.risks.status === "present" ? "ds-aa-ftext" : "ds-aa-meta"}>
+          {model.risks.status === "missing"
+            ? t("нет данных")
+            : model.risks.status === "none"
+              ? t("нет замечаний")
+              : model.risks.details}
+        </span>
+      </Fold>
+      <ChecksFold checks={model.checks} worktree={worktree} />
+    </>
+  );
+}
+
+function DeveloperView({ model, worktree }: { model: UnifiedReportModel; worktree: string }) {
+  const { t } = useI18n();
+  const deviationFlag = (
+    <span className="ds-aa-rstatus-item" data-status-field="deviation">
+      <span className="ds-aa-rstatus-label">{t("Отклонения от плана")}</span>
+      <i className={`ds-dot ${model.divergenceJustification ? "ds-dot-warn" : ""}`.trim()} aria-hidden="true" />
+      <span className={model.divergenceJustification ? "ds-aa-rstatus-val" : "ds-aa-meta"}>
+        {model.divergenceJustification ? "1" : t("нет данных")}
+      </span>
+    </span>
+  );
+  return (
+    <>
+      <SummaryCard
+        model={model}
+        extraFlags={deviationFlag}
+        badges={
+          <>
+            <span className={verdictBadgeClass(model.verdict)} data-report-verdict={model.verdict || "missing"}>
+              {model.verdict ? `${verdictSymbol(model.verdict)}${model.verdict}` : t("нет данных")}
+            </span>
+            {model.scope ? (
+              <>
+                <span className="ds-aa-rbadge" data-report-badge="commits">
+                  {t("коммитов: {count}", { count: model.scope.commits ?? 0 })}
+                </span>
+                <span className="ds-aa-rbadge" data-report-badge="files">
+                  {t("файлов: {count}", { count: model.scope.files })}
+                </span>
+              </>
+            ) : null}
+            <span className="ds-aa-rbadge" data-report-badge="dod">
+              DoD: {model.dod ? `${model.dod.done}/${model.dod.total}` : t("нет данных")}
+            </span>
+          </>
+        }
+      />
+      <DeveloperCommitsFold commits={model.developerCommits} worktree={worktree} defaultOpen />
+      <ChecksFold checks={model.checks} worktree={worktree} title={t("Локальные проверки")} />
+      <DodCoverageFold items={model.dodCoverage} label={t("Критерии готовности (DoD)")} />
+      {model.divergenceJustification ? (
+        <Fold summary={t("Отклонения от плана")} meta="1" data-report-section="deviation">
+          <p className="ds-aa-ftext">{model.divergenceJustification}</p>
+        </Fold>
+      ) : null}
+      <CarriedClosuresFold items={model.carriedClosures} />
+    </>
+  );
+}
+
+function QaView({ model, worktree }: { model: UnifiedReportModel; worktree: string }) {
+  const { t } = useI18n();
+  const failed = model.checks ? model.checks.filter((c) => c.result === "fail") : null;
+  const passed = model.checks ? model.checks.filter((c) => c.result === "pass") : null;
+  const notRun = model.checks ? model.checks.filter((c) => c.result === "not_run") : null;
+  return (
+    <>
+      <SummaryCard
+        model={model}
+        badges={
+          <>
+            <span className={verdictBadgeClass(model.verdict)} data-report-verdict={model.verdict || "missing"}>
+              {model.verdict ? `${verdictSymbol(model.verdict)}${model.verdict}` : t("нет данных")}
+            </span>
+            <span className="ds-aa-rbadge" data-report-badge="checks-total">
+              {t("проверок: {value}", { value: model.checks === null ? t("нет данных") : String(model.checks.length) })}
+            </span>
+            {failed && failed.length > 0 ? (
+              <span className="ds-aa-rbadge ds-aa-tone-err" data-report-badge="checks-failed">
+                {t("провалено: {count}", { count: failed.length })}
+              </span>
+            ) : null}
+            {model.dod ? (
+              <span className="ds-aa-rbadge" data-report-badge="dod">
+                DoD: {model.dod.done}/{model.dod.total}
+              </span>
+            ) : null}
+          </>
+        }
+      >
+        {model.checks && model.checks.length > 0 ? <CheckProgressBar checks={model.checks} /> : null}
+        {model.qaDiagnosis ? (
+          <div className="ds-aa-rcard-sub" data-qa-diagnosis="true">
+            <div className="ds-aa-rcard-head">
+              <b>{t("Диагностика сбоя")}</b>
+              <span className="ds-aa-rbadges">
+                {model.qaDiagnosis.category ? <span className="ds-aa-rbadge">{model.qaDiagnosis.category}</span> : null}
+                {model.qaDiagnosis.signals.map((signal) => (
+                  <span className="ds-aa-rbadge" key={signal}>
+                    {signal}
+                  </span>
+                ))}
+              </span>
+            </div>
+            {model.qaDiagnosis.basis ? <p className="ds-aa-rcard-text">{model.qaDiagnosis.basis}</p> : null}
+          </div>
+        ) : null}
+      </SummaryCard>
+      {failed && failed.length > 0 ? (
+        <Fold summary={t("Провалено")} meta={String(failed.length)} defaultOpen className="ds-aa-fold-err" data-report-section="failed-checks">
+          <div className="ds-aa-rlns">
+            {failed.map((check, idx) => (
+              <CheckLine key={`${check.command}-${idx}`} check={check} worktree={worktree} autoOpenFailed />
+            ))}
+          </div>
+        </Fold>
+      ) : null}
+      <Fold
+        summary={t("Пройдено")}
+        meta={passed === null ? t("нет данных") : String(passed.length)}
+        data-report-section="checks"
+      >
+        {passed === null ? (
+          <span className="ds-aa-meta" data-empty-kind="no-data">
+            {t("нет данных")}
+          </span>
+        ) : passed.length === 0 ? (
+          <span className="ds-aa-meta" data-empty-kind="empty">
+            {t("0 проверок")}
+          </span>
         ) : (
-          <span className="ds-aa-meta">{t("Нет ожидаемых путей")}</span>
+          <div className="ds-aa-rlns">
+            {passed.map((check, idx) => (
+              <CheckLine key={`${check.command}-${idx}`} check={check} worktree={worktree} />
+            ))}
+          </div>
         )}
       </Fold>
-      <div className="ds-aa-status-grid">
-        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
-        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
-      </div>
-      <RawReportFold text={model.rawText} />
-    </div>
+      {notRun && notRun.length > 0 ? (
+        <Fold summary={t("Не запускалось")} meta={String(notRun.length)} data-report-section="not-run-checks">
+          <div className="ds-aa-rlns">
+            {notRun.map((check, idx) => (
+              <CheckLine key={`${check.command}-${idx}`} check={check} worktree={worktree} />
+            ))}
+          </div>
+        </Fold>
+      ) : null}
+      <CheckedItemsFold items={model.checkedItems} title={t("Критерии готовности (DoD)")} />
+      <FindingsFold findings={model.findings} worktree={worktree} />
+    </>
+  );
+}
+
+function ReviewOrGenericView({ model, worktree }: { model: UnifiedReportModel; worktree: string }) {
+  const { t } = useI18n();
+  const isReview = model.role === "code-review" || model.standardsSeverity !== null || model.specSeverity !== null;
+  return (
+    <>
+      <SummaryCard
+        model={model}
+        badges={
+          <>
+            <span className={verdictBadgeClass(model.verdict)} data-report-verdict={model.verdict || "missing"}>
+              {model.verdict ? `${verdictSymbol(model.verdict)}${model.verdict}` : t("нет данных")}
+            </span>
+            {isReview ? (
+              <>
+                <span className="ds-aa-rbadge" data-report-badge="standards">
+                  standards: {model.standardsSeverity ?? t("нет данных")}
+                </span>
+                <span className="ds-aa-rbadge" data-report-badge="spec">
+                  spec: {model.specSeverity ?? t("нет данных")}
+                </span>
+              </>
+            ) : null}
+            {model.dod ? (
+              <span className="ds-aa-rbadge" data-report-badge="dod">
+                DoD: {model.dod.done}/{model.dod.total}
+              </span>
+            ) : isReview ? (
+              <span className="ds-aa-rbadge" data-report-badge="dod">
+                DoD: {t("нет данных")}
+              </span>
+            ) : null}
+            {model.scope ? (
+              <span className="ds-aa-rbadge" data-report-badge="scope">
+                {model.scope.commits !== null
+                  ? t("{commits} коммитов · {files} файлов", { commits: model.scope.commits, files: model.scope.files })
+                  : t("{files} файлов", { files: model.scope.files })}
+              </span>
+            ) : null}
+            {model.commitSha && !isReview ? (
+              <span className="ds-aa-rbadge ds-aa-mono" title={model.commitSha}>
+                {model.commitSha.slice(0, 7)}
+              </span>
+            ) : null}
+          </>
+        }
+      >
+        {model.rootCause ? (
+          <div className="ds-aa-rcard-sub" data-diag-root-cause="true">
+            <div className="ds-aa-rcard-head">
+              <b>{t("Первопричина")}</b>
+              <span className="ds-aa-rbadges">
+                {model.rootCause.source ? <span className="ds-aa-rbadge">{model.rootCause.source}</span> : null}
+                {model.rootCause.node ? <span className="ds-aa-rbadge ds-aa-mono">{model.rootCause.node}</span> : null}
+              </span>
+            </div>
+            {model.rootCause.statement ? <p className="ds-aa-rcard-text">{model.rootCause.statement}</p> : null}
+          </div>
+        ) : null}
+        {model.redTest ? (
+          <div className="ds-aa-rcard-sub" data-diag-red-test="true">
+            <div className="ds-aa-rcard-head">
+              <b>{t("Красный тест")}</b>
+            </div>
+            <div className="ds-aa-rcard-text ds-aa-mono">
+              {model.redTest.path ? <div title={model.redTest.path}>{relativeToWorktree(model.redTest.path, worktree)}</div> : null}
+              {model.redTest.testId ? <div>{model.redTest.testId}</div> : null}
+            </div>
+          </div>
+        ) : null}
+      </SummaryCard>
+      {model.role === "diagnostician" ? <CommitPlanFold entries={model.commitPlan} worktree={worktree} defaultOpen /> : null}
+      {(model.role === "publish" || model.role === "verification") && model.developerCommits !== null ? (
+        <DeveloperCommitsFold commits={model.developerCommits} worktree={worktree} defaultOpen={false} />
+      ) : null}
+      <ChecksFold checks={model.checks} worktree={worktree} />
+      <CheckedItemsFold items={model.checkedItems} />
+      <FindingsFold findings={model.findings} worktree={worktree} />
+    </>
   );
 }
 
@@ -605,58 +999,33 @@ export function ReportBlock({
   role,
   purpose,
   report,
-  stepText,
   commits = null,
   session = null,
-  steps = [],
   prState = null,
   prUrl = "",
+  worktree = "",
 }: {
   role: string;
   purpose?: string | null;
   report: ReportBody | null;
-  stepText: string;
   commits?: BatchCommits | null;
   session?: Pick<RosterDispatch, "dispatch_id" | "branch"> | null;
-  steps?: readonly WorkerStepItem[];
   prState?: string | null;
   prUrl?: string;
+  worktree?: string;
 }) {
-  const normalized = normalizeReportRole(role, purpose);
-  // Keep direct step text visible while reports.report is not loaded or returned not_found.
-  if (!report) {
-    return (
-      <div className="ds-aa-report ds-aa-report-plain" data-report-role={normalized ?? role}>
-        <div className="ds-aa-step-text">
-          <Markdown text={stepText} breaks />
-        </div>
-      </div>
-    );
-  }
-  if (normalized === "architect") {
-    return <ArchitectReportBlock report={report} stepText={stepText} />;
-  }
-  if (normalized === "developer") {
-    return <DeveloperReportBlock report={report} commits={commits} session={session} stepText={stepText} />;
-  }
-  if (normalized === "code-review") {
-    return <ReviewReportBlock report={report} stepText={stepText} />;
-  }
-  if (normalized === "qa") {
-    return <QaReportBlock report={report} steps={steps} stepText={stepText} />;
-  }
-  if (normalized === "diagnostician") {
-    return <DiagnosticianReportBlock report={report} stepText={stepText} />;
-  }
-  if (normalized === "verification") {
-    return <VerificationReportBlock report={report} stepText={stepText} />;
-  }
-  if (normalized === "publish") {
-    return <PublishReportBlock report={report} branch={session?.branch} prState={prState} prUrl={prUrl} stepText={stepText} />;
-  }
+  const model = parseUnifiedReport(role, purpose, report, { commits, session, prState, prUrl });
   return (
-    <div className="ds-aa-report" data-report-role={normalized ?? role}>
-      <RawReportFold text={rawReportText(report, stepText)} />
+    <div className="ds-aa-report" data-report-role={model.role ?? role} data-report-loaded={report ? "true" : "false"}>
+      {model.role === "architect" ? (
+        <ArchitectView model={model} worktree={worktree} />
+      ) : model.role === "developer" ? (
+        <DeveloperView model={model} worktree={worktree} />
+      ) : model.role === "qa" ? (
+        <QaView model={model} worktree={worktree} />
+      ) : (
+        <ReviewOrGenericView model={model} worktree={worktree} />
+      )}
     </div>
   );
 }

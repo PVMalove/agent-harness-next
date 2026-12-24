@@ -3,14 +3,22 @@
    the container engine inventory. Every fact is a field of harness.overview; the container rows
    of the cleanup plans come from harness.maintenance. */
 import type { ReactNode } from "react";
-import { Loading, Panel } from "../ds";
+import { Panel } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import type { HarnessOverview, MaintenanceView } from "../ws/screens";
 import { Pill, UsageTiles } from "./OverviewTab";
 import type { Tone } from "./model";
 
-const INTEGRATION_ICONS: Readonly<Record<string, string>> = { "Claude Code": "terminal", Codex: "command", GitHub: "github-mark", GitLab: "gitlab-mark", Local: "folder" };
+const INTEGRATION_ICONS: Readonly<Record<string, string>> = {
+  "Claude Code": "terminal",
+  Codex: "command",
+  Gemini: "terminal",
+  Antigravity: "runtime",
+  GitHub: "github-mark",
+  GitLab: "gitlab-mark",
+  Local: "folder",
+};
 const STATUS_TONES: Readonly<Record<string, Tone>> = { current: "ok", outdated: "warn", missing: "err", unknown: "idle" };
 const CONTAINER_KINDS = /container|network|volume|image/;
 
@@ -42,11 +50,12 @@ function RuntimePanel({ overview }: { overview: HarnessOverview | null }) {
       title={t("Runtime store и Audit chain")}
       meta={store ? <Pill tone="ok">{store.authority}</Pill> : <Pill tone="idle">{t("нет данных")}</Pill>}
     >
-      {!overview ? <Loading label={t("Состояние харнесса загружается…")} /> : (
+      {!overview ? <p className="ds-hx-faint">{t("нет данных")}</p> : (
         <>
           <dl className="ds-hx-kv">
             <Kv label="Authority">{store?.authority ?? t("нет данных")}</Kv>
-            <Kv label="Schema">{store?.schema != null ? `v${store.schema}` : t("нет данных")}</Kv>
+            <Kv label="Ledger format">{store?.schema != null ? `v${store.schema}` : t("нет данных")}</Kv>
+            <Kv label="DB schema" faint={store?.db_schema == null}>{store?.db_schema != null ? `v${store.db_schema}` : t("нет данных")}</Kv>
             <Kv label="Generation">{store?.generation ?? t("нет данных")}</Kv>
             <Kv label="Audit records">{store?.audit_records ?? t("нет данных")}</Kv>
             <Kv label="Cutover" faint={cutover === null}>{cutover ?? t("нет данных")}</Kv>
@@ -151,7 +160,7 @@ function ContainersPanel({ overview, maintenance, onPlan }: { overview: HarnessO
         ? <Pill tone="ok">{t("daemon отвечает")}</Pill>
         : <Pill tone="err">{t("daemon не отвечает")}</Pill>)}<span className="ds-hx-mono ds-hx-faint" id="harness-engine-line">{line}</span></>}
       label={t("Движок контейнеров")}
-      meta={<span className="ds-hx-mono" id="harness-container-plan">{planned === null ? <Loading inline label={t("План обслуживания загружается…")} /> : t("очистка контейнеров: {count} в плане soft/hard", { count: planned })}</span>}
+      meta={<span className="ds-hx-mono" id="harness-container-plan">{planned === null ? <span className="ds-hx-faint">{t("План обслуживания загружается…")}</span> : t("очистка контейнеров: {count} в плане soft/hard", { count: planned })}</span>}
     >
       {engine && (
         <dl className="ds-hx-kv ds-hx-kv-4" id="harness-engine">

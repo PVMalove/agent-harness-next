@@ -57,6 +57,7 @@ function useSectionCommands(): CommandDescriptor[] | null {
 interface ProfilesRead {
   data: SkillProfilesSnapshot | null;
   error: string | null;
+  loading: boolean;
 }
 
 /** Reads skill_profiles.snapshot and hands it to the route. The route mounts it only after
@@ -67,7 +68,7 @@ function SkillProfilesSource({ onRead, refresher }: { onRead: (read: ProfilesRea
   const screen = useScreen({ type: "skill_profiles.snapshot" }, parseSkillProfiles);
   refresher.current = () => screen.refresh(true);
   const error = screen.error ? screen.error.message || screen.error.code : null;
-  useEffect(() => onRead({ data: screen.data, error }), [screen.data, error]);
+  useEffect(() => onRead({ data: screen.data, error, loading: screen.loading }), [screen.data, error, screen.loading]);
   return null;
 }
 
@@ -152,7 +153,7 @@ function Settings({ facts, profiles, profilesError, store, commands, run }: {
 export function Configuration() {
   const { t } = useI18n();
   const screen = useScreen({ type: "configuration.snapshot" }, parseConfiguration);
-  const [profiles, setProfiles] = useState<ProfilesRead>({ data: null, error: null });
+  const [profiles, setProfiles] = useState<ProfilesRead>({ data: null, error: null, loading: false });
   const reloadProfiles = useRef<(() => void) | null>(null);
   const profilesStale = useRef(false);
   const commands = useSectionCommands();
@@ -191,7 +192,7 @@ export function Configuration() {
                 {t("Снимок {age} с назад", { age: Math.round(screen.ageSeconds ?? 0) })}
               </span>
             )}
-            <RefreshButton id="configuration-refresh" className="ds-btn" onClick={refresh}>
+            <RefreshButton id="configuration-refresh" className="ds-btn" loading={screen.loading || profiles.loading} onClick={refresh}>
               {" "}{t("Проверить")}
             </RefreshButton>
             <button className="ds-btn" type="button" disabled={!facts} onClick={exportConfigs}>

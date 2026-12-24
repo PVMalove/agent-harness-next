@@ -52,6 +52,7 @@ def test_the_store_facts_and_the_target_schema_round_trip_through_their_payload(
         "cutover_at": None,
         "reason": "",
         "start_command": "",
+        "db_schema": None,
     }
     assert UpdateHarnessFacts.from_payload(payload) == sut
 

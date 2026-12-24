@@ -34,6 +34,8 @@ const UNAVAILABLE = { ...COMMANDS[0], command_id: "verify", title: "Полная
 const INTEGRATIONS = [
   { name: "Claude Code", kind: "runtime", status: "current", cli: true, detail: ".harness/adapters/claude/settings.json" },
   { name: "Codex", kind: "runtime", status: "outdated", cli: false, detail: ".harness/adapters/codex/config.toml" },
+  { name: "Gemini", kind: "runtime", status: "current", cli: true, detail: ".harness/adapters/gemini_worker.py" },
+  { name: "Antigravity", kind: "runtime", status: "current", cli: true, detail: ".harness/adapters/antigravity_worker.py" },
   { name: "GitHub", kind: "tracker", status: "current", cli: true, detail: "github.com/owner/repo" },
 ];
 const ADAPTERS = [
@@ -78,6 +80,31 @@ const open = (name: RegExp) => act(() => fireEvent.click(screen.getByRole("tab",
 describe("the Harness route (v4 R10)", () => {
   beforeEach(() => FakeSocket.reset());
 
+  test("shows a single mascot loader while loading harness.overview and requests job.catalog once", () => {
+    window.location.hash = "#/harness";
+    const client = createConsoleClient({
+      url: "ws://127.0.0.1:1/ws",
+      WebSocket: FakeSocket,
+      timers: new ManualClock(),
+      probeHealth: async () => false,
+    });
+    render(
+      <LanguageProvider>
+        <App client={client} />
+      </LanguageProvider>,
+    );
+    const socket = FakeSocket.last;
+    act(() => socket.open());
+    expect(document.querySelectorAll("[data-loading]")).toHaveLength(1);
+    expect(document.querySelectorAll(".ds-loading-mascot")).toHaveLength(1);
+    expect(document.getElementById("harness-loading")).not.toBeNull();
+    expect(socket.sent.filter((body) => body.type === "job.catalog")).toHaveLength(1);
+
+    act(() => answerHarness(socket));
+    expect(document.getElementById("harness-loading")).toBeNull();
+    expect(socket.sent.filter((body) => body.type === "job.catalog")).toHaveLength(1);
+  });
+
   test("summary cards, three pill tabs and the overview islands from harness.overview", () => {
     const { socket } = renderHarness({ ...HARNESS_OVERVIEW, integrations: INTEGRATIONS, adapters: ADAPTERS });
     expect(socket.request("harness.overview")).toMatchObject({ force: false });
@@ -91,7 +118,7 @@ describe("the Harness route (v4 R10)", () => {
     ]);
     expect($("#harness-installed").textContent).toBe("2.0.0");
     expect($("#harness-kpi-package").textContent).toContain("доступно 2.0.1");
-    expect($("#harness-kpi-store").textContent).toContain("schema 3");
+    expect($("#harness-kpi-store").textContent).toContain("ledger v3");
     expect($("#harness-kpi-cleanup").textContent).toContain("2.0 KiB");
     expect($("#harness-kpi-cleanup").textContent).toContain("hard +2.0 KiB · 2 wt");
     expect(screen.getAllByRole("tab").map((tab) => tab.querySelector(".ds-pipe-label")?.textContent)).toEqual([
@@ -113,6 +140,27 @@ describe("the Harness route (v4 R10)", () => {
     ]);
     expect(loop.querySelector("svg")?.getAttribute("aria-label")).toContain("Audit chain: 12 записей");
     expect(loop.textContent).toContain("cutover не выполнен");
+  });
+
+  test("runtime-store distinguishes ledger format v4 from runtime.db schema v9", () => {
+    renderHarness({
+      ...HARNESS_OVERVIEW,
+      store: { ...HARNESS_OVERVIEW.store!, authority: "runtime-store", schema: 4, db_schema: 9, cutover_at: "2026-11-05T10:00:00Z" },
+      integrations: INTEGRATIONS,
+      adapters: ADAPTERS,
+    });
+    expect($("#harness-kpi-store").textContent).toContain("DB v9");
+    expect($("#harness-kpi-store").textContent).toContain("ledger v4");
+    expect($("#harness-loop").textContent).toContain("DB v9 · ledger v4");
+    open(/Инфраструктура/);
+    const cells = Object.fromEntries(
+      [...$("#harness-runtime").querySelectorAll(".ds-hx-kv-cell")].map((cell) => [
+        cell.querySelector("dt")?.textContent,
+        cell.querySelector("dd")?.textContent,
+      ]),
+    );
+    expect(cells["Ledger format"]).toBe("v4");
+    expect(cells["DB schema"]).toBe("v9");
   });
 
   test("the attention signals lead to the command, the update screen and the adapters", () => {
@@ -239,14 +287,16 @@ describe("the Harness route (v4 R10)", () => {
     const cells = Object.fromEntries([...runtime.querySelectorAll(".ds-hx-kv-cell")].map((cell) => [cell.querySelector("dt")?.textContent, cell.querySelector("dd")?.textContent]));
     expect(cells).toEqual({
       Authority: "file-ledger",
-      Schema: "v3",
+      "Ledger format": "v3",
+      "DB schema": "нет данных",
       Generation: "generation-1",
       "Audit records": "12",
       Cutover: "не выполнен",
       "Runtime revision": "41 · работает",
     });
     const adapters = [...document.querySelectorAll("#harness-adapters [data-adapter]")];
-    expect(adapters.map((card) => card.querySelector("svg")?.getAttribute("data-icon"))).toEqual(["terminal", "command", "github-mark"]);
+    expect(adapters.map((card) => card.getAttribute("data-adapter"))).toEqual(["Claude Code", "Codex", "Gemini", "Antigravity", "GitHub"]);
+    expect(adapters.map((card) => card.querySelector("svg")?.getAttribute("data-icon"))).toEqual(["terminal", "command", "terminal", "runtime", "github-mark"]);
     expect(adapters[1]?.textContent).toContain("CLI не найден");
     expect(adapters[1]?.textContent).toContain("locally changed adapter");
     expect([...document.querySelectorAll("#harness-adapters [data-adapter-file] .ds-hx-pill")].map((pill) => pill.textContent)).toEqual(["Актуально", "Устарело"]);

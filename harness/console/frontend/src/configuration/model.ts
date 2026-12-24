@@ -85,6 +85,8 @@ export function keyPolicies(params: readonly WizardParam[]): WizardParam[] {
 const ADAPTER_NAMES: Readonly<Record<string, string>> = {
   claude_worker: "Claude Code",
   codex_worker: "Codex CLI",
+  gemini_worker: "Gemini CLI",
+  antigravity_worker: "Antigravity CLI",
   worker_write_probe: "Worker Write Probe",
 };
 

@@ -23,7 +23,6 @@ from harness.repo_map.change_impact import (
     TicketDiffSelection,
     TicketImpactSelection,
     compute_change_impact,
-    expected_diff_selection,
     ticket_diff_selection,
     ticket_impact_selection,
 )
@@ -401,19 +400,18 @@ def build_expected_plan(
     repo_map_policy: RepoMapPolicy | None = None,
     runtime_images: Mapping[str, str | None] | None = None,
 ) -> JsonObject:
-    """The ticket-diff plan of a first developer: the tests of the diff it is expected to make.
+    """The ticket-diff plan of a first developer: committed ``base..snapshot`` tests only.
 
-    A first developer has no diff of its own yet, so the plan selects from ``base..snapshot`` plus
-    the batch's ``expected_files`` (issue #1292), with the same rules as a ticket-diff plan
-    (ADR 0023, section 7). The caller builds it only when ``ticket_diff_active`` holds.
+    A first developer has no diff of its own yet, so the plan selects tests strictly from
+    ``base..snapshot`` and never guesses tests from ``expected_files`` (issue #1617); static
+    policy stages still apply, and ``diff_source`` preserves ``expected_files`` for traceability.
+    The caller builds it only when ``ticket_diff_active`` holds.
     """
     threshold = cast(int, policy["max_related_tests"])
     impact = compute_change_impact(
         repo, base, snapshot, policy=repo_map_policy, max_related_tests=threshold
     )
-    selection = expected_diff_selection(
-        repo, base, snapshot, expected_files, policy=repo_map_policy
-    )
+    selection = ticket_diff_selection(repo, base, snapshot, policy=repo_map_policy)
     plan = _ticket_diff_plan(
         policy,
         impact,

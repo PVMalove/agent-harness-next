@@ -78,7 +78,7 @@ function ProjectList({ candidates, shown, onSelect, copied, onCopy }: { candidat
               setChecked("");
             }}
           />
-          <RefreshButton className="ds-btn ds-btn-sm" onClick={() => setChecked(t(pathStatus(path)))}>
+          <RefreshButton className="ds-btn ds-btn-sm" loading={false} onClick={() => setChecked(t(pathStatus(path)))}>
             {" "}{t("Проверить")}
           </RefreshButton>
         </div>

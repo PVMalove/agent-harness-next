@@ -47,17 +47,21 @@ def _which(found: set[str]) -> Callable[[str], str | None]:
 ADAPTERS: list[dict[str, object]] = [
     {"path": ".harness/adapters/claude_worker.py", "status": "current", "problem": None},
     {"path": ".harness/adapters/codex_worker.py", "status": "outdated", "problem": None},
+    {"path": ".harness/adapters/gemini_worker.py", "status": "current", "problem": None},
+    {"path": ".harness/adapters/antigravity_worker.py", "status": "current", "problem": None},
 ]
 GITHUB = ProjectTracker("github", "github.com", "owner/repo", "config")
 
 
 def test_claude_code_codex_and_the_tracker_are_the_three_adapters() -> None:
     facts = screen_facts.integration_facts(
-        ADAPTERS, GITHUB, which=_which({"claude", "gh"})
+        ADAPTERS, GITHUB, which=_which({"claude", "agy", "gh"})
     )
     assert facts == [
         {"name": "Claude Code", "kind": "runtime", "status": "current", "cli": True, "detail": ".harness/adapters/claude_worker.py"},
         {"name": "Codex", "kind": "runtime", "status": "outdated", "cli": False, "detail": ".harness/adapters/codex_worker.py"},
+        {"name": "Gemini", "kind": "runtime", "status": "current", "cli": False, "detail": ".harness/adapters/gemini_worker.py"},
+        {"name": "Antigravity", "kind": "runtime", "status": "current", "cli": True, "detail": ".harness/adapters/antigravity_worker.py"},
         {"name": "GitHub", "kind": "tracker", "status": "current", "cli": True, "detail": "github.com/owner/repo"},
     ]
 
@@ -68,10 +72,12 @@ def test_unknown_adapter_files_and_a_tracker_without_its_cli() -> None:
     assert [(item["name"], item["status"], item["cli"]) for item in facts] == [
         ("Claude Code", "unknown", False),
         ("Codex", "unknown", False),
+        ("Gemini", "unknown", False),
+        ("Antigravity", "unknown", False),
         ("GitLab", "missing", False),
     ]
     local = ProjectTracker("local", None, None, "default")
-    assert screen_facts.integration_facts([], local, which=_which(set()))[2] == {
+    assert screen_facts.integration_facts([], local, which=_which(set()))[4] == {
         "name": "Local",
         "kind": "tracker",
         "status": "current",
@@ -92,7 +98,30 @@ def test_harness_facts_carry_the_runtime_status_and_the_adapters(
     integrations = facts["integrations"]
     assert isinstance(integrations, list)
     names = [item["name"] for item in integrations]
-    assert names[:2] == ["Claude Code", "Codex"]
+    assert names[:4] == ["Claude Code", "Codex", "Gemini", "Antigravity"]
+
+
+def test_integrations_checks_local_bin_via_which_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked: list[str] = []
+
+    def fake_which(name: str) -> str | None:
+        checked.append(name)
+        return f"/home/user/.local/bin/{name}" if name == "agy" else None
+
+    monkeypatch.setattr(screen_facts, "_which_cli", fake_which)
+    monkeypatch.setattr(
+        screen_facts,
+        "resolve_project_tracker",
+        lambda repo: type("R", (), {"effective": GITHUB})(),
+    )
+    facts = screen_facts._integrations(tmp_path, ADAPTERS)
+    assert facts is not None
+    assert checked == ["claude", "codex", "gemini", "agy", "gh"]
+    by_name = {item["name"]: item for item in facts}
+    assert by_name["Antigravity"]["cli"] is True
+    assert by_name["Gemini"]["cli"] is False
 
 
 def _harness_without_side_reads(monkeypatch: pytest.MonkeyPatch) -> None:

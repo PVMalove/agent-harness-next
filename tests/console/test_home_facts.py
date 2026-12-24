@@ -63,6 +63,141 @@ def test_runtime_store_reads_generation_cutover_and_the_runtime_audit_count(tmp_
     assert calls == [("state.validate", {"full": False})]
 
 
+def test_runtime_store_reads_sqlite_wal_user_version_as_db_schema(tmp_path: Path) -> None:
+    import sqlite3
+
+    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff01"})
+    db_path = state / "runtime.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA user_version=9")
+        conn.commit()
+    finally:
+        conn.close()
+
+    facts = store_facts(tmp_path, runtime=lambda operation, payload: {"audit_records": 42})
+    assert facts.schema == 4
+    assert facts.db_schema == 9
+    assert facts.audit_records == 42
+
+
+def test_runtime_store_with_corrupt_or_missing_db_leaves_db_schema_none(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    _pointer(missing, {"version": 4, "generation": "generation-ff01"})
+    assert store_facts(missing, runtime=lambda op, p: {"audit_records": 1}).db_schema is None
+
+    corrupt = tmp_path / "corrupt"
+    state = _pointer(corrupt, {"version": 4, "generation": "generation-ff01"})
+    (state / "runtime.db").write_bytes(b"not a sqlite database")
+    assert store_facts(corrupt, runtime=lambda op, p: {"audit_records": 1}).db_schema is None
+
+
+def test_file_ledger_ignores_runtime_db_user_version(tmp_path: Path) -> None:
+    import sqlite3
+
+    state = _pointer(tmp_path, {"version": 3, "generation": "generation-ab12"})
+    conn = sqlite3.connect(state / "runtime.db")
+    try:
+        conn.execute("PRAGMA user_version=9")
+        conn.commit()
+    finally:
+        conn.close()
+
+    facts = store_facts(tmp_path)
+    assert facts.schema == 3
+    assert facts.db_schema is None
+
+
+def test_runtime_db_schema_skips_immutable_fallback_when_wal_or_locked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from harness.console.backend.infrastructure import home_facts
+
+    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff01"})
+    db_path = state / "runtime.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA user_version=8")
+        conn.commit()
+    finally:
+        conn.close()
+
+    real_connect = sqlite3.connect
+    calls: list[str] = []
+
+    def fail_ro(
+        database: str, *, uri: bool = False, timeout: float = 5.0
+    ) -> sqlite3.Connection:
+        calls.append(database)
+        if database.endswith("?mode=ro"):
+            raise sqlite3.OperationalError("unable to open database file")
+        return real_connect(database, uri=uri, timeout=timeout)
+
+    monkeypatch.setattr(sqlite3, "connect", fail_ro)
+
+    # Without a WAL sidecar, the read-only FS fallback still reads user_version.
+    assert home_facts._runtime_db_schema(state) == 8
+    assert len(calls) == 2
+    assert calls[1].endswith("?mode=ro&immutable=1")
+
+    # With non-empty WAL frames, immutable=1 must not be tried (could read stale 8).
+    calls.clear()
+    (state / "runtime.db-wal").write_bytes(b"wal-frame")
+    assert home_facts._runtime_db_schema(state) is None
+    assert len(calls) == 1
+    assert calls[0].endswith("?mode=ro")
+
+    # When locked/busy without WAL frames, immutable=1 must also not be tried.
+    (state / "runtime.db-wal").unlink()
+    calls.clear()
+
+    def fail_locked(database: str, *args: object, **kwargs: object) -> sqlite3.Connection:
+        calls.append(database)
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(sqlite3, "connect", fail_locked)
+    assert home_facts._runtime_db_schema(state) is None
+    assert len(calls) == 1
+    assert calls[0].endswith("?mode=ro")
+
+
+def test_runtime_db_schema_reads_uncheckpointed_wal_from_private_copy_on_readonly_fs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from harness.console.backend.infrastructure import home_facts
+
+    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff02"})
+    db_path = state / "runtime.db"
+    writer = sqlite3.connect(db_path)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA user_version=8")
+        writer.commit()
+        writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        writer.execute("PRAGMA user_version=9")
+        writer.commit()
+        # Keep writer open with wal_autocheckpoint=0 so 9 exists only in runtime.db-wal.
+        assert (state / "runtime.db-wal").stat().st_size > 0
+        real_connect = sqlite3.connect
+
+        def fail_readonly(
+            database: str | Path, *, uri: bool = False, timeout: float = 5.0
+        ) -> sqlite3.Connection:
+            if isinstance(database, str) and database.endswith("?mode=ro"):
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+            return real_connect(database, uri=uri, timeout=timeout)
+
+        monkeypatch.setattr(sqlite3, "connect", fail_readonly)
+        assert home_facts._runtime_db_schema(state) == 9
+    finally:
+        writer.close()
+
+
 def test_an_unanswering_runtime_leaves_the_audit_count_unread_with_its_reason(
     tmp_path: Path,
 ) -> None:

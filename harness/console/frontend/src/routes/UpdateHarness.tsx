@@ -91,7 +91,9 @@ function stripPills(facts: UpdateHarnessFacts, t: (text: string) => string, lang
   else if (total) pills.push({ dot: "warn", text: found });
   else pills.push({ dot: "ok", text: t("Расхождений нет") });
   if (facts.store || facts.store_target_schema !== null) {
-    pills.push({ dot: "idle", text: `Store schema ${facts.store?.schema ?? "?"} → ${facts.store_target_schema ?? "?"}` });
+    const ledgerPart = `Ledger format v${facts.store?.schema ?? "?"} → v${facts.store_target_schema ?? "?"}`;
+    const text = facts.store?.db_schema != null ? `${ledgerPart} · DB v${facts.store.db_schema}` : ledgerPart;
+    pills.push({ dot: "idle", text });
   }
   return pills;
 }
@@ -158,7 +160,7 @@ export function UpdateHarness() {
         title={t("Обновление")}
         subtitle={t("Предпросмотр изменений в управляемых файлах · запуск только после подтверждения")}
         actions={
-          <RefreshButton id="update-recheck" className="ds-btn" onClick={() => screen.refresh(true)}>
+          <RefreshButton id="update-recheck" className="ds-btn" loading={screen.loading} onClick={() => screen.refresh(true)}>
             {" "}{t("Проверить заново")}
           </RefreshButton>
         }

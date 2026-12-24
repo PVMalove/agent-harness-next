@@ -7962,7 +7962,7 @@
     },
     "StorePayload": {
       "additionalProperties": false,
-      "description": "The state authority read without the ledger lock; in the runtime-store epoch the audit count\ncomes from a bounded `state.validate` of the running runtime. Unread facts are null and\n`reason` says why.",
+      "description": "The state authority read without the ledger lock; in the runtime-store epoch the audit count\ncomes from a bounded `state.validate` of the running runtime, `schema` is the `ledger.json`\npointer format version and `db_schema` is the SQLite `PRAGMA user_version` of `runtime.db`.\nUnread facts are null and `reason` says why.",
       "properties": {
         "audit_records": {
           "anyOf": [
@@ -7995,6 +7995,19 @@
             }
           ],
           "title": "Cutover At"
+        },
+        "db_schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Db Schema"
         },
         "generation": {
           "anyOf": [

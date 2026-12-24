@@ -4,6 +4,7 @@
    (MaintenanceView.to_payload) by hand, as ws/types.ts does for Home. The parsers only check
    shapes: every count, total and digest is the server's and is never recomputed here. */
 import type { HarnessOverviewReply } from "./protocol.gen";
+import { isStoreFacts } from "./types";
 import type { HealthCounters } from "./types";
 
 export type CheckStatus = "ok" | "warn" | "fail" | "skipped";
@@ -183,15 +184,8 @@ const usage = exact({
   dispatches: count,
   reports: count,
 });
-const store = exact({
-  authority: (value) => value === "file-ledger" || value === "runtime-store" || value === "none",
-  schema: nullable(count),
-  generation: nullable(string),
-  audit_records: nullable(count),
-  cutover_at: nullable(string),
-  reason: string,
-  start_command: string,
-});
+const store: Check = (value) =>
+  isStoreFacts(value, (v) => v === "file-ledger" || v === "runtime-store" || v === "none");
 const adapter = exact({
   path: string,
   status: (value) => value === "current" || value === "outdated" || value === "missing",

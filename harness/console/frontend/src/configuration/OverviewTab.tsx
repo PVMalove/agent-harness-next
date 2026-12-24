@@ -9,6 +9,7 @@ import { CONFIG_NAMES } from "../ws/projectScreens";
 import type { ConfigurationFacts } from "../ws/projectScreens";
 import type { SkillProfilesSnapshot } from "../ws/skillProfiles";
 import type { StoreFacts } from "../ws/types";
+import { storeSchemaSummary } from "../ws/types";
 import { NoData, Pill } from "./bits";
 import type { ConfigurationDraft } from "./draft";
 import { shortDigest } from "./format";
@@ -70,7 +71,7 @@ function StoreRow({ store, pending }: { store: StoreFacts | null; pending: boole
   const { t } = useI18n();
   const why = store ? store.reason || t("Снимок Главной ещё не получен") : t("Снимок Главной ещё не получен");
   const sub = [store?.authority, store?.generation, pending ? t("есть незавершённая запись") : t("чистая транзакция")].filter(Boolean).join(" · ");
-  return <FileRow name="runtime-store" sub={sub} state={store?.schema != null ? `schema ${store.schema}` : <NoData why={why} />} tone="ok" />;
+  return <FileRow name="runtime-store" sub={sub} state={storeSchemaSummary(store) ?? <NoData why={why} />} tone="ok" />;
 }
 
 /** The scheme of a configuration write: draft, digest check with a backup, confirmation, commit. */

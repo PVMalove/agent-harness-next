@@ -63,7 +63,7 @@ export function Orchestration() {
                 {t("Снимок {age} назад", { age: duration(screen.ageSeconds ?? 0) })}
               </span>
             )}
-            <RefreshButton id="orch-refresh" className="ds-btn" onClick={() => screen.refresh(true)}>
+            <RefreshButton id="orch-refresh" className="ds-btn" loading={screen.loading} onClick={() => screen.refresh(true)}>
               {" "}{t("Обновить")}
             </RefreshButton>
           </>

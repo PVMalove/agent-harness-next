@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../../harness/console/frontend/src/App";
@@ -147,7 +149,18 @@ describe("the Task Board route", () => {
     expect(socket.sent.some((body) => body.type === "task_board.specs")).toBe(true);
     expect(boards(socket).map((body) => body.spec)).toEqual(["#502"]);
     expect(document.querySelectorAll("[data-board-frame] [data-board-col]")).toHaveLength(5);
-    expect(document.querySelector("#board-updating .ds-bd-mascot")).not.toBeNull();
+    const mascot = document.querySelector("#board-updating .ds-bd-mascot");
+    expect(mascot).not.toBeNull();
+    expect(mascot?.getAttribute("width")).toBe("32");
+    expect(mascot?.getAttribute("height")).toBe("43");
+    const css = readFileSync(
+      resolve(__dirname, "../../harness/console/frontend/src/styles/ds-screen-board.css"),
+      "utf-8",
+    );
+    const bodyRule = /\.ds-bd-updating-body\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(bodyRule).not.toContain("radial-gradient");
+    expect(css).toMatch(/\.ds-bd-mascot-stage\s*\{[^}]*width:\s*32px;[^}]*height:\s*56px;/);
+    expect(css).toMatch(/\.ds-bd-mascot\s*\{[^}]*width:\s*32px;[^}]*height:\s*43px;/);
     answer(socket, "task_board.snapshot", BOARD);
     expect(cards()).toHaveLength(7);
     expect(document.querySelector("#board-updating")).toBeNull();

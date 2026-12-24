@@ -208,8 +208,10 @@ def _verification_plan(
 
     План строится для developer-retry (diff до кандидата, который он дорабатывает), code-review
     и qa (diff до кандидата роли). Первый developer своего diff не имеет: план ему строится только
-    при выборе по diff тикета, из ожидаемых файлов batch (#1292). Без них, при выключенном флаге
-    или при цели не ``integration/*`` он остаётся без плана, как и batch без политики.
+    при выборе по diff тикета (``build_expected_plan``), чтобы сохранить статические стадии политики
+    и уже закоммиченные тесты ``base..snapshot``, не угадывая тесты по ``expected_files`` (#1617).
+    Без ``expected_files``, при выключенном флаге или при цели не ``integration/*`` он остаётся без
+    плана, как и batch без политики.
     ``runtime_images`` — образы docker-dispatch, которые входят в ``environment_fingerprint`` стадий.
     """
     policy = batch.get("verification_plan_policy")

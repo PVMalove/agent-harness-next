@@ -106,11 +106,14 @@ class RuntimeFacts:
 @dataclass(frozen=True)
 class StoreFacts:
     """The authority of the orchestration state: `authority` is "file-ledger", "runtime-store" or
-    "none". The generation comes from the `ledger.json` pointer in both epochs; the audit count is
-    counted on disk in the file-ledger epoch and asked from the runtime (`state.validate`, never
-    starting it) in the runtime-store epoch; `cutover_at` comes from `AUTHORITY.json` and is None
-    before a cutover. An unread fact is None and `reason` says why (empty when all were read).
-    `start_command` starts the runtime of a runtime store that did not answer; empty otherwise."""
+    "none". `schema` is the format version of the `ledger.json` pointer (3 for file-ledger, 4 for
+    runtime-store); `db_schema` is the SQLite `PRAGMA user_version` of `runtime.db` in the
+    runtime-store epoch (read-only), or None when unavailable or before cutover. The generation
+    comes from the `ledger.json` pointer in both epochs; the audit count is counted on disk in
+    the file-ledger epoch and asked from the runtime (`state.validate`, never starting it) in the
+    runtime-store epoch; `cutover_at` comes from `AUTHORITY.json` and is None before a cutover.
+    An unread fact is None and `reason` says why (empty when all were read). `start_command`
+    starts the runtime of a runtime store that did not answer; empty otherwise."""
 
     authority: str
     schema: int | None
@@ -119,6 +122,7 @@ class StoreFacts:
     cutover_at: str | None = None
     reason: str = ""
     start_command: str = ""
+    db_schema: int | None = None
 
 
 @dataclass(frozen=True)
@@ -384,7 +388,14 @@ def store_from_payload(value: object) -> StoreFacts:
 
 
 def _store_from(value: object) -> StoreFacts:
-    found = _fields(value, StoreFacts)
+    if not isinstance(value, dict):
+        raise ValueError("StoreFacts: not an object")
+    allowed = {field.name for field in fields(StoreFacts)}
+    required = allowed - {"db_schema"}
+    keys = set(value)
+    if not (required <= keys <= allowed):
+        raise ValueError(f"StoreFacts: fields {sorted(map(str, value))}")
+    found = {str(key): item for key, item in value.items()}
     return StoreFacts(
         authority=_str(found["authority"]),
         schema=_optional(found["schema"], _int),
@@ -393,6 +404,7 @@ def _store_from(value: object) -> StoreFacts:
         cutover_at=_optional(found["cutover_at"], _str),
         reason=_str(found["reason"]),
         start_command=_str(found["start_command"]),
+        db_schema=_optional(found["db_schema"], _int) if "db_schema" in found else None,
     )
 
 

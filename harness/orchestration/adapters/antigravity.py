@@ -300,7 +300,7 @@ def _stream_runtime(
             process.terminate()
 
     threading.Thread(target=initialization_watchdog, daemon=True).start()
-    pending_tools: dict[str, str] = {}
+    pending_tools: dict[str, tuple[str, str]] = {}
     last_output_chunks: list[str] = []
     try:
         while raw := stdout.readline(1048576):
@@ -329,9 +329,9 @@ def _stream_runtime(
                     tool_name = _normalize_tool_name(update)
                     if tool_name:
                         call_id = update.get("toolCallId")
-                        if isinstance(call_id, str) and call_id:
-                            pending_tools[call_id] = tool_name
                         summary = _format_tool_summary(update, tool_name)
+                        if isinstance(call_id, str) and call_id:
+                            pending_tools[call_id] = (tool_name, summary)
                         publish(
                             {
                                 "kind": "tool",
@@ -345,14 +345,14 @@ def _stream_runtime(
                     if isinstance(status, str) and status in ("completed", "failed"):
                         last_output_chunks.clear()
                         call_id = update.get("toolCallId")
-                        remembered = (
-                            pending_tools.pop(call_id, "")
+                        remembered_name, remembered_summary = (
+                            pending_tools.pop(call_id, ("", ""))
                             if isinstance(call_id, str) and call_id
-                            else ""
+                            else ("", "")
                         )
                         tool_name = _normalize_tool_name(update)
-                        if tool_name == "unknown" and remembered:
-                            tool_name = remembered
+                        if tool_name == "unknown" and remembered_name:
+                            tool_name = remembered_name
                         out = _extract_tool_output(update)
                         publish(
                             {
@@ -362,6 +362,27 @@ def _stream_runtime(
                                 else redact_visible(f"{tool_name}: {status}"),
                             }
                         )
+                        if tool_name == "Bash" and remembered_summary:
+                            if (
+                                "coordinator.py" in remembered_summary
+                                and "report submit" in remembered_summary
+                            ):
+                                publish(
+                                    {
+                                        "kind": "report-submit",
+                                        "text": redact_visible(
+                                            f"report submit ({status})"
+                                        ),
+                                    }
+                                )
+                            elif "test_summary.py" in remembered_summary:
+                                first = out.splitlines()[0] if out else f"check ({status})"
+                                publish(
+                                    {
+                                        "kind": "check-result",
+                                        "text": redact_visible(first)[:240],
+                                    }
+                                )
                 continue
 
             if method == "session/request_permission" and "id" in value:

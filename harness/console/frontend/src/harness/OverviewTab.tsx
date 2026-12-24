@@ -3,8 +3,9 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
-import { Loading, Panel } from "../ds";
+import { Panel } from "../ds";
 import type { HarnessOverview } from "../ws/screens";
+import { storeSchemaSummary, storeVersionLabel } from "../ws/types";
 import { signals } from "./model";
 import type { Go, Tone } from "./model";
 
@@ -39,8 +40,10 @@ export function installRows(overview: HarnessOverview, t: Translate, word: (stat
     { name: "Managed files", detail: `.harness/harness.lock · ${t("пакетные файлы")}`, value: String(state.managed_files), pill: word("ok"), tone: "ok" },
     {
       name: "Runtime store",
-      detail: store ? `${store.generation ?? "generation —"} · audit ${store.audit_records ?? "—"}` : t("Хранилище состояния не найдено"),
-      value: store?.schema != null ? `schema ${store.schema}` : "—",
+      detail: store
+        ? [store.db_schema != null && store.schema != null ? `ledger v${store.schema}` : null, store.generation ?? "generation —", `audit ${store.audit_records ?? "—"}`].filter(Boolean).join(" · ")
+        : t("Хранилище состояния не найдено"),
+      value: storeVersionLabel(store) ?? "—",
       pill: store ? store.authority : t("нет данных"),
       tone: store ? "ok" : "idle",
     },
@@ -59,7 +62,7 @@ function InstallPanel({ overview }: { overview: HarnessOverview | null }) {
       title={<>{t("Установка и состав пакета")}{overview && <Pill tone={installed ? "ok" : "warn"}>{installed ? t("установлен") : t("не установлен")}</Pill>}</>}
       meta={overview && overview.state.capabilities.length > 0 ? <span className="ds-hx-mono" id="harness-capabilities">{overview.state.capabilities.join(" · ")}</span> : undefined}
     >
-      {!overview ? <Loading label={t("Состояние харнесса загружается…")} />
+      {!overview ? <p className="ds-hx-faint">{t("нет данных")}</p>
         : !installed ? <p className="ds-hx-faint">{t("Харнесс не установлен: нет читаемого .harness/harness.lock.")}</p>
         : (
           <ul className="ds-hx-rows">
@@ -95,7 +98,7 @@ function AttentionPanel({ overview, onGo }: { overview: HarnessOverview | null; 
         ? <Pill tone="ok">{t("всё в порядке")}</Pill>
         : <Pill tone="warn">{plural(items.length, ["сигнал", "сигнала", "сигналов"], ["signal", "signals"])}</Pill>}
     >
-      {items === null ? <Loading label={t("Состояние харнесса загружается…")} />
+      {items === null ? <p className="ds-hx-faint">{t("нет данных")}</p>
         : items.length === 0 ? <p className="ds-hx-faint">{t("Дрейфа нет, версия актуальна, адаптеры в порядке.")}</p>
         : (
           <ul className="ds-hx-rows">
@@ -160,7 +163,7 @@ export function loopNodes(overview: HarnessOverview | null, t: Translate, plural
       caption: runtime ? (runtime.state === "online" ? `serve · rev ${runtime.revision ?? "—"}` : t("не отвечает")) : "harness-runtime serve",
       live: runtime?.state === "online",
     },
-    { title: "SQLite WAL", caption: store ? `schema ${store.schema ?? "—"} · ${store.authority}` : "—", live: store?.schema != null },
+    { title: "SQLite WAL", caption: store ? `${storeSchemaSummary(store) ?? "—"} · ${store.authority}` : "—", live: store?.schema != null || store?.db_schema != null },
     { title: "Supervisor", caption: supervisor, live: engine !== null && engine.info_problem === null },
     { title: "Audit chain", caption: store?.audit_records != null ? t("{count} записей", { count: number(store.audit_records) }) : "—", live: store?.audit_records != null },
   ];

@@ -59,7 +59,10 @@ export interface HarnessInstall {
 export interface StoreFacts {
   /** "file-ledger", "runtime-store" or "none". */
   authority: string;
+  /** Format version of `ledger.json` (3 for file-ledger, 4 for runtime-store). */
   schema: number | null;
+  /** SQLite `PRAGMA user_version` of `runtime.db` in the runtime-store epoch; null/absent otherwise. */
+  db_schema?: number | null;
   generation: string | null;
   audit_records: number | null;
   /** `AUTHORITY.json` cutover time; null before a cutover. */
@@ -68,6 +71,22 @@ export interface StoreFacts {
   reason: string;
   /** The command that starts a runtime store's runtime that did not answer; "" otherwise. */
   start_command: string;
+}
+
+/** Short store version label distinguishing SQLite `runtime.db` schema from `ledger.json` format. */
+export function storeVersionLabel(store: StoreFacts | null): string | null {
+  if (store?.db_schema != null) return `DB v${store.db_schema}`;
+  if (store?.schema != null) return `ledger v${store.schema}`;
+  return null;
+}
+
+/** Combined summary of SQLite `runtime.db` schema and `ledger.json` pointer format version. */
+export function storeSchemaSummary(store: StoreFacts | null): string | null {
+  if (store?.db_schema != null) {
+    return store.schema != null ? `DB v${store.db_schema} · ledger v${store.schema}` : `DB v${store.db_schema}`;
+  }
+  if (store?.schema != null) return `ledger v${store.schema}`;
+  return null;
 }
 
 export interface DriftCounts {
@@ -203,6 +222,28 @@ const list =
   (value) =>
     Array.isArray(value) && value.every(check);
 
+const positiveInt: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 1;
+const storeFields: Record<string, Check> = {
+  authority: string,
+  schema: nullable(count),
+  generation: nullable(string),
+  audit_records: nullable(count),
+  cutover_at: nullable(string),
+  reason: string,
+  start_command: string,
+};
+const storeCheck: Check = (value) => isStoreFacts(value);
+
+/** Validate a `StoreFacts` payload, accepting optional nullable `db_schema >= 1` and no extra keys. */
+export function isStoreFacts(value: unknown, authorityCheck: Check = string): boolean {
+  if (!isObject(value)) return false;
+  if (!Object.entries(storeFields).every(([key, check]) => Object.hasOwn(value, key) && check(value[key]))) {
+    return false;
+  }
+  if (!authorityCheck(value.authority)) return false;
+  if (!Object.keys(value).every((key) => Object.hasOwn(storeFields, key) || key === "db_schema")) return false;
+  return value.db_schema === undefined || value.db_schema === null || positiveInt(value.db_schema);
+}
 const PROBLEM = fields({ status: string, id: string, message: string, group: string });
 const COUNTS = { ok: count, warn: count, fail: count, skipped: count };
 
@@ -252,17 +293,7 @@ const SNAPSHOT = fields({
       uncatalogued: list(string),
     }),
   ),
-  store: nullable(
-    fields({
-      authority: string,
-      schema: nullable(count),
-      generation: nullable(string),
-      audit_records: nullable(count),
-      cutover_at: nullable(string),
-      reason: string,
-      start_command: string,
-    }),
-  ),
+  store: nullable(storeCheck),
   drift_counts: nullable(
     fields({
       total: count,
