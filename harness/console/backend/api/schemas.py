@@ -386,6 +386,48 @@ class StepsSubscribeRequest(_Strict):  # type: ignore[explicit-any]
     type: Literal["steps.subscribe"]
 
 
+LogLevel = Literal["Verbose", "Debug", "Information", "Warning", "Error", "Fatal"]
+LogSource = Literal["console", "runtime"]
+LogScalar = str | int | float | bool | None
+LogFilterString = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class LogsSubscribeRequest(_Strict):  # type: ignore[explicit-any]
+    """Subscribe to the structured console and runtime log stream with server-side filtering."""
+
+    id: RequiredId
+    type: Literal["logs.subscribe"]
+    cursor: Annotated[int, Field(ge=0)] | None = None
+    backlog: Annotated[int, Field(ge=0, le=500)] = 100
+    level: LogLevel | None = None
+    source_context: LogFilterString | None = None
+    source: LogSource | None = None
+    correlation_id: LogFilterString | None = None
+    batch_id: LogFilterString | None = None
+    dispatch_id: LogFilterString | None = None
+    ticket: LogFilterString | None = None
+    saga_id: LogFilterString | None = None
+    step_id: LogFilterString | None = None
+    epic_id: LogFilterString | None = None
+    search: Annotated[str, Field(max_length=200)] | None = None
+
+
+class LogsPauseRequest(_Strict):  # type: ignore[explicit-any]
+    """Pause delivery for an active ``logs.subscribe`` stream on the same connection."""
+
+    id: RequestId = None
+    type: Literal["logs.pause"]
+    request_id: RequiredId
+
+
+class LogsResumeRequest(_Strict):  # type: ignore[explicit-any]
+    """Resume delivery for an active ``logs.subscribe`` stream on the same connection."""
+
+    id: RequestId = None
+    type: Literal["logs.resume"]
+    request_id: RequiredId
+
+
 ConsoleRequest = Annotated[
     HomeSnapshotRequest
     | HomeProblemsRequest
@@ -431,7 +473,10 @@ ConsoleRequest = Annotated[
     | WorkerStepsRequest
     | WorkerSubscribeRequest
     | WorkerContextRequest
-    | StepsSubscribeRequest,
+    | StepsSubscribeRequest
+    | LogsSubscribeRequest
+    | LogsPauseRequest
+    | LogsResumeRequest,
     Field(discriminator="type"),
 ]
 
@@ -1085,6 +1130,50 @@ class AdvisorCancelReply(_Envelope):  # type: ignore[explicit-any]
     cancelled: bool
 
 
+class LogEntryPayload(_Strict):  # type: ignore[explicit-any]
+    """One redacted structured log entry from the console server or ``harness-runtime``."""
+
+    seq: Annotated[int, Field(ge=0)]
+    timestamp: str
+    level: LogLevel
+    source_context: str
+    message: str
+    source: LogSource
+    correlation_id: str | None
+    saga_id: str | None
+    step_id: str | None
+    epic_id: str | None
+    batch_id: str | None
+    dispatch_id: str | None
+    ticket: str | None
+    properties: dict[str, LogScalar]
+
+
+class LogsStateReply(_Envelope):  # type: ignore[explicit-any]
+    type: Literal["logs.subscribe"]
+    ok: Literal[True]
+    kind: Literal["state"]
+    cursor: Annotated[int, Field(ge=0)]
+    paused: bool
+    runtime_source: Literal["available", "unavailable"]
+    runtime_reason: str | None
+
+
+class LogsEntriesReply(_Envelope):  # type: ignore[explicit-any]
+    type: Literal["logs.subscribe"]
+    ok: Literal[True]
+    kind: Literal["entries"]
+    cursor: Annotated[int, Field(ge=0)]
+    dropped: Annotated[int, Field(ge=0)]
+    entries: list[LogEntryPayload]
+
+
+class LogsControlReply(_Envelope):  # type: ignore[explicit-any]
+    type: Literal["logs.pause", "logs.resume"]
+    ok: Literal[True]
+    paused: bool
+
+
 ConsoleReply = (
     ErrorReply
     | HomeSnapshotReply
@@ -1109,6 +1198,9 @@ ConsoleReply = (
     | AdvisorAdviceReply
     | AdvisorFallbackReply
     | AdvisorCancelReply
+    | LogsStateReply
+    | LogsEntriesReply
+    | LogsControlReply
 )
 
 REQUESTS: TypeAdapter[ConsoleRequest] = TypeAdapter(ConsoleRequest)

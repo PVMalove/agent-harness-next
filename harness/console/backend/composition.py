@@ -41,6 +41,7 @@ from .application.executors import BlockingPool
 from .application.jobs import JobService
 from .application.live_steps import POLL_SECONDS as STEPS_POLL_SECONDS
 from .application.live_steps import LiveSteps
+from .application.logs import LogStreamService
 from .application.ports import (
     BatchCommitsReader,
     BugfixReader,
@@ -97,6 +98,7 @@ from .infrastructure.logging_setup import configure_logging
 from .infrastructure.native_permission import NATIVE_PERMISSION_COMMANDS
 from .infrastructure.orchestration_reader import ProjectReader
 from .infrastructure.processes import run_command
+from .infrastructure.runtime_telemetry import FileAndSqliteRuntimeTelemetrySource
 from .infrastructure.screen_facts import (
     CoordinatorFacts,
     HealthFacts,
@@ -414,6 +416,7 @@ class Composition:
     discovery: Callable[[Path], Discovery]
     slow_pool: BlockingPool | None = None
     configure_logging: LoggingConfigurator = configure_logging
+    logs: LogStreamService | None = None
 
 
 def compose(
@@ -426,6 +429,7 @@ def compose(
     screens: ScreenService | None = None,
     workers: WorkerStepsQuery | None = None,
     steps: LiveSteps | None = None,
+    logs: LogStreamService | None = None,
 ) -> Composition:
     """The services of one console server, with the given ones kept, and its request router."""
     slow_pool = BlockingPool()
@@ -436,6 +440,9 @@ def compose(
     screens = screens or screen_service(repo, slow_executor=slow_pool)
     workers = workers or worker_steps_query(repo)
     steps = steps or live_steps(events, workers)
+    logs = logs or LogStreamService(
+        runtime_source=FileAndSqliteRuntimeTelemetrySource(repo)
+    )
     # A finished configuration write makes the cached configuration digests stale. Tests may
     # hand in stand-ins for the services.
     if isinstance(jobs, JobService) and isinstance(screens, ScreenService):
@@ -463,8 +470,10 @@ def compose(
             steps,
             HomeActivityQuery(events, now=utc_now_iso),
             advisor=AdvisorService(CliAdvisor(repo), executor=slow_pool),
+            logs=logs,
         ),
         Discovery,
         slow_pool,
         configure_logging,
+        logs,
     )

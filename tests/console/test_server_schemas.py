@@ -500,3 +500,76 @@ def test_advisor_models_have_the_field_sets_of_the_advisor_protocol() -> None:
         schemas.REPLIES.validate_python(
             {**envelope, "outcome": "fallback", "cause": "other", "reason": "r"}
         )
+
+
+def test_logs_models_have_the_field_sets_of_the_logs_protocol() -> None:
+    from harness.console.backend.api.protocol import logs as logs_protocol
+    from harness.console.backend.domain.logs import LogEvent
+
+    assert _fields(schemas.LogsSubscribeRequest) == logs_protocol._SUBSCRIBE_FIELDS
+    assert _fields(schemas.LogsPauseRequest) == logs_protocol._CONTROL_FIELDS
+    assert _fields(schemas.LogsResumeRequest) == logs_protocol._CONTROL_FIELDS
+    sample_event = LogEvent(
+        seq=1,
+        timestamp="2026-12-24T05:00:00Z",
+        level="Information",
+        source_context="harness.console",
+        message="hello",
+        source="console",
+        correlation_id="ws-1",
+    )
+    assert set(schemas.LogEntryPayload.model_fields) == set(sample_event.to_wire())
+    sub = {
+        "id": "l-1",
+        "type": "logs.subscribe",
+        "cursor": 0,
+        "backlog": 10,
+        "level": "Warning",
+        "source_context": "harness.console",
+        "source": "console",
+        "search": "slow",
+    }
+    assert schemas.REQUESTS.validate_python(sub).type == "logs.subscribe"
+    assert schemas.REQUESTS.validate_python(
+        {"id": "p-1", "type": "logs.pause", "request_id": "l-1"}
+    ).type == "logs.pause"
+    assert schemas.REQUESTS.validate_python(
+        {"id": "r-1", "type": "logs.resume", "request_id": "l-1"}
+    ).type == "logs.resume"
+    for broken in (
+        {**sub, "id": None},
+        {**sub, "backlog": 501},
+        {**sub, "level": "Trace"},
+        {**sub, "source": "other"},
+        {**sub, "search": "x" * 201},
+        {**sub, "extra": 1},
+        {"id": "p-1", "type": "logs.pause", "request_id": True},
+    ):
+        with pytest.raises(ValueError):
+            schemas.REQUESTS.validate_python(broken)
+    for reply in (
+        {
+            "v": 1,
+            "id": "l-1",
+            "type": "logs.subscribe",
+            "ok": True,
+            "kind": "state",
+            "cursor": 0,
+            "paused": False,
+            "runtime_source": "unavailable",
+            "runtime_reason": "not_present",
+        },
+        {
+            "v": 1,
+            "id": "l-1",
+            "type": "logs.subscribe",
+            "ok": True,
+            "kind": "entries",
+            "cursor": 1,
+            "dropped": 0,
+            "entries": [sample_event.to_wire()],
+        },
+        {"v": 1, "id": "p-1", "type": "logs.pause", "ok": True, "paused": True},
+        {"v": 1, "id": "r-1", "type": "logs.resume", "ok": True, "paused": False},
+    ):
+        assert schemas.REPLIES.validate_python(reply).type == reply["type"]

@@ -440,7 +440,10 @@ export type ConsoleReply =
   | AdvisorCheckReply
   | AdvisorAdviceReply
   | AdvisorFallbackReply
-  | AdvisorCancelReply;
+  | AdvisorCancelReply
+  | LogsStateReply
+  | LogsEntriesReply
+  | LogsControlReply;
 export type Code1 = string;
 export type JobId = string | null;
 export type Message2 = string;
@@ -773,6 +776,41 @@ export type ToState = string | null;
 export type Steps2 = (AgentStep | OrchestrationStep)[];
 export type Type28 = "steps.subscribe";
 export type V22 = 1;
+export type Cursor3 = number;
+export type Id31 = string | number | null;
+export type Kind13 = "state";
+export type Ok23 = true;
+export type Paused = boolean;
+export type RuntimeReason = string | null;
+export type RuntimeSource = "available" | "unavailable";
+export type Type29 = "logs.subscribe";
+export type V23 = 1;
+export type Cursor4 = number;
+export type Dropped = number;
+export type BatchId13 = string | null;
+export type CorrelationId = string | null;
+export type DispatchId14 = string | null;
+export type EpicId = string | null;
+export type Level = "Verbose" | "Debug" | "Information" | "Warning" | "Error" | "Fatal";
+export type Message5 = string;
+export type SagaId = string | null;
+export type Seq1 = number;
+export type Source6 = "console" | "runtime";
+export type SourceContext = string;
+export type StepId = string | null;
+export type Ticket11 = string | null;
+export type Timestamp = string;
+export type Entries = LogEntryPayload[];
+export type Id32 = string | number | null;
+export type Kind14 = "entries";
+export type Ok24 = true;
+export type Type30 = "logs.subscribe";
+export type V24 = 1;
+export type Id33 = string | number | null;
+export type Ok25 = true;
+export type Paused1 = boolean;
+export type Type31 = "logs.pause" | "logs.resume";
+export type V25 = 1;
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "ConsoleRequest".
@@ -822,37 +860,40 @@ export type ConsoleRequest =
   | WorkerStepsRequest
   | WorkerSubscribeRequest
   | WorkerContextRequest
-  | StepsSubscribeRequest;
+  | StepsSubscribeRequest
+  | LogsSubscribeRequest
+  | LogsPauseRequest
+  | LogsResumeRequest;
 export type Force1 = boolean;
-export type Id31 = string | number | null;
+export type Id34 = string | number | null;
 export type Online = boolean;
-export type Type29 = "home.snapshot";
-export type Id32 = string | number | null;
+export type Type32 = "home.snapshot";
+export type Id35 = string | number | null;
 export type Offset1 = number;
 export type SnapshotId2 = number;
-export type Type30 = "home.problems";
+export type Type33 = "home.problems";
 export type Client = string;
 export type CommandId2 = string;
 export type Confirmation = string | null;
 export type Confirmed = boolean;
-export type Id33 = string | number | null;
-export type PlanDigest = string | null;
-export type Type31 = "job.start";
-export type Cursor3 = number;
-export type Id34 = string | number | null;
-export type JobId1 = string;
-export type Type32 = "job.get";
-export type Cursor4 = number;
-export type Id35 = string | number | null;
-export type JobId2 = string;
-export type Type33 = "job.subscribe";
-export type Confirmed1 = boolean;
 export type Id36 = string | number | null;
-export type JobId3 = string;
-export type Type34 = "job.cancel";
+export type PlanDigest = string | null;
+export type Type34 = "job.start";
+export type Cursor5 = number;
 export type Id37 = string | number | null;
-export type Type35 = "job.list";
+export type JobId1 = string;
+export type Type35 = "job.get";
+export type Cursor6 = number;
 export type Id38 = string | number | null;
+export type JobId2 = string;
+export type Type36 = "job.subscribe";
+export type Confirmed1 = boolean;
+export type Id39 = string | number | null;
+export type JobId3 = string;
+export type Type37 = "job.cancel";
+export type Id40 = string | number | null;
+export type Type38 = "job.list";
+export type Id41 = string | number | null;
 export type Section1 =
   | "harness"
   | "diagnostics"
@@ -864,119 +905,140 @@ export type Section1 =
   | "recovery"
   | "update"
   | "agent-activity";
-export type Type36 = "job.catalog";
-export type Id39 = string | number | null;
-export type Type37 = "decisions.snapshot";
-export type Cursor5 = string | null;
-export type Id40 = string | number | null;
-export type Type38 = "orchestration.subscribe";
-export type Force2 = boolean;
-export type Id41 = string | number | null;
-export type Online1 = boolean;
-export type Type39 = "reports.snapshot";
-export type DispatchId14 = string;
+export type Type39 = "job.catalog";
 export type Id42 = string | number | null;
-export type Type40 = "reports.report";
-export type BatchId13 = string;
+export type Type40 = "decisions.snapshot";
+export type Cursor7 = string | null;
 export type Id43 = string | number | null;
-export type Type41 = "reports.timeline";
-export type Force3 = boolean;
+export type Type41 = "orchestration.subscribe";
+export type Force2 = boolean;
 export type Id44 = string | number | null;
-export type Type42 = "orchestration.snapshot";
+export type Online1 = boolean;
+export type Type42 = "reports.snapshot";
+export type DispatchId15 = string;
 export type Id45 = string | number | null;
-export type Type43 = "orchestration.lock";
+export type Type43 = "reports.report";
+export type BatchId14 = string;
+export type Id46 = string | number | null;
+export type Type44 = "reports.timeline";
+export type Force3 = boolean;
+export type Id47 = string | number | null;
+export type Type45 = "orchestration.snapshot";
+export type Id48 = string | number | null;
+export type Type46 = "orchestration.lock";
 export type Batch1 = string;
 export type Force4 = boolean;
-export type Id46 = string | number | null;
+export type Id49 = string | number | null;
 /**
  * @maxItems 32
  */
 export type Skip = string[];
-export type Type44 = "recovery.snapshot";
+export type Type47 = "recovery.snapshot";
 export type Batch2 = string;
-export type Id47 = string | number | null;
+export type Id50 = string | number | null;
 export type Role12 = string;
 export type Runtime3 = string;
-export type Type45 = "container_route.snapshot";
+export type Type48 = "container_route.snapshot";
 export type Batch3 = string;
 export type Force5 = boolean;
-export type Id48 = string | number | null;
+export type Id51 = string | number | null;
 /**
  * @maxItems 32
  */
 export type Skip1 = string[];
-export type Type46 = "recovery.view";
+export type Type49 = "recovery.view";
 export type Batch4 = string;
-export type Id49 = string | number | null;
+export type Id52 = string | number | null;
 export type Role13 = string;
 export type Runtime4 = string;
-export type Type47 = "container_route.view";
+export type Type50 = "container_route.view";
 export type Force6 = boolean;
-export type Id50 = string | number | null;
-export type Type48 = "task_board.specs";
-export type Force7 = boolean;
-export type Id51 = string | number | null;
-export type Spec = string;
-export type Type49 = "task_board.snapshot";
-export type Force8 = boolean;
-export type Id52 = string | number | null;
-export type Online2 = boolean;
-export type Type50 = "diagnostics.snapshot";
-export type Force9 = boolean;
 export type Id53 = string | number | null;
-export type Type51 = "harness.snapshot";
-export type Force10 = boolean;
+export type Type51 = "task_board.specs";
+export type Force7 = boolean;
 export type Id54 = string | number | null;
-export type Type52 = "harness.overview";
-export type Force11 = boolean;
+export type Spec = string;
+export type Type52 = "task_board.snapshot";
+export type Force8 = boolean;
 export type Id55 = string | number | null;
-export type Type53 = "features.snapshot";
-export type Force12 = boolean;
+export type Online2 = boolean;
+export type Type53 = "diagnostics.snapshot";
+export type Force9 = boolean;
 export type Id56 = string | number | null;
-export type Type54 = "harness.maintenance";
-export type Force13 = boolean;
+export type Type54 = "harness.snapshot";
+export type Force10 = boolean;
 export type Id57 = string | number | null;
-export type Type55 = "repo_map.snapshot";
-export type Force14 = boolean;
+export type Type55 = "harness.overview";
+export type Force11 = boolean;
 export type Id58 = string | number | null;
-export type Type56 = "open_project.snapshot";
+export type Type56 = "features.snapshot";
+export type Force12 = boolean;
 export type Id59 = string | number | null;
-export type Language = "ru" | "en";
-export type Type57 = "help.snapshot";
-export type Force15 = boolean;
+export type Type57 = "harness.maintenance";
+export type Force13 = boolean;
 export type Id60 = string | number | null;
-export type Type58 = "update_harness.snapshot";
-export type Force16 = boolean;
+export type Type58 = "repo_map.snapshot";
+export type Force14 = boolean;
 export type Id61 = string | number | null;
-export type Path12 = string;
-export type Type59 = "update_harness.diff";
-export type Force17 = boolean;
+export type Type59 = "open_project.snapshot";
 export type Id62 = string | number | null;
-export type Type60 = "fmea.snapshot";
-export type Force18 = boolean;
+export type Language = "ru" | "en";
+export type Type60 = "help.snapshot";
+export type Force15 = boolean;
 export type Id63 = string | number | null;
-export type Type61 = "skill_profiles.snapshot";
-export type Batch5 = string;
-export type DispatchId15 = string;
+export type Type61 = "update_harness.snapshot";
+export type Force16 = boolean;
 export type Id64 = string | number | null;
-export type Type62 = "context_package.map";
+export type Path12 = string;
+export type Type62 = "update_harness.diff";
+export type Force17 = boolean;
 export type Id65 = string | number | null;
+export type Type63 = "fmea.snapshot";
+export type Force18 = boolean;
+export type Id66 = string | number | null;
+export type Type64 = "skill_profiles.snapshot";
+export type Batch5 = string;
+export type DispatchId16 = string;
+export type Id67 = string | number | null;
+export type Type65 = "context_package.map";
+export type Id68 = string | number | null;
 export type Offset2 = number;
 export type SnapshotId3 = number;
-export type Type63 = "snapshot.page";
-export type DispatchId16 = string;
-export type Id66 = string | number | null;
-export type Offset3 = number;
-export type Type64 = "worker.steps";
+export type Type66 = "snapshot.page";
 export type DispatchId17 = string;
-export type Id67 = string | number | null;
-export type Offset4 = number;
-export type Type65 = "worker.subscribe";
-export type DispatchId18 = string;
-export type Id68 = string | number | null;
-export type Type66 = "worker.context";
 export type Id69 = string | number | null;
-export type Type67 = "steps.subscribe";
+export type Offset3 = number;
+export type Type67 = "worker.steps";
+export type DispatchId18 = string;
+export type Id70 = string | number | null;
+export type Offset4 = number;
+export type Type68 = "worker.subscribe";
+export type DispatchId19 = string;
+export type Id71 = string | number | null;
+export type Type69 = "worker.context";
+export type Id72 = string | number | null;
+export type Type70 = "steps.subscribe";
+export type Backlog = number;
+export type BatchId15 = string | null;
+export type CorrelationId1 = string | null;
+export type Cursor8 = number | null;
+export type DispatchId20 = string | null;
+export type EpicId1 = string | null;
+export type Id73 = string | number;
+export type Level1 = ("Verbose" | "Debug" | "Information" | "Warning" | "Error" | "Fatal") | null;
+export type SagaId1 = string | null;
+export type Search = string | null;
+export type Source7 = ("console" | "runtime") | null;
+export type SourceContext1 = string | null;
+export type StepId1 = string | null;
+export type Ticket12 = string | null;
+export type Type71 = "logs.subscribe";
+export type Id74 = string | number | null;
+export type RequestId1 = string | number;
+export type Type72 = "logs.pause";
+export type Id75 = string | number | null;
+export type RequestId2 = string | number;
+export type Type73 = "logs.resume";
 
 /**
  * Text frames on /ws: one request object per frame, replies by id.
@@ -2554,23 +2616,88 @@ export interface OrchestrationStep {
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogsStateReply".
+ */
+export interface LogsStateReply {
+  cursor: Cursor3;
+  id: Id31;
+  kind: Kind13;
+  ok: Ok23;
+  paused: Paused;
+  runtime_reason: RuntimeReason;
+  runtime_source: RuntimeSource;
+  type: Type29;
+  v: V23;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogsEntriesReply".
+ */
+export interface LogsEntriesReply {
+  cursor: Cursor4;
+  dropped: Dropped;
+  entries: Entries;
+  id: Id32;
+  kind: Kind14;
+  ok: Ok24;
+  type: Type30;
+  v: V24;
+}
+/**
+ * One redacted structured log entry from the console server or ``harness-runtime``.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogEntryPayload".
+ */
+export interface LogEntryPayload {
+  batch_id: BatchId13;
+  correlation_id: CorrelationId;
+  dispatch_id: DispatchId14;
+  epic_id: EpicId;
+  level: Level;
+  message: Message5;
+  properties: Properties;
+  saga_id: SagaId;
+  seq: Seq1;
+  source: Source6;
+  source_context: SourceContext;
+  step_id: StepId;
+  ticket: Ticket11;
+  timestamp: Timestamp;
+}
+export interface Properties {
+  [k: string]: (string | number | boolean | null) | undefined;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogsControlReply".
+ */
+export interface LogsControlReply {
+  id: Id33;
+  ok: Ok25;
+  paused: Paused1;
+  type: Type31;
+  v: V25;
+}
+/**
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "HomeSnapshotRequest".
  */
 export interface HomeSnapshotRequest {
   force?: Force1;
-  id?: Id31;
+  id?: Id34;
   online?: Online;
-  type: Type29;
+  type: Type32;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "HomeProblemsRequest".
  */
 export interface HomeProblemsRequest {
-  id?: Id32;
+  id?: Id35;
   offset: Offset1;
   snapshot_id: SnapshotId2;
-  type: Type30;
+  type: Type33;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2581,9 +2708,9 @@ export interface JobStartRequest {
   command_id: CommandId2;
   confirmation?: Confirmation;
   confirmed?: Confirmed;
-  id?: Id33;
+  id?: Id36;
   plan_digest?: PlanDigest;
-  type: Type31;
+  type: Type34;
   values?: Values;
 }
 export interface Values {
@@ -2594,20 +2721,20 @@ export interface Values {
  * via the `definition` "JobGetRequest".
  */
 export interface JobGetRequest {
-  cursor?: Cursor3;
-  id?: Id34;
+  cursor?: Cursor5;
+  id?: Id37;
   job_id: JobId1;
-  type: Type32;
+  type: Type35;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "JobSubscribeRequest".
  */
 export interface JobSubscribeRequest {
-  cursor?: Cursor4;
-  id?: Id35;
+  cursor?: Cursor6;
+  id?: Id38;
   job_id: JobId2;
-  type: Type33;
+  type: Type36;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2615,43 +2742,43 @@ export interface JobSubscribeRequest {
  */
 export interface JobCancelRequest {
   confirmed?: Confirmed1;
-  id?: Id36;
+  id?: Id39;
   job_id: JobId3;
-  type: Type34;
+  type: Type37;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "JobListRequest".
  */
 export interface JobListRequest {
-  id?: Id37;
-  type: Type35;
+  id?: Id40;
+  type: Type38;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "JobCatalogRequest".
  */
 export interface JobCatalogRequest {
-  id?: Id38;
+  id?: Id41;
   section: Section1;
-  type: Type36;
+  type: Type39;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "DecisionsSnapshotRequest".
  */
 export interface DecisionsSnapshotRequest {
-  id?: Id39;
-  type: Type37;
+  id?: Id42;
+  type: Type40;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "OrchestrationSubscribeRequest".
  */
 export interface OrchestrationSubscribeRequest {
-  cursor?: Cursor5;
-  id?: Id40;
-  type: Type38;
+  cursor?: Cursor7;
+  id?: Id43;
+  type: Type41;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2659,27 +2786,27 @@ export interface OrchestrationSubscribeRequest {
  */
 export interface ReportsSnapshotRequest {
   force?: Force2;
-  id?: Id41;
+  id?: Id44;
   online?: Online1;
-  type: Type39;
+  type: Type42;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "ReportRequest".
  */
 export interface ReportRequest {
-  dispatch_id: DispatchId14;
-  id?: Id42;
-  type: Type40;
+  dispatch_id: DispatchId15;
+  id?: Id45;
+  type: Type43;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "TimelineRequest".
  */
 export interface TimelineRequest {
-  batch_id: BatchId13;
-  id?: Id43;
-  type: Type41;
+  batch_id: BatchId14;
+  id?: Id46;
+  type: Type44;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2687,16 +2814,16 @@ export interface TimelineRequest {
  */
 export interface OrchestrationSnapshotRequest {
   force?: Force3;
-  id?: Id44;
-  type: Type42;
+  id?: Id47;
+  type: Type45;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "OrchestrationLockRequest".
  */
 export interface OrchestrationLockRequest {
-  id?: Id45;
-  type: Type43;
+  id?: Id48;
+  type: Type46;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2705,9 +2832,9 @@ export interface OrchestrationLockRequest {
 export interface RecoverySnapshotRequest {
   batch?: Batch1;
   force?: Force4;
-  id?: Id46;
+  id?: Id49;
   skip?: Skip;
-  type: Type44;
+  type: Type47;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2715,10 +2842,10 @@ export interface RecoverySnapshotRequest {
  */
 export interface ContainerRouteSnapshotRequest {
   batch?: Batch2;
-  id?: Id47;
+  id?: Id50;
   role?: Role12;
   runtime?: Runtime3;
-  type: Type45;
+  type: Type48;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2727,9 +2854,9 @@ export interface ContainerRouteSnapshotRequest {
 export interface RecoveryViewRequest {
   batch?: Batch3;
   force?: Force5;
-  id?: Id48;
+  id?: Id51;
   skip?: Skip1;
-  type: Type46;
+  type: Type49;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2737,10 +2864,10 @@ export interface RecoveryViewRequest {
  */
 export interface ContainerRouteViewRequest {
   batch?: Batch4;
-  id?: Id49;
+  id?: Id52;
   role?: Role13;
   runtime?: Runtime4;
-  type: Type47;
+  type: Type50;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2748,8 +2875,8 @@ export interface ContainerRouteViewRequest {
  */
 export interface TaskBoardSpecsRequest {
   force?: Force6;
-  id?: Id50;
-  type: Type48;
+  id?: Id53;
+  type: Type51;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2757,9 +2884,9 @@ export interface TaskBoardSpecsRequest {
  */
 export interface TaskBoardSnapshotRequest {
   force?: Force7;
-  id?: Id51;
+  id?: Id54;
   spec: Spec;
-  type: Type49;
+  type: Type52;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2767,9 +2894,9 @@ export interface TaskBoardSnapshotRequest {
  */
 export interface DiagnosticsSnapshotRequest {
   force?: Force8;
-  id?: Id52;
+  id?: Id55;
   online?: Online2;
-  type: Type50;
+  type: Type53;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2777,8 +2904,8 @@ export interface DiagnosticsSnapshotRequest {
  */
 export interface HarnessSnapshotRequest {
   force?: Force9;
-  id?: Id53;
-  type: Type51;
+  id?: Id56;
+  type: Type54;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2786,8 +2913,8 @@ export interface HarnessSnapshotRequest {
  */
 export interface HarnessOverviewRequest {
   force?: Force10;
-  id?: Id54;
-  type: Type52;
+  id?: Id57;
+  type: Type55;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2795,8 +2922,8 @@ export interface HarnessOverviewRequest {
  */
 export interface FeaturesSnapshotRequest {
   force?: Force11;
-  id?: Id55;
-  type: Type53;
+  id?: Id58;
+  type: Type56;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2804,8 +2931,8 @@ export interface FeaturesSnapshotRequest {
  */
 export interface HarnessMaintenanceRequest {
   force?: Force12;
-  id?: Id56;
-  type: Type54;
+  id?: Id59;
+  type: Type57;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2813,8 +2940,8 @@ export interface HarnessMaintenanceRequest {
  */
 export interface RepoMapSnapshotRequest {
   force?: Force13;
-  id?: Id57;
-  type: Type55;
+  id?: Id60;
+  type: Type58;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2822,17 +2949,17 @@ export interface RepoMapSnapshotRequest {
  */
 export interface OpenProjectSnapshotRequest {
   force?: Force14;
-  id?: Id58;
-  type: Type56;
+  id?: Id61;
+  type: Type59;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "HelpSnapshotRequest".
  */
 export interface HelpSnapshotRequest {
-  id?: Id59;
+  id?: Id62;
   language: Language;
-  type: Type57;
+  type: Type60;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2840,8 +2967,8 @@ export interface HelpSnapshotRequest {
  */
 export interface UpdateHarnessSnapshotRequest {
   force?: Force15;
-  id?: Id60;
-  type: Type58;
+  id?: Id63;
+  type: Type61;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2849,9 +2976,9 @@ export interface UpdateHarnessSnapshotRequest {
  */
 export interface UpdateHarnessDiffRequest {
   force?: Force16;
-  id?: Id61;
+  id?: Id64;
   path: Path12;
-  type: Type59;
+  type: Type62;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2859,8 +2986,8 @@ export interface UpdateHarnessDiffRequest {
  */
 export interface FmeaSnapshotRequest {
   force?: Force17;
-  id?: Id62;
-  type: Type60;
+  id?: Id65;
+  type: Type63;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
@@ -2868,8 +2995,8 @@ export interface FmeaSnapshotRequest {
  */
 export interface SkillProfilesSnapshotRequest {
   force?: Force18;
-  id?: Id63;
-  type: Type61;
+  id?: Id66;
+  type: Type64;
 }
 /**
  * The repo map of a Context Package of `batch`: the one of `dispatch_id`, or the newest
@@ -2880,54 +3007,99 @@ export interface SkillProfilesSnapshotRequest {
  */
 export interface ContextMapRequest {
   batch: Batch5;
-  dispatch_id?: DispatchId15;
-  id?: Id64;
-  type: Type62;
+  dispatch_id?: DispatchId16;
+  id?: Id67;
+  type: Type65;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "SnapshotPageRequest".
  */
 export interface SnapshotPageRequest {
-  id?: Id65;
+  id?: Id68;
   offset: Offset2;
   snapshot_id: SnapshotId3;
-  type: Type63;
+  type: Type66;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "WorkerStepsRequest".
  */
 export interface WorkerStepsRequest {
-  dispatch_id: DispatchId16;
-  id?: Id66;
+  dispatch_id: DispatchId17;
+  id?: Id69;
   offset: Offset3;
-  type: Type64;
+  type: Type67;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "WorkerSubscribeRequest".
  */
 export interface WorkerSubscribeRequest {
-  dispatch_id: DispatchId17;
-  id?: Id67;
+  dispatch_id: DispatchId18;
+  id?: Id70;
   offset?: Offset4;
-  type: Type65;
+  type: Type68;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "WorkerContextRequest".
  */
 export interface WorkerContextRequest {
-  dispatch_id: DispatchId18;
-  id?: Id68;
-  type: Type66;
+  dispatch_id: DispatchId19;
+  id?: Id71;
+  type: Type69;
 }
 /**
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "StepsSubscribeRequest".
  */
 export interface StepsSubscribeRequest {
-  id?: Id69;
-  type: Type67;
+  id?: Id72;
+  type: Type70;
+}
+/**
+ * Subscribe to the structured console and runtime log stream with server-side filtering.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogsSubscribeRequest".
+ */
+export interface LogsSubscribeRequest {
+  backlog?: Backlog;
+  batch_id?: BatchId15;
+  correlation_id?: CorrelationId1;
+  cursor?: Cursor8;
+  dispatch_id?: DispatchId20;
+  epic_id?: EpicId1;
+  id: Id73;
+  level?: Level1;
+  saga_id?: SagaId1;
+  search?: Search;
+  source?: Source7;
+  source_context?: SourceContext1;
+  step_id?: StepId1;
+  ticket?: Ticket12;
+  type: Type71;
+}
+/**
+ * Pause delivery for an active ``logs.subscribe`` stream on the same connection.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogsPauseRequest".
+ */
+export interface LogsPauseRequest {
+  id?: Id74;
+  request_id: RequestId1;
+  type: Type72;
+}
+/**
+ * Resume delivery for an active ``logs.subscribe`` stream on the same connection.
+ *
+ * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
+ * via the `definition` "LogsResumeRequest".
+ */
+export interface LogsResumeRequest {
+  id?: Id75;
+  request_id: RequestId2;
+  type: Type73;
 }

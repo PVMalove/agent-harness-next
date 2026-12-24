@@ -85,6 +85,7 @@ class ConsoleServer:
         self._events = parts.events
         self._router = parts.router
         self._slow_pool = parts.slow_pool
+        self._logs = parts.logs
         self._configure_logging: LoggingConfigurator = (
             parts.configure_logging
             if configure_logging is None
@@ -157,6 +158,7 @@ class ConsoleServer:
             self._token = secrets.token_hex(32)
             self._logging_handle = self._configure_logging(
                 self.repo,
+                sink=self._logs,
                 secret_supplier=lambda: (self._token,) if self._token else (),
                 config=self._logging_config,
             )
@@ -214,6 +216,8 @@ class ConsoleServer:
                 if self._logging_handle is not None:
                     self._logging_handle.close()
                     self._logging_handle = None
+                if self._logs is not None:
+                    self._logs.close()
             finally:
                 try:
                     if self._discovery is not None:
