@@ -293,6 +293,7 @@ EN: dict[str, str] = {
     "Детали отчёта": "Report details",
     "отчёт ещё не получен": "report not received yet",
     "Enter — отчёт целиком: итог, evidence, выводы": "Enter — the whole report: outcome, evidence, conclusions",
+    "Enter — отчёт целиком: отчёт, evidence, выводы": "Enter — the whole report: report, evidence, conclusions",
     "Тикет": "Ticket",
     "Роль": "Role",
     "Итог": "Outcome",

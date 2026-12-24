@@ -475,6 +475,62 @@ def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
     ]
 
 
+def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_text() -> None:
+    from harness.console.tui.screens.worker_observation import EVENT_KINDS, transcript_row
+
+    assert EVENT_KINDS["result"][1] == "отчёт"
+    assert EVENT_KINDS["result"][2] == "report"
+
+    arch = {
+        "commit_plan": [{"id": "c1", "summary": "Plan", "expected_paths": ["a.py", "b.py"]}],
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+        "output": "RAW-ARCH-BODY",
+    }
+    collapsed = "\n".join(_plain(transcript_row({"kind": "result", "text": "RAW-ARCH-BODY"}, role="architect", report=arch)))
+    assert "Отчёт · architect" in collapsed
+    assert "План коммитов: 1" in collapsed
+    assert "RAW-ARCH-BODY" not in collapsed
+    assert "ctrl+o" in collapsed
+    expanded = "\n".join(
+        _plain(transcript_row({"kind": "result", "text": "RAW-ARCH-BODY"}, role="architect", report=arch, expanded=True))
+    )
+    assert "RAW-ARCH-BODY" in expanded
+    assert "a.py" in expanded
+
+    dev = {
+        "outcome": "completed",
+        "commit_sha": "abcdef123456",
+        "changed_files": ["harness/console/tui/icons.py"],
+        "checks_run": [{"command": "pytest", "result": "pass"}],
+        "risks": {"status": "present", "details": "Minor risk"},
+        "blockers": {"status": "none", "details": ""},
+    }
+    dev_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="developer", report=dev, language="en")))
+    assert "Report · developer" in dev_text
+    assert "Risks: present — Minor risk" in dev_text
+    assert "Blockers: none" in dev_text
+
+    review = {
+        "recommendation": "accept",
+        "review": {"standards": {"findings": [{"severity": "warn", "summary": "Fix style", "evidence": "a.py:10"}]}},
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+    }
+    rev_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="code-review", report=review), 100))
+    assert "warn · standards · a.py:10 · Fix style" in rev_text
+
+    qa = {
+        "qa_stages": {"stages": [{"stage_id": "lint", "result": "pass"}, {"stage_id": "e2e", "result": "not_run"}]},
+        "output": f"qa-artifacts/{'b' * 64}.log",
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+    }
+    qa_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="qa", report=qa)))
+    assert "pass 1 · fail 0 · skip 1" in qa_text
+    assert f"sha256:{'b' * 12}" in qa_text
+
+
 def test_the_legend_names_every_chip_and_never_splits_a_pair() -> None:
     from harness.console.tui.screens.worker_observation import EVENT_KINDS, legend_text
 

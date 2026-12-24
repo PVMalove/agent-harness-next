@@ -707,7 +707,7 @@ EVENT_KINDS: dict[str, tuple[str, str, str, str]] = {
     "output": ("›", "вывод", "output", brand.PALETTE["foreground"]),
     "tool": ("♦", "инструмент", "tool", brand.PALETTE["primary"]),
     "tool-result": ("◦", "результат", "result", brand.PALETTE["muted"]),
-    "result": (icons.STATUS_ICONS["ok"], "итог", "outcome", brand.PALETTE["success"]),
+    "result": (icons.STATUS_ICONS["ok"], "отчёт", "report", brand.PALETTE["success"]),
     "error": (icons.STATUS_ICONS["fail"], "ошибка", "error", brand.PALETTE["error"]),
     "stderr": (
         icons.STATUS_ICONS["warn"],
@@ -888,13 +888,219 @@ def _result(kind: str, text: str, language: str, expanded: bool) -> RenderableTy
     return Group(grid, Text(f"{' ' * len(_RESULT_PREFIX)}{more} · ctrl+o", style=muted))
 
 
-def transcript_row(
-    event: JsonObject, language: str = "ru", *, expanded: bool = False
+_QA_LOG_SHA = re.compile(r"qa-artifacts/([0-9a-f]{64})\.log")
+_QA_SHA = re.compile(r"sha256:([0-9a-f]{64})")
+_FINDING_LOC = re.compile(r"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+(?::\d+)?)")
+
+
+def _status_detail(value: object) -> tuple[str, str]:
+    if isinstance(value, dict):
+        status = str(value.get("status", "")).strip().lower()
+        details = str(value.get("details", "")).strip()
+        if status in {"none", "present"}:
+            return status, details
+        return ("present" if details else "unknown"), details
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return "unknown", ""
+        if text.lower() in {"none", "нет", "absent"}:
+            return "none", ""
+        return "present", text
+    return "unknown", ""
+
+
+def _short_rel_path(path: str) -> str:
+    clean = path.replace("\\", "/").removeprefix("./").strip()
+    parts = [part for part in clean.split("/") if part]
+    return clean if len(parts) <= 2 else f"…/{'/'.join(parts[-2:])}"
+
+
+def _format_status_line(label: str, value: object, en: bool) -> str:
+    status, details = _status_detail(value)
+    if status == "none":
+        return f"{label}: {'none' if en else 'нет'}"
+    if status == "present":
+        word = "present" if en else "есть"
+        return f"{label}: {word} — {details}" if details else f"{label}: {word}"
+    return f"{label}: —"
+
+
+def _structured_report_renderable(
+    role: str,
+    report: JsonObject,
+    fallback_text: str,
+    language: str,
+    expanded: bool,
 ) -> RenderableType:
-    """One event of the «Сессия» tab as Claude CLI shows it: a message, a tool call or an outcome
+    """Structured TUI summary of a role report for all 7 roles; raw output folds until ctrl+o."""
+    en = language == "en"
+    norm_role = "code-review" if role == "review" else (role or str(report.get("role") or ""))
+    title = "Report" if en else "Отчёт"
+    header = Text(style=brand.PALETTE["foreground"])
+    header.append(title, style=f"bold {brand.PALETTE['success']}")
+    if norm_role:
+        header.append(f" · {norm_role}", style=brand.PALETTE["muted"])
+    body: list[str] = []
+
+    if norm_role == "architect":
+        plan = report.get("commit_plan")
+        if isinstance(plan, list) and plan:
+            body.append(f"{'Commit plan' if en else 'План коммитов'}: {len(plan)}")
+            for item in plan:
+                if not isinstance(item, dict):
+                    continue
+                paths = item.get("expected_paths") or []
+                body.append(
+                    f"  • {item.get('id', '?')}: {item.get('summary', '')} ({len(paths)} {'files' if en else 'файлов'})"
+                )
+                if expanded and isinstance(paths, list):
+                    for path in paths:
+                        body.append(f"      - {path}")
+        section_names = (
+            ("Conclusion", "Options considered", "Chosen architecture and contracts", "Trade-offs and risks", "DoD coverage", "First TDD seams", "Architect checks", "Risks")
+            if en
+            else ("Вывод", "Рассмотренные варианты", "Выбранная архитектура и контракты", "Компромиссы и риски", "Покрытие DoD", "Первые швы TDD", "Проверки архитектора", "Риски")
+        )
+        body.append(f"{'Sections' if en else 'Секции'} ({len(section_names)}): " + " · ".join(section_names))
+    elif norm_role == "diagnostician":
+        rc = report.get("root_cause")
+        if isinstance(rc, dict):
+            body.append(
+                f"{'Root cause' if en else 'Первопричина'}: [{rc.get('source', '')} {rc.get('node', '')}] {rc.get('statement', '')}".strip()
+            )
+        rt = report.get("red_test")
+        if isinstance(rt, dict):
+            body.append(
+                f"{'Red test' if en else 'Красный тест'}: {rt.get('path', '')} :: {rt.get('test_id', '')}".strip()
+            )
+        plan = report.get("commit_plan")
+        if isinstance(plan, list) and plan:
+            body.append(f"{'Commit plan' if en else 'План коммитов'}: {len(plan)}")
+    elif norm_role == "developer":
+        outcome = str(report.get("outcome") or "—")
+        files = report.get("changed_files") if isinstance(report.get("changed_files"), list) else []
+        checks = report.get("checks_run") if isinstance(report.get("checks_run"), list) else []
+        passed = sum(1 for item in checks if isinstance(item, dict) and str(item.get("result", "")).lower() in {"pass", "passed", "ok"})
+        body.append(
+            f"{'Outcome' if en else 'Исход'}: {outcome} · {'Files' if en else 'Файлы'}: {len(files)} · {'Checks' if en else 'Проверки'}: {passed}/{len(checks)}"
+        )
+        sha = str(report.get("commit_sha") or "").strip()
+        if sha:
+            body.append(f"commit {sha[:8]}")
+        for path in files[: (len(files) if expanded else 5)]:
+            body.append(f"  M {_short_rel_path(str(path))}")
+    elif norm_role == "code-review":
+        review = report.get("review")
+        findings: list[str] = []
+        if isinstance(review, dict):
+            for axis in ("standards", "spec"):
+                axis_data = review.get(axis)
+                if not isinstance(axis_data, dict):
+                    continue
+                for item in axis_data.get("findings") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    sev = str(item.get("severity") or "info").lower()
+                    summary = str(item.get("summary") or item.get("message") or "").strip()
+                    evidence = str(item.get("evidence") or "").strip()
+                    loc_match = _FINDING_LOC.search(evidence) or _FINDING_LOC.search(summary)
+                    loc = f"{item['file']}:{item['line']}" if item.get("file") and item.get("line") is not None else (loc_match.group(1) if loc_match else "")
+                    findings.append(" · ".join(part for part in (sev, axis, loc, summary) if part))
+        if findings:
+            body.append(f"{'Findings' if en else 'Находки'}: {len(findings)}")
+            for line in findings:
+                body.append(f"  • {line}")
+        else:
+            body.append(f"{'Findings' if en else 'Находки'}: {'none' if en else 'нет'}")
+        rec = str(report.get("recommendation") or "").strip()
+        if rec:
+            body.append(f"{'Conclusion' if en else 'Вывод'}: {rec}")
+    elif norm_role == "qa":
+        qa_stages = report.get("qa_stages")
+        raw_stages = qa_stages.get("stages") if isinstance(qa_stages, dict) and isinstance(qa_stages.get("stages"), list) else []
+        source_items = raw_stages or (report.get("checks_run") if isinstance(report.get("checks_run"), list) else [])
+        passed = failed = skipped = 0
+        stage_lines: list[str] = []
+        for item in source_items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("stage_id") or item.get("name") or item.get("command") or "stage")
+            res = str(item.get("result") or item.get("status") or "skip").lower()
+            if res in {"pass", "passed", "ok"}:
+                passed += 1
+                tag = "pass"
+            elif res in {"fail", "failed", "error"}:
+                failed += 1
+                tag = "fail"
+            else:
+                skipped += 1
+                tag = "skip"
+            stage_lines.append(f"  • {name}: {tag}")
+            if expanded and item.get("diagnostics"):
+                stage_lines.append(f"      {str(item['diagnostics']).splitlines()[0]}")
+        body.append(f"{'QA stages' if en else 'Стадии QA'}: pass {passed} · fail {failed} · skip {skipped}")
+        output_text = str(report.get("output") or fallback_text)
+        sha_match = _QA_LOG_SHA.search(output_text) or _QA_SHA.search(output_text)
+        if sha_match:
+            body.append(f"sha256:{sha_match.group(1)[:12]}")
+        body.extend(stage_lines)
+    elif norm_role == "verification":
+        sha = str(report.get("commit_sha") or "").strip()
+        checks = report.get("checks_run") if isinstance(report.get("checks_run"), list) else []
+        body.append(f"{'Pinned commit' if en else 'Закреплённый коммит'}: {sha[:8] if sha else '—'} · {'Checks' if en else 'Проверки'}: {len(checks)}")
+        for item in checks:
+            if isinstance(item, dict):
+                body.append(f"  • {item.get('command', '')}: {item.get('result', '')}")
+    elif norm_role == "publish":
+        sha = str(report.get("commit_sha") or "").strip()
+        files = report.get("changed_files") if isinstance(report.get("changed_files"), list) else []
+        body.append(f"{'Published commit' if en else 'Опубликованный коммит'}: {sha[:8] if sha else '—'} · {'Files' if en else 'Файлы'}: {len(files)}")
+
+    body.append(_format_status_line("Risks" if en else "Риски", report.get("risks"), en))
+    body.append(_format_status_line("Blockers" if en else "Блокеры", report.get("blockers"), en))
+
+    raw = str(report.get("output") or fallback_text).strip()
+    if raw:
+        if expanded:
+            body.append(f"{'Raw report text' if en else 'Сырой текст отчёта'}:")
+            body.append(raw)
+        else:
+            body.append(
+                f"{'Raw report text collapsed' if en else 'Сырой текст отчёта свёрнут'} · ctrl+o"
+            )
+
+    grid = Table.grid(expand=True)
+    grid.add_column(width=2, no_wrap=True)
+    grid.add_column(ratio=1, overflow="fold")
+    grid.add_row(Text("●", style=f"bold {brand.PALETTE['success']}"), header)
+    for line in body:
+        grid.add_row("", Text(line, style=brand.PALETTE["foreground"]))
+    return Group(Text(""), grid)
+
+
+def transcript_row(
+    event: JsonObject,
+    language: str = "ru",
+    *,
+    expanded: bool = False,
+    role: str = "",
+    report: JsonObject | None = None,
+) -> RenderableType:
+    """One event of the «Сессия» tab as Claude CLI shows it: a message, a tool call or a report
     is a ● line; a tool result, stderr and a QA stage's result hang under it on └; a Codex log
     line continues the message text; a system note and an omitted stretch are muted."""
     kind, text = str(event.get("kind", "event")), str(event.get("text", ""))
+    if kind == "result":
+        payload = report if isinstance(report, dict) else event.get("report")
+        if isinstance(payload, dict):
+            return _structured_report_renderable(
+                role or str(event.get("role") or ""),
+                payload,
+                text,
+                language,
+                expanded,
+            )
     if kind in {"tool-result", "stderr", "stage-result"}:
         return _result(kind, text, language, expanded)
     if kind == "log":
