@@ -113,10 +113,12 @@ def test_a_line_after_a_status_icon_keeps_its_translation() -> None:
 
 def test_a_role_is_one_icon_in_its_colour() -> None:
     assert icons.role_icon("architect") == ("▲", brand.ROLE_COLORS["architect"])
+    assert icons.role_icon("diagnostician") == ("▪", brand.ROLE_COLORS["diagnostician"])
     assert icons.role_icon("developer") == ("■", brand.ROLE_COLORS["developer"])
     # The ledger's `review` is the `code-review` role of the colour table.
     assert icons.role_icon("review") == ("◊", brand.ROLE_COLORS["code-review"])
     assert icons.role_icon("qa") == ("●", brand.ROLE_COLORS["qa"])
+    assert icons.role_icon("verification") == ("♦", brand.ROLE_COLORS["verification"])
     assert icons.role_icon("coordinator") == ("≡", brand.PALETTE["primary"])
     assert icons.role_icon("database-migrations") == (icons.ROLE_FALLBACK, brand.PALETTE["muted"])
     assert icons.role_icon("-")[0] == ""

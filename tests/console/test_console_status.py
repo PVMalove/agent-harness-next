@@ -107,6 +107,7 @@ def test_every_role_has_its_own_colour_and_an_unknown_role_is_muted() -> None:
 
     assert set(brand.ROLE_COLORS) == {
         "architect",
+        "diagnostician",
         "developer",
         "code-review",
         "qa",

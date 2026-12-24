@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
+import { roleIcon, roleName, sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
 import {
   AGENT_STEP,
   CANCEL_REASON,
@@ -1139,5 +1139,31 @@ describe("the trash icon of a batch header (#1355)", () => {
     );
     const alert = document.querySelector('[role="alert"][data-code="collect_failed"]') as HTMLElement;
     expect(alert.textContent).toContain("Поток шагов не получен: collect_failed (FileNotFoundError)");
+  });
+
+  test("maps verification and diagnostician roles to icons, labels, and route nodes", () => {
+    expect(roleIcon("verification")).toBe("shield");
+    expect(roleIcon("diagnostician")).toBe("diagnostician");
+    expect(roleName("verification")).toBe("Verification");
+    expect(roleName("diagnostician")).toBe("Diagnostician");
+    const baseBatch = { ...ROSTER[0], ticket: "#1616", batch_id: "batch-1616", runtime: "antigravity" };
+    renderActivity([
+      { ...baseBatch, dispatch_id: "d-diag", role: "diagnostician", state: "reported" },
+      { ...baseBatch, dispatch_id: "d-ver", role: "verification", state: "working" },
+    ]);
+    expect(row("d-diag").querySelector(".ds-aa-badge [data-icon]")!.getAttribute("data-icon")).toBe("diagnostician");
+    expect(row("d-ver").querySelector(".ds-aa-badge [data-icon]")!.getAttribute("data-icon")).toBe("shield");
+    expect(row("d-diag").querySelector(".ds-aa-badge svg path")).not.toBeNull();
+    const route = document.querySelector("#work-route") as HTMLElement;
+    expect([...route.querySelectorAll("[data-step]")].map((node) => node.getAttribute("data-step"))).toEqual([
+      "Diagnostician",
+      "Architect",
+      "Developer",
+      "Review",
+      "QA",
+      "Verification",
+      "Publish",
+      "PR",
+    ]);
   });
 });

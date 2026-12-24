@@ -246,6 +246,8 @@ export const ROLE_NODE: Readonly<Record<string, string>> = {
   review: "Code review",
   "code-review": "Code review",
   qa: "QA · clean-room",
+  verification: "Verification",
+  publish: "Публикация",
 };
 const LIVE = new Set(["working", "dispatched"]);
 const stageTime = (stage: StageHead): string => stage.at || stage.started_at;
