@@ -69,6 +69,7 @@
     "audit_records": 128,
     "authority": "file-ledger",
     "cutover_at": null,
+    "db_schema": null,
     "generation": "generation-0007",
     "reason": "",
     "schema": 3,
