@@ -20,7 +20,7 @@
 
 | Поле | Контракт |
 | --- | --- |
-| `approval_policy` | Строка: `manual_all`, `milestone`, `low_risk`, `auto`. По умолчанию: `manual_all`. Определяет, какие шаги подтверждает человек, а какие политика. Поведение каждого значения описано ниже. |
+| `approval_policy` | Строка: `manual_all`, `milestone`, `low_risk`, `auto`, `auto_pilot`. По умолчанию: `manual_all`. Определяет, какие шаги подтверждает человек, а какие политика. Поведение каждого значения описано ниже. |
 | `human_approval_gate` | Строка: `trusted`, `tty`. По умолчанию: `trusted`. `trusted` принимает CLI-аргументы `--approved-by` / `--approved-at`; `tty` требует подтвердить шаг интерактивно в терминале. С `auto` допустим только `trusted`. |
 | `approval_ttl_seconds` | Целое ≥ `1`. Необязателен. Без поля явное согласование не истекает. Ограничивает возраст `--approved-at`. `14400` в управляемом примере выбран для примера и не является значением по умолчанию. |
 | `low_risk_paths` | Массив непустых строк (минимум одна). Необязателен. Без него ни один путь не считается low risk. Допустимы `dir/**`, `**` или точный файл относительно репозитория, без ведущего `/`, сегментов `.`, `..` и пустых сегментов. Весь `allowed_paths` batch должен помещаться в эти границы. |
@@ -34,6 +34,7 @@
 | `milestone` | Coordinator сам принимает чистый отчёт `completed` без рисков, блокеров, risk triggers и упавших проверок. QA, publish и batch с совпавшими risk triggers остаются ручными вехами. |
 | `low_risk` | Те же условия автоматического принятия, но только если весь scope batch входит в `low_risk_paths` или в разрешённые устаревшие зоны. Если подходящих путей нет, coordinator ничего не принимает сам. |
 | `auto` | Coordinator сам проводит batch от согласования до принятого publish в утверждённых границах. Каждое решение он записывает как `policy:auto` с evidence. Ошибка целостности, исчерпанный бюджет или отсутствие автоматического маршрута останавливают путь. Нужны `trusted` и аттестация всех ролей. |
+| `auto_pilot` | Режим автопилота с теми же ограничениями безопасности, что и `auto` (нужны `trusted` и аттестация всех ролей; auto-merge запрещён), управляемый секцией `autopilot_policy`. |
 
 Фрагмент с ручным согласованием:
 
@@ -146,6 +147,47 @@ Preflight проверяет ожидаемый объём задачи до с�
 
 `lease_ttl_seconds`, таймаут исполнения worker и срок ручного approval независимы: ни один из них
 не заменяет другой и не отменяет остальные ограничения.
+
+## Автопилот {#autopilot}
+
+Секция `autopilot_policy` настраивает режим `auto_pilot`: профиль окружения, реакцию на сбой тикета,
+авто-приёмку риск-триггеров, лимиты цепочек исправлений и предохранителей, режим финального PR и
+потолок бюджета. Все поля необязательны; пропущенные поля берут встроенные значения.
+
+| Поле | Контракт |
+| --- | --- |
+| `autopilot_policy.profile` | Строка: `dev`, `stage`, `prod`. По умолчанию: `prod`. Профиль окружения автопилота. |
+| `autopilot_policy.on_ticket_failure` | Строка: `stop`, `defer`, `skip`. По умолчанию: `stop`. Поведение при сбое тикета. |
+| `autopilot_policy.auto_accept_risk_triggers` | Массив уникальных строк (по умолчанию: пусто). Допустимы: `api-public-contract`, `schema-change`, `data-migration`, `outbox`, `queues`, `message-schema-routing`, `transactions`, `authorization-security`, `concurrency-retry`, `retry-dlq`. Список риск-триггеров, допускающих авто-приёмку. |
+| `autopilot_policy.max_fix_chain_steps` | Целое ≥ `1`. По умолчанию: `3`. Максимальное число шагов цепочки исправлений. |
+| `autopilot_policy.veto_breaker_threshold` | Целое ≥ `1`. По умолчанию: `3`. Порог срабатывания предохранителя по вето. |
+| `autopilot_policy.platform_breaker.enabled` | Boolean: `true` / `false`. По умолчанию: `true`. Включает предохранитель платформенных сбоев. |
+| `autopilot_policy.platform_breaker.failure_threshold` | Целое ≥ `1`. По умолчанию: `3`. Число сбоев для срабатывания платформенного предохранителя. |
+| `autopilot_policy.platform_breaker.window_seconds` | Целое ≥ `1`. По умолчанию: `600`. Окно подсчёта платформенных сбоев в секундах. |
+| `autopilot_policy.final_pr_mode` | Строка: `draft`, `ready`. По умолчанию: `draft`. Режим финального PR (auto-merge запрещён). |
+| `autopilot_policy.budget_ceiling.max_tickets` | Целое ≥ `1`. По умолчанию: `20`. Максимум тикетов за запуск автопилота. |
+| `autopilot_policy.budget_ceiling.max_total_dispatches` | Целое ≥ `1`. По умолчанию: `200`. Максимум dispatch за запуск автопилота. |
+| `autopilot_policy.budget_ceiling.max_wall_seconds` | Целое ≥ `1`. По умолчанию: `28800`. Ограничение длительности запуска автопилота в секундах. |
+
+## Логирование {#logging}
+
+Секция `logging` задаёт логирование в стиле Serilog: уровни, обогащение полей, редактирование
+секретов, перенаправление в TUI и локальные sink'и (`file`, `sqlite`).
+
+| Поле | Контракт |
+| --- | --- |
+| `logging.minimum_level.default` | Строка (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`). По умолчанию: `Information`. Базовый уровень логирования. |
+| `logging.minimum_level.override` | Словарь `source_context` → уровень логирования. Ключи — идентификаторы через точку (`harness.runtime.saga`, `harness.runtime.ipc` и т. п.). |
+| `logging.enrich` | Массив уникальных полей обогащения: `saga_id`, `step_id`, `epic_id`, `batch_id`, `dispatch_id`, `ticket`, `correlation_id`. По умолчанию включены все перечисленные поля. |
+| `logging.redact_secrets` | Boolean: `true` / `false`. По умолчанию: `true`. Редактирует секреты до записи в sink'и и отправки подписчикам. |
+| `logging.redirect_in_tui` | Boolean: `true` / `false`. По умолчанию: `true`. Подавляет прямой вывод логов в терминал при активном TUI. |
+| `logging.write_to.file.enabled` | Boolean: `true` / `false`. По умолчанию: `true`. Включает запись логов в файл. |
+| `logging.write_to.file.max_size` | Целое ≥ `1`. По умолчанию: `10485760`. Максимальный размер одного файла лога в байтах. |
+| `logging.write_to.file.max_age` | Целое ≥ `1`. По умолчанию: `14`. Срок хранения файлов логов в днях. |
+| `logging.write_to.file.retained_files` | Целое ≥ `1`. По умолчанию: `10`. Максимальное число сохраняемых файлов логов. |
+| `logging.write_to.sqlite.enabled` | Boolean: `true` / `false`. По умолчанию: `true`. Включает запись логов в SQLite. |
+| `logging.write_to.sqlite.retention_days` | Целое ≥ `1`. По умолчанию: `14`. Срок хранения записей в SQLite в днях. |
+| `logging.write_to.sqlite.max_rows` | Целое ≥ `1`. По умолчанию: `100000`. Максимальное число строк в таблице логов SQLite. |
 
 ## Устаревшие поля {#legacy}
 
