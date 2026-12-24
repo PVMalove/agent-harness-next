@@ -34,6 +34,8 @@ const UNAVAILABLE = { ...COMMANDS[0], command_id: "verify", title: "Полная
 const INTEGRATIONS = [
   { name: "Claude Code", kind: "runtime", status: "current", cli: true, detail: ".harness/adapters/claude/settings.json" },
   { name: "Codex", kind: "runtime", status: "outdated", cli: false, detail: ".harness/adapters/codex/config.toml" },
+  { name: "Gemini", kind: "runtime", status: "current", cli: true, detail: ".harness/adapters/gemini_worker.py" },
+  { name: "Antigravity", kind: "runtime", status: "current", cli: true, detail: ".harness/adapters/antigravity_worker.py" },
   { name: "GitHub", kind: "tracker", status: "current", cli: true, detail: "github.com/owner/repo" },
 ];
 const ADAPTERS = [
@@ -268,7 +270,8 @@ describe("the Harness route (v4 R10)", () => {
       "Runtime revision": "41 · работает",
     });
     const adapters = [...document.querySelectorAll("#harness-adapters [data-adapter]")];
-    expect(adapters.map((card) => card.querySelector("svg")?.getAttribute("data-icon"))).toEqual(["terminal", "command", "github-mark"]);
+    expect(adapters.map((card) => card.getAttribute("data-adapter"))).toEqual(["Claude Code", "Codex", "Gemini", "Antigravity", "GitHub"]);
+    expect(adapters.map((card) => card.querySelector("svg")?.getAttribute("data-icon"))).toEqual(["terminal", "command", "terminal", "runtime", "github-mark"]);
     expect(adapters[1]?.textContent).toContain("CLI не найден");
     expect(adapters[1]?.textContent).toContain("locally changed adapter");
     expect([...document.querySelectorAll("#harness-adapters [data-adapter-file] .ds-hx-pill")].map((pill) => pill.textContent)).toEqual(["Актуально", "Устарело"]);

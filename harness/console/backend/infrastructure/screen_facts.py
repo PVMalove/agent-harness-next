@@ -199,7 +199,12 @@ def _runtime_after(repo: Path, store: StoreFacts) -> dict[str, object]:
 
 
 # The runtime adapters of the Harness page: (name, adapter file marker, CLI on PATH).
-_RUNTIMES = (("Claude Code", "claude", "claude"), ("Codex", "codex", "codex"))
+_RUNTIMES = (
+    ("Claude Code", "claude", "claude"),
+    ("Codex", "codex", "codex"),
+    ("Gemini", "gemini", "gemini"),
+    ("Antigravity", "antigravity", "agy"),
+)
 _TRACKERS = {"github": ("GitHub", "gh"), "gitlab": ("GitLab", "glab"), "local": ("Local", None)}
 
 
@@ -215,8 +220,9 @@ def integration_facts(
     *,
     which: Callable[[str], str | None] = shutil.which,
 ) -> list[dict[str, object]]:
-    """Claude Code and Codex (their adapter files of the installed capabilities and the CLI on
-    PATH) and the project tracker (its CLI on PATH); nothing is run and nothing goes online."""
+    """Runtime adapters (Claude Code, Codex, Gemini, Antigravity: their adapter files of the
+    installed capabilities and the CLI on PATH) and the project tracker (its CLI on PATH);
+    nothing is run and nothing goes online."""
     found: list[dict[str, object]] = []
     for name, marker, cli in _RUNTIMES:
         files = [item for item in adapters or [] if marker in str(item.get("path", "")).lower()]
@@ -248,7 +254,7 @@ def _integrations(repo: Path, adapters: list[dict[str, object]] | None) -> list[
         tracker = resolve_project_tracker(repo).effective
     except (OSError, ValueError):  # an unreadable tracker config: the adapters stay unknown
         return None
-    return integration_facts(adapters, tracker)
+    return integration_facts(adapters, tracker, which=_which_cli)
 
 
 def harness_facts(repo: Path) -> dict[str, object]:

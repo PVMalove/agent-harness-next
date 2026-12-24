@@ -10,7 +10,15 @@ import type { HarnessOverview, MaintenanceView } from "../ws/screens";
 import { Pill, UsageTiles } from "./OverviewTab";
 import type { Tone } from "./model";
 
-const INTEGRATION_ICONS: Readonly<Record<string, string>> = { "Claude Code": "terminal", Codex: "command", GitHub: "github-mark", GitLab: "gitlab-mark", Local: "folder" };
+const INTEGRATION_ICONS: Readonly<Record<string, string>> = {
+  "Claude Code": "terminal",
+  Codex: "command",
+  Gemini: "terminal",
+  Antigravity: "runtime",
+  GitHub: "github-mark",
+  GitLab: "gitlab-mark",
+  Local: "folder",
+};
 const STATUS_TONES: Readonly<Record<string, Tone>> = { current: "ok", outdated: "warn", missing: "err", unknown: "idle" };
 const CONTAINER_KINDS = /container|network|volume|image/;
 
