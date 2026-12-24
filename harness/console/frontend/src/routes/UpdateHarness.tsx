@@ -160,7 +160,7 @@ export function UpdateHarness() {
         title={t("Обновление")}
         subtitle={t("Предпросмотр изменений в управляемых файлах · запуск только после подтверждения")}
         actions={
-          <RefreshButton id="update-recheck" className="ds-btn" onClick={() => screen.refresh(true)}>
+          <RefreshButton id="update-recheck" className="ds-btn" loading={screen.loading} onClick={() => screen.refresh(true)}>
             {" "}{t("Проверить заново")}
           </RefreshButton>
         }

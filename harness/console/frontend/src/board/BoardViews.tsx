@@ -423,7 +423,7 @@ export function BoardFrame() {
 
 export type BoardStateKind = "nospecs" | "empty" | "nosnapshot";
 
-export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onRefresh: () => void }) {
+export function BoardStatePanel({ kind, onRefresh, loading = false }: { kind: BoardStateKind; onRefresh: () => void; loading?: boolean }) {
   const { t, section } = useI18n();
   const [title, text] =
     kind === "nospecs"
@@ -439,7 +439,7 @@ export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onR
       <h2 className="ds-bd-state-title">{title}</h2>
       <p className="ds-bd-state-text">{text}</p>
       <div className="ds-head-actions">
-        <RefreshButton className="ds-btn ds-btn-primary" iconClassName="ds-bd-ic" onClick={onRefresh}>
+        <RefreshButton className="ds-btn ds-btn-primary" iconClassName="ds-bd-ic" loading={loading} onClick={onRefresh}>
           {" "}{t("Обновить")}
         </RefreshButton>
         <a className="ds-btn" href={href("help")}>

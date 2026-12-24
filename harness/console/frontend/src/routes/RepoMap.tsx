@@ -38,7 +38,7 @@ const BUILD_REASON =
 
 export function RepoMap() {
   const { t, language, section } = useI18n();
-  const { client, state, facts, ageSeconds, map: current, error, onBuilt } = useRepoMap();
+  const { state, facts, ageSeconds, map: current, loading: repoLoading, error, refresh: refreshRepoMap, onBuilt } = useRepoMap();
   const { batches } = useBatches();
   const [tab, setTab] = useState<Tab>("files");
   const [mode, setMode] = useState<MapMode>("general");
@@ -76,8 +76,8 @@ export function RepoMap() {
     else if (map) downloadJson(`repo-map-${map.commit.slice(0, 12)}.json`, map);
   };
   const refresh = () => {
-    client.requestRepoMap(true);
-    if (mode === "task" && batch) client.requestScreen({ type: "context_package.map", params: { batch } });
+    refreshRepoMap();
+    if (mode === "task" && batch) task.refresh();
   };
 
   const memory = facts ? memoryState(facts.memory) : null;
@@ -113,7 +113,7 @@ export function RepoMap() {
         subtitle={t("Карта кода под задачу: seeds из тикета и batch, граф импортов и память проекта (FTS5 / ADR 0010) для Context Package.")}
         actions={<>
           {age && <span className="ds-head-note ds-rm-mono" id="repo-updated" title={`${t("Кэш")} · ${ageSeconds ?? 0} s`}>{t("Снимок")} {t(age.text, age.values)}</span>}
-          <RefreshButton className="ds-btn" id="repo-refresh" onClick={refresh} disabled={!online}>{" "}{t("Обновить")}</RefreshButton>
+          <RefreshButton className="ds-btn" id="repo-refresh" loading={repoLoading || (mode === "task" && task.loading)} onClick={refresh} disabled={!online}>{" "}{t("Обновить")}</RefreshButton>
           {rebuild(true)}
           <button className="ds-btn" type="button" disabled={mode === "task" ? !task.data : !map} onClick={exportMap}><Icon name="download" className="ds-ic-sm" /> {t("Экспорт")}</button>
         </>}

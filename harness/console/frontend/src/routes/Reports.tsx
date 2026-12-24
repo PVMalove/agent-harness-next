@@ -131,7 +131,7 @@ export function Reports({ initialTab = "roles" }: { initialTab?: ReportsTab }) {
                 {t("Снимок")} <span id="reports-updated">{snapshotClock(screen.ageSeconds, language)}</span>
               </span>
             )}
-            <RefreshButton id="reports-refresh" className="ds-btn" onClick={() => screen.refresh(true)}>
+            <RefreshButton id="reports-refresh" className="ds-btn" loading={screen.loading} onClick={() => screen.refresh(true)}>
               {" "}{t("Обновить")}
             </RefreshButton>
             <button id="reports-export" className="ds-btn" type="button" disabled={!ledger} onClick={() => downloadJson("reports.json", { stages: shown, reports: ledger ? ledger.reports : [] })}>

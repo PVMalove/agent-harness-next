@@ -112,7 +112,7 @@ export function AgentActivity() {
         actions={
           <>
             <PipeTabs id="work" label={section("Ход работы")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
-            <RefreshButton className="ds-btn" id="work-refresh" onClick={refresh}>
+            <RefreshButton className="ds-btn" id="work-refresh" loading={ledger.loading || rosterLoading} onClick={refresh}>
               {" "}{t("Обновить")}
             </RefreshButton>
           </>

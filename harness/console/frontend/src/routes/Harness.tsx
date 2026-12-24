@@ -102,7 +102,7 @@ export function Harness() {
                 {t("Снимок")} {snapshotClock(overview.ageSeconds, language)}
               </span>
             )}
-            <RefreshButton id="harness-refresh" className="ds-btn" onClick={refreshAll}>
+            <RefreshButton id="harness-refresh" className="ds-btn" loading={overview.loading || maintenance.loading} onClick={refreshAll}>
               {" "}{t("Проверить")}
             </RefreshButton>
           </>

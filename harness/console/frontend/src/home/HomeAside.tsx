@@ -34,6 +34,7 @@ export function HealthCard({
   onMode,
   onRefresh,
   canRefresh,
+  refreshing = false,
   checkedAt,
 }: {
   health: HealthCounters | null;
@@ -42,6 +43,7 @@ export function HealthCard({
   onMode: (online: boolean) => void;
   onRefresh: () => void;
   canRefresh: boolean;
+  refreshing?: boolean;
   checkedAt: Date | null;
 }) {
   const { t, language } = useI18n();
@@ -77,6 +79,7 @@ export function HealthCard({
           <RefreshButton
             id="home-refresh"
             className="ds-btn ds-btn-sm ds-btn-ghost ds-home-icon-btn"
+            loading={refreshing}
             disabled={!canRefresh}
             aria-label={t("Проверить")}
             title={t("Проверить")}
