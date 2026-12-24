@@ -1180,5 +1180,6 @@
   "Красный тест": "Red test",
   "Закреплённый коммит": "Pinned commit",
   "Опубликованный коммит": "Published commit",
-  "Нет проверок": "No checks"
+  "Нет проверок": "No checks",
+  "Без batch координатора": "No coordinator batch"
 }

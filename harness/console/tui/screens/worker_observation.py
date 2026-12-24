@@ -266,11 +266,13 @@ _BATCH_UUID = re.compile(
 class HeaderLine:
     """The one header line of a batch group: its task (`""` when the batch names none) and its
     short batch with the creation minute; `deleting` marks a batch marked for deletion, drawn with
-    the trash icon and its being-deleted label (#1355, #1388)."""
+    the trash icon and its being-deleted label (#1355, #1388); `fast_implement` marks a direct
+    /fast-implement run without a coordinator batch."""
 
     ticket: str
     batch: str
     deleting: bool = False
+    fast_implement: bool = False
 
 
 def short_moment(value: str) -> str:
@@ -305,7 +307,10 @@ def _header_text(language: str, line: HeaderLine) -> Text:
         line.ticket or i18n.tr(language, "Без задачи"),
         style=f"bold {brand.PALETTE['foreground']}",
     )
-    text.append(f" · {line.batch}", style=brand.PALETTE["muted"])
+    if line.fast_implement:
+        text.append(" · /fast-implement", style=brand.PALETTE["primary"])
+    else:
+        text.append(f" · {line.batch}", style=brand.PALETTE["muted"])
     if line.deleting:
         text.append(" · ", style=brand.PALETTE["muted"])
         text.append(icons.DELETE, style=brand.PALETTE["error"])
@@ -979,9 +984,16 @@ def _structured_report_renderable(
             body.append(f"{'Commit plan' if en else 'План коммитов'}: {len(plan)}")
     elif norm_role == "developer":
         outcome = str(report.get("outcome") or "—")
-        files = report.get("changed_files") if isinstance(report.get("changed_files"), list) else []
-        checks = report.get("checks_run") if isinstance(report.get("checks_run"), list) else []
-        passed = sum(1 for item in checks if isinstance(item, dict) and str(item.get("result", "")).lower() in {"pass", "passed", "ok"})
+        raw_files = report.get("changed_files")
+        files = raw_files if isinstance(raw_files, list) else []
+        raw_checks = report.get("checks_run")
+        checks = raw_checks if isinstance(raw_checks, list) else []
+        passed = sum(
+            1
+            for item in checks
+            if isinstance(item, dict)
+            and str(item.get("result", "")).lower() in {"pass", "passed", "ok"}
+        )
         body.append(
             f"{'Outcome' if en else 'Исход'}: {outcome} · {'Files' if en else 'Файлы'}: {len(files)} · {'Checks' if en else 'Проверки'}: {passed}/{len(checks)}"
         )
@@ -1019,7 +1031,8 @@ def _structured_report_renderable(
     elif norm_role == "qa":
         qa_stages = report.get("qa_stages")
         raw_stages = qa_stages.get("stages") if isinstance(qa_stages, dict) and isinstance(qa_stages.get("stages"), list) else []
-        source_items = raw_stages or (report.get("checks_run") if isinstance(report.get("checks_run"), list) else [])
+        raw_checks_list = report.get("checks_run")
+        source_items = raw_stages or (raw_checks_list if isinstance(raw_checks_list, list) else [])
         passed = failed = skipped = 0
         stage_lines: list[str] = []
         for item in source_items:
@@ -1047,14 +1060,16 @@ def _structured_report_renderable(
         body.extend(stage_lines)
     elif norm_role == "verification":
         sha = str(report.get("commit_sha") or "").strip()
-        checks = report.get("checks_run") if isinstance(report.get("checks_run"), list) else []
+        raw_v_checks = report.get("checks_run")
+        checks = raw_v_checks if isinstance(raw_v_checks, list) else []
         body.append(f"{'Pinned commit' if en else 'Закреплённый коммит'}: {sha[:8] if sha else '—'} · {'Checks' if en else 'Проверки'}: {len(checks)}")
         for item in checks:
             if isinstance(item, dict):
                 body.append(f"  • {item.get('command', '')}: {item.get('result', '')}")
     elif norm_role == "publish":
         sha = str(report.get("commit_sha") or "").strip()
-        files = report.get("changed_files") if isinstance(report.get("changed_files"), list) else []
+        raw_p_files = report.get("changed_files")
+        files = raw_p_files if isinstance(raw_p_files, list) else []
         body.append(f"{'Published commit' if en else 'Опубликованный коммит'}: {sha[:8] if sha else '—'} · {'Files' if en else 'Файлы'}: {len(files)}")
 
     body.append(_format_status_line("Risks" if en else "Риски", report.get("risks"), en))
@@ -2139,9 +2154,9 @@ class WorkerObservationScreen(ConsoleShell):
             status = PERMISSION_PENDING
         elif snapshot.get("state") in {"working", "dispatched"} and worker != "live":
             status = process_status(worker)
-        self.query_one("#worker-title", Static).update(
-            f"{ticket} · {t('Наблюдение за работой')}"
-        )
+        is_fast = snapshot.get("purpose") == "fast-implement"
+        title = f"{ticket} · /fast-implement · {t('Наблюдение за работой')}" if is_fast else f"{ticket} · {t('Наблюдение за работой')}"
+        self.query_one("#worker-title", Static).update(title)
         self.query_one("#worker-badge", Static).update(
             Text(icons.render_status(status, language), style=status.color)
         )
@@ -2157,18 +2172,28 @@ class WorkerObservationScreen(ConsoleShell):
             f"{role} / {runtime} / {brand.shorten(brand.short_dispatch(str(snapshot.get('dispatch_id') or '')), 18)}"
         )
         pipeline = Text()
-        for i, stage in enumerate(
-            ("architect", "developer", "review", "QA", "publish")
-        ):
-            if i:
-                pipeline.append(" → ", style=brand.PALETTE["muted"])
-            active = stage == {"code-review": "review", "qa": "QA"}.get(role, role)
+        if snapshot.get("purpose") == "fast-implement":
             pipeline.append(
-                f" {stage} ",
-                style=f"{brand.PALETTE['primary']} on {brand.SHELL_TOKENS['event-active-background']}"
-                if active
-                else brand.PALETTE["muted"],
+                " /fast-implement ",
+                style=f"{brand.PALETTE['primary']} on {brand.SHELL_TOKENS['event-active-background']}",
             )
+            pipeline.append(
+                " · " + ("no coordinator batch" if language == "en" else "без batch координатора"),
+                style=brand.PALETTE["muted"],
+            )
+        else:
+            for i, stage in enumerate(
+                ("architect", "developer", "review", "QA", "publish")
+            ):
+                if i:
+                    pipeline.append(" → ", style=brand.PALETTE["muted"])
+                active = stage == {"code-review": "review", "qa": "QA"}.get(role, role)
+                pipeline.append(
+                    f" {stage} ",
+                    style=f"{brand.PALETTE['primary']} on {brand.SHELL_TOKENS['event-active-background']}"
+                    if active
+                    else brand.PALETTE["muted"],
+                )
         self.query_one("#worker-pipeline", Static).update(pipeline)
         self.query_one(Breadcrumbs).set_crumbs(self._worker_crumbs(snapshot))
         self.query_one("#worker-selection", WrappedValue).set_value(

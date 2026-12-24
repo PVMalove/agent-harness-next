@@ -840,8 +840,8 @@ class ReportScreen(ConsoleShell):
                     yield Button("t Хронология batch", id="open-timeline", compact=True)
                     yield Button("e Экспорт в Markdown", id="export", compact=True)
             yield FieldGrid(self._fields(), id="report-fields")
-            if isinstance(self.entry.report.get("root_cause"), dict):
-                rc = self.entry.report["root_cause"]
+            rc = self.entry.report.get("root_cause")
+            if isinstance(rc, dict):
                 with SectionCard(title="Первопричина", id="card-section-root-cause"):
                     yield Static(
                         f"[{rc.get('source', '')} {rc.get('node', '')}] {rc.get('statement', '')}".strip(),
@@ -849,8 +849,8 @@ class ReportScreen(ConsoleShell):
                         classes="section-body no-i18n",
                         markup=False,
                     )
-            if isinstance(self.entry.report.get("red_test"), dict):
-                rt = self.entry.report["red_test"]
+            rt = self.entry.report.get("red_test")
+            if isinstance(rt, dict):
                 with SectionCard(title="Красный тест", id="card-section-red-test"):
                     yield Static(
                         f"{rt.get('path', '')} :: {rt.get('test_id', '')}".strip(),
@@ -864,7 +864,8 @@ class ReportScreen(ConsoleShell):
                 for item in commit_plan:
                     if not isinstance(item, dict):
                         continue
-                    paths = item.get("expected_paths") or []
+                    raw_paths = item.get("expected_paths")
+                    paths = raw_paths if isinstance(raw_paths, list) else []
                     plan_lines.append(
                         f"{item.get('id', '?')}: {item.get('summary', '')} ({len(paths)} files)"
                     )
@@ -876,10 +877,11 @@ class ReportScreen(ConsoleShell):
                         markup=False,
                     )
             qa_stages = self.entry.report.get("qa_stages")
-            if isinstance(qa_stages, dict) and isinstance(qa_stages.get("stages"), list):
+            raw_qa_stages = qa_stages.get("stages") if isinstance(qa_stages, dict) else None
+            if isinstance(raw_qa_stages, list):
                 stage_lines = [
                     f"{s.get('stage_id') or s.get('name') or 'stage'}: {s.get('result') or s.get('status') or 'skip'}"
-                    for s in qa_stages["stages"]
+                    for s in raw_qa_stages
                     if isinstance(s, dict)
                 ]
                 if stage_lines:

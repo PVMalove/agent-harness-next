@@ -15,6 +15,9 @@ const LIVE_STATES: ReadonlySet<string> = new Set(["dispatched", "working"]);
 /** The closed batch states (`TERMINAL_BATCH_STATES`): nothing in such a batch waits for a decision. */
 const CLOSED_BATCH_STATES: ReadonlySet<string> = new Set(["completed", "not-required", "abandoned", "deleting"]);
 
+/** Whether the dispatch is a direct /fast-implement run (no coordinator batch). */
+export const isFastImplement = (entry: { purpose?: string | null }): boolean => entry.purpose === "fast-implement";
+
 /** Whether the dispatch is running now. */
 export const isLive = (entry: RosterDispatch): boolean => LIVE_STATES.has(entry.state);
 
@@ -97,12 +100,17 @@ export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
       groups.push(group);
     }
     let batch = group.batches.at(-1);
-    if (!batch || batch.batch_id !== entry.batch_id) {
+    const sameBatch =
+      batch &&
+      (isFastImplement(entry) && !entry.batch_id
+        ? batch.dispatches.length === 1 && batch.dispatches[0]!.dispatch_id === entry.dispatch_id
+        : batch.batch_id === entry.batch_id && !(batch.dispatches.length > 0 && isFastImplement(batch.dispatches[0]!)));
+    if (!batch || !sameBatch) {
       batch = {
         batch_id: entry.batch_id,
         batch_created_at: entry.batch_created_at,
         batch_state: entry.batch_state,
-        batch_deletable: entry.batch_deletable,
+        batch_deletable: isFastImplement(entry) ? false : entry.batch_deletable,
         branch: entry.branch,
         dispatches: [],
       };

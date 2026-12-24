@@ -18,6 +18,7 @@ import {
   batchTarget,
   dispatchRole,
   formatMinutes,
+  isFastImplement,
   isLive,
   ranMinutes,
   roleIcon,
@@ -201,18 +202,26 @@ export function StepFilters({
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} className="ds-aa-task" data-task-group={group.ticket}>
             {group.batches.map((item) => {
-              const deleting = item.batch_state === "deleting";
+              const direct = item.dispatches.some(isFastImplement);
+              const batchKey = direct && !item.batch_id ? `fast:${item.dispatches[0]?.dispatch_id ?? ""}` : item.batch_id;
+              const deleting = !direct && item.batch_state === "deleting";
               const created = shortMoment(item.batch_created_at);
               const target = batchTarget(item, roster);
               return (
-                <div key={item.batch_id} className="ds-aa-batch" data-batch-group={item.batch_id}>
-                  <div className="ds-aa-batch-head" data-batch-title title={item.branch || item.batch_id}>
+                <div key={batchKey} className="ds-aa-batch" data-batch-group={batchKey} data-fast-implement={direct ? "true" : undefined}>
+                  <div className="ds-aa-batch-head" data-batch-title title={item.branch || item.batch_id || "/fast-implement"}>
                     <span className="ds-aa-batch-l">
                       <b data-task-title>{group.ticket || t("Без задачи")}</b>
-                      <span>
-                        {shortBatch(item.batch_id)}
-                        {created ? ` · ${created}` : ""}
-                      </span>
+                      {direct ? (
+                        <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
+                          /fast-implement
+                        </span>
+                      ) : (
+                        <span>
+                          {shortBatch(item.batch_id)}
+                          {created ? ` · ${created}` : ""}
+                        </span>
+                      )}
                       {deleting ? (
                         <span className="ds-aa-deleting" data-batch-deleting title={stateText("deleting")}>
                           <Icon name="trash" />
@@ -220,7 +229,7 @@ export function StepFilters({
                         </span>
                       ) : null}
                     </span>
-                    {onMarkDelete ? (
+                    {onMarkDelete && !direct ? (
                       <button
                         type="button"
                         className="ds-aa-trash"
@@ -263,6 +272,11 @@ export function StepFilters({
                         <span className="ds-aa-row-main">
                           <span className="ds-aa-row-top">
                             <b>{roleName(dispatchRole(entry))}</b>
+                            {isFastImplement(entry) ? (
+                              <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
+                                /fast-implement
+                              </span>
+                            ) : null}
                             <span className="ds-aa-id">{shortDispatch(entry.dispatch_id)}</span>
                           </span>
                           <span className="ds-aa-row-sub">

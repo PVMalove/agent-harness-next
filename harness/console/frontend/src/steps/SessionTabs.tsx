@@ -34,6 +34,7 @@ import {
   SessionRoute,
   dispatchRole,
   formatMinutes,
+  isFastImplement,
   isLive,
   ranMinutes,
   roleName,
@@ -535,18 +536,19 @@ export function SessionPanel({
   const [filter, setFilter] = useState("all");
   const steps = useWorkerSteps(session);
   // One read after another: the server answers a request beyond its slots `busy` (useLazyScreen).
+  const direct = isFastImplement(session);
   const stepsRead = steps.page !== null || steps.error !== null;
   const { context, error: contextError } = useWorkerContext(session.dispatch_id, stepsRead);
   const contextRead = context !== null || contextError !== null;
-  const commits = useLazyScreen({ type: "batch.commits", params: { batch: session.batch_id } }, parseBatchCommits, contextRead, reload);
+  const commits = useLazyScreen({ type: "batch.commits", params: { batch: session.batch_id } }, parseBatchCommits, contextRead && !direct, reload);
   const map = useLazyScreen(
     { type: "context_package.map", params: { batch: session.batch_id, dispatch_id: session.dispatch_id } },
     parseContextMap,
-    commits.settled,
+    commits.settled && !direct,
     reload,
   );
-  const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled, reload);
-  const report = useLazyScreen({ type: "reports.report", params: { dispatch_id: session.dispatch_id } }, parseReport, timeline.settled, reload);
+  const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled && !direct, reload);
+  const report = useLazyScreen({ type: "reports.report", params: { dispatch_id: session.dispatch_id } }, parseReport, timeline.settled && !direct, reload);
   useEffect(() => {
     if (commits.data && onCommits) onCommits(commits.data);
   }, [commits.data, onCommits]);
@@ -580,6 +582,11 @@ export function SessionPanel({
           <h2 className="ds-aa-h">
             {session.ticket || t("Без задачи")} · {roleName(dispatchRole(session))}
           </h2>
+          {direct ? (
+            <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
+              /fast-implement
+            </span>
+          ) : null}
           <span className="ds-aa-pill ds-aa-mono" title={session.branch || session.batch_id}>
             ⎇ {session.branch || "—"}
           </span>
@@ -596,7 +603,14 @@ export function SessionPanel({
           </span>
         ) : null}
       </div>
-      <SessionRoute session={session} dispatches={dispatches} prState={prState} prUrl={prUrl} />
+      {direct ? (
+        <div className="ds-aa-route ds-aa-route-direct" id="work-route" data-fast-implement="true">
+          <span className="ds-aa-fast-badge">/fast-implement</span>
+          <span className="ds-aa-meta">{t("Без batch координатора")}</span>
+        </div>
+      ) : (
+        <SessionRoute session={session} dispatches={dispatches} prState={prState} prUrl={prUrl} />
+      )}
       <div className="ds-aa-tabs-bar">
         <PipeTabs id="work-session" label={t("Вкладки сессии")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
         {tab === "events" ? (

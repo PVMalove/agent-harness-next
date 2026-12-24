@@ -485,6 +485,8 @@
 .ds-aa-qa-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ds-aa-qa-artifact { color: var(--ds-aa-hunk); text-decoration: none; }
 .ds-aa-qa-artifact:hover { background: var(--ds-hover); }
+.ds-aa-fast-badge { display: inline-flex; align-items: center; flex: none; padding: 1px 7px; border-radius: 999px; background: var(--ds-accent-bg); color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 700; white-space: nowrap; }
+.ds-aa-route-direct { justify-content: flex-start; gap: 10px; }
 
 @media (max-width: 1180px) {
   .ds-aa-grid,

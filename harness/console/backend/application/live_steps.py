@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -96,8 +96,10 @@ class LiveSteps:
         settled: Callable[[str], Awaitable[SettledDispatch]] | None = None,
         commits: Callable[[str], Awaitable[Mapping[str, int] | None]] | None = None,
         commit_batches: int = COMMIT_BATCHES,
+        direct_runs: Callable[[], Awaitable[Sequence[RosterDispatch]]] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._direct_runs = direct_runs
         self._commits = commits
         self._commit_batches = commit_batches
         # batch -> (its state and the states of its dispatches when counted, the counts): a
@@ -289,11 +291,30 @@ class LiveSteps:
                 journal_id = page.journal_id
                 position = max(page.floor, page.head - self._backlog)
                 page = self._events.read_after(position, _BATCH_EVENTS)
-            roster = roster_from_view(page.view if page is not None else None)
-            await self._settle(roster)
-            roster = await self._counted(
-                await self._executed(await self._observed(await self._timed(roster)))
+            ledger_roster = roster_from_view(page.view if page is not None else None)
+            await self._settle(ledger_roster)
+            ledger_roster = await self._counted(
+                await self._executed(
+                    await self._observed(await self._timed(ledger_roster))
+                )
             )
+            direct: tuple[RosterDispatch, ...] = ()
+            if self._direct_runs is not None:
+                try:
+                    found_direct = await self._direct_runs()
+                    direct = tuple(
+                        replace(
+                            entry,
+                            batch_id="",
+                            batch_state="",
+                            batch_deletable=False,
+                            purpose="fast-implement",
+                        )
+                        for entry in found_direct
+                    )
+                except WorkerLedgerUnavailable:
+                    direct = ()
+            roster = (*direct, *ledger_roster)
             source = (
                 "available" if page is not None and page.available else "unavailable"
             )

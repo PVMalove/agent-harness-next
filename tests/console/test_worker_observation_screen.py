@@ -531,6 +531,15 @@ def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_tex
     assert f"sha256:{'b' * 12}" in qa_text
 
 
+def test_header_line_renders_fast_implement_badge_without_batch_id() -> None:
+    from harness.console.tui.screens.worker_observation import HeaderLine, _header_text
+
+    rendered = _header_text("ru", HeaderLine("#1616", "b12345678", fast_implement=True))
+    assert "#1616" in rendered.plain
+    assert "/fast-implement" in rendered.plain
+    assert "b12345678" not in rendered.plain
+
+
 def test_the_legend_names_every_chip_and_never_splits_a_pair() -> None:
     from harness.console.tui.screens.worker_observation import EVENT_KINDS, legend_text
 

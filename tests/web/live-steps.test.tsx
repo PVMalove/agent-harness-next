@@ -1189,4 +1189,35 @@ describe("the trash icon of a batch header (#1355)", () => {
       "PR",
     ]);
   });
+
+  test("renders direct /fast-implement runs as separate groups with badges and skips batch requests", () => {
+    const fastOne = {
+      ...ROSTER[0],
+      dispatch_id: "fast-1",
+      batch_id: "",
+      batch_state: "",
+      batch_deletable: false,
+      ticket: "#1616",
+      role: "developer",
+      purpose: "fast-implement",
+      state: "working",
+    };
+    const fastTwo = {
+      ...fastOne,
+      dispatch_id: "fast-2",
+      ticket: "#1616",
+      last_event_at: "2026-11-05T09:59:00+00:00",
+    };
+    const { socket } = renderActivity([fastOne, fastTwo]);
+    expect(document.querySelectorAll('[data-fast-implement="true"]')).toHaveLength(3); // 2 groups + direct route
+    expect(document.querySelectorAll('.ds-aa-batch .ds-aa-trash')).toHaveLength(0);
+    expect(document.querySelector("#work-session .ds-aa-sess-head [data-fast-implement-badge='true']")!.textContent).toBe("/fast-implement");
+    expect(document.querySelector("#work-route")!.textContent).toContain("Без batch координатора");
+    answerSteps(socket, DIALOGUE);
+    answerContext(socket);
+    expect(socket.sent.some((body) => body.type === "batch.commits")).toBe(false);
+    expect(socket.sent.some((body) => body.type === "context_package.map")).toBe(false);
+    expect(socket.sent.some((body) => body.type === "reports.timeline")).toBe(false);
+    expect(socket.sent.some((body) => body.type === "reports.report")).toBe(false);
+  });
 });
