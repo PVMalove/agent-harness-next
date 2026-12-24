@@ -27,7 +27,9 @@ import { RepoMapTab, mapFiles } from "./RepoMapTab";
 import { BatchEvents } from "./SessionEvents";
 import { Markdown } from "../help/Markdown";
 import { useLazyScreen } from "./useLazyScreen";
-import { parseTimeline } from "../ws/ledger";
+import { parseTimeline, parseReport } from "../ws/ledger";
+import type { ReportBody } from "../ws/ledger";
+import { ReportBlock } from "./ReportBlocks";
 import {
   SessionRoute,
   dispatchRole,
@@ -53,7 +55,7 @@ export const KIND_LOOK: Readonly<Record<string, readonly [icon: string, label: s
   output: ["activity", "вывод", ""],
   tool: ["terminal", "инструмент", "ok"],
   "tool-result": ["chevron", "результат", ""],
-  result: ["check", "итог", "ok"],
+  result: ["check", "отчёт", "ok"],
   error: ["x", "ошибка", "err"],
   stderr: ["warning", "stderr", "warn"],
   permission: ["lock", "разрешение", "warn"],
@@ -272,12 +274,14 @@ function Thread({
   steps,
   live,
   coalesceOutput,
+  report,
   footer,
 }: {
   session: RosterDispatch;
   steps: Steps;
   live: boolean;
   coalesceOutput: boolean;
+  report: ReportBody | null;
   footer: ReactNode;
 }) {
   const { t } = useI18n();
@@ -355,14 +359,18 @@ function Thread({
             );
           }
           if (["result", "error", "permission", "stage", "stage-result", "tool-result"].includes(step.kind)) {
-            const name = step.kind === "permission" ? t("Ожидает решения") : step.kind === "result" ? t("Итог") : t(label);
+            const name = step.kind === "permission" ? t("Ожидает решения") : step.kind === "result" ? t("Отчёт") : t(label);
             return (
               <div className="ds-aa-step" key={index} data-kind={step.kind}>
                 <span className={`ds-aa-pin ds-aa-pin-${tone || "msg"}`} aria-hidden="true" />
                 <div className="ds-aa-step-meta">
                   <b className={tone ? `ds-aa-tone-${tone}` : undefined}>{name}</b>
                 </div>
-                <div className="ds-aa-step-text">{step.kind === "result" ? <Markdown text={step.text} breaks /> : step.text}</div>
+                {step.kind === "result" ? (
+                  <ReportBlock role={session.role} purpose={session.purpose} report={report} stepText={step.text} />
+                ) : (
+                  <div className="ds-aa-step-text">{step.text}</div>
+                )}
               </div>
             );
           }
@@ -522,6 +530,7 @@ export function SessionPanel({
     reload,
   );
   const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled, reload);
+  const report = useLazyScreen({ type: "reports.report", params: { dispatch_id: session.dispatch_id } }, parseReport, timeline.settled, reload);
   useEffect(() => {
     if (commits.data && onCommits) onCommits(commits.data);
   }, [commits.data, onCommits]);
@@ -592,7 +601,7 @@ export function SessionPanel({
       {tabs.map(({ id }) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="ds-aa-tab">
           {id === "session" ? (
-            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} footer={footer} />
+            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} report={report.data} footer={footer} />
           ) : id === "events" ? (
             <Events steps={steps} filter={filter} coalesceOutput={coalesceOutput} />
           ) : id === "commits" ? (

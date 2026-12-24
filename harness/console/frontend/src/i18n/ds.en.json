@@ -1162,5 +1162,10 @@
   "Изменить высоту ИИ-чата": "Resize AI chat height",
   "Изменить ширину дерева JSON-структуры": "Resize JSON tree width",
   "Изменить ширину предпросмотра JSON": "Resize JSON preview width",
-  "Потяните, чтобы изменить размер блоков": "Drag to resize panels"
+  "Потяните, чтобы изменить размер блоков": "Drag to resize panels",
+  "Сырой текст отчёта": "Raw report text",
+  "План коммитов": "Commit plan",
+  "Файлов: {count}": "Files: {count}",
+  "Нет ожидаемых путей": "No expected paths",
+  "Нет данных в секции": "No data in section"
 }

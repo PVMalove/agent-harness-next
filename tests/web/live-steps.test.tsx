@@ -472,8 +472,31 @@ describe("the agent activity route", () => {
     expect(asked("reports.timeline")).toBe(false);
     failScreen(socket, "context_package.map", "not_found");
     expect(socket.request("reports.timeline")).toMatchObject({ batch_id: "batch-885" });
+    expect(asked("reports.report")).toBe(false);
+    failScreen(socket, "reports.timeline", "not_found");
+    expect(socket.request("reports.report")).toMatchObject({ dispatch_id: "dispatch-dev" });
     // The command panel of the batch deletion mounts with the first marking only.
     expect(socket.sent.some((body) => body.type === "job.catalog" && body.section === "agent-activity")).toBe(false);
+  });
+
+  test("renames result step heading to Отчёт and renders structured architect report after timeline settles", () => {
+    const arch = { ...ROSTER[0], dispatch_id: "dispatch-arch", role: "architect", state: "reported" };
+    const { socket } = renderActivity([arch]);
+    answerSteps(socket, [{ kind: "result", text: "Raw summary" }]);
+    const step = document.querySelector('#work-chat .ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(step.querySelector(".ds-aa-step-meta b.ds-aa-tone-ok")!.textContent).toBe("Отчёт");
+    answerContext(socket);
+    failScreen(socket, "batch.commits", "not_found");
+    failScreen(socket, "context_package.map", "not_found");
+    failScreen(socket, "reports.timeline", "not_found");
+    answerScreen(socket, "reports.report", {
+      role: "architect",
+      commit_plan: [{ id: "c1", summary: "Plan item", covers: [1], expected_paths: ["a.ts"] }],
+      risks: { status: "none", details: "" },
+      output: "## Вывод\nГотово.",
+    });
+    expect(step.querySelectorAll("details[data-arch-section]")).toHaveLength(8);
+    expect((step.querySelector("details[data-raw-report='true']") as HTMLDetailsElement).open).toBe(false);
   });
 
   test("«Обновить» reads the ledger again and re-runs the session reads in order", () => {
@@ -602,7 +625,7 @@ describe("the agent activity route", () => {
     expect(list().tabIndex).toBe(0);
     // A tool call holds what the tool returned, so it never reads as one word.
     expect(rows()).toEqual(["Смотрю тесты", "line 1\nline 2", "boom", "Готово"]);
-    expect(heads()).toEqual(["#1 · вывод", "#2 · инструмент · Read", "#3 · ошибка", "#4 · итог"]);
+    expect(heads()).toEqual(["#1 · вывод", "#2 · инструмент · Read", "#3 · ошибка", "#4 · отчёт"]);
     const filter = within(sessionTabs()).getByRole("combobox", { name: "Фильтр событий" }) as HTMLSelectElement;
     expect([...filter.options].map((option) => option.textContent)).toEqual(["Все события", "Вывод", "Инструменты", "Ошибки", "Разрешения"]);
     act(() => fireEvent.change(filter, { target: { value: "tool" } }));
