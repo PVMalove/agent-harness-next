@@ -14,6 +14,9 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from ...kernel.protocol import (
     ADVISOR_ASK_REQUEST,
     ADVISOR_CANCEL_REQUEST,
+    LOGS_PAUSE_REQUEST,
+    LOGS_RESUME_REQUEST,
+    LOGS_SUBSCRIBE_REQUEST,
     WORKER_SUBSCRIBE_REQUEST,
 )
 from ..application.advisor import AdvisorService
@@ -21,6 +24,7 @@ from ..application.decisions import DecisionService
 from ..application.events import OrchestrationEvents
 from ..application.jobs import JobService
 from ..application.live_steps import LiveSteps
+from ..application.logs import LogStreamService
 from ..application.ports import ActivitySource
 from ..application.screens import ScreenService
 from ..application.snapshots import SnapshotService
@@ -33,6 +37,9 @@ from .protocol.decisions import respond as respond_decisions
 from .protocol.events import ORCHESTRATION_SUBSCRIBE
 from .protocol.events import replies as event_replies
 from .protocol.jobs import replies as job_replies
+from .protocol.logs import LogControls
+from .protocol.logs import replies as log_replies
+from .protocol.logs import respond_control as respond_log_control
 from .protocol.screens import SCREEN_TYPES
 from .protocol.screens import respond as respond_screens
 from .protocol.snapshots import busy, respond
@@ -49,7 +56,7 @@ _logger = logging.getLogger(__name__)
 MAX_UNFINISHED_REQUESTS = 8
 # A subscription stays unfinished while its job runs or its stream is open, so it never takes a
 # request slot.
-MAX_SUBSCRIPTIONS = 4
+MAX_SUBSCRIPTIONS = 6
 
 Send = Callable[[str], Awaitable[bool]]
 
@@ -61,6 +68,7 @@ _SUBSCRIPTION_KINDS: frozenset[str] = frozenset(
         WORKER_SUBSCRIBE_REQUEST,
         STEPS_SUBSCRIBE,
         ADVISOR_ASK_REQUEST,
+        LOGS_SUBSCRIBE_REQUEST,
     }
 )
 
@@ -124,6 +132,8 @@ class RouterConnection:
         self._subscriptions: set[asyncio.Task[None]] = set()
         # The advice requests of this connection; only they can be cancelled from it.
         self._advice: Pending = {}
+        # Active logs.subscribe streams on this connection for inline pause/resume.
+        self._log_controls: LogControls = {}
 
     @property
     def unfinished(self) -> int:
@@ -139,12 +149,34 @@ class RouterConnection:
                 await respond_advisor(raw, self._router.advisor, self._advice)
             )
             return
+        if kind in {LOGS_PAUSE_REQUEST, LOGS_RESUME_REQUEST}:
+            # Pause/resume mutate an in-memory flag and never block, so they take no slot.
+            await self._reply(respond_log_control(raw, self._log_controls))
+            return
+        is_subscription = kind in _SUBSCRIPTION_KINDS
         pending, limit = (
             (self._subscriptions, MAX_SUBSCRIPTIONS)
-            if kind in _SUBSCRIPTION_KINDS
+            if is_subscription
             else (self._requests, MAX_UNFINISHED_REQUESTS)
         )
         if len(pending) >= limit:
+            _logger.warning(
+                "Console /ws slot limit reached (kind=%s active=%d limit=%d)",
+                kind,
+                len(pending),
+                limit,
+                extra={
+                    "event": "ws.backpressure",
+                    "reason": (
+                        "subscription_slots_full"
+                        if is_subscription
+                        else "request_slots_full"
+                    ),
+                    "kind": kind or "unknown",
+                    "active": len(pending),
+                    "limit": limit,
+                },
+            )
             await self._reply(busy(raw))
             return
         task = asyncio.create_task(self._answer(raw, kind))
@@ -167,6 +199,11 @@ class RouterConnection:
             if kind is not None and kind.startswith("job."):
                 async with contextlib.aclosing(job_replies(raw, router.jobs)) as replies:
                     await self._stream(replies)
+            elif kind == LOGS_SUBSCRIBE_REQUEST:
+                async with contextlib.aclosing(
+                    log_replies(raw, router.logs, self._log_controls)
+                ) as replies:
+                    await self._stream(replies)
             elif kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None:
                 async with contextlib.aclosing(stream_route(router, raw)) as replies:
                     await self._stream(replies)
@@ -185,6 +222,7 @@ class RouterConnection:
         unfinished = self._requests | self._subscriptions
         for cancel in self._advice.values():
             cancel.set()
+        self._log_controls.clear()
         for task in unfinished:
             task.cancel()
         await asyncio.gather(*unfinished, return_exceptions=True)
@@ -205,9 +243,11 @@ class RequestRouter:
         activity: ActivitySource | None = None,
         *,
         advisor: AdvisorService | None = None,
+        logs: LogStreamService | None = None,
     ) -> None:
         self.activity = activity
         self.advisor = advisor
+        self.logs = logs
         self.snapshots = snapshots
         self.jobs = jobs
         self.decisions = decisions

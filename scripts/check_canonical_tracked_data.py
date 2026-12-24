@@ -36,6 +36,7 @@ NEGATIVE_MANIFEST = "tests/orchestration/fixtures/canonical/negative_fixtures.js
 NOT_CONFIGS = (
     "harness/orchestration/orchestration.schema.json",
     "harness/orchestration/system_fields.v1.json",
+    "native/harness-runtime/crates/state/tests/fixtures/orchestration_config_parity.json",
     NEGATIVE_MANIFEST,
 )
 INVENTORY_PATTERN = "*orchestration*.json"

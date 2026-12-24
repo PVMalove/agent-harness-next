@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from ....json_types import JsonObject
 from ...kernel.batch_history import History
@@ -18,6 +19,7 @@ from ...kernel.reports import LedgerView
 from ...kernel.protocol import _clip
 from ..domain.events import Event, Observation, View
 from ..domain.jobs import CommandDescription
+from ..domain.logs import LogEvent
 from ..domain.task_board import REASON_BYTES, SpecList, SpecTickets, TrackerSpec
 from ..domain.live_steps import ExecutionSummary
 from ..domain.worker_steps import WorkerFacts
@@ -412,3 +414,48 @@ class AdvisorPort(Protocol):
         path: tuple[str, ...],
         cancel: threading.Event,
     ) -> Mapping[str, object]: ...
+
+
+class LogStreamSink(Protocol):
+    """Receives already-redacted ``LogEvent`` instances from the unified Python logger."""
+
+    def publish(self, event: LogEvent) -> None: ...
+
+
+class LoggingHandle(Protocol):
+    """Owns the installed unified logging handler and restores loggers on close."""
+
+    def close(self) -> None: ...
+
+
+class LoggingConfigurator(Protocol):
+    """Install the unified Serilog-style logging pipeline for one console server."""
+
+    def __call__(
+        self,
+        repo: Path,
+        *,
+        sink: LogStreamSink | None = None,
+        secret_supplier: Callable[[], Sequence[str]] | None = None,
+        config: Mapping[str, object] | None = None,
+    ) -> LoggingHandle: ...
+
+
+@dataclass(frozen=True)
+class RuntimeTelemetryBatch:
+    """One incremental read from the ``harness-runtime`` telemetry source."""
+
+    status: Literal["available", "unavailable"]
+    reason: str | None
+    events: tuple[LogEvent, ...]
+    cursor: str | None
+
+
+class RuntimeTelemetrySource(Protocol):
+    """Read-only incremental source for ``harness-runtime`` telemetry (never ``audit``)."""
+
+    def read_new(
+        self, cursor: str | None = None, *, limit: int = 200
+    ) -> RuntimeTelemetryBatch: ...
+
+    def close(self) -> None: ...
