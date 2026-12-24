@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
-import { Loading, Panel } from "../ds";
+import { Panel } from "../ds";
 import type { HarnessOverview } from "../ws/screens";
 import { storeSchemaSummary, storeVersionLabel } from "../ws/types";
 import { signals } from "./model";
@@ -62,7 +62,7 @@ function InstallPanel({ overview }: { overview: HarnessOverview | null }) {
       title={<>{t("Установка и состав пакета")}{overview && <Pill tone={installed ? "ok" : "warn"}>{installed ? t("установлен") : t("не установлен")}</Pill>}</>}
       meta={overview && overview.state.capabilities.length > 0 ? <span className="ds-hx-mono" id="harness-capabilities">{overview.state.capabilities.join(" · ")}</span> : undefined}
     >
-      {!overview ? <Loading label={t("Состояние харнесса загружается…")} />
+      {!overview ? <p className="ds-hx-faint">{t("нет данных")}</p>
         : !installed ? <p className="ds-hx-faint">{t("Харнесс не установлен: нет читаемого .harness/harness.lock.")}</p>
         : (
           <ul className="ds-hx-rows">
@@ -98,7 +98,7 @@ function AttentionPanel({ overview, onGo }: { overview: HarnessOverview | null; 
         ? <Pill tone="ok">{t("всё в порядке")}</Pill>
         : <Pill tone="warn">{plural(items.length, ["сигнал", "сигнала", "сигналов"], ["signal", "signals"])}</Pill>}
     >
-      {items === null ? <Loading label={t("Состояние харнесса загружается…")} />
+      {items === null ? <p className="ds-hx-faint">{t("нет данных")}</p>
         : items.length === 0 ? <p className="ds-hx-faint">{t("Дрейфа нет, версия актуальна, адаптеры в порядке.")}</p>
         : (
           <ul className="ds-hx-rows">

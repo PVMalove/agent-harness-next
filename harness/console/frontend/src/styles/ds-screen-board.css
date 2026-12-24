@@ -218,19 +218,18 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 32px 64px;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--ds-bg) 94%, transparent) 55%, transparent);
+  padding: 20px 40px;
   color: var(--ds-fg);
   font-size: var(--ds-fs-2);
   text-align: center;
 }
-.ds-bd-mascot-stage { position: relative; display: block; width: 48px; height: 84px; }
+.ds-bd-mascot-stage { position: relative; display: block; width: 32px; height: 56px; }
 .ds-bd-mascot {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: 48px;
-  height: 65px;
+  width: 32px;
+  height: 43px;
   transform-origin: 50% 100%;
   animation: ds-bd-mascot-jump 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
@@ -238,9 +237,9 @@
 @keyframes ds-bd-mascot-jump {
   0%, 100% { transform: translateY(0) scale(1, 1); }
   14% { transform: translateY(0) scale(1.08, 0.9); }
-  34% { transform: translateY(-15px) scale(0.96, 1.05); }
-  46% { transform: translateY(-18px) scale(1, 1); }
-  58% { transform: translateY(-15px) scale(0.98, 1.03); }
+  34% { transform: translateY(-10px) scale(0.96, 1.05); }
+  46% { transform: translateY(-12px) scale(1, 1); }
+  58% { transform: translateY(-10px) scale(0.98, 1.03); }
   72% { transform: translateY(0) scale(1.07, 0.92); }
   84% { transform: translateY(0) scale(0.99, 1.02); }
 }

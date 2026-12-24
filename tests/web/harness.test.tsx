@@ -80,6 +80,31 @@ const open = (name: RegExp) => act(() => fireEvent.click(screen.getByRole("tab",
 describe("the Harness route (v4 R10)", () => {
   beforeEach(() => FakeSocket.reset());
 
+  test("shows a single mascot loader while loading harness.overview and requests job.catalog once", () => {
+    window.location.hash = "#/harness";
+    const client = createConsoleClient({
+      url: "ws://127.0.0.1:1/ws",
+      WebSocket: FakeSocket,
+      timers: new ManualClock(),
+      probeHealth: async () => false,
+    });
+    render(
+      <LanguageProvider>
+        <App client={client} />
+      </LanguageProvider>,
+    );
+    const socket = FakeSocket.last;
+    act(() => socket.open());
+    expect(document.querySelectorAll("[data-loading]")).toHaveLength(1);
+    expect(document.querySelectorAll(".ds-loading-mascot")).toHaveLength(1);
+    expect(document.getElementById("harness-loading")).not.toBeNull();
+    expect(socket.sent.filter((body) => body.type === "job.catalog")).toHaveLength(1);
+
+    act(() => answerHarness(socket));
+    expect(document.getElementById("harness-loading")).toBeNull();
+    expect(socket.sent.filter((body) => body.type === "job.catalog")).toHaveLength(1);
+  });
+
   test("summary cards, three pill tabs and the overview islands from harness.overview", () => {
     const { socket } = renderHarness({ ...HARNESS_OVERVIEW, integrations: INTEGRATIONS, adapters: ADAPTERS });
     expect(socket.request("harness.overview")).toMatchObject({ force: false });

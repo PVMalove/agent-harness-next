@@ -71,6 +71,9 @@ describe("screens before their first data", () => {
   test("Home shows the loading indicator, not «нет данных», until the snapshot", () => {
     const socket = renderApp("#/");
     const home_ = document.getElementById("home")!;
+    expect(document.getElementById("connection-banner")).toBeNull();
+    expect(document.querySelectorAll("[data-loading]")).toHaveLength(1);
+    expect(document.querySelectorAll(".ds-loading-mascot")).toHaveLength(1);
     expect(home_.querySelector('[role="status"][aria-busy="true"]')!.textContent).toBe("Загрузка снимка «Главной»…");
     expect(home_.textContent).not.toContain("нет данных");
     act(() => socket.reply(snapshotReply(socket.request("home.snapshot").id, home)));

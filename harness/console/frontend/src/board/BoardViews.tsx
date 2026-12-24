@@ -459,7 +459,7 @@ export function BoardUpdating() {
     <div className="ds-bd-updating" id="board-updating" role="status" aria-live="polite">
       <span className="ds-bd-updating-body">
         <span className="ds-bd-mascot-stage" aria-hidden="true">
-          <img className="ds-bd-mascot" src={mascot} alt="" width={48} height={65} />
+          <img className="ds-bd-mascot" src={mascot} alt="" width={32} height={43} />
         </span>
         {t("Идёт обновление…")}
       </span>
