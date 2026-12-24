@@ -1,7 +1,9 @@
 /* Pure React-free parsers and normalizers for the 7 structured role reports rendered on the
    Agent Activity «Сессия» tab (Variant B). All fields from reports.report are untrusted role output
    and are normalized defensively into plain typed structures. */
+import type { BatchCommits } from "../ws/batchCommits";
 import type { ReportBody } from "../ws/ledger";
+import type { RosterDispatch } from "../ws/steps";
 
 export type ReportRole =
   | "architect"
@@ -270,6 +272,236 @@ function formatCheckLine(check: CheckItem): string {
   if (check.durationSeconds !== null) parts.push(`${check.durationSeconds}s`);
   if (check.evidence) parts.push(check.evidence);
   return parts.join(" · ");
+}
+
+export interface DeveloperCommitFile {
+  path: string;
+  shortPath: string;
+  status: "A" | "M" | "D" | "T" | "?";
+  added: number | null;
+  deleted: number | null;
+}
+
+export interface DeveloperCommitItem {
+  sha: string;
+  subject: string;
+  files: DeveloperCommitFile[];
+}
+
+export interface DeveloperReportModel {
+  outcome: string;
+  commitCount: number;
+  fileCount: number;
+  addedLines: number | null;
+  deletedLines: number | null;
+  checksPassed: number;
+  checksTotal: number;
+  commits: DeveloperCommitItem[];
+  checks: CheckItem[];
+  risks: StatusDetail;
+  blockers: StatusDetail;
+  rawText: string;
+}
+
+export type FindingSeverity = "blocker" | "warn" | "info";
+export type ReviewAxis = "standards" | "spec";
+
+export interface ReviewFindingItem {
+  severity: FindingSeverity;
+  axis: ReviewAxis;
+  location: string;
+  summary: string;
+  evidence: string;
+}
+
+export interface ReviewAxisVerdict {
+  axis: ReviewAxis;
+  verdict: string;
+  summary: string;
+}
+
+export interface ReviewReportModel {
+  outcome: string;
+  recommendation: string;
+  nextAction: string;
+  findings: ReviewFindingItem[];
+  axes: ReviewAxisVerdict[];
+  risks: StatusDetail;
+  blockers: StatusDetail;
+  conclusionMarkdown: string;
+  rawText: string;
+}
+
+export function shortRelativePath(path: string): string {
+  const clean = path.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  const parts = clean.split("/").filter(Boolean);
+  if (parts.length <= 2) return clean;
+  return `…/${parts.slice(-2).join("/")}`;
+}
+
+function normalizeFileStatus(raw: string): DeveloperCommitFile["status"] {
+  const upper = raw.trim().toUpperCase();
+  if (upper === "A" || upper === "M" || upper === "D" || upper === "T") return upper;
+  return "?";
+}
+
+export function parseDeveloperReport(
+  report: ReportBody | null,
+  sessionCommitsData?: BatchCommits | null,
+  session?: Pick<RosterDispatch, "dispatch_id"> | null,
+  fallbackText = "",
+): DeveloperReportModel {
+  const outcome = report ? asString(report.outcome) : "";
+  const checks = parseChecks(report?.checks_run);
+  const checksPassed = checks.filter((c) => c.result === "pass").length;
+  const risks = parseStatusDetail(report?.risks);
+  const blockers = parseStatusDetail(report?.blockers);
+
+  const matchedCommits =
+    sessionCommitsData && session
+      ? sessionCommitsData.commits.filter((commit) => commit.dispatch_id === session.dispatch_id)
+      : [];
+
+  let commits: DeveloperCommitItem[] = [];
+  let addedLines: number | null = null;
+  let deletedLines: number | null = null;
+  const uniquePaths = new Set<string>();
+
+  if (matchedCommits.length > 0) {
+    let sumAdd = 0;
+    let sumDel = 0;
+    let hasDelta = false;
+    commits = matchedCommits.map((commit) => {
+      const files: DeveloperCommitFile[] = commit.files.map((file) => {
+        uniquePaths.add(file.path);
+        if (typeof file.added === "number") {
+          sumAdd += file.added;
+          hasDelta = true;
+        }
+        if (typeof file.deleted === "number") {
+          sumDel += file.deleted;
+          hasDelta = true;
+        }
+        return {
+          path: file.path,
+          shortPath: shortRelativePath(file.path),
+          status: normalizeFileStatus(file.status),
+          added: file.added,
+          deleted: file.deleted,
+        };
+      });
+      return { sha: commit.sha, subject: commit.subject, files };
+    });
+    if (hasDelta) {
+      addedLines = sumAdd;
+      deletedLines = sumDel;
+    }
+  } else if (report) {
+    const sha = asString(report.commit_sha).trim();
+    const changedFiles = asStrings(report.changed_files);
+    for (const path of changedFiles) uniquePaths.add(path);
+    if (sha || changedFiles.length > 0) {
+      commits = [
+        {
+          sha: sha || "—",
+          subject: asString(report.commit_subject || report.summary).trim() || sha.slice(0, 8),
+          files: changedFiles.map((path) => ({
+            path,
+            shortPath: shortRelativePath(path),
+            status: "M",
+            added: null,
+            deleted: null,
+          })),
+        },
+      ];
+    }
+  }
+
+  return {
+    outcome,
+    commitCount: commits.length,
+    fileCount: uniquePaths.size,
+    addedLines,
+    deletedLines,
+    checksPassed,
+    checksTotal: checks.length,
+    commits,
+    checks,
+    risks,
+    blockers,
+    rawText: rawReportText(report, fallbackText),
+  };
+}
+
+const FILE_LINE_RE = /([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+(?::\d+)?)/;
+
+function normalizeSeverity(raw: unknown): FindingSeverity {
+  const value = asString(raw).trim().toLowerCase();
+  if (value === "blocker" || value === "critical" || value === "error" || value === "high") return "blocker";
+  if (value === "warn" || value === "warning" || value === "medium" || value === "moderate") return "warn";
+  return "info";
+}
+
+function extractLocation(finding: Record<string, unknown>, evidence: string, summary: string): string {
+  const explicitFile = asString(finding.file || finding.path).trim();
+  const explicitLine = finding.line;
+  if (explicitFile) {
+    if (typeof explicitLine === "number" && Number.isFinite(explicitLine)) return `${explicitFile}:${explicitLine}`;
+    if (typeof explicitLine === "string" && /^\d+$/.test(explicitLine.trim())) return `${explicitFile}:${explicitLine.trim()}`;
+    return explicitFile;
+  }
+  const match = FILE_LINE_RE.exec(evidence) ?? FILE_LINE_RE.exec(summary);
+  return match ? match[1]! : "";
+}
+
+export function parseReviewReport(report: ReportBody | null, fallbackText = ""): ReviewReportModel {
+  const outcome = report ? asString(report.outcome) : "";
+  const recommendation = report ? asString(report.recommendation).trim() : "";
+  const nextAction = report ? asString(report.next_coordinator_action).trim() : "";
+  const risks = parseStatusDetail(report?.risks);
+  const blockers = parseStatusDetail(report?.blockers);
+  const reviewObj = report && isRecord(report.review) ? report.review : null;
+  const findings: ReviewFindingItem[] = [];
+  const axes: ReviewAxisVerdict[] = [];
+
+  for (const axis of ["standards", "spec"] as const) {
+    const axisObj = reviewObj && isRecord(reviewObj[axis]) ? reviewObj[axis] : null;
+    if (!axisObj) continue;
+    axes.push({
+      axis,
+      verdict: asString(axisObj.verdict || axisObj.status || axisObj.result).trim(),
+      summary: asString(axisObj.summary).trim(),
+    });
+    const rawFindings = Array.isArray(axisObj.findings) ? axisObj.findings : [];
+    for (const raw of rawFindings) {
+      if (!isRecord(raw)) continue;
+      const summary = asString(raw.summary || raw.message || raw.title).trim();
+      const evidence = asString(raw.evidence || raw.details).trim();
+      const location = extractLocation(raw, evidence, summary);
+      findings.push({
+        severity: normalizeSeverity(raw.severity ?? raw.level),
+        axis,
+        location,
+        summary: summary || evidence || "—",
+        evidence,
+      });
+    }
+  }
+
+  const output = report ? asString(report.output).trim() : "";
+  const conclusionMarkdown = output || fallbackText.trim();
+
+  return {
+    outcome,
+    recommendation,
+    nextAction,
+    findings,
+    axes,
+    risks,
+    blockers,
+    conclusionMarkdown,
+    rawText: rawReportText(report, fallbackText),
+  };
 }
 
 export function parseArchitectReport(report: ReportBody | null, fallbackText = ""): ArchitectReportModel {

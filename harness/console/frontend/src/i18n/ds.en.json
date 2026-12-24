@@ -1167,5 +1167,11 @@
   "План коммитов": "Commit plan",
   "Файлов: {count}": "Files: {count}",
   "Нет ожидаемых путей": "No expected paths",
-  "Нет данных в секции": "No data in section"
+  "Нет данных в секции": "No data in section",
+  "Исход": "Outcome",
+  "Дельта": "Delta",
+  "Нет коммитов": "No commits",
+  "Нет находок": "No findings",
+  "Рекомендация": "Recommendation",
+  "Следующий шаг": "Next step"
 }

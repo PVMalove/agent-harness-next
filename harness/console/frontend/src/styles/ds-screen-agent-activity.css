@@ -464,6 +464,20 @@
 .ds-aa-fold-meta { flex: none; color: var(--ds-muted); font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 500; }
 .ds-aa-fold-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 10px 10px; }
 .ds-aa-raw-fold { background: var(--ds-surface); }
+.ds-aa-rkpi-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ds-aa-rkpi { display: inline-flex; flex-direction: column; gap: 2px; min-width: 82px; padding: 7px 10px; border-radius: 10px; background: var(--ds-surface); }
+.ds-aa-rkpi > span { color: var(--ds-faint); font-size: var(--ds-fs-1); font-weight: 500; }
+.ds-aa-rkpi > b { color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-s); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ds-aa-rcommit-head { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ds-aa-status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ds-aa-findings { display: flex; flex-direction: column; gap: 5px; }
+.ds-aa-finding { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 4px 6px; border-radius: 7px; background: var(--ds-raised); font-size: var(--ds-fs-1); }
+.ds-aa-fsev { flex: none; padding: 1px 6px; border-radius: 999px; font-family: var(--ds-mono); font-size: var(--ds-fs-1); font-weight: 700; }
+.ds-aa-fsev-blocker { background: var(--ds-err-bg); color: var(--ds-err); }
+.ds-aa-fsev-warn { background: var(--ds-warn-bg); color: var(--ds-warn); }
+.ds-aa-fsev-info { background: var(--ds-surface); color: var(--ds-muted); }
+.ds-aa-floc { flex: none; max-width: 220px; overflow: hidden; color: var(--ds-aa-hunk); font-family: var(--ds-mono); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
+.ds-aa-ftext { flex: 1; min-width: 0; overflow: hidden; color: var(--ds-fg); text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 1180px) {
   .ds-aa-grid,

@@ -275,6 +275,7 @@ function Thread({
   live,
   coalesceOutput,
   report,
+  commits,
   footer,
 }: {
   session: RosterDispatch;
@@ -282,6 +283,7 @@ function Thread({
   live: boolean;
   coalesceOutput: boolean;
   report: ReportBody | null;
+  commits: BatchCommits | null;
   footer: ReactNode;
 }) {
   const { t } = useI18n();
@@ -367,7 +369,7 @@ function Thread({
                   <b className={tone ? `ds-aa-tone-${tone}` : undefined}>{name}</b>
                 </div>
                 {step.kind === "result" ? (
-                  <ReportBlock role={session.role} purpose={session.purpose} report={report} stepText={step.text} />
+                  <ReportBlock role={session.role} purpose={session.purpose} report={report} commits={commits} session={session} stepText={step.text} />
                 ) : (
                   <div className="ds-aa-step-text">{step.text}</div>
                 )}
@@ -601,7 +603,7 @@ export function SessionPanel({
       {tabs.map(({ id }) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="ds-aa-tab">
           {id === "session" ? (
-            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} report={report.data} footer={footer} />
+            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} report={report.data} commits={commits.data} footer={footer} />
           ) : id === "events" ? (
             <Events steps={steps} filter={filter} coalesceOutput={coalesceOutput} />
           ) : id === "commits" ? (

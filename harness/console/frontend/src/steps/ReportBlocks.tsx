@@ -4,10 +4,14 @@
 import type { ReactNode } from "react";
 import { Markdown } from "../help/Markdown";
 import { useI18n } from "../i18n";
+import type { BatchCommits } from "../ws/batchCommits";
 import type { ReportBody } from "../ws/ledger";
+import type { RosterDispatch } from "../ws/steps";
 import {
   normalizeReportRole,
   parseArchitectReport,
+  parseDeveloperReport,
+  parseReviewReport,
   rawReportText,
 } from "./reportModel";
 import type { CommitPlanEntry, StatusDetail } from "./reportModel";
@@ -160,16 +164,191 @@ export function ArchitectReportBlock({ report, stepText = "" }: { report: Report
   );
 }
 
+export function DeveloperReportBlock({
+  report,
+  commits = null,
+  session = null,
+  stepText = "",
+}: {
+  report: ReportBody | null;
+  commits?: BatchCommits | null;
+  session?: Pick<RosterDispatch, "dispatch_id"> | null;
+  stepText?: string;
+}) {
+  const { t } = useI18n();
+  const model = parseDeveloperReport(report, commits, session, stepText);
+  return (
+    <div className="ds-aa-report" data-report-role="developer">
+      <div className="ds-aa-rkpi-row" data-dev-kpis="true">
+        <div className="ds-aa-rkpi">
+          <span>{t("Исход")}</span>
+          <b>{model.outcome || "—"}</b>
+        </div>
+        <div className="ds-aa-rkpi">
+          <span>{t("Коммиты")}</span>
+          <b>{model.commitCount}</b>
+        </div>
+        <div className="ds-aa-rkpi">
+          <span>{t("Файлы")}</span>
+          <b>{model.fileCount}</b>
+        </div>
+        {model.addedLines !== null || model.deletedLines !== null ? (
+          <div className="ds-aa-rkpi">
+            <span>{t("Дельта")}</span>
+            <b className="ds-aa-delta">
+              <span className="ds-aa-add">+{model.addedLines ?? 0}</span>
+              <span className="ds-aa-del">−{model.deletedLines ?? 0}</span>
+            </b>
+          </div>
+        ) : null}
+        <div className="ds-aa-rkpi">
+          <span>{t("Проверки")}</span>
+          <b>
+            {model.checksPassed}/{model.checksTotal}
+          </b>
+        </div>
+      </div>
+
+      {model.commits.length ? (
+        <div className="ds-aa-fold-list" data-dev-commits="true">
+          {model.commits.map((commit, idx) => (
+            <Fold
+              key={`${commit.sha}-${idx}`}
+              data-dev-commit={commit.sha}
+              summary={
+                <span className="ds-aa-rcommit-head">
+                  <span className="ds-aa-sha">{commit.sha.slice(0, 8)}</span>
+                  <span className="ds-aa-subj">{commit.subject || "—"}</span>
+                </span>
+              }
+              meta={t("Файлов: {count}", { count: commit.files.length })}
+            >
+              {commit.files.length ? (
+                <div className="ds-aa-gfiles">
+                  {commit.files.map((file) => (
+                    <div className="ds-aa-gfile" key={file.path} data-status={file.status}>
+                      <span className={`ds-aa-gst ds-aa-gst-${file.status === "?" ? "U" : file.status}`}>{file.status}</span>
+                      <span className="ds-aa-path" title={file.path}>
+                        {file.shortPath}
+                      </span>
+                      {file.added !== null || file.deleted !== null ? (
+                        <span className="ds-aa-delta">
+                          <span className="ds-aa-add">+{file.added ?? 0}</span>
+                          <span className="ds-aa-del">−{file.deleted ?? 0}</span>
+                        </span>
+                      ) : (
+                        <span className="ds-aa-delta">—</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span className="ds-aa-meta">{t("Нет ожидаемых путей")}</span>
+              )}
+            </Fold>
+          ))}
+        </div>
+      ) : (
+        <span className="ds-aa-meta">{t("Нет коммитов")}</span>
+      )}
+
+      <div className="ds-aa-status-grid">
+        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
+        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
+      </div>
+      <RawReportFold text={model.rawText} />
+    </div>
+  );
+}
+
+export function ReviewReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
+  const { t, language } = useI18n();
+  const model = parseReviewReport(report, stepText);
+  const conclusionLabel = language === "en" ? "Conclusion" : "Вывод";
+  return (
+    <div className="ds-aa-report" data-report-role="code-review">
+      <div className="ds-aa-rcard" data-review-findings="true">
+        <div className="ds-aa-rcard-head">
+          <b>{t("Находки")}</b>
+          <span className="ds-aa-fold-meta">{model.findings.length}</span>
+        </div>
+        {model.findings.length ? (
+          <div className="ds-aa-findings">
+            {model.findings.map((finding, idx) => (
+              <div
+                className="ds-aa-finding"
+                key={idx}
+                data-severity={finding.severity}
+                data-axis={finding.axis}
+                title={finding.evidence || finding.summary}
+              >
+                <span className={`ds-aa-fsev ds-aa-fsev-${finding.severity}`}>{finding.severity}</span>
+                <span className="ds-aa-rbadge">{finding.axis}</span>
+                {finding.location ? <code className="ds-aa-floc">{finding.location}</code> : null}
+                <span className="ds-aa-ftext">{finding.summary}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <span className="ds-aa-meta">{t("Нет находок")}</span>
+        )}
+      </div>
+
+      <Fold
+        summary={conclusionLabel}
+        meta={model.recommendation || undefined}
+        data-review-conclusion="true"
+      >
+        {model.recommendation ? (
+          <div className="ds-aa-rcard-head">
+            <span className="ds-aa-meta">{t("Рекомендация")}</span>
+            <span className="ds-aa-rbadge">{model.recommendation}</span>
+          </div>
+        ) : null}
+        {model.axes.length ? (
+          <div className="ds-aa-rbadges">
+            {model.axes.map((axis) => (
+              <span className="ds-aa-rbadge" key={axis.axis} title={axis.summary || undefined}>
+                {axis.axis}: {axis.verdict || "—"}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {model.nextAction ? (
+          <div className="ds-aa-rcard-text">
+            <b>{t("Следующий шаг")}:</b> <code>{model.nextAction}</code>
+          </div>
+        ) : null}
+        <div className="ds-aa-status-grid">
+          <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
+          <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
+        </div>
+        {model.conclusionMarkdown ? (
+          <div className="ds-aa-step-text">
+            <Markdown text={model.conclusionMarkdown} breaks />
+          </div>
+        ) : null}
+      </Fold>
+
+      <RawReportFold text={model.rawText} />
+    </div>
+  );
+}
+
 export function ReportBlock({
   role,
   purpose,
   report,
   stepText,
+  commits = null,
+  session = null,
 }: {
   role: string;
   purpose?: string | null;
   report: ReportBody | null;
   stepText: string;
+  commits?: BatchCommits | null;
+  session?: Pick<RosterDispatch, "dispatch_id"> | null;
 }) {
   const normalized = normalizeReportRole(role, purpose);
   // Keep direct step text visible while reports.report is not loaded or returned not_found.
@@ -184,6 +363,12 @@ export function ReportBlock({
   }
   if (normalized === "architect") {
     return <ArchitectReportBlock report={report} stepText={stepText} />;
+  }
+  if (normalized === "developer") {
+    return <DeveloperReportBlock report={report} commits={commits} session={session} stepText={stepText} />;
+  }
+  if (normalized === "code-review") {
+    return <ReviewReportBlock report={report} stepText={stepText} />;
   }
   return (
     <div className="ds-aa-report" data-report-role={normalized ?? role}>
