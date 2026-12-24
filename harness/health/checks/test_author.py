@@ -87,6 +87,7 @@ ISOLATION_STEPS = {
     "последнего каталога .harness/.sandboxes/runs/isolated-test-*",
 }
 ISOLATED_AUTHOR_RUNTIMES: dict[str, str] = {
+    "antigravity": "Antigravity",
     "codex": "Codex",
     "gemini": "Gemini",
 }
