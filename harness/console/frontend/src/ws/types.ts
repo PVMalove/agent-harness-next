@@ -232,15 +232,18 @@ const storeFields: Record<string, Check> = {
   reason: string,
   start_command: string,
 };
-const storeCheck: Check = (value) => {
+const storeCheck: Check = (value) => isStoreFacts(value);
+
+/** Validate a `StoreFacts` payload, accepting optional nullable `db_schema >= 1` and no extra keys. */
+export function isStoreFacts(value: unknown, authorityCheck: Check = string): boolean {
   if (!isObject(value)) return false;
-  const keys = Object.keys(value);
-  if (!Object.keys(storeFields).every((key) => Object.hasOwn(value, key) && storeFields[key]!(value[key]))) {
+  if (!Object.entries(storeFields).every(([key, check]) => Object.hasOwn(value, key) && check(value[key]))) {
     return false;
   }
-  if (!keys.every((key) => Object.hasOwn(storeFields, key) || key === "db_schema")) return false;
+  if (!authorityCheck(value.authority)) return false;
+  if (!Object.keys(value).every((key) => Object.hasOwn(storeFields, key) || key === "db_schema")) return false;
   return value.db_schema === undefined || value.db_schema === null || positiveInt(value.db_schema);
-};
+}
 const PROBLEM = fields({ status: string, id: string, message: string, group: string });
 const COUNTS = { ok: count, warn: count, fail: count, skipped: count };
 

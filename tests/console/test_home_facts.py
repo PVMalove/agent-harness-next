@@ -109,6 +109,61 @@ def test_file_ledger_ignores_runtime_db_user_version(tmp_path: Path) -> None:
     assert facts.db_schema is None
 
 
+def test_runtime_db_schema_skips_immutable_fallback_when_wal_or_locked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from harness.console.backend.infrastructure import home_facts
+
+    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff01"})
+    db_path = state / "runtime.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA user_version=8")
+        conn.commit()
+    finally:
+        conn.close()
+
+    real_connect = sqlite3.connect
+    calls: list[str] = []
+
+    def fail_ro(
+        database: str, *, uri: bool = False, timeout: float = 5.0
+    ) -> sqlite3.Connection:
+        calls.append(database)
+        if database.endswith("?mode=ro"):
+            raise sqlite3.OperationalError("unable to open database file")
+        return real_connect(database, uri=uri, timeout=timeout)
+
+    monkeypatch.setattr(sqlite3, "connect", fail_ro)
+
+    # Without a WAL sidecar, the read-only FS fallback still reads user_version.
+    assert home_facts._runtime_db_schema(state) == 8
+    assert len(calls) == 2
+    assert calls[1].endswith("?mode=ro&immutable=1")
+
+    # With non-empty WAL frames, immutable=1 must not be tried (could read stale 8).
+    calls.clear()
+    (state / "runtime.db-wal").write_bytes(b"wal-frame")
+    assert home_facts._runtime_db_schema(state) is None
+    assert len(calls) == 1
+    assert calls[0].endswith("?mode=ro")
+
+    # When locked/busy without WAL frames, immutable=1 must also not be tried.
+    (state / "runtime.db-wal").unlink()
+    calls.clear()
+
+    def fail_locked(database: str, *args: object, **kwargs: object) -> sqlite3.Connection:
+        calls.append(database)
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(sqlite3, "connect", fail_locked)
+    assert home_facts._runtime_db_schema(state) is None
+    assert len(calls) == 1
+    assert calls[0].endswith("?mode=ro")
+
+
 def test_an_unanswering_runtime_leaves_the_audit_count_unread_with_its_reason(
     tmp_path: Path,
 ) -> None:

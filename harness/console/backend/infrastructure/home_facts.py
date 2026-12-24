@@ -127,6 +127,26 @@ def _cutover_at(root: Path) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _has_wal_frames(root: Path) -> bool:
+    """True when a non-empty `runtime.db-wal` exists or cannot be inspected safely."""
+    wal_path = root / "runtime.db-wal"
+    try:
+        return wal_path.is_file() and wal_path.stat().st_size > 0
+    except OSError:
+        return True
+
+
+def _is_busy_or_locked(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int) and (code & 0xFF) in (
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    ):
+        return True
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
+
 def _runtime_db_schema(root: Path) -> int | None:
     """Read SQLite `PRAGMA user_version` from `runtime.db` strictly read-only (ADR 0020 §1)."""
     db_path = root / "runtime.db"
@@ -139,7 +159,13 @@ def _runtime_db_schema(root: Path) -> int | None:
                 sqlite3.connect(f"{uri}{suffix}", uri=True, timeout=0.5)
             ) as conn:
                 row = conn.execute("PRAGMA user_version").fetchone()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            # Skip immutable=1 when the DB is busy/locked or has WAL frames: immutable ignores -wal
+            # and could return a stale checkpointed user_version.
+            if suffix == "?mode=ro" and (
+                _is_busy_or_locked(exc) or _has_wal_frames(root)
+            ):
+                return None
             continue
         except (sqlite3.Error, OSError, ValueError):
             return None
