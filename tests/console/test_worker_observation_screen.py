@@ -475,6 +475,289 @@ def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
     ]
 
 
+def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_text() -> None:
+    from harness.console.tui.screens.worker_observation import EVENT_KINDS, transcript_row
+
+    assert EVENT_KINDS["result"][1] == "отчёт"
+    assert EVENT_KINDS["result"][2] == "report"
+
+    arch = {
+        "commit_plan": [{"id": "c1", "summary": "Plan", "expected_paths": ["a.py", "b.py"]}],
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+        "output": "RAW-ARCH-BODY",
+    }
+    collapsed = "\n".join(_plain(transcript_row({"kind": "result", "text": "RAW-ARCH-BODY"}, role="architect", report=arch)))
+    assert "Отчёт · architect" in collapsed
+    assert "План коммитов: 1" in collapsed
+    assert "RAW-ARCH-BODY" not in collapsed
+    assert "ctrl+o" in collapsed
+    expanded = "\n".join(
+        _plain(transcript_row({"kind": "result", "text": "RAW-ARCH-BODY"}, role="architect", report=arch, expanded=True))
+    )
+    assert "RAW-ARCH-BODY" in expanded
+    assert "a.py" in expanded
+
+    dev = {
+        "outcome": "completed",
+        "commit_sha": "abcdef123456",
+        "changed_files": ["harness/console/tui/icons.py"],
+        "checks_run": [{"command": "pytest", "result": "pass"}],
+        "risks": {"status": "present", "details": "Minor risk"},
+        "blockers": {"status": "none", "details": ""},
+    }
+    dev_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="developer", report=dev, language="en")))
+    assert "Report · developer" in dev_text
+    assert "Risks: present — Minor risk" in dev_text
+    assert "Blockers: none" in dev_text
+
+    review = {
+        "recommendation": "accept",
+        "review": {"standards": {"findings": [{"severity": "warn", "summary": "Fix style", "evidence": "a.py:10"}]}},
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+    }
+    rev_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="code-review", report=review), 100))
+    assert "warn · standards · a.py:10 · Fix style" in rev_text
+
+    qa = {
+        "qa_stages": {"stages": [{"stage_id": "lint", "result": "pass"}, {"stage_id": "e2e", "result": "not_run"}]},
+        "output": f"qa-artifacts/{'b' * 64}.log",
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+    }
+    qa_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="qa", report=qa)))
+    assert "pass 1 · fail 0 · skip 1" in qa_text
+    assert f"sha256:{'b' * 12}" in qa_text
+
+
+def test_live_transcript_row_calls_pass_role_and_stage_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from harness.console.kernel.reports import ReportEntry
+    from harness.console.tui.screens import worker_observation as mod
+    from harness.orchestration.ledger.lifecycle import JsonObject
+    from rich.console import RenderableType
+
+    report_payload: JsonObject = {
+        "outcome": "completed",
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+        "output": "RAW-LIVE-BODY",
+    }
+    entry = ReportEntry(
+        "d-live-rep",
+        "b-1",
+        "#1616",
+        "developer",
+        "completed",
+        "2026-12-24T09:00:00Z",
+        report_payload,
+    )
+    stage = StageEntry(
+        "d-live-rep", "b-1", "#1616", "developer", "reported", "2026-12-24T09:00:00Z", report=entry
+    )
+    captured: list[tuple[str, object]] = []
+    real_transcript_row = mod.transcript_row
+
+    def spy_transcript_row(
+        event: JsonObject,
+        language: str = "ru",
+        *,
+        expanded: bool = False,
+        role: str = "",
+        report: JsonObject | None = None,
+    ) -> RenderableType:
+        captured.append((role, report))
+        return real_transcript_row(
+            event, language, expanded=expanded, role=role, report=report
+        )
+
+    monkeypatch.setattr(mod, "transcript_row", spy_transcript_row)
+
+    class _FakeLog:
+        def __init__(self) -> None:
+            self.items: list[RenderableType] = []
+
+        def clear(self) -> None:
+            self.items.clear()
+
+        def write(self, item: RenderableType, **_kwargs: object) -> None:
+            self.items.append(item)
+
+    class _FakeWidget:
+        def __init__(self) -> None:
+            self.disabled = False
+            self.display = True
+            self.value = "all"
+            self.crumbs = ""
+
+        def update(self, _value: object) -> None:
+            return None
+
+        def refresh_status(self) -> None:
+            return None
+
+        def set_crumbs(self, _value: object) -> None:
+            return None
+
+        def set_value(self, _value: object) -> None:
+            return None
+
+        @property
+        def content_size(self) -> object:
+            return type("_Size", (), {"width": 40})()
+
+    output_log = _FakeLog()
+    events_log = _FakeLog()
+    widgets: dict[object, object] = {
+        "#worker-output": output_log,
+        "#worker-events": events_log,
+    }
+    screen = WorkerObservationScreen(Path("."), dispatch="d-live-rep")
+    screen._stages = {"d-live-rep": stage}
+    screen._events = [{"kind": "result", "text": "RAW-LIVE-BODY"}]
+    screen.snapshot = {"dispatch_id": "d-live-rep", "role": "developer"}
+    monkeypatch.setattr(
+        screen,
+        "query_one",
+        lambda selector, *_args: widgets.setdefault(selector, _FakeWidget()),
+    )
+    monkeypatch.setattr(
+        WorkerObservationScreen,
+        "app",
+        property(lambda _self: type("_App", (), {"language": "ru"})()),
+    )
+
+    screen._rebuild_logs()
+    assert captured == [("developer", report_payload)]
+    collapsed = "\n".join(_plain(output_log.items[0]))
+    assert "Отчёт · developer" in collapsed
+    assert "RAW-LIVE-BODY" not in collapsed
+
+    captured.clear()
+    output_log.clear()
+    screen._events = []
+    screen._render_snapshot(
+        {
+            "dispatch_id": "d-live-rep",
+            "role": "developer",
+            "state": "reported",
+            "events": [{"kind": "result", "text": "RAW-LIVE-BODY"}],
+        },
+        "d-live-rep",
+    )
+    assert captured == [("developer", report_payload)]
+    rendered = "\n".join(_plain(output_log.items[0]))
+    assert "Отчёт · developer" in rendered
+    assert "RAW-LIVE-BODY" not in rendered
+
+    # When sessions load after a result event already arrived, logs are rebuilt with stage.report.
+    captured.clear()
+    output_log.clear()
+    screen._stages = {}
+    found = session_choices(
+        LedgerView(
+            batches=[BatchSummary("b-1", "#1616", "active", "2026-12-24T08:00:00Z")],
+            stages=[stage],
+        ),
+        "d-live-rep",
+    )
+    screen._paint_sessions = lambda: None  # type: ignore[method-assign]
+    screen._show_sessions(found)
+    assert captured == [("developer", report_payload)]
+
+
+def test_header_line_renders_fast_implement_badge_without_batch_id() -> None:
+    from harness.console.tui.screens.worker_observation import HeaderLine, _header_text
+
+    rendered = _header_text("ru", HeaderLine("#1616", "b12345678", fast_implement=True))
+    assert "#1616" in rendered.plain
+    assert "/fast-implement" in rendered.plain
+    assert "b12345678" not in rendered.plain
+
+
+def test_session_choices_and_cards_mark_direct_fast_implement_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fast_one = _stage("d-fast-1", "", "#1616", "working", "2026-12-24T09:00:00Z")
+    fast_two = _stage("d-fast-2", "", "#1616", "reported", "2026-12-24T09:10:00Z")
+    normal = _stage("d-normal", "b-1", "#1616", "reported", "2026-12-24T08:00:00Z")
+    view = LedgerView(
+        batches=[BatchSummary("b-1", "#1616", "active", "2026-12-24T07:59:00Z")],
+        stages=[normal, fast_one, fast_two],
+        _dispatches={
+            "d-fast-1": {"dispatch_id": "d-fast-1", "purpose": "fast-implement"},
+            "d-fast-2": {"dispatch_id": "d-fast-2", "purpose": "fast-implement"},
+            "d-normal": {"dispatch_id": "d-normal", "purpose": "work"},
+        },
+    )
+
+    found = session_choices(view, "d-fast-1")
+    # Each direct /fast-implement run gets its own header instead of collapsing on empty batch_id.
+    assert found.headers["d-fast-1"] == [
+        HeaderLine("#1616", "", fast_implement=True)
+    ]
+    assert found.headers["d-fast-2"] == [
+        HeaderLine("#1616", "", fast_implement=True)
+    ]
+    assert found.headers["d-normal"] == [
+        HeaderLine("#1616", "b-1 · 24-12 07:59", fast_implement=False)
+    ]
+
+    monkeypatch.setattr(
+        WorkerObservationScreen,
+        "app",
+        property(lambda _self: type("_App", (), {"language": "ru"})()),
+    )
+    screen = WorkerObservationScreen(Path("."), dispatch="d-fast-1")
+    screen._view = view
+    screen._stages = found.stages
+    screen._deleting = found.deleting
+
+    assert "/fast-implement" in screen._session_card("label", "d-fast-1").plain
+    assert "/fast-implement" not in screen._session_card("label", "d-normal").plain
+
+    updates: dict[str, object] = {}
+
+    class _FakeStatic:
+        def __init__(self, selector: str) -> None:
+            self._selector = selector
+            self.display = True
+
+        def update(self, value: object) -> None:
+            updates[self._selector] = value
+
+        def set_crumbs(self, _value: object) -> None:
+            return None
+
+        def set_value(self, _value: object) -> None:
+            return None
+
+        @property
+        def content_size(self) -> object:
+            return type("_Size", (), {"width": 40})()
+
+    widgets: dict[str, _FakeStatic] = {}
+    monkeypatch.setattr(
+        screen,
+        "query_one",
+        lambda selector, *_args: widgets.setdefault(
+            str(selector), _FakeStatic(str(selector))
+        ),
+    )
+    screen._paint_context(
+        {"dispatch_id": "d-fast-1", "ticket": "#1616", "role": "developer", "state": "working"},
+        "live",
+        [],
+    )
+    assert "/fast-implement" in str(updates["#worker-title"])
+    pipeline_text = updates["#worker-pipeline"]
+    plain_pipeline = pipeline_text.plain if hasattr(pipeline_text, "plain") else str(pipeline_text)
+    assert "/fast-implement" in plain_pipeline
+    assert "без batch координатора" in plain_pipeline
+
+
 def test_the_legend_names_every_chip_and_never_splits_a_pair() -> None:
     from harness.console.tui.screens.worker_observation import EVENT_KINDS, legend_text
 

@@ -107,6 +107,7 @@ def test_every_role_has_its_own_colour_and_an_unknown_role_is_muted() -> None:
 
     assert set(brand.ROLE_COLORS) == {
         "architect",
+        "diagnostician",
         "developer",
         "code-review",
         "qa",
@@ -168,3 +169,16 @@ def test_session_card_is_one_line_of_status_icon_role_dispatch_and_moment() -> N
     colors = {str(span.style) for span in running.spans}
     assert f"bold {brand.ROLE_COLORS['developer']}" in colors
     assert status.session_status("working").color in colors
+
+
+def test_session_card_shows_fast_implement_badge_when_enabled() -> None:
+    from harness.console.tui import session_card
+
+    direct = session_card.session_card(
+        role="developer",
+        dispatch_id="dispatch-e98a4a72-50ac-4fd8-b421-1db55c17f287",
+        state="working",
+        moment="04-12 08:39",
+        fast_implement=True,
+    )
+    assert "/fast-implement" in direct.plain

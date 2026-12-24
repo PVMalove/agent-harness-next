@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
-import { sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
+import { roleIcon, roleName, sessionStatus } from "../../harness/console/frontend/src/steps/ActivityViews";
 import {
   AGENT_STEP,
   CANCEL_REASON,
@@ -472,8 +472,31 @@ describe("the agent activity route", () => {
     expect(asked("reports.timeline")).toBe(false);
     failScreen(socket, "context_package.map", "not_found");
     expect(socket.request("reports.timeline")).toMatchObject({ batch_id: "batch-885" });
+    expect(asked("reports.report")).toBe(false);
+    failScreen(socket, "reports.timeline", "not_found");
+    expect(socket.request("reports.report")).toMatchObject({ dispatch_id: "dispatch-dev" });
     // The command panel of the batch deletion mounts with the first marking only.
     expect(socket.sent.some((body) => body.type === "job.catalog" && body.section === "agent-activity")).toBe(false);
+  });
+
+  test("renames result step heading to Отчёт and renders structured architect report after timeline settles", () => {
+    const arch = { ...ROSTER[0], dispatch_id: "dispatch-arch", role: "architect", state: "reported" };
+    const { socket } = renderActivity([arch]);
+    answerSteps(socket, [{ kind: "result", text: "Raw summary" }]);
+    const step = document.querySelector('#work-chat .ds-aa-step[data-kind="result"]') as HTMLElement;
+    expect(step.querySelector(".ds-aa-step-meta b.ds-aa-tone-ok")!.textContent).toBe("Отчёт");
+    answerContext(socket);
+    failScreen(socket, "batch.commits", "not_found");
+    failScreen(socket, "context_package.map", "not_found");
+    failScreen(socket, "reports.timeline", "not_found");
+    answerScreen(socket, "reports.report", {
+      role: "architect",
+      commit_plan: [{ id: "c1", summary: "Plan item", covers: [1], expected_paths: ["a.ts"] }],
+      risks: { status: "none", details: "" },
+      output: "## Вывод\nГотово.",
+    });
+    expect(step.querySelectorAll("details[data-arch-section]")).toHaveLength(8);
+    expect((step.querySelector("details[data-raw-report='true']") as HTMLDetailsElement).open).toBe(false);
   });
 
   test("«Обновить» reads the ledger again and re-runs the session reads in order", () => {
@@ -602,7 +625,7 @@ describe("the agent activity route", () => {
     expect(list().tabIndex).toBe(0);
     // A tool call holds what the tool returned, so it never reads as one word.
     expect(rows()).toEqual(["Смотрю тесты", "line 1\nline 2", "boom", "Готово"]);
-    expect(heads()).toEqual(["#1 · вывод", "#2 · инструмент · Read", "#3 · ошибка", "#4 · итог"]);
+    expect(heads()).toEqual(["#1 · вывод", "#2 · инструмент · Read", "#3 · ошибка", "#4 · отчёт"]);
     const filter = within(sessionTabs()).getByRole("combobox", { name: "Фильтр событий" }) as HTMLSelectElement;
     expect([...filter.options].map((option) => option.textContent)).toEqual(["Все события", "Вывод", "Инструменты", "Ошибки", "Разрешения"]);
     act(() => fireEvent.change(filter, { target: { value: "tool" } }));
@@ -1139,5 +1162,62 @@ describe("the trash icon of a batch header (#1355)", () => {
     );
     const alert = document.querySelector('[role="alert"][data-code="collect_failed"]') as HTMLElement;
     expect(alert.textContent).toContain("Поток шагов не получен: collect_failed (FileNotFoundError)");
+  });
+
+  test("maps verification and diagnostician roles to icons, labels, and route nodes", () => {
+    expect(roleIcon("verification")).toBe("shield");
+    expect(roleIcon("diagnostician")).toBe("diagnostician");
+    expect(roleName("verification")).toBe("Verification");
+    expect(roleName("diagnostician")).toBe("Diagnostician");
+    const baseBatch = { ...ROSTER[0], ticket: "#1616", batch_id: "batch-1616", runtime: "antigravity" };
+    renderActivity([
+      { ...baseBatch, dispatch_id: "d-diag", role: "diagnostician", state: "reported" },
+      { ...baseBatch, dispatch_id: "d-ver", role: "verification", state: "working" },
+    ]);
+    expect(row("d-diag").querySelector(".ds-aa-badge [data-icon]")!.getAttribute("data-icon")).toBe("diagnostician");
+    expect(row("d-ver").querySelector(".ds-aa-badge [data-icon]")!.getAttribute("data-icon")).toBe("shield");
+    expect(row("d-diag").querySelector(".ds-aa-badge svg path")).not.toBeNull();
+    const route = document.querySelector("#work-route") as HTMLElement;
+    expect([...route.querySelectorAll("[data-step]")].map((node) => node.getAttribute("data-step"))).toEqual([
+      "Diagnostician",
+      "Architect",
+      "Developer",
+      "Review",
+      "QA",
+      "Verification",
+      "Publish",
+      "PR",
+    ]);
+  });
+
+  test("renders direct /fast-implement runs as separate groups with badges and skips batch requests", () => {
+    const fastOne = {
+      ...ROSTER[0],
+      dispatch_id: "fast-1",
+      batch_id: "",
+      batch_state: "",
+      batch_deletable: false,
+      ticket: "#1616",
+      role: "developer",
+      purpose: "fast-implement",
+      state: "working",
+    };
+    const fastTwo = {
+      ...fastOne,
+      dispatch_id: "fast-2",
+      ticket: "#1616",
+      last_event_at: "2026-11-05T09:59:00+00:00",
+    };
+    const { socket } = renderActivity([fastOne, fastTwo]);
+    expect(document.querySelectorAll('[data-fast-implement="true"]')).toHaveLength(3); // 2 groups + direct route
+    expect(document.querySelectorAll('.ds-aa-batch .ds-aa-trash')).toHaveLength(0);
+    expect(document.querySelector("#work-session .ds-aa-sess-head [data-fast-implement-badge='true']")!.textContent).toBe("/fast-implement");
+    expect(document.querySelector("#work-route")!.textContent).toContain("Без batch координатора");
+    answerSteps(socket, DIALOGUE);
+    answerContext(socket);
+    expect(socket.sent.some((body) => body.type === "batch.commits")).toBe(false);
+    expect(socket.sent.some((body) => body.type === "context_package.map")).toBe(false);
+    expect(socket.sent.some((body) => body.type === "reports.timeline")).toBe(false);
+    expect(socket.sent.some((body) => body.type === "reports.report")).toBe(false);
   });
 });

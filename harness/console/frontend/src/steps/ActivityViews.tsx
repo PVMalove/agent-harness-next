@@ -15,6 +15,9 @@ const LIVE_STATES: ReadonlySet<string> = new Set(["dispatched", "working"]);
 /** The closed batch states (`TERMINAL_BATCH_STATES`): nothing in such a batch waits for a decision. */
 const CLOSED_BATCH_STATES: ReadonlySet<string> = new Set(["completed", "not-required", "abandoned", "deleting"]);
 
+/** Whether the dispatch is a direct /fast-implement run (no coordinator batch). */
+export const isFastImplement = (entry: { purpose?: string | null }): boolean => entry.purpose === "fast-implement";
+
 /** Whether the dispatch is running now. */
 export const isLive = (entry: RosterDispatch): boolean => LIVE_STATES.has(entry.state);
 
@@ -42,18 +45,22 @@ export const STATUS_LABEL: Record<Exclude<SessionStatus, "other">, string> = {
 /** The mockup's role names and icons; a role without one keeps its own name and the activity glyph. */
 export const ROLE_NAMES: Record<string, string> = {
   architect: "Architect",
+  diagnostician: "Diagnostician",
   developer: "Developer",
   "code-review": "Review",
   review: "Review",
   qa: "QA",
+  verification: "Verification",
   publish: "Publisher",
 };
 export const ROLE_ICON: Record<string, string> = {
   architect: "architect",
+  diagnostician: "diagnostician",
   developer: "developer",
   "code-review": "review",
   review: "review",
   qa: "qa",
+  verification: "shield",
   publish: "upload",
 };
 /** The role label key of a roster dispatch: publish runs use `publish` (Publisher). */
@@ -93,12 +100,17 @@ export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
       groups.push(group);
     }
     let batch = group.batches.at(-1);
-    if (!batch || batch.batch_id !== entry.batch_id) {
+    const sameBatch =
+      batch &&
+      (isFastImplement(entry) && !entry.batch_id
+        ? batch.dispatches.length === 1 && batch.dispatches[0]!.dispatch_id === entry.dispatch_id
+        : batch.batch_id === entry.batch_id && !(batch.dispatches.length > 0 && isFastImplement(batch.dispatches[0]!)));
+    if (!batch || !sameBatch) {
       batch = {
         batch_id: entry.batch_id,
         batch_created_at: entry.batch_created_at,
         batch_state: entry.batch_state,
-        batch_deletable: entry.batch_deletable,
+        batch_deletable: isFastImplement(entry) ? false : entry.batch_deletable,
         branch: entry.branch,
         dispatches: [],
       };
@@ -199,13 +211,28 @@ export function Pulse() {
   );
 }
 
-const ROUTE: [string, string[]][] = [
+const BASE_ROUTE: [string, string[]][] = [
   ["Architect", ["architect"]],
   ["Developer", ["developer"]],
   ["Review", ["review", "code-review"]],
   ["QA", ["qa"]],
   ["Publish", ["developer"]],
 ];
+
+/** Build the route stages for a batch: include Diagnostician and Verification only when present. */
+function routeForBatch(batch: readonly RosterDispatch[]): [string, string[]][] {
+  const hasDiagnostician = batch.some((entry) => entry.role === "diagnostician");
+  const hasVerification = batch.some((entry) => entry.role === "verification");
+  const steps: [string, string[]][] = [];
+  if (hasDiagnostician) steps.push(["Diagnostician", ["diagnostician"]]);
+  for (const stage of BASE_ROUTE) {
+    steps.push(stage);
+    if (stage[0] === "QA" && hasVerification) {
+      steps.push(["Verification", ["verification"]]);
+    }
+  }
+  return steps;
+}
 
 /** A roster dispatch belongs to a route stage by role; publish is a developer dispatch with
     purpose `publish`, and the Developer stage never counts it. */
@@ -233,8 +260,9 @@ export function developerRetries(batch: readonly RosterDispatch[]): { devRuns: n
       return a.index - b.index;
     })
     .map(({ entry }) => entry);
+  const route = routeForBatch(batch);
   const stageOf = (entry: RosterDispatch): string | null => {
-    for (const [name, roles] of ROUTE) {
+    for (const [name, roles] of route) {
       if (onStage(name, roles, entry)) return name;
     }
     return null;
@@ -276,9 +304,10 @@ export function SessionRoute({
 }) {
   const { t, state: stateText } = useI18n();
   const batch = dispatches.filter((entry) => entry.batch_id === session.batch_id);
+  const route = routeForBatch(batch);
   const retries = developerRetries(batch);
   const retryFrom = new Set(retries.loops.map((loop) => loop.from));
-  const steps = ROUTE.map(([name, roles]) => {
+  const steps = route.map(([name, roles]) => {
     const entry = batch.filter((item) => onStage(name, roles, item)).at(-1);
     const state: StageState = !entry ? "pending" : sessionStatus(entry) === "running" ? "current" : "done";
     return { name, state, entry, self: onStage(name, roles, session), label: entry ? stateText(entry.state) : t("Не начат") };

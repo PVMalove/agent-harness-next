@@ -42,11 +42,13 @@ def session_card(
     moment: str = "",
     outcome: str = "",
     deleting: bool = False,
+    fast_implement: bool = False,
 ) -> Text:
     """One line: the status icon, the role, the short dispatch and `moment` (its start while it
     runs, its end once finished). The group line above carries the task and the batch. A failed
     or blocked report `outcome` picks that icon; a batch marked for deletion shows the trash icon
-    instead of the status (#1388). The help screen's legend names every icon."""
+    instead of the status (#1388). A direct /fast-implement run carries its badge. The help
+    screen's legend names every icon."""
     status = session_status(state, outcome)
     # One line, never wrapped: a list too narrow cuts the moment rather than adding a second line.
     card = Text(no_wrap=True, overflow="ellipsis")
@@ -57,6 +59,8 @@ def session_card(
     card.append(" ")
     # The role is padded to one width, so the dispatches and moments of a list line up.
     card.append_text(role_label(role.ljust(ROLE_WIDTH)))
+    if fast_implement:
+        card.append(" /fast-implement", style=brand.PALETTE["primary"])
     card.append(f" {brand.short_dispatch(dispatch_id)}", style=brand.PALETTE["muted"])
     if moment:
         card.append(f" {moment}", style=brand.PALETTE["muted"])

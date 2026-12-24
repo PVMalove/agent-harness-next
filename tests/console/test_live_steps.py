@@ -950,3 +950,55 @@ def test_steps_subscribe_logs_redacted_exception_details_on_collect_failed(
     assert "RuntimeError" in message
     assert "super-secret-value" not in message
     assert "<redacted>" in message
+
+
+def test_direct_runs_merge_without_ledger_enrichment() -> None:
+    direct = RosterDispatch(
+        dispatch_id="fast-1",
+        batch_id="should-be-cleared",
+        ticket="#1616",
+        role="developer",
+        state="working",
+        batch_state="active",
+        batch_deletable=True,
+        branch="feature/issue-1616",
+        runtime="antigravity",
+        purpose="fast-implement",
+        silent=False,
+        last_event_at=NOW,
+    )
+    enriched: list[str] = []
+
+    async def _direct_runs() -> tuple[RosterDispatch, ...]:
+        return (direct,)
+
+    async def _timing(dispatch_id: str) -> DispatchTiming | None:
+        enriched.append(dispatch_id)
+        return None
+
+    async def _run() -> RosterItem:
+        feed = LiveSteps(
+            Journal({"store": "file", "batches": {}, "dispatch_states": {}, "qa_outcomes": {}, "qa_attempts": {}}, []),
+            Workers({}),
+            now=lambda: NOW,
+            live_states=LIVE,
+            timing=_timing,
+            direct_runs=_direct_runs,
+        )
+        stream = feed.subscribe()
+        try:
+            item = await anext(stream)
+            assert isinstance(item, RosterItem)
+            return item
+        finally:
+            await stream.aclose()
+
+    roster = asyncio.run(_run())
+    assert len(roster.dispatches) == 1
+    entry = roster.dispatches[0]
+    assert entry.dispatch_id == "fast-1"
+    assert entry.purpose == "fast-implement"
+    assert entry.batch_id == ""
+    assert entry.batch_state == ""
+    assert entry.batch_deletable is False
+    assert enriched == []

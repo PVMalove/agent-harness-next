@@ -27,11 +27,14 @@ import { RepoMapTab, mapFiles } from "./RepoMapTab";
 import { BatchEvents } from "./SessionEvents";
 import { Markdown } from "../help/Markdown";
 import { useLazyScreen } from "./useLazyScreen";
-import { parseTimeline } from "../ws/ledger";
+import { parseTimeline, parseReport } from "../ws/ledger";
+import type { ReportBody } from "../ws/ledger";
+import { ReportBlock } from "./ReportBlocks";
 import {
   SessionRoute,
   dispatchRole,
   formatMinutes,
+  isFastImplement,
   isLive,
   ranMinutes,
   roleName,
@@ -53,7 +56,7 @@ export const KIND_LOOK: Readonly<Record<string, readonly [icon: string, label: s
   output: ["activity", "вывод", ""],
   tool: ["terminal", "инструмент", "ok"],
   "tool-result": ["chevron", "результат", ""],
-  result: ["check", "итог", "ok"],
+  result: ["check", "отчёт", "ok"],
   error: ["x", "ошибка", "err"],
   stderr: ["warning", "stderr", "warn"],
   permission: ["lock", "разрешение", "warn"],
@@ -272,12 +275,20 @@ function Thread({
   steps,
   live,
   coalesceOutput,
+  report,
+  commits,
+  prState,
+  prUrl,
   footer,
 }: {
   session: RosterDispatch;
   steps: Steps;
   live: boolean;
   coalesceOutput: boolean;
+  report: ReportBody | null;
+  commits: BatchCommits | null;
+  prState: string | null;
+  prUrl: string;
   footer: ReactNode;
 }) {
   const { t } = useI18n();
@@ -355,14 +366,28 @@ function Thread({
             );
           }
           if (["result", "error", "permission", "stage", "stage-result", "tool-result"].includes(step.kind)) {
-            const name = step.kind === "permission" ? t("Ожидает решения") : step.kind === "result" ? t("Итог") : t(label);
+            const name = step.kind === "permission" ? t("Ожидает решения") : step.kind === "result" ? t("Отчёт") : t(label);
             return (
               <div className="ds-aa-step" key={index} data-kind={step.kind}>
                 <span className={`ds-aa-pin ds-aa-pin-${tone || "msg"}`} aria-hidden="true" />
                 <div className="ds-aa-step-meta">
                   <b className={tone ? `ds-aa-tone-${tone}` : undefined}>{name}</b>
                 </div>
-                <div className="ds-aa-step-text">{step.kind === "result" ? <Markdown text={step.text} breaks /> : step.text}</div>
+                {step.kind === "result" ? (
+                  <ReportBlock
+                    role={session.role}
+                    purpose={session.purpose}
+                    report={report}
+                    commits={commits}
+                    session={session}
+                    steps={steps.steps}
+                    prState={prState}
+                    prUrl={prUrl}
+                    stepText={step.text}
+                  />
+                ) : (
+                  <div className="ds-aa-step-text">{step.text}</div>
+                )}
               </div>
             );
           }
@@ -511,17 +536,19 @@ export function SessionPanel({
   const [filter, setFilter] = useState("all");
   const steps = useWorkerSteps(session);
   // One read after another: the server answers a request beyond its slots `busy` (useLazyScreen).
+  const direct = isFastImplement(session);
   const stepsRead = steps.page !== null || steps.error !== null;
   const { context, error: contextError } = useWorkerContext(session.dispatch_id, stepsRead);
   const contextRead = context !== null || contextError !== null;
-  const commits = useLazyScreen({ type: "batch.commits", params: { batch: session.batch_id } }, parseBatchCommits, contextRead, reload);
+  const commits = useLazyScreen({ type: "batch.commits", params: { batch: session.batch_id } }, parseBatchCommits, contextRead && !direct, reload);
   const map = useLazyScreen(
     { type: "context_package.map", params: { batch: session.batch_id, dispatch_id: session.dispatch_id } },
     parseContextMap,
-    commits.settled,
+    commits.settled && !direct,
     reload,
   );
-  const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled, reload);
+  const timeline = useLazyScreen({ type: "reports.timeline", params: { batch_id: session.batch_id } }, parseTimeline, map.settled && !direct, reload);
+  const report = useLazyScreen({ type: "reports.report", params: { dispatch_id: session.dispatch_id } }, parseReport, timeline.settled && !direct, reload);
   useEffect(() => {
     if (commits.data && onCommits) onCommits(commits.data);
   }, [commits.data, onCommits]);
@@ -555,6 +582,11 @@ export function SessionPanel({
           <h2 className="ds-aa-h">
             {session.ticket || t("Без задачи")} · {roleName(dispatchRole(session))}
           </h2>
+          {direct ? (
+            <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
+              /fast-implement
+            </span>
+          ) : null}
           <span className="ds-aa-pill ds-aa-mono" title={session.branch || session.batch_id}>
             ⎇ {session.branch || "—"}
           </span>
@@ -571,7 +603,14 @@ export function SessionPanel({
           </span>
         ) : null}
       </div>
-      <SessionRoute session={session} dispatches={dispatches} prState={prState} prUrl={prUrl} />
+      {direct ? (
+        <div className="ds-aa-route ds-aa-route-direct" id="work-route" data-fast-implement="true">
+          <span className="ds-aa-fast-badge">/fast-implement</span>
+          <span className="ds-aa-meta">{t("Без batch координатора")}</span>
+        </div>
+      ) : (
+        <SessionRoute session={session} dispatches={dispatches} prState={prState} prUrl={prUrl} />
+      )}
       <div className="ds-aa-tabs-bar">
         <PipeTabs id="work-session" label={t("Вкладки сессии")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
         {tab === "events" ? (
@@ -592,7 +631,17 @@ export function SessionPanel({
       {tabs.map(({ id }) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="ds-aa-tab">
           {id === "session" ? (
-            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} footer={footer} />
+            <Thread
+              session={session}
+              steps={steps}
+              live={live}
+              coalesceOutput={coalesceOutput}
+              report={report.data}
+              commits={commits.data}
+              prState={prState}
+              prUrl={prUrl}
+              footer={footer}
+            />
           ) : id === "events" ? (
             <Events steps={steps} filter={filter} coalesceOutput={coalesceOutput} />
           ) : id === "commits" ? (

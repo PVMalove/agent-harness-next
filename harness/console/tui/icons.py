@@ -77,6 +77,7 @@ CONTEXT_FALLBACK = "›"
 # A worker role as one icon in its `brand.ROLE_COLORS` colour (the batch timeline's role column).
 ROLE_ICONS: dict[str, str] = {
     "architect": "▲",
+    "diagnostician": "▪",
     "developer": "■",
     "code-review": "◊",
     "review": "◊",
