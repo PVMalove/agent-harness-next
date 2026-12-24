@@ -1705,6 +1705,10 @@ class WorkerObservationScreen(ConsoleShell):
                 )
             )
         self._paint_sessions()
+        if self.dispatch is not None and any(
+            event.get("kind") == "result" for event in self._events
+        ):
+            self._rebuild_logs()
 
     def compose_strip(self) -> ComposeResult:
         yield Button("Сессии", id="worker-switch", compact=True)
@@ -2096,11 +2100,18 @@ class WorkerObservationScreen(ConsoleShell):
         # New events are appended; both logs are rebuilt only when the filter changes.
         events_log = self.query_one("#worker-events", RichLog)
         language = getattr(self.app, "language", "ru")
+        role, report = self._report_context(dispatch, snapshot)
         for event in snapshot.get("events", []):
             self._events.append(event)
             if self._event_visible(event):
                 output.write(
-                    transcript_row(event, language, expanded=self._expanded),
+                    transcript_row(
+                        event,
+                        language,
+                        expanded=self._expanded,
+                        role=role,
+                        report=report,
+                    ),
                     expand=True,
                 )
                 events_log.write(event_row(event, language), expand=True)
@@ -2240,6 +2251,21 @@ class WorkerObservationScreen(ConsoleShell):
         selected = self.query_one("#worker-filter", Select).value
         return selected == "all" or str(event.get("kind", "")).startswith(str(selected))
 
+    def _report_context(
+        self, dispatch: str | None = None, snapshot: JsonObject | None = None
+    ) -> tuple[str, JsonObject | None]:
+        """Role and ledger report dict for the observed dispatch, passed to `transcript_row`."""
+        snap = self.snapshot if snapshot is None else snapshot
+        key = str(dispatch if dispatch is not None else (self.dispatch or ""))
+        stage = self._stages.get(key)
+        role = str(snap.get("role") or (stage.role if stage is not None else ""))
+        report = (
+            stage.report.report
+            if stage is not None and stage.report is not None
+            else None
+        )
+        return role, report
+
     def _rebuild_logs(self) -> None:
         """Write the kept events again: the filter or the fold of tool results changed."""
         output = self.query_one("#worker-output", RichLog)
@@ -2247,10 +2273,18 @@ class WorkerObservationScreen(ConsoleShell):
         events = self.query_one("#worker-events", RichLog)
         events.clear()
         language = getattr(self.app, "language", "ru")
+        role, report = self._report_context()
         for row in self._events:
             if self._event_visible(row):
                 output.write(
-                    transcript_row(row, language, expanded=self._expanded), expand=True
+                    transcript_row(
+                        row,
+                        language,
+                        expanded=self._expanded,
+                        role=role,
+                        report=report,
+                    ),
+                    expand=True,
                 )
                 events.write(event_row(row, language), expand=True)
 

@@ -531,6 +531,137 @@ def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_tex
     assert f"sha256:{'b' * 12}" in qa_text
 
 
+def test_live_transcript_row_calls_pass_role_and_stage_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from harness.console.kernel.reports import ReportEntry
+    from harness.console.tui.screens import worker_observation as mod
+
+    report_payload: dict[str, object] = {
+        "outcome": "completed",
+        "risks": {"status": "none", "details": ""},
+        "blockers": {"status": "none", "details": ""},
+        "output": "RAW-LIVE-BODY",
+    }
+    entry = ReportEntry(
+        "d-live-rep",
+        "b-1",
+        "#1616",
+        "developer",
+        "completed",
+        "2026-12-24T09:00:00Z",
+        report_payload,
+    )
+    stage = StageEntry(
+        "d-live-rep", "b-1", "#1616", "developer", "reported", "2026-12-24T09:00:00Z", report=entry
+    )
+    captured: list[tuple[str, object]] = []
+    real_transcript_row = mod.transcript_row
+
+    def spy_transcript_row(
+        event: dict[str, object],
+        language: str = "ru",
+        *,
+        expanded: bool = False,
+        role: str = "",
+        report: dict[str, object] | None = None,
+    ):
+        captured.append((role, report))
+        return real_transcript_row(
+            event, language, expanded=expanded, role=role, report=report
+        )
+
+    monkeypatch.setattr(mod, "transcript_row", spy_transcript_row)
+
+    class _FakeLog:
+        def __init__(self) -> None:
+            self.items: list[object] = []
+
+        def clear(self) -> None:
+            self.items.clear()
+
+        def write(self, item: object, **_kwargs: object) -> None:
+            self.items.append(item)
+
+    class _FakeWidget:
+        def __init__(self) -> None:
+            self.disabled = False
+            self.display = True
+            self.value = "all"
+            self.crumbs = ""
+
+        def update(self, _value: object) -> None:
+            return None
+
+        def refresh_status(self) -> None:
+            return None
+
+        def set_crumbs(self, _value: object) -> None:
+            return None
+
+        def set_value(self, _value: object) -> None:
+            return None
+
+        @property
+        def content_size(self):
+            return type("_Size", (), {"width": 40})()
+
+    output_log = _FakeLog()
+    events_log = _FakeLog()
+    widgets: dict[object, object] = {
+        "#worker-output": output_log,
+        "#worker-events": events_log,
+    }
+    screen = WorkerObservationScreen(Path("."), dispatch="d-live-rep")
+    screen._stages = {"d-live-rep": stage}
+    screen._events = [{"kind": "result", "text": "RAW-LIVE-BODY"}]
+    screen.snapshot = {"dispatch_id": "d-live-rep", "role": "developer"}
+    screen.query_one = lambda selector, *_args: widgets.setdefault(selector, _FakeWidget())  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        WorkerObservationScreen,
+        "app",
+        property(lambda _self: type("_App", (), {"language": "ru"})()),
+    )
+
+    screen._rebuild_logs()
+    assert captured == [("developer", report_payload)]
+    collapsed = "\n".join(_plain(output_log.items[0]))  # type: ignore[arg-type]
+    assert "Отчёт · developer" in collapsed
+    assert "RAW-LIVE-BODY" not in collapsed
+
+    captured.clear()
+    output_log.clear()
+    screen._events = []
+    screen._render_snapshot(
+        {
+            "dispatch_id": "d-live-rep",
+            "role": "developer",
+            "state": "reported",
+            "events": [{"kind": "result", "text": "RAW-LIVE-BODY"}],
+        },
+        "d-live-rep",
+    )
+    assert captured == [("developer", report_payload)]
+    rendered = "\n".join(_plain(output_log.items[0]))  # type: ignore[arg-type]
+    assert "Отчёт · developer" in rendered
+    assert "RAW-LIVE-BODY" not in rendered
+
+    # When sessions load after a result event already arrived, logs are rebuilt with stage.report.
+    captured.clear()
+    output_log.clear()
+    screen._stages = {}
+    found = session_choices(
+        LedgerView(
+            batches=[BatchSummary("b-1", "#1616", "active", "2026-12-24T08:00:00Z")],
+            stages=[stage],
+        ),
+        "d-live-rep",
+    )
+    screen._paint_sessions = lambda: None  # type: ignore[method-assign]
+    screen._show_sessions(found)
+    assert captured == [("developer", report_payload)]
+
+
 def test_header_line_renders_fast_implement_badge_without_batch_id() -> None:
     from harness.console.tui.screens.worker_observation import HeaderLine, _header_text
 
