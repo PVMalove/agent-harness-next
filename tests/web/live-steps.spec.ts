@@ -201,7 +201,7 @@ test("a long session list scrolls inside its panel, never the window", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
 });
 
-for (const width of [1440, 390]) {
+for (const width of [1920, 1440, 1280, 390]) {
   test(`agent activity at ${width} px`, async ({ page }) => {
     const feed = await mockSocket(page);
     await open(page, width);
@@ -227,3 +227,43 @@ for (const width of [1440, 390]) {
     }
   });
 }
+
+test("timeline supports keyboard expansion, visible focus, WCAG AA muted contrast, and no raw report text", async ({ page }) => {
+  await mockSocket(page);
+  await open(page, 1280);
+  const summary = page.locator('#work-chat .ds-aa-step[data-kind="tool"] summary').first();
+  await summary.focus();
+  const focusOutline = await summary.evaluate((node) => getComputedStyle(node).outlineStyle);
+  expect(focusOutline).not.toBe("none");
+  await page.keyboard.press("Enter");
+  await expect(page.locator('#work-chat .ds-aa-step[data-kind="tool"] details').first()).toHaveAttribute("open", "");
+  // Check computed WCAG AA contrast (>= 4.5:1) for muted row text against surface background.
+  const contrast = await page.evaluate(() => {
+    const parseRgb = (str: string) => {
+      const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(str);
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (c: number) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!);
+    };
+    const arg = document.querySelector('#work-chat .ds-aa-step-sub .ds-aa-arg') as HTMLElement;
+    const panel = document.querySelector("#work-session") as HTMLElement;
+    const l1 = lum(parseRgb(getComputedStyle(arg).color));
+    const l2 = lum(parseRgb(getComputedStyle(panel).backgroundColor));
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  // Key events have no colored dots: filled --ds-fg dot.
+  const dotColors = await page.evaluate(() => {
+    const keyDot = document.querySelector('#work-chat .ds-aa-step[data-kind="error"] .ds-aa-pin') as HTMLElement;
+    const panel = document.querySelector("#work-session") as HTMLElement;
+    return { dot: getComputedStyle(keyDot).backgroundColor, fg: getComputedStyle(panel).color };
+  });
+  expect(dotColors.dot).toBe(dotColors.fg);
+  // Raw step text on result is never rendered.
+  await expect(page.locator('#work-chat .ds-aa-step[data-kind="result"]')).not.toContainText("Тесты сервера прошли");
+});

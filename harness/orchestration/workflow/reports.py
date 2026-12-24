@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,9 @@ from harness.orchestration.core.config import (
 from harness.orchestration.core.constants import (
     PLANNING_ROLES,
     BATCH_WRITER_ROLES,
+    CHECKED_ITEM_OPTIONAL_FIELDS,
+    CHECKED_ITEM_REQUIRED_FIELDS,
+    CHECKED_ITEM_STATUSES,
     CHECKPOINT_INPUT_FIELDS,
     CHECKPOINT_NO_CONTEXT_PACKAGE,
     CONTINUATION_DECISIONS,
@@ -48,6 +52,7 @@ from harness.orchestration.core.constants import (
     MAX_CHECK_EVIDENCE_CHARS,
     PLANNED_TRIGGER_KINDS,
     PLANNED_TRIGGER_THRESHOLD_KEY,
+    QA_ARTIFACT_FIELDS,
     QA_CODE_CHECKS_STARTED,
     QA_DIAGNOSIS_CATEGORIES,
     QA_DIAGNOSIS_FIELDS,
@@ -61,10 +66,14 @@ from harness.orchestration.core.constants import (
     QA_STAGES_OPTIONAL_FIELDS,
     RATE_LIMIT_RESUME_DECISIONS,
     RATE_LIMIT_TERMINATION_REASONS,
+    REPORT_CHECK_OPTIONAL_FIELDS,
+    REPORT_CHECK_REQUIRED_FIELDS,
     REPORT_CHECK_RESULTS,
     REPORT_FIELDS,
     REPORT_OPTIONAL_FIELDS,
     REPORT_OUTCOMES,
+    REVIEW_FINDING_OPTIONAL_FIELDS,
+    REVIEW_FINDING_REQUIRED_FIELDS,
     SPEC_CRITERION_STATUSES,
     SPEC_UNVERIFIED_REASONS,
     REVIEW_SEVERITIES,
@@ -1357,11 +1366,13 @@ def _validate_review(
             )
         highest = "none"
         for finding in evidence["findings"]:
-            if not isinstance(finding, dict) or set(finding) != {
-                "severity",
-                "summary",
-                "evidence",
-            }:
+            if (
+                not isinstance(finding, dict)
+                or not REVIEW_FINDING_REQUIRED_FIELDS <= set(finding)
+                or set(finding)
+                - REVIEW_FINDING_REQUIRED_FIELDS
+                - REVIEW_FINDING_OPTIONAL_FIELDS
+            ):
                 raise CoordinatorError(
                     f"composite review {axis} finding has an invalid schema",
                     remedy=f"fix the malformed composite review {axis} finding",
@@ -1373,6 +1384,22 @@ def _validate_review(
                     f"composite review {axis} finding is invalid",
                     remedy=f"fix the invalid composite review {axis} finding",
                 )
+            if (
+                "file" in finding
+                and finding["file"] is not None
+                and not _non_empty(finding["file"])
+            ):
+                raise CoordinatorError(
+                    f"composite review {axis} finding file must be a non-empty string or null",
+                    remedy=f"fix the invalid composite review {axis} finding file",
+                )
+            if "line" in finding and finding["line"] is not None:
+                line = finding["line"]
+                if not isinstance(line, int) or isinstance(line, bool) or line < 1:
+                    raise CoordinatorError(
+                        f"composite review {axis} finding line must be a positive integer or null",
+                        remedy=f"fix the invalid composite review {axis} finding line",
+                    )
             if finding["severity"] == "blocker":
                 highest = "blocker"
             elif finding["severity"] == "warning" and highest == "none":
@@ -1900,6 +1927,65 @@ def _validate_report(
             )
     for field in ("risks", "blockers"):
         validate_evidence(report[field], f"completion report {field}")
+    if "prohibited_changes" in report:
+        validate_evidence(
+            report["prohibited_changes"], "completion report prohibited_changes"
+        )
+    if "checked_items" in report:
+        items = report["checked_items"]
+        if not isinstance(items, list):
+            raise CoordinatorError(
+                "completion report checked_items must be a list",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
+            )
+        for position, item in enumerate(items):
+            if (
+                not isinstance(item, dict)
+                or not CHECKED_ITEM_REQUIRED_FIELDS <= set(item)
+                or set(item)
+                - CHECKED_ITEM_REQUIRED_FIELDS
+                - CHECKED_ITEM_OPTIONAL_FIELDS
+                or not _non_empty(item["title"])
+            ):
+                raise CoordinatorError(
+                    f"completion report checked_items[{position}] is invalid: "
+                    "expected title and optional details/status",
+                    fmea=FmeaId.REPORT_SCHEMA_INVALID,
+                )
+            if (
+                "details" in item
+                and item["details"] is not None
+                and not isinstance(item["details"], str)
+            ):
+                raise CoordinatorError(
+                    f"completion report checked_items[{position}].details must be a string or null",
+                    fmea=FmeaId.REPORT_SCHEMA_INVALID,
+                )
+            if (
+                "status" in item
+                and item["status"] is not None
+                and (
+                    not isinstance(item["status"], str)
+                    or item["status"] not in CHECKED_ITEM_STATUSES
+                )
+            ):
+                raise CoordinatorError(
+                    f"completion report checked_items[{position}].status is invalid",
+                    fmea=FmeaId.REPORT_SCHEMA_INVALID,
+                )
+    if "qa_artifact" in report:
+        artifact = report["qa_artifact"]
+        if (
+            not isinstance(artifact, dict)
+            or set(artifact) != QA_ARTIFACT_FIELDS
+            or not _non_empty(artifact["path"])
+            or not isinstance(artifact["sha256"], str)
+            or re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"]) is None
+        ):
+            raise CoordinatorError(
+                "completion report qa_artifact must have path and 64-char lowercase hex sha256",
+                fmea=FmeaId.REPORT_SCHEMA_INVALID,
+            )
     changed_files = _strings(
         report["changed_files"], "completion report changed_files", allow_empty=True
     )
@@ -1915,14 +2001,14 @@ def _validate_report(
             fmea=FmeaId.REPORT_SCHEMA_INVALID,
         )
     for position, check in enumerate(checks):
-        if not isinstance(check, dict) or set(check) != {
-            "command",
-            "result",
-            "evidence",
-        }:
+        if (
+            not isinstance(check, dict)
+            or not REPORT_CHECK_REQUIRED_FIELDS <= set(check)
+            or set(check) - REPORT_CHECK_REQUIRED_FIELDS - REPORT_CHECK_OPTIONAL_FIELDS
+        ):
             raise CoordinatorError(
-                f"completion report checks_run[{position}] is invalid: an entry has exactly "
-                "the keys command, result and evidence",
+                f"completion report checks_run[{position}] is invalid: an entry has "
+                "command, result, evidence and optional duration_seconds/not_run_reason",
                 fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
         if not all(
@@ -1934,7 +2020,8 @@ def _validate_report(
                 fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
         allowed_results = REPORT_CHECK_RESULTS
-        if parse_check_result(check["result"]) not in allowed_results:
+        parsed_result = parse_check_result(check["result"])
+        if parsed_result not in allowed_results:
             raise CoordinatorError(
                 f"completion report checks_run[{position}].result is invalid "
                 f"({check['result']!r}) for command {check['command']!r}; use one of: "
@@ -1943,6 +2030,33 @@ def _validate_report(
                 "and translated values are invalid)",
                 fmea=FmeaId.REPORT_SCHEMA_INVALID,
             )
+        if "duration_seconds" in check and check["duration_seconds"] is not None:
+            duration = check["duration_seconds"]
+            if (
+                isinstance(duration, bool)
+                or not isinstance(duration, (int, float))
+                or not math.isfinite(duration)
+                or duration < 0
+            ):
+                raise CoordinatorError(
+                    f"completion report checks_run[{position}].duration_seconds must be a "
+                    "non-negative finite number or null",
+                    fmea=FmeaId.REPORT_SCHEMA_INVALID,
+                )
+        if "not_run_reason" in check and check["not_run_reason"] is not None:
+            reason = check["not_run_reason"]
+            if not _non_empty(reason) or len(reason) > MAX_CHECK_EVIDENCE_CHARS:
+                raise CoordinatorError(
+                    f"completion report checks_run[{position}].not_run_reason must be a "
+                    "bounded non-empty string or null",
+                    fmea=FmeaId.REPORT_SCHEMA_INVALID,
+                )
+            if parsed_result != "not_run":
+                raise CoordinatorError(
+                    f"completion report checks_run[{position}].not_run_reason is allowed "
+                    "only when result is not_run",
+                    fmea=FmeaId.REPORT_SCHEMA_INVALID,
+                )
         if len(check["evidence"]) > MAX_CHECK_EVIDENCE_CHARS:
             raise CoordinatorError(
                 f"completion report checks_run[{position}] evidence exceeds the bounded summary "

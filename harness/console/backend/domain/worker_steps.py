@@ -133,7 +133,29 @@ def no_log_page(dispatch_id: str, offset: int, *, qa: bool = False) -> StepsPage
     )
 
 
-def page_from_reading(dispatch_id: str, reading: Mapping[str, object]) -> StepsPage:
+def _strip_repo_prefixes(value: str, prefixes: tuple[str, ...]) -> str:
+    """Strip exact absolute worktree/repo root prefixes literally so UI paths stay repo-relative."""
+    if not prefixes or not value:
+        return value
+    out = value
+    for prefix in prefixes:
+        if prefix and "/" in prefix:
+            clean = prefix.rstrip("/")
+            if not clean:
+                continue
+            out = out.replace(f"{clean}/", "")
+            out = out.replace(f"{clean} ", ". ")
+            if out.endswith(clean):
+                out = f"{out[: -len(clean)]}."
+    return out
+
+
+def page_from_reading(
+    dispatch_id: str,
+    reading: Mapping[str, object],
+    *,
+    strip_prefixes: tuple[str, ...] = (),
+) -> StepsPage:
     """Only the page fields and each step's kind and text reach a client."""
     steps = reading.get("steps")
     reason = reading.get("reason")
@@ -141,6 +163,7 @@ def page_from_reading(dispatch_id: str, reading: Mapping[str, object]) -> StepsP
     offset = reading.get("offset")
     source = text(reading.get("source"))
     state = text(reading.get("state"))
+    ordered = tuple(sorted((p for p in strip_prefixes if p), key=len, reverse=True))
     return StepsPage(
         dispatch_id=dispatch_id,
         source=source if source in SOURCES else "none",
@@ -153,7 +176,10 @@ def page_from_reading(dispatch_id: str, reading: Mapping[str, object]) -> StepsP
         more=reading.get("more") is True,
         last_step_age_seconds=age if isinstance(age, int) else None,
         steps=tuple(
-            WorkerStep(kind=text(step.get("kind")), text=text(step.get("text")))
+            WorkerStep(
+                kind=text(step.get("kind")),
+                text=_strip_repo_prefixes(text(step.get("text")), ordered),
+            )
             for step in (steps if isinstance(steps, list) else [])
             if isinstance(step, Mapping)
         ),

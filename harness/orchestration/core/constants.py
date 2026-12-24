@@ -658,7 +658,20 @@ REPORT_OPTIONAL_FIELDS = {
     "context_seeds",
     "red_test",
     "root_cause",
+    "prohibited_changes",
+    "checked_items",
+    "qa_artifact",
 }
+REPORT_CHECK_REQUIRED_FIELDS = frozenset({"command", "result", "evidence"})
+REPORT_CHECK_OPTIONAL_FIELDS = frozenset({"duration_seconds", "not_run_reason"})
+REVIEW_FINDING_REQUIRED_FIELDS = frozenset({"severity", "summary", "evidence"})
+REVIEW_FINDING_OPTIONAL_FIELDS = frozenset({"file", "line"})
+CHECKED_ITEM_REQUIRED_FIELDS = frozenset({"title"})
+CHECKED_ITEM_OPTIONAL_FIELDS = frozenset({"details", "status"})
+CHECKED_ITEM_STATUSES = frozenset(
+    {"met", "unmet", "unverified", "pass", "fail", "not_run", "info"}
+)
+QA_ARTIFACT_FIELDS = frozenset({"path", "sha256"})
 # The diagnostician report fields (ADR 0052, section 2): the reproducing test the coordinator runs,
 # and the root cause the confirm-cause decision confirms. Only a diagnostician report carries them.
 RED_TEST_FIELDS = frozenset({"path", "test_id"})
