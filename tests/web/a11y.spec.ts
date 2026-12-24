@@ -52,7 +52,7 @@ test("the skip link is the first Tab stop and focuses the page content", async (
 });
 
 test("tabs move with the arrow keys and every tab controls an existing panel", async ({ page }) => {
-  await mockHome(page);
+  await mockScreens(page);
   await page.goto(`${base()}/#/harness`);
   const tabs = page.getByRole("tablist").first().getByRole("tab");
   await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
