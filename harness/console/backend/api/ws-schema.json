@@ -1194,6 +1194,15 @@
         },
         {
           "$ref": "#/$defs/AdvisorCancelReply"
+        },
+        {
+          "$ref": "#/$defs/LogsStateReply"
+        },
+        {
+          "$ref": "#/$defs/LogsEntriesReply"
+        },
+        {
+          "$ref": "#/$defs/LogsControlReply"
         }
       ]
     },
@@ -1224,6 +1233,9 @@
           "job.list": "#/$defs/JobListRequest",
           "job.start": "#/$defs/JobStartRequest",
           "job.subscribe": "#/$defs/JobSubscribeRequest",
+          "logs.pause": "#/$defs/LogsPauseRequest",
+          "logs.resume": "#/$defs/LogsResumeRequest",
+          "logs.subscribe": "#/$defs/LogsSubscribeRequest",
           "open_project.snapshot": "#/$defs/OpenProjectSnapshotRequest",
           "orchestration.lock": "#/$defs/OrchestrationLockRequest",
           "orchestration.snapshot": "#/$defs/OrchestrationSnapshotRequest",
@@ -1383,6 +1395,15 @@
         },
         {
           "$ref": "#/$defs/StepsSubscribeRequest"
+        },
+        {
+          "$ref": "#/$defs/LogsSubscribeRequest"
+        },
+        {
+          "$ref": "#/$defs/LogsPauseRequest"
+        },
+        {
+          "$ref": "#/$defs/LogsResumeRequest"
         }
       ]
     },
@@ -5759,6 +5780,671 @@
         "last_success_age_seconds"
       ],
       "title": "LinkActivityPayload",
+      "type": "object"
+    },
+    "LogEntryPayload": {
+      "additionalProperties": false,
+      "description": "One redacted structured log entry from the console server or ``harness-runtime``.",
+      "properties": {
+        "batch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Batch Id"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Correlation Id"
+        },
+        "dispatch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dispatch Id"
+        },
+        "epic_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Epic Id"
+        },
+        "level": {
+          "enum": [
+            "Verbose",
+            "Debug",
+            "Information",
+            "Warning",
+            "Error",
+            "Fatal"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "properties": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Properties",
+          "type": "object"
+        },
+        "saga_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Saga Id"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "source": {
+          "enum": [
+            "console",
+            "runtime"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "source_context": {
+          "title": "Source Context",
+          "type": "string"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ticket"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "timestamp",
+        "level",
+        "source_context",
+        "message",
+        "source",
+        "correlation_id",
+        "saga_id",
+        "step_id",
+        "epic_id",
+        "batch_id",
+        "dispatch_id",
+        "ticket",
+        "properties"
+      ],
+      "title": "LogEntryPayload",
+      "type": "object"
+    },
+    "LogsControlReply": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
+        },
+        "ok": {
+          "const": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "paused": {
+          "title": "Paused",
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "logs.pause",
+            "logs.resume"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "type",
+        "ok",
+        "paused"
+      ],
+      "title": "LogsControlReply",
+      "type": "object"
+    },
+    "LogsEntriesReply": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "dropped": {
+          "minimum": 0,
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/LogEntryPayload"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
+        },
+        "kind": {
+          "const": "entries",
+          "title": "Kind",
+          "type": "string"
+        },
+        "ok": {
+          "const": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "logs.subscribe",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "type",
+        "ok",
+        "kind",
+        "cursor",
+        "dropped",
+        "entries"
+      ],
+      "title": "LogsEntriesReply",
+      "type": "object"
+    },
+    "LogsPauseRequest": {
+      "additionalProperties": false,
+      "description": "Pause delivery for an active ``logs.subscribe`` stream on the same connection.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Request Id"
+        },
+        "type": {
+          "const": "logs.pause",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id"
+      ],
+      "title": "LogsPauseRequest",
+      "type": "object"
+    },
+    "LogsResumeRequest": {
+      "additionalProperties": false,
+      "description": "Resume delivery for an active ``logs.subscribe`` stream on the same connection.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Request Id"
+        },
+        "type": {
+          "const": "logs.resume",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id"
+      ],
+      "title": "LogsResumeRequest",
+      "type": "object"
+    },
+    "LogsStateReply": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
+        },
+        "kind": {
+          "const": "state",
+          "title": "Kind",
+          "type": "string"
+        },
+        "ok": {
+          "const": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "paused": {
+          "title": "Paused",
+          "type": "boolean"
+        },
+        "runtime_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Runtime Reason"
+        },
+        "runtime_source": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "Runtime Source",
+          "type": "string"
+        },
+        "type": {
+          "const": "logs.subscribe",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "type",
+        "ok",
+        "kind",
+        "cursor",
+        "paused",
+        "runtime_source",
+        "runtime_reason"
+      ],
+      "title": "LogsStateReply",
+      "type": "object"
+    },
+    "LogsSubscribeRequest": {
+      "additionalProperties": false,
+      "description": "Subscribe to the structured console and runtime log stream with server-side filtering.",
+      "properties": {
+        "backlog": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 0,
+          "title": "Backlog",
+          "type": "integer"
+        },
+        "batch_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch Id"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "dispatch_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dispatch Id"
+        },
+        "epic_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Epic Id"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Id"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "enum": [
+                "Verbose",
+                "Debug",
+                "Information",
+                "Warning",
+                "Error",
+                "Fatal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "saga_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Saga Id"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Search"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "console",
+                "runtime"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "source_context": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Context"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step Id"
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ticket"
+        },
+        "type": {
+          "const": "logs.subscribe",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "title": "LogsSubscribeRequest",
       "type": "object"
     },
     "ObservedCheckpoint": {
