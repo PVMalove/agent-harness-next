@@ -340,6 +340,14 @@ def session_ran(stage: reports.StageEntry, language: str) -> str:
     return compact_duration(int(seconds), language) if seconds >= 0 else ""
 
 
+def _is_fast_implement_stage(
+    view: reports.LedgerView, stage: reports.StageEntry
+) -> bool:
+    """True when the ledger dispatch record marks a direct `/fast-implement` run."""
+    record = view.dispatches_by_id().get(stage.dispatch_id)
+    return record is not None and record.get("purpose") == "fast-implement"
+
+
 def session_choices(
     view: reports.LedgerView, dispatch: str | None, batch: str | None = None
 ) -> Sessions:
@@ -371,20 +379,21 @@ def session_choices(
         (f"{stage.ticket} · {stage.role}", stage.dispatch_id) for stage in ordered
     ]
     headers: dict[str, list[HeaderLine]] = {}
-    previous: reports.StageEntry | None = None
+    previous_group: tuple[str, str] | None = None
     for stage in ordered:
-        if previous is None or (previous.ticket, previous.batch_id) != (
-            stage.ticket,
-            stage.batch_id,
-        ):
+        is_fast = _is_fast_implement_stage(view, stage)
+        group_id = stage.batch_id or (f"fast:{stage.dispatch_id}" if is_fast else "")
+        group = (stage.ticket, group_id)
+        if previous_group != group:
             headers[stage.dispatch_id] = [
                 HeaderLine(
                     stage.ticket,
                     _batch_header(stage.batch_id, created.get(stage.batch_id, "")),
                     deleting=states.get(stage.batch_id, "") == BatchState.DELETING,
+                    fast_implement=is_fast,
                 )
             ]
-        previous = stage
+        previous_group = group
     known = {stage.dispatch_id for stage in view.stages}
     if (
         dispatch
@@ -1642,6 +1651,7 @@ class WorkerObservationScreen(ConsoleShell):
             moment=session_moment(stage),
             outcome=stage.report.outcome if stage.report is not None else "",
             deleting=stage.batch_id in self._deleting,
+            fast_implement=_is_fast_implement_stage(self._view, stage),
         )
 
     def _paint_sessions(self) -> None:
@@ -2165,7 +2175,13 @@ class WorkerObservationScreen(ConsoleShell):
             status = PERMISSION_PENDING
         elif snapshot.get("state") in {"working", "dispatched"} and worker != "live":
             status = process_status(worker)
-        is_fast = snapshot.get("purpose") == "fast-implement"
+        current_stage = self._stages.get(
+            str(snapshot.get("dispatch_id") or self.dispatch or "")
+        )
+        is_fast = snapshot.get("purpose") == "fast-implement" or (
+            current_stage is not None
+            and _is_fast_implement_stage(self._view, current_stage)
+        )
         title = f"{ticket} · /fast-implement · {t('Наблюдение за работой')}" if is_fast else f"{ticket} · {t('Наблюдение за работой')}"
         self.query_one("#worker-title", Static).update(title)
         self.query_one("#worker-badge", Static).update(
@@ -2183,7 +2199,7 @@ class WorkerObservationScreen(ConsoleShell):
             f"{role} / {runtime} / {brand.shorten(brand.short_dispatch(str(snapshot.get('dispatch_id') or '')), 18)}"
         )
         pipeline = Text()
-        if snapshot.get("purpose") == "fast-implement":
+        if is_fast:
             pipeline.append(
                 " /fast-implement ",
                 style=f"{brand.PALETTE['primary']} on {brand.SHELL_TOKENS['event-active-background']}",

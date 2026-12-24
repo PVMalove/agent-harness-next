@@ -536,8 +536,10 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
 ) -> None:
     from harness.console.kernel.reports import ReportEntry
     from harness.console.tui.screens import worker_observation as mod
+    from harness.orchestration.ledger.lifecycle import JsonObject
+    from rich.console import RenderableType
 
-    report_payload: dict[str, object] = {
+    report_payload: JsonObject = {
         "outcome": "completed",
         "risks": {"status": "none", "details": ""},
         "blockers": {"status": "none", "details": ""},
@@ -559,13 +561,13 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
     real_transcript_row = mod.transcript_row
 
     def spy_transcript_row(
-        event: dict[str, object],
+        event: JsonObject,
         language: str = "ru",
         *,
         expanded: bool = False,
         role: str = "",
-        report: dict[str, object] | None = None,
-    ):
+        report: JsonObject | None = None,
+    ) -> RenderableType:
         captured.append((role, report))
         return real_transcript_row(
             event, language, expanded=expanded, role=role, report=report
@@ -575,12 +577,12 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
 
     class _FakeLog:
         def __init__(self) -> None:
-            self.items: list[object] = []
+            self.items: list[RenderableType] = []
 
         def clear(self) -> None:
             self.items.clear()
 
-        def write(self, item: object, **_kwargs: object) -> None:
+        def write(self, item: RenderableType, **_kwargs: object) -> None:
             self.items.append(item)
 
     class _FakeWidget:
@@ -603,7 +605,7 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
             return None
 
         @property
-        def content_size(self):
+        def content_size(self) -> object:
             return type("_Size", (), {"width": 40})()
 
     output_log = _FakeLog()
@@ -616,7 +618,11 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
     screen._stages = {"d-live-rep": stage}
     screen._events = [{"kind": "result", "text": "RAW-LIVE-BODY"}]
     screen.snapshot = {"dispatch_id": "d-live-rep", "role": "developer"}
-    screen.query_one = lambda selector, *_args: widgets.setdefault(selector, _FakeWidget())  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        screen,
+        "query_one",
+        lambda selector, *_args: widgets.setdefault(selector, _FakeWidget()),
+    )
     monkeypatch.setattr(
         WorkerObservationScreen,
         "app",
@@ -625,7 +631,7 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
 
     screen._rebuild_logs()
     assert captured == [("developer", report_payload)]
-    collapsed = "\n".join(_plain(output_log.items[0]))  # type: ignore[arg-type]
+    collapsed = "\n".join(_plain(output_log.items[0]))
     assert "Отчёт · developer" in collapsed
     assert "RAW-LIVE-BODY" not in collapsed
 
@@ -642,7 +648,7 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
         "d-live-rep",
     )
     assert captured == [("developer", report_payload)]
-    rendered = "\n".join(_plain(output_log.items[0]))  # type: ignore[arg-type]
+    rendered = "\n".join(_plain(output_log.items[0]))
     assert "Отчёт · developer" in rendered
     assert "RAW-LIVE-BODY" not in rendered
 
@@ -669,6 +675,87 @@ def test_header_line_renders_fast_implement_badge_without_batch_id() -> None:
     assert "#1616" in rendered.plain
     assert "/fast-implement" in rendered.plain
     assert "b12345678" not in rendered.plain
+
+
+def test_session_choices_and_cards_mark_direct_fast_implement_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fast_one = _stage("d-fast-1", "", "#1616", "working", "2026-12-24T09:00:00Z")
+    fast_two = _stage("d-fast-2", "", "#1616", "reported", "2026-12-24T09:10:00Z")
+    normal = _stage("d-normal", "b-1", "#1616", "reported", "2026-12-24T08:00:00Z")
+    view = LedgerView(
+        batches=[BatchSummary("b-1", "#1616", "active", "2026-12-24T07:59:00Z")],
+        stages=[normal, fast_one, fast_two],
+        _dispatches={
+            "d-fast-1": {"dispatch_id": "d-fast-1", "purpose": "fast-implement"},
+            "d-fast-2": {"dispatch_id": "d-fast-2", "purpose": "fast-implement"},
+            "d-normal": {"dispatch_id": "d-normal", "purpose": "work"},
+        },
+    )
+
+    found = session_choices(view, "d-fast-1")
+    # Each direct /fast-implement run gets its own header instead of collapsing on empty batch_id.
+    assert found.headers["d-fast-1"] == [
+        HeaderLine("#1616", "", fast_implement=True)
+    ]
+    assert found.headers["d-fast-2"] == [
+        HeaderLine("#1616", "", fast_implement=True)
+    ]
+    assert found.headers["d-normal"] == [
+        HeaderLine("#1616", "b-1 · 24-12 07:59", fast_implement=False)
+    ]
+
+    monkeypatch.setattr(
+        WorkerObservationScreen,
+        "app",
+        property(lambda _self: type("_App", (), {"language": "ru"})()),
+    )
+    screen = WorkerObservationScreen(Path("."), dispatch="d-fast-1")
+    screen._view = view
+    screen._stages = found.stages
+    screen._deleting = found.deleting
+
+    assert "/fast-implement" in screen._session_card("label", "d-fast-1").plain
+    assert "/fast-implement" not in screen._session_card("label", "d-normal").plain
+
+    updates: dict[str, object] = {}
+
+    class _FakeStatic:
+        def __init__(self, selector: str) -> None:
+            self._selector = selector
+            self.display = True
+
+        def update(self, value: object) -> None:
+            updates[self._selector] = value
+
+        def set_crumbs(self, _value: object) -> None:
+            return None
+
+        def set_value(self, _value: object) -> None:
+            return None
+
+        @property
+        def content_size(self) -> object:
+            return type("_Size", (), {"width": 40})()
+
+    widgets: dict[str, _FakeStatic] = {}
+    monkeypatch.setattr(
+        screen,
+        "query_one",
+        lambda selector, *_args: widgets.setdefault(
+            str(selector), _FakeStatic(str(selector))
+        ),
+    )
+    screen._paint_context(
+        {"dispatch_id": "d-fast-1", "ticket": "#1616", "role": "developer", "state": "working"},
+        "live",
+        [],
+    )
+    assert "/fast-implement" in str(updates["#worker-title"])
+    pipeline_text = updates["#worker-pipeline"]
+    plain_pipeline = pipeline_text.plain if hasattr(pipeline_text, "plain") else str(pipeline_text)
+    assert "/fast-implement" in plain_pipeline
+    assert "без batch координатора" in plain_pipeline
 
 
 def test_the_legend_names_every_chip_and_never_splits_a_pair() -> None:
