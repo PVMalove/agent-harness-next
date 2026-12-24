@@ -164,6 +164,40 @@ def test_runtime_db_schema_skips_immutable_fallback_when_wal_or_locked(
     assert calls[0].endswith("?mode=ro")
 
 
+def test_runtime_db_schema_reads_uncheckpointed_wal_from_private_copy_on_readonly_fs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from harness.console.backend.infrastructure import home_facts
+
+    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff02"})
+    db_path = state / "runtime.db"
+    writer = sqlite3.connect(db_path)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA user_version=8")
+        writer.commit()
+        writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        writer.execute("PRAGMA user_version=9")
+        writer.commit()
+        # Keep writer open with wal_autocheckpoint=0 so 9 exists only in runtime.db-wal.
+        assert (state / "runtime.db-wal").stat().st_size > 0
+        real_connect = sqlite3.connect
+
+        def fail_readonly(
+            database: str | Path, *, uri: bool = False, timeout: float = 5.0
+        ) -> sqlite3.Connection:
+            if isinstance(database, str) and database.endswith("?mode=ro"):
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+            return real_connect(database, uri=uri, timeout=timeout)
+
+        monkeypatch.setattr(sqlite3, "connect", fail_readonly)
+        assert home_facts._runtime_db_schema(state) == 9
+    finally:
+        writer.close()
+
+
 def test_an_unanswering_runtime_leaves_the_audit_count_unread_with_its_reason(
     tmp_path: Path,
 ) -> None:

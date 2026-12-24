@@ -814,6 +814,7 @@ def _qa_report(
         if failed
         else "accept or continue",
         "report_language": "ru",
+        "qa_artifact": {"path": artifact.as_posix(), "sha256": checksum},
     }
     # A command the run never reached is not_run, with or without a preparation stage: the report
     # must list every approved command (ADR 0023, section 5).
@@ -824,6 +825,7 @@ def _qa_report(
                 "command": command,
                 "result": QA_NOT_RUN_RESULT,
                 "evidence": "not run: an earlier QA stage failed before this command",
+                "not_run_reason": "an earlier QA stage failed before this command",
             }
             for command in dispatch["verification_commands"][len(checks) :]
         ),
