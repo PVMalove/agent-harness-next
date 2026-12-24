@@ -496,7 +496,7 @@ describe("the agent activity route", () => {
       output: "## Вывод\nГотово.",
     });
     expect(step.querySelectorAll("details[data-arch-section]")).toHaveLength(8);
-    expect((step.querySelector("details[data-raw-report='true']") as HTMLDetailsElement).open).toBe(false);
+    expect(step.querySelector("details[data-raw-report='true']")).toBeNull();
   });
 
   test("«Обновить» reads the ledger again and re-runs the session reads in order", () => {

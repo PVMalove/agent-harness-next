@@ -147,7 +147,6 @@ export function Harness() {
               onFilter={setFilter}
               blocked={blocked}
               onRun={(command) => ask(command.command_id)}
-              jobs={null}
             />
           </TabPanel>
         </>

@@ -1164,6 +1164,7 @@
   "Изменить ширину предпросмотра JSON": "Resize JSON preview width",
   "Потяните, чтобы изменить размер блоков": "Drag to resize panels",
   "Сырой текст отчёта": "Raw report text",
+  "Критерии DoD": "DoD criteria",
   "План коммитов": "Commit plan",
   "Файлов: {count}": "Files: {count}",
   "Нет ожидаемых путей": "No expected paths",

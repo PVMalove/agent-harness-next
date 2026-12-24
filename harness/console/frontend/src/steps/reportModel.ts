@@ -311,6 +311,7 @@ export interface ReviewFindingItem {
   severity: FindingSeverity;
   axis: ReviewAxis;
   location: string;
+  shortLocation: string;
   summary: string;
   evidence: string;
 }
@@ -321,16 +322,22 @@ export interface ReviewAxisVerdict {
   summary: string;
 }
 
+export interface ReviewCriterionItem {
+  criterion: string;
+  status: "met" | "unmet" | "unverified";
+  evidence: string;
+}
+
 export interface ReviewReportModel {
   outcome: string;
   recommendation: string;
   nextAction: string;
   findings: ReviewFindingItem[];
   axes: ReviewAxisVerdict[];
+  criteria: ReviewCriterionItem[];
   risks: StatusDetail;
   blockers: StatusDetail;
   conclusionMarkdown: string;
-  rawText: string;
 }
 
 export function shortRelativePath(path: string): string {
@@ -457,20 +464,23 @@ function extractLocation(finding: Record<string, unknown>, evidence: string, sum
 
 export function parseReviewReport(report: ReportBody | null, fallbackText = ""): ReviewReportModel {
   const outcome = report ? asString(report.outcome) : "";
-  const recommendation = report ? asString(report.recommendation).trim() : "";
+  const reviewObj = report && isRecord(report.review) ? report.review : null;
+  const recommendation =
+    (report ? asString(report.recommendation).trim() : "") ||
+    (reviewObj ? asString(reviewObj.recommendation).trim() : "");
   const nextAction = report ? asString(report.next_coordinator_action).trim() : "";
   const risks = parseStatusDetail(report?.risks);
   const blockers = parseStatusDetail(report?.blockers);
-  const reviewObj = report && isRecord(report.review) ? report.review : null;
   const findings: ReviewFindingItem[] = [];
   const axes: ReviewAxisVerdict[] = [];
+  const criteria: ReviewCriterionItem[] = [];
 
   for (const axis of ["standards", "spec"] as const) {
     const axisObj = reviewObj && isRecord(reviewObj[axis]) ? reviewObj[axis] : null;
     if (!axisObj) continue;
     axes.push({
       axis,
-      verdict: asString(axisObj.verdict || axisObj.status || axisObj.result).trim(),
+      verdict: asString(axisObj.verdict || axisObj.severity || axisObj.status || axisObj.result).trim(),
       summary: asString(axisObj.summary).trim(),
     });
     const rawFindings = Array.isArray(axisObj.findings) ? axisObj.findings : [];
@@ -483,9 +493,21 @@ export function parseReviewReport(report: ReportBody | null, fallbackText = ""):
         severity: normalizeSeverity(raw.severity ?? raw.level),
         axis,
         location,
+        shortLocation: location ? shortRelativePath(location) : "",
         summary: summary || evidence || "—",
         evidence,
       });
+    }
+    if (axis === "spec" && Array.isArray(axisObj.criteria)) {
+      for (const raw of axisObj.criteria) {
+        if (!isRecord(raw)) continue;
+        const criterion = asString(raw.criterion || raw.text).trim();
+        if (!criterion) continue;
+        const rawStatus = asString(raw.status).trim().toLowerCase();
+        const status: ReviewCriterionItem["status"] =
+          rawStatus === "met" ? "met" : rawStatus === "unmet" || rawStatus === "fail" ? "unmet" : "unverified";
+        criteria.push({ criterion, status, evidence: asString(raw.evidence).trim() });
+      }
     }
   }
 
@@ -498,10 +520,10 @@ export function parseReviewReport(report: ReportBody | null, fallbackText = ""):
     nextAction,
     findings,
     axes,
+    criteria,
     risks,
     blockers,
     conclusionMarkdown,
-    rawText: rawReportText(report, fallbackText),
   };
 }
 

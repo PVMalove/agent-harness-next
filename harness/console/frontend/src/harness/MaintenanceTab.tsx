@@ -3,7 +3,6 @@
    facts, and the catalog of the harness job section. Nothing runs here: cleaning, removing a
    worktree and every catalog command are asked of the page's CommandPanel, whose dialog shows the
    server's confirmation and binds a cleanup to the digest of the plan shown here. */
-import type { ReactNode } from "react";
 import { useState } from "react";
 import { Panel } from "../ds";
 import { Icon } from "../icons";
@@ -137,7 +136,7 @@ function CleanupPanel({ facts, error, mode, onMode, onClean, onRemove }: {
   );
 }
 
-function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onRun, jobs }: {
+function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onRun }: {
   commands: CommandDescriptor[] | null;
   query: string;
   filter: Category | "all";
@@ -146,7 +145,6 @@ function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onR
   /** Why a command cannot run from its row, or null. */
   blocked: (command: CommandDescriptor) => string | null;
   onRun: (command: CommandDescriptor) => void;
-  jobs: ReactNode;
 }) {
   const { t } = useI18n();
   const all = commands ?? [];
@@ -206,7 +204,6 @@ function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onR
           );
         })}
       </ul>
-      {jobs}
     </Panel>
   );
 }
@@ -225,7 +222,6 @@ export function MaintenanceTab(props: {
   onFilter: (filter: Category | "all") => void;
   blocked: (command: CommandDescriptor) => string | null;
   onRun: (command: CommandDescriptor) => void;
-  jobs: ReactNode;
 }) {
   return (
     <div className="ds-hx-split">
@@ -238,7 +234,6 @@ export function MaintenanceTab(props: {
         onFilter={props.onFilter}
         blocked={props.blocked}
         onRun={props.onRun}
-        jobs={props.jobs}
       />
     </div>
   );

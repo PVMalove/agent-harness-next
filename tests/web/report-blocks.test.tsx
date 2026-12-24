@@ -104,7 +104,7 @@ describe("Architect Report parser and Variant B block", () => {
     expect(enPartial.sections.find((s) => s.id === "risks")!.items).toEqual(["none"]);
   });
 
-  test("renders commit_plan entries with collapsed file chevrons, 8 sections, and collapsed raw report text", () => {
+  test("renders commit_plan entries with collapsed file chevrons, 8 sections, and no raw report text", () => {
     const { container } = renderWithLang(<ArchitectReportBlock report={ARCHITECT_REPORT} />);
     const root = container.querySelector('.ds-aa-report[data-report-role="architect"]')!;
     expect(root).not.toBeNull();
@@ -123,9 +123,7 @@ describe("Architect Report parser and Variant B block", () => {
       expect(section.querySelector("summary .ds-aa-chev")).not.toBeNull();
     }
 
-    const raw = root.querySelector("details[data-raw-report='true']") as HTMLDetailsElement;
-    expect(raw.open).toBe(false);
-    expect(raw.querySelector("summary")!.textContent).toContain("Сырой текст отчёта");
+    expect(root.querySelector("details[data-raw-report='true']")).toBeNull();
   });
 
   test("keeps step text visible when structured reports.report is unavailable", () => {
@@ -222,11 +220,53 @@ describe("Architect Report parser and Variant B block", () => {
     expect(rows[0]!.getAttribute("data-severity")).toBe("warn");
     expect(rows[0]!.getAttribute("data-axis")).toBe("standards");
     expect(rows[0]!.querySelector(".ds-aa-floc")!.textContent).toBe("src/app.ts:42");
+    expect(rows[0]!.querySelector(".ds-aa-floc")!.getAttribute("title")).toBe("src/app.ts:42");
     expect(rows[1]!.textContent).not.toContain("undefined");
     const conclusion = container.querySelector('details[data-review-conclusion="true"]') as HTMLDetailsElement;
     expect(conclusion.open).toBe(false);
     expect(conclusion.textContent).toContain("accept");
-    expect(conclusion.textContent).toContain("Run QA gate");
+    expect(container.querySelector(".ds-aa-rnext")!.textContent).toContain("Run QA gate");
+    expect(container.querySelector("details[data-raw-report='true']")).toBeNull();
+  });
+
+  test("reads axis severity, nested review.recommendation, shortLocation, and spec criteria", () => {
+    const report = {
+      role: "code-review",
+      outcome: "completed",
+      review: {
+        recommendation: "accept",
+        standards: {
+          severity: "none",
+          findings: [
+            { severity: "info", summary: "Unused prop", evidence: "harness/console/frontend/src/harness/MaintenanceTab.tsx:149" },
+          ],
+        },
+        spec: {
+          severity: "none",
+          criteria: [
+            { criterion: "Criterion A", status: "met", evidence: "ok" },
+            { criterion: "Criterion B", status: "unverified", evidence: "pending" },
+          ],
+          findings: [],
+        },
+      },
+      risks: { status: "none", details: "" },
+      blockers: { status: "none", details: "" },
+      output: "All good.",
+    };
+    const { container } = renderWithLang(<ReviewReportBlock report={report} />);
+    const summary = container.querySelector("[data-review-summary]")!;
+    expect(summary.textContent).toContain("accept");
+    expect(summary.textContent).toContain("none");
+    expect(summary.textContent).not.toContain("standards—");
+    const loc = container.querySelector(".ds-aa-floc")!;
+    expect(loc.textContent).toBe("…/harness/MaintenanceTab.tsx:149");
+    expect(loc.getAttribute("title")).toBe("harness/console/frontend/src/harness/MaintenanceTab.tsx:149");
+    const criteria = container.querySelector('details[data-review-criteria="true"]') as HTMLDetailsElement;
+    expect(criteria.open).toBe(false);
+    expect(criteria.querySelector("summary")!.textContent).toContain("1/2");
+    expect(criteria.querySelectorAll(".ds-aa-criterion")).toHaveLength(2);
+    expect(container.querySelector("details[data-raw-report='true']")).toBeNull();
   });
 
   test("renders QA progress bar, counts, All/Failed/Skipped filter, sha256 link, and collapsed stages", () => {
