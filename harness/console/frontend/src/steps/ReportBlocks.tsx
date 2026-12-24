@@ -1,17 +1,23 @@
 /* Variant B raised report blocks for the Agent Activity «Сессия» tab.
    Every collapsible block uses the same <details className="ds-aa-fold"> + <summary> with one
    rotating chevron arrow. Raw report text stays collapsed whenever a structured report is loaded. */
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { Markdown } from "../help/Markdown";
 import { useI18n } from "../i18n";
 import type { BatchCommits } from "../ws/batchCommits";
 import type { ReportBody } from "../ws/ledger";
 import type { RosterDispatch } from "../ws/steps";
+import type { WorkerStepItem } from "../ws/worker";
 import {
   normalizeReportRole,
   parseArchitectReport,
   parseDeveloperReport,
+  parseDiagnosticianReport,
+  parsePublishReport,
+  parseQaReport,
   parseReviewReport,
+  parseVerificationReport,
   rawReportText,
 } from "./reportModel";
 import type { CommitPlanEntry, StatusDetail } from "./reportModel";
@@ -335,6 +341,266 @@ export function ReviewReportBlock({ report, stepText = "" }: { report: ReportBod
   );
 }
 
+type QaFilter = "all" | "fail" | "skip";
+
+export function QaReportBlock({
+  report,
+  steps = [],
+  stepText = "",
+}: {
+  report: ReportBody | null;
+  steps?: readonly WorkerStepItem[];
+  stepText?: string;
+}) {
+  const { t } = useI18n();
+  const [filter, setFilter] = useState<QaFilter>("all");
+  const model = parseQaReport(report, steps, stepText);
+  const total = model.stages.length || 1;
+  const shown = model.stages.filter((stage) => filter === "all" || stage.status === filter);
+  return (
+    <div className="ds-aa-report" data-report-role="qa">
+      <div className="ds-aa-rcard" data-qa-summary="true">
+        <div className="ds-aa-rcard-head">
+          <b>{t("Стадии QA")}</b>
+          <div className="ds-aa-rbadges" data-qa-counts="true">
+            <span className="ds-aa-rbadge ds-aa-tone-ok" data-qa-count="pass">
+              pass {model.passed}
+            </span>
+            <span className="ds-aa-rbadge ds-aa-tone-err" data-qa-count="fail">
+              fail {model.failed}
+            </span>
+            <span className="ds-aa-rbadge" data-qa-count="skip">
+              skip {model.skipped}
+            </span>
+          </div>
+        </div>
+        <div className="ds-aa-qa-bar" role="img" aria-label={`pass ${model.passed}, fail ${model.failed}, skip ${model.skipped}`}>
+          {model.passed ? <i className="ds-aa-qa-seg-ok" style={{ width: `${(model.passed / total) * 100}%` }} /> : null}
+          {model.failed ? <i className="ds-aa-qa-seg-err" style={{ width: `${(model.failed / total) * 100}%` }} /> : null}
+          {model.skipped ? <i className="ds-aa-qa-seg-skip" style={{ width: `${(model.skipped / total) * 100}%` }} /> : null}
+        </div>
+        <div className="ds-aa-qa-tools">
+          <div className="ds-aa-scope" role="group" aria-label={t("Стадии QA")} data-qa-filter="true">
+            {(
+              [
+                ["all", t("Все")],
+                ["fail", t("Сбой")],
+                ["skip", t("Пропущено")],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={filter === id} data-qa-filter-btn={id} onClick={() => setFilter(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {model.artifactSha256 ? (
+            <a
+              className="ds-aa-rbadge ds-aa-mono ds-aa-qa-artifact"
+              href="#/reports"
+              title={`sha256:${model.artifactSha256}`}
+              data-qa-artifact={model.artifactSha256}
+            >
+              sha256:{model.artifactSha256.slice(0, 12)}
+            </a>
+          ) : null}
+        </div>
+      </div>
+
+      {shown.length ? (
+        <div className="ds-aa-fold-list" data-qa-stages="true">
+          {shown.map((stage) => {
+            const meta = [
+              stage.status,
+              stage.exitCode !== null ? `exit ${stage.exitCode}` : "",
+              stage.durationSeconds !== null ? `${stage.durationSeconds}s` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <Fold
+                key={stage.id}
+                data-qa-stage={stage.name}
+                data-qa-status={stage.status}
+                summary={
+                  <span className="ds-aa-rcommit-head">
+                    <i className={`ds-dot ${stage.status === "pass" ? "ds-dot-ok" : stage.status === "fail" ? "ds-dot-err" : ""}`.trim()} />
+                    <span>{stage.name}</span>
+                  </span>
+                }
+                meta={meta}
+              >
+                {stage.details ? (
+                  <pre className="ds-aa-stderr">{stage.details}</pre>
+                ) : (
+                  <span className="ds-aa-meta">{t("Нет данных в секции")}</span>
+                )}
+              </Fold>
+            );
+          })}
+        </div>
+      ) : (
+        <span className="ds-aa-meta">{t("Нет стадий QA")}</span>
+      )}
+
+      <div className="ds-aa-status-grid">
+        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
+        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
+      </div>
+      <RawReportFold text={model.rawText} />
+    </div>
+  );
+}
+
+export function DiagnosticianReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
+  const { t } = useI18n();
+  const model = parseDiagnosticianReport(report, stepText);
+  return (
+    <div className="ds-aa-report" data-report-role="diagnostician">
+      {model.rootCause ? (
+        <div className="ds-aa-rcard" data-diag-root-cause="true">
+          <div className="ds-aa-rcard-head">
+            <b>{t("Первопричина")}</b>
+            <span className="ds-aa-rbadges">
+              {model.rootCause.source ? <span className="ds-aa-rbadge">{model.rootCause.source}</span> : null}
+              {model.rootCause.node ? <span className="ds-aa-rbadge ds-aa-mono">{model.rootCause.node}</span> : null}
+            </span>
+          </div>
+          {model.rootCause.statement ? <p className="ds-aa-rcard-text">{model.rootCause.statement}</p> : null}
+        </div>
+      ) : null}
+      {model.redTest ? (
+        <div className="ds-aa-rcard" data-diag-red-test="true">
+          <div className="ds-aa-rcard-head">
+            <b>{t("Красный тест")}</b>
+          </div>
+          <div className="ds-aa-rcard-text ds-aa-mono">
+            {model.redTest.path ? <div title={model.redTest.path}>{model.redTest.path}</div> : null}
+            {model.redTest.testId ? <div>{model.redTest.testId}</div> : null}
+          </div>
+        </div>
+      ) : null}
+      <CommitPlanCards entries={model.commitPlan} />
+      <div className="ds-aa-status-grid">
+        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
+        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
+      </div>
+      <RawReportFold text={model.rawText} />
+    </div>
+  );
+}
+
+export function VerificationReportBlock({ report, stepText = "" }: { report: ReportBody | null; stepText?: string }) {
+  const { t } = useI18n();
+  const model = parseVerificationReport(report, stepText);
+  return (
+    <div className="ds-aa-report" data-report-role="verification">
+      <div className="ds-aa-rkpi-row">
+        <div className="ds-aa-rkpi">
+          <span>{t("Закреплённый коммит")}</span>
+          <b className="ds-aa-mono" title={model.commitSha || undefined}>
+            {model.commitSha ? model.commitSha.slice(0, 8) : "—"}
+          </b>
+        </div>
+        <div className="ds-aa-rkpi">
+          <span>{t("Проверки")}</span>
+          <b>
+            {model.passed}/{model.checks.length}
+          </b>
+        </div>
+      </div>
+      {model.checks.length ? (
+        <div className="ds-aa-fold-list" data-verification-checks="true">
+          {model.checks.map((check, idx) => (
+            <Fold
+              key={`${check.command}-${idx}`}
+              summary={check.command}
+              meta={check.result}
+            >
+              {check.evidence ? <pre className="ds-aa-stderr">{check.evidence}</pre> : <span className="ds-aa-meta">{t("Нет данных в секции")}</span>}
+            </Fold>
+          ))}
+        </div>
+      ) : (
+        <span className="ds-aa-meta">{t("Нет проверок")}</span>
+      )}
+      <div className="ds-aa-status-grid">
+        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
+        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
+      </div>
+      <RawReportFold text={model.rawText} />
+    </div>
+  );
+}
+
+export function PublishReportBlock({
+  report,
+  branch = "",
+  prState = null,
+  prUrl = "",
+  stepText = "",
+}: {
+  report: ReportBody | null;
+  branch?: string;
+  prState?: string | null;
+  prUrl?: string;
+  stepText?: string;
+}) {
+  const { t } = useI18n();
+  const model = parsePublishReport(report, { branch, prState, prUrl }, stepText);
+  const prFound = model.prState === "found" && Boolean(model.prUrl);
+  const checksPassed = model.checks.filter((c) => c.result === "pass").length;
+  return (
+    <div className="ds-aa-report" data-report-role="publish">
+      <div className="ds-aa-rkpi-row">
+        <div className="ds-aa-rkpi">
+          <span>{t("Опубликованный коммит")}</span>
+          <b className="ds-aa-mono" title={model.commitSha || undefined}>
+            {model.commitSha ? model.commitSha.slice(0, 8) : "—"}
+          </b>
+        </div>
+        <div className="ds-aa-rkpi">
+          <span>{t("Ветка")}</span>
+          <b className="ds-aa-mono">{model.branch || "—"}</b>
+        </div>
+        <div className="ds-aa-rkpi">
+          <span>{t("Проверки")}</span>
+          <b>
+            {checksPassed}/{model.checks.length}
+          </b>
+        </div>
+        {prFound ? (
+          <div className="ds-aa-rkpi">
+            <span>Pull Request</span>
+            <b>
+              <a href={model.prUrl} target="_blank" rel="noreferrer" data-publish-pr="true">
+                {model.prUrl}
+              </a>
+            </b>
+          </div>
+        ) : null}
+      </div>
+      <Fold summary={t("Файлов: {count}", { count: model.changedFiles.length })} data-publish-files="true">
+        {model.changedFiles.length ? (
+          <ul className="ds-aa-rpaths">
+            {model.changedFiles.map((path) => (
+              <li key={path} title={path}>
+                <code>{path}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="ds-aa-meta">{t("Нет ожидаемых путей")}</span>
+        )}
+      </Fold>
+      <div className="ds-aa-status-grid">
+        <StatusCard label={t("Риски")} detail={model.risks} kind="risks" />
+        <StatusCard label={t("Блокеры")} detail={model.blockers} kind="blockers" />
+      </div>
+      <RawReportFold text={model.rawText} />
+    </div>
+  );
+}
+
 export function ReportBlock({
   role,
   purpose,
@@ -342,13 +608,19 @@ export function ReportBlock({
   stepText,
   commits = null,
   session = null,
+  steps = [],
+  prState = null,
+  prUrl = "",
 }: {
   role: string;
   purpose?: string | null;
   report: ReportBody | null;
   stepText: string;
   commits?: BatchCommits | null;
-  session?: Pick<RosterDispatch, "dispatch_id"> | null;
+  session?: Pick<RosterDispatch, "dispatch_id" | "branch"> | null;
+  steps?: readonly WorkerStepItem[];
+  prState?: string | null;
+  prUrl?: string;
 }) {
   const normalized = normalizeReportRole(role, purpose);
   // Keep direct step text visible while reports.report is not loaded or returned not_found.
@@ -369,6 +641,18 @@ export function ReportBlock({
   }
   if (normalized === "code-review") {
     return <ReviewReportBlock report={report} stepText={stepText} />;
+  }
+  if (normalized === "qa") {
+    return <QaReportBlock report={report} steps={steps} stepText={stepText} />;
+  }
+  if (normalized === "diagnostician") {
+    return <DiagnosticianReportBlock report={report} stepText={stepText} />;
+  }
+  if (normalized === "verification") {
+    return <VerificationReportBlock report={report} stepText={stepText} />;
+  }
+  if (normalized === "publish") {
+    return <PublishReportBlock report={report} branch={session?.branch} prState={prState} prUrl={prUrl} stepText={stepText} />;
   }
   return (
     <div className="ds-aa-report" data-report-role={normalized ?? role}>

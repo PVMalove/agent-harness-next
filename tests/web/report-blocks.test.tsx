@@ -1,8 +1,23 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
-import { parseArchitectReport, parseDeveloperReport, parseReviewReport } from "../../harness/console/frontend/src/steps/reportModel";
-import { ArchitectReportBlock, DeveloperReportBlock, ReportBlock, ReviewReportBlock } from "../../harness/console/frontend/src/steps/ReportBlocks";
+import {
+  extractQaArtifactSha256,
+  parseArchitectReport,
+  parseDeveloperReport,
+  parseQaReport,
+  parseReviewReport,
+} from "../../harness/console/frontend/src/steps/reportModel";
+import {
+  ArchitectReportBlock,
+  DeveloperReportBlock,
+  DiagnosticianReportBlock,
+  PublishReportBlock,
+  QaReportBlock,
+  ReportBlock,
+  ReviewReportBlock,
+  VerificationReportBlock,
+} from "../../harness/console/frontend/src/steps/ReportBlocks";
 
 const ARCHITECT_REPORT = {
   role: "architect",
@@ -212,5 +227,101 @@ describe("Architect Report parser and Variant B block", () => {
     expect(conclusion.open).toBe(false);
     expect(conclusion.textContent).toContain("accept");
     expect(conclusion.textContent).toContain("Run QA gate");
+  });
+
+  test("renders QA progress bar, counts, All/Failed/Skipped filter, sha256 link, and collapsed stages", () => {
+    const sha = "a".repeat(64);
+    const report = {
+      role: "qa",
+      outcome: "failed",
+      qa_stages: {
+        stages: [
+          { stage_id: "lint", result: "pass", exit_code: 0, duration_seconds: 1.2, diagnostics: "clean" },
+          { stage_id: "pytest", result: "fail", exit_code: 1, duration_seconds: 4.5, diagnostics: "1 failed" },
+          { stage_id: "e2e", result: "not_run", diagnostics: "skipped offline" },
+        ],
+      },
+      risks: { status: "none", details: "" },
+      blockers: { status: "present", details: "pytest failed" },
+      output: `full sanitised output: /tmp/qa-artifacts/${sha}.log (sha256:${sha})`,
+    };
+    expect(extractQaArtifactSha256(report.output)).toBe(sha);
+    const model = parseQaReport(report);
+    expect([model.passed, model.failed, model.skipped]).toEqual([1, 1, 1]);
+
+    const { container } = renderWithLang(<QaReportBlock report={report} />);
+    expect(container.querySelector(".ds-aa-qa-bar")).not.toBeNull();
+    expect(container.querySelector('[data-qa-count="pass"]')!.textContent).toBe("pass 1");
+    expect(container.querySelector('[data-qa-count="fail"]')!.textContent).toBe("fail 1");
+    expect(container.querySelector('[data-qa-count="skip"]')!.textContent).toBe("skip 1");
+    const link = container.querySelector('a[data-qa-artifact]') as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("#/reports");
+    expect(link.textContent).toBe(`sha256:${sha.slice(0, 12)}`);
+    expect(link.getAttribute("title")).toBe(`sha256:${sha}`);
+
+    const stages = container.querySelectorAll("details[data-qa-stage]");
+    expect(stages).toHaveLength(3);
+    for (const s of stages) expect((s as HTMLDetailsElement).open).toBe(false);
+
+    fireEvent.click(container.querySelector('[data-qa-filter-btn="fail"]')!);
+    expect(container.querySelectorAll("details[data-qa-stage]")).toHaveLength(1);
+    expect(container.querySelector('details[data-qa-stage="pytest"]')).not.toBeNull();
+    fireEvent.click(container.querySelector('[data-qa-filter-btn="skip"]')!);
+    expect(container.querySelectorAll("details[data-qa-stage]")).toHaveLength(1);
+    expect(container.querySelector('details[data-qa-stage="e2e"]')).not.toBeNull();
+  });
+
+  test("renders structured Diagnostician, Verification, and Publish report blocks", () => {
+    const diag = renderWithLang(
+      <DiagnosticianReportBlock
+        report={{
+          role: "diagnostician",
+          root_cause: { source: "runtime", node: "qa_lane.py:693", statement: "Regex missed uppercase" },
+          red_test: { path: "tests/console/test_qa.py", test_id: "test_artifact_regex" },
+          commit_plan: [{ id: "c1", summary: "Fix regex", covers: [1], expected_paths: ["qa_lane.py"] }],
+          risks: { status: "none", details: "" },
+          blockers: { status: "none", details: "" },
+          output: "Root cause confirmed",
+        }}
+      />,
+    );
+    expect(diag.container.querySelector("[data-diag-root-cause]")!.textContent).toContain("Regex missed uppercase");
+    expect(diag.container.querySelector("[data-diag-red-test]")!.textContent).toContain("test_artifact_regex");
+    expect(diag.container.querySelector("[data-commit-plan-entry='c1']")).not.toBeNull();
+
+    const ver = renderWithLang(
+      <VerificationReportBlock
+        report={{
+          role: "verification",
+          commit_sha: "1234567890abcdef",
+          checks_run: [{ command: "make verify", result: "pass", evidence: "all ok" }],
+          risks: { status: "none", details: "" },
+          blockers: { status: "none", details: "" },
+          output: "Verified",
+        }}
+      />,
+    );
+    expect(ver.container.querySelector("[data-verification-checks] details")).not.toBeNull();
+    expect(ver.container.textContent).toContain("12345678");
+
+    const pub = renderWithLang(
+      <PublishReportBlock
+        report={{
+          role: "publish",
+          commit_sha: "fedcba9876543210",
+          branch: "feature/issue-1616",
+          checks_run: [{ command: "qa", result: "pass", evidence: "accepted" }],
+          changed_files: ["a.ts", "b.ts"],
+          risks: { status: "none", details: "" },
+          blockers: { status: "none", details: "" },
+          output: "Published",
+        }}
+        prState="found"
+        prUrl="https://github.com/PVMalove/agent-harness-next/pull/1616"
+      />,
+    );
+    const pr = pub.container.querySelector('a[data-publish-pr="true"]') as HTMLAnchorElement;
+    expect(pr.getAttribute("href")).toBe("https://github.com/PVMalove/agent-harness-next/pull/1616");
+    expect((pub.container.querySelector('details[data-publish-files="true"]') as HTMLDetailsElement).open).toBe(false);
   });
 });

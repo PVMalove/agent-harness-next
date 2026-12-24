@@ -76,6 +76,9 @@ async function mockSocket(page: Page, roster: Body = FEED.roster) {
       else if (type === "batch.commits") paged(ws, id, type, COMMITS);
       else if (type === "context_package.map") paged(ws, id, type, MAP);
       else if (type === "reports.timeline") paged(ws, id, type, TIMELINE);
+      else if (type === "reports.report") {
+        ws.send(JSON.stringify({ v: 1, id, type, ok: false, error: { code: "not_found", message: "" } }));
+      }
       else if (type === "steps.subscribe") {
         subscriptions.push(request);
         send(ws, { id, type, ...roster });

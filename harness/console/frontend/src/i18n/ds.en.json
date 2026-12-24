@@ -1173,5 +1173,12 @@
   "Нет коммитов": "No commits",
   "Нет находок": "No findings",
   "Рекомендация": "Recommendation",
-  "Следующий шаг": "Next step"
+  "Следующий шаг": "Next step",
+  "Стадии QA": "QA stages",
+  "Нет стадий QA": "No QA stages",
+  "Первопричина": "Root cause",
+  "Красный тест": "Red test",
+  "Закреплённый коммит": "Pinned commit",
+  "Опубликованный коммит": "Published commit",
+  "Нет проверок": "No checks"
 }

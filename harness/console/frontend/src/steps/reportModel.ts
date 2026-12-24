@@ -4,6 +4,7 @@
 import type { BatchCommits } from "../ws/batchCommits";
 import type { ReportBody } from "../ws/ledger";
 import type { RosterDispatch } from "../ws/steps";
+import type { WorkerStepItem } from "../ws/worker";
 
 export type ReportRole =
   | "architect"
@@ -500,6 +501,221 @@ export function parseReviewReport(report: ReportBody | null, fallbackText = ""):
     risks,
     blockers,
     conclusionMarkdown,
+    rawText: rawReportText(report, fallbackText),
+  };
+}
+
+export interface QaStageItem {
+  id: string;
+  name: string;
+  status: "pass" | "fail" | "skip";
+  exitCode: number | null;
+  durationSeconds: number | null;
+  details: string;
+}
+
+export interface QaReportModel {
+  stages: QaStageItem[];
+  passed: number;
+  failed: number;
+  skipped: number;
+  artifactSha256: string | null;
+  risks: StatusDetail;
+  blockers: StatusDetail;
+  rawText: string;
+}
+
+export interface DiagnosticianReportModel {
+  rootCause: { source: string; node: string; statement: string } | null;
+  redTest: { path: string; testId: string } | null;
+  commitPlan: CommitPlanEntry[];
+  risks: StatusDetail;
+  blockers: StatusDetail;
+  rawText: string;
+}
+
+export interface VerificationReportModel {
+  commitSha: string;
+  checks: CheckItem[];
+  passed: number;
+  failed: number;
+  skipped: number;
+  risks: StatusDetail;
+  blockers: StatusDetail;
+  rawText: string;
+}
+
+export interface PublishReportModel {
+  commitSha: string;
+  branch: string;
+  prUrl: string;
+  prState: string | null;
+  checks: CheckItem[];
+  changedFiles: string[];
+  risks: StatusDetail;
+  blockers: StatusDetail;
+  rawText: string;
+}
+
+const QA_ARTIFACT_LOG_RE = /qa-artifacts\/([0-9a-f]{64})\.log/;
+const QA_ARTIFACT_SHA_RE = /sha256:([0-9a-f]{64})/;
+const STAGE_RESULT_RE = /^([^:]+):\s*(pass|passed|ok|fail|failed|error|skip|skipped|not_run)(?:\s*·\s*exit\s+(-?\d+))?(?:\s*·\s*([\d.]+)\s*s)?/i;
+
+export function extractQaArtifactSha256(output: string): string | null {
+  const logMatch = QA_ARTIFACT_LOG_RE.exec(output);
+  if (logMatch) return logMatch[1]!;
+  const shaMatch = QA_ARTIFACT_SHA_RE.exec(output);
+  return shaMatch ? shaMatch[1]! : null;
+}
+
+function toStageStatus(result: CheckItem["result"]): QaStageItem["status"] {
+  if (result === "pass") return "pass";
+  if (result === "fail") return "fail";
+  return "skip";
+}
+
+export function parseQaReport(
+  report: ReportBody | null,
+  steps: readonly WorkerStepItem[] = [],
+  fallbackText = "",
+): QaReportModel {
+  const stages: QaStageItem[] = [];
+  const qaStagesObj = report && isRecord(report.qa_stages) ? report.qa_stages : null;
+  const rawStages = qaStagesObj && Array.isArray(qaStagesObj.stages) ? qaStagesObj.stages : [];
+
+  if (rawStages.length > 0) {
+    for (let i = 0; i < rawStages.length; i += 1) {
+      const raw = rawStages[i];
+      if (!isRecord(raw)) continue;
+      const name = asString(raw.stage_id || raw.name || raw.stage || raw.command).trim() || `stage-${i + 1}`;
+      const exitCode = typeof raw.exit_code === "number" && Number.isFinite(raw.exit_code) ? raw.exit_code : null;
+      const durationSeconds =
+        typeof raw.duration_seconds === "number" && Number.isFinite(raw.duration_seconds) ? raw.duration_seconds : null;
+      const details = asString(raw.diagnostics || raw.evidence || raw.tail || raw.output || raw.message).trim();
+      stages.push({
+        id: name,
+        name,
+        status: toStageStatus(parseCheckResult(raw.result ?? raw.status ?? raw.outcome)),
+        exitCode,
+        durationSeconds,
+        details,
+      });
+    }
+  } else {
+    const checks = parseChecks(report?.checks_run);
+    for (let i = 0; i < checks.length; i += 1) {
+      const check = checks[i]!;
+      stages.push({
+        id: `${check.command}-${i}`,
+        name: check.command,
+        status: toStageStatus(check.result),
+        exitCode: check.exitCode,
+        durationSeconds: check.durationSeconds,
+        details: check.evidence,
+      });
+    }
+  }
+
+  if (stages.length === 0 && steps.length > 0) {
+    let activeName = "";
+    let buffer: string[] = [];
+    for (const step of steps) {
+      if (step.kind === "stage") {
+        activeName = step.text.trim();
+        buffer = [];
+      } else if (step.kind === "output" && activeName) {
+        buffer.push(step.text);
+      } else if (step.kind === "stage-result") {
+        const match = STAGE_RESULT_RE.exec(step.text.trim());
+        const name = (match ? match[1]!.trim() : activeName) || `stage-${stages.length + 1}`;
+        const status = toStageStatus(parseCheckResult(match ? match[2] : "skip"));
+        const exitCode = match && match[3] !== undefined ? Number(match[3]) : null;
+        const durationSeconds = match && match[4] !== undefined ? Number(match[4]) : null;
+        stages.push({
+          id: `${name}-${stages.length}`,
+          name,
+          status,
+          exitCode: Number.isFinite(exitCode) ? exitCode : null,
+          durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : null,
+          details: buffer.join("\n").trim(),
+        });
+        activeName = "";
+        buffer = [];
+      }
+    }
+  }
+
+  const passed = stages.filter((s) => s.status === "pass").length;
+  const failed = stages.filter((s) => s.status === "fail").length;
+  const skipped = stages.filter((s) => s.status === "skip").length;
+  const combinedOutput = [report ? asString(report.output) : "", fallbackText].filter(Boolean).join("\n");
+  const explicitArtifact = report ? asString(report.artifact || report.qa_artifact) : "";
+  const artifactSha256 = extractQaArtifactSha256(`${explicitArtifact}\n${combinedOutput}`);
+
+  return {
+    stages,
+    passed,
+    failed,
+    skipped,
+    artifactSha256,
+    risks: parseStatusDetail(report?.risks),
+    blockers: parseStatusDetail(report?.blockers),
+    rawText: rawReportText(report, fallbackText),
+  };
+}
+
+export function parseDiagnosticianReport(report: ReportBody | null, fallbackText = ""): DiagnosticianReportModel {
+  const rc = report && isRecord(report.root_cause) ? report.root_cause : null;
+  const rt = report && isRecord(report.red_test) ? report.red_test : null;
+  return {
+    rootCause: rc
+      ? {
+          source: asString(rc.source).trim(),
+          node: asString(rc.node).trim(),
+          statement: asString(rc.statement || rc.summary).trim(),
+        }
+      : null,
+    redTest: rt
+      ? {
+          path: asString(rt.path).trim(),
+          testId: asString(rt.test_id || rt.testId).trim(),
+        }
+      : null,
+    commitPlan: parseCommitPlan(report?.commit_plan),
+    risks: parseStatusDetail(report?.risks),
+    blockers: parseStatusDetail(report?.blockers),
+    rawText: rawReportText(report, fallbackText),
+  };
+}
+
+export function parseVerificationReport(report: ReportBody | null, fallbackText = ""): VerificationReportModel {
+  const checks = parseChecks(report?.checks_run);
+  return {
+    commitSha: report ? asString(report.commit_sha).trim() : "",
+    checks,
+    passed: checks.filter((c) => c.result === "pass").length,
+    failed: checks.filter((c) => c.result === "fail").length,
+    skipped: checks.filter((c) => c.result === "skip").length,
+    risks: parseStatusDetail(report?.risks),
+    blockers: parseStatusDetail(report?.blockers),
+    rawText: rawReportText(report, fallbackText),
+  };
+}
+
+export function parsePublishReport(
+  report: ReportBody | null,
+  meta: { branch?: string; prState?: string | null; prUrl?: string } = {},
+  fallbackText = "",
+): PublishReportModel {
+  return {
+    commitSha: report ? asString(report.commit_sha).trim() : "",
+    branch: (report ? asString(report.branch).trim() : "") || meta.branch || "",
+    prUrl: meta.prUrl || (report ? asString(report.pr_url).trim() : ""),
+    prState: meta.prState ?? null,
+    checks: parseChecks(report?.checks_run),
+    changedFiles: asStrings(report?.changed_files),
+    risks: parseStatusDetail(report?.risks),
+    blockers: parseStatusDetail(report?.blockers),
     rawText: rawReportText(report, fallbackText),
   };
 }

@@ -276,6 +276,8 @@ function Thread({
   coalesceOutput,
   report,
   commits,
+  prState,
+  prUrl,
   footer,
 }: {
   session: RosterDispatch;
@@ -284,6 +286,8 @@ function Thread({
   coalesceOutput: boolean;
   report: ReportBody | null;
   commits: BatchCommits | null;
+  prState: string | null;
+  prUrl: string;
   footer: ReactNode;
 }) {
   const { t } = useI18n();
@@ -369,7 +373,17 @@ function Thread({
                   <b className={tone ? `ds-aa-tone-${tone}` : undefined}>{name}</b>
                 </div>
                 {step.kind === "result" ? (
-                  <ReportBlock role={session.role} purpose={session.purpose} report={report} commits={commits} session={session} stepText={step.text} />
+                  <ReportBlock
+                    role={session.role}
+                    purpose={session.purpose}
+                    report={report}
+                    commits={commits}
+                    session={session}
+                    steps={steps.steps}
+                    prState={prState}
+                    prUrl={prUrl}
+                    stepText={step.text}
+                  />
                 ) : (
                   <div className="ds-aa-step-text">{step.text}</div>
                 )}
@@ -603,7 +617,17 @@ export function SessionPanel({
       {tabs.map(({ id }) => (
         <TabPanel key={id} id="work-session" tab={id} value={tab} className="ds-aa-tab">
           {id === "session" ? (
-            <Thread session={session} steps={steps} live={live} coalesceOutput={coalesceOutput} report={report.data} commits={commits.data} footer={footer} />
+            <Thread
+              session={session}
+              steps={steps}
+              live={live}
+              coalesceOutput={coalesceOutput}
+              report={report.data}
+              commits={commits.data}
+              prState={prState}
+              prUrl={prUrl}
+              footer={footer}
+            />
           ) : id === "events" ? (
             <Events steps={steps} filter={filter} coalesceOutput={coalesceOutput} />
           ) : id === "commits" ? (

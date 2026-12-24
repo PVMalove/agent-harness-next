@@ -478,6 +478,13 @@
 .ds-aa-fsev-info { background: var(--ds-surface); color: var(--ds-muted); }
 .ds-aa-floc { flex: none; max-width: 220px; overflow: hidden; color: var(--ds-aa-hunk); font-family: var(--ds-mono); font-size: var(--ds-fs-1); text-overflow: ellipsis; white-space: nowrap; }
 .ds-aa-ftext { flex: 1; min-width: 0; overflow: hidden; color: var(--ds-fg); text-overflow: ellipsis; white-space: nowrap; }
+.ds-aa-qa-bar { display: flex; width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: var(--ds-raised); }
+.ds-aa-qa-seg-ok { height: 100%; background: var(--ds-dot-ok); }
+.ds-aa-qa-seg-err { height: 100%; background: var(--ds-dot-err); }
+.ds-aa-qa-seg-skip { height: 100%; background: var(--ds-dot-idle); }
+.ds-aa-qa-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.ds-aa-qa-artifact { color: var(--ds-aa-hunk); text-decoration: none; }
+.ds-aa-qa-artifact:hover { background: var(--ds-hover); }
 
 @media (max-width: 1180px) {
   .ds-aa-grid,
