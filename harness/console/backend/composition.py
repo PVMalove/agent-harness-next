@@ -57,6 +57,7 @@ from .application.ports import (
     JobExecutor,
     LedgerCollector,
     LockReader,
+    LoggingConfigurator,
     MaintenanceCollector,
     OpenProjectCollector,
     OrchestrationReader,
@@ -92,6 +93,7 @@ from .infrastructure.event_journal import opener
 from .infrastructure.home_facts import collect_home
 from .infrastructure.ids import new_id
 from .infrastructure.ledger import collect_decisions
+from .infrastructure.logging_setup import configure_logging
 from .infrastructure.native_permission import NATIVE_PERMISSION_COMMANDS
 from .infrastructure.orchestration_reader import ProjectReader
 from .infrastructure.processes import run_command
@@ -411,6 +413,7 @@ class Composition:
     router: RequestRouter
     discovery: Callable[[Path], Discovery]
     slow_pool: BlockingPool | None = None
+    configure_logging: LoggingConfigurator = configure_logging
 
 
 def compose(
@@ -463,4 +466,5 @@ def compose(
         ),
         Discovery,
         slow_pool,
+        configure_logging,
     )
