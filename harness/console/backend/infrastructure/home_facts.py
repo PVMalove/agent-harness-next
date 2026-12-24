@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Mapping
@@ -125,6 +127,33 @@ def _cutover_at(root: Path) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _runtime_db_schema(root: Path) -> int | None:
+    """Read SQLite `PRAGMA user_version` from `runtime.db` strictly read-only (ADR 0020 §1)."""
+    db_path = root / "runtime.db"
+    if not db_path.is_file():
+        return None
+    uri = db_path.resolve().as_uri()
+    for suffix in ("?mode=ro", "?mode=ro&immutable=1"):
+        try:
+            with contextlib.closing(
+                sqlite3.connect(f"{uri}{suffix}", uri=True, timeout=0.5)
+            ) as conn:
+                row = conn.execute("PRAGMA user_version").fetchone()
+        except sqlite3.OperationalError:
+            continue
+        except (sqlite3.Error, OSError, ValueError):
+            return None
+        if (
+            row
+            and isinstance(row[0], int)
+            and not isinstance(row[0], bool)
+            and row[0] > 0
+        ):
+            return row[0]
+        return None
+    return None
+
+
 def store_facts(
     repo: Path,
     *,
@@ -173,6 +202,7 @@ def store_facts(
             cutover_at=_cutover_at(root),
             reason=reason,
             start_command=start_command,
+            db_schema=_runtime_db_schema(root),
         )
     records = LifecycleLedger(root).records_root_lenient()
     audit = records / "audit" if records is not None else None

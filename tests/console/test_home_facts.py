@@ -63,6 +63,52 @@ def test_runtime_store_reads_generation_cutover_and_the_runtime_audit_count(tmp_
     assert calls == [("state.validate", {"full": False})]
 
 
+def test_runtime_store_reads_sqlite_wal_user_version_as_db_schema(tmp_path: Path) -> None:
+    import sqlite3
+
+    state = _pointer(tmp_path, {"version": 4, "generation": "generation-ff01"})
+    db_path = state / "runtime.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA user_version=9")
+        conn.commit()
+    finally:
+        conn.close()
+
+    facts = store_facts(tmp_path, runtime=lambda operation, payload: {"audit_records": 42})
+    assert facts.schema == 4
+    assert facts.db_schema == 9
+    assert facts.audit_records == 42
+
+
+def test_runtime_store_with_corrupt_or_missing_db_leaves_db_schema_none(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    _pointer(missing, {"version": 4, "generation": "generation-ff01"})
+    assert store_facts(missing, runtime=lambda op, p: {"audit_records": 1}).db_schema is None
+
+    corrupt = tmp_path / "corrupt"
+    state = _pointer(corrupt, {"version": 4, "generation": "generation-ff01"})
+    (state / "runtime.db").write_bytes(b"not a sqlite database")
+    assert store_facts(corrupt, runtime=lambda op, p: {"audit_records": 1}).db_schema is None
+
+
+def test_file_ledger_ignores_runtime_db_user_version(tmp_path: Path) -> None:
+    import sqlite3
+
+    state = _pointer(tmp_path, {"version": 3, "generation": "generation-ab12"})
+    conn = sqlite3.connect(state / "runtime.db")
+    try:
+        conn.execute("PRAGMA user_version=9")
+        conn.commit()
+    finally:
+        conn.close()
+
+    facts = store_facts(tmp_path)
+    assert facts.schema == 3
+    assert facts.db_schema is None
+
+
 def test_an_unanswering_runtime_leaves_the_audit_count_unread_with_its_reason(
     tmp_path: Path,
 ) -> None:

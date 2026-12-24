@@ -7,7 +7,7 @@ import { groupLabel, useI18n } from "../i18n";
 import { href } from "../navigation";
 import { ageText } from "../routes/homeActivity";
 import type { AreaCounters, HarnessInstall, HealthCounters, HomeActivity, HomeSnapshot } from "../ws/types";
-import { healthTotal } from "../ws/types";
+import { healthTotal, storeSchemaSummary } from "../ws/types";
 
 type Translate = (text: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -237,7 +237,7 @@ export function ContextCard({ snapshot, activity }: { snapshot: HomeSnapshot | n
             <Fact label="Authority" value={store?.authority ?? null} />
             <Fact
               label="Schema"
-              value={store?.schema != null ? `${store.schema} · ${store.generation ?? "—"}` : null}
+              value={storeSchemaSummary(store) ? `${storeSchemaSummary(store)} · ${store?.generation ?? "—"}` : null}
             />
             <Fact label="Audit" value={store?.audit_records != null ? t("{count} записей", { count: store.audit_records }) : null} />
           </dl>

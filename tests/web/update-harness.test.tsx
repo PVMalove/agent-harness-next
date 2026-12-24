@@ -63,7 +63,7 @@ describe("the Update Harness route (v4 R3, variant 3)", () => {
     expect([...grid.children].map((child) => child.id)).toEqual(["update-diff", "update-diff-view"]);
     expect(document.querySelector("#update-versions .ds-upd-versions")?.textContent).toBe("1.5.1 → 2.0.0");
     expect(document.querySelector("#update-versions .ds-upd-versions")?.getAttribute("title")).toContain("Скиллов: 32");
-    expect([...document.querySelectorAll("#update-versions > .ds-upd-pill")].map((pill) => pill.textContent)).toEqual(["1 конфликт · 7 расхождений", "Store schema 3 → 4"]);
+    expect([...document.querySelectorAll("#update-versions > .ds-upd-pill")].map((pill) => pill.textContent)).toEqual(["1 конфликт · 7 расхождений", "Ledger format v3 → v4"]);
     expect([...document.querySelectorAll(".ds-upd-mode")].map((card) => [card.querySelector("b")?.textContent, card.querySelector(".ds-upd-pill")?.textContent])).toEqual([
       ["Обычное", "безопасно"],
       ["С перезаписью управляемых", "перезапись"],
@@ -222,7 +222,7 @@ describe("the Update Harness route (v4 R3, variant 3)", () => {
     const steps = [...panel.querySelectorAll(".ds-upd-step")].map((step) => [step.querySelector("b")?.textContent, step.querySelector(".ds-upd-pill")?.textContent]);
     expect(steps).toEqual([
       ["01 · Backup", "ожидает"],
-      ["02 · Schema 3 → 4", "ожидает"],
+      ["02 · Ledger v3 → v4", "ожидает"],
       ["03 · Cutover", "ожидает"],
       ["04 · Health", "после"],
     ]);
@@ -233,17 +233,19 @@ describe("the Update Harness route (v4 R3, variant 3)", () => {
   });
 
   test("a runtime-store project shows schema and cutover done and an honest backup gap", () => {
-    renderPage({ ...UPDATE, store: { ...UPDATE.store, authority: "runtime-store", schema: 4, cutover_at: "2026-10-27T18:38:00Z" } });
+    renderPage({ ...UPDATE, store: { ...UPDATE.store, authority: "runtime-store", schema: 4, db_schema: 9, cutover_at: "2026-10-27T18:38:00Z" } });
+    expect([...document.querySelectorAll("#update-versions > .ds-upd-pill")].map((pill) => pill.textContent)).toContain("Ledger format v4 → v4 · DB v9");
     fileTab("migration");
     const states = [...document.querySelectorAll("#update-migration .ds-upd-step .ds-upd-pill")].map((item) => item.textContent);
     expect(states).toEqual(["нет данных", "выполнено", "выполнено", "после"]);
+    expect([...document.querySelectorAll("#update-migration .ds-upd-step b")].map((item) => item.textContent)[1]).toBe("02 · Ledger v4 · DB v9");
     expect(document.querySelector("#update-migration .ds-upd-step small")?.textContent).toBe("факт резервной копии в указателе не хранится");
     expect(document.querySelector("#update-migration .ds-upd-kv dd")?.textContent).toBe("runtime-store");
   });
 
   test("a clean project says so and a file without line counts shows none", () => {
     renderPage({ ...UPDATE, drift: { state: "clean", unchanged: 259 }, diff_stats: {} });
-    expect([...document.querySelectorAll("#update-versions > .ds-upd-pill")].map((pill) => pill.textContent)).toEqual(["Расхождений нет", "Store schema 3 → 4"]);
+    expect([...document.querySelectorAll("#update-versions > .ds-upd-pill")].map((pill) => pill.textContent)).toEqual(["Расхождений нет", "Ledger format v3 → v4"]);
     expect(document.querySelector("#update-diff")?.textContent).toContain("Расхождений нет: показывать нечего.");
     expect(document.querySelector("#update-diff .ds-upd-filters")).toBeNull();
   });

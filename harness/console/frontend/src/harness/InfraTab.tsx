@@ -46,7 +46,8 @@ function RuntimePanel({ overview }: { overview: HarnessOverview | null }) {
         <>
           <dl className="ds-hx-kv">
             <Kv label="Authority">{store?.authority ?? t("нет данных")}</Kv>
-            <Kv label="Schema">{store?.schema != null ? `v${store.schema}` : t("нет данных")}</Kv>
+            <Kv label="Ledger format">{store?.schema != null ? `v${store.schema}` : t("нет данных")}</Kv>
+            <Kv label="DB schema" faint={store?.db_schema == null}>{store?.db_schema != null ? `v${store.db_schema}` : t("нет данных")}</Kv>
             <Kv label="Generation">{store?.generation ?? t("нет данных")}</Kv>
             <Kv label="Audit records">{store?.audit_records ?? t("нет данных")}</Kv>
             <Kv label="Cutover" faint={cutover === null}>{cutover ?? t("нет данных")}</Kv>

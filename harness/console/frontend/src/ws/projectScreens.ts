@@ -231,7 +231,8 @@ const openProject = exact({
   ),
   contents: (value) => isObject(value) && Object.values(value).every(capabilityContents),
 });
-const storeFacts = exact({
+const positiveInt: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 1;
+const storeBase: Record<string, Check> = {
   authority: string,
   schema: nullable(count),
   generation: nullable(string),
@@ -239,7 +240,12 @@ const storeFacts = exact({
   cutover_at: nullable(string),
   reason: string,
   start_command: string,
-});
+};
+const storeFacts: Check = (value) =>
+  isObject(value) &&
+  Object.entries(storeBase).every(([key, check]) => Object.hasOwn(value, key) && check(value[key])) &&
+  Object.keys(value).every((key) => Object.hasOwn(storeBase, key) || key === "db_schema") &&
+  (value.db_schema === undefined || value.db_schema === null || positiveInt(value.db_schema));
 const diffStat = exact({ added: count, removed: count });
 const updateHarness = exact({
   state: harnessState,

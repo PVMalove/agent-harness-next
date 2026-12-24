@@ -229,19 +229,19 @@ export interface MigrationStep {
     project's store facts; the console only shows the plan and never runs a migration. */
 export function migrationSteps(store: StoreFacts | null, target: number | null, t: Translate): MigrationStep[] {
   const from = store?.schema ?? null;
-  const schema = `Schema ${from ?? "?"} → ${target ?? "?"}`;
+  const schema = `Ledger v${from ?? "?"} → v${target ?? "?"}`;
   const migrated = store?.authority === "runtime-store";
   if (migrated) {
     return [
       { num: "01", title: "Backup", caption: t("факт резервной копии в указателе не хранится"), state: "nodata" },
-      { num: "02", title: `Schema ${from ?? "?"}`, caption: t("схема runtime-store"), state: "done" },
+      { num: "02", title: `Ledger v${from ?? "?"}${store?.db_schema != null ? ` · DB v${store.db_schema}` : ""}`, caption: t("формат указателя runtime-store"), state: "done" },
       { num: "03", title: "Cutover", caption: store?.cutover_at ? store.cutover_at.slice(0, 16).replace("T", " ") : t("время cutover не записано"), state: "done" },
       { num: "04", title: "Health", caption: t("harness health после шага"), state: "after" },
     ];
   }
   return [
     { num: "01", title: "Backup", caption: t("копия runtime.db до записи"), state: "pending" },
-    { num: "02", title: schema, caption: t("миграция схемы store"), state: "pending" },
+    { num: "02", title: schema, caption: t("миграция формата ledger.json"), state: "pending" },
     { num: "03", title: "Cutover", caption: "authority → runtime-store", state: "pending" },
     { num: "04", title: "Health", caption: t("harness health после шага"), state: "after" },
   ];

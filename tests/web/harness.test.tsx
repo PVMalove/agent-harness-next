@@ -91,7 +91,7 @@ describe("the Harness route (v4 R10)", () => {
     ]);
     expect($("#harness-installed").textContent).toBe("2.0.0");
     expect($("#harness-kpi-package").textContent).toContain("доступно 2.0.1");
-    expect($("#harness-kpi-store").textContent).toContain("schema 3");
+    expect($("#harness-kpi-store").textContent).toContain("ledger v3");
     expect($("#harness-kpi-cleanup").textContent).toContain("2.0 KiB");
     expect($("#harness-kpi-cleanup").textContent).toContain("hard +2.0 KiB · 2 wt");
     expect(screen.getAllByRole("tab").map((tab) => tab.querySelector(".ds-pipe-label")?.textContent)).toEqual([
@@ -113,6 +113,27 @@ describe("the Harness route (v4 R10)", () => {
     ]);
     expect(loop.querySelector("svg")?.getAttribute("aria-label")).toContain("Audit chain: 12 записей");
     expect(loop.textContent).toContain("cutover не выполнен");
+  });
+
+  test("runtime-store distinguishes ledger format v4 from runtime.db schema v9", () => {
+    renderHarness({
+      ...HARNESS_OVERVIEW,
+      store: { ...HARNESS_OVERVIEW.store!, authority: "runtime-store", schema: 4, db_schema: 9, cutover_at: "2026-11-05T10:00:00Z" },
+      integrations: INTEGRATIONS,
+      adapters: ADAPTERS,
+    });
+    expect($("#harness-kpi-store").textContent).toContain("DB v9");
+    expect($("#harness-kpi-store").textContent).toContain("ledger v4");
+    expect($("#harness-loop").textContent).toContain("DB v9 · ledger v4");
+    open(/Инфраструктура/);
+    const cells = Object.fromEntries(
+      [...$("#harness-runtime").querySelectorAll(".ds-hx-kv-cell")].map((cell) => [
+        cell.querySelector("dt")?.textContent,
+        cell.querySelector("dd")?.textContent,
+      ]),
+    );
+    expect(cells["Ledger format"]).toBe("v4");
+    expect(cells["DB schema"]).toBe("v9");
   });
 
   test("the attention signals lead to the command, the update screen and the adapters", () => {
@@ -239,7 +260,8 @@ describe("the Harness route (v4 R10)", () => {
     const cells = Object.fromEntries([...runtime.querySelectorAll(".ds-hx-kv-cell")].map((cell) => [cell.querySelector("dt")?.textContent, cell.querySelector("dd")?.textContent]));
     expect(cells).toEqual({
       Authority: "file-ledger",
-      Schema: "v3",
+      "Ledger format": "v3",
+      "DB schema": "нет данных",
       Generation: "generation-1",
       "Audit records": "12",
       Cutover: "не выполнен",

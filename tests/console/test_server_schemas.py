@@ -243,7 +243,7 @@ def test_the_harness_overview_reply_has_the_service_fields_and_refuses_others() 
              "reports": 4}
     store = {"authority": "file-ledger", "schema": 3, "generation": "g-1",
              "audit_records": 9, "cutover_at": None, "reason": "",
-             "start_command": ""}
+             "start_command": "", "db_schema": None}
     adapter = {"path": ".harness/adapters/a.json", "status": "current", "problem": None}
     containers = {
         "engine": "docker", "version": "27.4.1", "cgroup_driver": "systemd",
@@ -261,6 +261,12 @@ def test_the_harness_overview_reply_has_the_service_fields_and_refuses_others() 
         "cached": False, "age_seconds": 0.0,
     }
     assert schemas.REPLIES.validate_python(reply).type == "harness.overview"
+    assert schemas.REPLIES.validate_python(
+        {**reply, "store": {**store, "authority": "runtime-store", "schema": 4, "db_schema": 9}}
+    ).type == "harness.overview"
+    assert schemas.REPLIES.validate_python(
+        {**reply, "store": {key: value for key, value in store.items() if key != "db_schema"}}
+    ).type == "harness.overview"
     assert schemas.REPLIES.validate_python(
         {**reply, "store": None, "adapters": None, "drift_files": None, "containers": None}
     ).type == "harness.overview"
@@ -284,6 +290,8 @@ def test_the_harness_overview_reply_has_the_service_fields_and_refuses_others() 
         {**reply, "usage": {**usage, "batches": -1}},
         {**reply, "usage": {**usage, "qa_runs": 0}},
         {**reply, "store": {**store, "authority": "sqlite"}},
+        {**reply, "store": {**store, "db_schema": 0}},
+        {**reply, "store": {**store, "db_schema": -1}},
         {**reply, "adapters": [{**adapter, "status": "fine"}]},
         {**reply, "runtime": {**runtime, "state": "starting"}},
         {**reply, "integrations": [{**integration, "kind": "cloud"}]},

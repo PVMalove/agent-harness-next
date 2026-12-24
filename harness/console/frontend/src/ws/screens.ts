@@ -183,7 +183,8 @@ const usage = exact({
   dispatches: count,
   reports: count,
 });
-const store = exact({
+const positiveInt: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 1;
+const storeBase: Record<string, Check> = {
   authority: (value) => value === "file-ledger" || value === "runtime-store" || value === "none",
   schema: nullable(count),
   generation: nullable(string),
@@ -191,7 +192,12 @@ const store = exact({
   cutover_at: nullable(string),
   reason: string,
   start_command: string,
-});
+};
+const store: Check = (value) =>
+  isObject(value) &&
+  Object.entries(storeBase).every(([key, check]) => Object.hasOwn(value, key) && check(value[key])) &&
+  Object.keys(value).every((key) => Object.hasOwn(storeBase, key) || key === "db_schema") &&
+  (value.db_schema === undefined || value.db_schema === null || positiveInt(value.db_schema));
 const adapter = exact({
   path: string,
   status: (value) => value === "current" || value === "outdated" || value === "missing",

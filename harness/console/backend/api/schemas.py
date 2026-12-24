@@ -631,8 +631,9 @@ class PipelineUsage(_Strict):  # type: ignore[explicit-any]
 
 class StorePayload(_Strict):  # type: ignore[explicit-any]
     """The state authority read without the ledger lock; in the runtime-store epoch the audit count
-    comes from a bounded `state.validate` of the running runtime. Unread facts are null and
-    `reason` says why."""
+    comes from a bounded `state.validate` of the running runtime, `schema` is the `ledger.json`
+    pointer format version and `db_schema` is the SQLite `PRAGMA user_version` of `runtime.db`.
+    Unread facts are null and `reason` says why."""
 
     authority: Literal["file-ledger", "runtime-store", "none"]
     schema_: Annotated[int | None, Field(alias="schema")]
@@ -641,6 +642,7 @@ class StorePayload(_Strict):  # type: ignore[explicit-any]
     cutover_at: str | None
     reason: str
     start_command: str
+    db_schema: Annotated[int | None, Field(ge=1)] = None
 
 
 class AdapterPayload(_Strict):  # type: ignore[explicit-any]

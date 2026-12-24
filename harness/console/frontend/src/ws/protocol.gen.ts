@@ -583,6 +583,7 @@ export type UpdatedAt = string;
 export type AuditRecords = number | null;
 export type Authority = "file-ledger" | "runtime-store" | "none";
 export type CutoverAt = string | null;
+export type DbSchema = number | null;
 export type Generation = string | null;
 export type Reason5 = string;
 export type Schema = number | null;
@@ -2174,8 +2175,9 @@ export interface HarnessStatePayload {
 }
 /**
  * The state authority read without the ledger lock; in the runtime-store epoch the audit count
- * comes from a bounded `state.validate` of the running runtime. Unread facts are null and
- * `reason` says why.
+ * comes from a bounded `state.validate` of the running runtime, `schema` is the `ledger.json`
+ * pointer format version and `db_schema` is the SQLite `PRAGMA user_version` of `runtime.db`.
+ * Unread facts are null and `reason` says why.
  *
  * This interface was referenced by `ConsoleWebSocketProtocol`'s JSON-Schema
  * via the `definition` "StorePayload".
@@ -2184,6 +2186,7 @@ export interface StorePayload {
   audit_records: AuditRecords;
   authority: Authority;
   cutover_at: CutoverAt;
+  db_schema?: DbSchema;
   generation: Generation;
   reason: Reason5;
   schema: Schema;

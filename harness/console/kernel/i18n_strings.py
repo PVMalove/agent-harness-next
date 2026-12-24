@@ -2731,6 +2731,9 @@ EN.update(
     {
         "факт резервной копии в указателе не хранится": "the pointer keeps no backup fact",
         "схема runtime-store": "runtime-store schema",
+        "формат указателя runtime-store": "runtime-store pointer format",
+        "миграция формата ledger.json": "ledger.json format migration",
+        "Единственный писатель состояния (authority: {authority}), формат ledger {ledger}, схема БД {db}.": "Single state writer (authority: {authority}), ledger format {ledger}, DB schema {db}.",
         "время cutover не записано": "cutover time not recorded",
         "harness health после миграции": "harness health after the migration",
         "копия runtime.db до записи": "a runtime.db copy before writing",

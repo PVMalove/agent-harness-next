@@ -74,7 +74,7 @@ describe("Home R1 (design v4)", () => {
     ]);
     const context = document.getElementById("home-context")!;
     expect(within(context).getByText("feature/issue-7")).toBeTruthy();
-    expect(within(context).getByText("3 · generation-1a2b3c4d")).toBeTruthy();
+    expect(within(context).getByText("ledger v3 · generation-1a2b3c4d")).toBeTruthy();
     expect(within(context).getByText("full · b3e4d28")).toBeTruthy();
     // The map files with the most common extension of the map.
     expect(within(context).getByText("1 204 файлов · 612 .py")).toBeTruthy();
@@ -173,9 +173,11 @@ describe("Home R1 (design v4)", () => {
   });
 
   test("facts without a source show an explicit no-data state, never a demo value", () => {
-    renderHome({ ...fixture, project: null, recent_sessions: [], runtime: null, store: { ...fixture.store, authority: "runtime-store", cutover_at: null } });
+    renderHome({ ...fixture, project: null, recent_sessions: [], runtime: null, store: { ...fixture.store, authority: "runtime-store", schema: 4, db_schema: 9, cutover_at: null } });
     expect(within(document.getElementById("home-tasks")!).getByText("Сессий в ledger нет")).toBeTruthy();
     const context = document.getElementById("home-context")!;
+    expect(context.textContent).toContain("DB v9 · ledger v4");
+    expect(document.getElementById("home-contour")!.textContent).toContain("DB v9 · ledger v4");
     const branch = within(context).getByText("Ветка").parentElement!;
     expect(branch.querySelector("dd")!.textContent).toBe("нет данных");
     expect(branch.querySelector("dd")!.getAttribute("title")).toBe("Недоступно в текущем снимке");
