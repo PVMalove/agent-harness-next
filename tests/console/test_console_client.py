@@ -938,3 +938,173 @@ def test_the_orchestration_snapshot_carries_the_batch_history_with_progress() ->
         finally:
             client.close()
     assert found.history == history
+
+
+def test_subscribe_logs_streams_on_dedicated_socket_with_pause_resume_and_stop() -> None:
+    from harness.console.tui.client import ServerUnavailable
+
+    seen_controls: list[dict[str, object]] = []
+    states: list[tuple[int, bool, str, str | None]] = []
+    entries_received: list[tuple[int, int, list[dict[str, object]]]] = []
+    got_entries = threading.Event()
+    got_paused = threading.Event()
+    got_resumed = threading.Event()
+
+    def answer(request: dict[str, object]) -> str | list[str]:
+        kind = request.get("type")
+        if kind == "logs.subscribe":
+            return [
+                _reply(
+                    request,
+                    kind="state",
+                    cursor=5,
+                    paused=False,
+                    runtime_source="available",
+                    runtime_reason=None,
+                ),
+                _reply(
+                    request,
+                    kind="entries",
+                    cursor=6,
+                    dropped=0,
+                    entries=[
+                        {
+                            "seq": 6,
+                            "timestamp": "2026-12-25T10:00:00Z",
+                            "level": "Information",
+                            "source_context": "runtime.saga",
+                            "message": "hello",
+                            "source": "runtime",
+                            "properties": {},
+                        }
+                    ],
+                ),
+            ]
+        if kind in {"logs.pause", "logs.resume"}:
+            seen_controls.append(request)
+            paused = kind == "logs.pause"
+            return _reply(request, paused=paused)
+        return _reply(request)
+
+    def on_state(cursor: int, paused: bool, source: str, reason: str | None) -> None:
+        states.append((cursor, paused, source, reason))
+        if paused:
+            got_paused.set()
+        elif seen_controls:
+            got_resumed.set()
+
+    def on_entries(cursor: int, dropped: int, entries: list[dict[str, object]]) -> None:
+        entries_received.append((cursor, dropped, entries))
+        got_entries.set()
+
+    with _fake_server(answer) as endpoint:
+        client = ConsoleClient.connect(endpoint)
+        try:
+            sub = client.subscribe_logs(on_state=on_state, on_entries=on_entries)
+            try:
+                assert got_entries.wait(5)
+                assert sub.pause() is True
+                assert got_paused.wait(5)
+                assert sub.resume() is True
+                assert got_resumed.wait(5)
+            finally:
+                sub.stop()
+        finally:
+            client.close()
+
+    assert entries_received[0][0] == 6
+    assert entries_received[0][2][0]["message"] == "hello"
+    assert [c["type"] for c in seen_controls] == ["logs.pause", "logs.resume"]
+    assert all(c["request_id"] == 1 for c in seen_controls)
+
+    # A client constructed without an endpoint refuses subscribe_logs explicitly.
+    class _DummyConn:
+        def close(self) -> None:
+            pass
+
+    no_endpoint_client = ConsoleClient(_DummyConn())  # type: ignore[arg-type]
+    with pytest.raises(ServerUnavailable):
+        no_endpoint_client.subscribe_logs()
+
+
+def test_subscribe_logs_preserves_runtime_status_on_pause_and_resume() -> None:
+    states: list[tuple[int, bool, str, str | None]] = []
+    got_state = threading.Event()
+    got_paused = threading.Event()
+    got_resumed = threading.Event()
+
+    def answer(request: dict[str, object]) -> str | list[str]:
+        kind = request.get("type")
+        if kind == "logs.subscribe":
+            return _reply(
+                request,
+                kind="state",
+                cursor=12,
+                paused=False,
+                runtime_source="unavailable",
+                runtime_reason="socket missing",
+            )
+        if kind in {"logs.pause", "logs.resume"}:
+            return _reply(request, paused=kind == "logs.pause")
+        return _reply(request)
+
+    def on_state(cursor: int, paused: bool, source: str, reason: str | None) -> None:
+        states.append((cursor, paused, source, reason))
+        if len(states) == 1:
+            got_state.set()
+        elif paused:
+            got_paused.set()
+        else:
+            got_resumed.set()
+
+    with _fake_server(answer) as endpoint:
+        client = ConsoleClient.connect(endpoint)
+        try:
+            sub = client.subscribe_logs(on_state=on_state)
+            try:
+                assert got_state.wait(5)
+                assert sub.pause() is True
+                assert got_paused.wait(5)
+                assert sub.resume() is True
+                assert got_resumed.wait(5)
+            finally:
+                sub.stop()
+        finally:
+            client.close()
+
+    assert states == [
+        (12, False, "unavailable", "socket missing"),
+        (12, True, "unavailable", "socket missing"),
+        (12, False, "unavailable", "socket missing"),
+    ]
+
+
+def test_subscribe_logs_closes_connection_when_initial_send_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import websockets.sync.client as ws_sync_client
+
+    from harness.console.tui.client import LogSubscription
+
+    closed = False
+    errors: list[tuple[str, str]] = []
+
+    class _FailingConn:
+        def send(self, _data: str) -> None:
+            raise OSError("send boom")
+
+        def close(self) -> None:
+            nonlocal closed
+            closed = True
+
+    monkeypatch.setattr(ws_sync_client, "connect", lambda *_args, **_kwargs: _FailingConn())
+
+    sub = LogSubscription(
+        ServerEndpoint(port=12345, token="t"),
+        on_error=lambda code, msg: errors.append((code, msg)),
+    )
+    sub._run()
+
+    assert closed is True
+    assert sub._connection is None
+    assert errors == [("connection_lost", "send boom")]

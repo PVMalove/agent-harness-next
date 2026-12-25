@@ -1283,6 +1283,7 @@ class WorkerObservationScreen(ConsoleShell):
     AUTO_FOCUS = "#worker-picker"
     BINDINGS = [
         Binding("r", "refresh", "Обновить"),
+        Binding("l", "open_logs", "Логи"),
         Binding("ctrl+o", "toggle_results", "Весь вывод"),
         Binding("delete", "mark_delete", "Удалить"),
         *(Binding(f"alt+{i+1}", f"select_session({i})", show=False) for i in range(3)),
@@ -1489,6 +1490,7 @@ class WorkerObservationScreen(ConsoleShell):
         yield Button("Сессии", id="worker-switch", compact=True)
         yield WrappedValue("Выбранный batch / dispatch", id="worker-selection")
         yield Button("История batch →", id="worker-recovery", compact=True)
+        yield Button("Логи →", id="worker-logs", compact=True)
 
     def compose_content(self) -> ComposeResult:
         with Horizontal(id="worker-panes"):
@@ -2164,8 +2166,20 @@ class WorkerObservationScreen(ConsoleShell):
             self.action_mark_delete()
         elif event.button.id == "worker-recovery":
             self.action_open_batch()
+        elif event.button.id == "worker-logs":
+            self.action_open_logs()
         elif event.button.id == "worker-back":
             self.app.pop_screen()
+
+    def action_open_logs(self) -> None:
+        from .telemetry import TelemetryScreen
+
+        batch_id = str(self.snapshot.get("batch_id") or self.batch_scope or "")
+        dispatch_id = str(self.dispatch or "")
+        client = getattr(self.app, "home_client", None)
+        self.app.push_screen(
+            TelemetryScreen(self.repo, client, batch=batch_id, dispatch=dispatch_id)
+        )
 
     def action_mark_delete(self) -> None:
         """Open the trash confirmation of the observed session; a confirmed target runs the

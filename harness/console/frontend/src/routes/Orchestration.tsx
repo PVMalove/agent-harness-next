@@ -8,12 +8,14 @@
    of a batch (recovery.view). The batch chosen on one tab is the batch the others open. Every
    figure is the server's; the TUI's command menu is not reproduced. */
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { LedgerAbsent, PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { useDecisions } from "../decisions/useDecisions";
 import { useI18n } from "../i18n";
 import { ContainersTab } from "../orchestration/ContainersTab";
 import { FlowTab } from "../orchestration/FlowTab";
 import { GatesTab } from "../orchestration/GatesTab";
+import { LogsTab } from "../orchestration/LogsTab";
 import { firstBatch, numberOf, orchCounts } from "../orchestration/model";
 import { BatchIsland, QueueIsland, RoleStrip } from "../orchestration/PipelineTab";
 import { RuntimeTab } from "../orchestration/RuntimeTab";
@@ -22,16 +24,25 @@ import { useScreen } from "../screens/useScreen";
 import { TabPanel } from "../views/Tabs";
 import { parseOrchestration } from "../ws/ledger";
 
-type Tab = "map" | "flow" | "runtime" | "containers" | "gates";
+type Tab = "map" | "flow" | "runtime" | "containers" | "gates" | "logs";
+
+const VALID_TABS = new Set<Tab>(["map", "flow", "runtime", "containers", "gates", "logs"]);
 
 export function Orchestration() {
   const { t, section, duration } = useI18n();
+  const [params] = useSearchParams();
+  const paramTab = params.get("tab") as Tab | null;
+  const paramBatch = params.get("batch");
+  const initialCorrelationId = params.get("correlation_id") ?? undefined;
+  const initialDispatchId = params.get("dispatch_id") ?? undefined;
+  const initialSagaId = params.get("saga_id") ?? undefined;
+  const initialTicket = params.get("ticket") ?? undefined;
   const screen = useScreen({ type: "orchestration.snapshot" }, parseOrchestration);
   const decisions = useDecisions();
-  const [tab, setTab] = useState<Tab>("map");
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>(() => (paramTab && VALID_TABS.has(paramTab) ? paramTab : "map"));
+  const [chosen, setChosen] = useState<string | null>(() => (paramBatch !== null ? paramBatch : null));
   const data = screen.data;
-  const batch = chosen ?? firstBatch(data);
+  const batch = chosen === null ? firstBatch(data) : chosen;
   const counts = data ? orchCounts(data) : null;
   const kpi = data?.kpi;
   const snapshot = decisions.snapshot;
@@ -39,7 +50,7 @@ export function Orchestration() {
   // stands in until that list arrives or when it could not be read.
   const pending = snapshot && !snapshot.unavailable && !snapshot.error_code ? snapshot.total : data ? (numberOf(data.analytics.gates.awaiting) ?? undefined) : undefined;
   const open = (next: Tab, batchId?: string) => {
-    if (batchId) setChosen(batchId);
+    if (batchId !== undefined) setChosen(batchId);
     setTab(next);
   };
   const activeBatches = data ? data.ledger.batches.filter((item) => item.state === "active").length : 0;
@@ -49,6 +60,7 @@ export function Orchestration() {
     { id: "runtime", label: "Runtime" },
     { id: "containers", label: t("Контейнеры и маршрут"), count: data?.containers ? data.containers.containers.length : undefined },
     { id: "gates", label: t("Решения и recovery"), count: pending },
+    { id: "logs", label: t("Логи") },
   ];
 
   return (
@@ -130,6 +142,21 @@ export function Orchestration() {
       </TabPanel>
       <TabPanel id="orch" tab="gates" value={tab} className="ds-tabpanel ds-orch-body">
         {data && <GatesTab data={data} batch={batch} onBatch={setChosen} />}
+      </TabPanel>
+      <TabPanel id="orch" tab="logs" value={tab} className="ds-tabpanel ds-orch-body">
+        {data && tab === "logs" && (
+          <LogsTab
+            data={data}
+            batch={batch}
+            onBatch={setChosen}
+            initialFilter={{
+              correlationId: initialCorrelationId,
+              dispatchId: initialDispatchId,
+              sagaId: initialSagaId,
+              ticket: initialTicket,
+            }}
+          />
+        )}
       </TabPanel>
     </div>
   );
