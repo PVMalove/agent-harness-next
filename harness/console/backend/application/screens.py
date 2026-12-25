@@ -320,7 +320,9 @@ class ScreenService:
         for entry in ledger.view.reports:
             if entry.dispatch_id == dispatch_id:
                 return await self._paged(entry.report)
-        if cached:
+        if cached and any(
+            stage.dispatch_id == dispatch_id for stage in ledger.view.stages
+        ):
             ledger, _, _ = await self._cached_ledger(True)
             for entry in ledger.view.reports:
                 if entry.dispatch_id == dispatch_id:

@@ -725,21 +725,43 @@ def test_the_widest_cached_map_reaches_the_terminal_console_in_pages_below_the_m
 def test_report_refreshes_stale_cached_ledger_when_dispatch_just_reported(
     tmp_path: Path,
 ) -> None:
-    from harness.console.kernel.reports import LedgerView, ReportEntry
+    from harness.console.kernel.reports import LedgerView, ReportEntry, StageEntry
 
     class LateReportFacts(Facts):
         def ledger(self, repo: Path, /) -> LedgerView:
             view = super().ledger(repo)
             if self.calls.get("ledger", 0) >= 2:
-                view.reports.append(
-                    ReportEntry(
+                entry = ReportEntry(
+                    "d-late",
+                    "b-1",
+                    "#1",
+                    "qa",
+                    "completed",
+                    "2026-12-25T10:00:00+00:00",
+                    {"role": "qa", "outcome": "completed", "output": "fresh"},
+                )
+                view.reports.append(entry)
+                view.stages.append(
+                    StageEntry(
                         "d-late",
                         "b-1",
                         "#1",
                         "qa",
-                        "completed",
+                        "reported",
                         "2026-12-25T10:00:00+00:00",
-                        {"role": "qa", "outcome": "completed", "output": "fresh"},
+                        entry,
+                    )
+                )
+            else:
+                view.stages.append(
+                    StageEntry(
+                        "d-late",
+                        "b-1",
+                        "#1",
+                        "qa",
+                        "working",
+                        "2026-12-25T09:59:00+00:00",
+                        None,
                     )
                 )
             return view
