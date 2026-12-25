@@ -520,10 +520,36 @@ impl Failure {
     }
 }
 
+/// Load `logging` from `<repo>/.harness/orchestration.json`, falling back to defaults when the
+/// file is missing, unreadable, or invalid without changing command behavior or exit codes.
+fn load_logging_config(repo: &std::path::Path) -> state::orchestration_config::LoggingConfig {
+    let path = repo.join(".harness").join("orchestration.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return state::orchestration_config::LoggingConfig::default();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return state::orchestration_config::LoggingConfig::default();
+    };
+    state::orchestration_config::parse_orchestration_config(&value).map_or_else(
+        |_| state::orchestration_config::LoggingConfig::default(),
+        |cfg| cfg.logging,
+    )
+}
+
+/// Initialize the global telemetry subscriber only when `<repo>/.harness` already exists, so
+/// invalid `--repo` arguments never create directories.
+fn init_telemetry(repo: &std::path::Path) -> Option<telemetry::TelemetryHandle> {
+    if !repo.join(".harness").is_dir() {
+        return None;
+    }
+    telemetry::init_global(repo, load_logging_config(repo))
+}
+
 fn serve(args: &Args) -> Result<(), Failure> {
     // The environment is read once: the runtime directory never moves while the runtime serves.
     let paths = resolve_paths(&args.repo, &Environment::of_process())
         .map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
+    let _telemetry = init_telemetry(&args.repo);
     // The handler comes before the bind: a signal then never kills a bound server without
     // `Drop` removing its socket and token.
     let stop = Arc::new(AtomicBool::new(false));
@@ -580,9 +606,9 @@ fn serve(args: &Args) -> Result<(), Failure> {
     })?;
     #[cfg(unix)]
     if server.lifetime().is_exiting() {
-        eprintln!(
-            "harness-runtime: no owner is left and the store is idle; the runtime started by \
-             the autostart hook stops"
+        tracing::info!(
+            target: "harness.runtime.serve",
+            "no owner is left and the store is idle; the runtime started by the autostart hook stops"
         );
     }
     Ok(())
@@ -850,17 +876,31 @@ fn main() -> ExitCode {
     };
     match args.command {
         CliCommand::Stop => {
+            let _telemetry = init_telemetry(&args.repo);
             return stop(&args).map_or_else(|failure| failure.print(), |s| print_stopped(&s));
         }
         CliCommand::Restart => {
+            let _telemetry = init_telemetry(&args.repo);
             if let Err(failure) = stop(&args) {
                 return failure.print();
             }
         }
-        CliCommand::Migrate => return migrate(&args),
-        CliCommand::Init => return init(&args),
-        CliCommand::Rollback => return rollback(&args),
-        CliCommand::RepairImportApproval => return repair_import_approval(&args),
+        CliCommand::Migrate => {
+            let _telemetry = init_telemetry(&args.repo);
+            return migrate(&args);
+        }
+        CliCommand::Init => {
+            let _telemetry = init_telemetry(&args.repo);
+            return init(&args);
+        }
+        CliCommand::Rollback => {
+            let _telemetry = init_telemetry(&args.repo);
+            return rollback(&args);
+        }
+        CliCommand::RepairImportApproval => {
+            let _telemetry = init_telemetry(&args.repo);
+            return repair_import_approval(&args);
+        }
         CliCommand::Serve | CliCommand::CtrlBreak | CliCommand::Autostart(_) => {}
     }
     serve(&args).map_or_else(|failure| failure.print(), |()| ExitCode::SUCCESS)
