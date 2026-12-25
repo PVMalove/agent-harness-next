@@ -193,7 +193,7 @@ function StandardsEditor({
   const customTechnologies = stringList(draft.custom_technologies);
 
   return (
-    <div className="ds-cf-split" id="configuration-standards">
+    <div className="ds-cf-split ds-cf-split-even" id="configuration-standards">
       <section className="ds-panel ds-cf-island" aria-labelledby="standards-editor-title">
         <div className="ds-cf-head">
           <h2 className="ds-cf-title" id="standards-editor-title">{facts.path}</h2>
@@ -213,7 +213,7 @@ function StandardsEditor({
         </div>
 
         <div className="ds-cf-rows">
-          <div className="ds-cf-row" id="standards-rag-card">
+          <div className="ds-cf-row ds-cf-standards-rag" id="standards-rag-card">
             <span className="ds-cf-row-main">
               <b className="ds-cf-row-title">project.json → standards_rag</b>
               <small className="ds-cf-row-sub">
@@ -234,14 +234,15 @@ function StandardsEditor({
         {jsonMode ? (
           <textarea
             id="standards-json-input"
-            className="ds-input ds-cf-code"
+            className="ds-input ds-cf-editor"
+            data-scroll="text"
             aria-label={t("JSON настроек стандартов")}
             rows={18}
             value={rawText}
             onChange={(event) => setRawText(event.target.value)}
           />
         ) : (
-          <div className="ds-cf-rows" id="standards-form">
+          <div className="ds-cf-rows ds-cf-list ds-cf-standards-form" id="standards-form" data-scroll="list" tabIndex={0} role="region" aria-labelledby="standards-editor-title">
             <label className="ds-cf-row">
               <span>scale_profile</span>
               <select
@@ -416,7 +417,7 @@ function StandardsEditor({
             {problems.map((problem, index) => <li key={index}>{problem}</li>)}
           </ul>
         )}
-        <pre className="ds-cf-code" id="standards-json-preview">{nextText}</pre>
+        <pre className="ds-cf-pre ds-cf-standards-pre" id="standards-json-preview" data-scroll="text" tabIndex={0} role="region" aria-labelledby="standards-diff-title">{nextText}</pre>
       </section>
     </div>
   );
