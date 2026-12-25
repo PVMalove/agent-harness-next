@@ -1962,6 +1962,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "profile",
+      "maximum": null,
       "minimum": null,
       "path": [
         "autopilot_policy",
@@ -1982,6 +1983,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "on_ticket_failure",
+      "maximum": null,
       "minimum": null,
       "path": [
         "autopilot_policy",
@@ -1998,6 +2000,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "auto_accept_risk_triggers",
+      "maximum": null,
       "minimum": null,
       "path": [
         "autopilot_policy",
@@ -2014,6 +2017,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_fix_chain_steps",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2030,6 +2034,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "veto_breaker_threshold",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2046,6 +2051,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "platform_breaker.enabled",
+      "maximum": null,
       "minimum": null,
       "path": [
         "autopilot_policy",
@@ -2063,6 +2069,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "platform_breaker.failure_threshold",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2080,6 +2087,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "platform_breaker.window_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2100,6 +2108,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "final_pr_mode",
+      "maximum": null,
       "minimum": null,
       "path": [
         "autopilot_policy",
@@ -2116,6 +2125,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "budget_ceiling.max_tickets",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2133,6 +2143,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "budget_ceiling.max_total_dispatches",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2150,6 +2161,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "budget_ceiling.max_wall_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "autopilot_policy",
@@ -2167,6 +2179,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "minimum_level.default",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2184,6 +2197,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "minimum_level.override",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2209,6 +2223,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "enrich",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2225,6 +2240,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "redact_secrets",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2241,6 +2257,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "redirect_in_tui",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2257,6 +2274,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.file.enabled",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2275,6 +2293,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.file.max_size",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "logging",
@@ -2293,6 +2312,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.file.max_age",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "logging",
@@ -2311,6 +2331,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.file.retained_files",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "logging",
@@ -2329,6 +2350,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.sqlite.enabled",
+      "maximum": null,
       "minimum": null,
       "path": [
         "logging",
@@ -2347,6 +2369,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.sqlite.retention_days",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "logging",
@@ -2365,6 +2388,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "write_to.sqlite.max_rows",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "logging",

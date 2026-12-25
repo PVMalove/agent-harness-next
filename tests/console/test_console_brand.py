@@ -274,6 +274,7 @@ def test_log_levels_have_palette_colors_unique_glyphs_and_bold_errors() -> None:
 def test_role_color_maps_known_roles_review_alias_and_unknown_fallback() -> None:
     assert set(brand.ROLE_COLORS) == {
         "architect",
+        "diagnostician",
         "developer",
         "code-review",
         "qa",

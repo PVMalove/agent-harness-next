@@ -1960,7 +1960,7 @@ class CoordinatorDispatchWorkflowTests(CoordinatorRetryRoutingBase):
             (self.repo / f"{name}.txt").write_text(
                 text or f"{name}\n", encoding="utf-8"
             )
-            _git(self.repo, "add", "-A")
+            _git(self.repo, "add", f"{name}.txt")
             _git(self.repo, "commit", "-m", name)
             return _git(self.repo, "rev-parse", "HEAD")
 

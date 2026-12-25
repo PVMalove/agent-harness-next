@@ -59,7 +59,6 @@ class TelemetryScreen(ConsoleShell):
     AUTO_FOCUS = "#telemetry-list"
     BINDINGS = [
         Binding("space", "toggle_pause", "Пауза"),
-        Binding("p", "toggle_pause", "Пауза", show=False),
         Binding("enter", "inspect_selected", "JSON"),
         Binding("c", "filter_correlation", "corr_id"),
         Binding("x", "clear_filters", "Сброс"),
