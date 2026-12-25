@@ -600,3 +600,264 @@ fn singleton_lock_blocks_second_instance_and_stage_strip_reports_unknown() {
     assert_eq!(empty["reason"], "no_stage_events");
     assert_eq!(empty["stages"], json!([]));
 }
+
+#[test]
+fn stage_strip_advances_running_to_completed_and_preserves_higher_severity() {
+    let conn = store("stage-strip-ranks");
+    let step_running = saga::begin_step(
+        &conn,
+        &saga::BeginStep {
+            step_id: "saga:ranks:run:1",
+            saga_id: "saga:ranks",
+            contour: saga::SagaContour::EpicAutopilot,
+            step_name: "run_ticket",
+            idempotency_key: "saga:ranks:run:1",
+            payload: &json!({}),
+        },
+        "2026-12-01T00:01:00+00:00",
+    )
+    .unwrap();
+    let saga::BeginOutcome::Started(step_running) = step_running else {
+        panic!("expected started step");
+    };
+    saga::mark_running(&conn, &step_running, None, "2026-12-01T00:01:01+00:00").unwrap();
+
+    let step_done = saga::begin_step(
+        &conn,
+        &saga::BeginStep {
+            step_id: "saga:ranks:run:2",
+            saga_id: "saga:ranks",
+            contour: saga::SagaContour::EpicAutopilot,
+            step_name: "run_ticket",
+            idempotency_key: "saga:ranks:run:2",
+            payload: &json!({}),
+        },
+        "2026-12-01T00:01:02+00:00",
+    )
+    .unwrap();
+    let saga::BeginOutcome::Started(step_done) = step_done else {
+        panic!("expected started step");
+    };
+    let step_done =
+        saga::mark_running(&conn, &step_done, None, "2026-12-01T00:01:03+00:00").unwrap();
+    saga::complete_step(
+        &conn,
+        &step_done,
+        &json!({ "ok": true }),
+        "2026-12-01T00:01:04+00:00",
+    )
+    .unwrap();
+
+    let strip = stage_strip_for_saga(&conn, "saga:ranks").unwrap();
+    assert_eq!(strip["known"], true);
+    let stages = strip["stages"].as_array().unwrap();
+    let run_ticket = stages
+        .iter()
+        .find(|item| item["stage"] == "run_ticket")
+        .unwrap();
+    assert_eq!(run_ticket["status"], "completed");
+    assert_eq!(run_ticket["count"], 2);
+
+    // Higher severity (failed) overrides completed.
+    let step_failed = saga::begin_step(
+        &conn,
+        &saga::BeginStep {
+            step_id: "saga:ranks:run:3",
+            saga_id: "saga:ranks",
+            contour: saga::SagaContour::EpicAutopilot,
+            step_name: "run_ticket",
+            idempotency_key: "saga:ranks:run:3",
+            payload: &json!({}),
+        },
+        "2026-12-01T00:01:05+00:00",
+    )
+    .unwrap();
+    let saga::BeginOutcome::Started(step_failed) = step_failed else {
+        panic!("expected started step");
+    };
+    let step_failed =
+        saga::mark_running(&conn, &step_failed, None, "2026-12-01T00:01:06+00:00").unwrap();
+    saga::fail_step(
+        &conn,
+        &step_failed,
+        &json!({ "reason": "boom" }),
+        "2026-12-01T00:01:07+00:00",
+    )
+    .unwrap();
+    let strip_after_fail = stage_strip_for_saga(&conn, "saga:ranks").unwrap();
+    let run_ticket_after_fail = strip_after_fail["stages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["stage"] == "run_ticket")
+        .unwrap();
+    assert_eq!(run_ticket_after_fail["status"], "failed");
+    assert_eq!(run_ticket_after_fail["count"], 3);
+}
+
+#[test]
+fn run_epic_uses_timestamp_from_at_for_platform_breaker_window() {
+    let conn = store("platform-window-at");
+    let mut policy = AutopilotPolicyConfig {
+        profile: "dev".to_owned(),
+        on_ticket_failure: "defer".to_owned(),
+        ..AutopilotPolicyConfig::default()
+    };
+    policy.platform_breaker.enabled = true;
+    policy.platform_breaker.failure_threshold = 2;
+    policy.platform_breaker.window_seconds = 300;
+    let mut engine = AutopilotEngine::new(policy).unwrap();
+
+    let single_ticket = |id: &str| {
+        vec![QueuedTicket {
+            ticket_id: id.to_owned(),
+            depends_on: Vec::new(),
+            branch: format!("feature/{id}"),
+            pr_number: Some(101),
+            head_sha: "a".repeat(40),
+        }]
+    };
+
+    // First infra failure at T0.
+    let mut tracker1 = MockTracker::happy();
+    tracker1.ticket_outcomes = vec![TicketRunOutcome::Failed {
+        reason: "503 service unavailable".to_owned(),
+        critical: false,
+        infrastructure: true,
+    }];
+    let report1 = engine
+        .run_epic(
+            &conn,
+            &mut tracker1,
+            "epic-1",
+            "saga:win-1",
+            "corr:win-1",
+            "integration/epic-1",
+            "master",
+            &single_ticket("#1"),
+            "2026-12-01T00:00:00+00:00",
+        )
+        .unwrap();
+    assert!(report1.breaker.is_none());
+
+    // Second infra failure 10 minutes later (> 300s window): old event must be evicted.
+    let mut tracker2 = MockTracker::happy();
+    tracker2.ticket_outcomes = vec![TicketRunOutcome::Failed {
+        reason: "503 service unavailable".to_owned(),
+        critical: false,
+        infrastructure: true,
+    }];
+    let report2 = engine
+        .run_epic(
+            &conn,
+            &mut tracker2,
+            "epic-1",
+            "saga:win-2",
+            "corr:win-2",
+            "integration/epic-1",
+            "master",
+            &single_ticket("#2"),
+            "2026-12-01T00:10:00+00:00",
+        )
+        .unwrap();
+    assert!(
+        report2.breaker.is_none(),
+        "stale infra failure outside window_seconds must not trip platform_breaker"
+    );
+
+    // Third infra failure 2 minutes after the second (<= 300s window): must trip breaker.
+    let mut tracker3 = MockTracker::happy();
+    tracker3.ticket_outcomes = vec![TicketRunOutcome::Failed {
+        reason: "503 service unavailable".to_owned(),
+        critical: false,
+        infrastructure: true,
+    }];
+    let report3 = engine
+        .run_epic(
+            &conn,
+            &mut tracker3,
+            "epic-1",
+            "saga:win-3",
+            "corr:win-3",
+            "integration/epic-1",
+            "master",
+            &single_ticket("#3"),
+            "2026-12-01T00:12:00+00:00",
+        )
+        .unwrap();
+    assert_eq!(report3.breaker.as_deref(), Some("platform_breaker"));
+    assert_eq!(report3.state, AutopilotState::Stopped);
+}
+
+#[test]
+fn run_epic_hard_veto_below_threshold_blocks_final_pr_and_second_trips_breaker() {
+    let conn = store("hard-veto-blocks-final-pr");
+    let policy = AutopilotPolicyConfig {
+        veto_breaker_threshold: 2,
+        ..AutopilotPolicyConfig::default()
+    };
+    let mut engine = AutopilotEngine::new(policy).unwrap();
+
+    // First run sees a HardVeto below threshold (1 < 2): final PR must NOT be opened.
+    let mut tracker1 = MockTracker::happy();
+    tracker1.snapshots = vec![EpicPrSnapshot {
+        ticket_id: "#1".to_owned(),
+        pr_number: 101,
+        status: PrStatus::HardVeto {
+            reason: "policy violation".to_owned(),
+        },
+    }];
+    let report1 = engine
+        .run_epic(
+            &conn,
+            &mut tracker1,
+            "epic-1596",
+            "saga:hv-1",
+            "corr:hv-1",
+            "integration/epic-1596",
+            "master",
+            &queued_tickets(),
+            "2026-12-01T00:01:00+00:00",
+        )
+        .unwrap();
+    assert!(report1.final_pr.is_none());
+    assert!(tracker1.opened_final.is_none());
+    assert_eq!(report1.state, AutopilotState::Idle);
+    assert_eq!(report1.stop_reason.as_deref(), Some("policy violation"));
+    assert!(report1.breaker.is_none());
+    assert_eq!(engine.veto_count(), 1);
+    let replay1 = saga::replay_saga(&conn, "saga:hv-1").unwrap();
+    let reconcile1 = replay1
+        .steps
+        .iter()
+        .find(|s| s.step_name == "epic_reconcile")
+        .unwrap();
+    assert_eq!(reconcile1.state, saga::StepState::Failed);
+
+    // Second run with another HardVeto reaches threshold (2 >= 2) and trips veto_breaker.
+    let mut tracker2 = MockTracker::happy();
+    tracker2.snapshots = vec![EpicPrSnapshot {
+        ticket_id: "#2".to_owned(),
+        pr_number: 102,
+        status: PrStatus::HardVeto {
+            reason: "repeated policy violation".to_owned(),
+        },
+    }];
+    let report2 = engine
+        .run_epic(
+            &conn,
+            &mut tracker2,
+            "epic-1596",
+            "saga:hv-2",
+            "corr:hv-2",
+            "integration/epic-1596",
+            "master",
+            &queued_tickets(),
+            "2026-12-01T00:02:00+00:00",
+        )
+        .unwrap();
+    assert!(report2.final_pr.is_none());
+    assert!(tracker2.opened_final.is_none());
+    assert_eq!(report2.state, AutopilotState::Stopped);
+    assert_eq!(report2.breaker.as_deref(), Some("veto_breaker"));
+}

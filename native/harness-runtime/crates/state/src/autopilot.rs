@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::audit;
 use crate::orchestration_config::AutopilotPolicyConfig;
 use crate::saga::{self, BeginOutcome, BeginStep, SagaContour, SagaStep, StepState};
+use crate::time;
 use crate::write::failure;
 
 /// File name of the OS-enforced singleton lock inside the runtime state directory.
@@ -540,8 +541,9 @@ pub fn stage_strip_for_saga(conn: &Connection, saga_id: &str) -> Result<Value, E
     let mut buckets: BTreeMap<String, (String, u64, String)> = BTreeMap::new();
     for step in replay.steps {
         let rank = |state: &str| match state {
-            "failed" => 3,
-            "compensating" | "compensated" => 2,
+            "failed" => 4,
+            "compensating" | "compensated" => 3,
+            "completed" | "skipped" => 2,
             "running" | "pending" => 1,
             _ => 0,
         };
@@ -1060,7 +1062,9 @@ impl AutopilotEngine {
                                 ticket_id: ticket.ticket_id.clone(),
                                 reason: reason.clone(),
                                 is_infrastructure: true,
-                                timestamp_secs: 0,
+                                timestamp_secs: time::parse_rfc3339(at)
+                                    .unwrap_or_else(time::now_micros)
+                                    .div_euclid(1_000_000),
                             },
                         )?
                     {
@@ -1130,12 +1134,25 @@ impl AutopilotEngine {
                 });
             }
             ReconcileOutcome::HardVeto { reason, veto_count } => {
-                saga::complete_step(
+                saga::fail_step(
                     conn,
                     &reconcile_step,
                     &json!({ "outcome": "hard_veto", "reason": reason, "veto_count": veto_count }),
                     at,
                 )?;
+                self.state = AutopilotState::Idle;
+                return Ok(AutopilotRunReport {
+                    saga_id: saga_id.to_owned(),
+                    correlation_id: correlation_id.to_owned(),
+                    profile: self.profile,
+                    execution_mode: self.execution_mode,
+                    state: self.state,
+                    merged_prs,
+                    skipped_prs,
+                    final_pr: None,
+                    stop_reason: Some(reason),
+                    breaker: None,
+                });
             }
             ReconcileOutcome::SoftDefer { in_flight_prs } => {
                 saga::complete_step(
