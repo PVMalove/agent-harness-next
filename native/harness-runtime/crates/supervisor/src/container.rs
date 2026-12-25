@@ -471,9 +471,11 @@ impl Supervisor {
     /// again.
     fn refresh_logs(&self, engine: &dyn Engine, execution: &Execution, worker: &str) {
         if let Err(err) = self.save_redacted_logs(engine, execution, worker) {
-            eprintln!(
-                "harness-runtime: the logs of the running execution {} were not refreshed: {err}",
-                execution.id
+            tracing::warn!(
+                target: "harness.runtime.supervisor.container",
+                execution_id = %execution.id,
+                error = %err,
+                "the logs of the running execution were not refreshed"
             );
         }
     }
@@ -553,9 +555,11 @@ impl Supervisor {
             .and_then(|()| fs::write(&partial, teardown.to_string()))
             .and_then(|()| fs::rename(&partial, &path));
         if let Err(err) = written {
-            eprintln!(
-                "harness-runtime: the removal after the exit of {} was not recorded: {err}",
-                execution.id
+            tracing::warn!(
+                target: "harness.runtime.supervisor.container",
+                execution_id = %execution.id,
+                error = %err,
+                "the removal after the exit was not recorded"
             );
         }
     }
@@ -789,9 +793,11 @@ impl Supervisor {
         if let Some(worker) = worker {
             // The worker ran and ended before its receipt: keep what it wrote.
             if let Err(err) = self.save_redacted_logs(engine, execution, &worker.id) {
-                eprintln!(
-                    "harness-runtime: the logs of the unfinished launch {} were not saved: {err}",
-                    execution.id
+                tracing::warn!(
+                    target: "harness.runtime.supervisor.container",
+                    execution_id = %execution.id,
+                    error = %err,
+                    "the logs of the unfinished launch were not saved"
                 );
             }
         }
