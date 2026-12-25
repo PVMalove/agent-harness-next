@@ -187,9 +187,7 @@ class ConsoleServer:
                 port=self._port,
             )
         except BaseException as exc:
-            from .infrastructure.discovery import DiscoveryBusyError
-
-            if isinstance(exc, DiscoveryBusyError):
+            if type(exc).__name__ == "DiscoveryBusyError":
                 log_guard_event(
                     _logger,
                     "server.discovery_busy",
