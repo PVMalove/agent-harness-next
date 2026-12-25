@@ -42,6 +42,7 @@ pub mod read_session;
 pub mod repair;
 pub mod rollback;
 pub mod route;
+pub mod saga;
 pub mod schema;
 pub mod snapshot;
 pub mod store_error;

@@ -576,9 +576,14 @@ fn serve(args: &Args) -> Result<(), Failure> {
     state::import_approval::ensure_no_pending(&state_dir)
         .and_then(|()| state::schema::upgrade_store(&state_dir))
         .map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
-    // With the instance lock held, the executions a dead runtime left are adopted or recorded
-    // lost before the first request (ADR 0022, section 2); then the periodic reconcile starts.
+    // With the instance lock held, the executions and incomplete container_launch saga_steps
+    // a dead runtime left are adopted, torn down, or recorded lost before the first request
+    // (ADR 0022, section 2; ADR 0054); then the periodic reconcile starts.
     server.supervisor().reconcile_all();
+    tracing::info!(
+        target: "harness.runtime.serve",
+        "startup reconciliation of executions and saga_steps completed"
+    );
     server.supervisor().start(Arc::clone(&stop));
     let ready = json!({
         "status": "ready",

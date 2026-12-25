@@ -23,13 +23,14 @@ use std::time::Duration;
 use contracts::{ErrorBody, ErrorCode, ExecutionState, FailureDomain, Request};
 use engine::argv::Spec;
 use engine::facts;
-use engine::ops::{self, Inspection, ObjectKind, Refusal, WorkerState};
+use engine::ops::{self, Inspection, LaunchJournal, LaunchStep, ObjectKind, Refusal, WorkerState};
 use engine::plan::{HostUser, LABEL_EXECUTION, LABEL_REPOSITORY, Labels, Plan};
 use engine::policy::{self, Protected};
 use engine::{Engine, Kind};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use state::executions::{self, Change, Execution, KIND_CONTAINER, allowed};
+use state::saga::{self, BeginOutcome, BeginStep, SagaContour, StepState};
 use state::time::iso_now;
 
 use crate::Supervisor;
@@ -78,6 +79,227 @@ pub(crate) fn protected_inputs(uid: u32, runtime: Vec<PathBuf>) -> Protected {
         container_host: env_text("CONTAINER_HOST"),
         runtime,
     }
+}
+
+/// SQLite-backed [`LaunchJournal`] recording `container_launch` saga steps in `saga_steps`
+/// before each engine command runs (ADR 0054).
+struct SagaLaunchJournal {
+    state_dir: PathBuf,
+    saga_id: String,
+    engine_name: String,
+    execution_id: Option<String>,
+    dispatch_id: Option<String>,
+    active_keys: Vec<(String, String)>,
+    teardown_results: Vec<Value>,
+}
+
+impl SagaLaunchJournal {
+    fn new(
+        state_dir: PathBuf,
+        saga_id: String,
+        engine_name: String,
+        execution_id: Option<String>,
+        dispatch_id: Option<String>,
+    ) -> Self {
+        Self {
+            state_dir,
+            saga_id,
+            engine_name,
+            execution_id,
+            dispatch_id,
+            active_keys: Vec::new(),
+            teardown_results: Vec::new(),
+        }
+    }
+
+    fn key_for(&mut self, step: LaunchStep, object: Option<&(ObjectKind, String)>) -> String {
+        if let Some((_, name)) = object {
+            let key = format!("{}:{}:{name}", self.saga_id, step.as_str());
+            self.active_keys
+                .push((step.as_str().to_owned(), key.clone()));
+            return key;
+        }
+        if step == LaunchStep::Teardown {
+            let key = format!("{}:teardown", self.saga_id);
+            self.active_keys
+                .push((step.as_str().to_owned(), key.clone()));
+            return key;
+        }
+        self.active_keys
+            .iter()
+            .rev()
+            .find(|(name, _)| name == step.as_str())
+            .map(|(_, key)| key.clone())
+            .unwrap_or_else(|| {
+                let key = format!("{}:{}", self.saga_id, step.as_str());
+                self.active_keys
+                    .push((step.as_str().to_owned(), key.clone()));
+                key
+            })
+    }
+
+    fn last_key(&self, step: LaunchStep) -> String {
+        self.active_keys
+            .iter()
+            .rev()
+            .find(|(name, _)| name == step.as_str())
+            .map(|(_, key)| key.clone())
+            .unwrap_or_else(|| format!("{}:{}", self.saga_id, step.as_str()))
+    }
+
+    fn with_tx<F>(&self, op: F)
+    where
+        F: FnOnce(&Connection, &str) -> Result<(), ErrorBody>,
+    {
+        let Ok(mut conn) = executions::connect(&self.state_dir) else {
+            return;
+        };
+        let Ok(tx) = saga::begin(&mut conn) else {
+            return;
+        };
+        let at = iso_now();
+        if op(&tx, &at).is_ok() {
+            let _ = tx.commit();
+        }
+    }
+}
+
+impl LaunchJournal for SagaLaunchJournal {
+    fn begin_step(&mut self, step: LaunchStep, object: Option<&(ObjectKind, String)>) {
+        let key = self.key_for(step, object);
+        let mut payload = json!({
+            "engine": self.engine_name,
+            "execution_id": self.execution_id,
+            "dispatch_id": self.dispatch_id,
+        });
+        if let Some((kind, name)) = object {
+            payload["object_kind"] = json!(kind.as_str());
+            payload["object_name"] = json!(name);
+        }
+        self.with_tx(|tx, at| {
+            let spec = BeginStep {
+                step_id: &key,
+                saga_id: &self.saga_id,
+                contour: SagaContour::ContainerLaunch,
+                step_name: step.as_str(),
+                idempotency_key: &key,
+                payload: &payload,
+            };
+            match saga::begin_step(tx, &spec, at)? {
+                BeginOutcome::InProgress(existing) if existing.state == StepState::Pending => {
+                    saga::mark_running(tx, &existing, None, at)?;
+                }
+                BeginOutcome::InProgress(existing) if existing.state == StepState::Failed => {
+                    saga::retry_forward(tx, &existing, at)?;
+                }
+                BeginOutcome::Started(_)
+                | BeginOutcome::AlreadyDone(_)
+                | BeginOutcome::InProgress(_) => {}
+            }
+            Ok(())
+        });
+    }
+
+    fn complete_step(&mut self, step: LaunchStep, detail: &str) {
+        let key = self.last_key(step);
+        let result = if step == LaunchStep::Teardown {
+            json!({"detail": detail, "objects": self.teardown_results})
+        } else {
+            json!({"detail": detail})
+        };
+        self.with_tx(|tx, at| {
+            if let Some(existing) = saga::load_by_key(tx, &key)?
+                && matches!(existing.state, StepState::Pending | StepState::Running)
+            {
+                saga::complete_step(tx, &existing, &result, at)?;
+            }
+            Ok(())
+        });
+    }
+
+    fn fail_step(&mut self, step: LaunchStep, detail: &str) {
+        let key = self.last_key(step);
+        let error = json!({"detail": detail});
+        self.with_tx(|tx, at| {
+            if let Some(existing) = saga::load_by_key(tx, &key)?
+                && matches!(
+                    existing.state,
+                    StepState::Pending | StepState::Running | StepState::Compensating
+                )
+            {
+                saga::fail_step(tx, &existing, &error, at)?;
+            }
+            Ok(())
+        });
+    }
+
+    fn record_teardown(&mut self, object: &(ObjectKind, String), ok: bool, detail: &str) {
+        self.teardown_results.push(json!({
+            "object_kind": object.0.as_str(),
+            "object_name": object.1,
+            "ok": ok,
+            "detail": detail,
+        }));
+        if !ok {
+            return;
+        }
+        let compensation = json!({"removed": true, "detail": detail});
+        self.with_tx(|tx, at| {
+            let Ok(replay) = saga::replay_saga(tx, &self.saga_id) else {
+                return Ok(());
+            };
+            for step in replay.steps {
+                if step.step_name == "teardown" {
+                    continue;
+                }
+                let matches_object = step.payload.get("object_kind").and_then(Value::as_str)
+                    == Some(object.0.as_str())
+                    && step.payload.get("object_name").and_then(Value::as_str)
+                        == Some(object.1.as_str());
+                if !matches_object {
+                    continue;
+                }
+                let compensating = match step.state {
+                    StepState::Pending
+                    | StepState::Running
+                    | StepState::Completed
+                    | StepState::Failed => saga::begin_compensation(tx, &step, at)?,
+                    StepState::Compensating => step,
+                    StepState::Compensated | StepState::Skipped => continue,
+                };
+                saga::complete_compensation(tx, &compensating, &compensation, at)?;
+            }
+            Ok(())
+        });
+    }
+}
+
+/// Extract `(ObjectKind, name)` pairs from a saga replay in `seq ASC` order.
+fn saga_objects(replay: &saga::SagaReplay) -> Vec<(ObjectKind, String)> {
+    let mut objects: Vec<(ObjectKind, String)> = Vec::new();
+    for step in &replay.steps {
+        if step.step_name == "teardown"
+            || matches!(step.state, StepState::Compensated | StepState::Skipped)
+        {
+            continue;
+        }
+        let Some(kind) = step
+            .payload
+            .get("object_kind")
+            .and_then(Value::as_str)
+            .and_then(ObjectKind::parse)
+        else {
+            continue;
+        };
+        let Some(name) = step.payload.get("object_name").and_then(Value::as_str) else {
+            continue;
+        };
+        let entry = (kind, name.to_owned());
+        if !objects.contains(&entry) {
+            objects.push(entry);
+        }
+    }
+    objects
 }
 
 /// The checks of a container plan the runtime makes before it asks any engine.
@@ -364,7 +586,19 @@ impl Supervisor {
             mode: observation.mode,
             selinux: observation.selinux,
         };
-        ops::launch(engine.as_ref(), &spec).map_err(|failure| {
+        let launched = if let Ok(state_dir) = self.state() {
+            let mut journal = SagaLaunchJournal::new(
+                state_dir.to_path_buf(),
+                executions::saga_id(&execution.id),
+                checked.plan.engine.as_str().to_owned(),
+                Some(execution.id.clone()),
+                Some(execution.dispatch_id.clone()),
+            );
+            ops::launch_journaled(engine.as_ref(), &spec, &mut journal)
+        } else {
+            ops::launch(engine.as_ref(), &spec)
+        };
+        launched.map_err(|failure| {
             let detail = format!("{}; {}", failure.detail, failure.removals.join("; "));
             error(
                 ErrorCode::EngineUnavailable,
@@ -421,6 +655,20 @@ impl Supervisor {
             "logs": current.launch.get("logs").cloned().unwrap_or(Value::Null),
             "adopted": adopted,
         });
+        if let Ok(replay) = saga::replay_saga(&tx, &executions::saga_id(&current.id)) {
+            for step in replay.steps {
+                if step.step_name == "start_worker"
+                    && matches!(step.state, StepState::Pending | StepState::Running)
+                {
+                    let _ = saga::complete_step(
+                        &tx,
+                        &step,
+                        &json!({"adopted": adopted, "container_id": launched.worker_id}),
+                        &at,
+                    );
+                }
+            }
+        }
         executions::transition(
             &tx,
             &current,
@@ -562,6 +810,73 @@ impl Supervisor {
                 "the removal after the exit was not recorded"
             );
         }
+        if teardown["complete"] == true
+            && let Ok(state_dir) = self.state()
+            && let Ok(mut conn) = executions::connect(state_dir)
+            && let Ok(tx) = saga::begin(&mut conn)
+        {
+            let key = format!("{}:teardown", executions::saga_id(&execution.id));
+            let at = iso_now();
+            if let Ok(Some(step)) = saga::load_by_key(&tx, &key)
+                && matches!(step.state, StepState::Pending | StepState::Running)
+                && saga::complete_step(&tx, &step, &teardown, &at).is_ok()
+            {
+                let _ = tx.commit();
+            }
+        }
+    }
+
+    /// Detect and tear down orphaned standalone `container_launch` sagas without an execution row.
+    fn recover_orphaned_container_sagas(self: &Arc<Self>, connection: &Connection) {
+        let Ok(state_dir) = self.state() else {
+            return;
+        };
+        let Ok(incomplete) = saga::incomplete_sagas(connection, Some(SagaContour::ContainerLaunch))
+        else {
+            return;
+        };
+        for replay in incomplete {
+            if let Some(exec_id) = replay.saga_id.strip_prefix("execution:") {
+                if self.is_watched(exec_id) {
+                    continue;
+                }
+                if matches!(executions::load(connection, exec_id), Ok(Some(_))) {
+                    continue;
+                }
+            }
+            let Some(first) = replay.steps.first() else {
+                continue;
+            };
+            let Some(engine_name) = first.payload.get("engine").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(kind) = Kind::parse(engine_name) else {
+                continue;
+            };
+            let objects = saga_objects(&replay);
+            if objects.is_empty() {
+                continue;
+            }
+            let execution_id = first
+                .payload
+                .get("execution_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let dispatch_id = first
+                .payload
+                .get("dispatch_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let mut journal = SagaLaunchJournal::new(
+                state_dir.to_path_buf(),
+                replay.saga_id,
+                engine_name.to_owned(),
+                execution_id,
+                dispatch_id,
+            );
+            let engine = self.engine(kind);
+            let _ = ops::teardown_objects(engine.as_ref(), &objects, &mut journal);
+        }
     }
 
     /// Repeat the removal of every exited container execution or QA run without a complete
@@ -596,6 +911,7 @@ impl Supervisor {
                 self.remove_after_exit(engine.as_ref(), &execution);
             }
         }
+        self.recover_orphaned_container_sagas(connection);
     }
 
     /// The exit evidence of an exited worker, with its saved logs; its objects are removed only
@@ -801,7 +1117,12 @@ impl Supervisor {
                 );
             }
         }
-        // Creation order is network, sidecar, worker; the rollback goes newest first.
+        // Merge objects recorded in `saga_steps` (seq ASC) with live labelled objects so a crash
+        // before an engine returned still tears down every attempted resource newest first.
+        let mut planned: Vec<(ObjectKind, String)> =
+            saga::replay_saga(connection, &executions::saga_id(&execution.id))
+                .map(|replay| saga_objects(&replay))
+                .unwrap_or_default();
         let rank = |object: &&ops::Object| match object.role.as_str() {
             "network" => 0,
             "proxy" => 1,
@@ -809,11 +1130,24 @@ impl Supervisor {
         };
         let mut mine: Vec<&ops::Object> = found.iter().collect();
         mine.sort_by_key(rank);
-        let planned: Vec<(ObjectKind, String)> = mine
-            .iter()
-            .map(|object| (object.kind, object.name.clone()))
-            .collect();
-        let removals = ops::rollback(engine, &planned);
+        for object in mine {
+            let entry = (object.kind, object.name.clone());
+            if !planned.contains(&entry) {
+                planned.push(entry);
+            }
+        }
+        let removals = if let Ok(state_dir) = self.state() {
+            let mut journal = SagaLaunchJournal::new(
+                state_dir.to_path_buf(),
+                executions::saga_id(&execution.id),
+                engine.kind().as_str().to_owned(),
+                Some(execution.id.clone()),
+                Some(execution.dispatch_id.clone()),
+            );
+            ops::teardown_objects(engine, &planned, &mut journal)
+        } else {
+            ops::rollback(engine, &planned)
+        };
         let reason = "no running labelled worker; never relaunched";
         let failure = error(
             ErrorCode::EngineUnavailable,
