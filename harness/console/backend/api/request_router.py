@@ -17,6 +17,7 @@ from ...kernel.protocol import (
     WORKER_SUBSCRIBE_REQUEST,
 )
 from ..application.advisor import AdvisorService
+from ..application.batch_logs import BatchLogsQuery
 from ..application.decisions import DecisionService
 from ..application.events import OrchestrationEvents
 from ..application.jobs import JobService
@@ -205,9 +206,11 @@ class RequestRouter:
         activity: ActivitySource | None = None,
         *,
         advisor: AdvisorService | None = None,
+        batch_logs: BatchLogsQuery | None = None,
     ) -> None:
         self.activity = activity
         self.advisor = advisor
+        self.batch_logs = batch_logs
         self.snapshots = snapshots
         self.jobs = jobs
         self.decisions = decisions

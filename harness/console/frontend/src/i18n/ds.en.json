@@ -1212,5 +1212,11 @@
   "Диагностика сбоя": "Failure diagnosis",
   "Провалено": "Failed",
   "Не запускалось": "Not run",
-  "не запускалась": "not run"
+  "не запускалась": "not run",
+  "Развернуть batch {batch}": "Expand batch {batch}",
+  "Свернуть batch {batch}": "Collapse batch {batch}",
+  "Скачать логи batch {batch}": "Download logs for batch {batch}",
+  "Скачать полный лог batch {batch} (.zip)": "Download full log of batch {batch} (.zip)",
+  "Не удалось скачать логи batch {batch}: HTTP {status}": "Failed to download logs for batch {batch}: HTTP {status}",
+  "Не удалось скачать логи batch {batch}: ошибка сети": "Failed to download logs for batch {batch}: network error"
 }
