@@ -475,25 +475,47 @@ def test_an_events_row_shows_the_chip_and_the_first_line() -> None:
     ]
 
 
-def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_text() -> None:
-    from harness.console.tui.screens.worker_observation import EVENT_KINDS, transcript_row
+def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_text() -> (
+    None
+):
+    from harness.console.tui.screens.worker_observation import (
+        EVENT_KINDS,
+        transcript_row,
+    )
 
     assert EVENT_KINDS["result"][1] == "отчёт"
     assert EVENT_KINDS["result"][2] == "report"
 
     arch = {
-        "commit_plan": [{"id": "c1", "summary": "Plan", "expected_paths": ["a.py", "b.py"]}],
+        "commit_plan": [
+            {"id": "c1", "summary": "Plan", "expected_paths": ["a.py", "b.py"]}
+        ],
         "risks": {"status": "none", "details": ""},
         "blockers": {"status": "none", "details": ""},
         "output": "RAW-ARCH-BODY",
     }
-    collapsed = "\n".join(_plain(transcript_row({"kind": "result", "text": "RAW-ARCH-BODY"}, role="architect", report=arch)))
+    collapsed = "\n".join(
+        _plain(
+            transcript_row(
+                {"kind": "result", "text": "RAW-ARCH-BODY"},
+                role="architect",
+                report=arch,
+            )
+        )
+    )
     assert "Отчёт · architect" in collapsed
     assert "План коммитов: 1" in collapsed
     assert "RAW-ARCH-BODY" not in collapsed
     assert "ctrl+o" in collapsed
     expanded = "\n".join(
-        _plain(transcript_row({"kind": "result", "text": "RAW-ARCH-BODY"}, role="architect", report=arch, expanded=True))
+        _plain(
+            transcript_row(
+                {"kind": "result", "text": "RAW-ARCH-BODY"},
+                role="architect",
+                report=arch,
+                expanded=True,
+            )
+        )
     )
     assert "RAW-ARCH-BODY" in expanded
     assert "a.py" in expanded
@@ -506,27 +528,56 @@ def test_event_kind_result_is_renamed_to_report_and_structured_rows_fold_raw_tex
         "risks": {"status": "present", "details": "Minor risk"},
         "blockers": {"status": "none", "details": ""},
     }
-    dev_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="developer", report=dev, language="en")))
+    dev_text = "\n".join(
+        _plain(
+            transcript_row(
+                {"kind": "result", "text": ""},
+                role="developer",
+                report=dev,
+                language="en",
+            )
+        )
+    )
     assert "Report · developer" in dev_text
     assert "Risks: present — Minor risk" in dev_text
     assert "Blockers: none" in dev_text
 
     review = {
         "recommendation": "accept",
-        "review": {"standards": {"findings": [{"severity": "warn", "summary": "Fix style", "evidence": "a.py:10"}]}},
+        "review": {
+            "standards": {
+                "findings": [
+                    {"severity": "warn", "summary": "Fix style", "evidence": "a.py:10"}
+                ]
+            }
+        },
         "risks": {"status": "none", "details": ""},
         "blockers": {"status": "none", "details": ""},
     }
-    rev_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="code-review", report=review), 100))
+    rev_text = "\n".join(
+        _plain(
+            transcript_row(
+                {"kind": "result", "text": ""}, role="code-review", report=review
+            ),
+            100,
+        )
+    )
     assert "warn · standards · a.py:10 · Fix style" in rev_text
 
     qa = {
-        "qa_stages": {"stages": [{"stage_id": "lint", "result": "pass"}, {"stage_id": "e2e", "result": "not_run"}]},
+        "qa_stages": {
+            "stages": [
+                {"stage_id": "lint", "result": "pass"},
+                {"stage_id": "e2e", "result": "not_run"},
+            ]
+        },
         "output": f"qa-artifacts/{'b' * 64}.log",
         "risks": {"status": "none", "details": ""},
         "blockers": {"status": "none", "details": ""},
     }
-    qa_text = "\n".join(_plain(transcript_row({"kind": "result", "text": ""}, role="qa", report=qa)))
+    qa_text = "\n".join(
+        _plain(transcript_row({"kind": "result", "text": ""}, role="qa", report=qa))
+    )
     assert "pass 1 · fail 0 · skip 1" in qa_text
     assert f"sha256:{'b' * 12}" in qa_text
 
@@ -555,7 +606,13 @@ def test_live_transcript_row_calls_pass_role_and_stage_report(
         report_payload,
     )
     stage = StageEntry(
-        "d-live-rep", "b-1", "#1616", "developer", "reported", "2026-12-24T09:00:00Z", report=entry
+        "d-live-rep",
+        "b-1",
+        "#1616",
+        "developer",
+        "reported",
+        "2026-12-24T09:00:00Z",
+        report=entry,
     )
     captured: list[tuple[str, object]] = []
     real_transcript_row = mod.transcript_row
@@ -695,12 +752,8 @@ def test_session_choices_and_cards_mark_direct_fast_implement_runs(
 
     found = session_choices(view, "d-fast-1")
     # Each direct /fast-implement run gets its own header instead of collapsing on empty batch_id.
-    assert found.headers["d-fast-1"] == [
-        HeaderLine("#1616", "", fast_implement=True)
-    ]
-    assert found.headers["d-fast-2"] == [
-        HeaderLine("#1616", "", fast_implement=True)
-    ]
+    assert found.headers["d-fast-1"] == [HeaderLine("#1616", "", fast_implement=True)]
+    assert found.headers["d-fast-2"] == [HeaderLine("#1616", "", fast_implement=True)]
     assert found.headers["d-normal"] == [
         HeaderLine("#1616", "b-1 · 24-12 07:59", fast_implement=False)
     ]
@@ -747,13 +800,20 @@ def test_session_choices_and_cards_mark_direct_fast_implement_runs(
         ),
     )
     screen._paint_context(
-        {"dispatch_id": "d-fast-1", "ticket": "#1616", "role": "developer", "state": "working"},
+        {
+            "dispatch_id": "d-fast-1",
+            "ticket": "#1616",
+            "role": "developer",
+            "state": "working",
+        },
         "live",
         [],
     )
     assert "/fast-implement" in str(updates["#worker-title"])
     pipeline_text = updates["#worker-pipeline"]
-    plain_pipeline = pipeline_text.plain if hasattr(pipeline_text, "plain") else str(pipeline_text)
+    plain_pipeline = (
+        pipeline_text.plain if hasattr(pipeline_text, "plain") else str(pipeline_text)
+    )
     assert "/fast-implement" in plain_pipeline
     assert "без batch координатора" in plain_pipeline
 

@@ -26,7 +26,10 @@ from harness.orchestration.recovery_status.model import (
     RecoveryInternalError,
     RecoveryInterrupted,
 )
-from harness.orchestration.recovery_status.runtime import runtime_hello, runtime_problems
+from harness.orchestration.recovery_status.runtime import (
+    runtime_hello,
+    runtime_problems,
+)
 
 INTENT_CONTRACT = "recoveryIntent.v1"
 INTENT_DIRECTORY = "recovery/intent"
@@ -37,7 +40,9 @@ def intent_relative(batch_id: str) -> str:
     return f"{INTENT_DIRECTORY}/{batch_id}.json"
 
 
-def _write_intent(repo: Path, root: Path, record: JsonObject, *, own: str | None) -> None:
+def _write_intent(
+    repo: Path, root: Path, record: JsonObject, *, own: str | None
+) -> None:
     """Write ``record`` as the intent of its batch in a store unit of its own.
 
     ``own`` is the correlation ID a finish expects to find: an intent another action wrote since

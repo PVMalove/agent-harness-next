@@ -40,9 +40,7 @@ LOCAL_LOCK_SOURCE: dict[str, str] = {"type": "project-local"}
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _INLINE_OVERRIDES_RE = re.compile(r"^overrides\s*:\s*\{.*\}(?:\s*#.*)?\r?\n?$")
 _BLOCK_OVERRIDES_RE = re.compile(r"^overrides\s*:\s*(?:#.*)?\r?\n?$")
-_INLINE_BASE_SHA_RE = re.compile(
-    r'(\bbase_sha256\s*:\s*)(["\']?)([0-9a-fA-F]{64})\2'
-)
+_INLINE_BASE_SHA_RE = re.compile(r'(\bbase_sha256\s*:\s*)(["\']?)([0-9a-fA-F]{64})\2')
 _BLOCK_BASE_SHA_RE = re.compile(
     r'^([ \t]+base_sha256\s*:\s*)(["\']?)([0-9a-fA-F]{64})\2(\s*(?:#.*)?\r?\n?)$'
 )
@@ -172,7 +170,9 @@ def lock_local_standards(
         )
 
     payload = build_local_lock_payload(repo, resolved)
-    target_lock = lock_path if lock_path is not None else repo / STANDARDS_LOCAL_LOCK_REL
+    target_lock = (
+        lock_path if lock_path is not None else repo / STANDARDS_LOCAL_LOCK_REL
+    )
     content = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
     _atomic_write_text(target_lock, content, prefix=".standards-local.lock.")
     standards_list = cast(list[object], payload["standards"])
@@ -188,7 +188,9 @@ def _has_local_markdown_files(standards_root: Path) -> bool:
     local_dir = standards_root / LOCAL_CATEGORY
     if not local_dir.is_dir():
         return False
-    return any(path.is_file() and path.suffix == ".md" for path in local_dir.rglob("*.md"))
+    return any(
+        path.is_file() and path.suffix == ".md" for path in local_dir.rglob("*.md")
+    )
 
 
 def _validate_lock_entry_schema(
@@ -294,7 +296,9 @@ def _validate_lock_entry_schema(
             )
         else:
             try:
-                relative_path(base_path, label=f"standards[{index}].overrides.base_path")
+                relative_path(
+                    base_path, label=f"standards[{index}].overrides.base_path"
+                )
             except ValueError as exc:
                 issues.append(
                     ValidationIssue(
@@ -328,8 +332,12 @@ def validate_local_lock(
     lock_path: Path | None = None,
 ) -> tuple[ValidationIssue, ...]:
     """Read-only check of `.harness/overlays/standards-local.lock` against resolved local docs."""
-    root = standards_root if standards_root is not None else repo / DEFAULT_STANDARDS_DIR
-    target_lock = lock_path if lock_path is not None else repo / STANDARDS_LOCAL_LOCK_REL
+    root = (
+        standards_root if standards_root is not None else repo / DEFAULT_STANDARDS_DIR
+    )
+    target_lock = (
+        lock_path if lock_path is not None else repo / STANDARDS_LOCAL_LOCK_REL
+    )
     lock_rel = STANDARDS_LOCAL_LOCK_REL.as_posix()
     hint = f"harness standards lock-local {repo}"
 
@@ -433,7 +441,9 @@ def validate_local_lock(
         return sort_issues(issues)
 
     for index, entry in enumerate(standards_raw):
-        issues.extend(_validate_lock_entry_schema(entry, lock_rel=lock_rel, index=index))
+        issues.extend(
+            _validate_lock_entry_schema(entry, lock_rel=lock_rel, index=index)
+        )
 
     if issues:
         return sort_issues(issues)
@@ -635,11 +645,7 @@ def verify_local_standard(
         standards_root=standards_root,
         index_path=index_path
         if index_path is not None
-        else (
-            None
-            if standards_root is not None
-            else repo / STANDARDS_INDEX_REL
-        ),
+        else (None if standards_root is not None else repo / STANDARDS_INDEX_REL),
         config=effective_config,
     )
     return VerifyLocalResult(

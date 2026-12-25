@@ -17,7 +17,9 @@ from harness.orchestration.workflow import auto_policy, decisions, failure_domai
 from harness.orchestration.workflow.failure_domains import Failure
 from harness.orchestration.workflow.startup import assess_startup
 
-REGISTRY = Path(__file__).resolve().parents[2] / "harness/orchestration/system_fields.v1.json"
+REGISTRY = (
+    Path(__file__).resolve().parents[2] / "harness/orchestration/system_fields.v1.json"
+)
 
 
 def _stages(
@@ -31,9 +33,16 @@ def _stages(
     entries: list[dict[str, object]] = []
     if probe is not None:
         entries.append({"stage": "environment-probe", "result": probe})
-    entries.extend({"stage": "project-file-check", "result": result} for result in checks)
+    entries.extend(
+        {"stage": "project-file-check", "result": result} for result in checks
+    )
     entries.append(
-        {"stage": failed_stage, "result": "fail", "command": "make bootstrap", "diagnostics": ""}
+        {
+            "stage": failed_stage,
+            "result": "fail",
+            "command": "make bootstrap",
+            "diagnostics": "",
+        }
     )
     stages: dict[str, object] = {
         "failed_stage": failed_stage,
@@ -102,18 +111,22 @@ def test_a_broken_invariant_names_the_implementation_in_its_remedy() -> None:
 
 
 def test_the_evidence_constructors_fix_the_method() -> None:
-    assert failure_domains.structured(FailureDomain.TOOLING, "tooling_blocker") == Failure(
-        FailureDomain.TOOLING, "structured", "tooling_blocker", "report"
-    )
+    assert failure_domains.structured(
+        FailureDomain.TOOLING, "tooling_blocker"
+    ) == Failure(FailureDomain.TOOLING, "structured", "tooling_blocker", "report")
     assert failure_domains.approver(
         FailureDomain.CODE_TEST, "--reason-category code", "policy:auto"
-    ) == Failure(FailureDomain.CODE_TEST, "approver", "--reason-category code", "policy:auto")
+    ) == Failure(
+        FailureDomain.CODE_TEST, "approver", "--reason-category code", "policy:auto"
+    )
     assert failure_domains.unrecognised("x", "report") == Failure(
         FailureDomain.UNKNOWN, "fallback", "x", "report"
     )
 
 
-@pytest.mark.parametrize(("matched", "source"), [("", "report"), ("x", ""), ("  ", "r")])
+@pytest.mark.parametrize(
+    ("matched", "source"), [("", "report"), ("x", ""), ("  ", "r")]
+)
 def test_evidence_is_never_empty(matched: str, source: str) -> None:
     with pytest.raises(ValueError):
         Failure(FailureDomain.POLICY, "structured", matched, source)
@@ -134,7 +147,9 @@ def test_a_runtime_error_without_a_usable_domain_is_unknown(domain: object) -> N
 
 @pytest.mark.parametrize("domain", [str(d) for d in FailureDomain if d != "unknown"])
 def test_a_runtime_error_domain_is_structured_evidence(domain: str) -> None:
-    error = runtime_client.RuntimeClientError("internal", "m", remedy="r", domain=domain)
+    error = runtime_client.RuntimeClientError(
+        "internal", "m", remedy="r", domain=domain
+    )
 
     failure = failure_domains.of_runtime_error(error)
 
@@ -171,9 +186,14 @@ def test_a_structured_runtime_failure_category_names_its_domain(
 
 
 def test_a_runtime_failure_text_is_a_heuristic_and_never_a_code_defect() -> None:
-    failure = failure_domains.of_runtime_failure({"error": "HTTP 429 from the provider"})
+    failure = failure_domains.of_runtime_failure(
+        {"error": "HTTP 429 from the provider"}
+    )
 
-    assert (failure.domain, failure.method) == (FailureDomain.INFRASTRUCTURE, "heuristic")
+    assert (failure.domain, failure.method) == (
+        FailureDomain.INFRASTRUCTURE,
+        "heuristic",
+    )
 
 
 @pytest.mark.parametrize(
@@ -217,13 +237,21 @@ def test_a_startup_classification_names_its_domain(
 
 def test_a_startup_runtime_failure_keeps_its_own_category_domain() -> None:
     failure = failure_domains.of_startup(
-        "timeout", {"method": "structured", "category": "timeout", "field": "kind", "value": "timeout"}
+        "timeout",
+        {
+            "method": "structured",
+            "category": "timeout",
+            "field": "kind",
+            "value": "timeout",
+        },
     )
 
     assert (failure.domain, failure.method) == (FailureDomain.TIMEOUT, "structured")
 
 
-def test_qa_preparation_failed_on_a_confirmed_environment_is_environment_preparation() -> None:
+def test_qa_preparation_failed_on_a_confirmed_environment_is_environment_preparation() -> (
+    None
+):
     failure = failure_domains.of_qa_stages(_stages())
 
     assert failure is not None
@@ -235,7 +263,9 @@ def test_qa_preparation_failed_on_a_confirmed_environment_is_environment_prepara
 
 
 def test_qa_preparation_on_a_confirmed_project_defect_is_code_test() -> None:
-    failure = failure_domains.of_qa_stages(_stages(category="project-defect", probe=None))
+    failure = failure_domains.of_qa_stages(
+        _stages(category="project-defect", probe=None)
+    )
 
     assert failure is not None
     assert (failure.domain, failure.method) == (FailureDomain.CODE_TEST, "structured")
@@ -255,14 +285,18 @@ def test_qa_preparation_on_a_confirmed_project_defect_is_code_test() -> None:
         _stages(category="something-new", probe=None),
     ],
 )
-def test_qa_preparation_without_independent_proof_is_unknown(stages: dict[str, object]) -> None:
+def test_qa_preparation_without_independent_proof_is_unknown(
+    stages: dict[str, object],
+) -> None:
     failure = failure_domains.of_qa_stages(stages)
 
     assert failure is not None
     assert (failure.domain, failure.method) == (FailureDomain.UNKNOWN, "fallback")
 
 
-@pytest.mark.parametrize("category", ["infrastructure", "unknown", None, "something-new"])
+@pytest.mark.parametrize(
+    "category", ["infrastructure", "unknown", None, "something-new"]
+)
 def test_the_independent_facts_decide_whatever_category_the_runner_named(
     category: str | None,
 ) -> None:
@@ -297,7 +331,9 @@ def test_a_missing_or_contradicting_fact_keeps_the_offline_failure_unknown(
 
 
 def test_a_failed_gate_after_green_preparation_is_code_test() -> None:
-    failure = failure_domains.of_qa_stages(_stages(failed_stage="gate", started="started"))
+    failure = failure_domains.of_qa_stages(
+        _stages(failed_stage="gate", started="started")
+    )
 
     assert failure is not None
     assert (failure.domain, failure.method) == (FailureDomain.CODE_TEST, "structured")
@@ -326,7 +362,9 @@ def test_a_failed_gate_with_an_environment_sign_is_environment_preparation(
     )
 
 
-def _with_domain(stages: dict[str, object], domain: str = "tooling") -> dict[str, object]:
+def _with_domain(
+    stages: dict[str, object], domain: str = "tooling"
+) -> dict[str, object]:
     stages["stages"][-1]["domain"] = domain  # type: ignore[index]
     return stages
 
@@ -340,9 +378,14 @@ def _with_domain(stages: dict[str, object], domain: str = "tooling") -> dict[str
         (_stages(), "blocked"),
         (_stages(category="unknown", probe=None, checks=()), "blocked"),
         (_with_domain(_stages(failed_stage="gate", started="started")), "blocked"),
-        (_with_domain(_stages(failed_stage="gate", started="started"), "timeout"), "blocked"),
         (
-            _with_domain(_stages(category="project-defect", probe=None, checks=("fail",))),
+            _with_domain(_stages(failed_stage="gate", started="started"), "timeout"),
+            "blocked",
+        ),
+        (
+            _with_domain(
+                _stages(category="project-defect", probe=None, checks=("fail",))
+            ),
             "blocked",
         ),
     ],
@@ -353,7 +396,9 @@ def test_the_qa_report_outcome_follows_the_failing_stage_and_its_runtime_domain(
     assert failure_domains.qa_report_outcome(stages) == outcome
 
 
-@pytest.mark.parametrize("stages", [None, {}, "x", {"failed_stage": None}, {"failed_stage": "other"}])
+@pytest.mark.parametrize(
+    "stages", [None, {}, "x", {"failed_stage": None}, {"failed_stage": "other"}]
+)
 def test_a_report_without_a_failed_qa_stage_has_no_qa_failure(stages: object) -> None:
     assert failure_domains.of_qa_stages(stages) is None
 
@@ -364,12 +409,18 @@ def test_a_report_without_a_failed_qa_stage_has_no_qa_failure(stages: object) ->
         None,
         {},
         {"failed_stage": "preparation"},
-        {"failed_stage": "preparation", "code_checks_started": "not_started", "stages": "x"},
+        {
+            "failed_stage": "preparation",
+            "code_checks_started": "not_started",
+            "stages": "x",
+        },
         _stages(category="Infrastructure"),
         _stages(category=["infrastructure"]),  # type: ignore[arg-type]
     ],
 )
-def test_no_qa_input_without_structural_proof_ever_yields_code_test(stages: object) -> None:
+def test_no_qa_input_without_structural_proof_ever_yields_code_test(
+    stages: object,
+) -> None:
     failure = failure_domains.of_qa_stages(stages)
 
     assert failure is None or failure.domain != FailureDomain.CODE_TEST
@@ -395,7 +446,10 @@ _DISPATCH = {
         (
             {
                 "state": "blocked",
-                "runtime_failure": {"kind": "runtime-unavailable", "worker_started": False},
+                "runtime_failure": {
+                    "kind": "runtime-unavailable",
+                    "worker_started": False,
+                },
             },
             "runtime-unavailable",
             "infrastructure",
@@ -437,19 +491,25 @@ def _route(
     explicit_by: str = "approver",
     pressure_recorded: bool = False,
 ) -> dict[str, object]:
-    return cast(dict[str, object], decisions._retry_routing(
-        stage,
-        report,
-        dispatch_candidate="a" * 40,
-        current_candidate="a" * 40,
-        explicit_category=explicit_category,
-        explicit_by=explicit_by,
-        pressure_recorded=pressure_recorded,
-    ))
+    return cast(
+        dict[str, object],
+        decisions._retry_routing(
+            stage,
+            report,
+            dispatch_candidate="a" * 40,
+            current_candidate="a" * 40,
+            explicit_category=explicit_category,
+            explicit_by=explicit_by,
+            pressure_recorded=pressure_recorded,
+        ),
+    )
 
 
 def test_a_review_finding_is_a_structured_code_defect() -> None:
-    review = {**_CLEAN_REVIEW, "standards": {"severity": "error", "findings": [{"id": 1}]}}
+    review = {
+        **_CLEAN_REVIEW,
+        "standards": {"severity": "error", "findings": [{"id": 1}]},
+    }
 
     routing = _route("code-review", {"outcome": "completed", "review": review})
 
@@ -513,7 +573,10 @@ def test_a_text_that_mentions_a_code_defect_proves_nothing() -> None:
     report = {
         "outcome": "blocked",
         "checks_run": [],
-        "blockers": {"status": "present", "details": "unit tests failed: assertion error"},
+        "blockers": {
+            "status": "present",
+            "details": "unit tests failed: assertion error",
+        },
         "output": "the tests failed",
     }
 
@@ -526,7 +589,8 @@ def test_a_tooling_blocker_is_a_structured_tooling_failure() -> None:
     blocker = {"tool": "hook", "command": "git commit", "message": "blocked"}
 
     routing = _route(
-        "developer", {"outcome": "blocked", "checks_run": [], "tooling_blocker": blocker}
+        "developer",
+        {"outcome": "blocked", "checks_run": [], "tooling_blocker": blocker},
     )
 
     assert routing["failure"]["domain"] == "tooling"  # type: ignore[index]
@@ -566,10 +630,12 @@ def test_a_classifier_hint_of_a_block_bypass_is_no_approver_evidence() -> None:
     }
 
 
-def test_the_playbook_says_a_rebase_fix_forward_spends_the_budget_only_for_code_test() -> None:
-    playbook = (Path(__file__).resolve().parents[2] / "harness/orchestration/playbook.md").read_text(
-        encoding="utf-8"
-    )
+def test_the_playbook_says_a_rebase_fix_forward_spends_the_budget_only_for_code_test() -> (
+    None
+):
+    playbook = (
+        Path(__file__).resolve().parents[2] / "harness/orchestration/playbook.md"
+    ).read_text(encoding="utf-8")
     start = playbook.index("the route is `rebase-fix-forward`:")
     paragraph = playbook[start : playbook.index("The decision only proposes", start)]
 
@@ -581,7 +647,10 @@ def test_context_pressure_needs_its_critical_observation() -> None:
 
     named = _route("developer", report, explicit_category="context-pressure")
     observed = _route(
-        "developer", report, explicit_category="context-pressure", pressure_recorded=True
+        "developer",
+        report,
+        explicit_category="context-pressure",
+        pressure_recorded=True,
     )
 
     assert named["failure"]["domain"] == "unknown"  # type: ignore[index]
@@ -614,7 +683,12 @@ def test_a_blocked_qa_report_with_a_runtime_stage_domain_reruns_the_same_candida
             "failed_stage": "gate",
             "code_checks_started": "started",
             "stages": [
-                {"stage": "gate", "command": "make lint", "result": "pass", "exit_code": 0},
+                {
+                    "stage": "gate",
+                    "command": "make lint",
+                    "result": "pass",
+                    "exit_code": 0,
+                },
                 {
                     "stage": "gate",
                     "command": "cargo test",
@@ -710,7 +784,9 @@ def test_an_approver_naming_a_developer_category_proves_the_defect(
     assert routing["failure"]["method"] == "approver"  # type: ignore[index]
 
 
-def test_a_blocked_developer_with_no_evidence_retries_the_developer_as_unknown() -> None:
+def test_a_blocked_developer_with_no_evidence_retries_the_developer_as_unknown() -> (
+    None
+):
     routing = _route("developer", _UNPROVEN["no evidence"])
 
     assert routing["route"] == "developer-retry"
@@ -730,7 +806,12 @@ def _retry(domain: str | None, route: str = "developer-retry") -> JsonObject:
     routing: JsonObject = {"route": route}
     if domain is not None:
         method = "fallback" if domain == "unknown" else "structured"
-        routing["failure"] = {"domain": domain, "method": method, "matched": "m", "source": "s"}
+        routing["failure"] = {
+            "domain": domain,
+            "method": method,
+            "matched": "m",
+            "source": "s",
+        }
     return routing
 
 
@@ -746,7 +827,9 @@ def test_a_decision_recorded_before_failure_domains_still_spends_the_budget() ->
 
 
 def test_many_non_code_retries_never_exhaust_the_budget() -> None:
-    batch = _batch_with(*(_retry("infrastructure") for _ in range(5)), _retry("unknown"))
+    batch = _batch_with(
+        *(_retry("infrastructure") for _ in range(5)), _retry("unknown")
+    )
 
     assert decisions._developer_retry_count(batch) == 0
     assert not decisions._developer_retry_budget_exhausted(
@@ -755,7 +838,9 @@ def test_many_non_code_retries_never_exhaust_the_budget() -> None:
 
 
 _PROVEN_NOT_CODE = [
-    d for d in FailureDomain if d not in {FailureDomain.CODE_TEST, FailureDomain.UNKNOWN}
+    d
+    for d in FailureDomain
+    if d not in {FailureDomain.CODE_TEST, FailureDomain.UNKNOWN}
 ]
 
 
@@ -763,9 +848,16 @@ _PROVEN_NOT_CODE = [
 def test_the_auto_policy_stops_on_the_budget_only_for_a_code_test_retry(
     domain: FailureDomain,
 ) -> None:
-    routing = {**_retry(str(domain)), "next_action": "developer-retry", "reason_category": "code"}
+    routing = {
+        **_retry(str(domain)),
+        "next_action": "developer-retry",
+        "reason_category": "code",
+    }
 
-    assert auto_policy.finish(routing, None, budget_exhausted=True, bug_ticket=None) is None
+    assert (
+        auto_policy.finish(routing, None, budget_exhausted=True, bug_ticket=None)
+        is None
+    )
 
 
 def test_the_auto_policy_never_retries_a_developer_for_an_unknown_domain() -> None:
@@ -791,18 +883,27 @@ def test_the_auto_policy_still_runs_a_narrowed_retry_whose_domain_is_unknown() -
         "reason_category": None,
     }
 
-    assert auto_policy.finish(routing, None, budget_exhausted=False, bug_ticket=None) is None
+    assert (
+        auto_policy.finish(routing, None, budget_exhausted=False, bug_ticket=None)
+        is None
+    )
 
 
 def test_the_auto_policy_keeps_the_failure_domain_of_an_unproven_refusal() -> None:
-    failure = failure_domains.unrecognised("no structured evidence classifies the cause", "report")
+    failure = failure_domains.unrecognised(
+        "no structured evidence classifies the cause", "report"
+    )
     refusal = decisions.UnprovenFailureError("m", remedy="r", failure=failure)
 
     stop = auto_policy.finish(None, refusal, budget_exhausted=False, bug_ticket=None)
 
     assert stop is not None
     assert (stop.category, stop.reason) == ("no-automatic-route", "unknown-reason")
-    assert stop.evidence == {"refused": "m", "remedy": "r", "failure": failure.to_json()}
+    assert stop.evidence == {
+        "refused": "m",
+        "remedy": "r",
+        "failure": failure.to_json(),
+    }
 
 
 def test_another_refusal_stays_an_abandon_dead_end() -> None:
@@ -817,15 +918,28 @@ def test_the_budget_predicate_is_one_for_batch_decide_and_the_auto_policy() -> N
     def routing(action: str, route: str, domain: str | None) -> JsonObject:
         return {**_retry(domain, route=route), "next_action": action}
 
-    assert decisions.spends_developer_budget(routing("developer-retry", "developer-retry", "code_test"))
-    assert decisions.spends_developer_budget(routing("developer-retry", "fix-forward", None))
-    assert not decisions.spends_developer_budget(routing("developer-retry", "tooling-retry", "code_test"))
-    assert not decisions.spends_developer_budget(routing("developer-retry", "developer-retry", "unknown"))
-    assert not decisions.spends_developer_budget(routing("qa", "same-candidate-rerun", "code_test"))
+    assert decisions.spends_developer_budget(
+        routing("developer-retry", "developer-retry", "code_test")
+    )
+    assert decisions.spends_developer_budget(
+        routing("developer-retry", "fix-forward", None)
+    )
+    assert not decisions.spends_developer_budget(
+        routing("developer-retry", "tooling-retry", "code_test")
+    )
+    assert not decisions.spends_developer_budget(
+        routing("developer-retry", "developer-retry", "unknown")
+    )
+    assert not decisions.spends_developer_budget(
+        routing("qa", "same-candidate-rerun", "code_test")
+    )
 
 
 def test_a_classifier_hint_never_replaces_a_structured_code_defect() -> None:
-    review = {**_CLEAN_REVIEW, "standards": {"severity": "error", "findings": [{"id": 1}]}}
+    review = {
+        **_CLEAN_REVIEW,
+        "standards": {"severity": "error", "findings": [{"id": 1}]},
+    }
 
     for hint in ("code", "requirements"):
         routing = _route(
@@ -844,8 +958,14 @@ def test_a_classifier_hint_never_replaces_a_structured_code_defect() -> None:
         }
 
 
-def test_a_resolver_reporting_the_tickets_own_defect_is_a_structured_code_defect() -> None:
-    report = {"outcome": "blocked", "checks_run": [], "resolver": {"cause": "task-defect"}}
+def test_a_resolver_reporting_the_tickets_own_defect_is_a_structured_code_defect() -> (
+    None
+):
+    report = {
+        "outcome": "blocked",
+        "checks_run": [],
+        "resolver": {"cause": "task-defect"},
+    }
 
     routing = _route("conflict-resolver", report)
 
@@ -859,14 +979,18 @@ def test_a_resolver_reporting_the_tickets_own_defect_is_a_structured_code_defect
     assert decisions.spends_developer_budget(routing)
 
 
-def test_the_recovery_table_row_of_a_qa_preparation_follows_the_stages_not_the_runner_category() -> None:
-    playbook = (Path(__file__).resolve().parents[2] / "harness/orchestration/playbook.md").read_text(
-        encoding="utf-8"
-    )
+def test_the_recovery_table_row_of_a_qa_preparation_follows_the_stages_not_the_runner_category() -> (
+    None
+):
+    playbook = (
+        Path(__file__).resolve().parents[2] / "harness/orchestration/playbook.md"
+    ).read_text(encoding="utf-8")
     [row] = [
         line
         for line in playbook.splitlines()
-        if line.startswith("| A qa report is `blocked` because its `qa_stages` show a failed preparation")
+        if line.startswith(
+            "| A qa report is `blocked` because its `qa_stages` show a failed preparation"
+        )
     ]
 
     assert "`environment_preparation`" in row

@@ -543,9 +543,7 @@ class OrchestrationScreen(ConsoleShell):
 
     def _on_orchestration_events(self, events: list[dict[str, object]]) -> None:
         if events:
-            call_from_worker(
-                self, lambda: self._start_reload(preserve_selection=True)
-            )
+            call_from_worker(self, lambda: self._start_reload(preserve_selection=True))
 
     def action_refresh(self) -> None:
         self._start_reload(preserve_selection=True)

@@ -158,7 +158,9 @@ def _plan_from(value: object) -> CleanupPlan:
     )
 
 
-def summarize(plan: CleanupPlan, cache: dict[Path, Size] | None = None) -> CleanupSummary:
+def summarize(
+    plan: CleanupPlan, cache: dict[Path, Size] | None = None
+) -> CleanupSummary:
     summary = CleanupSummary(plan)
     root = Path(plan["root"])
     for item in plan["remove"]:
@@ -218,7 +220,9 @@ class MaintenanceView:
             hard=CleanupSummary.from_payload(found["hard"]),
             worktrees=[_worktree_from(item) for item in _list(found["worktrees"])],
             worktree_error=_str(found["worktree_error"]),
-            tree_sizes=dict(_tree_size_from(item) for item in _list(found["tree_sizes"])),
+            tree_sizes=dict(
+                _tree_size_from(item) for item in _list(found["tree_sizes"])
+            ),
         )
 
 

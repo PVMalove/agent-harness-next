@@ -49,9 +49,7 @@ def check_operation(survey: Survey) -> None:
             elif state is not None and (
                 state not in execution_reaction.UNSETTLED_EXECUTION_STATES
             ):
-                check.detail = (
-                    "an ended execution: resume applies the reaction of the observed exit"
-                )
+                check.detail = "an ended execution: resume applies the reaction of the observed exit"
                 check.set("pending")
     except HarnessError as exc:
         check.add(RecoveryDiagnostic.from_error("operation", exc), status="refused")

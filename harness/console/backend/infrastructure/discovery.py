@@ -26,6 +26,7 @@ class DiscoveryBusyError(RuntimeError):
 
 
 if sys.platform == "win32":
+
     class _WindowsSecurity:
         """Own Win32 token/descriptor allocations until secure file creation completes."""
 

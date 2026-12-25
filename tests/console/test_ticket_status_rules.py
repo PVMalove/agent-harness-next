@@ -57,7 +57,9 @@ def test_every_pair_of_columns_has_one_rule(source: str, target: str) -> None:
 
 
 def test_backlog_to_ready_is_refused_while_a_blocker_is_open() -> None:
-    move = decide(MoveFacts("backlog", open_blockers=("#3", "#7")), "ready", strict=True)
+    move = decide(
+        MoveFacts("backlog", open_blockers=("#3", "#7")), "ready", strict=True
+    )
     assert move == Move("ready", False, "open_blockers", blockers=("#3", "#7"))
 
 
@@ -100,7 +102,8 @@ def test_each_writable_column_has_one_status_label() -> None:
 
 def test_relabel_removes_every_other_status_label_and_adds_the_target() -> None:
     remove, add = relabel(
-        ("type::feature", "status::ready", "status::blocked", "priority::p1"), "progress"
+        ("type::feature", "status::ready", "status::blocked", "priority::p1"),
+        "progress",
     )
     assert remove == ("status::ready", "status::blocked")
     assert add == "status::in-progress"

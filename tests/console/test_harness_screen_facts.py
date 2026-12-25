@@ -21,9 +21,13 @@ def test_a_runtime_that_answers_is_online_with_its_revision(tmp_path: Path) -> N
     assert status == {"state": "online", "revision": 42, "reason": ""}
 
 
-def test_a_runtime_that_does_not_answer_is_offline_with_the_reason(tmp_path: Path) -> None:
+def test_a_runtime_that_does_not_answer_is_offline_with_the_reason(
+    tmp_path: Path,
+) -> None:
     def refuse() -> int | None:
-        raise RuntimeClientError("runtime_unavailable", "no socket", remedy="start it", domain="transport")
+        raise RuntimeClientError(
+            "runtime_unavailable", "no socket", remedy="start it", domain="transport"
+        )
 
     status = screen_facts.runtime_status(tmp_path, read=refuse)
     assert status == {
@@ -33,7 +37,9 @@ def test_a_runtime_that_does_not_answer_is_offline_with_the_reason(tmp_path: Pat
     }
 
 
-def test_the_real_probe_of_a_project_without_a_runtime_is_offline(tmp_path: Path) -> None:
+def test_the_real_probe_of_a_project_without_a_runtime_is_offline(
+    tmp_path: Path,
+) -> None:
     status = screen_facts.runtime_status(tmp_path)
     assert status["state"] == "offline"
     assert status["revision"] is None
@@ -45,10 +51,26 @@ def _which(found: set[str]) -> Callable[[str], str | None]:
 
 
 ADAPTERS: list[dict[str, object]] = [
-    {"path": ".harness/adapters/claude_worker.py", "status": "current", "problem": None},
-    {"path": ".harness/adapters/codex_worker.py", "status": "outdated", "problem": None},
-    {"path": ".harness/adapters/gemini_worker.py", "status": "current", "problem": None},
-    {"path": ".harness/adapters/antigravity_worker.py", "status": "current", "problem": None},
+    {
+        "path": ".harness/adapters/claude_worker.py",
+        "status": "current",
+        "problem": None,
+    },
+    {
+        "path": ".harness/adapters/codex_worker.py",
+        "status": "outdated",
+        "problem": None,
+    },
+    {
+        "path": ".harness/adapters/gemini_worker.py",
+        "status": "current",
+        "problem": None,
+    },
+    {
+        "path": ".harness/adapters/antigravity_worker.py",
+        "status": "current",
+        "problem": None,
+    },
 ]
 GITHUB = ProjectTracker("github", "github.com", "owner/repo", "config")
 
@@ -58,11 +80,41 @@ def test_claude_code_codex_and_the_tracker_are_the_three_adapters() -> None:
         ADAPTERS, GITHUB, which=_which({"claude", "agy", "gh"})
     )
     assert facts == [
-        {"name": "Claude Code", "kind": "runtime", "status": "current", "cli": True, "detail": ".harness/adapters/claude_worker.py"},
-        {"name": "Codex", "kind": "runtime", "status": "outdated", "cli": False, "detail": ".harness/adapters/codex_worker.py"},
-        {"name": "Gemini", "kind": "runtime", "status": "current", "cli": False, "detail": ".harness/adapters/gemini_worker.py"},
-        {"name": "Antigravity", "kind": "runtime", "status": "current", "cli": True, "detail": ".harness/adapters/antigravity_worker.py"},
-        {"name": "GitHub", "kind": "tracker", "status": "current", "cli": True, "detail": "github.com/owner/repo"},
+        {
+            "name": "Claude Code",
+            "kind": "runtime",
+            "status": "current",
+            "cli": True,
+            "detail": ".harness/adapters/claude_worker.py",
+        },
+        {
+            "name": "Codex",
+            "kind": "runtime",
+            "status": "outdated",
+            "cli": False,
+            "detail": ".harness/adapters/codex_worker.py",
+        },
+        {
+            "name": "Gemini",
+            "kind": "runtime",
+            "status": "current",
+            "cli": False,
+            "detail": ".harness/adapters/gemini_worker.py",
+        },
+        {
+            "name": "Antigravity",
+            "kind": "runtime",
+            "status": "current",
+            "cli": True,
+            "detail": ".harness/adapters/antigravity_worker.py",
+        },
+        {
+            "name": "GitHub",
+            "kind": "tracker",
+            "status": "current",
+            "cli": True,
+            "detail": "github.com/owner/repo",
+        },
     ]
 
 
@@ -91,8 +143,16 @@ def test_harness_facts_carry_the_runtime_status_and_the_adapters(
 ) -> None:
     monkeypatch.setattr(screen_facts, "container_facts", lambda repo: {})
     monkeypatch.setattr(console_data, "drift_report", lambda repo: None)
-    monkeypatch.setattr(screen_facts, "resolve_project_tracker", lambda repo: type("R", (), {"effective": GITHUB})())
-    monkeypatch.setattr(screen_facts, "runtime_status", lambda repo: {"state": "online", "revision": 7, "reason": ""})
+    monkeypatch.setattr(
+        screen_facts,
+        "resolve_project_tracker",
+        lambda repo: type("R", (), {"effective": GITHUB})(),
+    )
+    monkeypatch.setattr(
+        screen_facts,
+        "runtime_status",
+        lambda repo: {"state": "online", "revision": 7, "reason": ""},
+    )
     facts = screen_facts.harness_facts(tmp_path)
     assert facts["runtime"] == {"state": "online", "revision": 7, "reason": ""}
     integrations = facts["integrations"]
@@ -127,7 +187,11 @@ def test_integrations_checks_local_bin_via_which_cli(
 def _harness_without_side_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(screen_facts, "container_facts", lambda repo: {})
     monkeypatch.setattr(console_data, "drift_report", lambda repo: None)
-    monkeypatch.setattr(screen_facts, "resolve_project_tracker", lambda repo: type("R", (), {"effective": GITHUB})())
+    monkeypatch.setattr(
+        screen_facts,
+        "resolve_project_tracker",
+        lambda repo: type("R", (), {"effective": GITHUB})(),
+    )
 
 
 def test_a_cold_runtime_store_snapshot_waits_for_one_probe_only(
@@ -136,7 +200,9 @@ def test_a_cold_runtime_store_snapshot_waits_for_one_probe_only(
     _harness_without_side_reads(monkeypatch)
     reason = "runtime не отвечает (runtime_unavailable)"
     monkeypatch.setattr(
-        screen_facts, "store_facts", lambda repo: StoreFacts("runtime-store", 4, "g", None, reason=reason)
+        screen_facts,
+        "store_facts",
+        lambda repo: StoreFacts("runtime-store", 4, "g", None, reason=reason),
     )
 
     def second_probe(repo: Path) -> dict[str, object]:
@@ -151,7 +217,13 @@ def test_a_cold_runtime_store_snapshot_waits_for_one_probe_only(
     "store",
     [
         StoreFacts("runtime-store", 4, "g", 11, reason=""),
-        StoreFacts("runtime-store", 4, "g", None, reason="runtime не сообщил число записей аудита"),
+        StoreFacts(
+            "runtime-store",
+            4,
+            "g",
+            None,
+            reason="runtime не сообщил число записей аудита",
+        ),
         StoreFacts("file-ledger", 3, "g", 2),
     ],
 )
@@ -160,13 +232,24 @@ def test_the_runtime_is_probed_when_the_store_read_did_not_wait_for_it(
 ) -> None:
     _harness_without_side_reads(monkeypatch)
     monkeypatch.setattr(screen_facts, "store_facts", lambda repo: store)
-    monkeypatch.setattr(screen_facts, "runtime_status", lambda repo: {"state": "online", "revision": 9, "reason": ""})
-    assert screen_facts.harness_facts(tmp_path)["runtime"] == {"state": "online", "revision": 9, "reason": ""}
+    monkeypatch.setattr(
+        screen_facts,
+        "runtime_status",
+        lambda repo: {"state": "online", "revision": 9, "reason": ""},
+    )
+    assert screen_facts.harness_facts(tmp_path)["runtime"] == {
+        "state": "online",
+        "revision": 9,
+        "reason": "",
+    }
 
 
 @pytest.mark.parametrize(
     ("collect", "loader"),
-    [("collect_ledger", "load_ledger_view"), ("collect_ledger_online", "load_reports_view")],
+    [
+        ("collect_ledger", "load_ledger_view"),
+        ("collect_ledger_online", "load_reports_view"),
+    ],
 )
 def test_the_ledger_batches_carry_the_ticket_titles_known_so_far(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collect: str, loader: str
@@ -174,7 +257,10 @@ def test_the_ledger_batches_carry_the_ticket_titles_known_so_far(
     from harness.console.backend.infrastructure.home_facts import TicketTitles
 
     view = LedgerView(
-        batches=[BatchSummary("b-1", "#1", "active", "t"), BatchSummary("b-2", "#2", "active", "t")]
+        batches=[
+            BatchSummary("b-1", "#1", "active", "t"),
+            BatchSummary("b-2", "#2", "active", "t"),
+        ]
     )
     monkeypatch.setattr(screen_facts, loader, lambda repo: view)
     asked: list[tuple[str, ...]] = []

@@ -38,7 +38,9 @@ class _Refuse:
         self.remedy = remedy
 
     def __call__(self, *args: object, **kwargs: object) -> RuntimeReply:
-        raise RuntimeClientError(self.code, "refused", remedy=self.remedy, domain="infrastructure")
+        raise RuntimeClientError(
+            self.code, "refused", remedy=self.remedy, domain="infrastructure"
+        )
 
 
 def test_a_runtime_that_answers_is_ok_with_its_pid_version_and_protocol(
@@ -72,7 +74,9 @@ def test_a_runtime_that_does_not_answer_fails_with_the_serve_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     context = _context(tmp_path, store=True)
-    monkeypatch.setattr(RuntimeClient, "call", _Refuse("runtime_unavailable", "start it"))
+    monkeypatch.setattr(
+        RuntimeClient, "call", _Refuse("runtime_unavailable", "start it")
+    )
 
     result = checks.check_runtime(context)
     summary = checks.check_ledger_summary(context)
@@ -102,7 +106,9 @@ def test_a_file_ledger_skips_the_runtime_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     context = _context(tmp_path, store=False)
-    monkeypatch.setattr(RuntimeClient, "call", _Refuse("runtime_unavailable", "start it"))
+    monkeypatch.setattr(
+        RuntimeClient, "call", _Refuse("runtime_unavailable", "start it")
+    )
 
     assert checks.check_runtime(context).status == "skipped"
 

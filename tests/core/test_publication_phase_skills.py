@@ -24,7 +24,10 @@ def test_engineering_suite_ships_the_pr_references() -> None:
     files = package_files(["engineering-suite"])
     for name in ("integration-route", "release"):
         relative = f"to-pull-requests/references/{name}.md"
-        assert files[f".harness/skills/{relative}"] == (ENGINEERING / relative).read_bytes()
+        assert (
+            files[f".harness/skills/{relative}"]
+            == (ENGINEERING / relative).read_bytes()
+        )
 
 
 def test_release_mode_closes_the_epic_and_leaves_the_changelog_alone() -> None:
@@ -87,11 +90,16 @@ def test_release_confirmation_only_covers_the_tested_sha() -> None:
 
 def test_git_workflow_names_the_release_step_and_runs_qa_before_confirmation() -> None:
     text = _text(INSTRUCTIONS / "git-workflow.md")
-    assert "**Integration PR (integration/* → base_branch or another integration/*):**" in text
+    assert (
+        "**Integration PR (integration/* → base_branch or another integration/*):**"
+        in text
+    )
     assert "`pr::integration`" in text
     assert "needed for the next epic" in text
     assert "`/to-pull-requests --release <epic>`" in text
-    assert text.index("run the `qa-gate` skill") < text.index("**Confirm before opening:**")
+    assert text.index("run the `qa-gate` skill") < text.index(
+        "**Confirm before opening:**"
+    )
 
 
 def test_pr_metadata_follows_the_git_workflow_rule() -> None:
@@ -118,7 +126,10 @@ def test_pr_body_reads_the_ticket_and_the_verification_evidence() -> None:
 
 
 def test_completion_report_has_one_source_in_the_memory_format() -> None:
-    assert "`## Completion report` format of `.harness/instructions/project-memory.md`" in _text(PR_SKILL)
+    assert (
+        "`## Completion report` format of `.harness/instructions/project-memory.md`"
+        in _text(PR_SKILL)
+    )
     guide = _text(ENGINEERING / "to-guide/references/guide-template.md")
     assert "`/to-pull-requests` step 6" in guide
     assert "gh issue comment" not in guide
@@ -132,8 +143,12 @@ def test_guide_hands_the_pr_and_the_closure_to_to_pull_requests() -> None:
         assert copy not in guide, copy
 
 
-TICKET_PR_GITHUB = "--title '<title>' --label pr::ticket --label <type-label> --body-file <path>`"
-TICKET_PR_GITLAB = "-f title='<title>' -f labels='pr::ticket,<type-label>' -F description=@<path>`"
+TICKET_PR_GITHUB = (
+    "--title '<title>' --label pr::ticket --label <type-label> --body-file <path>`"
+)
+TICKET_PR_GITLAB = (
+    "-f title='<title>' -f labels='pr::ticket,<type-label>' -F description=@<path>`"
+)
 
 
 def _step(path: Path, number: int) -> str:
@@ -196,7 +211,9 @@ def test_delivery_stats_states_when_to_call_it() -> None:
 
 
 TICKET_FOOTER = "`.harness/instructions/git-workflow.md` §2 step 6 → Ticket footer"
-CLOSE_AFTER_MERGE = "`.harness/instructions/git-workflow.md` §2 step 7 → Close the ticket after merge"
+CLOSE_AFTER_MERGE = (
+    "`.harness/instructions/git-workflow.md` §2 step 7 → Close the ticket after merge"
+)
 
 
 def test_publication_skills_reference_the_footer_and_closure_contract() -> None:
@@ -222,7 +239,9 @@ def test_artifacts_procedure_is_its_own_section() -> None:
     assert headings.index("## Task artifacts and scratchpads") < headings.index(
         "## Local runtime storage"
     )
-    procedure = _section(INSTRUCTIONS / "artifacts.md", "Task artifacts and scratchpads")
+    procedure = _section(
+        INSTRUCTIONS / "artifacts.md", "Task artifacts and scratchpads"
+    )
     assert "docs/tasks/" in procedure
     assert "harness cleanup" not in procedure
 
@@ -240,7 +259,9 @@ INTEGRATION_PR_GITLAB = (
 
 def test_integration_pr_targets_base_or_another_integration_branch() -> None:
     """#1027: `--target` picks `base_branch` or another `integration/*` branch."""
-    resolve = _section(REFERENCES / "release.md", "1. Resolve the epic and the branches")
+    resolve = _section(
+        REFERENCES / "release.md", "1. Resolve the epic and the branches"
+    )
     assert "`--target <branch>`" in resolve
     assert "`base_branch`" in resolve
     assert "an `integration/*` branch other than `<integration-branch>`" in resolve
@@ -273,7 +294,10 @@ def test_integration_pr_footer_closes_the_epic_only_into_base_branch() -> None:
 def test_integration_pr_runs_the_release_gate_where_opted_in() -> None:
     """#1027: an opt-in project also records the pair and asks `integration next` after `/qa-gate`."""
     verify = _section(REFERENCES / "release.md", "3. Verify the integration branch")
-    assert 'integration prepare --ticket "#<epic>" --branch "<integration-branch>"' in verify
+    assert (
+        'integration prepare --ticket "#<epic>" --branch "<integration-branch>"'
+        in verify
+    )
     assert "`--target <target-branch>`" in verify
     assert "`git rev-parse origin/<target-branch>`" in verify
     assert "`confirm-pr`" in verify
@@ -297,7 +321,11 @@ def test_integration_pr_after_merge_marks_the_epic_done_and_keeps_the_branch() -
     assert "leave the epic open and its labels unchanged" in after
     assert "`git worktree remove <path>`" in after
     assert "needed for the next epic" in after
-    for command in ("git push origin --delete", "harness branch-delete", "git branch -d"):
+    for command in (
+        "git push origin --delete",
+        "harness branch-delete",
+        "git branch -d",
+    ):
         assert command not in after, command
 
 
@@ -367,6 +395,7 @@ def test_github_pr_links_ticket_in_development_via_add_close_issue_references() 
 
     workflow_step6 = _step(INSTRUCTIONS / "git-workflow.md", 6)
     assert "addCloseIssueReferences" in workflow_step6
-    assert workflow_step6.index("gh pr create") < workflow_step6.index("addCloseIssueReferences")
+    assert workflow_step6.index("gh pr create") < workflow_step6.index(
+        "addCloseIssueReferences"
+    )
     assert "Related to #<ID>" in workflow_step6
-

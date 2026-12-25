@@ -59,7 +59,9 @@ class CoordinatorQaVerificationTests(CoordinatorRetryRoutingBase):
                 self.assertIn(
                     brief["verification_commands"][0], caught.exception.message
                 )
-                self.assertIn("use one of: fail, not_run, pass ", caught.exception.message)
+                self.assertIn(
+                    "use one of: fail, not_run, pass ", caught.exception.message
+                )
                 self.assertIn("correct the completion report", caught.exception.remedy)
                 self.assertEqual(
                     before,
@@ -72,7 +74,9 @@ class CoordinatorQaVerificationTests(CoordinatorRetryRoutingBase):
         report["checks_run"] = self._checks(brief, "pass")
         submitted = self._submit(brief["dispatch_id"], report)
         self.assertEqual(submitted["state"], "reported")
-        recorded = json.loads(self._stored(submitted["report"]).read_text(encoding="utf-8"))
+        recorded = json.loads(
+            self._stored(submitted["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(recorded["checks_run"], self._checks(brief, "pass"))
 
     def test_manual_accept_rejects_a_legacy_invalid_check_result(self) -> None:
@@ -557,7 +561,9 @@ class CoordinatorQaVerificationTests(CoordinatorRetryRoutingBase):
         for category in (None, "verification-infrastructure"):
             with self.subTest(category=category):
                 preview = self._packet(reason_category=category, retry_role=None)
-                self.assertEqual(preview["route_preview"]["retry"]["route"], "developer-retry")
+                self.assertEqual(
+                    preview["route_preview"]["retry"]["route"], "developer-retry"
+                )
         with self.assertRaisesRegex(coordinator.CoordinatorError, "blocked report"):
             self._decide(
                 self.batch_id,
@@ -800,4 +806,3 @@ class CoordinatorQaVerificationTests(CoordinatorRetryRoutingBase):
             [item["item_id"] for item in self._carried(again["brief"])],
             ["incomplete-item-1"],
         )
-

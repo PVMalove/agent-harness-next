@@ -114,7 +114,9 @@ def format_log_row(entry: Mapping[str, object]) -> Text:
         row.append(" ")
         row.append(role, style=brand.role_color(role))
 
-    source_context = _as_str(entry.get("source_context")) or _as_str(entry.get("source"))
+    source_context = _as_str(entry.get("source_context")) or _as_str(
+        entry.get("source")
+    )
     if source_context:
         row.append(" ")
         row.append(source_context, style=palette["muted"])
@@ -184,7 +186,9 @@ def format_log_details(entry: Mapping[str, object]) -> Text:
         if wrote_line:
             out.append("\n\n")
         out.append("properties:\n", style=f"bold {palette['primary']}")
-        out.append(json.dumps(clean_props, ensure_ascii=False, indent=2, sort_keys=True))
+        out.append(
+            json.dumps(clean_props, ensure_ascii=False, indent=2, sort_keys=True)
+        )
         wrote_line = True
 
     exc_text = extract_exception(entry)
@@ -264,7 +268,15 @@ def _derive_status(entry: Mapping[str, object]) -> str:
                 return "warn"
             if val in {"running", "started", "working", "in_progress", "active"}:
                 return "running"
-            if val in {"ok", "done", "completed", "complete", "passed", "succeeded", "success"}:
+            if val in {
+                "ok",
+                "done",
+                "completed",
+                "complete",
+                "passed",
+                "succeeded",
+                "success",
+            }:
                 return "ok"
     level = _canonical_level(entry.get("level"))
     if level in {"Error", "Fatal"}:
@@ -275,7 +287,11 @@ def _derive_status(entry: Mapping[str, object]) -> str:
 
 
 def _worst_status(current: str, candidate: str) -> str:
-    return candidate if _STAGE_STATUS_RANK.get(candidate, 0) > _STAGE_STATUS_RANK.get(current, 0) else current
+    return (
+        candidate
+        if _STAGE_STATUS_RANK.get(candidate, 0) > _STAGE_STATUS_RANK.get(current, 0)
+        else current
+    )
 
 
 def build_stage_strip(
@@ -317,8 +333,12 @@ def build_stage_strip(
             stage=name,
             status=str(data["status"]),
             count=int(data["count"]),  # type: ignore[call-overload]
-            last_timestamp=data["last_timestamp"] if isinstance(data["last_timestamp"], str) else None,
-            last_message=data["last_message"] if isinstance(data["last_message"], str) else None,
+            last_timestamp=data["last_timestamp"]
+            if isinstance(data["last_timestamp"], str)
+            else None,
+            last_message=data["last_message"]
+            if isinstance(data["last_message"], str)
+            else None,
         )
         for name, data in buckets.items()
     )
@@ -375,7 +395,9 @@ def build_saga_tree(
             batch_id=data["batch_id"] if isinstance(data["batch_id"], str) else None,
             epic_id=data["epic_id"] if isinstance(data["epic_id"], str) else None,
             ticket=data["ticket"] if isinstance(data["ticket"], str) else None,
-            last_timestamp=data["last_timestamp"] if isinstance(data["last_timestamp"], str) else None,
+            last_timestamp=data["last_timestamp"]
+            if isinstance(data["last_timestamp"], str)
+            else None,
             steps=tuple(data["steps"]) if isinstance(data["steps"], list) else (),
         )
         for sid, data in sorted(grouped.items())

@@ -32,11 +32,20 @@ BROKEN: dict[str, tuple[JsonObject, list[object]]] = {
     "extra_key": (DISPATCH, [{**MAPPED[0], "note": "x"}, MAPPED[1]]),
     "not_string": (DISPATCH, [{"commit_sha": 1, "plan_entry_id": "a"}, MAPPED[1]]),
     "repeated_pair": (DISPATCH, [MAPPED[0], MAPPED[0], MAPPED[1]]),
-    "unknown_entry": (DISPATCH, [MAPPED[0], {"commit_sha": SECOND, "plan_entry_id": "z"}]),
-    "foreign_commit": (DISPATCH, [*MAPPED, {"commit_sha": "3" * 40, "plan_entry_id": "a"}]),
+    "unknown_entry": (
+        DISPATCH,
+        [MAPPED[0], {"commit_sha": SECOND, "plan_entry_id": "z"}],
+    ),
+    "foreign_commit": (
+        DISPATCH,
+        [*MAPPED, {"commit_sha": "3" * 40, "plan_entry_id": "a"}],
+    ),
     "unmapped_commit": (DISPATCH, [MAPPED[0]]),
     "retry_missing": (RETRY, []),
-    "retry_same_entry": (RETRY, [MAPPED[0], {"commit_sha": SECOND, "plan_entry_id": "a"}]),
+    "retry_same_entry": (
+        RETRY,
+        [MAPPED[0], {"commit_sha": SECOND, "plan_entry_id": "a"}],
+    ),
 }
 
 

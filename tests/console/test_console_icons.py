@@ -61,7 +61,10 @@ def test_every_tui_icon_is_one_cell_glyph_of_one_geometric_family() -> None:
 def test_icon_to_text_spacing_in_top_bar_and_fixed_width_icon_widgets() -> None:
     plain = Text.from_markup(chrome.health_counts_markup((42, 1, 2, 11))).plain
     assert plain == "● 42  ▲ 1  ■ 2  ○ 11"
-    assert "margin-right: 1;" in DashboardScreen.DEFAULT_CSS.split(".problem-symbol")[1].split("}")[0]
+    assert (
+        "margin-right: 1;"
+        in DashboardScreen.DEFAULT_CSS.split(".problem-symbol")[1].split("}")[0]
+    )
     assert "margin-right: 1;" in BoardScreen.CSS.split("#board-live")[1].split("}")[0]
     assert "margin: 0 1;" in PublishScreen.CSS.split("#publish-live")[1].split("}")[0]
 
@@ -72,7 +75,10 @@ def test_restyle_text_is_idempotent_and_preserves_kernel_constants() -> None:
 
     sample = "✔ ок · ⚠ внимание · ✖ сбой · ○ нет · ▶ в работе · Ⅱ пауза · ⊘ удаление"
     styled = icons.restyle_text(sample)
-    assert styled == "● ок · ▲ внимание · ■ сбой · ○ нет · ► в работе · ◐ пауза · × удаление"
+    assert (
+        styled
+        == "● ок · ▲ внимание · ■ сбой · ○ нет · ► в работе · ◐ пауза · × удаление"
+    )
     assert icons.restyle_text(styled) == styled
     assert icons.to_kernel_glyphs(styled) == sample
 
@@ -120,7 +126,10 @@ def test_a_role_is_one_icon_in_its_colour() -> None:
     assert icons.role_icon("qa") == ("●", brand.ROLE_COLORS["qa"])
     assert icons.role_icon("verification") == ("♦", brand.ROLE_COLORS["verification"])
     assert icons.role_icon("coordinator") == ("≡", brand.PALETTE["primary"])
-    assert icons.role_icon("database-migrations") == (icons.ROLE_FALLBACK, brand.PALETTE["muted"])
+    assert icons.role_icon("database-migrations") == (
+        icons.ROLE_FALLBACK,
+        brand.PALETTE["muted"],
+    )
     assert icons.role_icon("-")[0] == ""
     assert icons.role_icon("")[0] == ""
     # Every role of the colour table has its own icon.
@@ -137,6 +146,9 @@ def test_a_dispatch_uuid_reads_as_d_and_its_first_eight_digits() -> None:
 def test_a_timeline_event_kind_is_one_icon_in_its_colour() -> None:
     assert icons.timeline_icon("decision") == ("◊", brand.PALETTE["warning"])
     assert icons.timeline_icon("report") == ("●", brand.PALETTE["success"])
-    assert icons.timeline_icon("new-kind") == (icons.ROLE_FALLBACK, brand.PALETTE["muted"])
+    assert icons.timeline_icon("new-kind") == (
+        icons.ROLE_FALLBACK,
+        brand.PALETTE["muted"],
+    )
     for glyph, *_ in icons.TIMELINE_KINDS.values():
         assert glyph in icons.GLYPHS

@@ -16,12 +16,12 @@ def test_qa_retry_handoff_carries_failed_checks_blockers_artifact_and_qa_log() -
     fixture.setUp()
     try:
         fail_cmd = (
-            f"{sys.executable} -c \""
+            f'{sys.executable} -c "'
             "import sys; "
             "print('running 5 tests'); "
             "print('test stop_restart_long_tmpdir ... FAILED'); "
             "print(\\\"thread 'stop_restart_long_tmpdir' panicked at tests/stop_restart.rs:74:33: no readiness line\\\"); "
-            "sys.exit(101)\""
+            'sys.exit(101)"'
         )
         (fixture.repo / ".harness/orchestration.json").write_text(
             json.dumps(

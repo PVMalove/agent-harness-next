@@ -203,7 +203,9 @@ def _managed_worktree(checkout: Path, root: Path, path: Path) -> bool:
     )
 
 
-SANDBOX_MOUNT = "mount point of a live sandbox session; it goes away when that session ends"
+SANDBOX_MOUNT = (
+    "mount point of a live sandbox session; it goes away when that session ends"
+)
 
 
 def sandbox_residue(path: Path) -> bool:
@@ -245,7 +247,9 @@ def holds_mount(path: Path) -> bool:
 def _locked(worktree: Path) -> bool:
     """Whether `git worktree lock` protects the worktree; a live agent session locks its own."""
     git_dir = _git(worktree, "rev-parse", "--absolute-git-dir")
-    return git_dir.returncode == 0 and (Path(git_dir.stdout.strip()) / "locked").exists()
+    return (
+        git_dir.returncode == 0 and (Path(git_dir.stdout.strip()) / "locked").exists()
+    )
 
 
 def _remove_registered_worktree(checkout: Path, root: Path, path: Path) -> None:
@@ -255,7 +259,9 @@ def _remove_registered_worktree(checkout: Path, root: Path, path: Path) -> None:
     `.git/worktrees` is read-only (#1180). A runtime that does not serve the operation, and the
     file-ledger epoch, leave the removal to the local git.
     """
-    if open_state_repository(root / "orchestration" / "state").capabilities.uses_runtime_worktree_ops:
+    if open_state_repository(
+        root / "orchestration" / "state"
+    ).capabilities.uses_runtime_worktree_ops:
         try:
             RuntimeClient(checkout).call(
                 "worktree.remove",
@@ -407,7 +413,9 @@ def _read_batches(root: Path) -> dict[str, JsonObject] | _Unread:
         return {}
     if open_state_repository(state).is_runtime_store:
 
-        def read(collections: Sequence[str], paths: Sequence[str]) -> Mapping[str, object]:
+        def read(
+            collections: Sequence[str], paths: Sequence[str]
+        ) -> Mapping[str, object]:
             return read_state(
                 client,
                 {"collections": list(collections), "paths": list(paths)},
@@ -609,7 +617,10 @@ def _plan_containers(
         return
     except (KeyError, TypeError, ValueError):
         skipped.append(
-            {"path": "container resources", "reason": "harness-runtime answer unreadable"}
+            {
+                "path": "container resources",
+                "reason": "harness-runtime answer unreadable",
+            }
         )
         return
     groups: dict[str, list[dict[str, object]]] = {}
@@ -648,7 +659,8 @@ def _remove_containers(
             operation_id=f"cleanup.container-remove-{uuid.uuid4().hex}",
             payload={
                 "objects": [
-                    {"engine": item["engine"], "id": item["engine_id"]} for item in items
+                    {"engine": item["engine"], "id": item["engine_id"]}
+                    for item in items
                 ]
             },
             timeout_seconds=120,

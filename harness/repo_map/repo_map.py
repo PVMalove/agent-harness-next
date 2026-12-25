@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
+
 def _bootstrap_standalone_package() -> None:
     """Alias ``harness`` only when executed as a standalone installed script (`.harness/repo_map/repo_map.py`)."""
     harness_root: Path = Path(__file__).resolve().parents[1]

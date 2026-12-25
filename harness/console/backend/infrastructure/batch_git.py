@@ -74,7 +74,15 @@ def run_git(cwd: Path, argv: Sequence[str]) -> tuple[int, str] | None:
     """The exit code and standard output of a read-only Git call; None when Git cannot run."""
     try:
         found = subprocess.run(
-            ["git", "--no-optional-locks", "-c", "core.quotePath=false", "-C", str(cwd), *argv],
+            [
+                "git",
+                "--no-optional-locks",
+                "-c",
+                "core.quotePath=false",
+                "-C",
+                str(cwd),
+                *argv,
+            ],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -107,12 +115,17 @@ def _entries(batch: Mapping[str, object]) -> list[Mapping[str, object]]:
     return [
         entry
         for entry in (raw if isinstance(raw, list) else [])
-        if isinstance(entry, dict) and valid_dispatch_id(str(entry.get("dispatch_id", "")))
+        if isinstance(entry, dict)
+        and valid_dispatch_id(str(entry.get("dispatch_id", "")))
     ]
 
 
 def _by_dispatch(records: Records, kind: str, ids: Sequence[str]) -> Records:
-    return {name: records[f"{kind}/{name}.json"] for name in ids if f"{kind}/{name}.json" in records}
+    return {
+        name: records[f"{kind}/{name}.json"]
+        for name in ids
+        if f"{kind}/{name}.json" in records
+    }
 
 
 def _worktrees(repo: Path, run: GitRun) -> set[Path]:
@@ -149,7 +162,9 @@ def _tests_passes(repo: Path, worktree: Path | None, logged: Logged) -> list[Tre
     journal = repo / QA_PASS_JOURNAL
     rotated = journal.with_name(journal.name + ".1")
     passes = qa_gate_passes(_read(rotated) + "\n" + _read(journal))
-    head = marker_head(_read(worktree / QA_GATE_MARKER)) if worktree is not None else None
+    head = (
+        marker_head(_read(worktree / QA_GATE_MARKER)) if worktree is not None else None
+    )
     if head is not None and head in logged:
         passes.append((logged[head][0], "qa-gate marker"))
     return passes
@@ -174,11 +189,17 @@ def _log_head(
     merged batch whose worktree and branch are gone). A worktree whose directory is gone is
     not looked up: Git could not read its HEAD."""
     candidates: list[tuple[Path, str, str]] = []
-    if recorded and Path(recorded).is_dir() and Path(recorded).resolve() in _worktrees(repo, run):
+    if (
+        recorded
+        and Path(recorded).is_dir()
+        and Path(recorded).resolve() in _worktrees(repo, run)
+    ):
         candidates.append((Path(recorded), "HEAD", "worktree"))
     if branch and not branch.startswith("-"):
         candidates.append((repo, f"refs/heads/{branch}", "branch"))
-    last = published_sha or next((head for _, _, head, _ in reversed(reported) if head), None)
+    last = published_sha or next(
+        (head for _, _, head, _ in reversed(reported) if head), None
+    )
     if isinstance(last, str) and _SHA.fullmatch(last):
         candidates.append((repo, last, "reported_head"))
     for place, ref, kind in candidates:
@@ -197,7 +218,8 @@ def read_batch_commits(
     entries = _entries(batch)
     ids = [str(entry["dispatch_id"]) for entry in entries]
     records = read_records(
-        repo, [f"{kind}/{name}.json" for name in ids for kind in ("dispatches", "reports")]
+        repo,
+        [f"{kind}/{name}.json" for name in ids for kind in ("dispatches", "reports")],
     )
     dispatches = _by_dispatch(records, "dispatches", ids)
     reports = _by_dispatch(records, "reports", ids)
@@ -239,7 +261,9 @@ def read_batch_commits(
         error = "the batch records no integration base"
     truncated = len(commits) > COMMIT_LIMIT
     commits = commits[:COMMIT_LIMIT]
-    authored = attribute_roles([str(commit["sha"]) for commit in reversed(commits)], reported)
+    authored = attribute_roles(
+        [str(commit["sha"]) for commit in reversed(commits)], reported
+    )
     checks = commit_checks(
         commits,
         logged,
@@ -249,7 +273,9 @@ def read_batch_commits(
         _tests_passes(repo, cwd if source == "worktree" else None, logged),
     )
     for commit in commits:
-        role, dispatch_id, role_source = authored.get(str(commit["sha"]), (None, None, None))
+        role, dispatch_id, role_source = authored.get(
+            str(commit["sha"]), (None, None, None)
+        )
         commit.update(
             role=role,
             dispatch_id=dispatch_id,
@@ -301,10 +327,16 @@ def read_context_map(
             return None
         path = f"dispatches/{dispatch_id}.json"
         dispatch = read_records(repo, [path]).get(path)
-        package_id = _text(dispatch, "context_package_id") if dispatch is not None else None
+        package_id = (
+            _text(dispatch, "context_package_id") if dispatch is not None else None
+        )
     else:
         raw = batch.get("context_packages")
-        packages = [item for item in (raw if isinstance(raw, list) else []) if isinstance(item, dict)]
+        packages = [
+            item
+            for item in (raw if isinstance(raw, list) else [])
+            if isinstance(item, dict)
+        ]
         package_id = _text(packages[-1], "context_package_id") if packages else None
     if package_id is None or not valid_dispatch_id(package_id):
         return None
@@ -358,7 +390,8 @@ def read_dispatch_commits(
     entries = _entries(batch)
     ids = [str(entry["dispatch_id"]) for entry in entries]
     records = read_records(
-        repo, [f"{kind}/{name}.json" for name in ids for kind in ("dispatches", "reports")]
+        repo,
+        [f"{kind}/{name}.json" for name in ids for kind in ("dispatches", "reports")],
     )
     dispatches = _by_dispatch(records, "dispatches", ids)
     reports = _by_dispatch(records, "reports", ids)
@@ -377,7 +410,15 @@ def read_dispatch_commits(
         key = (str(cwd), base, head)
         cached = cache.get(key)
         if cached is None:
-            found = run(cwd, ["rev-list", f"--max-count={COMMIT_LIMIT + 1}", f"{base}..{head}", "--"])
+            found = run(
+                cwd,
+                [
+                    "rev-list",
+                    f"--max-count={COMMIT_LIMIT + 1}",
+                    f"{base}..{head}",
+                    "--",
+                ],
+            )
             if found is not None and found[0] == 0:
                 cached = tuple(found[1].split())
                 cache.put(key, cached)

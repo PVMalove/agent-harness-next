@@ -39,7 +39,9 @@ def build_parser(
     root.add_argument("--state-dir", help="coordinator state directory")
     commands = root.add_subparsers(dest="command", required=True)
 
-    config = commands.add_parser("config", help="inspect or explicitly normalize project config")
+    config = commands.add_parser(
+        "config", help="inspect or explicitly normalize project config"
+    )
     config_commands = config.add_subparsers(dest="config_command", required=True)
     validate = config_commands.add_parser(
         "validate",
@@ -63,7 +65,9 @@ def build_parser(
         action="store_true",
         help="explicitly persist safe normalization with a backup; runtime loading never writes",
     )
-    validate.add_argument("--dry-run", action="store_true", help="preview --fix without writing")
+    validate.add_argument(
+        "--dry-run", action="store_true", help="preview --fix without writing"
+    )
     validate.set_defaults(handler=handlers.validate_config)
 
     ledger = commands.add_parser(
@@ -271,7 +275,8 @@ def build_parser(
     message = worktree_commit.add_mutually_exclusive_group(required=True)
     message.add_argument("--message", help="the commit message")
     message.add_argument(
-        "--message-file", help="a UTF-8 file outside the worktree with the commit message"
+        "--message-file",
+        help="a UTF-8 file outside the worktree with the commit message",
     )
     worktree_commit.add_argument(
         "--pathspec",
@@ -536,7 +541,9 @@ def build_parser(
     )
     _common(batch_mark_delete)
     mark_delete_selector = batch_mark_delete.add_mutually_exclusive_group(required=True)
-    mark_delete_selector.add_argument("--batch", help="one completed or abandoned batch")
+    mark_delete_selector.add_argument(
+        "--batch", help="one completed or abandoned batch"
+    )
     mark_delete_selector.add_argument(
         "--ticket", help="every closed batch of this ticket; open ones are skipped"
     )
@@ -547,7 +554,9 @@ def build_parser(
     mark_delete_selector.add_argument(
         "--dispatch", help="the status of one dispatch of a closed batch"
     )
-    batch_mark_delete.add_argument("--approved-by", help="the human who approves the deletion")
+    batch_mark_delete.add_argument(
+        "--approved-by", help="the human who approves the deletion"
+    )
     batch_mark_delete.add_argument("--approved-at", help="when the human approved it")
     batch_mark_delete.add_argument("--reason", help="why the work may be deleted")
     batch_mark_delete.add_argument(
@@ -556,7 +565,8 @@ def build_parser(
         help="approve by policy:after-merge; needs --merge-commit in origin/<base_branch>",
     )
     batch_mark_delete.add_argument(
-        "--merge-commit", help="the merge commit the local git finds in origin/<base_branch>"
+        "--merge-commit",
+        help="the merge commit the local git finds in origin/<base_branch>",
     )
     batch_mark_delete.set_defaults(handler=handlers.mark_delete_batch)
     batch_purge = batch_commands.add_parser(
@@ -565,7 +575,8 @@ def build_parser(
     )
     _common(batch_purge)
     batch_purge.add_argument(
-        "--batch", help="one batch marked deleting; without it, every batch marked deleting"
+        "--batch",
+        help="one batch marked deleting; without it, every batch marked deleting",
     )
     batch_purge.set_defaults(handler=handlers.purge_batch)
     batch_extend_scope = batch_commands.add_parser(
@@ -909,7 +920,9 @@ def build_parser(
     context_package_register.add_argument("--batch", required=True)
     context_package_register.add_argument("--candidate-commit", required=True)
     context_package_register.add_argument(
-        "--starting-file", action="append", default=None,
+        "--starting-file",
+        action="append",
+        default=None,
         help="required repository-relative read input at the pinned snapshot; repeatable",
     )
     context_package_register.add_argument(
@@ -953,7 +966,8 @@ def build_parser(
     _common(context_package_show)
     context_package_show.add_argument("--dispatch", required=True)
     context_package_show.add_argument(
-        "--section", help="return one field, for example starting_files, related_tests or symbol_graph"
+        "--section",
+        help="return one field, for example starting_files, related_tests or symbol_graph",
     )
     context_package_show.set_defaults(
         handler=handlers.show_context_package, installed_runtime_only=True

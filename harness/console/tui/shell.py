@@ -772,7 +772,9 @@ ShellResult = TypeVar("ShellResult", default=None)
 FooterEntry = TypeVar("FooterEntry")
 
 
-def footer_order(bindings: dict[str, FooterEntry], palette: str) -> dict[str, FooterEntry]:
+def footer_order(
+    bindings: dict[str, FooterEntry], palette: str
+) -> dict[str, FooterEntry]:
     """One footer order on every screen: `esc` first, then the keys of the focused widget and the
     screen in their own order, then `f1`, `f2` and the command palette."""
     first = [key for key in ("escape",) if key in bindings]
@@ -837,9 +839,7 @@ class ConsoleShell(Translated, Screen[ShellResult]):
 
     def menu_label(self, name: str) -> Text | Table:
         badges: dict[str, Badge] = getattr(self.app, "section_badges", {})
-        return menu_label(
-            name, badges.get(name), getattr(self.app, "language", "ru")
-        )
+        return menu_label(name, badges.get(name), getattr(self.app, "language", "ru"))
 
     def menu_item_id(self, name: str) -> str | None:
         return None

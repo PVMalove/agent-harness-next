@@ -16,29 +16,11 @@ from harness.console.pin import CONSOLE_SERVER_REQUIREMENTS
 
 
 def test_server_dependencies_are_exact_dev_pins_only() -> None:
-    config = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text(encoding="utf-8"))
+    config = tomllib.loads(
+        (Path(__file__).parents[2] / "pyproject.toml").read_text(encoding="utf-8")
+    )
     assert config["project"]["dependencies"] == []
     assert set(CONSOLE_SERVER_REQUIREMENTS) <= set(config["dependency-groups"]["dev"])
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 @pytest.mark.real_process
@@ -47,7 +29,9 @@ def test_windows_discovery_has_protected_current_user_only_dacl(tmp_path: Path) 
     from harness.console.kernel.discovery import discovery_path
 
     project = tmp_path
-    subprocess.run(["git", "init", "-q", str(project)], check=True)  # discovery needs a Git root
+    subprocess.run(
+        ["git", "init", "-q", str(project)], check=True
+    )  # discovery needs a Git root
 
     async def scenario() -> None:
         server = ConsoleServer(project)
@@ -77,32 +61,6 @@ def test_windows_discovery_has_protected_current_user_only_dacl(tmp_path: Path) 
     asyncio.run(scenario())
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 DATA = DashboardData(
     ok=1,
     warn=0,
@@ -113,47 +71,3 @@ DATA = DashboardData(
     drift_state="clean",
     active_batches=None,
 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -102,7 +102,9 @@ TIMELINE_KINDS: dict[str, tuple[str, str, str, str]] = {
 
 def timeline_icon(kind: str) -> tuple[str, str]:
     """A timeline event `kind` as its icon and colour; an unknown kind is the muted fallback."""
-    glyph, _ru, _en, colour = TIMELINE_KINDS.get(kind, (ROLE_FALLBACK, "", "", brand.PALETTE["muted"]))
+    glyph, _ru, _en, colour = TIMELINE_KINDS.get(
+        kind, (ROLE_FALLBACK, "", "", brand.PALETTE["muted"])
+    )
     return glyph, colour
 
 
@@ -115,7 +117,9 @@ def kinds_legend(kinds: Iterable[str], language: str = "ru") -> Text:
         if legend:
             legend.append("   ")
         legend.append(glyph, style=f"bold {colour}")
-        legend.append(f" {en if language == 'en' else ru}", style=brand.PALETTE["muted"])
+        legend.append(
+            f" {en if language == 'en' else ru}", style=brand.PALETTE["muted"]
+        )
     return legend
 
 

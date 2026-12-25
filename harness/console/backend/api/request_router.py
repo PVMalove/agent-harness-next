@@ -234,7 +234,9 @@ class RouterConnection:
                 log_replies(raw, router.logs, self._log_controls)
             ) as replies:
                 await self._stream(replies)
-        elif kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None:
+        elif (
+            kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None
+        ):
             async with contextlib.aclosing(stream_route(router, raw)) as replies:
                 await self._stream(replies)
         elif kind is not None and (reply_route := _REPLY_ROUTES.get(kind)) is not None:

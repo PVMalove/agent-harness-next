@@ -52,7 +52,9 @@ def link_worktree_venv(repo: Path, worktree: Path) -> dict[str, object]:
             f"'{link}' already exists and is not a link to '{source}'",
             "keep the existing worktree venv; nothing was changed",
         )
-    differing = [name for name in LOCK_FILES if _read(main / name) != _read(target / name)]
+    differing = [
+        name for name in LOCK_FILES if _read(main / name) != _read(target / name)
+    ]
     if differing:
         raise WorktreeVenvError(
             f"worktree {', '.join(differing)} differs from the main checkout; "

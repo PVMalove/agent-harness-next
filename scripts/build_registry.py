@@ -49,7 +49,9 @@ def main() -> None:
     # real naming collision.
     bad = []
     for name, paths in by_name.items():
-        layers = [p.split("/")[1] for p in paths]  # paths look like "skills/<layer>/..."
+        layers = [
+            p.split("/")[1] for p in paths
+        ]  # paths look like "skills/<layer>/..."
         if len(paths) > 2 or len(set(layers)) != len(layers):
             bad.append(name)
     if bad:

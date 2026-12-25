@@ -444,7 +444,14 @@ class FileStateRepository(StateRepository):
         client_factory: Callable[[Path], RuntimeClient] | None = None,
         state_reader: _StateReaderFn | None = None,
     ) -> dict[str, JsonObject]:
-        del repo, operation_prefix, unavailable_error, timeout_seconds, client_factory, state_reader
+        del (
+            repo,
+            operation_prefix,
+            unavailable_error,
+            timeout_seconds,
+            client_factory,
+            state_reader,
+        )
         records_root = self.ledger.records_root_lenient()
         if records_root is None:
             return {}

@@ -152,9 +152,9 @@ def launcher_text(harness_py: Path, platform: str) -> bytes:
     """Launcher that runs `harness_py` with the user's Python on `platform`."""
     if platform == "win32":
         return f'@echo off\r\npython -B "{harness_py}" %*\r\n'.encode("utf-8")
-    return (
-        f'#!/bin/sh\nexec python3 -B {shlex.quote(str(harness_py))} "$@"\n'
-    ).encode("utf-8")
+    return (f'#!/bin/sh\nexec python3 -B {shlex.quote(str(harness_py))} "$@"\n').encode(
+        "utf-8"
+    )
 
 
 def install_launcher(
@@ -171,9 +171,13 @@ def install_launcher(
         return False
     if not check:
         target.chmod(0o755)
-    path_dirs = [Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
+    path_dirs = [
+        Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry
+    ]
     if target.parent not in path_dirs:
-        print(f"  {C_YELLOW}[INFO]{C_RESET} {target.parent} is not on PATH; add it to run `harness`")
+        print(
+            f"  {C_YELLOW}[INFO]{C_RESET} {target.parent} is not on PATH; add it to run `harness`"
+        )
     return True
 
 
@@ -242,7 +246,15 @@ def main():
         "--runtime",
         action="append",
         default=[],
-        choices=["codex", "claude", "gemini", "antigravity", "kimi", "opencode", "hermes"],
+        choices=[
+            "codex",
+            "claude",
+            "gemini",
+            "antigravity",
+            "kimi",
+            "opencode",
+            "hermes",
+        ],
         help="Target runtime(s)",
     )
     parser.add_argument(

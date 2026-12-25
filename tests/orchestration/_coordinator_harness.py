@@ -64,6 +64,7 @@ TOOLING_BLOCKER = {
     "message": "Blocked: writes outside docs/tasks are not allowed",
 }
 
+
 def with_spec_criteria(brief: JsonObject, review: object) -> object:
     """A full review whose Spec axis states no criteria meets each brief criterion.
 
@@ -84,12 +85,14 @@ def with_spec_criteria(brief: JsonObject, review: object) -> object:
     ]
     return {**review, "spec": {**spec, "criteria": rows}}
 
+
 # One brief item a read-only role left undone (issue #501).
 INCOMPLETE_ITEM = {
     "brief_item": "Map the rollback path into the commit plan",
     "reason": "The rollback module was out of the Context Package",
     "target_role": "developer",
 }
+
 
 def _git(repo: Path, *arguments: str) -> str:
     result = subprocess.run(
@@ -105,8 +108,10 @@ def _git(repo: Path, *arguments: str) -> str:
         )
     return result.stdout.strip()
 
+
 def _ns(**values: object) -> argparse.Namespace:
     return argparse.Namespace(**values)
+
 
 DEVELOPER_SKILL_SOURCE = (
     Path(__file__).resolve().parents[2]
@@ -117,12 +122,14 @@ DEVELOPER_SKILL_SOURCE = (
     / "SKILL.md"
 )
 
+
 def _install_developer_skill(repo: Path) -> Path:
     """The developer skill installed where engineering-suite puts it; a developer send needs it."""
     installed = repo / ".harness" / "skills" / "developer" / "SKILL.md"
     installed.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(DEVELOPER_SKILL_SOURCE, installed)
     return installed
+
 
 def _init_repo(tmp: Path) -> Path:
     """A minimal git repository with an 'origin' remote, a zero-config `.harness/project.json`, a
@@ -161,6 +168,7 @@ def _init_repo(tmp: Path) -> Path:
     _git(repo, "remote", "add", "origin", str(origin))
     _git(repo, "push", "origin", "master")
     return repo
+
 
 # A routing-table row the coordinator refuses: a read-only stage whose report proves no code
 # defect never sends a developer back (``UnprovenFailureError``). The first element is the failure
@@ -292,7 +300,9 @@ class CoordinatorLedgerMigrationBase(unittest.TestCase):
             )
         )
 
-    def _pinned_compact_submit(self, snapshot_entry: str) -> tuple[list[str], list[str]]:
+    def _pinned_compact_submit(
+        self, snapshot_entry: str
+    ) -> tuple[list[str], list[str]]:
         """The worker's compact submit and the command that re-runs it on a pinned snapshot whose
         coordinator entry point is ``snapshot_entry``."""
         (self.repo / ".harness" / "orchestration" / "coordinator.py").write_text(
@@ -603,7 +613,9 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
         else:
             register = self._store_stack.callback
             serve_new_project_for(self, self.repo, register=register)
-            self._store_records = bind_store_view_for(self, self.repo, register=register)
+            self._store_records = bind_store_view_for(
+                self, self.repo, register=register
+            )
         self.worktree = self.tmp / "worktree"
         self.branch = "feature/issue-244-routing"
 
@@ -874,7 +886,10 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
             {
                 "id": "first",
                 "summary": "implement first",
-                "expected_paths": [".harness/orchestration/roles/architect.md", "services/**"],
+                "expected_paths": [
+                    ".harness/orchestration/roles/architect.md",
+                    "services/**",
+                ],
                 "covers": [1],
             }
         ]
@@ -901,7 +916,9 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
             brief, candidate, changed, checks_run=self._checks(brief, result)
         )
         submitted = self._submit(brief["dispatch_id"], report)
-        recorded = json.loads(self._stored(submitted["report"]).read_text(encoding="utf-8"))
+        recorded = json.loads(
+            self._stored(submitted["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(recorded["checks_run"], self._checks(brief, "not_run"))
         self.assertFalse(submitted.get("auto_accepted", False))
 
@@ -957,7 +974,11 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
             [{"command": first, "result": "fail", "evidence": "exit 2"}],
             self._records() / "qa-artifacts" / f"{'0' * 64}.log",
             "0" * 64,
-            {"stages": [gate], "failed_stage": "gate", "code_checks_started": "started"},
+            {
+                "stages": [gate],
+                "failed_stage": "gate",
+                "code_checks_started": "started",
+            },
         )
         self._stage_report(batch["batch_id"], qa_id, report, via_qa_lane=True)
         return batch["batch_id"], coordinator.auto_decide(
@@ -1410,7 +1431,9 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
         self.assertEqual(set(failure), {"domain", "method", "matched", "source"})
         self.assertIn(failure["domain"], [str(d) for d in constants.FailureDomain])
         self.assertTrue(failure["matched"].strip() and failure["source"].strip())
-        self.assertEqual(failure["method"] == "fallback", failure["domain"] == "unknown")
+        self.assertEqual(
+            failure["method"] == "fallback", failure["domain"] == "unknown"
+        )
         self.assertNotEqual(
             (failure["domain"], failure["method"]), ("code_test", "heuristic")
         )
@@ -2324,7 +2347,9 @@ class CoordinatorRetryRoutingBase(unittest.TestCase):
         self._start(again["dispatch_id"])
         return fix, again
 
-    def _no_commit_report(self, brief: JsonObject, closure: list[JsonObject]) -> JsonObject:
+    def _no_commit_report(
+        self, brief: JsonObject, closure: list[JsonObject]
+    ) -> JsonObject:
         """A developer-retry report on the brief's snapshot: the retry created no commit."""
         head = brief["snapshot_commit"]
         base = self._batch_record(self.batch_id)["base_commit"]

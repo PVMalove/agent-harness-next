@@ -33,7 +33,9 @@ def test_the_release_is_pinned_by_its_commit() -> None:
     assert all(digit in "0123456789abcdef" for digit in RELEASE_1X_COMMIT)
 
 
-def test_the_cli_of_the_release_runs_from_its_own_tree(release_1x: Path, tmp_path: Path) -> None:
+def test_the_cli_of_the_release_runs_from_its_own_tree(
+    release_1x: Path, tmp_path: Path
+) -> None:
     result = cli_1x(release_1x, tmp_path, "--help")
 
     assert result.returncode == 0, result.stderr
@@ -61,7 +63,9 @@ def test_the_state_the_release_writes_passes_its_own_ledger_validate(
     )
     assert batch["approval_policy"] == "auto"
     repaired = json.loads(
-        (generation / "batches" / f"{ids['repair_781']}.json").read_text(encoding="utf-8")
+        (generation / "batches" / f"{ids['repair_781']}.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert repaired["risk_reassessment_required"] is True
     assert "risk_reassessment_candidate" not in repaired

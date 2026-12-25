@@ -21,6 +21,7 @@ else:
     sys.dont_write_bytecode = True
     try:
         import pr_commands  # sibling in the installed hooks directory (sys.path[0])
+
         if getattr(pr_commands, "MODULE_COMPLETE", False) is not True:
             raise ImportError("pr_commands.py is truncated")
     except Exception as exc:
@@ -197,7 +198,9 @@ def work_tree(checkout: Path) -> str:
     Дерево строится во временной копии индекса: индекс и refs checkout не меняются, в базу
     объектов попадают только blob и tree этой работы.
     """
-    index = checkout / git(checkout, "rev-parse", "--git-path", "index").decode().strip()
+    index = (
+        checkout / git(checkout, "rev-parse", "--git-path", "index").decode().strip()
+    )
     with tempfile.TemporaryDirectory() as scratch:
         temporary = Path(scratch) / "index"
         env = {**os.environ, "GIT_INDEX_FILE": str(temporary)}

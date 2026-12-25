@@ -113,7 +113,9 @@ SCENARIOS: Sequence[Scenario] = (
 )
 
 
-def registry_problems(marked: Iterable[str], scenarios: Sequence[Scenario]) -> list[str]:
+def registry_problems(
+    marked: Iterable[str], scenarios: Sequence[Scenario]
+) -> list[str]:
     """Why the node ids of the selected marked tests differ from ``scenarios``: a scenario
     without a selected test, and a marked test no scenario names. A parameter suffix ``[...]`` of
     a node id is ignored; an empty list means they match."""

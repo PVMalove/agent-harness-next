@@ -97,7 +97,9 @@ class CoordinatorAutoPolicyTests(CoordinatorRetryRoutingBase):
         report["checks_run"] = self._checks(brief, "pass")
         submitted = self._submit(developer_id, report)
         self.assertTrue(submitted["auto_accepted"])
-        recorded = json.loads(self._stored(submitted["report"]).read_text(encoding="utf-8"))
+        recorded = json.loads(
+            self._stored(submitted["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(recorded["checks_run"], self._checks(brief, "pass"))
         stored = self._batch_record(batch["batch_id"])
         self.assertNotIn("auto_stop", stored)
@@ -461,7 +463,13 @@ class CoordinatorAutoPolicyTests(CoordinatorRetryRoutingBase):
         plan = self._batch_plan()
         plan["definition_of_done"] = ["add simple marker"]
         _git(
-            self.repo, "worktree", "add", "-b", self.branch, str(self.worktree), "master"
+            self.repo,
+            "worktree",
+            "add",
+            "-b",
+            self.branch,
+            str(self.worktree),
+            "master",
         )
         batch = coordinator.create_batch(self._args(**plan))
         coordinator.approve_batch(
@@ -542,7 +550,9 @@ class CoordinatorAutoPolicyTests(CoordinatorRetryRoutingBase):
             ("qa", "approved"),
         )
         qa_again = coordinator._read_object(
-            self._records() / "dispatches" / f"{done['dispatches'][-1]['dispatch_id']}.json",
+            self._records()
+            / "dispatches"
+            / f"{done['dispatches'][-1]['dispatch_id']}.json",
             "dispatch",
         )
         self.assertEqual(qa_again["candidate_commit"], head)
@@ -1234,4 +1244,3 @@ class CoordinatorAutoPolicyTests(CoordinatorRetryRoutingBase):
         with self.assertRaises(coordinator.CoordinatorError) as refused:
             self._auto_decide()
         self.assertIn("approval_policy auto", refused.exception.message)
-

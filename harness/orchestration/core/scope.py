@@ -19,7 +19,15 @@ _logger = logging.getLogger(__name__)
 _SOURCE_CONTEXT = "harness.orchestration.core.scope"
 
 EXTENSION_FIELDS = frozenset(
-    {"paths", "reason", "approved_by", "approved_at", "approver", "dispatch_id", "extended_at"}
+    {
+        "paths",
+        "reason",
+        "approved_by",
+        "approved_at",
+        "approver",
+        "dispatch_id",
+        "extended_at",
+    }
 )
 
 

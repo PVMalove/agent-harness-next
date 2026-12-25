@@ -16,7 +16,9 @@ def _write(directory: Path, key: str, commit: str) -> str:
     return payload
 
 
-def test_an_entry_of_another_commit_is_read_without_the_commit_pin(tmp_path: Path) -> None:
+def test_an_entry_of_another_commit_is_read_without_the_commit_pin(
+    tmp_path: Path,
+) -> None:
     payload = _write(tmp_path, "k1", "a" * 40)
     assert read_cache(tmp_path, "k1", "b" * 40) is None
     assert read_cache_any_commit(tmp_path, "k1") == payload

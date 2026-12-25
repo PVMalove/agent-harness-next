@@ -326,8 +326,7 @@ def test_invalid_orchestration_logging_config_falls_back_with_warning(
     handle = configure_logging(tmp_path, sink=sink)
     try:
         assert any(
-            e.level == "Warning" and "logging" in e.message.lower()
-            for e in sink.events
+            e.level == "Warning" and "logging" in e.message.lower() for e in sink.events
         )
     finally:
         handle.close()

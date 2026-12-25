@@ -61,7 +61,9 @@ def _attach_all_sinks(
         config={
             "minimum_level": {
                 "default": "Debug",
-                "override": overrides if overrides is not None else dict(DEFAULT_LOGGING_OVERRIDES),
+                "override": overrides
+                if overrides is not None
+                else dict(DEFAULT_LOGGING_OVERRIDES),
             },
             "enrich": list(LOGGING_ENRICH_FIELDS),
             "redact_secrets": True,
@@ -77,9 +79,9 @@ def _assert_warn_or_error(
     matched = [e for e in events if e.properties.get("event") == expected_event]
     assert matched, f"Expected event={expected_event!r}, got {[e.properties.get('event') for e in events]}"
     for entry in matched:
-        assert LEVEL_TO_STDLIB[entry.level] >= 30, (
-            f"Event {expected_event!r} logged at {entry.level}, expected Warning/Error"
-        )
+        assert (
+            LEVEL_TO_STDLIB[entry.level] >= 30
+        ), f"Event {expected_event!r} logged at {entry.level}, expected Warning/Error"
         assert LOGGING_SOURCE_CONTEXT_PATTERN.fullmatch(entry.source_context)
         if expected_context is not None:
             assert entry.source_context == expected_context
@@ -102,7 +104,9 @@ def test_unified_contextvar_shares_all_seven_enrich_fields(tmp_path: Path) -> No
             ticket="#1597",
             correlation_id="corr-outer",
         ):
-            with console_log_context(step_id="step-nested", correlation_id="corr-inner"):
+            with console_log_context(
+                step_id="step-nested", correlation_id="corr-inner"
+            ):
                 assert orch_log_ctx.current_log_context()["saga_id"] == "saga-1"
                 assert orch_log_ctx.current_log_context()["step_id"] == "step-nested"
                 assert console_current_log_context()["correlation_id"] == "corr-inner"
@@ -133,20 +137,27 @@ def test_bind_cli_handler_and_null_handler_keep_stderr_clean(tmp_path: Path) -> 
     sink = _CollectingSink()
     handle = _attach_all_sinks(tmp_path, sink, redirect_in_tui=True)
     try:
+
         def failing(args: argparse.Namespace) -> dict[str, object]:
             assert orch_log_ctx.current_log_context()["batch_id"] == "batch-42"
             assert orch_log_ctx.current_log_context()["dispatch_id"] == "dispatch-42"
-            assert orch_log_ctx.current_log_context()["correlation_id"].startswith("cli-")
+            assert orch_log_ctx.current_log_context()["correlation_id"].startswith(
+                "cli-"
+            )
             raise CoordinatorError("boom", remedy="fix it")
 
-        wrapped = orch_log_ctx.bind_cli_handler(failing, command="batch", subcommand="show")
+        wrapped = orch_log_ctx.bind_cli_handler(
+            failing, command="batch", subcommand="show"
+        )
         ns = argparse.Namespace(batch="batch-42", dispatch="dispatch-42")
         with pytest.raises(CoordinatorError, match="boom"):
             wrapped(ns)
     finally:
         handle.close()  # type: ignore[attr-defined]
 
-    matched = _assert_warn_or_error(sink.events, "cli.handler_error", "harness.orchestration.cli")
+    matched = _assert_warn_or_error(
+        sink.events, "cli.handler_error", "harness.orchestration.cli"
+    )
     assert matched[0].batch_id == "batch-42"
     assert matched[0].dispatch_id == "dispatch-42"
 
@@ -171,11 +182,15 @@ def test_bind_cli_handler_and_null_handler_keep_stderr_clean(tmp_path: Path) -> 
 
 def test_longest_prefix_segment_boundary_and_poll_suppression(tmp_path: Path) -> None:
     assert (
-        effective_minimum_level("Debug", DEFAULT_LOGGING_OVERRIDES, "harness.orchestration.poll.wait")
+        effective_minimum_level(
+            "Debug", DEFAULT_LOGGING_OVERRIDES, "harness.orchestration.poll.wait"
+        )
         == "Warning"
     )
     assert (
-        effective_minimum_level("Debug", DEFAULT_LOGGING_OVERRIDES, "harness.orchestration.poll_v2")
+        effective_minimum_level(
+            "Debug", DEFAULT_LOGGING_OVERRIDES, "harness.orchestration.poll_v2"
+        )
         == "Debug"
     )
 
@@ -194,7 +209,8 @@ def test_longest_prefix_segment_boundary_and_poll_suppression(tmp_path: Path) ->
         handle.close()  # type: ignore[attr-defined]
 
     assert not any(
-        e.source_context == "harness.orchestration.poll.dispatch_wait" for e in sink.events
+        e.source_context == "harness.orchestration.poll.dispatch_wait"
+        for e in sink.events
     )
     assert any(e.source_context == "harness.orchestration.poll_v2" for e in sink.events)
 
@@ -215,26 +231,39 @@ def test_orchestration_guards_log_warn_or_error_and_redact_secrets(
         with pytest.raises(CoordinatorError):
             core_config._autopilot_policy({"autopilot_policy": {"profile": "bad"}})
         with pytest.raises(CoordinatorError):
-            core_config._logging_config({"logging": {"minimum_level": {"default": "Loud"}}})
+            core_config._logging_config(
+                {"logging": {"minimum_level": {"default": "Loud"}}}
+            )
         with pytest.raises(CoordinatorError):
-            core_scope.scope_extensions({"batch_id": "batch-s1", "scope_extensions": "nope"})
+            core_scope.scope_extensions(
+                {"batch_id": "batch-s1", "scope_extensions": "nope"}
+            )
         with pytest.raises(CoordinatorError):
             delivery._validate_checkout(tmp_path / "missing-checkout", "abc", None, [])
         assert not fix_forward.verify_trusted_fix_source(
             author="spoof", author_association="NONE", trusted_actors=["owner"]
         )
-        assert not fix_forward.check_fix_chain_limit(steps_taken=5, max_fix_chain_steps=2)["allowed"]
+        assert not fix_forward.check_fix_chain_limit(
+            steps_taken=5, max_fix_chain_steps=2
+        )["allowed"]
         with pytest.raises(CoordinatorError):
             integration.require_ticket_merge_target("master", "master")
         with pytest.raises(CoordinatorError):
             reports._validate_report(
                 {"bad": secret},
-                {"dispatch_id": "d-1", "batch_id": "b-1", "ticket": "#1597", "role": "developer"},
+                {
+                    "dispatch_id": "d-1",
+                    "batch_id": "b-1",
+                    "ticket": "#1597",
+                    "role": "developer",
+                },
                 {"mode": "write", "name": "developer"},
             )
         linked = tmp_path / "linked"
         linked.mkdir()
-        (linked / ".git").write_text("gitdir: /main/.git/worktrees/linked\n", encoding="utf-8")
+        (linked / ".git").write_text(
+            "gitdir: /main/.git/worktrees/linked\n", encoding="utf-8"
+        )
         with pytest.raises(CoordinatorError):
             coordinator._refuse_linked_worktree(linked)
     finally:
@@ -248,8 +277,14 @@ def test_orchestration_guards_log_warn_or_error_and_redact_secrets(
         ("scope.extension_invalid", "harness.orchestration.core.scope"),
         ("delivery.checkout_invalid", "harness.orchestration.workflow.delivery"),
         ("fix_forward.untrusted_source", "harness.orchestration.workflow.fix_forward"),
-        ("fix_forward.chain_limit_exceeded", "harness.orchestration.workflow.fix_forward"),
-        ("integration.target_branch_refused", "harness.orchestration.workflow.integration"),
+        (
+            "fix_forward.chain_limit_exceeded",
+            "harness.orchestration.workflow.fix_forward",
+        ),
+        (
+            "integration.target_branch_refused",
+            "harness.orchestration.workflow.integration",
+        ),
         ("report.validation_failed", "harness.orchestration.workflow.reports"),
         ("cli.linked_worktree_refused", "harness.orchestration.cli"),
     ):
@@ -269,7 +304,9 @@ def test_orchestration_guards_log_warn_or_error_and_redact_secrets(
     db_path = logs_dir / "telemetry.sqlite3"
     assert db_path.is_file()
     with sqlite3.connect(db_path) as conn:
-        rows = conn.execute("SELECT message, properties_json FROM telemetry_logs").fetchall()
+        rows = conn.execute(
+            "SELECT message, properties_json FROM telemetry_logs"
+        ).fetchall()
     assert rows
     for msg, props in rows:
         assert secret not in msg

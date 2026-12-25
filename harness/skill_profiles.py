@@ -47,7 +47,9 @@ TOP_LEVEL_KEYS = frozenset(
     {"$schema", "profiles", "interactive", "worker", "budget", "context_window_tokens"}
 )
 RESOLVED_SCHEMA = 1
-SCHEMA_REMEDY = "fix the listed problems in .harness/skill-profiles.json and repeat the command"
+SCHEMA_REMEDY = (
+    "fix the listed problems in .harness/skill-profiles.json and repeat the command"
+)
 
 _ROOT = "skill-profiles.json"
 _PROFILE_KEYS = frozenset({"skills", "ignore_mentions"})
@@ -88,7 +90,9 @@ def load_config(repo: Path) -> tuple[JsonObject | None, list[str]]:
     return data, []
 
 
-def _unexpected(where: str, value: Mapping[str, object], allowed: AbstractSet[str]) -> list[str]:
+def _unexpected(
+    where: str, value: Mapping[str, object], allowed: AbstractSet[str]
+) -> list[str]:
     return [f"{where}: unexpected key '{key}'" for key in sorted(set(value) - allowed)]
 
 
@@ -139,11 +143,15 @@ def _validate_profiles(value: object) -> tuple[list[str], set[str]]:
         if "skills" not in profile:
             problems.append(f"{where}: missing required key 'skills'")
         else:
-            problems.extend(_name_list(f"{where}.skills", profile["skills"], non_empty=True))
+            problems.extend(
+                _name_list(f"{where}.skills", profile["skills"], non_empty=True)
+            )
         if "ignore_mentions" in profile:
             problems.extend(
                 _name_list(
-                    f"{where}.ignore_mentions", profile["ignore_mentions"], non_empty=False
+                    f"{where}.ignore_mentions",
+                    profile["ignore_mentions"],
+                    non_empty=False,
                 )
             )
     return problems, names
@@ -202,7 +210,9 @@ def validate_config(data: object) -> list[str]:
         problems.extend(_validate_worker(data["worker"], profiles))
     if "budget" in data:
         problems.extend(_validate_budget(data["budget"], profiles))
-    if "context_window_tokens" in data and not _is_positive_int(data["context_window_tokens"]):
+    if "context_window_tokens" in data and not _is_positive_int(
+        data["context_window_tokens"]
+    ):
         problems.append("context_window_tokens: must be an integer >= 1")
     return problems
 
@@ -428,7 +438,9 @@ def snapshot_problems(snapshot: object, pinned: object) -> list[str]:
             problems.append(f"{where}.name: duplicate '{skill}'")
         else:
             seen.add(skill)
-        if not isinstance(entry["sha256"], str) or not _SHA256.fullmatch(entry["sha256"]):
+        if not isinstance(entry["sha256"], str) or not _SHA256.fullmatch(
+            entry["sha256"]
+        ):
             problems.append(f"{where}.sha256 must be a sha256 hex digest")
     if not problems and skill_profile_sha256(str(name), skills) != pinned:
         problems.append("skill_profile does not match skill_profile_sha256")
@@ -439,7 +451,11 @@ def _skill_files(root: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
-        if "__pycache__" in relative.parts or path.suffix == ".pyc" or not path.is_file():
+        if (
+            "__pycache__" in relative.parts
+            or path.suffix == ".pyc"
+            or not path.is_file()
+        ):
             continue
         files[relative.as_posix()] = path.read_bytes()
     return files
@@ -496,7 +512,11 @@ def planned_roles(package: Mapping[str, bytes]) -> frozenset[str] | None:
     found = False
     for relative in package:
         path = Path(relative)
-        if len(path.parts) == len(prefix) + 1 and path.parts[:-1] == prefix and path.suffix == ".md":
+        if (
+            len(path.parts) == len(prefix) + 1
+            and path.parts[:-1] == prefix
+            and path.suffix == ".md"
+        ):
             found = True
             if path.stem not in ROLE_CONTRACT_STEMS:
                 roles.add(path.stem)
@@ -531,7 +551,8 @@ def preflight(
 def _raise_errors(resolution: Resolution) -> None:
     if resolution.errors:
         raise SkillProfileError(
-            "invalid .harness/skill-profiles.json:\n  - " + "\n  - ".join(resolution.errors),
+            "invalid .harness/skill-profiles.json:\n  - "
+            + "\n  - ".join(resolution.errors),
             remedy=SCHEMA_REMEDY,
         )
 
@@ -606,7 +627,9 @@ def _matches(path: Path, entry: Entry) -> bool:
     if entry.target is not None:
         return path.is_symlink() and os.readlink(path) == entry.target
     try:
-        return not path.is_symlink() and path.is_file() and path.read_bytes() == entry.data
+        return (
+            not path.is_symlink() and path.is_file() and path.read_bytes() == entry.data
+        )
     except OSError:
         return False
 
@@ -616,7 +639,11 @@ def _extra_paths(repo: Path, state: Mapping[str, Entry]) -> list[str]:
     root = repo / PROFILES_REL
     if root.is_symlink() or not root.is_dir():
         return []
-    profiles = {Path(relative).parts[2] for relative in state if Path(relative).parts[:2] == PROFILES_REL.parts}
+    profiles = {
+        Path(relative).parts[2]
+        for relative in state
+        if Path(relative).parts[:2] == PROFILES_REL.parts
+    }
     extra: list[str] = []
     for child in sorted(root.iterdir()):
         relative = (PROFILES_REL / child.name).as_posix()
@@ -647,7 +674,9 @@ def drift(repo: Path, resolved: JsonObject | None) -> list[str]:
         ]
     state = expected_state(repo, resolved)
     divergent = [
-        relative for relative, entry in state.items() if not _matches(repo / relative, entry)
+        relative
+        for relative, entry in state.items()
+        if not _matches(repo / relative, entry)
     ]
     return sorted({*divergent, *_extra_paths(repo, state)})
 
@@ -735,7 +764,9 @@ def build(repo: Path, *, orchestration_enabled: bool) -> BuildResult:
 
 def discovery_target(interactive: str | None) -> str:
     """Цель discovery-ссылок main checkout: профиль `interactive` или весь набор скиллов."""
-    return SKILLS_LINK_TARGET if interactive is None else PROFILE_LINK_PREFIX + interactive
+    return (
+        SKILLS_LINK_TARGET if interactive is None else PROFILE_LINK_PREFIX + interactive
+    )
 
 
 def is_managed_discovery_target(raw: str) -> bool:

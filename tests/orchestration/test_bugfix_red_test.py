@@ -39,7 +39,10 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
                 self._diagnostician_report(
                     brief,
                     commit,
-                    red_test={"path": "services/check.py", "test_id": "services/check.py::t"},
+                    red_test={
+                        "path": "services/check.py",
+                        "test_id": "services/check.py::t",
+                    },
                 ),
             )
 
@@ -65,7 +68,9 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
 
         self.assertIn("outside the project test paths", refused.exception.message)
 
-    def test_red_test_id_escaping_its_path_through_dot_dot_is_refused_at_submit(self) -> None:
+    def test_red_test_id_escaping_its_path_through_dot_dot_is_refused_at_submit(
+        self,
+    ) -> None:
         batch_id = cast(str, self._create_bugfix_batch()["batch_id"])
         brief = self._diagnostician(batch_id)
         commit = self._commit_test(RED_BODY)
@@ -100,7 +105,9 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
                 ),
             )
 
-        self.assertIn("belong only to a diagnostician report", refused.exception.message)
+        self.assertIn(
+            "belong only to a diagnostician report", refused.exception.message
+        )
 
     def test_a_green_red_test_is_recorded_and_its_accept_is_refused(self) -> None:
         batch_id, _ = self._submitted_diagnosis(GREEN_BODY)
@@ -117,12 +124,16 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
         batch_id, _ = self._submitted_diagnosis(GREEN_BODY)
         self._red_test(batch_id)
 
-        self._decide(batch_id, "retry", reason_category="requirements", note="the test passes")
+        self._decide(
+            batch_id, "retry", reason_category="requirements", note="the test passes"
+        )
 
         batch = self._batch_record(batch_id)
         self.assertEqual(batch["next_action"], "diagnose")
         self.assertEqual(self._routing(batch)["route"], "diagnose-retry")
-        self.assertEqual(self._dispatch(batch_id, "diagnostician")["brief"]["role"], "diagnostician")
+        self.assertEqual(
+            self._dispatch(batch_id, "diagnostician")["brief"]["role"], "diagnostician"
+        )
 
     def test_a_red_test_that_cannot_run_is_not_runnable(self) -> None:
         batch_id, _ = self._submitted_diagnosis(BROKEN_BODY)
@@ -148,7 +159,9 @@ class DiagnosticianRedTestTests(BugfixBatchBase):
         self.assertEqual(batch["next_action"], "developer")
         developer = self._dispatch(batch_id, "developer")["brief"]
         self.assertEqual(developer["snapshot_commit"], record["commit_sha"])
-        self.assertEqual(developer["accepted_design"]["red_test"]["test_id"], record["test_id"])
+        self.assertEqual(
+            developer["accepted_design"]["red_test"]["test_id"], record["test_id"]
+        )
 
 
 class DiagnoseRetryRegressionTests(BugfixBatchBase):
@@ -179,11 +192,15 @@ class DiagnoseRetryRegressionTests(BugfixBatchBase):
                 )
             )
 
-    def check_diagnose_retry_starts_from_the_previous_diagnostician_commit(self) -> None:
+    def check_diagnose_retry_starts_from_the_previous_diagnostician_commit(
+        self,
+    ) -> None:
         batch_id, _ = self._submitted_diagnosis(GREEN_BODY)
         previous = _git(self.worktree, "rev-parse", "HEAD").strip()
         self._red_test(batch_id)
-        self._decide(batch_id, "retry", reason_category="requirements", note="the test passes")
+        self._decide(
+            batch_id, "retry", reason_category="requirements", note="the test passes"
+        )
 
         preview = self._diagnostician_preflight(batch_id)
         retry = self._dispatch(batch_id, "diagnostician")["brief"]

@@ -454,10 +454,7 @@ def record_integration(
     entries = [
         entry
         for entry in read_integrations(repo)
-        if not (
-            isinstance(entry, dict)
-            and entry.get("id") == identifier
-        )
+        if not (isinstance(entry, dict) and entry.get("id") == identifier)
     ]
     entry: JsonObject = {
         "id": identifier,
@@ -797,9 +794,9 @@ def _install_hook_config(
     template_bytes = (
         full_bytes
         if template_document == full_document
-        else (json.dumps(template_document, indent=2, ensure_ascii=False) + "\n").encode(
-            "utf-8"
-        )
+        else (
+            json.dumps(template_document, indent=2, ensure_ascii=False) + "\n"
+        ).encode("utf-8")
     )
     target = repo / config
     written: list[str] = []
@@ -871,7 +868,9 @@ def _install_hook_config(
     except JSON_READ_ERRORS:
         final = None
     if isinstance(final, dict):
-        wired, total, missing = critical_wiring(final, adapter.support, runtime=adapter.runtime)
+        wired, total, missing = critical_wiring(
+            final, adapter.support, runtime=adapter.runtime
+        )
         gaps = f"; missing: {', '.join(missing)}" if missing else ""
         print(f"hooks check: {adapter.config}: critical wired {wired}/{total}{gaps}")
     record_integration(
@@ -954,7 +953,9 @@ def migrate_legacy_instructions(repo: Path) -> None:
         os.replace(path, target)
         moved.append(new)
     if lock is not None and baseline is not None:
-        for old in [key for key in baseline if key.startswith(f"{LEGACY_INSTRUCTIONS_DIR}/")]:
+        for old in [
+            key for key in baseline if key.startswith(f"{LEGACY_INSTRUCTIONS_DIR}/")
+        ]:
             name = old.split("/")[-1]
             if name in names and old not in conflicting:
                 value = baseline.pop(old)
@@ -1446,7 +1447,9 @@ def cmd_presets(args: argparse.Namespace) -> int:
             if args.catalog
             else read_manifest(Path(args.manifest).expanduser())
         )
-        result = apply_preset(repo, preset, installed_capabilities(repo), apply=args.apply)
+        result = apply_preset(
+            repo, preset, installed_capabilities(repo), apply=args.apply
+        )
     except (OSError, ValueError) as exc:
         fail(f"preset: {exc}")
     print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -1520,7 +1523,11 @@ def cmd_context_budget(args: argparse.Namespace) -> int:
         home=home,
     )
     if args.json:
-        print(json.dumps(context_budget.to_json(measurement), ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                context_budget.to_json(measurement), ensure_ascii=False, indent=2
+            )
+        )
     else:
         print(context_budget.render_text(measurement), end="")
     return 0
@@ -1696,7 +1703,9 @@ def cmd_update(args: argparse.Namespace) -> int:
     )
     written.extend(seed_capability_extras(repo, args, selected))
     standards = set(STANDARDS_CAPABILITIES)
-    if standards.intersection(lock.get("capabilities") or []) and standards.isdisjoint(selected):
+    if standards.intersection(lock.get("capabilities") or []) and standards.isdisjoint(
+        selected
+    ):
         index = repo / STANDARDS_INDEX_REL
         if not index.parent.is_symlink():
             index.unlink(missing_ok=True)
@@ -1759,7 +1768,9 @@ def cmd_standards(args: argparse.Namespace) -> int:
             f"verified {verified.standard_id}: base_sha256={verified.new_base_sha256[:12]} "
             f"({verified.local_path.relative_to(repo).as_posix()})"
         )
-        print(f"updated {STANDARDS_LOCAL_LOCK_REL.as_posix()} and {STANDARDS_INDEX_REL.as_posix()}")
+        print(
+            f"updated {STANDARDS_LOCAL_LOCK_REL.as_posix()} and {STANDARDS_INDEX_REL.as_posix()}"
+        )
         return 0
 
     if operation == "search":
@@ -1934,9 +1945,7 @@ def cmd_standards(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
             if report.ok:
-                print(
-                    f"standards valid (errors=0, warnings={len(report.warnings)})"
-                )
+                print(f"standards valid (errors=0, warnings={len(report.warnings)})")
         return 0 if report.ok else 1
 
     fail(f"unknown standards operation: {operation}")
@@ -2039,9 +2048,7 @@ def cmd_health(args: argparse.Namespace) -> int:
                 )
                 return 2
             if check_id in health_registry.ONLINE_FIXERS and not online:
-                print(
-                    f"Проверка {check_id} требует флага --online", file=sys.stderr
-                )
+                print(f"Проверка {check_id} требует флага --online", file=sys.stderr)
                 return 2
     report = health_registry.run(
         repo,
@@ -2499,13 +2506,17 @@ def parser() -> argparse.ArgumentParser:
     budget.add_argument("--json", action="store_true")
     budget.set_defaults(func=cmd_context_budget)
 
-    overlays = commands.add_parser("workflow-overlays", help="resolve named workflow slots")
+    overlays = commands.add_parser(
+        "workflow-overlays", help="resolve named workflow slots"
+    )
     overlays.add_argument("repo")
     overlays.add_argument("--manifest")
     overlays.add_argument("--apply", action="store_true")
     overlays.set_defaults(func=cmd_workflow_overlays)
 
-    catalogs = commands.add_parser("catalogs", help="list project catalog sources and presets")
+    catalogs = commands.add_parser(
+        "catalogs", help="list project catalog sources and presets"
+    )
     catalogs.add_argument("repo")
     catalogs.add_argument("--source")
     catalogs.set_defaults(func=cmd_catalogs)
@@ -2615,7 +2626,8 @@ def parser() -> argparse.ArgumentParser:
         memory_command.set_defaults(func=cmd_memory)
 
     standards = commands.add_parser(
-        "standards", help="normative standards index, validation, and local overlay lock"
+        "standards",
+        help="normative standards index, validation, and local overlay lock",
     )
     standards_commands = standards.add_subparsers(
         dest="standards_operation", required=True
@@ -2643,10 +2655,16 @@ def parser() -> argparse.ArgumentParser:
         "query", nargs="?", default=None, help="search query text"
     )
     standards_search.add_argument(
-        "--audience", action="append", default=None, help="filter by audience; repeatable"
+        "--audience",
+        action="append",
+        default=None,
+        help="filter by audience; repeatable",
     )
     standards_search.add_argument(
-        "--language", action="append", default=None, help="filter by language; repeatable"
+        "--language",
+        action="append",
+        default=None,
+        help="filter by language; repeatable",
     )
     standards_search.add_argument(
         "--technology",
@@ -2715,12 +2733,15 @@ def parser() -> argparse.ArgumentParser:
         "validate", help="validate .harness/standards.json and standard documents"
     )
     standards_validate.add_argument("repo", nargs="?", default=".")
-    standards_validate.add_argument("--file", help="validate a single standard markdown file")
+    standards_validate.add_argument(
+        "--file", help="validate a single standard markdown file"
+    )
     standards_validate.add_argument("--json", action="store_true")
     standards_validate.set_defaults(func=cmd_standards)
 
     standards_lock = standards_commands.add_parser(
-        "lock-local", help="record local standards hashes in .harness/overlays/standards-local.lock"
+        "lock-local",
+        help="record local standards hashes in .harness/overlays/standards-local.lock",
     )
     standards_lock.add_argument("repo", nargs="?", default=".")
     standards_lock.set_defaults(func=cmd_standards)
@@ -2761,7 +2782,9 @@ def parser() -> argparse.ArgumentParser:
 
     health = commands.add_parser("health")
     health.add_argument("repo")
-    health.add_argument("--hook", metavar="HOOK_ID", help="explain a single managed hook")
+    health.add_argument(
+        "--hook", metavar="HOOK_ID", help="explain a single managed hook"
+    )
     health.add_argument(
         "--json", action="store_true", help="print the schema_version-1 --json report"
     )
@@ -2792,10 +2815,16 @@ def parser() -> argparse.ArgumentParser:
         help="move a spec's ticket to a task-board column (replaces its status::* label)",
     )
     ticket_status.add_argument("repo")
-    ticket_status.add_argument("--spec", required=True, help="the spec (epic) of the ticket")
-    ticket_status.add_argument("--ticket", required=True, help="the ticket as the board shows it")
     ticket_status.add_argument(
-        "--to", required=True, choices=("backlog", "ready", "progress", "review", "done")
+        "--spec", required=True, help="the spec (epic) of the ticket"
+    )
+    ticket_status.add_argument(
+        "--ticket", required=True, help="the ticket as the board shows it"
+    )
+    ticket_status.add_argument(
+        "--to",
+        required=True,
+        choices=("backlog", "ready", "progress", "review", "done"),
     )
     ticket_status.set_defaults(func=cmd_ticket_status)
 
@@ -2835,7 +2864,9 @@ def main() -> int:
     _validate_test_options(args, root)
     repo = Path(getattr(args, "repo", None) or ".")
     operation = getattr(args, f"{args.command}_operation", None)
-    command = " ".join(part for part in (args.command, operation) if isinstance(part, str))
+    command = " ".join(
+        part for part in (args.command, operation) if isinstance(part, str)
+    )
     try:
         exit_code: int = args.func(args)
     except PackageError as exc:

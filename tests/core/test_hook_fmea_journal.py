@@ -88,7 +88,9 @@ def test_a_verdict_without_fmea_appends_nothing(project: Path) -> None:
     _observe("allow", "ok")
 
     assert _records(project) == []
-    assert (project / ".harness/.sandboxes/logs/hook-observations/check-branch-name.json").is_file()
+    assert (
+        project / ".harness/.sandboxes/logs/hook-observations/check-branch-name.json"
+    ).is_file()
 
 
 def test_the_journal_rotates_at_its_cap(
@@ -109,8 +111,9 @@ def test_an_unwritable_journal_keeps_the_observation(project: Path) -> None:
     _observe("block", "branch-name", GUID)
 
     observed = json.loads(
-        (project / ".harness/.sandboxes/logs/hook-observations/check-branch-name.json").read_text(
-            encoding="utf-8"
-        )
+        (
+            project
+            / ".harness/.sandboxes/logs/hook-observations/check-branch-name.json"
+        ).read_text(encoding="utf-8")
     )
     assert observed["decision"] == "block"

@@ -60,7 +60,11 @@ def test_status_without_a_filter_answers_when_a_whole_collection_is_too_large(
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(ledger_ops, "_runtime_fetch", _RefusingRead)
     args = argparse.Namespace(
-        repo=str(store.repo), state_dir=None, dispatch=None, batch=None, stale_after=None
+        repo=str(store.repo),
+        state_dir=None,
+        dispatch=None,
+        batch=None,
+        stale_after=None,
     )
 
     status = delivery.dispatch_status(args)
@@ -90,7 +94,9 @@ def test_a_dispatch_status_write_answers_when_a_whole_collection_is_too_large(
 
     beat = reports.heartbeat_dispatch(args)
 
-    status = store_records(store.repo, store.runtime, store.status_path)[store.status_path]
+    status = store_records(store.repo, store.runtime, store.status_path)[
+        store.status_path
+    ]
     assert status["heartbeat_at"] == beat["heartbeat_at"]
     assert status["state"] == "working"
 
@@ -113,7 +119,9 @@ def test_a_batch_closes_when_a_whole_collection_is_too_large(
 
     batch.abandon_batch(args)
 
-    records = store_records(store.repo, store.runtime, store.batch_path, store.status_path)
+    records = store_records(
+        store.repo, store.runtime, store.batch_path, store.status_path
+    )
     assert records[store.batch_path]["state"] == "abandoned"
     assert records[store.status_path]["state"] == "abandoned"
 
@@ -143,7 +151,11 @@ def test_status_without_a_filter_answers_when_the_whole_batches_is_too_large(
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(ledger_ops, "_runtime_fetch", _RefusingBatchesRead)
     args = argparse.Namespace(
-        repo=str(store.repo), state_dir=None, dispatch=None, batch=None, stale_after=None
+        repo=str(store.repo),
+        state_dir=None,
+        dispatch=None,
+        batch=None,
+        stale_after=None,
     )
 
     status = delivery.dispatch_status(args)

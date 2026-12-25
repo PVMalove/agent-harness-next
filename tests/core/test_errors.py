@@ -10,7 +10,9 @@ import pytest
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError, print_and_exit
 
 ROOT = Path(__file__).resolve().parents[2]
-DIAGNOSING_BUGS = ROOT / "skills" / "first-party" / "engineering" / "diagnosing-bugs" / "SKILL.md"
+DIAGNOSING_BUGS = (
+    ROOT / "skills" / "first-party" / "engineering" / "diagnosing-bugs" / "SKILL.md"
+)
 
 
 def test_an_internal_invariant_error_sends_the_agent_to_the_rca_phase(
@@ -22,7 +24,9 @@ def test_an_internal_invariant_error_sends_the_agent_to_the_rca_phase(
 
     stderr_lines = capsys.readouterr().err.splitlines()
     assert any(
-        line.startswith("REMEDY: ") and "diagnosing-bugs" in line and "RCA phase" in line
+        line.startswith("REMEDY: ")
+        and "diagnosing-bugs" in line
+        and "RCA phase" in line
         for line in stderr_lines
     ), stderr_lines
 
@@ -66,12 +70,16 @@ def test_an_error_without_remedy_or_fmea_is_a_type_error() -> None:
         HarnessError("m")  # type: ignore[call-overload]
 
 
-def test_an_error_with_both_remedy_and_fmea_is_a_type_error(sample_catalog: Path) -> None:
+def test_an_error_with_both_remedy_and_fmea_is_a_type_error(
+    sample_catalog: Path,
+) -> None:
     with pytest.raises(TypeError, match="exactly one of remedy and fmea"):
         HarnessError("m", remedy="r", fmea=SampleFmeaId.KNOWN)  # type: ignore[call-overload]
 
 
-def test_an_fmea_error_takes_its_remedy_and_title_from_the_catalog(sample_catalog: Path) -> None:
+def test_an_fmea_error_takes_its_remedy_and_title_from_the_catalog(
+    sample_catalog: Path,
+) -> None:
     error = HarnessError("git hung", fmea=SampleFmeaId.KNOWN)  # type: ignore[call-overload]
 
     assert error.remedy == "release the lock, then retry"
@@ -79,7 +87,9 @@ def test_an_fmea_error_takes_its_remedy_and_title_from_the_catalog(sample_catalo
     assert error.fmea_title == "sample-mode"
 
 
-def test_an_unknown_fmea_id_raises_an_internal_invariant_error(sample_catalog: Path) -> None:
+def test_an_unknown_fmea_id_raises_an_internal_invariant_error(
+    sample_catalog: Path,
+) -> None:
     with pytest.raises(HarnessError) as caught:
         HarnessError("git hung", fmea=SampleFmeaId.UNKNOWN)  # type: ignore[call-overload]
 

@@ -149,7 +149,9 @@ class RecoveryScreen(ConsoleShell):
                 for slot in range(MAX_ACTIONS):
                     yield Button("", id=f"ract-{slot}", classes="no-i18n")
             with Horizontal(id="recovery-inputs"):
-                yield Input(placeholder="Кто подтверждает (approved-by)", id="recovery-approver")
+                yield Input(
+                    placeholder="Кто подтверждает (approved-by)", id="recovery-approver"
+                )
                 yield Input(placeholder="Заметка (note)", id="recovery-note")
                 yield Input(placeholder="ID диагностики", id="recovery-diagnostic")
             yield Static("", id="recovery-status", classes="no-i18n", markup=False)

@@ -18,9 +18,21 @@ def test_build_stage_strip_reports_unknown_when_absent() -> None:
 def test_build_stage_strip_aggregates_stage_events() -> None:
     strip = auto_report.build_stage_strip(
         [
-            {"step_name": "intake", "state": "completed", "updated_at": "2026-12-01T00:00:01Z"},
-            {"step_name": "run_ticket", "state": "running", "updated_at": "2026-12-01T00:00:02Z"},
-            {"step_name": "run_ticket", "state": "failed", "updated_at": "2026-12-01T00:00:03Z"},
+            {
+                "step_name": "intake",
+                "state": "completed",
+                "updated_at": "2026-12-01T00:00:01Z",
+            },
+            {
+                "step_name": "run_ticket",
+                "state": "running",
+                "updated_at": "2026-12-01T00:00:02Z",
+            },
+            {
+                "step_name": "run_ticket",
+                "state": "failed",
+                "updated_at": "2026-12-01T00:00:03Z",
+            },
         ]
     )
     assert strip["known"] is True
@@ -30,14 +42,36 @@ def test_build_stage_strip_aggregates_stage_events() -> None:
     assert by_stage["run_ticket"]["count"] == 2
 
 
-def test_build_stage_strip_advances_running_to_completed_and_preserves_higher_severity() -> None:
+def test_build_stage_strip_advances_running_to_completed_and_preserves_higher_severity() -> (
+    None
+):
     strip = auto_report.build_stage_strip(
         [
-            {"step_name": "run_ticket", "state": "pending", "updated_at": "2026-12-01T00:00:01Z"},
-            {"step_name": "run_ticket", "state": "running", "updated_at": "2026-12-01T00:00:02Z"},
-            {"step_name": "run_ticket", "state": "completed", "updated_at": "2026-12-01T00:00:03Z"},
-            {"step_name": "merge_ticket_pr", "state": "completed", "updated_at": "2026-12-01T00:00:04Z"},
-            {"step_name": "merge_ticket_pr", "state": "compensating", "updated_at": "2026-12-01T00:00:05Z"},
+            {
+                "step_name": "run_ticket",
+                "state": "pending",
+                "updated_at": "2026-12-01T00:00:01Z",
+            },
+            {
+                "step_name": "run_ticket",
+                "state": "running",
+                "updated_at": "2026-12-01T00:00:02Z",
+            },
+            {
+                "step_name": "run_ticket",
+                "state": "completed",
+                "updated_at": "2026-12-01T00:00:03Z",
+            },
+            {
+                "step_name": "merge_ticket_pr",
+                "state": "completed",
+                "updated_at": "2026-12-01T00:00:04Z",
+            },
+            {
+                "step_name": "merge_ticket_pr",
+                "state": "compensating",
+                "updated_at": "2026-12-01T00:00:05Z",
+            },
         ]
     )
     assert strip["known"] is True
@@ -48,7 +82,9 @@ def test_build_stage_strip_advances_running_to_completed_and_preserves_higher_se
     assert by_stage["merge_ticket_pr"]["count"] == 2
 
 
-def test_build_autopilot_report_includes_correlation_and_audit_without_breaking_auto_report_fields() -> None:
+def test_build_autopilot_report_includes_correlation_and_audit_without_breaking_auto_report_fields() -> (
+    None
+):
     batch = {
         "batch_id": "batch-1596",
         "ticket": "#1596",

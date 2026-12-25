@@ -195,7 +195,9 @@ class CoordinatorRecoveryLifecycleTests(CoordinatorRetryRoutingBase):
                     )
         submitted = self._submit(developer["dispatch_id"], report(blocker))
         markdown = (
-            self._stored(submitted["report"]).with_suffix(".md").read_text(encoding="utf-8")
+            self._stored(submitted["report"])
+            .with_suffix(".md")
+            .read_text(encoding="utf-8")
         )
         self.assertIn("Uncommitted files: services/wip.py", markdown)
         decided = self._decide(batch["batch_id"], "retry")
@@ -1568,4 +1570,3 @@ class CoordinatorRecoveryLifecycleTests(CoordinatorRetryRoutingBase):
                 )
                 decided = self._decide(batch_id, "retry", reason_category="code")
                 self.assertEqual(decided["next_action"], "developer-retry")
-

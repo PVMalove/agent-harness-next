@@ -14,7 +14,9 @@ from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
 @pytest.mark.fmea
-def test_ledger_lock_busy_recovers_once_the_other_operation_finishes(tmp_path: Path) -> None:
+def test_ledger_lock_busy_recovers_once_the_other_operation_finishes(
+    tmp_path: Path,
+) -> None:
     state_root = tmp_path / "state"
     first = LifecycleLedger(state_root)
     second = LifecycleLedger(state_root)
@@ -29,14 +31,26 @@ def test_ledger_lock_busy_recovers_once_the_other_operation_finishes(tmp_path: P
 
 
 @pytest.mark.fmea
-def test_git_remote_unreachable_recovers_when_the_remote_is_reachable(tmp_path: Path) -> None:
+def test_git_remote_unreachable_recovers_when_the_remote_is_reachable(
+    tmp_path: Path,
+) -> None:
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "-q", "--bare", str(origin))
     repo = tmp_path / "work"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "master")
-    _git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q",
-         "--allow-empty", "-m", "seed")
+    _git(
+        repo,
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "seed",
+    )
     _git(repo, "remote", "add", "origin", str(tmp_path / "moved" / "origin.git"))
 
     with pytest.raises(HarnessError) as caught:
@@ -45,4 +59,6 @@ def test_git_remote_unreachable_recovers_when_the_remote_is_reachable(tmp_path: 
 
     _git(repo, "remote", "set-url", "origin", str(origin))
     _git(repo, "push", "-q", "origin", "master")
-    assert git_utils._remote_branch_tip(repo, "origin", "master") == _git(repo, "rev-parse", "HEAD")
+    assert git_utils._remote_branch_tip(repo, "origin", "master") == _git(
+        repo, "rev-parse", "HEAD"
+    )

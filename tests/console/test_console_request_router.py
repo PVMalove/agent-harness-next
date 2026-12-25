@@ -182,7 +182,9 @@ def test_an_advisor_cancel_is_answered_inline_when_every_request_slot_is_taken(
             json.dumps({"id": "c", "type": "advisor.cancel", "request_id": "a"})
         )
         # Answered by the time submit returns, with no slot taken and no busy reply.
-        assert [(reply["id"], reply.get("cancelled")) for reply in sent] == [("c", True)]
+        assert [(reply["id"], reply.get("cancelled")) for reply in sent] == [
+            ("c", True)
+        ]
         assert stop.is_set()
         assert connection.unfinished == MAX_UNFINISHED_REQUESTS
         await connection.aclose()

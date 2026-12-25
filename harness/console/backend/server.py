@@ -92,9 +92,7 @@ class ConsoleServer:
         self._slow_pool = parts.slow_pool
         self._logs = parts.logs
         self._configure_logging: LoggingConfigurator = (
-            parts.configure_logging
-            if configure_logging is None
-            else configure_logging
+            parts.configure_logging if configure_logging is None else configure_logging
         )
         self._logging_config = logging_config
         self._logging_handle: LoggingHandle | None = None

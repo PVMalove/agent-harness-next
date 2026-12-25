@@ -59,7 +59,9 @@ def _ticket(ref: str, labels: tuple[str, ...] = ()) -> TrackerTicket:
     return TrackerTicket(ref, 1, "T", None, False, labels, "")
 
 
-def _writer(tracker: ProjectTracker, calls: list[list[str]], code: int = 0) -> TrackerStatusWriter:
+def _writer(
+    tracker: ProjectTracker, calls: list[list[str]], code: int = 0
+) -> TrackerStatusWriter:
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
         return subprocess.CompletedProcess(argv, code, "", "boom" if code else "")
@@ -70,10 +72,14 @@ def _writer(tracker: ProjectTracker, calls: list[list[str]], code: int = 0) -> T
 def test_local_write_replaces_only_the_first_workflow_line(tmp_path: Path) -> None:
     ticket = tmp_path / ".scratch" / "f" / "issues" / "01-a.md"
     ticket.parent.mkdir(parents=True)
-    ticket.write_text("# A\n**Workflow:** ready\ntext **Workflow:** keep\n", encoding="utf-8")
+    ticket.write_text(
+        "# A\n**Workflow:** ready\ntext **Workflow:** keep\n", encoding="utf-8"
+    )
     writer = _writer(ProjectTracker("local", None, None, "config"), [])
 
-    writer.write(tmp_path, _ticket(".scratch/f/issues/01-a.md"), (), "status::in-progress")
+    writer.write(
+        tmp_path, _ticket(".scratch/f/issues/01-a.md"), (), "status::in-progress"
+    )
 
     assert ticket.read_text(encoding="utf-8") == (
         "# A\n**Workflow:** status::in-progress\ntext **Workflow:** keep\n"
@@ -84,7 +90,10 @@ def test_local_write_replaces_only_the_first_workflow_line(tmp_path: Path) -> No
     ("before", "after"),
     [
         ("# A\n**workflow:** ready\n", "# A\n**Workflow:** status::in-progress\n"),
-        ("**WORKFLOW:** ready\n# A\nbody\n", "**Workflow:** status::in-progress\n# A\nbody\n"),
+        (
+            "**WORKFLOW:** ready\n# A\nbody\n",
+            "**Workflow:** status::in-progress\n# A\nbody\n",
+        ),
     ],
 )
 def test_local_write_replaces_a_workflow_line_in_any_case(
@@ -95,7 +104,9 @@ def test_local_write_replaces_a_workflow_line_in_any_case(
     ticket.write_text(before, encoding="utf-8")
     writer = _writer(ProjectTracker("local", None, None, "config"), [])
 
-    writer.write(tmp_path, _ticket(".scratch/f/issues/01-a.md"), (), "status::in-progress")
+    writer.write(
+        tmp_path, _ticket(".scratch/f/issues/01-a.md"), (), "status::in-progress"
+    )
 
     assert ticket.read_text(encoding="utf-8") == after
 
@@ -103,12 +114,17 @@ def test_local_write_replaces_a_workflow_line_in_any_case(
 @pytest.mark.parametrize(
     ("before", "after"),
     [
-        (b"# A\r\n**Workflow:** ready\r\nbody\r\n", b"# A\r\n**Workflow:** status::ready\r\nbody\r\n"),
+        (
+            b"# A\r\n**Workflow:** ready\r\nbody\r\n",
+            b"# A\r\n**Workflow:** status::ready\r\nbody\r\n",
+        ),
         (b"# X\r\n\r\nbody\r\n", b"# X\r\n**Workflow:** status::ready\r\n\r\nbody\r\n"),
         (b"body\r\n", b"**Workflow:** status::ready\r\nbody\r\n"),
     ],
 )
-def test_local_write_keeps_crlf_line_endings(tmp_path: Path, before: bytes, after: bytes) -> None:
+def test_local_write_keeps_crlf_line_endings(
+    tmp_path: Path, before: bytes, after: bytes
+) -> None:
     ticket = tmp_path / ".scratch" / "f" / "issues" / "01-a.md"
     ticket.parent.mkdir(parents=True)
     ticket.write_bytes(before)
@@ -141,13 +157,17 @@ def test_local_write_refuses_a_symlink(tmp_path: Path) -> None:
     writer = _writer(ProjectTracker("local", None, None, "config"), [])
 
     with pytest.raises(StatusWriteError):
-        writer.write(tmp_path, _ticket(".scratch/f/issues/01-a.md"), (), "status::ready")
+        writer.write(
+            tmp_path, _ticket(".scratch/f/issues/01-a.md"), (), "status::ready"
+        )
     assert target.read_text(encoding="utf-8") == "# R\n"
 
 
 def test_a_failed_github_write_raises_with_the_tool_message(tmp_path: Path) -> None:
     calls: list[list[str]] = []
-    writer = _writer(ProjectTracker("github", "github.com", "o/r", "config"), calls, code=1)
+    writer = _writer(
+        ProjectTracker("github", "github.com", "o/r", "config"), calls, code=1
+    )
 
     with pytest.raises(StatusWriteError, match="boom"):
         writer.write(tmp_path, _ticket("#5"), ("status::ready",), "status::in-progress")
@@ -174,7 +194,8 @@ def test_blocker_state_reads_github_and_gitlab(tmp_path: Path) -> None:
         return subprocess.CompletedProcess(argv, 0, out, "")
 
     github = TrackerStatusWriter(
-        runner=run, resolve=lambda _r: ProjectTracker("github", "github.com", "o/r", "config")
+        runner=run,
+        resolve=lambda _r: ProjectTracker("github", "github.com", "o/r", "config"),
     )
     gitlab = TrackerStatusWriter(
         runner=run, resolve=lambda _r: ProjectTracker("gitlab", "h", "g/p", "config")

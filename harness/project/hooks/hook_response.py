@@ -64,7 +64,9 @@ try:
             hook_drivers = None  # type: ignore[assignment]
         try:
             import hook_fmea
-        except ImportError:  # установка до hook_fmea.py: вердикт без fmea, решение то же
+        except (
+            ImportError
+        ):  # установка до hook_fmea.py: вердикт без fmea, решение то же
             hook_fmea = None  # type: ignore[assignment]
     if hook_fmea is not None:
         HOOK_FMEA = dict(hook_fmea.HOOK_FMEA)
@@ -120,6 +122,7 @@ def _render_output(
     decision = response["decision"]
     assert isinstance(decision, str)
     return stdout_out, stderr + line.encode("utf-8") + b"\n", EXIT_CODES[decision]
+
 
 # hook_id -> (reason_code блокировки, критичность); ``ok`` — hook не блокирует по замыслу.
 # Значения зарегистрированы в systemFields.v1 (hook.id, hook.reason_code);
@@ -237,7 +240,9 @@ def build_response(
                 f"{field} {value!r} is not registered; allowed: {', '.join(allowed)}"
             )
     if fmea is not None and fmea not in {guid for guid, _, _ in HOOK_FMEA.values()}:
-        raise ValueError(f"fmea {fmea!r} is not a hook failure mode of the FMEA catalog")
+        raise ValueError(
+            f"fmea {fmea!r} is not a hook failure mode of the FMEA catalog"
+        )
     return {
         "hook_id": hook_id,
         "profile": profile,
@@ -355,10 +360,16 @@ def decide(
     evidence = f".claude/hooks/{hook_id}.sh"
     if code == 0:
         return build_response(hook_id, profile, "allow", REASON_OK)
-    if code == ASK_EXIT_CODE and named and named.group(1) in ASK_REASONS.get(hook_id, ()):
+    if (
+        code == ASK_EXIT_CODE
+        and named
+        and named.group(1) in ASK_REASONS.get(hook_id, ())
+    ):
         active_runtime = _detect_runtime(None) if runtime is None else runtime
         decision = "ask" if _supports_ask(active_runtime) else "block"
-        return build_response(hook_id, profile, decision, named.group(1), remedy, evidence)
+        return build_response(
+            hook_id, profile, decision, named.group(1), remedy, evidence
+        )
     if code == 2 and block_reason != REASON_OK:
         fmea: Optional[str] = None
         if named and named.group(1) == block_reason and block_reason in HOOK_FMEA:
@@ -367,8 +378,13 @@ def decide(
         if not critical and profile == "minimal":
             note = "профиль minimal понижает блокировку до предупреждения"
             return build_response(
-                hook_id, profile, "warn", block_reason, f"{note}: {remedy}",
-                evidence, fmea,
+                hook_id,
+                profile,
+                "warn",
+                block_reason,
+                f"{note}: {remedy}",
+                evidence,
+                fmea,
             )
         return build_response(
             hook_id, profile, "block", block_reason, remedy, evidence, fmea
@@ -494,7 +510,9 @@ def observation_root() -> Path:
         if not text.startswith("gitdir:"):
             return root
         gitdir = (root / text.removeprefix("gitdir:").strip()).resolve()
-        common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        common = (
+            gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()
+        ).resolve()
     except (OSError, ValueError):
         return root
     return common.parent if common.name == ".git" else root
@@ -513,7 +531,11 @@ def _open_fmea(path: Path) -> List[str]:
     except (OSError, ValueError, RecursionError):
         return []
     opened = previous.get("fmea_open") if isinstance(previous, dict) else None
-    return [item for item in opened if isinstance(item, str)] if isinstance(opened, list) else []
+    return (
+        [item for item in opened if isinstance(item, str)]
+        if isinstance(opened, list)
+        else []
+    )
 
 
 def journal_fmea(root: Path, records: List[Dict[str, object]]) -> None:

@@ -268,7 +268,11 @@ def test_log_levels_have_palette_colors_unique_glyphs_and_bold_errors() -> None:
     assert brand.log_level_style("info") == ("i", brand.PALETTE["primary"], False)
     assert brand.log_level_style("warn") == ("⚠", brand.PALETTE["warning"], False)
     assert brand.log_level_style("critical") == ("‼", brand.PALETTE["error"], True)
-    assert brand.log_level_style("unknown-level") == ("·", brand.PALETTE["muted"], False)
+    assert brand.log_level_style("unknown-level") == (
+        "·",
+        brand.PALETTE["muted"],
+        False,
+    )
 
 
 def test_role_color_maps_known_roles_review_alias_and_unknown_fallback() -> None:

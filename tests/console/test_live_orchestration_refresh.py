@@ -98,6 +98,7 @@ def test_orchestration_events_invalidate_screen_and_home_caches(tmp_path: Path) 
             now=lambda: "2026-12-14T10:00:00+00:00",
             interval=60.0,
         )
+
         def read_lock(_repo: Path) -> dict[str, object]:
             return {"held": False}
 
@@ -185,7 +186,15 @@ class _FakeTuiClient:
     def push_transition(self) -> None:
         self._index = min(self._index + 1, len(self._views) - 1)
         for cb in list(self.callbacks):
-            cb([{"event": "dispatch.transition", "role": "code-review", "to": "dispatched"}])
+            cb(
+                [
+                    {
+                        "event": "dispatch.transition",
+                        "role": "code-review",
+                        "to": "dispatched",
+                    }
+                ]
+            )
 
 
 def _tui_view(role: str) -> OrchestrationView:
@@ -233,7 +242,9 @@ def test_tui_orchestration_screen_refreshes_on_live_ws_event(
 
     screen.on_mount()
     assert reloads == [False]
-    assert client.callbacks, "OrchestrationScreen must subscribe to live orchestration events"
+    assert (
+        client.callbacks
+    ), "OrchestrationScreen must subscribe to live orchestration events"
 
     client.push_transition()
     assert reloads == [False, True]
@@ -314,7 +325,9 @@ def test_tui_client_subscribe_orchestration_streams_events_and_stops(
 
     stop = client.subscribe_orchestration(on_events)
     try:
-        assert got_event.wait(timeout=2.0), "expected live event from subscribe_orchestration"
+        assert got_event.wait(
+            timeout=2.0
+        ), "expected live event from subscribe_orchestration"
     finally:
         stop()
 

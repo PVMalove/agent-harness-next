@@ -26,8 +26,12 @@ def test_missing_manifest_is_not_installed_even_when_assigned(tmp_path: Path) ->
     assert reason not in rebaser.AVAILABLE
 
 
-@pytest.mark.parametrize("config", [{}, {"assignment_plans": {}}, {"assignment_plans": None}])
-def test_project_without_assignments_is_zero_config(tmp_path: Path, config: JsonObject) -> None:
+@pytest.mark.parametrize(
+    "config", [{}, {"assignment_plans": {}}, {"assignment_plans": None}]
+)
+def test_project_without_assignments_is_zero_config(
+    tmp_path: Path, config: JsonObject
+) -> None:
     reason = rebaser.availability(_roles(tmp_path), config)
 
     assert reason == rebaser.AVAILABLE_ZERO_CONFIG
@@ -43,7 +47,9 @@ def test_project_assigning_the_rebaser_has_it_assigned(tmp_path: Path) -> None:
     assert reason in rebaser.AVAILABLE
 
 
-def test_project_assigning_other_roles_leaves_the_rebaser_unassigned(tmp_path: Path) -> None:
+def test_project_assigning_other_roles_leaves_the_rebaser_unassigned(
+    tmp_path: Path,
+) -> None:
     config: JsonObject = {"assignment_plans": {"developer": {}, "qa": {}}}
 
     reason = rebaser.availability(_roles(tmp_path), config)

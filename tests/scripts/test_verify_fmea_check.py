@@ -9,7 +9,9 @@ from scripts import verify
 FMEA_SCRIPT = str(verify.ROOT / "scripts" / "fmea_catalog.py")
 
 
-def test_static_checks_run_the_fmea_drift_check(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_static_checks_run_the_fmea_drift_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[list[str]] = []
 
     def record(command: list[str], **_: object) -> None:
@@ -29,7 +31,9 @@ def test_static_checks_run_the_fmea_drift_check(monkeypatch: pytest.MonkeyPatch)
     fmea = [index for index, call in enumerate(calls) if FMEA_SCRIPT in call]
     assert len(fmea) == 1
     assert calls[fmea[0]][-2:] == ["generate", "--check"]
-    registry = next(index for index, call in enumerate(calls) if "skills/REGISTRY.md" in call)
+    registry = next(
+        index for index, call in enumerate(calls) if "skills/REGISTRY.md" in call
+    )
     assert registry < fmea[0]
 
 

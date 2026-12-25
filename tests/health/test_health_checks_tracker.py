@@ -193,8 +193,6 @@ def test_online_github_authenticated_reports_ok(tmp_path: Path) -> None:
         )
     ],
 )
-
-
 def test_online_gitlab_origin_forms_address_the_full_project_path(
     tmp_path: Path, remote: str, host: str, encoded_project: str
 ) -> None:

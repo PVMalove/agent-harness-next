@@ -84,7 +84,9 @@ class ServerConfiguration:
             raise ValueError(str(exc)) from None
 
     def save_draft(self, draft: ConfigurationDraft, description: str) -> str:
-        return self._run("save-draft", configuration_writes.draft_request(draft, description))
+        return self._run(
+            "save-draft", configuration_writes.draft_request(draft, description)
+        )
 
     def save_current(self, description: str) -> str:
         return self._run("save-current", _compact({"description": description}))
@@ -99,7 +101,9 @@ class ServerConfiguration:
         return self._run("recover")
 
     def restore(self, version: str, expected: dict[str, str]) -> str:
-        return self._run("restore", _compact({"version": version, "expected": expected}))
+        return self._run(
+            "restore", _compact({"version": version, "expected": expected})
+        )
 
     def standards_snapshot(self, *, force: bool = False) -> dict[str, object]:
         try:

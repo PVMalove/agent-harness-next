@@ -48,7 +48,9 @@ FAKE_SANDBOX_ACP = FAKE_ACP_SCRIPT.replace(
 
 
 @pytest.mark.fmea
-def test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled(tmp_path: Path) -> None:
+def test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled(
+    tmp_path: Path,
+) -> None:
     entry = find_entry(FmeaId.GEMINI_ACP_STARTUP_TIMEOUT)
     assert entry is not None
     assert gemini_worker.GEMINI_ACP_STARTUP_TIMEOUT_FMEA == (
@@ -57,8 +59,12 @@ def test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled(tmp_path: Pat
     )
     assert gemini_worker.GEMINI_ACP_STARTUP_TIMEOUT_REMEDY == entry.recovery
 
-    repo, worktree, brief_path, _staging, _fake = _make_fixture(tmp_path, supervised=True)
-    sandbox_bin = write_fake_gemini_bin(tmp_path, "fake-gemini-sandbox", FAKE_SANDBOX_ACP)
+    repo, worktree, brief_path, _staging, _fake = _make_fixture(
+        tmp_path, supervised=True
+    )
+    sandbox_bin = write_fake_gemini_bin(
+        tmp_path, "fake-gemini-sandbox", FAKE_SANDBOX_ACP
+    )
 
     # Trigger failure when --sandbox=false is omitted (simulating legacy behavior / sandbox=True)
     orig_worker_command = gemini_worker.worker_command
@@ -73,7 +79,9 @@ def test_gemini_acp_startup_timeout_recovers_with_sandbox_disabled(tmp_path: Pat
     try:
         with (
             mock.patch.object(gemini_worker, "STARTUP_CHECK_SECONDS", 2.0),
-            mock.patch.object(gemini_worker, "worker_command", side_effect=legacy_command),
+            mock.patch.object(
+                gemini_worker, "worker_command", side_effect=legacy_command
+            ),
             contextlib.redirect_stdout(stdout_fail),
             contextlib.redirect_stderr(stderr_fail),
         ):

@@ -101,6 +101,8 @@ class HeadShaDriftError(CoordinatorError):
         remedy: str = "refresh the PR head SHA and re-verify before retrying the merge",
     ) -> None:
         super().__init__(message, remedy=remedy)
+
+
 # The epic names its integration branch in its `## Integration Branch` section, on its `Branch:`
 # line when it has one (/publish-epic).
 _EPIC_SECTION = re.compile(r"^##\s+Integration Branch\s*$", re.MULTILINE)
@@ -1032,7 +1034,9 @@ def integration_status(args: argparse.Namespace) -> JsonObject:
         _check_history_unchanged(root, record)
         links = _evidence_links(root, record["integration_record_id"])
         pair = integration_pairs.current_pair(root, record)
-        refreshes = integration_pairs.refresh_records(root, record["integration_record_id"])
+        refreshes = integration_pairs.refresh_records(
+            root, record["integration_record_id"]
+        )
         tree = release_gate.stored_tree(ledger, pair)
     identity = record["identity"]
     observed = _observe(repo, {**identity, "target_sha": pair["target_sha"]})

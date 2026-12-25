@@ -17,7 +17,9 @@ from tests.fmea._helpers import (
 
 
 @pytest.mark.fmea
-def test_batch_base_missing_recovers_after_the_branch_takes_the_base(tmp_path: Path) -> None:
+def test_batch_base_missing_recovers_after_the_branch_takes_the_base(
+    tmp_path: Path,
+) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -34,4 +36,6 @@ def test_batch_base_missing_recovers_after_the_branch_takes_the_base(tmp_path: P
     assert f"git -C {worktree} merge --ff-only {base}" in caught.value.message
 
     _git(worktree, "merge", "--ff-only", base)
-    _reject_start_without_base(repo, str(worktree), base, _git(worktree, "rev-parse", "HEAD"))
+    _reject_start_without_base(
+        repo, str(worktree), base, _git(worktree, "rev-parse", "HEAD")
+    )

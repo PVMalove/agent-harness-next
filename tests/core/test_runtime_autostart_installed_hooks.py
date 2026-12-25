@@ -78,7 +78,9 @@ class Project:
         binary.parent.mkdir(parents=True)
         shutil.copy2(runtime_binary(), binary)
         os.utime(binary)
-        (binary.parent / "harness-runtime.d").write_text(f"{binary}: {source}\n", encoding="utf-8")
+        (binary.parent / "harness-runtime.d").write_text(
+            f"{binary}: {source}\n", encoding="utf-8"
+        )
         old = time.time() - 600
         for path in (source, workspace / "Cargo.toml", workspace / "Cargo.lock"):
             os.utime(path, (old, old))
@@ -147,7 +149,9 @@ class Project:
         shutil.rmtree(self.xdg, ignore_errors=True)
 
 
-def autostart(answers: dict[str, subprocess.CompletedProcess[str]]) -> subprocess.CompletedProcess[str]:
+def autostart(
+    answers: dict[str, subprocess.CompletedProcess[str]],
+) -> subprocess.CompletedProcess[str]:
     [done] = [done for handler, done in answers.items() if AUTOSTART in handler]
     return done
 
@@ -169,7 +173,9 @@ def test_the_installed_hooks_start_reuse_and_stop_the_runtime(project: Project) 
 
     assert_nothing_blocks(started)
     message = autostart_message(autostart(started))
-    assert "harness-runtime serve" in message and project.pids, autostart(started).stderr
+    assert "harness-runtime serve" in message and project.pids, autostart(
+        started
+    ).stderr
     assert project.socket_exists()
     [pid] = project.pids
 
@@ -184,10 +190,14 @@ def test_the_installed_hooks_start_reuse_and_stop_the_runtime(project: Project) 
     stopped = project.fire("Stop")
     assert_nothing_blocks(stopped)
     assert autostart(stopped).stdout.strip() == ""
-    assert project.stops_within(10), "the own runtime did not stop after the last owner left"
+    assert project.stops_within(
+        10
+    ), "the own runtime did not stop after the last owner left"
 
 
-def test_the_runtime_survives_the_end_of_the_hook_process_group(project: Project) -> None:
+def test_the_runtime_survives_the_end_of_the_hook_process_group(
+    project: Project,
+) -> None:
     started = project.fire("PreToolUse")
     [pid] = project.pids
     if sys.platform == "win32":
@@ -266,4 +276,7 @@ def test_the_second_runtime_gets_no_autostart(project: Project) -> None:
     assert AUTOSTART not in codex.read_text(encoding="utf-8")
     for event in ("PreToolUse", "Stop", "SubagentStop"):
         tool = "Bash" if event == "PreToolUse" else ""
-        assert any(AUTOSTART in handler for handler in hook_handlers(project.settings, event, tool))
+        assert any(
+            AUTOSTART in handler
+            for handler in hook_handlers(project.settings, event, tool)
+        )

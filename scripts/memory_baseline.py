@@ -53,13 +53,16 @@ def _load(path: Path) -> dict[str, object]:
 
 
 def _write_baseline(path: Path, value: dict[str, object]) -> None:
-    path.write_text(json.dumps(value, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(value, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
 
 
 def _write_corpus(path: Path, value: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
 
 
@@ -70,7 +73,9 @@ def evaluate(corpus: dict[str, str]) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="memory-baseline-") as temporary:
         repo = Path(temporary)
         (repo / ".harness").mkdir()
-        (repo / ".harness/project.json").write_text(json.dumps(POLICY), encoding="utf-8")
+        (repo / ".harness/project.json").write_text(
+            json.dumps(POLICY), encoding="utf-8"
+        )
         for path, text in corpus.items():
             target = repo / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -94,7 +99,9 @@ def stale_sources(root: Path) -> list[str]:
     """Sources whose live bytes differ from the pinned snapshot."""
     snapshot_path = root / CURRENT_CORPUS
     snapshot = _load(snapshot_path) if snapshot_path.is_file() else {}
-    return [path for path, text in live_corpus(root).items() if snapshot.get(path) != text]
+    return [
+        path for path, text in live_corpus(root).items() if snapshot.get(path) != text
+    ]
 
 
 def refresh(root: Path) -> dict[str, object]:
@@ -102,7 +109,9 @@ def refresh(root: Path) -> dict[str, object]:
     baseline = _load(root / BASELINE)
     live = live_corpus(root)
     snapshot_path = root / CURRENT_CORPUS
-    previous: dict[str, object] = _load(snapshot_path) if snapshot_path.is_file() else {}
+    previous: dict[str, object] = (
+        _load(snapshot_path) if snapshot_path.is_file() else {}
+    )
     archive = _load(root / INITIAL_CORPUS)
     initial_hashes = _load(root / INITIAL)["source_hashes"]
     assert isinstance(initial_hashes, dict)

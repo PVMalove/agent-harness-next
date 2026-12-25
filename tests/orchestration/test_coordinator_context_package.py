@@ -94,11 +94,15 @@ class CoordinatorContextPackageTests(CoordinatorRetryRoutingBase):
         )
         submitted = self._submit(brief["dispatch_id"], report)
         self.assertEqual(submitted["state"], "reported")
-        stored = json.loads(self._stored(submitted["report"]).read_text(encoding="utf-8"))
+        stored = json.loads(
+            self._stored(submitted["report"]).read_text(encoding="utf-8")
+        )
         self.assertEqual(stored["lessons"], report["lessons"])
         self.assertEqual(stored["used_memory"], report["used_memory"])
         markdown = (
-            self._stored(submitted["report"]).with_suffix(".md").read_text(encoding="utf-8")
+            self._stored(submitted["report"])
+            .with_suffix(".md")
+            .read_text(encoding="utf-8")
         )
         self.assertIn("Validate source authorization", markdown)
         self.assertIn("historical-hit-without-a-current-index", markdown)
@@ -151,7 +155,9 @@ class CoordinatorContextPackageTests(CoordinatorRetryRoutingBase):
         for _ in range(3):
             self._infra_review(batch["batch_id"], candidate)
             decided = self._decide(
-                batch["batch_id"], "retry", reason_category="verification-infrastructure"
+                batch["batch_id"],
+                "retry",
+                reason_category="verification-infrastructure",
             )
             spent = decisions._developer_retry_count(decided)
             self.assertEqual(self._routing(decided)["route"], "same-candidate-rerun")
@@ -546,4 +552,3 @@ class CoordinatorContextPackageTests(CoordinatorRetryRoutingBase):
         self._assert_stopped(
             result, "budget-exhausted", "retry_policy.max_developer_retries"
         )
-

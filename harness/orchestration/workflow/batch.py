@@ -1207,7 +1207,8 @@ def _mark_batch_deleting(
             return "skipped", {"batch_id": batch_id, "state": state}
         moment = utils._now()
         live = [
-            dispatch for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
+            dispatch
+            for dispatch, _ in open_dispatch_statuses(_records_root(root), batch)
         ]
         for entry in batch.get("dispatches", []):
             if not _settled(entry):
@@ -1314,7 +1315,9 @@ _PURGE_MARK_DELETE_REMEDY = (
 )
 
 
-def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str, JsonObject]:
+def _purge_one(
+    ledger: LifecycleLedger, root: Path, batch_id: str
+) -> tuple[str, JsonObject]:
     """Delete every row of one batch marked ``deleting`` in one store request.
 
     The rows come from reads filtered by the batch, because the store refuses the batch while any
@@ -1331,7 +1334,9 @@ def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str,
                     "batch purge works only in the runtime-store epoch",
                     remedy="migrate with `ledger migrate`; the file ledger keeps every batch",
                 )
-            statuses = view.collection(DispatchStatusRecord.directory, batch_id=batch_id)
+            statuses = view.collection(
+                DispatchStatusRecord.directory, batch_id=batch_id
+            )
             dispatches = view.collection(DispatchRecord.directory, batch_id=batch_id)
             for relative in sorted(statuses) + sorted(dispatches):
                 ledger.delete(records / relative, reason=PURGE_REASON)
@@ -1339,7 +1344,8 @@ def _purge_one(ledger: LifecycleLedger, root: Path, batch_id: str) -> tuple[str,
             if state_view.exists(plan):
                 ledger.delete(plan, reason=PURGE_REASON)
             ledger.delete(
-                records / BatchRecord.directory / f"{batch_id}.json", reason=PURGE_REASON
+                records / BatchRecord.directory / f"{batch_id}.json",
+                reason=PURGE_REASON,
             )
     except RuntimeClientError as exc:
         if exc.code != "invariant_violation":

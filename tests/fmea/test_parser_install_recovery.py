@@ -21,14 +21,22 @@ from harness.repo_map.bundle_fetch import (
 )
 from harness.repo_map.bundle_pins import GRAMMARS
 from tests.fmea._helpers import assert_fmea as _assert_fmea
-from tests.repo_map.test_bundle_fetch import _fetch, _git_repo, _pair, _pins, _stub_acquire
+from tests.repo_map.test_bundle_fetch import (
+    _fetch,
+    _git_repo,
+    _pair,
+    _pins,
+    _stub_acquire,
+)
 
 URLOPEN = "harness.repo_map.bundle_fetch.urllib.request.urlopen"
 WHEEL = b"wheel bytes"
 
 
 @pytest.mark.fmea
-def test_parser_wheel_download_failed_recovers_when_the_network_is_back(tmp_path: Path) -> None:
+def test_parser_wheel_download_failed_recovers_when_the_network_is_back(
+    tmp_path: Path,
+) -> None:
     pin = WheelPin(
         "d",
         "1",
@@ -51,16 +59,22 @@ def test_parser_wheel_download_failed_recovers_when_the_network_is_back(tmp_path
 
 
 @pytest.mark.fmea
-def test_parser_language_unknown_recovers_with_a_listed_language(tmp_path: Path) -> None:
+def test_parser_language_unknown_recovers_with_a_listed_language(
+    tmp_path: Path,
+) -> None:
     repo = _git_repo(tmp_path / "project")
     pins = _pins(_pair())
 
     with pytest.raises(ParserInstallError) as caught:
-        install_languages(repo, ["cobol"], pins=pins, fetch=_fetch, acquire=_stub_acquire)
+        install_languages(
+            repo, ["cobol"], pins=pins, fetch=_fetch, acquire=_stub_acquire
+        )
     _assert_fmea(caught.value, FmeaId.PARSER_LANGUAGE_UNKNOWN)
     assert "python" in caught.value.message
 
-    result = install_languages(repo, ["python"], pins=pins, fetch=_fetch, acquire=_stub_acquire)
+    result = install_languages(
+        repo, ["python"], pins=pins, fetch=_fetch, acquire=_stub_acquire
+    )
     assert result.languages == ("python",)
 
 

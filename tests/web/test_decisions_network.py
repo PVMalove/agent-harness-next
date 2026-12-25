@@ -302,4 +302,6 @@ def test_pending_decisions_survive_runtime_store_cutover(
         runtime.stop()
     # An absent authority cannot be replaced by archived legacy records.
     assert collect_decisions(repo).unavailable is True
-    assert collect_decisions(repo).to_payload().get("error_code") == "runtime_unavailable"
+    assert (
+        collect_decisions(repo).to_payload().get("error_code") == "runtime_unavailable"
+    )

@@ -81,7 +81,9 @@ def _text(value: object) -> str | None:
     return str(value) if isinstance(value, (str, int)) and str(value) else None
 
 
-def _info_facts(info: dict[str, object]) -> tuple[str | None, str | None, str | None, bool | None, bool | None]:
+def _info_facts(
+    info: dict[str, object],
+) -> tuple[str | None, str | None, str | None, bool | None, bool | None]:
     """(version, cgroup driver, cgroup version, SELinux, rootless) of a Docker or Podman info."""
     host = info.get("host")
     if isinstance(host, dict):  # Podman: {"host": {...}, "version": {...}}

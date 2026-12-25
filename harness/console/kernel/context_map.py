@@ -97,7 +97,11 @@ def _tokens(value: object) -> int:
 
 
 def _edge_kind(
-    graph: Mapping[str, Mapping[str, object]], node: str, edge: str, target: str, typed: bool
+    graph: Mapping[str, Mapping[str, object]],
+    node: str,
+    edge: str,
+    target: str,
+    typed: bool,
 ) -> tuple[str, str]:
     """Kind and confidence of the edge `edge` of `node` that names `target`."""
     if edge in ("imports", "imported_by"):
@@ -105,7 +109,11 @@ def _edge_kind(
     if not typed:
         return "name-ref", "unknown"
     low = _list(_object(graph.get(node)).get(_LOW_LISTS[edge]))
-    return ("ambiguous-name-ref", "low") if target in low else ("unique-name-ref", "medium")
+    return (
+        ("ambiguous-name-ref", "low")
+        if target in low
+        else ("unique-name-ref", "medium")
+    )
 
 
 def _walk(
@@ -127,7 +135,12 @@ def _walk(
                     if target in steps:
                         continue
                     kind, confidence = _edge_kind(graph, node, edge, target, typed)
-                    found = {"path": node, "edge": edge, "kind": kind, "confidence": confidence}
+                    found = {
+                        "path": node,
+                        "edge": edge,
+                        "kind": kind,
+                        "confidence": confidence,
+                    }
                     if target not in graph:
                         outside.setdefault(target, found)
                         continue
@@ -135,7 +148,11 @@ def _walk(
                     via[target] = found
                     reached.append(target)
         frontier = reached
-    return steps, via, [{"path": path, "via": outside[path]} for path in sorted(outside)]
+    return (
+        steps,
+        via,
+        [{"path": path, "via": outside[path]} for path in sorted(outside)],
+    )
 
 
 def _edge_confidence(
@@ -204,7 +221,9 @@ def _general(task: set[str], general: RepoMapView | None) -> dict[str, object] |
         "tier": general.tier,
         "built_at": None
         if general.built_at is None
-        else datetime.fromtimestamp(general.built_at, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        else datetime.fromtimestamp(general.built_at, UTC).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
         "files": len(files),
         "tokens": general.estimated_tokens,
         "both": len(task & files),
@@ -284,7 +303,9 @@ def map_payload(
     version = _int(package.get("schema_version"))
     typed = version is not None and version >= CONFIDENCE_SCHEMA_VERSION
     starting = [
-        item for item in _list(package.get("starting_files")) if isinstance(item, Mapping)
+        item
+        for item in _list(package.get("starting_files"))
+        if isinstance(item, Mapping)
     ]
     reasons = {
         str(item["path"]): str(item.get("reason") or "")
@@ -330,7 +351,9 @@ def map_payload(
     recorded = _object(package.get("map_selection"))
     return {
         "batch_id": _text(batch.get("batch_id")),
-        "dispatch_id": _text(dispatch.get("dispatch_id")) if dispatch is not None else None,
+        "dispatch_id": _text(dispatch.get("dispatch_id"))
+        if dispatch is not None
+        else None,
         "role": _text(dispatch.get("role")) if dispatch is not None else None,
         "context_package_id": _text(package.get("context_package_id")),
         "base_commit": _text(package.get("base_commit")),
@@ -350,11 +373,15 @@ def map_payload(
         "excluded": excluded,
         "general": _general(set(graph), general),
         "related_tests": [
-            path for path in _list(package.get("related_tests")) if isinstance(path, str)
+            path
+            for path in _list(package.get("related_tests"))
+            if isinstance(path, str)
         ],
         "memory": {
             "status": _text(memory.get("status")),
-            "diagnostic": memory.get("diagnostic") if isinstance(memory.get("diagnostic"), str) else None,
+            "diagnostic": memory.get("diagnostic")
+            if isinstance(memory.get("diagnostic"), str)
+            else None,
             "pointers": pointers,
         },
         "budgets": {

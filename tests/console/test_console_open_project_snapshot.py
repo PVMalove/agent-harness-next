@@ -29,6 +29,7 @@ def _git_project(path: Path) -> Path:
 @pytest.fixture
 def git_toplevel(monkeypatch: pytest.MonkeyPatch) -> None:
     """`git -C <path> rev-parse --show-toplevel` answers the path itself when it holds `.git`."""
+
     def rev_parse(
         argv: list[str], **kwargs: object
     ) -> subprocess.CompletedProcess[str]:
@@ -118,7 +119,9 @@ def test_the_open_project_facts_round_trip_and_off_schema_is_refused() -> None:
         {**payload, "candidates": [{"path": "/x", "installed": True}]},
         {
             **payload,
-            "candidates": [{**cast(list[dict[str, object]], payload["candidates"])[0], "branch": 1}],
+            "candidates": [
+                {**cast(list[dict[str, object]], payload["candidates"])[0], "branch": 1}
+            ],
         },
     ):
         with pytest.raises(ValueError):
@@ -232,17 +235,23 @@ def test_the_job_service_installs_the_chosen_capability_into_the_served_project(
 
 
 @pytest.mark.parametrize("action", ["init", "adopt", "update"])
-def test_the_shown_installation_command_is_the_one_the_server_job_runs(action: str) -> None:
+def test_the_shown_installation_command_is_the_one_the_server_job_runs(
+    action: str,
+) -> None:
     from harness.console.kernel.catalog import SETUP_COMMANDS
     from harness.console.kernel.project_target import installation_entry
 
     repo = Path("/work/project")
-    target = ProjectTarget(repo, cast(Literal["init", "adopt", "update"], action), (), ())
+    target = ProjectTarget(
+        repo, cast(Literal["init", "adopt", "update"], action), (), ()
+    )
     served = next(entry for entry in SETUP_COMMANDS if entry.key == f"setup-{action}")
 
     sut = installation_entry(target, "engineering-suite")
 
-    assert sut.cli_argv(repo) == served.cli_argv(repo, {"capability": "engineering-suite"})
+    assert sut.cli_argv(repo) == served.cli_argv(
+        repo, {"capability": "engineering-suite"}
+    )
     assert (sut.key, sut.title, sut.reversibility, sut.function) == (
         served.key,
         served.title,
@@ -252,7 +261,9 @@ def test_the_shown_installation_command_is_the_one_the_server_job_runs(action: s
     assert sut.inputs == ()
 
 
-def _git_files(path: Path, *, head: str, config: str = "", refs: dict[str, str] | None = None) -> Path:
+def _git_files(
+    path: Path, *, head: str, config: str = "", refs: dict[str, str] | None = None
+) -> Path:
     git = path / ".git"
     git.mkdir(parents=True)
     (git / "HEAD").write_text(head, encoding="utf-8")
@@ -299,7 +310,9 @@ def test_candidate_files_give_branch_commit_version_tracker_and_a_clean_remote(
     assert "SECRET" not in repr(facts)
 
 
-def test_a_worktree_candidate_reads_its_head_and_the_common_config(tmp_path: Path) -> None:
+def test_a_worktree_candidate_reads_its_head_and_the_common_config(
+    tmp_path: Path,
+) -> None:
     from harness.console.backend.infrastructure.candidate_facts import candidate_files
 
     main = _git_files(
@@ -398,7 +411,9 @@ def test_the_capability_contents_are_resolved_once_per_package_key(
     resolved: list[list[str]] = []
     real = package_snapshot.package_files
 
-    def counting(names: list[str], explicit: set[str] | None = None) -> dict[str, bytes]:
+    def counting(
+        names: list[str], explicit: set[str] | None = None
+    ) -> dict[str, bytes]:
         resolved.append(names)
         return real(names, explicit)
 

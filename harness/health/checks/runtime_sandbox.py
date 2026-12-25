@@ -56,7 +56,11 @@ def _runtime_label(runtime: str) -> str:
 
 def _gemini_config_path() -> Path:
     configured = os.environ.get("GEMINI_CLI_HOME")
-    root = Path(configured).expanduser() / ".gemini" if configured else Path.home() / ".gemini"
+    root = (
+        Path(configured).expanduser() / ".gemini"
+        if configured
+        else Path.home() / ".gemini"
+    )
     return root / "settings.json"
 
 
@@ -136,8 +140,7 @@ def _result(
         else Fix(
             text=f"в {path} добавьте или измените настройки, сохранив остальные поля:\n"
             f"{snippet}\n"
-            "Начните новую сессию агента и повторите harness health. "
-            + note
+            "Начните новую сессию агента и повторите harness health. " + note
         ),
     )
 
@@ -265,7 +268,11 @@ def _gemini_sandbox_enabled(settings: JsonObject) -> bool:
         sandbox = tools.get("sandbox")
         if sandbox is True:
             return True
-        if isinstance(sandbox, str) and sandbox.strip() and sandbox.strip().lower() != "false":
+        if (
+            isinstance(sandbox, str)
+            and sandbox.strip()
+            and sandbox.strip().lower() != "false"
+        ):
             return True
         if isinstance(sandbox, dict) and sandbox.get("enabled") is True:
             return True
@@ -351,7 +358,9 @@ def _antigravity_external_worker_result(
     reasons: list[str] = []
     if isinstance(settings, dict):
         if _antigravity_sandbox_enabled(settings):
-            reasons.append("включена терминальная песочница (enableTerminalSandbox/agentMode)")
+            reasons.append(
+                "включена терминальная песочница (enableTerminalSandbox/agentMode)"
+            )
         if settings.get("allowNonWorkspaceAccess") is not True:
             reasons.append("allowNonWorkspaceAccess не установлен в true")
         if not reasons:
@@ -411,7 +420,11 @@ def _antigravity_write_rules(settings: JsonObject) -> list[str]:
         return []
     paths: list[str] = []
     for entry in allow:
-        if isinstance(entry, str) and entry.startswith("write_file(") and entry.endswith(")"):
+        if (
+            isinstance(entry, str)
+            and entry.startswith("write_file(")
+            and entry.endswith(")")
+        ):
             target = entry[len("write_file(") : -1].strip()
             if target:
                 paths.append(target)
@@ -427,7 +440,9 @@ def check_antigravity_sandbox(context: HealthContext) -> CheckResult:
     if _uses_external_antigravity_worker(context):
         return _antigravity_external_worker_result(path, settings, context.repo)
     valid = isinstance(settings, dict) and _antigravity_sandbox_enabled(settings)
-    return _result("antigravity", path, settings, valid=valid, snippet=_ANTIGRAVITY_SNIPPET)
+    return _result(
+        "antigravity", path, settings, valid=valid, snippet=_ANTIGRAVITY_SNIPPET
+    )
 
 
 def _antigravity_cache_verdict(settings: JsonObject, cache: Path) -> str:
@@ -454,11 +469,11 @@ def _uv_cache_result(
             id=check_id, group="environment", status="ok", message=message
         )
     if runtime == "codex":
-        snippet = f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(str(cache))}]"
-    elif runtime == "gemini":
-        snippet = json.dumps(
-            {"tools": {"sandboxAllowedPaths": [str(cache)]}}, indent=2
+        snippet = (
+            f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(str(cache))}]"
         )
+    elif runtime == "gemini":
+        snippet = json.dumps({"tools": {"sandboxAllowedPaths": [str(cache)]}}, indent=2)
     elif runtime == "antigravity":
         snippet = json.dumps(
             {"permissions": {"allow": [f"write_file({cache})"]}}, indent=2

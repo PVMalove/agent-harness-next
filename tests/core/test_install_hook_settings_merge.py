@@ -229,7 +229,10 @@ def test_update_adds_the_auto_gc_env_and_keeps_a_users_git_config_env(
     save(repo, document)
 
     assert harness("update", str(repo)).returncode == 0
-    assert load(repo)["env"] == {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.pager"}
+    assert load(repo)["env"] == {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.pager",
+    }
 
 
 def test_update_leaves_user_modified_managed_entry_untouched(repo: Path) -> None:
@@ -618,12 +621,16 @@ def test_envelope_hook_ids_reads_the_hooks_keys_without_running_the_module() -> 
 
     assert known is not None and {"runtime-autostart", "block-pr-merge"} <= known
     assert older is not None and "runtime-autostart" not in older
-    assert envelope_hook_ids('HOOKS = {"a": 1}\nraise SystemExit(3)\n') == frozenset({"a"})
+    assert envelope_hook_ids('HOOKS = {"a": 1}\nraise SystemExit(3)\n') == frozenset(
+        {"a"}
+    )
     assert envelope_hook_ids("x = 1\n") is None
     assert envelope_hook_ids("HOOKS = {\n") is None
 
 
-def test_script_envelope_id_names_the_hook_id_the_script_passes_to_the_envelope() -> None:
+def test_script_envelope_id_names_the_hook_id_the_script_passes_to_the_envelope() -> (
+    None
+):
     script = (HOOK_TEMPLATES / "runtime-autostart.sh").read_text(encoding="utf-8")
 
     assert script_envelope_id(script) == "runtime-autostart"
@@ -643,8 +650,12 @@ def test_without_scripts_drops_their_handlers_and_empty_groups_only() -> None:
 
     assert json.dumps(template, sort_keys=True) == before
     assert handlers(trimmed, "runtime-autostart.sh") == []
-    assert handlers(trimmed, "block-pr-merge.sh") == handlers(template, "block-pr-merge.sh")
-    assert all(group["hooks"] for groups in trimmed["hooks"].values() for group in groups)
+    assert handlers(trimmed, "block-pr-merge.sh") == handlers(
+        template, "block-pr-merge.sh"
+    )
+    assert all(
+        group["hooks"] for groups in trimmed["hooks"].values() for group in groups
+    )
 
 
 def test_update_does_not_wire_a_hook_that_the_installed_envelope_does_not_know(
@@ -655,7 +666,9 @@ def test_update_does_not_wire_a_hook_that_the_installed_envelope_does_not_know(
     drop_script(document, "runtime-autostart.sh")
     save(repo, document)
     envelope = repo / ENVELOPE
-    envelope.write_text(without_autostart(envelope.read_text("utf-8")), encoding="utf-8")
+    envelope.write_text(
+        without_autostart(envelope.read_text("utf-8")), encoding="utf-8"
+    )
     lock = json.loads((repo / LOCK).read_text(encoding="utf-8"))
     del lock["seed_files"][ENVELOPE]  # no baseline: update leaves the envelope as it is
     (repo / LOCK).write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")

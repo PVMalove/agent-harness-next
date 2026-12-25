@@ -127,7 +127,9 @@ def read_batch(survey: Survey) -> None:
 def _batch_row(survey: Survey) -> JsonObject:
     """What the store holds for the batch, when the strict read refuses it."""
     try:
-        row, revision = _read_store_record(survey.root, f"batches/{survey.batch_id}.json")
+        row, revision = _read_store_record(
+            survey.root, f"batches/{survey.batch_id}.json"
+        )
     except HarnessError as exc:
         return {"present": None, "error": sanitize_detail(exc.message)}
     if row is None:

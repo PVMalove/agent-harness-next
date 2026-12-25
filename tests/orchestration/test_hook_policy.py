@@ -159,7 +159,9 @@ _RUST_GOLDEN = (
 
 
 def _rust_golden() -> dict[str, list[object]]:
-    golden: dict[str, list[object]] = json.loads(_RUST_GOLDEN.read_text(encoding="utf-8"))
+    golden: dict[str, list[object]] = json.loads(
+        _RUST_GOLDEN.read_text(encoding="utf-8")
+    )
     return golden
 
 
@@ -183,7 +185,11 @@ def test_the_brief_pins_the_digest_of_the_installed_policy_file(tmp_path: Path) 
     from tests.core.test_uninstall import git, harness
     from tests.orchestration.legacy_state import seed_file_ledger
 
-    cases = {case["name"]: case for case in _rust_golden()["normalized"] if isinstance(case, dict)}
+    cases = {
+        case["name"]: case
+        for case in _rust_golden()["normalized"]
+        if isinstance(case, dict)
+    }
     value = cases["reordered-and-duplicated-escalations"]["policy"]
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "--bare", str(origin))
@@ -192,7 +198,9 @@ def test_the_brief_pins_the_digest_of_the_installed_policy_file(tmp_path: Path) 
     git(repo, "init", "-b", "master")
     git(repo, "config", "user.email", "test@example.invalid")
     git(repo, "config", "user.name", "Test")
-    assert harness("init", str(repo), "--capability", "engineering-suite").returncode == 0
+    assert (
+        harness("init", str(repo), "--capability", "engineering-suite").returncode == 0
+    )
     project_json = repo / ".harness" / "project.json"
     project = json.loads(project_json.read_text(encoding="utf-8"))
     project["hook_policy"] = value
@@ -248,9 +256,13 @@ def test_the_brief_pins_the_digest_of_the_installed_policy_file(tmp_path: Path) 
         Namespace(transition_digest=proposal["transition_digest"], **approval, **fields)
     )["brief"]
 
-    document = json.loads((repo / ".harness" / "hook-policy.json").read_text(encoding="utf-8"))
+    document = json.loads(
+        (repo / ".harness" / "hook-policy.json").read_text(encoding="utf-8")
+    )
     assert brief["hook_policy_sha256"] == document["hook_policy_sha256"]
-    assert document["hook_policy_sha256"] == hook_policy.hook_policy_sha256(document["policy"])
+    assert document["hook_policy_sha256"] == hook_policy.hook_policy_sha256(
+        document["policy"]
+    )
     assert document["hook_policy_sha256"] != hook_policy.hook_policy_sha256(
         hook_policy.normalize_policy(None)
     )
@@ -265,11 +277,16 @@ def test_python_refuses_every_rust_golden_refusal() -> None:
 def test_the_golden_escalation_order_differs_from_utf8_order() -> None:
     """The escalation sort key escapes non-ASCII and astral characters, so its order is not the
     order of the UTF-8 text; a Rust sort by the wrong form would fail the vector."""
-    cases = {case["name"]: case for case in _rust_golden()["normalized"] if isinstance(case, dict)}
+    cases = {
+        case["name"]: case
+        for case in _rust_golden()["normalized"]
+        if isinstance(case, dict)
+    }
     escalations = cases["non-ascii-and-astral-paths"]["normalized"]["escalations"]
 
     by_utf8 = sorted(
-        escalations, key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False)
+        escalations,
+        key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False),
     )
     assert by_utf8 != escalations
 

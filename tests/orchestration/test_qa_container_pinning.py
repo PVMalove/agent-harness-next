@@ -36,7 +36,9 @@ def _plan(repo: Path, *, operations: bool = True) -> JsonObject:
     )
 
 
-def _observation(plan: JsonObject, transport: str) -> container_executor.ContainerObservation:
+def _observation(
+    plan: JsonObject, transport: str
+) -> container_executor.ContainerObservation:
     return container_executor.ContainerObservation(
         plan_digest=str(plan["plan_digest"]),
         transport=transport,
@@ -48,14 +50,18 @@ def _observation(plan: JsonObject, transport: str) -> container_executor.Contain
         source="native-runtime",
         observed_at=datetime.now(UTC).isoformat(),
         hosts=(),
-        filesystem=tuple((item["path"], item["access"]) for item in plan["requirements"]),
+        filesystem=tuple(
+            (item["path"], item["access"]) for item in plan["requirements"]
+        ),
         engine="podman",
         worker_image="harness-worker:local",
         worker_image_id=WORKER_ID,
     )
 
 
-def test_only_an_operations_qa_container_makes_a_container_qa_plan(tmp_path: Path) -> None:
+def test_only_an_operations_qa_container_makes_a_container_qa_plan(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path)
 
     assert runtime_access.qa_container(_plan(repo), "qa")
@@ -83,7 +89,12 @@ def test_a_container_qa_plan_pins_the_images_it_observes_as_the_qa_operation(
 
     assert images == {"worker": WORKER_ID, "proxy": None}
     assert seen == [container_executor.QA_OPERATION_TRANSPORT]
-    assert runtime_access.pin_images(_plan(repo, operations=False), "in-process", "qa", "work") is None
+    assert (
+        runtime_access.pin_images(
+            _plan(repo, operations=False), "in-process", "qa", "work"
+        )
+        is None
+    )
 
 
 def test_the_docker_executor_proves_the_qa_operation_but_no_other_coordinator_transport(
@@ -92,10 +103,14 @@ def test_the_docker_executor_proves_the_qa_operation_but_no_other_coordinator_tr
     plan = _plan(_repo(tmp_path))
     blocked: list[str] = []
     container_executor._plan_support(
-        plan, container_executor.QA_OPERATION_TRANSPORT, lambda reason, remedy: blocked.append(reason)
+        plan,
+        container_executor.QA_OPERATION_TRANSPORT,
+        lambda reason, remedy: blocked.append(reason),
     )
     assert blocked == []
-    container_executor._plan_support(plan, "in-process", lambda reason, remedy: blocked.append(reason))
+    container_executor._plan_support(
+        plan, "in-process", lambda reason, remedy: blocked.append(reason)
+    )
     assert any("only an external dispatch" in reason for reason in blocked)
 
 
@@ -149,12 +164,17 @@ def test_binding_refuses_a_container_qa_brief_without_its_pins_or_qa_execution(
         incomplete = {key: value for key, value in brief.items() if key != missing}
         with pytest.raises(runtime_access.AccessError):
             runtime_access.validate_binding(incomplete)
-    broken = {**brief, "qa_execution": {**brief["qa_execution"], "command_timeout_seconds": 0}}
+    broken = {
+        **brief,
+        "qa_execution": {**brief["qa_execution"], "command_timeout_seconds": 0},
+    }
     with pytest.raises(runtime_access.AccessError, match="qa_execution"):
         runtime_access.validate_binding(broken)
 
 
-def test_a_historical_qa_brief_keeps_its_host_path_without_any_pin(tmp_path: Path) -> None:
+def test_a_historical_qa_brief_keeps_its_host_path_without_any_pin(
+    tmp_path: Path,
+) -> None:
     repo = _repo(tmp_path)
     plan = _plan(repo, operations=False)
     brief = {
@@ -167,7 +187,9 @@ def test_a_historical_qa_brief_keeps_its_host_path_without_any_pin(tmp_path: Pat
     }
     runtime_access.validate_binding(brief)
     with pytest.raises(runtime_access.AccessError):
-        runtime_access.validate_binding({**brief, "qa_execution": _brief(plan, repo)["qa_execution"]})
+        runtime_access.validate_binding(
+            {**brief, "qa_execution": _brief(plan, repo)["qa_execution"]}
+        )
 
 
 class _Hello:
@@ -179,7 +201,13 @@ class _Client:
     features: list[str] = []
 
     def __init__(self, repo: Path) -> None:
-        self.paths = replace(type("P", (), {})(), ) if False else type("P", (), {"repo_id": "r"})()
+        self.paths = (
+            replace(
+                type("P", (), {})(),
+            )
+            if False
+            else type("P", (), {"repo_id": "r"})()
+        )
 
     def call(self, operation: str, **_: object) -> _Hello:
         return _Hello(self.features)
@@ -206,11 +234,16 @@ def test_qa_execution_pins_the_command_timeout_only_where_the_runtime_serves_qa_
         "supervisor": "harness-runtime",
         "command_timeout_seconds": 900,
         "stop_grace_seconds": _execution_policy(config)["stop_grace_seconds"],
-        "poll_interval_seconds": _execution_policy(config)["dispatch_poll_interval_seconds"],
+        "poll_interval_seconds": _execution_policy(config)[
+            "dispatch_poll_interval_seconds"
+        ],
     }
     assert _execution_policy({})["qa_command_timeout_seconds"] == 3600
     historical = {**brief, "runtime_access": _plan(repo, operations=False)}
-    assert dispatch_workflow._qa_execution_section(repo, tmp_path, config, historical) is None
+    assert (
+        dispatch_workflow._qa_execution_section(repo, tmp_path, config, historical)
+        is None
+    )
 
     _Client.features = ["status", "execution.launch"]
     with pytest.raises(CoordinatorError, match="qa.run"):

@@ -72,13 +72,15 @@ def validate_dataset(value: object) -> list[dict[str, object]]:
     """Reject ambiguous IDs, empty labels and unsafe paths before evaluating."""
     if not isinstance(value, list) or not value:
         raise MemoryEvalError(
-            "memory eval dataset must be a non-empty list", fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID
+            "memory eval dataset must be a non-empty list",
+            fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
         )
     ids: set[int] = set()
     for row in value:
         if not isinstance(row, dict):
             raise MemoryEvalError(
-                "memory eval dataset entries must be objects", fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID
+                "memory eval dataset entries must be objects",
+                fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
             )
         ticket_id = row.get("id")
         paths = row.get("expected_sources")
@@ -116,7 +118,8 @@ def validate_dataset(value: object) -> list[dict[str, object]]:
                 )
         if len(set(paths)) != len(paths):
             raise MemoryEvalError(
-                "memory eval expected_sources must be unique", fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID
+                "memory eval expected_sources must be unique",
+                fmea=FmeaId.MEMORY_EVAL_DATASET_INVALID,
             )
     return cast(list[dict[str, object]], value)
 

@@ -126,8 +126,14 @@ class TelemetryScreen(ConsoleShell):
                     allow_blank=False,
                     id="telemetry-level",
                 )
-                yield Input(value=self._batch, placeholder="batch_id", id="telemetry-batch")
-                yield Input(value="", placeholder="source_context", id="telemetry-source-context")
+                yield Input(
+                    value=self._batch, placeholder="batch_id", id="telemetry-batch"
+                )
+                yield Input(
+                    value="",
+                    placeholder="source_context",
+                    id="telemetry-source-context",
+                )
                 yield Input(value="", placeholder="saga_id", id="telemetry-saga")
                 yield Input(value="", placeholder="epic_id", id="telemetry-epic")
                 yield Input(value="", placeholder="ticket", id="telemetry-ticket")
@@ -136,7 +142,9 @@ class TelemetryScreen(ConsoleShell):
                     placeholder="correlation_id",
                     id="telemetry-corr",
                 )
-                yield Input(value="", placeholder="Поиск по логам", id="telemetry-search")
+                yield Input(
+                    value="", placeholder="Поиск по логам", id="telemetry-search"
+                )
             yield Static("", id="telemetry-stage-strip")
             with Horizontal(id="telemetry-body"):
                 yield Static("", id="telemetry-saga-tree")
@@ -335,7 +343,9 @@ class TelemetryScreen(ConsoleShell):
             for node in sagas:
                 glyph = _STAGE_GLYPHS.get(node.status, "○")
                 color = brand.STATUS_COLORS.get(node.status, brand.PALETTE["muted"])
-                saga_text.append(f"{glyph} {node.saga_id} ({node.count})\n", style=color)
+                saga_text.append(
+                    f"{glyph} {node.saga_id} ({node.count})\n", style=color
+                )
                 if node.steps:
                     saga_text.append(
                         f"  {' → '.join(node.steps)}\n", style=brand.PALETTE["muted"]
@@ -350,7 +360,8 @@ class TelemetryScreen(ConsoleShell):
         if self._filtered:
             selected = (
                 self._selected_index
-                if self._selected_index is not None and self._selected_index < len(self._filtered)
+                if self._selected_index is not None
+                and self._selected_index < len(self._filtered)
                 else 0
             )
             option_list.highlighted = selected

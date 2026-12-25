@@ -374,12 +374,36 @@ _CLAUDE_HELP = (
     [
         ("codex", None, _CODEX_HELP, "Logged in", (False, None, None, False)),
         ("codex", "/bin/codex", "--disable", "Logged in", (True, False, None, False)),
-        ("codex", "/bin/codex", _CODEX_HELP, "Not logged in", (True, True, False, False)),
+        (
+            "codex",
+            "/bin/codex",
+            _CODEX_HELP,
+            "Not logged in",
+            (True, True, False, False),
+        ),
         ("codex", "/bin/codex", _CODEX_HELP, "Logged in", (True, True, True, True)),
-        ("claude", "/bin/claude", "--tools", '{"loggedIn": true}', (True, False, None, False)),
-        ("claude", "/bin/claude", _CLAUDE_HELP, '{"loggedIn": false}', (True, True, False, False)),
+        (
+            "claude",
+            "/bin/claude",
+            "--tools",
+            '{"loggedIn": true}',
+            (True, False, None, False),
+        ),
+        (
+            "claude",
+            "/bin/claude",
+            _CLAUDE_HELP,
+            '{"loggedIn": false}',
+            (True, True, False, False),
+        ),
         ("claude", "/bin/claude", _CLAUDE_HELP, "garbage", (True, True, None, False)),
-        ("claude", "/bin/claude", _CLAUDE_HELP, '{"loggedIn": true}', (True, True, True, True)),
+        (
+            "claude",
+            "/bin/claude",
+            _CLAUDE_HELP,
+            '{"loggedIn": true}',
+            (True, True, True, True),
+        ),
     ],
 )
 def test_check_cli_reports_presence_version_and_authorization_without_a_model(

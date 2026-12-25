@@ -74,7 +74,9 @@ def _titled(repo: Path, view: LedgerView, titles: TicketTitles) -> LedgerView:
     refs = [batch.ticket for batch in view.batches]
     titles.request(repo, refs)
     known = titles.known(repo, refs)
-    view.batches[:] = [replace(batch, title=known.get(batch.ticket, "")) for batch in view.batches]
+    view.batches[:] = [
+        replace(batch, title=known.get(batch.ticket, "")) for batch in view.batches
+    ]
     return view
 
 
@@ -178,7 +180,9 @@ def _read_revision(repo: Path) -> RevisionRead:
     return read
 
 
-def runtime_status(repo: Path, *, read: RevisionRead | None = None) -> dict[str, object]:
+def runtime_status(
+    repo: Path, *, read: RevisionRead | None = None
+) -> dict[str, object]:
     """Whether the runtime answers, with its store revision, or why it does not (`read`
     replaces the probe in tests)."""
     try:
@@ -194,7 +198,9 @@ def _runtime_after(repo: Path, store: StoreFacts) -> dict[str, object]:
     """The runtime status after the store facts: a runtime-store probe that got no answer already
     waited its 2 s, so the status reuses that reason instead of a second probe; a cold snapshot
     waits for one probe at most."""
-    if store.authority == "runtime-store" and store.reason.startswith(RUNTIME_DOWN.split("{")[0]):
+    if store.authority == "runtime-store" and store.reason.startswith(
+        RUNTIME_DOWN.split("{")[0]
+    ):
         return {"state": "offline", "revision": None, "reason": store.reason}
     return runtime_status(repo)
 
@@ -206,13 +212,21 @@ _RUNTIMES = (
     ("Gemini", "gemini", "gemini"),
     ("Antigravity", "antigravity", "agy"),
 )
-_TRACKERS = {"github": ("GitHub", "gh"), "gitlab": ("GitLab", "glab"), "local": ("Local", None)}
+_TRACKERS = {
+    "github": ("GitHub", "gh"),
+    "gitlab": ("GitLab", "glab"),
+    "local": ("Local", None),
+}
 
 
 def _runtime_adapter_status(files: list[dict[str, object]]) -> str:
     if not files:
         return "missing"
-    return "current" if all(item.get("status") == "current" for item in files) else "outdated"
+    return (
+        "current"
+        if all(item.get("status") == "current" for item in files)
+        else "outdated"
+    )
 
 
 def integration_facts(
@@ -226,12 +240,18 @@ def integration_facts(
     nothing is run and nothing goes online."""
     found: list[dict[str, object]] = []
     for name, marker, cli in _RUNTIMES:
-        files = [item for item in adapters or [] if marker in str(item.get("path", "")).lower()]
+        files = [
+            item
+            for item in adapters or []
+            if marker in str(item.get("path", "")).lower()
+        ]
         found.append(
             {
                 "name": name,
                 "kind": "runtime",
-                "status": "unknown" if adapters is None else _runtime_adapter_status(files),
+                "status": "unknown"
+                if adapters is None
+                else _runtime_adapter_status(files),
                 "cli": which(cli) is not None,
                 "detail": ", ".join(str(item.get("path", "")) for item in files),
             }
@@ -244,16 +264,23 @@ def integration_facts(
             "kind": "tracker",
             "status": "missing" if present is False else "current",
             "cli": present,
-            "detail": "/".join(part for part in (tracker.host, tracker.project) if part),
+            "detail": "/".join(
+                part for part in (tracker.host, tracker.project) if part
+            ),
         }
     )
     return found
 
 
-def _integrations(repo: Path, adapters: list[dict[str, object]] | None) -> list[dict[str, object]] | None:
+def _integrations(
+    repo: Path, adapters: list[dict[str, object]] | None
+) -> list[dict[str, object]] | None:
     try:
         tracker = resolve_project_tracker(repo).effective
-    except (OSError, ValueError):  # an unreadable tracker config: the adapters stay unknown
+    except (
+        OSError,
+        ValueError,
+    ):  # an unreadable tracker config: the adapters stay unknown
         return None
     return integration_facts(adapters, tracker, which=_which_cli)
 
@@ -448,7 +475,9 @@ def configuration_facts(repo: Path) -> dict[str, object]:
 
 def _which_cli(name: str) -> str | None:
     """A runtime CLI in `PATH`, then in `~/.local/bin`, where the Claude Code adapter looks too."""
-    return shutil.which(name) or shutil.which(name, path=str(Path.home() / ".local" / "bin"))
+    return shutil.which(name) or shutil.which(
+        name, path=str(Path.home() / ".local" / "bin")
+    )
 
 
 def configuration_version_facts(repo: Path, identifier: str) -> dict[str, object]:

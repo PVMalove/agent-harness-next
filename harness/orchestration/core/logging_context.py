@@ -63,7 +63,9 @@ _NAMESPACE_ALIASES: tuple[tuple[str, str], ...] = (
 
 def _install_null_handler() -> None:
     package_logger = logging.getLogger(_PACKAGE_LOGGER_NAME)
-    if not any(isinstance(handler, logging.NullHandler) for handler in package_logger.handlers):
+    if not any(
+        isinstance(handler, logging.NullHandler) for handler in package_logger.handlers
+    ):
         package_logger.addHandler(logging.NullHandler())
 
 
@@ -122,7 +124,11 @@ def extract_enrich_fields(*sources: object) -> dict[str, str]:
             if target_key in extracted:
                 continue
             value = getattr(source, attr_name, None)
-            if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value):
+            if (
+                isinstance(value, (str, int))
+                and not isinstance(value, bool)
+                and str(value)
+            ):
                 extracted[target_key] = str(value)
     return extracted
 

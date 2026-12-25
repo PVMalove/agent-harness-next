@@ -89,10 +89,7 @@ def _check_multipliers(path: Path, model: object, card: object) -> None:
 
 def _token_components(bucket: JsonObject) -> tuple[int, int, int, int]:
     """Извлечь (fresh_input, cache_write, cache_read, output) из бакета модели любого runtime."""
-    if (
-        "cache_creation_input_tokens" in bucket
-        or "cache_read_input_tokens" in bucket
-    ):
+    if "cache_creation_input_tokens" in bucket or "cache_read_input_tokens" in bucket:
         return (
             int(bucket.get("input_tokens", 0)),
             int(bucket.get("cache_creation_input_tokens", 0)),

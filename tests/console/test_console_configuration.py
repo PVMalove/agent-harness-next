@@ -206,7 +206,8 @@ def test_a_draft_from_the_snapshot_starts_unchanged_from_its_masked_documents(
         "orchestration.json": None,
     }
     assert draft.digests == {
-        name: facts.files[name].digest for name in ("project.json", "orchestration.json")
+        name: facts.files[name].digest
+        for name in ("project.json", "orchestration.json")
     }
     # A missing file counts as changed, as in `ConfigurationDraft.load`; a present one does not.
     assert draft.changed()
@@ -261,7 +262,9 @@ def test_the_wizard_draft_comes_from_the_snapshot_after_recovering_a_pending_wri
         screen._load_draft(("project.json",))
 
 
-def test_the_wizard_writes_through_the_server_when_it_has_a_client(tmp_path: Path) -> None:
+def test_the_wizard_writes_through_the_server_when_it_has_a_client(
+    tmp_path: Path,
+) -> None:
     from harness.console.tui.client import JobResult
     from harness.console.tui.configuration_gateway import (
         LocalConfiguration,
@@ -274,7 +277,9 @@ def test_the_wizard_writes_through_the_server_when_it_has_a_client(tmp_path: Pat
 
     installed_project(tmp_path)
     client = FakeHomeClient(tmp_path)
-    client.job_result = JobResult("completed", 0, "Текущая конфигурация сохранена\n", "", False, None)
+    client.job_result = JobResult(
+        "completed", 0, "Текущая конфигурация сохранена\n", "", False, None
+    )
     served = ConfigurationScreen(tmp_path, client=client)
 
     assert isinstance(served._gateway, ServerConfiguration)
@@ -284,7 +289,13 @@ def test_the_wizard_writes_through_the_server_when_it_has_a_client(tmp_path: Pat
         (
             "job",
             "configuration-save-current",
-            {"request": json.dumps({"description": "описание"}, ensure_ascii=False, separators=(",", ":"))},
+            {
+                "request": json.dumps(
+                    {"description": "описание"},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            },
             False,
         )
     ]
@@ -299,7 +310,9 @@ def test_the_wizard_and_its_versions_screen_write_no_configuration_themselves() 
     from harness.console.tui.screens import configuration, configuration_versions
 
     def called(module: object) -> set[str]:
-        tree = ast.parse(Path(str(getattr(module, "__file__"))).read_text(encoding="utf-8"))
+        tree = ast.parse(
+            Path(str(getattr(module, "__file__"))).read_text(encoding="utf-8")
+        )
         return {
             node.func.attr
             if isinstance(node.func, ast.Attribute)
@@ -317,5 +330,11 @@ def test_the_wizard_and_its_versions_screen_write_no_configuration_themselves() 
         "load",
     }
     assert not local & wizard
-    assert {"snapshot", "from_snapshot", "save_draft", "apply", "apply_adapters"} <= wizard
+    assert {
+        "snapshot",
+        "from_snapshot",
+        "save_draft",
+        "apply",
+        "apply_adapters",
+    } <= wizard
     assert "restore" in versions and "apply" not in versions

@@ -84,9 +84,7 @@ class PinnedPlanTests(unittest.TestCase):
         }
         for name, document in cases.items():
             with self.subTest(case=name):
-                with self.assertRaisesRegex(
-                    CoordinatorError, "commit plan is invalid"
-                ):
+                with self.assertRaisesRegex(CoordinatorError, "commit plan is invalid"):
                     commit_plan.pinned_plan(document, DOD)
 
     def test_default_plan_keeps_one_entry_per_item(self) -> None:

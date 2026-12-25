@@ -58,7 +58,9 @@ def test_a_bug_ends_at_publish_and_a_hotfix_passes_the_release_gate() -> None:
 
 
 @pytest.mark.parametrize("target", [BUG, HOTFIX])
-def test_every_pair_of_stages_allows_only_the_next_stage_or_a_rewind(target: str) -> None:
+def test_every_pair_of_stages_allows_only_the_next_stage_or_a_rewind(
+    target: str,
+) -> None:
     order = BugfixStageMachine.stages(target)
     for (before, source), (after, destination) in itertools.product(
         enumerate(order), repeat=2
@@ -125,7 +127,9 @@ def test_a_move_without_its_decision_or_with_another_one_is_refused() -> None:
         )
 
 
-@pytest.mark.parametrize("state", ["completed", "not-required", "abandoned", "deleting"])
+@pytest.mark.parametrize(
+    "state", ["completed", "not-required", "abandoned", "deleting"]
+)
 def test_a_closed_batch_never_moves_its_stage(state: str) -> None:
     with pytest.raises(LedgerError):
         BugfixStageMachine.validate_transition(
@@ -171,17 +175,39 @@ def test_an_ordinary_batch_passes_and_refuses_a_stage_decision() -> None:
     "broken",
     [
         {"kind": "bugfix"},
-        {"kind": "other", "bugfix": {"qa_scope": "full", "target": BUG}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "some", "target": BUG}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "full", "target": "main"}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "full", "target": "release/"}, "bugfix_stage": "qa"},
+        {
+            "kind": "other",
+            "bugfix": {"qa_scope": "full", "target": BUG},
+            "bugfix_stage": "qa",
+        },
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "some", "target": BUG},
+            "bugfix_stage": "qa",
+        },
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": "main"},
+            "bugfix_stage": "qa",
+        },
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": "release/"},
+            "bugfix_stage": "qa",
+        },
         {"kind": "bugfix", "bugfix": {"qa_scope": "full"}, "bugfix_stage": "qa"},
-        {"kind": "bugfix", "bugfix": {"qa_scope": "full", "target": BUG}, "bugfix_stage": "nope"},
+        {
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": BUG},
+            "bugfix_stage": "nope",
+        },
     ],
 )
 def test_a_malformed_bugfix_record_is_refused(broken: JsonObject) -> None:
     with pytest.raises(LedgerError):
-        _validate_record_state("batches", {"batch_id": "b", "state": "active", **broken})
+        _validate_record_state(
+            "batches", {"batch_id": "b", "state": "active", **broken}
+        )
 
 
 def test_a_new_bugfix_batch_starts_at_diagnose() -> None:
@@ -192,7 +218,9 @@ def test_a_new_bugfix_batch_starts_at_diagnose() -> None:
 
 
 @pytest.mark.fmea
-def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification() -> None:
+def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verification() -> (
+    None
+):
     """#1603: the route asks for the code review while the stage lags at ``developer``; the
     refusal names the failure mode, and the accepted verification moves the stage on."""
     batch = _batch(BugfixStage.DEVELOPER.value)
@@ -211,7 +239,9 @@ def test_a_code_review_at_the_developer_stage_recovers_after_an_accepted_verific
 
 
 @pytest.mark.parametrize("decision", ["retry", "block"])
-def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(decision: str) -> None:
+def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(
+    decision: str,
+) -> None:
     batch = _batch(BugfixStage.DEVELOPER.value)
     verification: JsonObject = {"role": "verification", "purpose": "work"}
 
@@ -224,7 +254,9 @@ def test_a_verification_that_is_not_accepted_keeps_the_developer_stage(decision:
 
 
 def test_a_refusal_after_the_developer_stage_names_the_next_step() -> None:
-    refusal = bugfix.stage_gate(_batch(BugfixStage.CHANGELOG.value), "qa", "work", "developer")
+    refusal = bugfix.stage_gate(
+        _batch(BugfixStage.CHANGELOG.value), "qa", "work", "developer"
+    )
 
     assert refusal is not None
     assert refusal.fmea is None

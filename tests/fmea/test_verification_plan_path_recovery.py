@@ -26,7 +26,9 @@ def _commit(repo: Path, files: dict[str, str], message: str) -> str:
 
 
 @pytest.mark.fmea
-def test_verification_plan_path_rejected_recovers_with_pytest_testpaths(tmp_path: Path) -> None:
+def test_verification_plan_path_rejected_recovers_with_pytest_testpaths(
+    tmp_path: Path,
+) -> None:
     dispatch = {
         "verification_plan": {
             "stages": [{"stage_id": "pytest", "kind": "pytest", "argv": PYTEST_ARGV}]
@@ -53,13 +55,23 @@ def test_verification_plan_path_rejected_recovers_with_pytest_testpaths(tmp_path
     _git(repo, "config", "user.email", "t@example.invalid")
     _git(repo, "config", "user.name", "t")
     base = _commit(repo, {"pyproject.toml": "[project]\nname = 'x'\n"}, "base")
-    tests = {"tests/test_app.py": "def test_app(): pass\n", "tools/tests/test_tool.py": "x = 1\n"}
+    tests = {
+        "tests/test_app.py": "def test_app(): pass\n",
+        "tools/tests/test_tool.py": "x = 1\n",
+    }
     candidate = _commit(repo, tests, "tests")
-    assert "tools/tests/test_tool.py" in ticket_diff_selection(repo, base, candidate).python_tests
+    assert (
+        "tools/tests/test_tool.py"
+        in ticket_diff_selection(repo, base, candidate).python_tests
+    )
 
     fixed = _commit(
         repo,
-        {"pyproject.toml": "[project]\nname = 'x'\n\n[tool.pytest.ini_options]\ntestpaths = ['tests']\n"},
+        {
+            "pyproject.toml": "[project]\nname = 'x'\n\n[tool.pytest.ini_options]\ntestpaths = ['tests']\n"
+        },
         "pytest roots",
     )
-    assert ticket_diff_selection(repo, base, fixed).python_tests == ("tests/test_app.py",)
+    assert ticket_diff_selection(repo, base, fixed).python_tests == (
+        "tests/test_app.py",
+    )

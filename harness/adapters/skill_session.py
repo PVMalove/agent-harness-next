@@ -128,7 +128,8 @@ def verify_snapshot(main: Path, snapshot: object) -> list[str]:
             or not SHA256_PATTERN.fullmatch(pinned)
         ):
             raise SkillSessionError(
-                f"the brief skill_profile has an invalid entry {entry!r}", remedy=PROPOSE_REMEDY
+                f"the brief skill_profile has an invalid entry {entry!r}",
+                remedy=PROPOSE_REMEDY,
             )
         try:
             actual = hashlib.sha256(
@@ -180,7 +181,10 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
         _require_link_or_absent(worktree, relative)
         _require_no_other_session(main, worktree / relative, dispatch_id)
         flags[relative] = _skip_worktree_flag(worktree, relative)
-        if flags[relative] is None and _git(worktree, "check-ignore", "-q", "--", relative).returncode:
+        if (
+            flags[relative] is None
+            and _git(worktree, "check-ignore", "-q", "--", relative).returncode
+        ):
             raise SkillSessionError(
                 f"git neither tracks nor ignores '{relative}' in '{worktree}'; "
                 "the link would show in git status",
@@ -206,7 +210,9 @@ def apply(main: Path, worktree: Path, brief: Mapping[str, object]) -> Path | Non
             )
         for relative, flag in flags.items():
             if flag is False:
-                _git_checked(worktree, "update-index", "--skip-worktree", "--", relative)
+                _git_checked(
+                    worktree, "update-index", "--skip-worktree", "--", relative
+                )
             _set_link(worktree / relative, str(session))
     except BaseException as exc:
         _roll_back(state_path, exc)
@@ -245,7 +251,9 @@ def restore(state_path: Path) -> None:
         for relative, state in links.items():
             _set_link(worktree / relative, state.target)
             if state.tracked and not state.skip_worktree:
-                _git_checked(worktree, "update-index", "--no-skip-worktree", "--", relative)
+                _git_checked(
+                    worktree, "update-index", "--no-skip-worktree", "--", relative
+                )
     state_path.unlink()
     # rmtree unlinks the skill links of the session; it never follows them into .harness/skills.
     shutil.rmtree(state_path.parent)
@@ -266,10 +274,18 @@ def release(state: Path | str | None, label: str) -> bool:
     try:
         restore(Path(state))
     except (OSError, SkillSessionError) as exc:
-        reason = exc if isinstance(exc, SkillSessionError) else SkillSessionError(
-            str(exc), remedy=MANUAL_REMEDY.format(path=Path(state).parent)
+        reason = (
+            exc
+            if isinstance(exc, SkillSessionError)
+            else SkillSessionError(
+                str(exc), remedy=MANUAL_REMEDY.format(path=Path(state).parent)
+            )
         )
-        print(f"{label}: skill session links not restored: {reason}", file=sys.stderr, flush=True)
+        print(
+            f"{label}: skill session links not restored: {reason}",
+            file=sys.stderr,
+            flush=True,
+        )
         return False
     return True
 
@@ -299,7 +315,8 @@ def _exit_on_signal(signum: int, frame: FrameType | None) -> None:
 def _dispatch_id(value: object) -> str:
     if not isinstance(value, str) or not DISPATCH_PATTERN.fullmatch(value):
         raise SkillSessionError(
-            f"invalid dispatch id {value!r}", remedy="pass the dispatch id of an approved brief"
+            f"invalid dispatch id {value!r}",
+            remedy="pass the dispatch id of an approved brief",
         )
     return value
 
@@ -431,6 +448,7 @@ def _read_state(path: Path) -> SavedState | None:
             links[relative] = state
     except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
         raise SkillSessionError(
-            f"cannot read the saved link state '{path}'", remedy=MANUAL_REMEDY.format(path=path)
+            f"cannot read the saved link state '{path}'",
+            remedy=MANUAL_REMEDY.format(path=path),
         ) from None
     return SavedState(Path(worktree), links)

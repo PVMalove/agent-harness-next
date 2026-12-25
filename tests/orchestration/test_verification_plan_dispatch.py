@@ -571,7 +571,9 @@ class TicketDiffDispatchTests(TicketDiffFixture):
         self,
     ) -> None:
         """Issue #1292: a ticket that changes only skill Markdown runs lint, not the suite."""
-        suite = ".harness/.venv/bin/python -m pytest -q tests/orchestration tests/memory"
+        suite = (
+            ".harness/.venv/bin/python -m pytest -q tests/orchestration tests/memory"
+        )
         self._configure(self._on(), developer=["make lint", suite])
 
         briefs = self._briefs(

@@ -24,7 +24,13 @@ from typing import Literal
 
 from harness.configuration import mask_secrets, parse_object, read_config_bundle
 from harness.configuration_schema import PACKAGE
-from harness.health.hook_settings import ADAPTERS, HOOK_CATALOG, HookSpec, is_wired, supported_tools
+from harness.health.hook_settings import (
+    ADAPTERS,
+    HOOK_CATALOG,
+    HookSpec,
+    is_wired,
+    supported_tools,
+)
 
 from .configuration_snapshot import _pending, config_digest
 from .harness_facts import harness_state
@@ -105,12 +111,16 @@ class _Feature:
     depends_on: tuple[str, ...] = ()
     sources: list[tuple[str, str]] = field(default_factory=list)
     requirements: list[tuple[str, Level, str]] = field(default_factory=list)
-    settings: list[tuple[str, tuple[str, ...], str | None]] = field(default_factory=list)
+    settings: list[tuple[str, tuple[str, ...], str | None]] = field(
+        default_factory=list
+    )
     toggle: tuple[str, tuple[str, ...]] | None = None
 
 
 def _clip(value: object, key: str) -> str:
-    text = json.dumps(mask_secrets(value, key), ensure_ascii=False, separators=(",", ":"))
+    text = json.dumps(
+        mask_secrets(value, key), ensure_ascii=False, separators=(",", ":")
+    )
     return text if len(text) <= VALUE_CHARS else text[: VALUE_CHARS - 1] + "…"
 
 
@@ -129,7 +139,9 @@ def _state_reason(feature: _Feature) -> str:
     """The title of the first requirement that decides the state: an error for `not_working`, a
     warning for `partial`; "" for a working or a disabled feature, whose state no row decides."""
     level = {"not_working": "err", "partial": "warn"}.get(_state(feature))
-    return next((title for title, found, _ in feature.requirements if found == level), "")
+    return next(
+        (title for title, found, _ in feature.requirements if found == level), ""
+    )
 
 
 # --- requirement builders -------------------------------------------------------------------
@@ -140,7 +152,9 @@ def _config_rows(facts: Facts, feature: _Feature, *names: str) -> None:
     for name in names:
         config = facts.configs[name]
         if config.exists and config.document is None:
-            feature.requirements.append(("Файл конфигурации не читается", "err", config.path))
+            feature.requirements.append(
+                ("Файл конфигурации не читается", "err", config.path)
+            )
 
 
 def _setting(
@@ -205,15 +219,21 @@ def _containers(facts: Facts) -> list[tuple[tuple[str, ...], Mapping[str, object
     found: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
     defaults = policy.get("defaults")
     if isinstance(defaults, Mapping) and isinstance(defaults.get("container"), Mapping):
-        found.append((("access_policy", "defaults", "container"), defaults["container"]))
+        found.append(
+            (("access_policy", "defaults", "container"), defaults["container"])
+        )
     for group in ("roles", "operations"):
         entries = policy.get(group)
         if not isinstance(entries, Mapping):
             continue
         for name in sorted(entries):
             entry = entries[name]
-            if isinstance(entry, Mapping) and isinstance(entry.get("container"), Mapping):
-                found.append((("access_policy", group, name, "container"), entry["container"]))
+            if isinstance(entry, Mapping) and isinstance(
+                entry.get("container"), Mapping
+            ):
+                found.append(
+                    (("access_policy", group, name, "container"), entry["container"])
+                )
     return found
 
 
@@ -231,7 +251,9 @@ def _execution(facts: Facts) -> list[_Feature]:
         facts.orchestration,
         ("capability:backend-orchestration",),
     )
-    orchestration.sources.append(("harness.lock", ".harness/orchestration/coordinator.py"))
+    orchestration.sources.append(
+        ("harness.lock", ".harness/orchestration/coordinator.py")
+    )
     orchestration.sources.append(("orchestration.json", orchestration_config.path))
     if orchestration_config.document is not None:
         orchestration.requirements.append(
@@ -292,7 +314,10 @@ def _execution(facts: Facts) -> list[_Feature]:
     )
     _config_rows(facts, attestation, ORCHESTRATION)
     _setting(
-        attestation, ORCHESTRATION, "worker_attestation_required", default="false (по умолчанию)"
+        attestation,
+        ORCHESTRATION,
+        "worker_attestation_required",
+        default="false (по умолчанию)",
     )
 
     worktrees = _Feature(
@@ -327,7 +352,11 @@ def _roles(facts: Facts) -> list[_Feature]:
     _setting(test_author, PROJECT, "test_paths")
     _agents(facts, test_author, "test-author.md")
     _hook_files(
-        facts, test_author, "test-author-guard.py", "test-author-preflight.sh", "run-test.sh"
+        facts,
+        test_author,
+        "test-author-guard.py",
+        "test-author-preflight.sh",
+        "run-test.sh",
     )
 
     code_review = _Feature(
@@ -418,7 +447,13 @@ def _hook_features(facts: Facts) -> list[_Feature]:
     )
     _config_rows(facts, qa_gate, PROJECT)
     _setting(qa_gate, PROJECT, "qa_gate_commands")
-    _hooks(facts, qa_gate, "require-qa-gate", "require-bounded-check", "mark-qa-gate-passed")
+    _hooks(
+        facts,
+        qa_gate,
+        "require-qa-gate",
+        "require-bounded-check",
+        "mark-qa-gate-passed",
+    )
 
     hook_policy = _Feature(
         "hook-policy",
@@ -429,7 +464,13 @@ def _hook_features(facts: Facts) -> list[_Feature]:
         True,
     )
     _config_rows(facts, hook_policy, PROJECT)
-    _setting(hook_policy, PROJECT, "hook_policy", "profile", default="standard (по умолчанию)")
+    _setting(
+        hook_policy,
+        PROJECT,
+        "hook_policy",
+        "profile",
+        default="standard (по умолчанию)",
+    )
     _hooks(facts, hook_policy, "protect-hook-policy", "sensitive-path-recheck")
     return [git_guard, attribution, artifacts, qa_gate, hook_policy]
 
@@ -462,7 +503,9 @@ def _context(facts: Facts) -> list[_Feature]:
     if memory.enabled:
         sources = facts.value(PROJECT, ("memory_policy", "source_types"))
         paths = facts.value(PROJECT, ("memory_policy", "allow_paths"))
-        if not (isinstance(sources, list) and sources and isinstance(paths, list) and paths):
+        if not (
+            isinstance(sources, list) and sources and isinstance(paths, list) and paths
+        ):
             memory.requirements.append(
                 (
                     "Память включена без источников",
@@ -612,7 +655,9 @@ def _capability_features(facts: Facts) -> list[_Feature]:
             labels.get(name, name),
             "Файлы этой capability не установлены в проект.",
             name in facts.capabilities,
-            tuple(f"capability:{parent}" for parent in parents if isinstance(parent, str)),
+            tuple(
+                f"capability:{parent}" for parent in parents if isinstance(parent, str)
+            ),
         )
         feature.sources.append(("capabilities", "CAPABILITIES.json"))
         feature.sources.append(("harness.lock", ".harness/harness.lock"))
@@ -633,7 +678,10 @@ def _read_configs(repo: Path) -> tuple[dict[str, Config], dict[str, str]]:
     except (ValueError, OSError) as exc:
         reason = str(exc) or type(exc).__name__
         return (
-            {name: Config(name, False, None, reason) for name in (PROJECT, ORCHESTRATION)},
+            {
+                name: Config(name, False, None, reason)
+                for name in (PROJECT, ORCHESTRATION)
+            },
             {PROJECT: "", ORCHESTRATION: ""},
         )
     configs: dict[str, Config] = {}
@@ -646,7 +694,9 @@ def _read_configs(repo: Path) -> tuple[dict[str, Config], dict[str, str]]:
             configs[name] = Config(name, True, parse_object(raw, name), "")
         except ValueError as exc:
             configs[name] = Config(name, True, None, str(exc))
-    return configs, {name: config_digest(bundle[name]) for name in (PROJECT, ORCHESTRATION)}
+    return configs, {
+        name: config_digest(bundle[name]) for name in (PROJECT, ORCHESTRATION)
+    }
 
 
 def _hook_settings(
@@ -681,7 +731,11 @@ def _settings_rows(
 ) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
     for file, path, default in rows:
-        value = facts.value(file, path) if facts.configs[file].document is not None else _ABSENT
+        value = (
+            facts.value(file, path)
+            if facts.configs[file].document is not None
+            else _ABSENT
+        )
         present = value is not _ABSENT
         result.append(
             {
@@ -719,7 +773,9 @@ def _toggled(facts: Facts, feature: _Feature) -> _Feature:
                 node[key] = child
             node = child
         node[path[-1]] = value
-        facts = replace(facts, configs={**facts.configs, file: replace(config, document=document)})
+        facts = replace(
+            facts, configs={**facts.configs, file: replace(config, document=document)}
+        )
     after = next(item for item in _all(facts) if item.id == feature.id)
     after.enabled = value
     return after
@@ -756,7 +812,9 @@ def feature_payloads(facts: Facts) -> list[dict[str, object]]:
                 "off_effect": item.off_effect,
                 "depends_on": list(item.depends_on),
                 "required_by": required_by[item.id],
-                "sources": [{"kind": kind, "path": path} for kind, path in item.sources],
+                "sources": [
+                    {"kind": kind, "path": path} for kind, path in item.sources
+                ],
                 "requirements": _requirements(item),
                 "settings": _settings_rows(facts, item.settings),
                 "toggle": toggle,
@@ -775,7 +833,12 @@ def collect_features(
     configs, digests = _read_configs(repo)
     state = harness_state(repo)
     facts = Facts(
-        repo, configs, state.capabilities, state.orchestration, _hook_settings(repo), which
+        repo,
+        configs,
+        state.capabilities,
+        state.orchestration,
+        _hook_settings(repo),
+        which,
     )
     return {
         "features": feature_payloads(facts),

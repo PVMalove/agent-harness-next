@@ -18,7 +18,9 @@ TEMPLATES = ROOT / "harness/project"
 
 def _repo(tmp_path: Path, agents: str) -> Path:
     (tmp_path / "AGENTS.md").write_text(agents, encoding="utf-8")
-    (tmp_path / "CLAUDE.md").write_text("# Claude Code\n\n@AGENTS.md\n", encoding="utf-8")
+    (tmp_path / "CLAUDE.md").write_text(
+        "# Claude Code\n\n@AGENTS.md\n", encoding="utf-8"
+    )
     return tmp_path
 
 

@@ -85,7 +85,9 @@ def test_installed_project_reports_profile_source_and_wiring(repo: Path) -> None
     assert "codex: критических hooks подключено 8/8" in message
 
 
-@pytest.mark.skipif(shutil.which(BASH) is None, reason="the managed hook is a Bash script")
+@pytest.mark.skipif(
+    shutil.which(BASH) is None, reason="the managed hook is a Bash script"
+)
 def test_health_explains_one_hook_and_reports_an_observed_denial(repo: Path) -> None:
     hook = "block-scratch-outside-docs-tasks"
     before = harness("health", str(repo), "--hook", hook, "--json")
@@ -108,7 +110,11 @@ def test_health_explains_one_hook_and_reports_an_observed_denial(repo: Path) -> 
     }
     denied = subprocess.run(
         [BASH, str(repo / HOOKS_DIR / f"{hook}.sh")],
-        input=json.dumps(payload), capture_output=True, text=True, check=False, cwd=repo,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=repo,
         env={**os.environ, "CLAUDE_PROJECT_DIR": str(repo)},
     )
     assert denied.returncode == 2, denied.stderr
@@ -135,17 +141,25 @@ def run_codex_merge_hook(checkout: Path) -> subprocess.CompletedProcess[str]:
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "cwd": str(checkout),
-        "tool_input": {"command": " ".join(("gh", "pr", "mer" + "ge", "41", "--secret-flag"))},
+        "tool_input": {
+            "command": " ".join(("gh", "pr", "mer" + "ge", "41", "--secret-flag"))
+        },
     }
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
     return subprocess.run(
         [BASH, str(checkout / HOOKS_DIR / "block-pr-merge.sh")],
-        input=json.dumps(payload), capture_output=True, text=True, check=False,
-        cwd=checkout, env=env,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=checkout,
+        env=env,
     )
 
 
-@pytest.mark.skipif(shutil.which(BASH) is None, reason="the managed hook is a Bash script")
+@pytest.mark.skipif(
+    shutil.which(BASH) is None, reason="the managed hook is a Bash script"
+)
 def test_observation_names_the_runtime_and_goes_stale_once_that_runtime_is_unwired(
     repo: Path,
 ) -> None:
@@ -168,12 +182,24 @@ def test_observation_names_the_runtime_and_goes_stale_once_that_runtime_is_unwir
     assert unwired["last_observation"]["stale"] is True
 
 
-@pytest.mark.skipif(shutil.which(BASH) is None, reason="the managed hook is a Bash script")
+@pytest.mark.skipif(
+    shutil.which(BASH) is None, reason="the managed hook is a Bash script"
+)
 def test_observation_from_an_issue_worktree_is_visible_from_the_main_checkout(
-    repo: Path, tmp_path: Path,
+    repo: Path,
+    tmp_path: Path,
 ) -> None:
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com",
-        "commit", "--allow-empty", "-m", "init")
+    git(
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "init",
+    )
     worktree = tmp_path / "issue-worktree"
     git(repo, "worktree", "add", "-b", "feature/issue-1-x", str(worktree))
     shutil.copytree(repo / HOOKS_DIR, worktree / HOOKS_DIR)
@@ -285,8 +311,12 @@ def test_hook_catalog_agrees_with_the_response_envelope() -> None:
 
 
 def test_hook_catalog_agrees_with_the_templates() -> None:
-    first = json.loads((PROJECT_TEMPLATES / "settings.local.json.tmpl").read_text("utf-8"))
-    second = json.loads((PROJECT_TEMPLATES / "codex-hooks.json.tmpl").read_text("utf-8"))
+    first = json.loads(
+        (PROJECT_TEMPLATES / "settings.local.json.tmpl").read_text("utf-8")
+    )
+    second = json.loads(
+        (PROJECT_TEMPLATES / "codex-hooks.json.tmpl").read_text("utf-8")
+    )
     agent = (PROJECT_TEMPLATES / "agents" / "test-author.md").read_text("utf-8")
     frontmatter = agent.split("---", 2)[1]
 
@@ -645,7 +675,9 @@ def test_standalone_run_reports_a_missing_policy_file(repo: Path) -> None:
     assert POLICY_MISSING in result.message
 
 
-def test_console_route_of_the_policy_warn_does_not_promise_that_update_fixes_it() -> None:
+def test_console_route_of_the_policy_warn_does_not_promise_that_update_fixes_it() -> (
+    None
+):
     from harness.console.tui.shell import check_route
 
     route = check_route("hooks.policy")
@@ -696,7 +728,10 @@ def test_an_unwired_hook_the_envelope_does_not_register_warns(repo: Path) -> Non
 
     result = check(repo)
 
-    assert "не регистрирует hook_id runtime-autostart (runtime-autostart.sh)" in result["message"]
+    assert (
+        "не регистрирует hook_id runtime-autostart (runtime-autostart.sh)"
+        in result["message"]
+    )
     assert "подключён)" not in result["message"]
     assert result["fix"]["command"].endswith(f"--force-seed-file {ENVELOPE}")
 

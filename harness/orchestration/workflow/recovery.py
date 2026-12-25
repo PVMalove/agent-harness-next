@@ -515,7 +515,9 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="use batch rewind to select an earlier gate with a fresh human approval; "
                 + PRESERVED_REWIND_REMEDY,
             )
-        evidence.update(approval.resume_evidence(args, core_config._config(repo), batch))
+        evidence.update(
+            approval.resume_evidence(args, core_config._config(repo), batch)
+        )
         breaker = autopilot_breaker_evidence(batch)
         if breaker is not None:
             evidence["autopilot_breaker"] = breaker
@@ -835,7 +837,9 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         batch["next_action"] = target
         batch.pop("required_next_role", None)
         batch.pop("environmental_restart", None)
-        evidence.update(approval.resume_evidence(args, core_config._config(repo), batch))
+        evidence.update(
+            approval.resume_evidence(args, core_config._config(repo), batch)
+        )
         batch["manual_recovery"] = True
         if target_rank <= CANDIDATE_INVALIDATING_RANK and candidate:
             batch["rewind_writer_pending"] = True

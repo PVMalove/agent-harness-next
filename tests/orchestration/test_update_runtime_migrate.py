@@ -23,7 +23,8 @@ from .release_1x import STATE_REL, build_1x_state
 from .runtime_store_support import migrate, runtime_binary
 
 pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="the 1.x state driver and the runtime CLI run on Unix here"
+    sys.platform == "win32",
+    reason="the 1.x state driver and the runtime CLI run on Unix here",
 )
 
 APPROVAL = (
@@ -85,9 +86,11 @@ def test_a_refused_precondition_installs_nothing(
     project: Path, release_1x: Path, tmp_path: Path, on_path: Path
 ) -> None:
     state = _with_1x_state(project, release_1x, tmp_path)
-    generation = state / "generations" / json.loads(
-        (state / "ledger.json").read_text(encoding="utf-8")
-    )["generation"]
+    generation = (
+        state
+        / "generations"
+        / json.loads((state / "ledger.json").read_text(encoding="utf-8"))["generation"]
+    )
     (generation / "qa-lane").mkdir(exist_ok=True)
     (generation / "qa-lane" / "lease.json").write_text(
         json.dumps(

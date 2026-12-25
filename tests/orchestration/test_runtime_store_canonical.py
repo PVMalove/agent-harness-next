@@ -35,14 +35,23 @@ def test_python_writes_the_golden_bytes() -> None:
 
     written = _canonical(json.loads(source))
 
-    assert written.encode("utf-8") == (FIXTURES / "canonical_golden.expected").read_bytes()
+    assert (
+        written.encode("utf-8") == (FIXTURES / "canonical_golden.expected").read_bytes()
+    )
 
 
 def test_the_golden_fixture_covers_the_cases_the_two_writers_could_differ_on() -> None:
     source = (FIXTURES / "canonical_golden.json").read_text(encoding="utf-8")
     expected = (FIXTURES / "canonical_golden.expected").read_text(encoding="utf-8")
 
-    for needle in ("1e-05", "1e+16", "123456789012345678901234567890", "-0.0", "😀", "\\u0000"):
+    for needle in (
+        "1e-05",
+        "1e+16",
+        "123456789012345678901234567890",
+        "-0.0",
+        "😀",
+        "\\u0000",
+    ):
         assert needle in expected
     assert "\x7f" in expected
     assert '"keys \\"quoted\\"\\n"' in expected
@@ -62,7 +71,9 @@ def test_python_digests_equal_the_shared_golden_vectors() -> None:
     for case in _digest_cases():
         value = case["value"]
 
-        compact = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        compact = json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
         assert compact == case["compact"], case["name"]
         assert operational_guards._digest(value) == case["compact_sha256"], case["name"]
         assert json.dumps(value, sort_keys=True) == case["sort_key"], case["name"]
@@ -82,7 +93,10 @@ def test_the_rust_state_vocabularies_equal_the_python_vocabularies() -> None:
     """The store validates batch and dispatch states against lists of its own."""
     rust = (STATE_CRATE / "src/vocabulary.rs").read_text(encoding="utf-8")
 
-    for name, vocabulary in (("BATCH_STATES", BatchState), ("DISPATCH_STATES", DispatchState)):
+    for name, vocabulary in (
+        ("BATCH_STATES", BatchState),
+        ("DISPATCH_STATES", DispatchState),
+    ):
         block = rust.split(f"pub const {name}")[1].split("];")[0]
         listed = [part.split('"')[1] for part in block.split(",") if '"' in part]
         assert listed == [state.value for state in vocabulary], name
@@ -142,7 +156,11 @@ def test_the_rust_deletable_batch_states_equal_their_python_source() -> None:
     assert set(_rust_list("DELETABLE_BATCH_STATES")) == {
         str(state) for state in constants.DELETABLE_BATCH_STATES
     }
-    assert set(_rust_list("DELETABLE_BATCH_STATES")) == {"completed", "not-required", "abandoned"}
+    assert set(_rust_list("DELETABLE_BATCH_STATES")) == {
+        "completed",
+        "not-required",
+        "abandoned",
+    }
     assert "deleting" in _rust_list("CLOSED_BATCH_STATES")
 
 
@@ -233,7 +251,9 @@ def test_the_rust_orchestration_config_vocabularies_equal_python_contract() -> N
 def test_the_shared_vocabulary_registry_equals_the_rust_vocabularies() -> None:
     """``crates/state/tests/registry_drift.rs`` checks the same fixture against the Rust
     constants, so a value that drifts on either side fails one of the two tests."""
-    registry = json.loads((FIXTURES / "vocabulary_registry.json").read_text(encoding="utf-8"))
+    registry = json.loads(
+        (FIXTURES / "vocabulary_registry.json").read_text(encoding="utf-8")
+    )
 
     assert registry == {name: _rust_list(name) for name in _rust_names()}
 
@@ -252,7 +272,9 @@ def test_the_store_schema_checks_the_bugfix_vocabularies() -> None:
     schema = (STATE_CRATE / "src/schema.rs").read_text(encoding="utf-8")
 
     kinds = " ".join(schema.split())
-    assert all(f"COALESCE(kind, '') = '{kind}'" in kinds for kind in constants.BATCH_KINDS)
+    assert all(
+        f"COALESCE(kind, '') = '{kind}'" in kinds for kind in constants.BATCH_KINDS
+    )
     stages = ", ".join(f"'{stage}'" for stage in constants.BugfixStage)
     assert stages in " ".join(schema.replace('"', " ").split())
 

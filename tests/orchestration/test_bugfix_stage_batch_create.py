@@ -31,7 +31,15 @@ class BugfixBatchCreateTests(CoordinatorLedgerMigrationBase):
     def _args(self, **overrides: object) -> argparse.Namespace:
         worktree = self.tmp / "worktree"
         if not worktree.exists():
-            _git(self.repo, "worktree", "add", "-b", "feature/issue-7-fix", str(worktree), "master")
+            _git(
+                self.repo,
+                "worktree",
+                "add",
+                "-b",
+                "feature/issue-7-fix",
+                str(worktree),
+                "master",
+            )
         values: dict[str, object] = {
             "repo": str(self.repo),
             "state_dir": str(self.state_dir),
@@ -117,7 +125,9 @@ class BugfixBatchCreateTests(CoordinatorLedgerMigrationBase):
     def test_a_batch_without_the_kind_keeps_its_fields(self) -> None:
         with mock.patch(SERVES, side_effect=AssertionError("no probe")):
             created = coordinator.create_batch(
-                self._args(kind=None, target=None, qa_scope=None, integration_ref="master")
+                self._args(
+                    kind=None, target=None, qa_scope=None, integration_ref="master"
+                )
             )
 
         batch = self._record("batches", cast(str, created["batch_id"]))
@@ -134,18 +144,25 @@ class BugfixBatchCreateTests(CoordinatorLedgerMigrationBase):
         batch_id = cast(str, created["batch_id"])
         root = self.state_dir.resolve()
 
-        bugfix.move_bugfix_stage(root, batch_id, "confirm-cause", approver=None, reason=None)
+        bugfix.move_bugfix_stage(
+            root, batch_id, "confirm-cause", approver=None, reason=None
+        )
         with self.assertRaises(CoordinatorError):
             bugfix.move_bugfix_stage(
                 root, batch_id, "code-review", approver=None, reason=None
             )
         with self.assertRaises(CoordinatorError):
-            bugfix.move_bugfix_stage(root, batch_id, "diagnose", approver=None, reason=None)
+            bugfix.move_bugfix_stage(
+                root, batch_id, "diagnose", approver=None, reason=None
+            )
         bugfix.move_bugfix_stage(
             root,
             batch_id,
             "diagnose",
-            approver={"approved_by": "operator", "approved_at": "2026-12-18T00:00:00+00:00"},
+            approver={
+                "approved_by": "operator",
+                "approved_at": "2026-12-18T00:00:00+00:00",
+            },
             reason="the confirmed cause was wrong",
         )
 
@@ -195,10 +212,22 @@ def test_the_runtime_serves_bugfix_only_when_its_hello_lists_the_capability(
         assert bugfix.runtime_serves_bugfix(tmp_path) is False
 
 
-def test_batch_create_parses_the_bugfix_flags_and_leaves_them_unset_without_them() -> None:
+def test_batch_create_parses_the_bugfix_flags_and_leaves_them_unset_without_them() -> (
+    None
+):
     required = [
-        "batch", "create", "--ticket", "#7", "--branch", "b", "--worktree", "w",
-        "--definition-of-done", "d", "--prohibited-change", "p",
+        "batch",
+        "create",
+        "--ticket",
+        "#7",
+        "--branch",
+        "b",
+        "--worktree",
+        "w",
+        "--definition-of-done",
+        "d",
+        "--prohibited-change",
+        "p",
     ]
 
     parsed = coordinator.parser().parse_args(

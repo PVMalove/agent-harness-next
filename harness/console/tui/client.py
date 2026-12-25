@@ -338,9 +338,7 @@ class ScreenClient(HomeClient, Protocol):
 
     def configuration(self, *, force: bool = False) -> ConfigurationFacts: ...
 
-    def standards_configuration(
-        self, *, force: bool = False
-    ) -> JsonObject | None: ...
+    def standards_configuration(self, *, force: bool = False) -> JsonObject | None: ...
 
     def run_job(
         self,
@@ -375,7 +373,9 @@ def job_start_fits(
 
 
 def _object(value: object, what: str) -> dict[str, object]:
-    return json_object(value, f"{what} сервера консоли не по схеме", error=MalformedReply)
+    return json_object(
+        value, f"{what} сервера консоли не по схеме", error=MalformedReply
+    )
 
 
 def _lock_of(value: object) -> tuple[JsonObject | None, str | None]:
@@ -471,7 +471,9 @@ class ConsoleClient:
                         compression=None,
                         origin=None,
                         max_size=MESSAGE_LIMIT,
-                        additional_headers={"Authorization": "Bearer " + endpoint.token},
+                        additional_headers={
+                            "Authorization": "Bearer " + endpoint.token
+                        },
                         open_timeout=OPEN_TIMEOUT,
                         close_timeout=CLOSE_TIMEOUT,
                         legacy=True,
@@ -498,11 +500,17 @@ class ConsoleClient:
                             reply = json.loads(raw)
                         except ValueError:
                             continue
-                        if not isinstance(reply, dict) or reply.get("type") != "orchestration.subscribe":
+                        if (
+                            not isinstance(reply, dict)
+                            or reply.get("type") != "orchestration.subscribe"
+                        ):
                             continue
                         if reply.get("ok") is not True:
                             err = reply.get("error")
-                            if isinstance(err, dict) and err.get("code") == "cursor_expired":
+                            if (
+                                isinstance(err, dict)
+                                and err.get("code") == "cursor_expired"
+                            ):
                                 cursor = None
                                 break
                             break
@@ -595,9 +603,7 @@ class ConsoleClient:
             raise
         return self._decoded(timeline_from_payload, payload, "хронология")
 
-    def context_map(
-        self, batch_id: str, dispatch_id: str = ""
-    ) -> JsonObject | None:
+    def context_map(self, batch_id: str, dispatch_id: str = "") -> JsonObject | None:
         """The `context_package.map` payload for `batch_id` (and optional `dispatch_id`); None
         when the server has no matching package."""
         try:
@@ -819,9 +825,7 @@ class ConsoleClient:
         if isinstance(found, dict):
             # The web Settings wizard catalog, the version list and a selected version ride
             # along with the facts; the TUI reads its versions through its own screen.
-            found = {
-                key: value for key, value in found.items() if key not in _WEB_ONLY
-            }
+            found = {key: value for key, value in found.items() if key not in _WEB_ONLY}
         return self._decoded(
             ConfigurationFacts.from_payload, found, "снимок «Настройка»"
         )

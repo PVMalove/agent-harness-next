@@ -171,7 +171,9 @@ def _export_review_context(repo: Path, root: Path, dispatch: JsonObject) -> None
         if path.exists():
             if path.is_file() and path.read_bytes() == content:
                 return
-            raise ValueError("the exported review context differs from its pinned package")
+            raise ValueError(
+                "the exported review context differs from its pinned package"
+            )
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(
             dir=path.parent, prefix=".review-context-"
@@ -582,7 +584,9 @@ def _reserve_handoff(
             remedy="create the dispatch without a runtime_access provider, or on the file "
             "ledger; nothing was handed off and the brief is unchanged",
         )
-    if container and (dispatch.get("context_package_summary") or {}).get("review_focus"):
+    if container and (dispatch.get("context_package_summary") or {}).get(
+        "review_focus"
+    ):
         _export_review_context(repo, root, dispatch)
     handoff = _Handoff(
         dispatch=dispatch,
@@ -1132,7 +1136,10 @@ def _status_collections(
                 statuses.update(view.collection("dispatch-status", batch_id=identifier))
         prefix = f"{DispatchStatusRecord.directory}/"
         dispatches = view.records(
-            [f"{DispatchRecord.directory}/{path.removeprefix(prefix)}" for path in sorted(statuses)]
+            [
+                f"{DispatchRecord.directory}/{path.removeprefix(prefix)}"
+                for path in sorted(statuses)
+            ]
         )
     except state_view.AnswerTooLarge as exc:
         raise CoordinatorError(
@@ -1242,7 +1249,9 @@ def dispatch_status(args: argparse.Namespace) -> JsonObject:
     entries: list[JsonObject] | None = None
     lane: JsonObject | None = None
     # The runtime store is read, never written, by this view (ADR 0020, section 2).
-    from_store = open_state_repository(root, ledger=ledger).capabilities.supports_runtime_supervision
+    from_store = open_state_repository(
+        root, ledger=ledger
+    ).capabilities.supports_runtime_supervision
     # The execution of the named supervised dispatch is observed, and an ended one decides its
     # transition, before the view is read (ADR 0021, section 6).
     executions: dict[str, JsonObject | None] = {}

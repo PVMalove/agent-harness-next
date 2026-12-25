@@ -72,7 +72,9 @@ DEFAULT_FOREGROUND_TIMEOUT_SECONDS = 3_600
 def foreground_timeout_seconds(repo: Path) -> int:
     """`execution_policy.qa_command_timeout_seconds` of the project, or its default."""
     try:
-        config = json.loads((repo / ".harness/orchestration.json").read_text(encoding="utf-8"))
+        config = json.loads(
+            (repo / ".harness/orchestration.json").read_text(encoding="utf-8")
+        )
         value = config["execution_policy"]["qa_command_timeout_seconds"]
     except (OSError, ValueError, KeyError, TypeError):
         return DEFAULT_FOREGROUND_TIMEOUT_SECONDS
@@ -94,6 +96,7 @@ def worker_environment(worktree: Path, timeout_seconds: int) -> dict[str, str]:
         "BASH_MAX_TIMEOUT_MS": str(timeout_seconds * 1000),
         "CLAUDE_PROJECT_DIR": str(worktree),
     }
+
 
 # The notice Claude Code prints on stderr when it stops them.
 BACKGROUND_STOP_NOTICE = "Background tasks still running"
@@ -263,16 +266,21 @@ def check_directories(brief: Brief) -> list[Path]:
     return directories
 
 
-def native_write_probe(
-    brief: Brief, worktree: Path, directories: list[Path]
-) -> str:
+def native_write_probe(brief: Brief, worktree: Path, directories: list[Path]) -> str:
     """Put the check in the session's actual Bash tool instead of the adapter process."""
-    writer = brief.get("access", "write" if brief["role"] == "developer" else "read-only") == "write"
+    writer = (
+        brief.get("access", "write" if brief["role"] == "developer" else "read-only")
+        == "write"
+    )
     targets = worker_write_probe.write_targets(
         worktree, Path(brief["report_staging_path"]).parent, directories, writer=writer
     )
     return shlex.join(
-        [sys.executable, str(Path(__file__).with_name("worker_write_probe.py").resolve()), *targets]
+        [
+            sys.executable,
+            str(Path(__file__).with_name("worker_write_probe.py").resolve()),
+            *targets,
+        ]
     )
 
 
@@ -289,7 +297,9 @@ def runner_root(brief: Brief) -> Path:
 
 def in_container() -> bool:
     """The container executor sets ``HARNESS_EXECUTOR=docker`` (ADR 0025)."""
-    return os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    return (
+        os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    )
 
 
 def supervised(brief: Brief) -> bool:
@@ -461,12 +471,22 @@ def await_probe(output: queue.Queue[str | None], command: str) -> str | None:
                 tool_use_id = identifier
         if event_type == "user" and tool_use_id is not None:
             for block in message_blocks(event):
-                if block.get("type") != "tool_result" or block.get("tool_use_id") != tool_use_id:
+                if (
+                    block.get("type") != "tool_result"
+                    or block.get("tool_use_id") != tool_use_id
+                ):
                     continue
                 result = probe_output(block.get("content"))
-                if block.get("is_error") is True or worker_write_probe.SUCCESS not in result:
+                if (
+                    block.get("is_error") is True
+                    or worker_write_probe.SUCCESS not in result
+                ):
                     refused = next(
-                        (line for line in result if line.startswith("write probe refused: ")),
+                        (
+                            line
+                            for line in result
+                            if line.startswith("write probe refused: ")
+                        ),
                         None,
                     )
                     # A sandbox, hook or permission refusal never reaches the probe script:
@@ -480,7 +500,11 @@ def await_probe(output: queue.Queue[str | None], command: str) -> str | None:
         if event_type == "result":
             if not verified or event.get("is_error") is True:
                 text = event.get("result")
-                cause = worker_write_probe.safe_detail(text) if isinstance(text, str) else ""
+                cause = (
+                    worker_write_probe.safe_detail(text)
+                    if isinstance(text, str)
+                    else ""
+                )
                 if denied_bash(event):
                     cause = (
                         "Claude Code denied the Bash tool; the role's tool_policy must allow "
@@ -493,7 +517,9 @@ def await_probe(output: queue.Queue[str | None], command: str) -> str | None:
                     f" {cause or 'no result text'} ({command})"
                 )
             if not initialized:
-                raise ValueError("Claude Code did not emit a native initialization event")
+                raise ValueError(
+                    "Claude Code did not emit a native initialization event"
+                )
             return initialized
 
 
@@ -531,7 +557,8 @@ def run_worker(job: WorkerJob, receipt: Path | None = None) -> int:
                     send_user_turn(
                         process,
                         "Run exactly this command once using your native Bash tool. "
-                        "Keep sandbox permissions enabled. Then end this turn.\n" + job["probe"],
+                        "Keep sandbox permissions enabled. Then end this turn.\n"
+                        + job["probe"],
                     )
                     initialized = await_probe(output, job["probe"])
                 except BrokenPipeError:
@@ -546,7 +573,9 @@ def run_worker(job: WorkerJob, receipt: Path | None = None) -> int:
                 if initialized is None:
                     code = exit_status(process.wait(timeout=2)) or 1
                     stderr_reader.join(timeout=2)
-                    detail = worker_write_probe.safe_detail("".join(errors)) or "no stderr"
+                    detail = (
+                        worker_write_probe.safe_detail("".join(errors)) or "no stderr"
+                    )
                     error = (
                         f"Claude Code exited with {code} before the native write probe finished: "
                         f"{detail}"
@@ -577,9 +606,17 @@ def run_worker(job: WorkerJob, receipt: Path | None = None) -> int:
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=2)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
         if receipt is not None and not receipt_written and not receipt.exists():
-            safe_err = worker_common.safe_error_detail(exc, "claude worker startup failed")
+            safe_err = worker_common.safe_error_detail(
+                exc, "claude worker startup failed"
+            )
             write_receipt(receipt, {"ready": False, "error": safe_err})
         raise
 
@@ -613,7 +650,11 @@ def start(args: argparse.Namespace) -> int:
     }
     skip = skill_session.skip_reason(brief, os.environ)
     if skip is not None:
-        print(f"claude worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
+        print(
+            f"claude worker: skill profile not applied: {skip}",
+            file=sys.stderr,
+            flush=True,
+        )
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)
@@ -623,7 +664,9 @@ def start(args: argparse.Namespace) -> int:
     worker_write_probe.prepare_directories(directories)
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
     with skill_session.exit_on_sigterm():
-        session = None if skip is not None else skill_session.apply(repo, worktree, brief)
+        session = (
+            None if skip is not None else skill_session.apply(repo, worktree, brief)
+        )
         if supervised(brief):
             try:
                 code = run_worker(job)
@@ -654,7 +697,13 @@ def run_detached() -> int:
             raise ValueError("the detached job is not a JSON object")
         receipt = Path(str(job["receipt"]))
         code = run_worker(cast(WorkerJob, job), receipt)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
         safe_err = worker_common.safe_error_detail(exc, "worker startup failed")
         if receipt is not None and not receipt.exists():
             write_receipt(receipt, {"ready": False, "error": safe_err})

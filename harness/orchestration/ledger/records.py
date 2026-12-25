@@ -27,9 +27,7 @@ LEDGER_VERSION = 3
 SUPPORTED_LEDGER_VERSIONS = (1, 2, 3)
 # The version of ``ledger.json`` that says the runtime store is the authority (ADR 0020).
 STORE_LEDGER_VERSION = 4
-STORE_EPOCH_MESSAGE = (
-    "the runtime store is the authority of this state directory, so the file ledger is closed"
-)
+STORE_EPOCH_MESSAGE = "the runtime store is the authority of this state directory, so the file ledger is closed"
 STORE_EPOCH_REMEDY = (
     "run the command through the coordinator CLI with the runtime serving "
     "(`harness-runtime serve --repo <repo>`); the coordinator never writes the state files"
@@ -444,9 +442,7 @@ class IntegrationRecord:
             if identity.get("source_kind") == INTEGRATION_SOURCE_BRANCH
             else cls.IDENTITY_MEMBERS
         )
-        return _derived_id(
-            "integration", {key: identity.get(key) for key in members}
-        )
+        return _derived_id("integration", {key: identity.get(key) for key in members})
 
     @property
     def record_id(self) -> str:

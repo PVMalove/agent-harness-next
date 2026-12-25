@@ -69,7 +69,9 @@ def _seed_rules(lock: dict[str, object] | None) -> list[str]:
     return sorted(
         path
         for path in seed_files
-        if isinstance(path, str) and path.startswith(_RULES_DIR) and path.endswith(".md")
+        if isinstance(path, str)
+        and path.startswith(_RULES_DIR)
+        and path.endswith(".md")
     )
 
 

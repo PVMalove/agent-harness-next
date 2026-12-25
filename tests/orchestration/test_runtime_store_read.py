@@ -50,12 +50,19 @@ def _commands(ids: dict[str, str]) -> dict[str, list[str]]:
             "--dispatch",
             ids["dispatch_id"],
         ],
-        "batch decision-packet": ["batch", "decision-packet", "--batch", ids["batch_id"]],
+        "batch decision-packet": [
+            "batch",
+            "decision-packet",
+            "--batch",
+            ids["batch_id"],
+        ],
         "qa status": ["qa", "status"],
     }
 
 
-def _answer(repo: Path, runtime: ServingRuntime | None, *command: str) -> dict[str, object]:
+def _answer(
+    repo: Path, runtime: ServingRuntime | None, *command: str
+) -> dict[str, object]:
     result = coordinator_with(repo, runtime, *command)
     assert result.returncode == 0, result.stderr
     answer: dict[str, object] = json.loads(result.stdout)
@@ -75,7 +82,9 @@ def _comparable(name: str, answer: dict[str, object]) -> dict[str, object]:
 
 
 @pytest.fixture
-def states(tmp_path: Path) -> Iterator[tuple[Path, dict[str, str], dict[str, dict[str, object]]]]:
+def states(
+    tmp_path: Path,
+) -> Iterator[tuple[Path, dict[str, str], dict[str, dict[str, object]]]]:
     """A repository, the answers of the file ledger, and the same repository after the cutover."""
     repo, ids = write_coordinator_state(tmp_path)
     before = {
@@ -112,17 +121,23 @@ def test_the_decision_packet_names_the_report_inside_the_store_not_a_file(
 
     report = packet["report"]
     assert isinstance(report, str)
-    assert report == str(repo / STATE_REL / "runtime.db" / "reports" / f"{ids['dispatch_id']}.json")
+    assert report == str(
+        repo / STATE_REL / "runtime.db" / "reports" / f"{ids['dispatch_id']}.json"
+    )
     assert not Path(report).exists()
 
 
 def test_the_audit_hook_does_see_a_read_of_the_file_ledger(tmp_path: Path) -> None:
     repo, ids = write_coordinator_state(tmp_path)
 
-    result, events = _audited(repo, None, _commands(ids)["batch list"], tmp_path / "audit.json")
+    result, events = _audited(
+        repo, None, _commands(ids)["batch list"], tmp_path / "audit.json"
+    )
 
     assert result.returncode == 0, result.stderr
-    assert any(event == "os.scandir" and "/generations/" in path for event, path in events)
+    assert any(
+        event == "os.scandir" and "/generations/" in path for event, path in events
+    )
     assert any(".coordinator.lock" in path for _, path in events)
 
 
@@ -137,7 +152,9 @@ def test_a_read_never_opens_the_file_ledger_or_the_store(
     repo, ids, _ = states
     runtime = ServingRuntime(repo)
     try:
-        result, events = _audited(repo, runtime, _commands(ids)[name], tmp_path / "audit.json")
+        result, events = _audited(
+            repo, runtime, _commands(ids)[name], tmp_path / "audit.json"
+        )
     finally:
         runtime.stop()
 
@@ -154,7 +171,9 @@ def test_without_a_runtime_a_read_is_runtime_unavailable_and_falls_back_to_nothi
     monkeypatch.setattr(ledger_ops, "READ_TIMEOUT_SECONDS", 0.3)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(repo / "no-runtime-here"))
     files = tree(repo / STATE_REL, skip=("runtime.db-",))
-    args = argparse.Namespace(repo=str(repo), state_dir=None, ticket=None, state=None, open=False)
+    args = argparse.Namespace(
+        repo=str(repo), state_dir=None, ticket=None, state=None, open=False
+    )
 
     with pytest.raises(RuntimeClientError) as refused:
         batch.list_batches(args)
@@ -208,7 +227,10 @@ class _CountingStore:
                     filter_.dispatch_id is None
                     or record.get("dispatch_id") == filter_.dispatch_id
                 )
-                and (filter_.batch_id is None or record.get("batch_id") == filter_.batch_id)
+                and (
+                    filter_.batch_id is None
+                    or record.get("batch_id") == filter_.batch_id
+                )
             }
         return found, 7, {}
 
@@ -217,11 +239,15 @@ def _view(store: _CountingStore, tmp_path: Path) -> state_view.StateView:
     return state_view.StateView(tmp_path, store.fetch)
 
 
-def test_a_view_asks_for_a_whole_collection_after_a_few_point_reads(tmp_path: Path) -> None:
+def test_a_view_asks_for_a_whole_collection_after_a_few_point_reads(
+    tmp_path: Path,
+) -> None:
     store = _CountingStore(50, directory="dispatch-status")
     view = _view(store, tmp_path)
 
-    found = [view.read(f"dispatch-status/dispatch-{number}.json") for number in range(50)]
+    found = [
+        view.read(f"dispatch-status/dispatch-{number}.json") for number in range(50)
+    ]
 
     assert all(record is not None for record in found)
     assert store.requests == [
@@ -234,7 +260,9 @@ def test_a_view_asks_for_a_whole_collection_after_a_few_point_reads(tmp_path: Pa
     assert view.read("dispatch-status/dispatch-none.json") is None
 
 
-def test_a_filtered_collection_is_one_request_for_the_same_filter(tmp_path: Path) -> None:
+def test_a_filtered_collection_is_one_request_for_the_same_filter(
+    tmp_path: Path,
+) -> None:
     store = _CountingStore(50)
     view = _view(store, tmp_path)
 
@@ -262,14 +290,20 @@ def test_a_view_that_is_refused_a_whole_collection_goes_on_with_point_reads(
     store = _CountingStore(8, too_large=True, directory="dispatch-status")
     view = _view(store, tmp_path)
 
-    found = [view.read(f"dispatch-status/dispatch-{number}.json") for number in range(8)]
+    found = [
+        view.read(f"dispatch-status/dispatch-{number}.json") for number in range(8)
+    ]
 
     assert all(record is not None for record in found)
-    assert [request for request in store.requests if request[0]] == [(["dispatch-status"], [])]
+    assert [request for request in store.requests if request[0]] == [
+        (["dispatch-status"], [])
+    ]
     assert len([request for request in store.requests if request[1]]) == 8
 
 
-def test_a_read_of_a_record_outside_a_bulk_collection_stays_a_point_read(tmp_path: Path) -> None:
+def test_a_read_of_a_record_outside_a_bulk_collection_stays_a_point_read(
+    tmp_path: Path,
+) -> None:
     store = _CountingStore(0)
     view = _view(store, tmp_path)
 

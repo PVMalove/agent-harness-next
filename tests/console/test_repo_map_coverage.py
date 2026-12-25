@@ -93,8 +93,10 @@ def test_a_snapshot_without_a_map_has_no_kinds_or_coverage() -> None:
 
 def test_derived_fields_that_disagree_with_the_map_are_refused() -> None:
     payload = repo_map_facts().to_payload()
+    coverage = payload["coverage"]
+    assert isinstance(coverage, dict)
     with pytest.raises(ValueError):
-        RepoMapFacts.from_payload({**payload, "coverage": {**payload["coverage"], "docs": 9}})  # type: ignore[dict-item]
+        RepoMapFacts.from_payload({**payload, "coverage": {**coverage, "docs": 9}})
     with pytest.raises(ValueError):
         RepoMapFacts.from_payload({**payload, "symbol_kinds": {}})
 
@@ -111,7 +113,16 @@ def test_excluded_counts_tracked_files_missing_from_the_map() -> None:
     assert excluded_files(Path("/repo"), view, run) == 2
     # The checkout as the platform spells it: `\\repo` on Windows.
     assert calls == [
-        ["git", "-C", str(Path("/repo")), "ls-tree", "-r", "-z", "--name-only", view.commit]
+        [
+            "git",
+            "-C",
+            str(Path("/repo")),
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            view.commit,
+        ]
     ]
     assert excluded_files(Path("/repo"), view, lambda argv: None) is None
     assert excluded_files(Path("/repo"), view, lambda argv: (128, "")) is None
@@ -126,10 +137,14 @@ def _view_under_policy(tmp_path: Path, policy: dict[str, object]) -> RepoMapView
     view = repo_map_facts().view
     assert view is not None
     sha = load_policy(path, explicit=False).sha256
-    return replace(view, provenance={**view.provenance, "policy_sha256": sha}, built_at=1.5e9)
+    return replace(
+        view, provenance={**view.provenance, "policy_sha256": sha}, built_at=1.5e9
+    )
 
 
-def test_the_selection_counts_the_policy_slice_and_the_budget_cut(tmp_path: Path) -> None:
+def test_the_selection_counts_the_policy_slice_and_the_budget_cut(
+    tmp_path: Path,
+) -> None:
     view = _view_under_policy(tmp_path, {"deny_paths": ["vendor/**"]})
     tracked = "pkg/core.py\0pkg/cli.py\0pkg/broken.py\0README.md\0pkg/extra.py\0vendor/lib.js\0"
 
@@ -137,11 +152,16 @@ def test_the_selection_counts_the_policy_slice_and_the_budget_cut(tmp_path: Path
 
     assert excluded == 2
     assert selection == MapSelection(
-        built_at="2017-07-14T02:40:00Z", policy_allowed=5, budget_excluded=1, policy_excluded=1
+        built_at="2017-07-14T02:40:00Z",
+        policy_allowed=5,
+        budget_excluded=1,
+        policy_excluded=1,
     )
 
 
-def test_the_selection_is_unknown_under_another_policy_or_without_git(tmp_path: Path) -> None:
+def test_the_selection_is_unknown_under_another_policy_or_without_git(
+    tmp_path: Path,
+) -> None:
     view = _view_under_policy(tmp_path, {"deny_paths": ["vendor/**"]})
     other = replace(view, provenance={**view.provenance, "policy_sha256": "00" * 32})
     tracked = "pkg/core.py\0vendor/lib.js\0"

@@ -185,34 +185,91 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
             schemas.REQUESTS.validate_python(broken)
     replies: list[dict[str, object]] = [
         {
-            "v": 1, "id": 1, "type": "reports.snapshot", "ok": True, "snapshot_id": 1,
-            "text": "{", "next": 1, "done": False, "cached": True, "age_seconds": 0.5,
+            "v": 1,
+            "id": 1,
+            "type": "reports.snapshot",
+            "ok": True,
+            "snapshot_id": 1,
+            "text": "{",
+            "next": 1,
+            "done": False,
+            "cached": True,
+            "age_seconds": 0.5,
         },
         {
-            "v": 1, "id": 2, "type": "reports.report", "ok": True, "snapshot_id": 2,
-            "text": "{}", "next": 2, "done": True,
+            "v": 1,
+            "id": 2,
+            "type": "reports.report",
+            "ok": True,
+            "snapshot_id": 2,
+            "text": "{}",
+            "next": 2,
+            "done": True,
         },
         {
-            "v": 1, "id": 2, "type": "reports.brief", "ok": True, "snapshot_id": 2,
-            "text": "{}", "next": 2, "done": True,
-        },
-        {"v": 1, "id": 3, "type": "snapshot.page", "ok": True, "text": "}", "next": 2,
-         "done": True},
-        {"v": 1, "id": 4, "type": "orchestration.lock", "ok": True, "lock": None,
-         "error": "boom"},
-        {
-            "v": 1, "id": 5, "type": "task_board.specs", "ok": True, "snapshot_id": 3,
-            "text": "{}", "next": 2, "done": True, "cached": False, "age_seconds": 0.0,
+            "v": 1,
+            "id": 2,
+            "type": "reports.brief",
+            "ok": True,
+            "snapshot_id": 2,
+            "text": "{}",
+            "next": 2,
+            "done": True,
         },
         {
-            "v": 1, "id": 6, "type": "task_board.snapshot", "ok": True, "snapshot_id": 4,
-            "text": "{", "next": 1, "done": False, "cached": True, "age_seconds": 12.5,
+            "v": 1,
+            "id": 3,
+            "type": "snapshot.page",
+            "ok": True,
+            "text": "}",
+            "next": 2,
+            "done": True,
+        },
+        {
+            "v": 1,
+            "id": 4,
+            "type": "orchestration.lock",
+            "ok": True,
+            "lock": None,
+            "error": "boom",
+        },
+        {
+            "v": 1,
+            "id": 5,
+            "type": "task_board.specs",
+            "ok": True,
+            "snapshot_id": 3,
+            "text": "{}",
+            "next": 2,
+            "done": True,
+            "cached": False,
+            "age_seconds": 0.0,
+        },
+        {
+            "v": 1,
+            "id": 6,
+            "type": "task_board.snapshot",
+            "ok": True,
+            "snapshot_id": 4,
+            "text": "{",
+            "next": 1,
+            "done": False,
+            "cached": True,
+            "age_seconds": 12.5,
         },
     ]
     replies.extend(
         {
-            "v": 1, "id": 7, "type": kind, "ok": True, "snapshot_id": 5,
-            "text": "{}", "next": 2, "done": True, "cached": False, "age_seconds": 0.0,
+            "v": 1,
+            "id": 7,
+            "type": kind,
+            "ok": True,
+            "snapshot_id": 5,
+            "text": "{}",
+            "next": 2,
+            "done": True,
+            "cached": False,
+            "age_seconds": 0.0,
         }
         for kind in (
             "diagnostics.snapshot",
@@ -226,8 +283,14 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
     )
     replies.append(
         {
-            "v": 1, "id": 8, "type": "update_harness.diff", "ok": True,
-            "snapshot_id": 6, "text": "{}", "next": 2, "done": True,
+            "v": 1,
+            "id": 8,
+            "type": "update_harness.diff",
+            "ok": True,
+            "snapshot_id": 6,
+            "text": "{}",
+            "next": 2,
+            "done": True,
         }
     )
     for reply in replies:
@@ -236,48 +299,120 @@ def test_screen_samples_parse_and_malformed_ones_are_refused() -> None:
 
 def test_the_harness_overview_reply_has_the_service_fields_and_refuses_others() -> None:
     state = {
-        "installed": True, "installed_version": "1.0.0", "capabilities": ["core"],
-        "skills": 3, "managed_files": 7, "updated_at": "t", "orchestration": True,
+        "installed": True,
+        "installed_version": "1.0.0",
+        "capabilities": ["core"],
+        "skills": 3,
+        "managed_files": 7,
+        "updated_at": "t",
+        "orchestration": True,
     }
-    usage = {"unavailable": None, "batches": 2, "tickets": 1, "dispatches": 5,
-             "reports": 4}
-    store = {"authority": "file-ledger", "schema": 3, "generation": "g-1",
-             "audit_records": 9, "cutover_at": None, "reason": "",
-             "start_command": "", "db_schema": None}
+    usage = {
+        "unavailable": None,
+        "batches": 2,
+        "tickets": 1,
+        "dispatches": 5,
+        "reports": 4,
+    }
+    store = {
+        "authority": "file-ledger",
+        "schema": 3,
+        "generation": "g-1",
+        "audit_records": 9,
+        "cutover_at": None,
+        "reason": "",
+        "start_command": "",
+        "db_schema": None,
+    }
     adapter = {"path": ".harness/adapters/a.json", "status": "current", "problem": None}
     containers = {
-        "engine": "docker", "version": "27.4.1", "cgroup_driver": "systemd",
-        "cgroup_version": "v2", "selinux": False, "rootless": True, "info_problem": None,
-        "images": 3, "images_problem": None, "volumes": None, "volumes_problem": "no volume",
+        "engine": "docker",
+        "version": "27.4.1",
+        "cgroup_driver": "systemd",
+        "cgroup_version": "v2",
+        "selinux": False,
+        "rootless": True,
+        "info_problem": None,
+        "images": 3,
+        "images_problem": None,
+        "volumes": None,
+        "volumes_problem": "no volume",
     }
     runtime = {"state": "online", "revision": 12, "reason": ""}
-    integration = {"name": "GitHub", "kind": "tracker", "status": "current", "cli": True,
-                   "detail": "github.com/o/r"}
+    integration = {
+        "name": "GitHub",
+        "kind": "tracker",
+        "status": "current",
+        "cli": True,
+        "detail": "github.com/o/r",
+    }
     reply: dict[str, object] = {
-        "v": 1, "id": 1, "type": "harness.overview", "ok": True, "state": state,
-        "package_version": "1.0.1", "drift": "clean", "drift_files": 0,
-        "store": store, "adapters": [adapter], "integrations": [integration],
-        "runtime": runtime, "containers": containers, "usage": usage,
-        "cached": False, "age_seconds": 0.0,
+        "v": 1,
+        "id": 1,
+        "type": "harness.overview",
+        "ok": True,
+        "state": state,
+        "package_version": "1.0.1",
+        "drift": "clean",
+        "drift_files": 0,
+        "store": store,
+        "adapters": [adapter],
+        "integrations": [integration],
+        "runtime": runtime,
+        "containers": containers,
+        "usage": usage,
+        "cached": False,
+        "age_seconds": 0.0,
     }
     assert schemas.REPLIES.validate_python(reply).type == "harness.overview"
-    assert schemas.REPLIES.validate_python(
-        {**reply, "store": {**store, "authority": "runtime-store", "schema": 4, "db_schema": 9}}
-    ).type == "harness.overview"
-    assert schemas.REPLIES.validate_python(
-        {**reply, "store": {key: value for key, value in store.items() if key != "db_schema"}}
-    ).type == "harness.overview"
-    assert schemas.REPLIES.validate_python(
-        {**reply, "store": None, "adapters": None, "drift_files": None, "containers": None}
-    ).type == "harness.overview"
+    assert (
+        schemas.REPLIES.validate_python(
+            {
+                **reply,
+                "store": {
+                    **store,
+                    "authority": "runtime-store",
+                    "schema": 4,
+                    "db_schema": 9,
+                },
+            }
+        ).type
+        == "harness.overview"
+    )
+    assert (
+        schemas.REPLIES.validate_python(
+            {
+                **reply,
+                "store": {
+                    key: value for key, value in store.items() if key != "db_schema"
+                },
+            }
+        ).type
+        == "harness.overview"
+    )
+    assert (
+        schemas.REPLIES.validate_python(
+            {
+                **reply,
+                "store": None,
+                "adapters": None,
+                "drift_files": None,
+                "containers": None,
+            }
+        ).type
+        == "harness.overview"
+    )
     # An older server sends neither the runtime probe nor the adapters: both stay optional.
-    older = {key: value for key, value in reply.items() if key not in {"runtime", "integrations"}}
+    older = {
+        key: value
+        for key, value in reply.items()
+        if key not in {"runtime", "integrations"}
+    }
     assert schemas.REPLIES.validate_python(older).type == "harness.overview"
     assert _fields(schemas.RuntimeStatusPayload) == set(runtime)
     assert _fields(schemas.IntegrationPayload) == set(integration)
     assert {
-        field.alias or name
-        for name, field in schemas.StorePayload.model_fields.items()
+        field.alias or name for name, field in schemas.StorePayload.model_fields.items()
     } == set(store)
     assert _fields(schemas.AdapterPayload) == set(adapter)
     assert _fields(schemas.ContainersPayload) == set(containers)
@@ -301,8 +436,6 @@ def test_the_harness_overview_reply_has_the_service_fields_and_refuses_others() 
     ):
         with pytest.raises(ValueError):
             schemas.REPLIES.validate_python(broken)
-
-
 
 
 def test_every_documented_request_parses_as_its_model() -> None:
@@ -373,16 +506,26 @@ def test_worker_request_models_have_the_field_sets_of_the_worker_protocol() -> N
         with pytest.raises(ValueError):
             schemas.REQUESTS.validate_python(broken)
     page = {
-        "dispatch_id": "d", "source": "plain", "structure": "unavailable",
-        "state": "connected", "reason": None, "message": "", "offset": 10,
-        "reset": False, "more": False, "last_step_age_seconds": 1,
+        "dispatch_id": "d",
+        "source": "plain",
+        "structure": "unavailable",
+        "state": "connected",
+        "reason": None,
+        "message": "",
+        "offset": 10,
+        "reset": False,
+        "more": False,
+        "last_step_age_seconds": 1,
         "steps": [{"kind": "log", "text": "hi"}],
     }
     reply = {"v": 1, "id": 1, "type": "worker.steps", "ok": True, "page": page}
     assert schemas.REPLIES.validate_python(reply).type == "worker.steps"
     with pytest.raises(ValueError):
         schemas.REPLIES.validate_python(
-            {**reply, "page": {**page, "steps": [{"kind": "tool", "text": "x", "input": {}}]}}
+            {
+                **reply,
+                "page": {**page, "steps": [{"kind": "tool", "text": "x", "input": {}}]},
+            }
         )
 
 
@@ -462,9 +605,12 @@ def test_request_ids_refuse_booleans_as_the_server_does() -> None:
         with pytest.raises(ValueError):
             schemas.REQUESTS.validate_python(broken)
     assert schemas.REQUESTS.validate_python({**ask, "id": 7}).type == "advisor.ask"
-    assert schemas.REQUESTS.validate_python(
-        {"type": "advisor.cancel", "request_id": 7, "id": 1}
-    ).type == "advisor.cancel"
+    assert (
+        schemas.REQUESTS.validate_python(
+            {"type": "advisor.cancel", "request_id": 7, "id": 1}
+        ).type
+        == "advisor.cancel"
+    )
 
 
 def test_advisor_models_have_the_field_sets_of_the_advisor_protocol() -> None:
@@ -538,12 +684,18 @@ def test_logs_models_have_the_field_sets_of_the_logs_protocol() -> None:
         "search": "slow",
     }
     assert schemas.REQUESTS.validate_python(sub).type == "logs.subscribe"
-    assert schemas.REQUESTS.validate_python(
-        {"id": "p-1", "type": "logs.pause", "request_id": "l-1"}
-    ).type == "logs.pause"
-    assert schemas.REQUESTS.validate_python(
-        {"id": "r-1", "type": "logs.resume", "request_id": "l-1"}
-    ).type == "logs.resume"
+    assert (
+        schemas.REQUESTS.validate_python(
+            {"id": "p-1", "type": "logs.pause", "request_id": "l-1"}
+        ).type
+        == "logs.pause"
+    )
+    assert (
+        schemas.REQUESTS.validate_python(
+            {"id": "r-1", "type": "logs.resume", "request_id": "l-1"}
+        ).type
+        == "logs.resume"
+    )
     for broken in (
         {**sub, "id": None},
         {**sub, "backlog": 501},

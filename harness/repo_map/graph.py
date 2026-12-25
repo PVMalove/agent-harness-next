@@ -371,9 +371,7 @@ class Ranking(NamedTuple):
     unreachable: frozenset[str]
 
 
-def rank_paths(
-    paths: list[str], edges: list[EdgeRecord], seeds: list[str]
-) -> Ranking:
+def rank_paths(paths: list[str], edges: list[EdgeRecord], seeds: list[str]) -> Ranking:
     """Упорядочить файлы по важности для чтения.
 
     С seeds — по расстоянию в графе через рёбра высокой и средней уверенности, без seeds — по
@@ -393,6 +391,4 @@ def rank_paths(
     indegree = dict.fromkeys(paths, 0)
     for edge in ranking_edges:
         indegree[edge["target"]] += 1
-    return Ranking(
-        sorted(paths, key=lambda path: (-indegree[path], path)), frozenset()
-    )
+    return Ranking(sorted(paths, key=lambda path: (-indegree[path], path)), frozenset())

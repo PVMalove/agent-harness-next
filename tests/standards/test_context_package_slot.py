@@ -419,8 +419,7 @@ def test_freshness(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (repo / ".harness/standards/common/R.md").unlink()
     deleted_evidence = history._context_package_freshness(repo, repo, batch)
     assert (
-        deleted_evidence
-        and deleted_evidence["status"] == ContextPackageFreshness.STALE
+        deleted_evidence and deleted_evidence["status"] == ContextPackageFreshness.STALE
     )
     assert deleted_evidence["standards_mismatch"] == {"id": "R", "reason": "selection"}
     assert history._reusable_context_package(repo, repo, batch, "HEAD", "HEAD") is None
@@ -592,7 +591,9 @@ def test_create_dispatch_and_validate_dispatch_project_standards_by_role(
         loaded_batch = _load_batch(state_dir, batch_id)
         loaded_dispatch = _load_dispatch(state_dir, dispatch_id)
         config = coordinator._config(work)
-        history._validate_dispatch(work, config, state_dir, loaded_batch, loaded_dispatch)
+        history._validate_dispatch(
+            work, config, state_dir, loaded_batch, loaded_dispatch
+        )
 
         for mutated_summary in (
             {
@@ -707,7 +708,9 @@ def test_create_dispatch_and_validate_dispatch_project_standards_by_role(
     service_file.parent.mkdir(parents=True, exist_ok=True)
     service_file.write_text("value = 2\n", encoding="utf-8")
     subprocess.run(["git", "add", "services/x.py"], cwd=worktree, check=True)
-    subprocess.run(["git", "commit", "-qm", "feat: add service"], cwd=worktree, check=True)
+    subprocess.run(
+        ["git", "commit", "-qm", "feat: add service"], cwd=worktree, check=True
+    )
     candidate = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=worktree, text=True
     ).strip()

@@ -133,7 +133,9 @@ def test_issue_worktree_procedure_lives_in_the_implement_reference() -> None:
     ):
         assert marker in reference, marker
     core = _text(_skill("implement"))
-    assert "`.harness/instructions/worktrees.md` → Coordinator issue worktree" not in core
+    assert (
+        "`.harness/instructions/worktrees.md` → Coordinator issue worktree" not in core
+    )
     assert "`.harness/instructions/worktrees.md` → Session write access" not in core
 
 
@@ -179,7 +181,9 @@ def test_claude_code_runtime_names_the_in_process_skill_set() -> None:
     assert "В Claude Code роль оркестрации с `transport: in-process`" in discovery
 
 
-def test_the_external_worker_skill_session_is_documented_with_its_translations() -> None:
+def test_the_external_worker_skill_session_is_documented_with_its_translations() -> (
+    None
+):
     references = ENGINEERING / "implement/references"
     for path in (
         references / "issue-worktree.md",
@@ -231,8 +235,14 @@ def test_skills_reference_the_tracker_contract_instead_of_copying_it(name: str) 
     copied = [marker for marker in TRACKER_COPIES if marker in text]
     assert not copied, copied
     if name != "implement":
-        assert "`.harness/instructions/issue-tracker.md` → Replace the status label" in text
-        assert "`.harness/instructions/issue-tracker.md` → Wayfinding operations → Claim" in text
+        assert (
+            "`.harness/instructions/issue-tracker.md` → Replace the status label"
+            in text
+        )
+        assert (
+            "`.harness/instructions/issue-tracker.md` → Wayfinding operations → Claim"
+            in text
+        )
 
 
 def test_skills_name_no_worktree_commands_outside_the_reference() -> None:
@@ -242,7 +252,9 @@ def test_skills_name_no_worktree_commands_outside_the_reference() -> None:
     assert "`.harness/instructions/git-workflow.md` §2 steps 1–2" in preflight
 
 
-INSTALLED_PATH = re.compile(r"`((?:docs/agents|\.harness)/[A-Za-z0-9_./-]+\.(?:md|py|json|sh))`")
+INSTALLED_PATH = re.compile(
+    r"`((?:docs/agents|\.harness)/[A-Za-z0-9_./-]+\.(?:md|py|json|sh))`"
+)
 
 
 def test_named_installed_paths_are_delivered() -> None:
@@ -252,7 +264,13 @@ def test_named_installed_paths_are_delivered() -> None:
     shipped.add(".harness/project.json")  # written by `harness init`, not a template
     sources = [
         path
-        for name in ("fast-implement", "to-guide", "implement", "to-pull-requests", "tdd")
+        for name in (
+            "fast-implement",
+            "to-guide",
+            "implement",
+            "to-pull-requests",
+            "tdd",
+        )
         for path in (ENGINEERING / name).rglob("*.md")
     ]
     missing = {

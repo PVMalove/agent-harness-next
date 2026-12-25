@@ -59,21 +59,30 @@ def test_a_signal_stops_the_running_container_and_keeps_the_partial_evidence(
     repo = qa()
     repo.engine.script("gate-1", stdout="lint ok\n")
     repo.engine.script("gate-2", stdout="testing\n", hang=True)
-    process = coordinator_popen(repo.repo, repo.runtime, "qa", "run", "--dispatch", repo.dispatch)
+    process = coordinator_popen(
+        repo.repo, repo.runtime, "qa", "run", "--dispatch", repo.dispatch
+    )
     _wait_for(lambda: len(repo.engine.runs()) == 2)
 
     process.send_signal(signum)
     _, stderr = process.communicate(timeout=120)
 
-    assert process.returncode == (143 if signum == signal.SIGTERM else -signal.SIGINT), stderr
+    assert process.returncode == (
+        143 if signum == signal.SIGTERM else -signal.SIGINT
+    ), stderr
     [stop] = [call for call in repo.engine.calls() if call[1] == "stop"]
     assert stop[2:4] == ["--time", "1"] and stop[-1].endswith("-gate-2")
     assert repo.engine.state()["objects"] == {}
     execution = repo.execution()
-    assert (execution["state"], execution["exit"]["stopped_by"]) == ("exited", "command")
+    assert (execution["state"], execution["exit"]["stopped_by"]) == (
+        "exited",
+        "command",
+    )
     records = execution["exit"]["commands"]
     assert [(r["result"], r["exit_code"], r["domain"]) for r in records] == [
-        ("ran", 0, None), ("ran", 143, "cancelled"), ("not_run", None, None),
+        ("ran", 0, None),
+        ("ran", 143, "cancelled"),
+        ("not_run", None, None),
     ]
     [attempt] = repo.attempts()
     assert (attempt["attempt"], attempt["domain"]) == (1, "cancelled")
@@ -108,7 +117,9 @@ def test_a_signal_before_the_receipt_stops_the_run_once_it_is_launched(
             "HARNESS_RUNTIME_TEST_PAUSE_AT": pause,
         },
     )
-    process = coordinator_popen(repo.repo, repo.runtime, "qa", "run", "--dispatch", repo.dispatch)
+    process = coordinator_popen(
+        repo.repo, repo.runtime, "qa", "run", "--dispatch", repo.dispatch
+    )
     repo.runtime.wait_paused(pause)
     # The coordinator catches the signal instead of the default action, which ends it at once.
     assert _has(_signal_mask(process.pid, "SigCgt"), signum)
@@ -118,20 +129,27 @@ def test_a_signal_before_the_receipt_stops_the_run_once_it_is_launched(
     # run nobody stops. The signal is delivered, and the coordinator holds it and stays.
     _wait_for(
         lambda: not any(
-            _has(_signal_mask(process.pid, field), signum) for field in ("SigPnd", "ShdPnd")
+            _has(_signal_mask(process.pid, field), signum)
+            for field in ("SigPnd", "ShdPnd")
         )
     )
     assert process.poll() is None
     repo.runtime.resume()
     _, stderr = process.communicate(timeout=120)
 
-    assert process.returncode == (143 if signum == signal.SIGTERM else -signal.SIGINT), stderr
+    assert process.returncode == (
+        143 if signum == signal.SIGTERM else -signal.SIGINT
+    ), stderr
     execution = repo.execution()
-    assert (execution["state"], execution["exit"]["stopped_by"]) == ("exited", "command")
+    assert (execution["state"], execution["exit"]["stopped_by"]) == (
+        "exited",
+        "command",
+    )
     records = execution["exit"]["commands"]
     assert [r["result"] for r in records[1:]] == ["not_run", "not_run"]
     assert (records[0]["result"], records[0]["domain"]) in {
-        ("not_run", None), ("ran", "cancelled"),
+        ("not_run", None),
+        ("ran", "cancelled"),
     }
     [attempt] = repo.attempts()
     assert (attempt["attempt"], attempt["domain"]) == (1, "cancelled")
@@ -146,7 +164,9 @@ def test_a_reaped_lane_owner_has_its_live_run_stopped_before_the_next_attempt(
 ) -> None:
     repo = qa(lease_ttl=2, clocked=True)
     repo.engine.script("gate-2", hang=True)
-    process = coordinator_popen(repo.repo, repo.runtime, "qa", "run", "--dispatch", repo.dispatch)
+    process = coordinator_popen(
+        repo.repo, repo.runtime, "qa", "run", "--dispatch", repo.dispatch
+    )
     _wait_for(lambda: len(repo.engine.runs()) == 2)
     process.kill()
     process.communicate(timeout=30)

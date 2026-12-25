@@ -52,7 +52,9 @@ SIDECARS = ("runtime.db-",)
 
 
 def _send(repo: Path, runtime: ServingRuntime, dispatch_id: str) -> str:
-    sent = coordinator_with(repo, runtime, "dispatch", "send", "--dispatch", dispatch_id)
+    sent = coordinator_with(
+        repo, runtime, "dispatch", "send", "--dispatch", dispatch_id
+    )
     assert sent.returncode == 0, sent.stderr
     worktree: str = json.loads(sent.stdout)["worker_worktree"]
     return worktree
@@ -164,16 +166,24 @@ def test_the_archive_hash_is_in_the_audit_record_and_the_store_is_kept_read_only
             "SELECT action, details_json FROM audit ORDER BY seq DESC LIMIT 1"
         ).fetchone()
     assert action == "runtime-rollback"
-    assert json.loads(details)["export_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert (
+        json.loads(details)["export_sha256"]
+        == hashlib.sha256(archive.read_bytes()).hexdigest()
+    )
     assert _store(repo).is_file()
     assert not os.access(_store(repo), os.W_OK)
-    authority = json.loads((repo / STATE_REL / "AUTHORITY.json").read_text(encoding="utf-8"))
+    authority = json.loads(
+        (repo / STATE_REL / "AUTHORITY.json").read_text(encoding="utf-8")
+    )
     assert authority["authority"] == "file-ledger"
     assert authority["rolled_back_from"] == outcome["store_id"]
 
 
 def _assert_refused_without_a_change(
-    repo: Path, result: subprocess.CompletedProcess[str], before: dict[str, bytes], code: str
+    repo: Path,
+    result: subprocess.CompletedProcess[str],
+    before: dict[str, bytes],
+    code: str,
 ) -> None:
     assert result.returncode == 2, result.stderr
     assert f"REMEDY: [{code}]" in result.stderr, result.stderr
@@ -204,7 +214,9 @@ def test_a_running_serve_is_refused(cut_over: tuple[Path, dict[str, str]]) -> No
     assert after == before
 
 
-def test_a_qa_lease_in_the_store_is_refused(cut_over: tuple[Path, dict[str, str]]) -> None:
+def test_a_qa_lease_in_the_store_is_refused(
+    cut_over: tuple[Path, dict[str, str]],
+) -> None:
     repo, _ = cut_over
     with sqlite3.connect(_store(repo)) as connection:
         connection.execute(

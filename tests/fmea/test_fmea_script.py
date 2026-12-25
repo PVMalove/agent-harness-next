@@ -33,7 +33,9 @@ def paths(tmp_path: Path) -> tuple[Path, Path]:
 
 def run(paths: tuple[Path, Path], *args: str) -> int:
     catalog, module = paths
-    return fmea_catalog.main([*args, "--catalog", str(catalog), "--module", str(module)])
+    return fmea_catalog.main(
+        [*args, "--catalog", str(catalog), "--module", str(module)]
+    )
 
 
 def import_module(path: Path) -> types.ModuleType:
@@ -86,7 +88,9 @@ def test_check_fails_when_the_catalog_changes(
 
 def test_check_fails_when_the_module_is_edited(paths: tuple[Path, Path]) -> None:
     run(paths, "generate")
-    paths[1].write_text(paths[1].read_text(encoding="utf-8") + "# edit\n", encoding="utf-8")
+    paths[1].write_text(
+        paths[1].read_text(encoding="utf-8") + "# edit\n", encoding="utf-8"
+    )
 
     assert run(paths, "generate", "--check") == 1
 
@@ -108,7 +112,9 @@ def test_invalid_catalog_reports_an_error(
 
 def test_committed_module_matches_the_shipped_catalog() -> None:
     assert fmea_catalog.main(["generate", "--check"]) == 0
-    assert REAL_MODULE.read_text(encoding="utf-8") == fmea_catalog.render_module(load_catalog())
+    assert REAL_MODULE.read_text(encoding="utf-8") == fmea_catalog.render_module(
+        load_catalog()
+    )
 
 
 def test_new_appends_a_uuid4_skeleton_and_regenerates(paths: tuple[Path, Path]) -> None:
@@ -122,7 +128,13 @@ def test_new_appends_a_uuid4_skeleton_and_regenerates(paths: tuple[Path, Path]) 
     assert [item.title for item in entries] == ["git-timeout", "lock-busy"]
     added = entries[1]
     assert uuid.UUID(added.id).version == 4
-    assert (added.mode, added.detection, added.recovery, added.test, added.residual_risk) == (
+    assert (
+        added.mode,
+        added.detection,
+        added.recovery,
+        added.test,
+        added.residual_risk,
+    ) == (
         "",
         "",
         "",
@@ -147,7 +159,9 @@ def test_new_ids_differ(paths: tuple[Path, Path]) -> None:
 
 
 @pytest.mark.parametrize("title", ["git-timeout", "git_timeout", "Bad Title"])
-def test_rejected_new_leaves_files_unchanged(paths: tuple[Path, Path], title: str) -> None:
+def test_rejected_new_leaves_files_unchanged(
+    paths: tuple[Path, Path], title: str
+) -> None:
     run(paths, "generate")
     catalog_before = paths[0].read_bytes()
     module_before = paths[1].read_bytes()
@@ -167,9 +181,13 @@ def test_new_accepts_no_id(paths: tuple[Path, Path]) -> None:
 REAL_HOOK_MODULE = fmea_catalog.HOOK_MODULE_PATH
 
 
-def test_the_hook_module_maps_each_reason_code_to_its_catalog_entry(tmp_path: Path) -> None:
+def test_the_hook_module_maps_each_reason_code_to_its_catalog_entry(
+    tmp_path: Path,
+) -> None:
     catalog = tmp_path / "catalog.toml"
-    catalog.write_text(entry(GUID_A, "hook-a") + entry(GUID_B, "hook-b"), encoding="utf-8")
+    catalog.write_text(
+        entry(GUID_A, "hook-a") + entry(GUID_B, "hook-b"), encoding="utf-8"
+    )
     entries = load_catalog(catalog)
     modes = {"second-reason": GUID_B, "first-reason": GUID_A}
 
@@ -201,7 +219,9 @@ def test_check_fails_when_the_hook_module_drifts(tmp_path: Path) -> None:
 
     assert fmea_catalog.main(["generate", *args]) == 0
     assert fmea_catalog.main(["generate", "--check", *args]) == 0
-    hook_module.write_text(hook_module.read_text(encoding="utf-8") + "# edit\n", encoding="utf-8")
+    hook_module.write_text(
+        hook_module.read_text(encoding="utf-8") + "# edit\n", encoding="utf-8"
+    )
     assert fmea_catalog.main(["generate", "--check", *args]) == 1
     hook_module.unlink()
     assert fmea_catalog.main(["generate", "--check", *args]) == 1

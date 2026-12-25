@@ -106,7 +106,11 @@ _LOG_LEVEL_ALIASES: dict[str, str] = {
 
 def log_level_style(level: str) -> tuple[str, str, bool]:
     """Return ``(glyph, color, is_bold)`` for a Serilog-style log level."""
-    canonical = _LOG_LEVEL_ALIASES.get(level.strip().lower()) if isinstance(level, str) else None
+    canonical = (
+        _LOG_LEVEL_ALIASES.get(level.strip().lower())
+        if isinstance(level, str)
+        else None
+    )
     if canonical is None:
         return ("·", PALETTE["muted"], False)
     return (

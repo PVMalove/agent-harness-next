@@ -60,13 +60,18 @@ class CoordinatorReviewTests(CoordinatorRetryRoutingBase):
         validate(focus)
         # A review dispatch created before the review focus carries the whole-package summary.
         validate(history._context_package_summary(package))
-        edited = {**focus, "related_tests": [*focus["related_tests"], "tests/forged.py"]}
+        edited = {
+            **focus,
+            "related_tests": [*focus["related_tests"], "tests/forged.py"],
+        }
         with self.assertRaisesRegex(
             coordinator.CoordinatorError, "summary does not match its immutable package"
         ):
             validate(edited)
 
-    def test_first_review_starts_with_changed_paths_and_can_read_the_shared_package(self) -> None:
+    def test_first_review_starts_with_changed_paths_and_can_read_the_shared_package(
+        self,
+    ) -> None:
         batch_id = self._create_batch()["batch_id"]
         self._accepted_architect(batch_id)
         candidate = self._accepted_candidate(batch_id)
@@ -74,8 +79,12 @@ class CoordinatorReviewTests(CoordinatorRetryRoutingBase):
         brief = self._dispatch(batch_id, "code-review", candidate=candidate)["brief"]
         focus = brief["context_package_summary"]
 
-        self.assertIn("services/x.py", [file["path"] for file in focus["starting_files"]])
-        self.assertNotIn("README.md", [file["path"] for file in focus["starting_files"]])
+        self.assertIn(
+            "services/x.py", [file["path"] for file in focus["starting_files"]]
+        )
+        self.assertNotIn(
+            "README.md", [file["path"] for file in focus["starting_files"]]
+        )
         self.assertNotIn("definition_of_done", focus)
         self.assertTrue(brief["definition_of_done"])
         self.assertEqual(focus["candidate_commit"], candidate)
@@ -1377,7 +1386,12 @@ class CoordinatorReviewTests(CoordinatorRetryRoutingBase):
         candidate = self._reviewed_candidate()
         upstream = self._push_upstream()
         self._patch_config(
-            assignment_plans={"developer": {}, "code-review": {}, "qa": {}, "rebaser": {}}
+            assignment_plans={
+                "developer": {},
+                "code-review": {},
+                "qa": {},
+                "rebaser": {},
+            }
         )
 
         decided = self._decide(self.batch_id, "accept")
@@ -1628,4 +1642,3 @@ class CoordinatorReviewTests(CoordinatorRetryRoutingBase):
             {},
             "the narrowed items reach only the retry's brief",
         )
-

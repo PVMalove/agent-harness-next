@@ -10,7 +10,12 @@ import pytest
 from harness.health import project_files
 from harness.health.checks import files as checks
 from harness.health.context import HealthContext
-from harness.release import RELEASE_PATH_PATTERN, VERSION_FILE_PATTERN, ReleaseConfig, parse_release
+from harness.release import (
+    RELEASE_PATH_PATTERN,
+    VERSION_FILE_PATTERN,
+    ReleaseConfig,
+    parse_release,
+)
 
 _PROJECT_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "harness" / "project"
 
@@ -24,7 +29,9 @@ _VALID_PROJECT: dict[str, object] = {
 
 def _problems(release: object) -> list[str]:
     problems: list[str] = []
-    project_files.validate_project_data({**_VALID_PROJECT, "release": release}, problems)
+    project_files.validate_project_data(
+        {**_VALID_PROJECT, "release": release}, problems
+    )
     return problems
 
 
@@ -36,7 +43,12 @@ def _write_project(repo: Path, data: dict[str, object]) -> None:
 def test_release_valid_object_is_accepted() -> None:
     release = {"version_files": ["harness/VERSION", "pyproject.toml", "src/App.csproj"]}
 
-    assert _problems({**release, "changelog": "CHANGELOG.md", "fragments_dir": "changelog.d"}) == []
+    assert (
+        _problems(
+            {**release, "changelog": "CHANGELOG.md", "fragments_dir": "changelog.d"}
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -66,7 +78,9 @@ def test_release_defaults_without_object() -> None:
 
 
 def test_release_schema_matches_the_parser_contract() -> None:
-    schema = json.loads(_PROJECT_TEMPLATE_DIR.joinpath("project.schema.json").read_text("utf-8"))
+    schema = json.loads(
+        _PROJECT_TEMPLATE_DIR.joinpath("project.schema.json").read_text("utf-8")
+    )
     release = schema["properties"]["release"]
 
     assert "release" in project_files.PROJECT_JSON_ALLOWED_FIELDS
@@ -86,16 +100,22 @@ def test_release_schema_matches_the_parser_contract() -> None:
 def test_release_template_keeps_auto_detection() -> None:
     template = _PROJECT_TEMPLATE_DIR.joinpath("project.json.tmpl").read_text("utf-8")
     start = template.index('"release"')
-    release = json.loads(template[template.index("{", start) : template.index("}", start) + 1])
+    release = json.loads(
+        template[template.index("{", start) : template.index("}", start) + 1]
+    )
 
     assert release == {"changelog": "CHANGELOG.md", "fragments_dir": "changelog.d"}
     assert parse_release({"release": release}) == ReleaseConfig()
 
 
 def test_release_health_reports_validator_error(tmp_path: Path) -> None:
-    _write_project(tmp_path, {**_VALID_PROJECT, "release": {"version_files": "VERSION"}})
+    _write_project(
+        tmp_path, {**_VALID_PROJECT, "release": {"version_files": "VERSION"}}
+    )
 
-    result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
+    result = checks.check_project_json(
+        HealthContext(repo=tmp_path, lock=None, online=False)
+    )
 
     assert result.status == "fail"
     assert "release.version_files" in result.message
@@ -103,10 +123,14 @@ def test_release_health_reports_validator_error(tmp_path: Path) -> None:
 
 def test_release_health_warns_on_ambiguous_auto_detection(tmp_path: Path) -> None:
     _write_project(tmp_path, dict(_VALID_PROJECT))
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+    )
     (tmp_path / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
 
-    result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
+    result = checks.check_project_json(
+        HealthContext(repo=tmp_path, lock=None, online=False)
+    )
 
     assert result.status == "warn"
     assert "package.json" in result.message
@@ -116,19 +140,29 @@ def test_release_health_warns_on_ambiguous_auto_detection(tmp_path: Path) -> Non
 
 
 def test_release_health_listed_files_suppress_the_warning(tmp_path: Path) -> None:
-    _write_project(tmp_path, {**_VALID_PROJECT, "release": {"version_files": ["package.json"]}})
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    _write_project(
+        tmp_path, {**_VALID_PROJECT, "release": {"version_files": ["package.json"]}}
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+    )
     (tmp_path / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
 
-    result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
+    result = checks.check_project_json(
+        HealthContext(repo=tmp_path, lock=None, online=False)
+    )
 
     assert result.status == "ok"
 
 
 def test_release_health_single_candidate_is_ok(tmp_path: Path) -> None:
     _write_project(tmp_path, dict(_VALID_PROJECT))
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+    )
 
-    result = checks.check_project_json(HealthContext(repo=tmp_path, lock=None, online=False))
+    result = checks.check_project_json(
+        HealthContext(repo=tmp_path, lock=None, online=False)
+    )
 
     assert result.status == "ok"

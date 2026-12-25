@@ -250,7 +250,9 @@ def valid_qa_execution(section: object) -> bool:
 
     def number(key: str, minimum: int) -> bool:
         value = cast(dict[str, object], section).get(key)
-        return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
+        return (
+            isinstance(value, int) and not isinstance(value, bool) and value >= minimum
+        )
 
     return (
         isinstance(section, dict)

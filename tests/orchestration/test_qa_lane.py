@@ -445,7 +445,12 @@ class QaLaneStatusTests(QaLaneTestCase):
     def test_status_reports_queue_and_lease(self) -> None:
         self.assertEqual(
             qa_lane.status(self._args()),
-            {"lease": None, "lease_stale": False, "stale_heartbeat": False, "queue": []},
+            {
+                "lease": None,
+                "lease_stale": False,
+                "stale_heartbeat": False,
+                "queue": [],
+            },
         )
         qa_lane._enqueue(self.ledger, DISPATCH_ID)
         lease = self._lease()
@@ -609,7 +614,11 @@ class QaLaneRunTests(QaLaneTestCase):
             _Ops(
                 **{
                     "_validate_batch_integrity": lambda root, batch: None,
-                    "_validate_dispatch": lambda repo, config, root, batch, dispatch: None,
+                    "_validate_dispatch": lambda repo,
+                    config,
+                    root,
+                    batch,
+                    dispatch: None,
                     "_config": lambda repo: {},
                     "_role": lambda repo, name: {},
                     "_validate_report": lambda *arguments, **keywords: None,
@@ -750,7 +759,9 @@ class QaLaneRunTests(QaLaneTestCase):
         persisted: list[dict[str, object]] = []
         sut = self._ops(persisted, _validate_batch_integrity=validate)
 
-        with mock.patch.object(qa_lane, "run_gate", return_value=_passing_gate()) as gate:
+        with mock.patch.object(
+            qa_lane, "run_gate", return_value=_passing_gate()
+        ) as gate:
             result = qa_lane.run(self.args, sut)
 
         self.assertEqual(result["state"], "reported")
@@ -787,7 +798,9 @@ class QaLaneRunTests(QaLaneTestCase):
         ):
             qa_lane.run(
                 self.args,
-                self._ops(_validate_batch_integrity=self._refused_after_the_run(refusal)),
+                self._ops(
+                    _validate_batch_integrity=self._refused_after_the_run(refusal)
+                ),
             )
         return refused.exception
 
@@ -821,12 +834,15 @@ class QaLaneRunTests(QaLaneTestCase):
             remedy="restore the pinned runtime",
         )
 
-        with mock.patch.object(qa_lane, "run_gate") as gate, self.assertRaises(
-            coordinator.CoordinatorError
+        with (
+            mock.patch.object(qa_lane, "run_gate") as gate,
+            self.assertRaises(coordinator.CoordinatorError),
         ):
             qa_lane.run(
                 self.args,
-                self._ops(_validate_batch_integrity=self._refused_after_the_run(changed)),
+                self._ops(
+                    _validate_batch_integrity=self._refused_after_the_run(changed)
+                ),
             )
         self.assertEqual(gate.call_count, 0)
 
@@ -1866,11 +1882,15 @@ class QaLaneRunTests(QaLaneTestCase):
                 self.dispatch, staged.gate_checks, Path("a"), "0" * 64, staged.record()
             )
             with self.subTest(staged.failed_stage):
-                reports._validate_qa_stages({**report, "outcome": "blocked"}, self.dispatch)
+                reports._validate_qa_stages(
+                    {**report, "outcome": "blocked"}, self.dispatch
+                )
                 with self.assertRaisesRegex(
                     coordinator.CoordinatorError, "requires outcome blocked"
                 ):
-                    reports._validate_qa_stages({**report, "outcome": "failed"}, self.dispatch)
+                    reports._validate_qa_stages(
+                        {**report, "outcome": "failed"}, self.dispatch
+                    )
 
     def test_qa_stages_belong_only_to_a_qa_report(self) -> None:
         with self.assertRaises(coordinator.CoordinatorError):
@@ -1902,7 +1922,9 @@ class StageVerificationCommandLogTests(unittest.TestCase):
 
         self._verify(
             stages,
-            "".join(format_command_log(command, code, "out") for command, code in stages),
+            "".join(
+                format_command_log(command, code, "out") for command, code in stages
+            ),
         )
 
     def test_an_artifact_of_the_earlier_single_line_format_still_matches(self) -> None:

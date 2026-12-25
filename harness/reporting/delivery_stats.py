@@ -1204,7 +1204,10 @@ def codex_usage(
 
 def _gemini_projects_map(sessions_root: Path) -> dict[str, str]:
     """Read optional ``projects.json`` mapping ``short_id -> repo_path`` under ``~/.gemini``."""
-    candidates = [sessions_root / "projects.json", sessions_root.parent / "projects.json"]
+    candidates = [
+        sessions_root / "projects.json",
+        sessions_root.parent / "projects.json",
+    ]
     for path in candidates:
         if not path.is_file():
             continue
@@ -1267,7 +1270,9 @@ def gemini_usage(
             "status": MISSING,
             "reason": "нет окна активности, к которому можно отнести работу Gemini",
         }
-    scan_root = sessions_root / "tmp" if (sessions_root / "tmp").is_dir() else sessions_root
+    scan_root = (
+        sessions_root / "tmp" if (sessions_root / "tmp").is_dir() else sessions_root
+    )
     projects_map = _gemini_projects_map(sessions_root)
     cwd_cache: dict[tuple[str, str], bool] = {}
 
@@ -1276,8 +1281,14 @@ def gemini_usage(
     turns = 0
 
     for transcript in sorted(scan_root.rglob("session-*.jsonl")):
-        project_dir = transcript.parent.parent if transcript.parent.name == "chats" else transcript.parent
-        dir_matches = _gemini_dir_matches_repo(project_dir, repo, projects_map, cwd_cache)
+        project_dir = (
+            transcript.parent.parent
+            if transcript.parent.name == "chats"
+            else transcript.parent
+        )
+        dir_matches = _gemini_dir_matches_repo(
+            project_dir, repo, projects_map, cwd_cache
+        )
         in_repo = dir_matches
         by_id: dict[str, tuple[str, JsonObject]] = {}
         fallback_seq = 0
@@ -1298,7 +1309,9 @@ def gemini_usage(
             if not (is_count(tokens.get("input")) and is_count(tokens.get("output"))):
                 continue
             model = record.get("model")
-            model_name = model.strip() if isinstance(model, str) and model.strip() else "unknown"
+            model_name = (
+                model.strip() if isinstance(model, str) and model.strip() else "unknown"
+            )
             rec_id = record.get("id")
             if isinstance(rec_id, str) and rec_id:
                 key = rec_id
@@ -1627,7 +1640,9 @@ def _read_store_records(
         paths = sorted(f"batches/{path.partition('/')[2]}" for path in plans)
         batches: dict[str, JsonObject] = {}
         for start in range(0, len(paths), STORE_READ_CHUNK):
-            chunk = _store_call(repo, {"paths": paths[start : start + STORE_READ_CHUNK]})
+            chunk = _store_call(
+                repo, {"paths": paths[start : start + STORE_READ_CHUNK]}
+            )
             for path, record in chunk.items():
                 if isinstance(record, dict):
                     batches[path] = record
@@ -1639,7 +1654,9 @@ def _read_store_records(
                     names.append(f"dispatches/{identity}.json")
         dispatches: dict[str, JsonObject] = {}
         for start in range(0, len(names), STORE_READ_CHUNK):
-            chunk = _store_call(repo, {"paths": names[start : start + STORE_READ_CHUNK]})
+            chunk = _store_call(
+                repo, {"paths": names[start : start + STORE_READ_CHUNK]}
+            )
             for path, record in chunk.items():
                 if isinstance(record, dict):
                     dispatches[path] = record
@@ -2022,9 +2039,13 @@ def main() -> int:
             write_dashboard(report, destination)
             report["html"] = str(destination)
     except HarnessError as exc:
-        triggers.record_error(Path(args.repo), exc, source="delivery-stats", command="delivery-stats")
+        triggers.record_error(
+            Path(args.repo), exc, source="delivery-stats", command="delivery-stats"
+        )
         return print_and_exit(exc)
-    triggers.record_success(Path(args.repo), source="delivery-stats", command="delivery-stats")
+    triggers.record_success(
+        Path(args.repo), source="delivery-stats", command="delivery-stats"
+    )
 
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))

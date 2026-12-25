@@ -1122,7 +1122,9 @@ class ContextPackageSchemaCompatibilityTests(unittest.TestCase):
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
                 root, batch, package = self._register(temporary, frozenset(field_set))
                 self.assertEqual(set(package), field_set)
-                history._validate_context_package(root, batch, package)  # must not raise
+                history._validate_context_package(
+                    root, batch, package
+                )  # must not raise
         self.assertEqual(
             CONTEXT_PACKAGE_FIELDS - V4_CONTEXT_PACKAGE_FIELDS, {"map_selection"}
         )

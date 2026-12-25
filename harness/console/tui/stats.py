@@ -55,13 +55,19 @@ def short_time(value: str) -> str:
 
 
 # A report outcome in the statistics, in Russian; the English screen translates the phrase.
-OUTCOME_WORDS = {"completed": "завершено", "blocked": "заблокировано", "failed": "провалено"}
+OUTCOME_WORDS = {
+    "completed": "завершено",
+    "blocked": "заблокировано",
+    "failed": "провалено",
+}
 
 
 def _counts(counts: dict[str, int], words: dict[str, str] | None = None) -> str:
     names = words or {}
     return (
-        ", ".join(f"{names.get(name, name)} {count}" for name, count in sorted(counts.items()))
+        ", ".join(
+            f"{names.get(name, name)} {count}" for name, count in sorted(counts.items())
+        )
         or "нет"
     )
 
@@ -200,7 +206,10 @@ def kpi_tiles(kpi: PipelineKpi, language: str) -> list[tuple[str, str, str, str]
     def flagged(count: int, level: str) -> tuple[str, str]:
         if not count:
             return str(count), ""
-        return f"{icons.STATUS_ICONS[level]} {count}", {"warn": "warning", "fail": "error"}[level]
+        return f"{icons.STATUS_ICONS[level]} {count}", {
+            "warn": "warning",
+            "fail": "error",
+        }[level]
 
     def duration(seconds: int | None) -> str:
         return duration_text(seconds, language)
@@ -213,7 +222,12 @@ def kpi_tiles(kpi: PipelineKpi, language: str) -> list[tuple[str, str, str, str]
         else "—"
     )
     return [
-        (tr("В работе (WIP)"), str(kpi.wip), f"{tr('старейший')} {duration(kpi.oldest_wip_seconds)}", ""),
+        (
+            tr("В работе (WIP)"),
+            str(kpi.wip),
+            f"{tr('старейший')} {duration(kpi.oldest_wip_seconds)}",
+            "",
+        ),
         (
             tr("Ждёт подтверждения"),
             str(kpi.awaiting_approval),
@@ -233,13 +247,17 @@ def kpi_tiles(kpi: PipelineKpi, language: str) -> list[tuple[str, str, str, str]
         (
             tr("PR за 7 дней"),
             str(kpi.throughput_7d),
-            f"{icons.STATUS_ICONS['fail']} {tr('провалено')} {kpi.failed}" if kpi.failed else "",
+            f"{icons.STATUS_ICONS['fail']} {tr('провалено')} {kpi.failed}"
+            if kpi.failed
+            else "",
             "",
         ),
     ]
 
 
-def reports_kpi_tiles(kpi: ReportsKpi, language: str) -> list[tuple[str, str, str, str]]:
+def reports_kpi_tiles(
+    kpi: ReportsKpi, language: str
+) -> list[tuple[str, str, str, str]]:
     """(label, figure, hint, colour) of each KPI tile of the Reports screen; a figure that needs
     attention starts with its status symbol."""
 
@@ -262,17 +280,37 @@ def reports_kpi_tiles(kpi: ReportsKpi, language: str) -> list[tuple[str, str, st
     )
     return [
         (tr("Отчётов"), str(kpi.reports), "", ""),
-        (tr("Evidence полно"), share(kpi.evidence_complete, kpi.reports), tr("output, risks, blockers"), ""),
+        (
+            tr("Evidence полно"),
+            share(kpi.evidence_complete, kpi.reports),
+            tr("output, risks, blockers"),
+            "",
+        ),
         (tr("Задержка отчёта"), latency, "p50 / p95", ""),
-        (tr("QA с первого раза"), share(kpi.qa_first_pass, kpi.qa_tickets), tr("по тикетам"), ""),
+        (
+            tr("QA с первого раза"),
+            share(kpi.qa_first_pass, kpi.qa_tickets),
+            tr("по тикетам"),
+            "",
+        ),
         (tr("С рисками"), risks, tr("отчёты с записанным риском"), risks_colour),
         (tr("С блокерами"), blockers, tr("отчёты с блокером"), blockers_colour),
     ]
 
 
 _SPARK = "▁▂▃▄▅▆▇█"
-_AGING_LABELS = {"lt_1d": "< 1 дн", "d1_3": "1–3 дн", "d3_7": "3–7 дн", "gt_7d": "> 7 дн"}
-_AGING_LABELS_EN = {"lt_1d": "< 1 d", "d1_3": "1–3 d", "d3_7": "3–7 d", "gt_7d": "> 7 d"}
+_AGING_LABELS = {
+    "lt_1d": "< 1 дн",
+    "d1_3": "1–3 дн",
+    "d3_7": "3–7 дн",
+    "gt_7d": "> 7 дн",
+}
+_AGING_LABELS_EN = {
+    "lt_1d": "< 1 d",
+    "d1_3": "1–3 d",
+    "d3_7": "3–7 d",
+    "gt_7d": "> 7 d",
+}
 
 
 def _count_text(counts: object, labels: dict[str, str] | None = None) -> str:
@@ -280,7 +318,9 @@ def _count_text(counts: object, labels: dict[str, str] | None = None) -> str:
     if not isinstance(counts, dict) or not counts:
         return "—"
     items = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-    return " · ".join(f"{(labels or {}).get(name, name)} {count}" for name, count in items)
+    return " · ".join(
+        f"{(labels or {}).get(name, name)} {count}" for name, count in items
+    )
 
 
 def _spark(values: object) -> str:
@@ -288,7 +328,10 @@ def _spark(values: object) -> str:
     if not isinstance(values, list) or not any(values):
         return "—"
     peak = max(values)
-    bars = "".join(_SPARK[round((len(_SPARK) - 1) * value / peak)] if value else " " for value in values)
+    bars = "".join(
+        _SPARK[round((len(_SPARK) - 1) * value / peak)] if value else " "
+        for value in values
+    )
     return f"{bars}  ({' '.join(str(value) for value in values)})"
 
 
@@ -312,10 +355,19 @@ def analytics_rows(
     if section == "flow":
         buckets = figures.get("aging", {})
         return [
-            (tr("Batch по состояниям"), _count_text(figures.get("by_state"), {k: tr(v) for k, v in STATE_LABELS.items()})),
+            (
+                tr("Batch по состояниям"),
+                _count_text(
+                    figures.get("by_state"), {k: tr(v) for k, v in STATE_LABELS.items()}
+                ),
+            ),
             (
                 tr("Возраст незавершённых"),
-                " · ".join(f"{aging[name]} {buckets.get(name, 0)}" for name in AGING_BUCKETS) if isinstance(buckets, dict) else "—",
+                " · ".join(
+                    f"{aging[name]} {buckets.get(name, 0)}" for name in AGING_BUCKETS
+                )
+                if isinstance(buckets, dict)
+                else "—",
             ),
             (tr("PR по дням, 7 дней"), _spark(figures.get("pr_per_day"))),
             (
@@ -336,7 +388,10 @@ def analytics_rows(
         return [
             (tr("Состояния стадий"), _count_text(figures.get("stage_states"))),
             (tr("Не завершено"), str(figures.get("unfinished", 0))),
-            (tr("Старейшая не завершённая"), _seconds(figures.get("oldest_unfinished_seconds"), language)),
+            (
+                tr("Старейшая не завершённая"),
+                _seconds(figures.get("oldest_unfinished_seconds"), language),
+            ),
             (tr("Без движения"), str(figures.get("stale", 0))),
         ]
     return [
@@ -345,6 +400,9 @@ def analytics_rows(
             tr("Ожидание p50 / p95"),
             f"{_seconds(figures.get('approval_p50_seconds'), language)} / {_seconds(figures.get('approval_p95_seconds'), language)}",
         ),
-        (tr("Старейшее ожидание"), _seconds(figures.get("approval_oldest_seconds"), language)),
+        (
+            tr("Старейшее ожидание"),
+            _seconds(figures.get("approval_oldest_seconds"), language),
+        ),
         (tr("PR по состояниям"), _count_text(figures.get("pr_states"))),
     ]

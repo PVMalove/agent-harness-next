@@ -19,7 +19,9 @@ def runtime_hello(repo: Path) -> JsonObject:
     from harness.orchestration.runtime_client import RuntimeClient
 
     reply = RuntimeClient(repo).call(
-        "status", operation_id=f"recovery.status-{uuid.uuid4().hex}", timeout_seconds=30.0
+        "status",
+        operation_id=f"recovery.status-{uuid.uuid4().hex}",
+        timeout_seconds=30.0,
     )
     features = reply.hello.get("features")
     return {

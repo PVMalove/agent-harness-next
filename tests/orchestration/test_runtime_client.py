@@ -215,7 +215,11 @@ class _PipeListener:
     """
 
     def __init__(self, name: str, api: _ListenerApi | None = None) -> None:
-        self.api = cast(_ListenerApi, runtime_client._windows_pipe_api()) if api is None else api
+        self.api = (
+            cast(_ListenerApi, runtime_client._windows_pipe_api())
+            if api is None
+            else api
+        )
         self.name = name
         self.closed = threading.Event()
         self.instance = self._create(first=True)
@@ -687,7 +691,9 @@ def test_the_reads_of_one_snapshot_share_one_connection_until_it_closes(
 ) -> None:
     def answer(request: JsonObject) -> JsonObject:
         if request["operation"] == "state.read":
-            return _ok(request["operation_id"], {"records": {}, "snapshot": "snapshot-1"})
+            return _ok(
+                request["operation_id"], {"records": {}, "snapshot": "snapshot-1"}
+            )
         return _ok(request["operation_id"], HELLO_RESULT)
 
     runtime = ScriptedRuntime(dirs, answer=answer)
@@ -876,7 +882,9 @@ class FakePipeApi:
         self.pipes.append(args)
         return 100 + len(self.pipes)
 
-    def ConnectNamedPipe(self, handle: int, /, overlapped: bool = False) -> FakeOverlapped:
+    def ConnectNamedPipe(
+        self, handle: int, /, overlapped: bool = False
+    ) -> FakeOverlapped:
         operation = FakeOverlapped(b"")
         self.connects.append(operation)
         return operation
@@ -940,7 +948,9 @@ def _frames(data: bytes) -> list[JsonObject]:
     return frames
 
 
-def _pipe(api: FakePipeApi, limit: float | None = 10.0) -> runtime_client._PipeConnection:
+def _pipe(
+    api: FakePipeApi, limit: float | None = 10.0
+) -> runtime_client._PipeConnection:
     return runtime_client._PipeConnection(api.HANDLE, lambda: limit, api)
 
 
@@ -1665,7 +1675,12 @@ def test_the_coordinator_cli_reads_the_state_of_a_real_runtime(
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["protocol"] == {"major": 1, "minor": 11}
-    assert report["features"] == ["status", "shutdown", "runtime.attach", "runtime.release"]
+    assert report["features"] == [
+        "status",
+        "shutdown",
+        "runtime.attach",
+        "runtime.release",
+    ]
     assert report["store_id"] is None
     assert report["runtime"]["state"] == "serving"
     # Both languages derive the same repo id and the same socket address.
@@ -1914,7 +1929,9 @@ def test_a_request_repeats_until_the_runtime_starts(dirs: Directories) -> None:
     deadline = time.monotonic() + 30
     while not (pauses.exists() and pauses.read_text(encoding="utf-8")):
         assert waiting.poll() is None, waiting.communicate()
-        assert time.monotonic() < deadline, "the client never paused to repeat its request"
+        assert (
+            time.monotonic() < deadline
+        ), "the client never paused to repeat its request"
         time.sleep(0.01)
     assert waiting.poll() is None
     runtime = RuntimeProcess(dirs)

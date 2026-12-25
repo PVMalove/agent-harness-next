@@ -9,7 +9,9 @@ from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.workflow import reports
 
 
-def _dispatch(role: str = "code-review", *, commands: list[str] | None = None) -> dict[str, object]:
+def _dispatch(
+    role: str = "code-review", *, commands: list[str] | None = None
+) -> dict[str, object]:
     return {
         "dispatch_id": "d-1",
         "ticket": "#1617",
@@ -46,9 +48,7 @@ def _review_report(**overrides: object) -> dict[str, object]:
             "recommendation": "accept",
             "standards": {
                 "severity": "none",
-                "findings": [
-                    {"severity": "info", "summary": "Note", "evidence": "ok"}
-                ],
+                "findings": [{"severity": "info", "summary": "Note", "evidence": "ok"}],
                 "risks": {"status": "none", "details": ""},
                 "blockers": {"status": "none", "details": ""},
             },
@@ -56,7 +56,11 @@ def _review_report(**overrides: object) -> dict[str, object]:
                 "severity": "none",
                 "findings": [],
                 "criteria": [
-                    {"criterion": "Criterion 1", "status": "met", "evidence": "verified"}
+                    {
+                        "criterion": "Criterion 1",
+                        "status": "met",
+                        "evidence": "verified",
+                    }
                 ],
                 "risks": {"status": "none", "details": ""},
                 "blockers": {"status": "none", "details": ""},
@@ -157,9 +161,7 @@ def test_invalid_finding_line_and_qa_artifact_are_rejected() -> None:
     with pytest.raises(CoordinatorError, match="finding line"):
         reports._validate_report(report, _dispatch(), _role())
 
-    bad_artifact = _review_report(
-        qa_artifact={"path": "qa.log", "sha256": "NOT-HEX"}
-    )
+    bad_artifact = _review_report(qa_artifact={"path": "qa.log", "sha256": "NOT-HEX"})
     with pytest.raises(CoordinatorError, match="qa_artifact"):
         reports._validate_report(bad_artifact, _dispatch(), _role())
 

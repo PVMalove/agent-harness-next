@@ -76,7 +76,9 @@ def utc_now_rfc3339() -> str:
     )
 
 
-def normalize_log_level(value: object, *, fallback: LogLevel = "Information") -> LogLevel:
+def normalize_log_level(
+    value: object, *, fallback: LogLevel = "Information"
+) -> LogLevel:
     """Map a Serilog level string (case-insensitive) to a canonical ``LogLevel``."""
     if isinstance(value, str):
         stripped = value.strip()
@@ -299,9 +301,7 @@ class LogEvent:
         return payload
 
 
-def redact_log_event(
-    event: LogEvent, extra_secrets: Sequence[str] = ()
-) -> LogEvent:
+def redact_log_event(event: LogEvent, extra_secrets: Sequence[str] = ()) -> LogEvent:
     """Return a copy of ``event`` with all sensitive values redacted."""
 
     def _clean_opt(val: str | None) -> str | None:

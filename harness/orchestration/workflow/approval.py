@@ -81,7 +81,8 @@ def auto_resumed(batch: JsonObject) -> bool:
             resumed = False
         elif kind in RECOVERY_KINDS:
             resumed = (
-                isinstance(evidence, dict) and evidence.get(RESUME_POLICY) == AUTO_POLICY
+                isinstance(evidence, dict)
+                and evidence.get(RESUME_POLICY) == AUTO_POLICY
             )
     return resumed
 
@@ -91,7 +92,9 @@ def current_stop(batch: JsonObject) -> JsonObject | None:
     if auto_resumed(batch):
         return None
     pauses = [
-        event for event in batch.get("recovery_events", []) if event.get("kind") == "pause"
+        event
+        for event in batch.get("recovery_events", [])
+        if event.get("kind") == "pause"
     ]
     if pauses and isinstance(pauses[-1].get("evidence"), dict):
         stop = pauses[-1]["evidence"].get("stop")

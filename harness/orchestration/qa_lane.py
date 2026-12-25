@@ -24,7 +24,13 @@ from typing import Protocol, cast
 
 from ..errors import HarnessError
 from ..storage import storage_path
-from . import hook_policy, operation_access, operational_guards, operational_hold, qa_lease
+from . import (
+    hook_policy,
+    operation_access,
+    operational_guards,
+    operational_hold,
+    qa_lease,
+)
 from . import verification_plan
 from .qa_execution import (
     NO_REPORT_DOMAINS,
@@ -941,7 +947,9 @@ def _unreachable_host(stages: JsonObject | None, hosts: list[str]) -> str | None
     network = [text for text in failed if _NETWORK_FAILURE.search(text)]
     if not network or not hosts:
         return None
-    named = next((host for host in hosts if any(host in text for text in network)), None)
+    named = next(
+        (host for host in hosts if any(host in text for text in network)), None
+    )
     return named if named is not None else ", ".join(hosts)
 
 
@@ -1125,7 +1133,9 @@ def _accept_report(
             time.sleep(RELEASE_LOCK_POLL_SECONDS)
 
 
-def _captured_report(ledger: LifecycleLedger, dispatch: JsonObject) -> JsonObject | None:
+def _captured_report(
+    ledger: LifecycleLedger, dispatch: JsonObject
+) -> JsonObject | None:
     """The QA evidence of ``dispatch`` that a repeat of ``qa run`` accepts without a new run, or
     ``None``.
 
@@ -1230,9 +1240,13 @@ class _AcquiredLane:
                     # that run owns the lease and the dispatch state.
                     return
                 if qa_lease.active(ledger):
-                    qa_lease.release(ledger, self.lease, reason="release transient QA lease")
+                    qa_lease.release(
+                        ledger, self.lease, reason="release transient QA lease"
+                    )
                 else:
-                    _delete_record(ledger, lease_path, reason="release transient QA lease")
+                    _delete_record(
+                        ledger, lease_path, reason="release transient QA lease"
+                    )
             _restore_approved(ledger, self.root, dispatch, self.ops)
 
     def release_after_failure(
@@ -1530,7 +1544,12 @@ def _admit(
         if admission["state"] == "queued":
             return {"dispatch_id": dispatch["dispatch_id"], **admission}
         lane = _AcquiredLane(
-            ledger, root, dispatch, Path(admission["queue_path"]), admission["lease"], ops
+            ledger,
+            root,
+            dispatch,
+            Path(admission["queue_path"]),
+            admission["lease"],
+            ops,
         )
         attempt = _run_attempt(dispatch, status, captured)
         try:
@@ -1571,7 +1590,9 @@ def _run_gates(
             # The first failed deterministic gate is sufficient evidence for a developer retry.  Do
             # not consume CI time and coordinator context collecting unrelated failures afterwards.
             policy: CleanRoomPolicy | RuntimeQaPolicy = (
-                RuntimeQaPolicy(repo, dispatch, attempt, lane.lease.get("fencing_token"))
+                RuntimeQaPolicy(
+                    repo, dispatch, attempt, lane.lease.get("fencing_token")
+                )
                 if attempt is not None
                 else CleanRoomPolicy(repo, dispatch["candidate_commit"])
             )
@@ -1586,7 +1607,9 @@ def _run_gates(
                 # as a probe (``with_executable_checks``): a failed one names its executable.
                 executables = {
                     executable_check(name): (name, command)
-                    for name, command in gate_executables(dispatch["verification_commands"])
+                    for name, command in gate_executables(
+                        dispatch["verification_commands"]
+                    )
                 }
             context = evidence_context(repo, dispatch["candidate_commit"], dispatch)
             if preparation:
@@ -1685,7 +1708,8 @@ def _unreported_failure(
         remedy = (
             f"install {name} in the QA image (access_policy.operations.qa.container."
             "worker_image; for cargo, build it from .harness/container/Dockerfile.qa), "
-            "rebuild it, repeat dispatch propose (the image id is pinned), then " + remedy
+            "rebuild it, repeat dispatch propose (the image id is pinned), then "
+            + remedy
         )
     else:
         network = dispatch.get("runtime_access", {}).get("network", {})
@@ -1743,7 +1767,9 @@ def _settle(
         )
         # A signal stopped the run: its partial evidence is recorded, then the signal goes on.
         interrupted = (
-            gates.policy.interrupted if isinstance(gates.policy, RuntimeQaPolicy) else None
+            gates.policy.interrupted
+            if isinstance(gates.policy, RuntimeQaPolicy)
+            else None
         )
         raise interrupted if interrupted is not None else failure
 
@@ -1846,11 +1872,15 @@ def _recover_cleared_owner(
     if running:
         if (
             container_brief(running)
-            and open_state_repository(ledger.root, ledger=ledger).capabilities.supports_container_executor
+            and open_state_repository(
+                ledger.root, ledger=ledger
+            ).capabilities.supports_container_executor
         ):
             # The owner's container QA run may still run in the runtime: it ends before the
             # dispatch is approved again, so the next run is the next attempt.
-            attempt = ops._load_dispatch_status(root, running["dispatch_id"]).get("attempt")
+            attempt = ops._load_dispatch_status(root, running["dispatch_id"]).get(
+                "attempt"
+            )
             repo = root.parents[len(STATE_REL.parts) - 1]
             RuntimeQaPolicy(repo, running, int(cast(int, attempt or 1)), None).stop()
         _restore_approved(ledger, root, running, ops)

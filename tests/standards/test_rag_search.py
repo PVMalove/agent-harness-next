@@ -26,7 +26,9 @@ from harness.standards.rag import (
 class _FakeEmbedder:
     """Deterministic in-memory embedder returning 4-dim vectors keyed on text markers."""
 
-    def __init__(self, *, model_id: str = "fake/test-embedder", dimension: int = 4) -> None:
+    def __init__(
+        self, *, model_id: str = "fake/test-embedder", dimension: int = 4
+    ) -> None:
         self._model_id = model_id
         self._dimension = dimension
 
@@ -46,7 +48,12 @@ class _FakeEmbedder:
             return (0.0, 0.0, 1.0, 0.0)
         if "python-secret" in lowered or "asyncio" in lowered or "pycross" in lowered:
             return (1.0, 0.0, 0.0, 0.0)
-        if "stackexchange" in lowered or "кэшир" in lowered or "redis" in lowered or "cache-stampede" in lowered:
+        if (
+            "stackexchange" in lowered
+            or "кэшир" in lowered
+            or "redis" in lowered
+            or "cache-stampede" in lowered
+        ):
             return (0.0, 1.0, 0.0, 0.0)
         return (0.25, 0.25, 0.25, 0.25)
 
@@ -138,7 +145,9 @@ def _write_config(
     )
 
 
-def _seed_sample_repo(repo: Path, *, languages: list[str] | None = None) -> dict[str, Path]:
+def _seed_sample_repo(
+    repo: Path, *, languages: list[str] | None = None
+) -> dict[str, Path]:
     _write_config(
         repo,
         languages=languages or ["csharp"],
@@ -362,7 +371,9 @@ def test_overrides_replace_and_extend_semantics_in_index_and_search(
         rows = conn.execute(
             "SELECT source_kind, title, rel_path FROM standards_docs WHERE standard_id = 'S18'"
         ).fetchall()
-        assert rows == [("local-replace", "Local Valkey Replacement", "local/S18-replace.md")]
+        assert rows == [
+            ("local-replace", "Local Valkey Replacement", "local/S18-replace.md")
+        ]
         base_hits = conn.execute(
             "SELECT count(*) FROM standards_fts WHERE standards_fts MATCH '\"StackExchange\"'"
         ).fetchone()
@@ -404,7 +415,10 @@ def test_overrides_replace_and_extend_semantics_in_index_and_search(
     assert ext_search.hits[0].source_kind == "local-extend"
 
     ext_ap = search_standards(
-        tmp_path, "billing lookup order handler", languages=["csharp"], embedder=embedder
+        tmp_path,
+        "billing lookup order handler",
+        languages=["csharp"],
+        embedder=embedder,
     )
     assert ext_ap.status == "ok"
     assert "A01" in [hit.standard_id for hit in ext_ap.hits]
@@ -495,7 +509,11 @@ def test_linked_worktree_search_is_read_only_and_rebuild_is_rejected(
 
     paths = resolve_rag_paths(main_repo)
     before_files = sorted(
-        (p.relative_to(paths.cache_dir).as_posix(), p.stat().st_mtime_ns, p.stat().st_size)
+        (
+            p.relative_to(paths.cache_dir).as_posix(),
+            p.stat().st_mtime_ns,
+            p.stat().st_size,
+        )
         for p in paths.cache_dir.rglob("*")
         if p.is_file()
     )
@@ -512,7 +530,11 @@ def test_linked_worktree_search_is_read_only_and_rebuild_is_rejected(
     assert "S18" in [hit.standard_id for hit in wt_result.hits]
 
     after_files = sorted(
-        (p.relative_to(paths.cache_dir).as_posix(), p.stat().st_mtime_ns, p.stat().st_size)
+        (
+            p.relative_to(paths.cache_dir).as_posix(),
+            p.stat().st_mtime_ns,
+            p.stat().st_size,
+        )
         for p in paths.cache_dir.rglob("*")
         if p.is_file()
     )

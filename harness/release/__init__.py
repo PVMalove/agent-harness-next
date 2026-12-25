@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
-from .changelog import KEEP_A_CHANGELOG, AssembledRelease, ChangelogFormat, KeepAChangelog, assemble_release
-from .config import RELEASE_PATH_PATTERN, VERSION_FILE_PATTERN, ReleaseConfig, parse_release
+from .changelog import (
+    KEEP_A_CHANGELOG,
+    AssembledRelease,
+    ChangelogFormat,
+    KeepAChangelog,
+    assemble_release,
+)
+from .config import (
+    RELEASE_PATH_PATTERN,
+    VERSION_FILE_PATTERN,
+    ReleaseConfig,
+    parse_release,
+)
 from .fragments import (
     BUMPS,
     CATEGORIES,

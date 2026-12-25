@@ -17,7 +17,9 @@ TICKET_DIFF = pair_tests.TICKET_DIFF
 TICKET_IMPACT = "ticket-impact"
 
 
-def _bugfix(target: str, qa_scope: str = TICKET_IMPACT, flag: bool = True) -> JsonObject:
+def _bugfix(
+    target: str, qa_scope: str = TICKET_IMPACT, flag: bool = True
+) -> JsonObject:
     return {
         "kind": "bugfix",
         "integration_ref": target,
@@ -51,7 +53,9 @@ class PairSelectionTicketImpactTests(unittest.TestCase):
                     self.pairs.selection_of(published["candidate"], target),
                     TICKET_IMPACT,
                 )
-                self.assertTrue(release_gate.selection_confirms(TICKET_IMPACT, required))
+                self.assertTrue(
+                    release_gate.selection_confirms(TICKET_IMPACT, required)
+                )
 
     def test_pair_selection_ticket_diff_record_does_not_confirm_ticket_impact(
         self,
@@ -69,7 +73,9 @@ class PairSelectionTicketImpactTests(unittest.TestCase):
         self.assertFalse(release_gate.selection_confirms(TICKET_DIFF, TICKET_IMPACT))
 
     def test_pair_selection_strictness_order(self) -> None:
-        self.assertEqual(release_gate.PAIR_SELECTIONS, (FULL, TICKET_IMPACT, TICKET_DIFF))
+        self.assertEqual(
+            release_gate.PAIR_SELECTIONS, (FULL, TICKET_IMPACT, TICKET_DIFF)
+        )
         self.assertTrue(release_gate.selection_confirms(FULL, TICKET_IMPACT))
         self.assertTrue(release_gate.selection_confirms(TICKET_IMPACT, TICKET_DIFF))
         self.assertFalse(release_gate.selection_confirms(TICKET_IMPACT, FULL))

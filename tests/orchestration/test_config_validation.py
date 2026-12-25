@@ -416,10 +416,14 @@ def test_lease_ttl_seconds_is_an_optional_integer_from_one_second_to_a_day(
     authored = read_config(project)
     assert _lease_ttl(authored) == 300
     for valid in (1, 300, 86_400):
-        assert not configuration_problems({**authored, "lease_ttl_seconds": valid}, roles)
+        assert not configuration_problems(
+            {**authored, "lease_ttl_seconds": valid}, roles
+        )
         assert _lease_ttl({"lease_ttl_seconds": valid}) == valid
     for invalid in (0, 86_401, "300", True, 1.5):
-        problems = configuration_problems({**authored, "lease_ttl_seconds": invalid}, roles)
+        problems = configuration_problems(
+            {**authored, "lease_ttl_seconds": invalid}, roles
+        )
         assert any("lease_ttl_seconds" in problem for problem in problems), invalid
     write_config(project, {**authored, "lease_ttl_seconds": 0})
     assert run_cli(project, "--json").returncode == 2
@@ -634,8 +638,14 @@ def test_autopilot_policy_defaults_valid_and_invalid(project: Path) -> None:
         ({"profile": "staging"}, "profile"),
         ({"on_ticket_failure": "retry"}, "on_ticket_failure"),
         ({"auto_accept_risk_triggers": "outbox"}, "auto_accept_risk_triggers"),
-        ({"auto_accept_risk_triggers": ["unknown-trigger"]}, "auto_accept_risk_triggers"),
-        ({"auto_accept_risk_triggers": ["outbox", "outbox"]}, "auto_accept_risk_triggers"),
+        (
+            {"auto_accept_risk_triggers": ["unknown-trigger"]},
+            "auto_accept_risk_triggers",
+        ),
+        (
+            {"auto_accept_risk_triggers": ["outbox", "outbox"]},
+            "auto_accept_risk_triggers",
+        ),
         ({"max_fix_chain_steps": 0}, "max_fix_chain_steps"),
         ({"max_fix_chain_steps": True}, "max_fix_chain_steps"),
         ({"max_fix_chain_steps": 1.5}, "max_fix_chain_steps"),
@@ -774,7 +784,10 @@ def test_logging_defaults_prefix_resolution_and_validation(project: Path) -> Non
         ({"minimum_level": {"override": {"harness.runtime.saga": "info"}}}, "override"),
         ({"minimum_level": {"override": {"": "Debug"}}}, "override"),
         ({"minimum_level": {"override": {"bad..name": "Debug"}}}, "override"),
-        ({"minimum_level": {"override": {"harness.runtime.saga\n": "Debug"}}}, "override"),
+        (
+            {"minimum_level": {"override": {"harness.runtime.saga\n": "Debug"}}},
+            "override",
+        ),
         ({"minimum_level": {"extra": 1}}, "extra"),
         ({"enrich": ["saga_id", "unknown_field"]}, "enrich"),
         ({"enrich": ["saga_id", "saga_id"]}, "enrich"),
@@ -802,4 +815,3 @@ def test_logging_defaults_prefix_resolution_and_validation(project: Path) -> Non
 
     write_config(project, {**authored, "logging": {"write_to": {"seq": {}}}})
     assert run_cli(project, "--json").returncode == 2
-
