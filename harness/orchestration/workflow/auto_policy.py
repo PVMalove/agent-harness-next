@@ -1618,6 +1618,35 @@ def resolve(
                     )
                 )
         return Resolution(fields=fields, choice=choice)
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        verdict = flow_execution.assess_retry_safety(
+            repo,
+            root,
+            batch,
+            dispatch,
+            status=_load_dispatch_status(root, dispatch["dispatch_id"]),
+            report=report,
+            config=config,
+        )
+        if not verdict.safe:
+            stop_reason = (
+                "flow.retry-unsafe"
+                if verdict.ambiguous_external_action or report.get("outcome") != "blocked"
+                else "flow.blocked"
+            )
+            return Resolution(
+                stop=Stop(
+                    "no-automatic-route",
+                    stop_reason,
+                    {
+                        "dispatch_id": dispatch["dispatch_id"],
+                        "verdict": verdict.to_dict(),
+                    },
+                )
+            )
+        return Resolution(fields=fields, choice=choice)
     refusal: CoordinatorError | None = None
     routing: JsonObject | None = None
     try:

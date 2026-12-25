@@ -531,3 +531,342 @@ def test_decide_batch_retry_on_blocked_report_retries_same_stage(
     assert decided["next_action"] == "developer"
     assert decided["flow_state"]["history"][-1]["outcome"] == "stage_retry"
     assert decided["coordinator_decisions"][-1]["run_context"]["stage_retry"] == 1
+
+
+@pytest.mark.parametrize(
+    ("case_name", "dispatch_extra", "status_extra", "report_extra", "dirty"),
+    [
+        (
+            "runtime-unavailable-none",
+            {},
+            {"runtime_failure": {"kind": "runtime-unavailable", "worker_started": None}},
+            None,
+            False,
+        ),
+        (
+            "runtime-unavailable-started",
+            {},
+            {"runtime_failure": {"kind": "runtime-unavailable", "worker_started": True}},
+            None,
+            False,
+        ),
+        (
+            "timeout",
+            {},
+            {"runtime_failure": {"kind": "timeout", "worker_started": True}},
+            None,
+            False,
+        ),
+        (
+            "worker-exited-without-report",
+            {},
+            {"runtime_failure": {"kind": "worker-exited-without-report", "worker_started": True}},
+            None,
+            False,
+        ),
+        (
+            "execution-lost",
+            {},
+            {"execution_state": "lost"},
+            None,
+            False,
+        ),
+        (
+            "execution-running",
+            {},
+            {"execution_state": "running"},
+            None,
+            False,
+        ),
+        (
+            "worker-unknown",
+            {},
+            {"worker_state": "unknown"},
+            None,
+            False,
+        ),
+        (
+            "publish-dispatch",
+            {"purpose": "publish"},
+            {"runtime_failure": {"kind": "runtime-unavailable", "worker_started": True}},
+            None,
+            False,
+        ),
+        (
+            "qa-checks-unknown",
+            {"role": "code-review"},
+            {},
+            {
+                "outcome": "blocked",
+                "qa_stages": {
+                    "failed_stage": "preparation",
+                    "code_checks_started": "unknown",
+                    "diagnosis": {"category": "infrastructure"},
+                },
+            },
+            False,
+        ),
+        (
+            "write-blocked-unproven",
+            {"role": "developer"},
+            {},
+            {"outcome": "blocked", "blockers": {"status": "present", "details": "unknown"}},
+            False,
+        ),
+        (
+            "write-tooling-network-push",
+            {"role": "developer"},
+            {},
+            {
+                "outcome": "blocked",
+                "tooling_blocker": {
+                    "tool": "git",
+                    "command": "git push origin main",
+                    "message": "network denied",
+                },
+            },
+            False,
+        ),
+        (
+            "dirty-worktree",
+            {"role": "developer"},
+            {"runtime_failure": {"kind": "runtime-unavailable", "worker_started": False}},
+            None,
+            True,
+        ),
+    ],
+)
+def test_assess_retry_safety_denies_ambiguous_or_unsafe_cases(
+    gate_repo: tuple[Path, Path],
+    case_name: str,
+    dispatch_extra: dict[str, object],
+    status_extra: dict[str, object],
+    report_extra: dict[str, object] | None,
+    dirty: bool,
+) -> None:
+    repo, wt = gate_repo
+    root = _seed_state(repo)
+    created = _create_flow_batch(repo, wt)
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    head = _git(wt, "rev-parse", "HEAD")
+    if dirty:
+        (wt / "untracked.txt").write_text("dirty\n", encoding="utf-8")
+    dispatch = {
+        "dispatch_id": "dispatch-1",
+        "role": "developer",
+        "purpose": "work",
+        "snapshot_commit": head,
+        "candidate_commit": head,
+        **dispatch_extra,
+    }
+    status = {"dispatch_id": "dispatch-1", "state": "blocked", **status_extra}
+    verdict = flow_execution.assess_retry_safety(
+        repo, root, batch, dispatch, status=status, report=report_extra
+    )
+    assert not verdict.safe, case_name
+    assert verdict.ambiguous_external_action, case_name
+
+
+def test_assess_retry_safety_allows_confirmed_safe_cases(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = gate_repo
+    root = _seed_state(repo)
+    # Use a flow with changes_requested edge on review for case 2.
+    flows_path = repo / ".harness/flows.json"
+    cfg = json.loads(flows_path.read_text(encoding="utf-8"))
+    cfg["flows"]["cyclic"] = {
+        "start": "implement",
+        "stages": {
+            "implement": {
+                "kind": "role",
+                "role": "developer",
+                "max_visits": 2,
+                "on": {"completed": "review"},
+            },
+            "review": {
+                "kind": "role",
+                "role": "code-review",
+                "max_visits": 2,
+                "on": {"completed": "end", "changes_requested": "implement"},
+            },
+        },
+    }
+    _write_json(flows_path, cfg)
+    created = _create_flow_batch(repo, wt, flow="cyclic")
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    head = _git(wt, "rev-parse", "HEAD")
+    dispatch = {
+        "dispatch_id": "dispatch-1",
+        "role": "developer",
+        "purpose": "work",
+        "snapshot_commit": head,
+        "candidate_commit": head,
+    }
+
+    # Case 1: proven worker_started=False on clean worktree at snapshot_commit.
+    v1 = flow_execution.assess_retry_safety(
+        repo,
+        root,
+        batch,
+        dispatch,
+        status={
+            "dispatch_id": "dispatch-1",
+            "state": "blocked",
+            "runtime_failure": {"kind": "runtime-unavailable", "worker_started": False},
+        },
+    )
+    assert v1.safe and not v1.ambiguous_external_action
+
+    # Case 2: explicit changes_requested edge on completed report within visit budget.
+    review_batch = copy.deepcopy(batch)
+    flow_execution.advance(
+        review_batch, outcome="completed", dispatch_id="d1", moment="2026-12-25T12:00:00+00:00"
+    )
+    review_dispatch = {**dispatch, "role": "code-review"}
+    v2 = flow_execution.assess_retry_safety(
+        repo,
+        root,
+        review_batch,
+        review_dispatch,
+        status={"dispatch_id": "dispatch-1", "state": "reported"},
+        report={"outcome": "completed"},
+    )
+    assert v2.safe and not v2.ambiguous_external_action
+
+    # Case 3: read-only role with confirmed infrastructure preparation failure.
+    v3 = flow_execution.assess_retry_safety(
+        repo,
+        root,
+        review_batch,
+        review_dispatch,
+        status={"dispatch_id": "dispatch-1", "state": "reported"},
+        report={
+            "outcome": "blocked",
+            "qa_stages": {
+                "failed_stage": "preparation",
+                "code_checks_started": "not_started",
+                "diagnosis": {"category": "infrastructure"},
+            },
+        },
+    )
+    assert v3.safe and not v3.ambiguous_external_action
+
+    # Case 4: read-only role with recorded critical context_pressure.
+    pressure_batch = copy.deepcopy(review_batch)
+    pressure_batch["context_pressure"] = [
+        {"dispatch_id": "dispatch-1", "level": "critical"}
+    ]
+    v4 = flow_execution.assess_retry_safety(
+        repo,
+        root,
+        pressure_batch,
+        review_dispatch,
+        status={"dispatch_id": "dispatch-1", "state": "reported"},
+        report={"outcome": "blocked"},
+    )
+    assert v4.safe and not v4.ambiguous_external_action
+
+    # Case 5: write role with structured local non-network tooling_blocker on clean commit.
+    v5 = flow_execution.assess_retry_safety(
+        repo,
+        root,
+        batch,
+        dispatch,
+        status={"dispatch_id": "dispatch-1", "state": "reported"},
+        report={
+            "outcome": "blocked",
+            "commit_sha": head,
+            "tooling_blocker": {
+                "tool": "pytest-hook",
+                "command": "pytest tests/orchestration/test_flow_gates_retries.py",
+                "message": "blocked by local guard",
+            },
+        },
+    )
+    assert v5.safe and not v5.ambiguous_external_action
+
+
+def test_auto_policy_stops_with_flow_retry_unsafe_on_ambiguous_blocked_report(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.core import config as core_config
+    from harness.orchestration.workflow import auto_policy
+
+    repo, wt = gate_repo
+    orch_path = repo / ".harness/orchestration.json"
+    orch = json.loads(orch_path.read_text(encoding="utf-8"))
+    orch["approval_policy"] = "auto"
+    orch["worker_attestation_required"] = True
+    _write_json(orch_path, orch)
+    root = _seed_state(repo)
+    created = _create_flow_batch(repo, wt)
+    batch_id = str(created["batch_id"])
+    first_dispatch = _dispatch_role(repo, batch_id, "developer")
+    _submit_blocked_report(repo, root, batch_id, wt, first_dispatch["dispatch_id"], reason="side effect unclear")
+
+    batch = ledger_ops._load_batch(root, batch_id)
+    dispatch = ledger_ops._load_dispatch(root, first_dispatch["dispatch_id"])
+    report = json.loads(
+        (ledger_ops._records_root(root) / batch["dispatches"][-1]["report"]).read_text(
+            encoding="utf-8"
+        )
+    )
+    res = auto_policy.resolve(
+        repo, root, core_config._config(repo), batch, dispatch, report, auto_policy.Inputs()
+    )
+    assert res.stop is not None
+    assert res.stop.category == "no-automatic-route"
+    assert res.stop.reason == "flow.retry-unsafe"
+
+
+def test_batch_resume_refuses_policy_recovery_on_ambiguous_flow_failure(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = gate_repo
+    root = _seed_state(repo)
+    created = _create_flow_batch(repo, wt)
+    batch_id = str(created["batch_id"])
+    first_dispatch = _dispatch_role(repo, batch_id, "developer")
+    did = first_dispatch["dispatch_id"]
+
+    batch = ledger_ops._load_batch(root, batch_id)
+    batch["state"] = "blocked"
+    batch["dispatches"][-1]["state"] = "blocked"
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch))
+
+    status_path = ledger_ops._records_root(root) / "dispatch-status" / f"{did}.json"
+    status = json.loads(status_path.read_text(encoding="utf-8"))
+    status["state"] = "blocked"
+    status["runtime_failure"] = {"kind": "runtime-unavailable", "worker_started": None}
+    ledger_ops._replace_record(LifecycleLedger(root), DispatchStatusRecord.from_dict(status))
+
+    with pytest.raises(CoordinatorError, match="automatic operational recovery refused"):
+        batch_workflow.resume_batch(
+            argparse.Namespace(
+                repo=str(repo),
+                state_dir=None,
+                batch=batch_id,
+                reason="retry after outage",
+                runtime_stopped=False,
+                approved_by=None,
+                approved_at=None,
+            )
+        )
+
+    # Once worker_started is proven False on a clean worktree, recovery succeeds.
+    status["runtime_failure"] = {"kind": "runtime-unavailable", "worker_started": False}
+    ledger_ops._replace_record(LifecycleLedger(root), DispatchStatusRecord.from_dict(status))
+    resumed = batch_workflow.resume_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            reason="runtime confirmed not started",
+            runtime_stopped=False,
+            approved_by=None,
+            approved_at=None,
+        )
+    )
+    assert resumed["state"] == "awaiting-approval"
+    assert resumed["next_action"] == "developer"

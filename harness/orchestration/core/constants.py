@@ -956,6 +956,7 @@ AUTO_STOP_REASONS = {
         "flow.human-approval",
         "flow.halted",
         "flow.blocked",
+        "flow.retry-unsafe",
         "cause-confirmation-required",
     ),
 }

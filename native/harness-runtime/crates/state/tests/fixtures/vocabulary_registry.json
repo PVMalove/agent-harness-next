@@ -220,6 +220,7 @@
     "flow.human-approval",
     "flow.halted",
     "flow.blocked",
+    "flow.retry-unsafe",
     "cause-confirmation-required"
   ],
   "AUTO_STOP_FIELDS": [

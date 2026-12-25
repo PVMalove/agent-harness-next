@@ -284,7 +284,7 @@ pub const AUTO_STOP_INTEGRITY_FAILURE: [&str; 8] = [
 ];
 
 /// `AUTO_STOP_REASONS` of the category `no-automatic-route`.
-pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 12] = [
+pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 13] = [
     "unknown-reason",
     "abandon-dead-end",
     "supersede-dead-end",
@@ -296,6 +296,7 @@ pub const AUTO_STOP_NO_AUTOMATIC_ROUTE: [&str; 12] = [
     "flow.human-approval",
     "flow.halted",
     "flow.blocked",
+    "flow.retry-unsafe",
     "cause-confirmation-required",
 ];
 

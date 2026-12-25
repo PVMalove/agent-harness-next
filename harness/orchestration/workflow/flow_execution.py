@@ -12,6 +12,7 @@ import copy
 import hashlib
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -21,7 +22,12 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import ContractError, load_role_manifest
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
-from harness.orchestration.core.constants import OPEN_DISPATCH_STATUSES
+from harness.orchestration.core.constants import (
+    LIVE_DISPATCH_STATES,
+    OPEN_DISPATCH_STATUSES,
+    RUNTIME_PATH_PREFIXES,
+)
+from harness.orchestration.core.git_utils import _git
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -1001,6 +1007,9 @@ def auto_stop_for_flow(
         if halt_reason == "blocked_awaiting_resolution":
             evidence["halt_reason"] = halt_reason
             return ("no-automatic-route", "flow.blocked", evidence)
+        if halt_reason == "ambiguous_external_outcome":
+            evidence["halt_reason"] = halt_reason
+            return ("no-automatic-route", "flow.retry-unsafe", evidence)
         evidence["halt_reason"] = halt_reason
         return ("no-automatic-route", "flow.halted", evidence)
     if state.get("status") == "running":
@@ -1289,6 +1298,382 @@ def check_resume_allowed(batch: Mapping[str, object]) -> None:
             remedy="inspect flow_state.halt_details; use batch rewind only to an already-reached "
             "stage with remaining visit budget, or abandon the batch",
         )
+
+
+_AMBIGUOUS_EXECUTION_STATES = frozenset(
+    {"launching", "running", "stopping", "unknown", "lost"}
+)
+_AMBIGUOUS_RUNTIME_FAILURE_KINDS = frozenset({"timeout", "worker-exited-without-report"})
+_AMBIGUOUS_FAILURE_DOMAINS = frozenset({"timeout", "unknown", "cancelled"})
+_READ_ONLY_FLOW_ROLES = frozenset({"architect", "code-review", "qa", "verification"})
+_NETWORK_COMMAND_RE = re.compile(
+    r"\b(?:git\s+push|curl|wget|gh\s+(?:pr|release|issue)|npm\s+publish|cargo\s+publish|twine\s+upload)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class RetrySafetyVerdict:
+    """Fail-closed safety assessment for retrying a flow stage automatically."""
+
+    safe: bool
+    ambiguous_external_action: bool
+    reason: str
+    details: str
+    evidence: JsonObject
+
+    def to_dict(self) -> JsonObject:
+        return {
+            "safe": self.safe,
+            "ambiguous_external_action": self.ambiguous_external_action,
+            "reason": self.reason,
+            "details": self.details,
+            "evidence": copy.deepcopy(self.evidence),
+        }
+
+
+def verify_clean_worktree(
+    repo: Path, worktree: Path | str, expected_commit: str | None = None
+) -> str:
+    """Verify `worktree` is a clean Git checkout (ignoring runtime paths) at `expected_commit`."""
+    del repo
+    checkout = Path(worktree).resolve()
+    if not checkout.is_dir():
+        raise CoordinatorError(
+            f"flow worktree does not exist: {checkout}",
+            remedy="restore the batch worktree before continuing",
+        )
+    try:
+        actual = _git(checkout, "rev-parse", "--verify", "HEAD^{commit}")
+    except CoordinatorError as exc:
+        raise CoordinatorError(
+            f"flow worktree is not a valid git checkout: {checkout}",
+            remedy="use a real git worktree on the batch branch",
+        ) from exc
+    status = _git(checkout, "status", "--porcelain", "--untracked-files=normal")
+    mutable_paths: list[str] = []
+    for line in status.splitlines():
+        path = line[3:].split(" -> ", 1)[-1].replace("\\", "/")
+        if not path.startswith(RUNTIME_PATH_PREFIXES):
+            mutable_paths.append(path)
+    if mutable_paths:
+        raise CoordinatorError(
+            "flow worktree is dirty; mutable files outside runtime paths: "
+            + ", ".join(mutable_paths),
+            remedy="commit or resolve the dirty files before continuing this flow stage",
+        )
+    if expected_commit is not None and actual != expected_commit:
+        raise CoordinatorError(
+            f"flow worktree HEAD {actual} does not match expected commit {expected_commit}",
+            remedy="align the worktree to the pinned candidate commit or re-run previous gates",
+        )
+    return actual
+
+
+def _role_mode(batch: Mapping[str, object], role_name: str) -> str:
+    manifest = pinned_role_manifest(batch, role_name)
+    if isinstance(manifest, dict) and isinstance(manifest.get("mode"), str):
+        return str(manifest["mode"])
+    return "read-only" if role_name in _READ_ONLY_FLOW_ROLES else "write"
+
+
+def _is_local_tooling_blocker(report: Mapping[str, object] | None) -> bool:
+    if not isinstance(report, Mapping):
+        return False
+    tb = report.get("tooling_blocker")
+    if not isinstance(tb, Mapping):
+        return False
+    tool = tb.get("tool")
+    command = tb.get("command")
+    message = tb.get("message")
+    if not (
+        isinstance(tool, str)
+        and tool.strip()
+        and isinstance(command, str)
+        and command.strip()
+        and isinstance(message, str)
+        and message.strip()
+    ):
+        return False
+    return _NETWORK_COMMAND_RE.search(command) is None
+
+
+def assess_retry_safety(
+    repo: Path,
+    root: Path,
+    batch: Mapping[str, object],
+    dispatch: Mapping[str, object],
+    *,
+    status: Mapping[str, object] | None = None,
+    report: Mapping[str, object] | None = None,
+    target_stage: str | None = None,
+    config: Mapping[str, object] | None = None,
+) -> RetrySafetyVerdict:
+    """Fail-closed evaluation of whether retrying a flow stage automatically is safe."""
+    del root
+    from harness.orchestration import operational_guards
+
+    def deny(reason: str, details: str, *, ambiguous: bool = True, **ev: object) -> RetrySafetyVerdict:
+        return RetrySafetyVerdict(
+            safe=False,
+            ambiguous_external_action=ambiguous,
+            reason=reason,
+            details=details,
+            evidence=dict(ev),
+        )
+
+    st = status if isinstance(status, Mapping) else {}
+    rf = st.get("runtime_failure") if isinstance(st.get("runtime_failure"), Mapping) else {}
+    exec_obj = st.get("execution") if isinstance(st.get("execution"), Mapping) else {}
+
+    # 1. Live/unknown worker or unfinished/lost execution.
+    if st.get("state") in LIVE_DISPATCH_STATES:
+        return deny(
+            "live-worker",
+            f"dispatch status state is {st.get('state')!r}; worker may still be running",
+            status_state=st.get("state"),
+        )
+    if st.get("worker_state") in {"live", "unknown"}:
+        return deny(
+            "unknown-worker-state",
+            f"worker_state is {st.get('worker_state')!r}",
+            worker_state=st.get("worker_state"),
+        )
+    exec_state = st.get("execution_state") or exec_obj.get("state")
+    if exec_state in _AMBIGUOUS_EXECUTION_STATES:
+        return deny(
+            "ambiguous-execution-state",
+            f"execution_state is {exec_state!r}",
+            execution_state=exec_state,
+        )
+
+    # 2. Ambiguous runtime failure.
+    rf_kind = rf.get("kind")
+    if rf_kind in _AMBIGUOUS_RUNTIME_FAILURE_KINDS:
+        return deny(
+            f"runtime-failure-{rf_kind}",
+            f"runtime_failure.kind is {rf_kind!r}; external side effects cannot be ruled out",
+            runtime_failure_kind=rf_kind,
+        )
+    if rf_kind == "runtime-unavailable" and rf.get("worker_started") is not False:
+        return deny(
+            "runtime-unavailable-unproven-start",
+            "runtime-unavailable without worker_started=False cannot prove the worker did not start",
+            worker_started=rf.get("worker_started"),
+        )
+
+    # 3. Publish purpose.
+    if dispatch.get("purpose") == "publish" and not (
+        rf.get("worker_started") is False or rf.get("pre_push") is True
+    ):
+        return deny(
+            "publish-ambiguous-external-action",
+            "publish dispatch failure without proven pre-push refusal requires human involvement",
+            purpose="publish",
+        )
+
+    # 4. QA stages / failure domain ambiguity.
+    rep = report if isinstance(report, Mapping) else None
+    qa_stages = rep.get("qa_stages") if rep and isinstance(rep.get("qa_stages"), Mapping) else {}
+    diagnosis = qa_stages.get("diagnosis") if isinstance(qa_stages.get("diagnosis"), Mapping) else {}
+    diag_category = diagnosis.get("category") or qa_stages.get("diagnosis_category")
+    if qa_stages.get("code_checks_started") == "unknown":
+        return deny(
+            "qa-checks-unknown",
+            "qa_stages.code_checks_started is 'unknown'",
+            code_checks_started="unknown",
+        )
+    if diag_category == "unknown":
+        return deny(
+            "qa-diagnosis-unknown",
+            "qa_stages diagnosis category is 'unknown'",
+            diagnosis_category="unknown",
+        )
+    rep_failure = rep.get("failure") if rep and isinstance(rep.get("failure"), Mapping) else {}
+    failure_domain = rep_failure.get("domain") or st.get("failure_domain")
+    if failure_domain in _AMBIGUOUS_FAILURE_DOMAINS:
+        return deny(
+            f"failure-domain-{failure_domain}",
+            f"failure_domain is {failure_domain!r}",
+            failure_domain=failure_domain,
+        )
+
+    # 5. Write role blocked/failed without confirmed local tooling blocker or worker_started=False.
+    role_name = str(dispatch.get("role") or "")
+    mode = _role_mode(batch, role_name)
+    report_outcome = rep.get("outcome") if rep is not None else None
+    worker_not_started = rf.get("worker_started") is False
+    has_tooling = _is_local_tooling_blocker(rep)
+    if (
+        mode == "write"
+        and report_outcome in {"blocked", "failed"}
+        and not has_tooling
+        and not worker_not_started
+    ):
+        return deny(
+            "write-role-blocked-unproven",
+            f"write role '{role_name}' ended {report_outcome!r} without proven non-start or local tooling blocker",
+            role=role_name,
+            outcome=report_outcome,
+        )
+
+    # 6. Open attention.
+    if batch.get("needs_attention") is True:
+        return deny(
+            "needs-attention",
+            f"batch has open needs_attention ({batch.get('attention_reason')})",
+            ambiguous=False,
+            attention_reason=batch.get("attention_reason"),
+        )
+
+    # 7. Dirty worktree check.
+    worktree = batch.get("worktree")
+    actual_head: str | None = None
+    if isinstance(worktree, str) and worktree.strip():
+        try:
+            actual_head = verify_clean_worktree(repo, worktree)
+        except CoordinatorError as exc:
+            return deny("dirty-worktree", exc.message, ambiguous=True)
+
+    # 8. Budget limits.
+    contract = batch.get("flow_contract") if isinstance(batch.get("flow_contract"), Mapping) else {}
+    state = batch.get("flow_state") if isinstance(batch.get("flow_state"), Mapping) else {}
+    stages = contract.get("stages") if isinstance(contract.get("stages"), Mapping) else {}
+    stage_id = target_stage or current_stage_id(batch)
+    max_infra = (
+        core_config._attention_policy(cast(JsonObject, config))["max_infrastructure_retries"]
+        if isinstance(config, Mapping)
+        else 2
+    )
+    if _stage_retry_count(state, stage_id) >= max_infra and not (
+        report_outcome == "completed" and isinstance(stage_id, str)
+    ):
+        return deny(
+            "max-infrastructure-retries",
+            f"stage '{stage_id}' reached max_infrastructure_retries ({max_infra})",
+            ambiguous=False,
+            stage_id=stage_id,
+            max_infrastructure_retries=max_infra,
+        )
+    recorded = cast(list[JsonObject], batch.get("coordinator_decisions", []))
+    tooling_streak = operational_guards.tooling_retry_streak(recorded)
+    if has_tooling and tooling_streak >= operational_guards.MAX_CONSECUTIVE_TOOLING_RETRIES:
+        return deny(
+            "tooling-retry-limit",
+            f"consecutive tooling retries exhausted ({tooling_streak})",
+            ambiguous=False,
+            tooling_streak=tooling_streak,
+        )
+
+    # --- Confirmed safe cases ---
+
+    # Safe 1: Proven non-start on clean worktree at snapshot_commit.
+    if worker_not_started:
+        snap = dispatch.get("snapshot_commit")
+        if isinstance(snap, str) and actual_head is not None and actual_head != snap:
+            return deny(
+                "snapshot-head-mismatch",
+                f"worktree HEAD {actual_head} does not match snapshot_commit {snap}",
+                ambiguous=True,
+            )
+        return RetrySafetyVerdict(
+            safe=True,
+            ambiguous_external_action=False,
+            reason="worker-not-started",
+            details="runtime confirmed worker never started on a clean worktree",
+            evidence={"snapshot_commit": snap, "head": actual_head},
+        )
+
+    # Safe 2: Explicit graph transition on['changes_requested'] on clean completed report.
+    if report_outcome == "completed" and isinstance(stage_id, str) and stage_id in stages:
+        stage_def = stages[stage_id]
+        on_map = stage_def.get("on") if isinstance(stage_def, Mapping) else {}
+        next_target = on_map.get("changes_requested") if isinstance(on_map, Mapping) else None
+        if isinstance(next_target, str) and next_target in stages:
+            visits = state.get("visits") if isinstance(state.get("visits"), Mapping) else {}
+            used = int(visits.get(next_target, 0))
+            limit = effective_limit(cast(Mapping[str, object], stages[next_target]))
+            total = int(state.get("total_transitions", 0))
+            budget = total_transition_budget(cast(Mapping[str, object], contract))
+            if used + 1 <= limit and total + 1 <= budget:
+                return RetrySafetyVerdict(
+                    safe=True,
+                    ambiguous_external_action=False,
+                    reason="explicit-changes-requested",
+                    details=f"explicit graph edge {stage_id}.on.changes_requested -> {next_target}",
+                    evidence={"from_stage": stage_id, "to_stage": next_target, "head": actual_head},
+                )
+            return deny(
+                "max-visits-exhausted",
+                f"transition {stage_id} -> {next_target} would exceed visit or transition budget",
+                ambiguous=False,
+                target=next_target,
+                visits=used,
+                max_visits=limit,
+            )
+
+    # Safe 3: Read-only role with confirmed idempotent operational reason.
+    if mode == "read-only":
+        if (
+            qa_stages.get("failed_stage") == "preparation"
+            and qa_stages.get("code_checks_started") == "not_started"
+            and diag_category == "infrastructure"
+        ):
+            return RetrySafetyVerdict(
+                safe=True,
+                ambiguous_external_action=False,
+                reason="read-only-preparation-infrastructure",
+                details="read-only role failed in infrastructure preparation before checks started",
+                evidence={"role": role_name, "failed_stage": "preparation"},
+            )
+        dispatch_id = dispatch.get("dispatch_id")
+        pressure = any(
+            isinstance(item, Mapping)
+            and item.get("dispatch_id") == dispatch_id
+            and item.get("level") == "critical"
+            for item in cast(list[object], batch.get("context_pressure", []))
+        )
+        if pressure:
+            return RetrySafetyVerdict(
+                safe=True,
+                ambiguous_external_action=False,
+                reason="read-only-context-pressure",
+                details="read-only role stopped under recorded critical context pressure",
+                evidence={"role": role_name, "dispatch_id": dispatch_id},
+            )
+        if has_tooling:
+            return RetrySafetyVerdict(
+                safe=True,
+                ambiguous_external_action=False,
+                reason="read-only-tooling-blocker",
+                details="read-only role reported a structured local tooling blocker",
+                evidence={"role": role_name},
+            )
+
+    # Safe 4: Write role with structured local non-network tooling blocker on clean commit.
+    if mode == "write" and has_tooling:
+        rep_commit = rep.get("commit_sha") if rep is not None else None
+        if isinstance(rep_commit, str) and actual_head is not None and actual_head != rep_commit:
+            return deny(
+                "report-commit-mismatch",
+                f"worktree HEAD {actual_head} does not match report commit {rep_commit}",
+                ambiguous=True,
+            )
+        return RetrySafetyVerdict(
+            safe=True,
+            ambiguous_external_action=False,
+            reason="write-local-tooling-blocker",
+            details="write role reported a structured local non-network tooling blocker on clean commit",
+            evidence={"role": role_name, "head": actual_head},
+        )
+
+    return deny(
+        "unproven-retry-safety",
+        "retry safety could not be confirmed from recorded facts",
+        ambiguous=True,
+        role=role_name,
+        outcome=report_outcome,
+    )
 
 
 def prepare_stage_retry(

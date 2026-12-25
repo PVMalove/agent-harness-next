@@ -1857,6 +1857,41 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             )
         policy_auto_accept = getattr(args, "_policy_auto_accept", False)
         policy_retry = getattr(args, "_policy_infrastructure_retry", False)
+        if is_flow and args.decision == "retry" and (auto_inputs is not None or policy_retry):
+            verdict = flow_execution.assess_retry_safety(
+                repo,
+                root,
+                batch,
+                dispatch,
+                status=_load_dispatch_status(root, dispatch["dispatch_id"]),
+                report=report,
+                config=config,
+            )
+            if not verdict.safe:
+                if auto_inputs is not None:
+                    return auto_policy.persist_stop(
+                        ledger,
+                        repo,
+                        root,
+                        config,
+                        batch,
+                        auto_policy.Stop(
+                            "no-automatic-route",
+                            "flow.retry-unsafe"
+                            if verdict.ambiguous_external_action
+                            or report.get("outcome") != "blocked"
+                            else "flow.blocked",
+                            {
+                                "dispatch_id": dispatch["dispatch_id"],
+                                "verdict": verdict.to_dict(),
+                            },
+                        ),
+                        detected_by="batch auto-decide",
+                    )
+                raise CoordinatorError(
+                    f"policy retry refused for flow stage ({verdict.reason}): {verdict.details}",
+                    remedy="resolve the blocker or ambiguous external outcome manually before retrying",
+                )
         # Set only by the policy auto-accept branch below, which names the accepting policy.
         accepted_policy: str | None = None
         if auto_inputs is not None:
@@ -1874,13 +1909,14 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     remedy="use an explicit coordinator decision",
                 )
             readiness = authorize(repo, root, batch, dispatch, report)
-            if routing is None:
+            if routing is None and not is_flow:
                 raise CoordinatorError(
                     "a policy infrastructure retry has no retry routing record",
                     remedy=INTERNAL_INVARIANT_REMEDY,
                 )
-            routing["infrastructure_readiness"] = readiness
-            routing["source_report_sha256"] = pending[0]["report_sha256"]
+            if routing is not None:
+                routing["infrastructure_readiness"] = readiness
+                routing["source_report_sha256"] = pending[0]["report_sha256"]
             approval = {
                 "approved_by": "policy:infrastructure-retry",
                 "approved_at": utils._now(),
