@@ -204,6 +204,22 @@ def _run_policy_chain(
                 )
                 return result
             if not prior_decision:
+                from harness.orchestration.workflow import flow_execution
+
+                if flow_execution.has_flow(state["batch"]):
+                    verdict = flow_execution.assess_retry_safety(
+                        repo,
+                        root,
+                        state["batch"],
+                        state["dispatch"],
+                        status=state["status"],
+                        report=state["report"],
+                    )
+                    if not verdict.safe:
+                        raise CoordinatorError(
+                            f"flow automatic retry refused ({verdict.reason}): {verdict.details}",
+                            remedy="resolve the blocker or ambiguous external outcome manually before retrying",
+                        )
                 decide_batch(
                     argparse.Namespace(
                         repo=str(repo),

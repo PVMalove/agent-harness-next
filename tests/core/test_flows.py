@@ -543,3 +543,5 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
     visits = definitions["maxVisits"]
     assert (visits["minimum"], visits["maximum"]) == (1, flows.MAX_VISITS)
     assert set(definitions["target"]["anyOf"][1]["enum"]) == flows.TERMINALS
+    assert "blocked" in definitions["roleStage"]["properties"]["on"]["description"]
+    assert "resolution" in definitions["roleStage"]["properties"]["on"]["description"]

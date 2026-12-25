@@ -1383,11 +1383,9 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                     "writer candidate must match the planned batch snapshot",
                     remedy=f"omit --candidate-commit or use {expected_start}",
                 )
-        if is_flow and role_name in {"code-review", "qa"} and candidate is None:
-            candidate = (
-                _current_developer_candidate(repo, root, batch)
-                or batch.get("branch_start_commit")
-                or batch["base_commit"]
+        if is_flow and (role_name in {"code-review", "qa", "verification"} or purpose == "publish"):
+            candidate = flow_execution.resolve_clean_candidate(
+                repo, root, batch, requested_candidate=candidate
             )
         if role_name in {"verification", "code-review", "qa"} and candidate is None:
             raise CoordinatorError(

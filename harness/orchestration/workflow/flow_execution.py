@@ -12,6 +12,7 @@ import copy
 import hashlib
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -21,7 +22,12 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.orchestration.contract import ContractError, load_role_manifest
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
-from harness.orchestration.core.constants import OPEN_DISPATCH_STATUSES
+from harness.orchestration.core.constants import (
+    LIVE_DISPATCH_STATES,
+    OPEN_DISPATCH_STATUSES,
+    RUNTIME_PATH_PREFIXES,
+)
+from harness.orchestration.core.git_utils import _git
 from harness.orchestration.core.utils import (
     CoordinatorError,
     JsonObject,
@@ -47,7 +53,18 @@ FLOW_CONTRACT_SCHEMA_VERSION = 1
 FLOW_STATE_SCHEMA_VERSION = 1
 FLOW_GATE_ACTION = "flow-gate"
 FLOW_STATUSES = frozenset({"running", "completed", "halted"})
-HALT_REASONS = frozenset({"max_visits_exhausted", "terminal_halt", "unmapped_outcome"})
+HALT_REASONS = frozenset(
+    {
+        "max_visits_exhausted",
+        "terminal_halt",
+        "unmapped_outcome",
+        "blocked_awaiting_resolution",
+        "ambiguous_external_outcome",
+    }
+)
+RESUMABLE_HALT_REASONS = frozenset(
+    {"blocked_awaiting_resolution", "ambiguous_external_outcome"}
+)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -242,9 +259,14 @@ def pin_flow_contract(
         "status": "running",
         "current_stage": start,
         "visits": {start: 1},
+        "stage_retries": {},
         "total_transitions": 0,
         "halt_reason": None,
         "halt_details": None,
+        "candidate_commit": None,
+        "delivery_evidence": [],
+        "superseded_delivery_evidence": [],
+        "completed_candidate_commit": None,
         "history": [],
     }
     return contract, state
@@ -365,6 +387,53 @@ def _validate_flow_state(state: object, contract: Mapping[str, object]) -> None:
             "batch flow_state history must be a list",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+    if "stage_retries" in state:
+        retries = state.get("stage_retries")
+        if not isinstance(retries, dict) or any(
+            k not in stages or isinstance(v, bool) or not isinstance(v, int) or v < 0
+            for k, v in retries.items()
+        ):
+            raise CoordinatorError(
+                "batch flow_state stage_retries must map stage ids to non-negative integers",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+    pinned_candidate = state.get("candidate_commit")
+    if pinned_candidate is not None and not isinstance(pinned_candidate, str):
+        raise CoordinatorError(
+            "batch flow_state candidate_commit must be a string or null",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    completed_candidate = state.get("completed_candidate_commit")
+    if completed_candidate is not None and not isinstance(completed_candidate, str):
+        raise CoordinatorError(
+            "batch flow_state completed_candidate_commit must be a string or null",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if "delivery_evidence" in state:
+        evidence = state.get("delivery_evidence")
+        if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+            raise CoordinatorError(
+                "batch flow_state delivery_evidence must be a list of objects",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+        if isinstance(pinned_candidate, str):
+            for item in evidence:
+                ev_commit = item.get("candidate_commit")
+                if ev_commit != pinned_candidate:
+                    raise CoordinatorError(
+                        f"batch flow_state delivery_evidence candidate_commit {ev_commit!r} "
+                        f"does not match pinned candidate_commit {pinned_candidate!r}",
+                        remedy=INTERNAL_INVARIANT_REMEDY,
+                    )
+    if "superseded_delivery_evidence" in state:
+        superseded = state.get("superseded_delivery_evidence")
+        if not isinstance(superseded, list) or any(
+            not isinstance(item, dict) for item in superseded
+        ):
+            raise CoordinatorError(
+                "batch flow_state superseded_delivery_evidence must be a list of objects",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
 
 
 FLOW_STAGE_FIELDS = frozenset(
@@ -468,7 +537,7 @@ def build_flow_stage(batch: Mapping[str, object]) -> JsonObject:
         profile_name = None
         snapshot = None
         links = {}
-    return {
+    flow_stage: JsonObject = {
         "flow_name": contract["flow_name"],
         "stage_id": stage_id,
         "visit": visits.get(stage_id, 1),
@@ -477,6 +546,10 @@ def build_flow_stage(batch: Mapping[str, object]) -> JsonObject:
         "snapshot": snapshot,
         "links": links,
     }
+    retry_count = _stage_retry_count(state, stage_id)
+    if retry_count > 0:
+        flow_stage["attempt"] = 1 + retry_count
+    return flow_stage
 
 
 def validate_flow_stage(batch: Mapping[str, object], dispatch: Mapping[str, object]) -> None:
@@ -492,11 +565,24 @@ def validate_flow_stage(batch: Mapping[str, object], dispatch: Mapping[str, obje
         return
     contract = cast(Mapping[str, object], batch["flow_contract"])
     flow_stage = dispatch.get("flow_stage")
-    if not isinstance(flow_stage, dict) or set(flow_stage) != FLOW_STAGE_FIELDS:
+    if not isinstance(flow_stage, dict):
         raise CoordinatorError(
             "dispatch flow_stage is malformed",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+    keys = set(flow_stage)
+    if keys not in (FLOW_STAGE_FIELDS, FLOW_STAGE_FIELDS | {"attempt"}):
+        raise CoordinatorError(
+            "dispatch flow_stage is malformed",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if "attempt" in flow_stage:
+        attempt = flow_stage["attempt"]
+        if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 2:
+            raise CoordinatorError(
+                "dispatch flow_stage attempt must be an integer >= 2",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
     stages = cast(Mapping[str, object], contract["stages"])
     stage_id = flow_stage["stage_id"]
     stage = stages.get(stage_id) if isinstance(stage_id, str) else None
@@ -630,8 +716,156 @@ def total_transition_budget(contract: Mapping[str, object]) -> int:
     return sum(effective_limit(stage) for stage in stages.values())
 
 
+def _identity_kind(name: str, explicit: str | None = None) -> str:
+    if explicit in {"human", "policy"}:
+        return explicit
+    return "policy" if name.startswith("policy:") else "human"
+
+
+def _stage_visit(state: Mapping[str, object], stage_id: str | None) -> int:
+    if stage_id is None:
+        return 0
+    visits = state.get("visits")
+    if not isinstance(visits, dict):
+        return 0
+    raw = visits.get(stage_id, 0)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+
+
+def _stage_retry_count(state: Mapping[str, object], stage_id: str | None) -> int:
+    if stage_id is None:
+        return 0
+    retries = state.get("stage_retries")
+    if not isinstance(retries, dict):
+        return 0
+    raw = retries.get(stage_id, 0)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+
+
+def build_decision_context(
+    batch: Mapping[str, object],
+    *,
+    decision: str,
+    gate_kind: str,
+    gate_name: str,
+    stage_id: str | None,
+    visit: int,
+    outcome: str,
+    timestamp: str,
+    identity_kind: str,
+    identity_name: str,
+    dispatch_id: str | None = None,
+    to_stage: str | None = None,
+    stage_retry: int = 0,
+    candidate_commit: str | None = None,
+    reason: str | None = None,
+    note: str | None = None,
+) -> JsonObject:
+    """Build the canonical audit context recorded for flow gate, report, and recovery decisions."""
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    resolved_candidate = (
+        candidate_commit
+        if candidate_commit is not None
+        else cast(str | None, state.get("candidate_commit"))
+    )
+    return {
+        "decision": decision,
+        "gate": {
+            "kind": gate_kind,
+            "name": gate_name,
+            "stage_id": stage_id,
+            "visit": visit,
+        },
+        "outcome": outcome,
+        "timestamp": timestamp,
+        "identity": {
+            "kind": _identity_kind(identity_name, identity_kind),
+            "name": identity_name,
+            "dispatch_id": dispatch_id,
+        },
+        "run_context": {
+            "batch_id": batch.get("batch_id"),
+            "ticket": batch.get("ticket"),
+            "branch": batch.get("branch"),
+            "flow_name": contract.get("flow_name"),
+            "contract_sha256": contract.get("contract_sha256"),
+            "from_stage": stage_id,
+            "to_stage": to_stage,
+            "visit": visit,
+            "stage_retry": stage_retry,
+            "candidate_commit": resolved_candidate,
+        },
+        "reason": reason,
+        "note": note,
+    }
+
+
+def last_decision_context(batch: Mapping[str, object]) -> JsonObject | None:
+    """Extract the structured decision context from the latest `flow_state.history` entry."""
+    state = batch.get("flow_state")
+    if not isinstance(state, dict):
+        return None
+    history = state.get("history")
+    if not isinstance(history, list) or not history:
+        return None
+    entry = history[-1]
+    if not isinstance(entry, dict) or "gate" not in entry or "run_context" not in entry:
+        return None
+    return {
+        "decision": entry.get("decision"),
+        "gate": copy.deepcopy(entry.get("gate")),
+        "outcome": entry.get("outcome"),
+        "timestamp": entry.get("timestamp", entry.get("at")),
+        "identity": copy.deepcopy(entry.get("identity")),
+        "run_context": copy.deepcopy(entry.get("run_context")),
+        "reason": entry.get("reason"),
+        "note": entry.get("note"),
+    }
+
+
+def extract_blocker_reason(
+    report: Mapping[str, object] | None,
+    *,
+    note: str | None = None,
+    fallback: str = "unspecified blocker",
+) -> str:
+    """Extract a non-empty blocker reason from a structured report or coordinator note."""
+    if isinstance(report, Mapping):
+        blockers = report.get("blockers")
+        if isinstance(blockers, Mapping):
+            details = blockers.get("details")
+            if isinstance(details, str) and details.strip():
+                return details.strip()
+    if isinstance(note, str) and note.strip() and note.strip().lower() != "none":
+        return note.strip()
+    return fallback
+
+
 def decision_to_outcome(decision: str) -> str | None:
     """Map a coordinator `batch decide` decision to a fixed flow role outcome."""
+    return _DECISION_OUTCOME_MAP.get(decision)
+
+
+def resolve_role_report_outcome(
+    batch: Mapping[str, object],
+    dispatch: Mapping[str, object] | None,
+    report: Mapping[str, object] | None,
+    decision: str,
+) -> str | None:
+    """Resolve the flow transition outcome from a structured role report and coordinator decision."""
+    del batch, dispatch
+    if decision in {"accept", "override-warning", "accept-conditional"}:
+        return "completed"
+    if decision == "block":
+        return "blocked"
+    if decision == "fail":
+        return "failed"
+    if decision == "retry":
+        report_outcome = report.get("outcome") if isinstance(report, Mapping) else None
+        if report_outcome in {"blocked", "failed"}:
+            return "stage_retry"
+        return "changes_requested"
     return _DECISION_OUTCOME_MAP.get(decision)
 
 
@@ -649,6 +883,141 @@ def _halt_batch(
     batch.pop("required_next_role", None)
 
 
+def bind_candidate(
+    batch: JsonObject,
+    commit_sha: str,
+    *,
+    superseded_at: str | None = None,
+    reason: str = "candidate-changed",
+) -> list[str]:
+    """Bind `commit_sha` as the active flow candidate, superseding stale delivery evidence."""
+    state = cast(JsonObject, batch["flow_state"])
+    previous = state.get("candidate_commit")
+    superseded_ids: list[str] = []
+    if previous != commit_sha:
+        superseded_ids = supersede_delivery_evidence(
+            batch, reason=reason, superseded_at=superseded_at
+        )
+        state["candidate_commit"] = commit_sha
+    return superseded_ids
+
+
+def record_delivery_evidence(
+    batch: JsonObject,
+    *,
+    stage_id: str,
+    visit: int,
+    kind: str,
+    role_or_gate: str,
+    candidate_commit: str,
+    dispatch_id: str | None,
+    report_sha256: str | None,
+    outcome: str,
+    approved_by: str,
+    approved_at: str,
+) -> JsonObject:
+    """Append delivery/gate evidence bound strictly to the active clean `candidate_commit`."""
+    state = cast(JsonObject, batch["flow_state"])
+    pinned = state.get("candidate_commit")
+    if isinstance(pinned, str) and pinned != candidate_commit:
+        raise CoordinatorError(
+            f"cannot record delivery evidence for candidate_commit {candidate_commit}: "
+            f"flow is pinned to {pinned}",
+            remedy="re-run the delivery stage on the current candidate commit",
+        )
+    if pinned is None:
+        state["candidate_commit"] = candidate_commit
+    record: JsonObject = {
+        "stage_id": stage_id,
+        "visit": visit,
+        "kind": kind,
+        "role_or_gate": role_or_gate,
+        "candidate_commit": candidate_commit,
+        "dispatch_id": dispatch_id,
+        "report_sha256": report_sha256,
+        "outcome": outcome,
+        "approved_by": approved_by,
+        "approved_at": approved_at,
+    }
+    cast(list[JsonObject], state.setdefault("delivery_evidence", [])).append(record)
+    return record
+
+
+def supersede_delivery_evidence(
+    batch: JsonObject,
+    *,
+    reason: str,
+    superseded_at: str | None = None,
+    target_stage: str | None = None,
+) -> list[str]:
+    """Move active `delivery_evidence` into the append-only superseded archive."""
+    del target_stage
+    state = cast(JsonObject, batch["flow_state"])
+    active = cast(list[JsonObject], state.get("delivery_evidence") or [])
+    if not active:
+        state["delivery_evidence"] = []
+        return []
+    archive = cast(list[JsonObject], state.setdefault("superseded_delivery_evidence", []))
+    dispatches: list[str] = []
+    for item in active:
+        archived = copy.deepcopy(item)
+        archived["superseded_reason"] = reason
+        if superseded_at is not None:
+            archived["superseded_at"] = superseded_at
+        archive.append(archived)
+        did = item.get("dispatch_id")
+        if isinstance(did, str) and did and did not in dispatches:
+            dispatches.append(did)
+    state["delivery_evidence"] = []
+    return dispatches
+
+
+def resolve_clean_candidate(
+    repo: Path,
+    root: Path,
+    batch: Mapping[str, object],
+    *,
+    requested_candidate: str | None = None,
+) -> str:
+    """Resolve and verify a clean worktree candidate matching the flow's pinned commit."""
+    del root
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    pinned = state.get("candidate_commit")
+    if requested_candidate is not None and isinstance(pinned, str) and requested_candidate != pinned:
+        raise CoordinatorError(
+            f"requested candidate_commit {requested_candidate} does not match pinned flow "
+            f"candidate_commit {pinned}",
+            remedy="pass the current pinned candidate_commit or re-accept the updated write stage",
+        )
+    expected = pinned if isinstance(pinned, str) else requested_candidate
+    head = verify_clean_worktree(repo, cast(str, batch["worktree"]), expected_commit=expected)
+    if requested_candidate is not None and requested_candidate != head:
+        raise CoordinatorError(
+            f"requested candidate_commit {requested_candidate} does not match clean worktree HEAD {head}",
+            remedy="align the worktree to the candidate commit before dispatching a delivery stage",
+        )
+    return head
+
+
+def require_clean_delivery_state(repo: Path, batch: Mapping[str, object]) -> str:
+    """Verify the worktree is clean, matches `candidate_commit`, and all active evidence agrees."""
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    pinned = state.get("candidate_commit")
+    head = verify_clean_worktree(
+        repo,
+        cast(str, batch["worktree"]),
+        expected_commit=pinned if isinstance(pinned, str) else None,
+    )
+    for item in cast(list[object], state.get("delivery_evidence") or []):
+        if isinstance(item, Mapping) and item.get("candidate_commit") != head:
+            raise CoordinatorError(
+                f"active delivery evidence commit {item.get('candidate_commit')!r} does not match "
+                f"clean worktree HEAD {head}",
+                remedy="re-run delivery stages on the current clean candidate commit",
+            )
+    return head
+
+
 def advance(
     batch: JsonObject,
     *,
@@ -656,6 +1025,15 @@ def advance(
     dispatch_id: str | None = None,
     moment: str,
     approver: str | None = None,
+    reason: str | None = None,
+    note: str | None = None,
+    gate: JsonObject | None = None,
+    decision: str | None = None,
+    candidate_commit: str | None = None,
+    identity_kind: str | None = None,
+    report_sha256: str | None = None,
+    failure_domain: str | None = None,
+    repo: Path | None = None,
 ) -> JsonObject:
     """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -665,6 +1043,32 @@ def advance(
     stage = stages[stage_id]
     transitions = cast(dict[str, object], stage.get("on", {}))
     target = transitions.get(outcome)
+    visit = _stage_visit(state, stage_id)
+    stage_retry = _stage_retry_count(state, stage_id)
+    default_kind = "human-approval" if stage.get("kind") == "gate" else "role-report"
+    default_name = str(
+        stage.get("gate") if stage.get("kind") == "gate" else stage.get("role", stage_id)
+    )
+    resolved_gate = gate if isinstance(gate, dict) else {"kind": default_kind, "name": default_name}
+    actor_name = approver if approver is not None else "policy:flow"
+    ctx = build_decision_context(
+        batch,
+        decision=decision or (FLOW_GATE_ACTION if stage.get("kind") == "gate" else outcome),
+        gate_kind=str(resolved_gate.get("kind", default_kind)),
+        gate_name=str(resolved_gate.get("name", default_name)),
+        stage_id=stage_id,
+        visit=visit,
+        outcome=outcome,
+        timestamp=moment,
+        identity_kind=_identity_kind(actor_name, identity_kind),
+        identity_name=actor_name,
+        dispatch_id=dispatch_id,
+        to_stage=target if isinstance(target, str) else None,
+        stage_retry=stage_retry,
+        candidate_commit=candidate_commit,
+        reason=reason,
+        note=note,
+    )
     history = cast(list[JsonObject], state.setdefault("history", []))
     entry: JsonObject = {
         "from_stage": stage_id,
@@ -672,20 +1076,57 @@ def advance(
         "target": target,
         "dispatch_id": dispatch_id,
         "at": moment,
+        **ctx,
     }
     if approver is not None:
         entry["approved_by"] = approver
     history.append(entry)
 
     if not isinstance(target, str):
-        _halt_batch(batch, state, "unmapped_outcome", {"stage_id": stage_id, "outcome": outcome})
+        if outcome == "blocked":
+            blocker_reason = (
+                reason.strip()
+                if isinstance(reason, str) and reason.strip()
+                else note.strip()
+                if isinstance(note, str) and note.strip() and note.strip().lower() != "none"
+                else "unspecified blocker"
+            )
+            _halt_batch(
+                batch,
+                state,
+                "blocked_awaiting_resolution",
+                {
+                    "stage_id": stage_id,
+                    "visit": visit,
+                    "role": stage.get("role"),
+                    "outcome": "blocked",
+                    "reason": blocker_reason,
+                    "dispatch_id": dispatch_id,
+                    "report_sha256": report_sha256,
+                    "failure_domain": failure_domain,
+                    "recorded_at": moment,
+                },
+            )
+        else:
+            _halt_batch(batch, state, "unmapped_outcome", {"stage_id": stage_id, "outcome": outcome})
     elif target == "halt":
         _halt_batch(batch, state, "terminal_halt", {"stage_id": stage_id, "outcome": outcome})
     elif target == "end":
+        completed_commit = cast(str | None, state.get("candidate_commit"))
+        if repo is not None and isinstance(batch.get("worktree"), str):
+            completed_commit = require_clean_delivery_state(repo, batch)
+        elif isinstance(completed_commit, str):
+            for item in cast(list[object], state.get("delivery_evidence") or []):
+                if isinstance(item, Mapping) and item.get("candidate_commit") != completed_commit:
+                    raise CoordinatorError(
+                        "delivery evidence does not match pinned candidate_commit on flow completion",
+                        remedy="re-run delivery stages on the current candidate commit",
+                    )
         state["status"] = "completed"
         state["current_stage"] = None
         state["halt_reason"] = None
         state["halt_details"] = None
+        state["completed_candidate_commit"] = completed_commit
         batch["state"] = "completed"
         batch.pop("next_action", None)
         batch.pop("required_next_role", None)
@@ -733,6 +1174,7 @@ def advance(
         "halt_reason": state["halt_reason"],
         "halt_details": state["halt_details"],
         "next_action": batch.get("next_action"),
+        "flow_decision": ctx,
     }
 
 
@@ -748,9 +1190,16 @@ def auto_stop_for_flow(
     if state.get("status") == "halted":
         details = state.get("halt_details")
         evidence: JsonObject = dict(details) if isinstance(details, dict) else {}
-        if state.get("halt_reason") == "max_visits_exhausted":
+        halt_reason = state.get("halt_reason")
+        if halt_reason == "max_visits_exhausted":
             return ("budget-exhausted", "flow.max_visits", evidence)
-        evidence["halt_reason"] = state.get("halt_reason")
+        if halt_reason == "blocked_awaiting_resolution":
+            evidence["halt_reason"] = halt_reason
+            return ("no-automatic-route", "flow.blocked", evidence)
+        if halt_reason == "ambiguous_external_outcome":
+            evidence["halt_reason"] = halt_reason
+            return ("no-automatic-route", "flow.retry-unsafe", evidence)
+        evidence["halt_reason"] = halt_reason
         return ("no-automatic-route", "flow.halted", evidence)
     if state.get("status") == "running":
         stage = current_stage(batch)
@@ -760,6 +1209,110 @@ def auto_stop_for_flow(
                 "flow.human-approval",
                 {"stage_id": state.get("current_stage"), "gate": stage.get("gate")},
             )
+    return None
+
+
+def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
+    """Return a structured decision packet when a flow batch waits at a gate or resolution halt."""
+    if not has_flow(batch):
+        return None
+    contract = cast(Mapping[str, object], batch.get("flow_contract") or {})
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    stage_id = current_stage_id(batch)
+    stage = current_stage(batch)
+    status = state.get("status")
+    candidate = state.get("candidate_commit")
+    batch_id = batch.get("batch_id")
+    visit = _stage_visit(state, stage_id)
+    stage_retry = _stage_retry_count(state, stage_id)
+    run_context: JsonObject = {
+        "batch_id": batch_id,
+        "ticket": batch.get("ticket"),
+        "branch": batch.get("branch"),
+        "flow_name": contract.get("flow_name"),
+        "contract_sha256": contract.get("contract_sha256"),
+        "from_stage": stage_id,
+        "to_stage": None,
+        "visit": visit,
+        "stage_retry": stage_retry,
+        "candidate_commit": candidate,
+    }
+    if status == "running" and stage is not None and stage.get("kind") == "gate":
+        gate_name = str(stage.get("gate", "human-approval"))
+        return {
+            "batch_id": batch_id,
+            "ticket": batch.get("ticket"),
+            "action": FLOW_GATE_ACTION,
+            "flow_name": contract.get("flow_name"),
+            "stage_id": stage_id,
+            "visit": visit,
+            "gate": {
+                "kind": "human-approval",
+                "name": gate_name,
+                "stage_id": stage_id,
+                "visit": visit,
+            },
+            "branch": batch.get("branch"),
+            "worktree": batch.get("worktree"),
+            "base_sha": batch.get("base_commit"),
+            "snapshot_sha": candidate or batch.get("base_commit"),
+            "candidate_sha": candidate,
+            "changed_files": [],
+            "checks": [],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {"status": "none", "details": ""},
+            "run_context": run_context,
+            "needs_attention": bool(batch.get("needs_attention", False)),
+            "approval_reason": f"human-approval flow gate '{stage_id}' requires a human decision",
+            "next_command": (
+                f"coordinator.py batch gate --batch {batch_id} "
+                "--outcome approved|rejected --approved-by <human> --approved-at <ISO-8601>"
+            ),
+            "options": list(flows.GATE_OUTCOMES),
+        }
+    if status == "halted" and state.get("halt_reason") in RESUMABLE_HALT_REASONS:
+        halt_details = state.get("halt_details")
+        details_dict = halt_details if isinstance(halt_details, dict) else {}
+        blocked_reason = details_dict.get("reason")
+        return {
+            "batch_id": batch_id,
+            "ticket": batch.get("ticket"),
+            "action": "resume-stop",
+            "flow_name": contract.get("flow_name"),
+            "stage_id": stage_id,
+            "visit": visit,
+            "gate": {
+                "kind": "recovery",
+                "name": "resume-stop",
+                "stage_id": stage_id,
+                "visit": visit,
+            },
+            "halt_reason": state.get("halt_reason"),
+            "halt_details": copy.deepcopy(details_dict),
+            "blocked_reason": blocked_reason,
+            "branch": batch.get("branch"),
+            "worktree": batch.get("worktree"),
+            "base_sha": batch.get("base_commit"),
+            "snapshot_sha": candidate or batch.get("base_commit"),
+            "candidate_sha": candidate,
+            "changed_files": [],
+            "checks": [],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {
+                "status": "present" if isinstance(blocked_reason, str) and blocked_reason else "none",
+                "details": blocked_reason if isinstance(blocked_reason, str) else "",
+            },
+            "run_context": run_context,
+            "needs_attention": bool(batch.get("needs_attention", False)),
+            "approval_reason": (
+                f"flow stage '{stage_id}' is halted ({state.get('halt_reason')}) and awaits resolution"
+            ),
+            "next_command": (
+                f"coordinator.py batch resume-stop --batch {batch_id} "
+                "--approved-by <human> --approved-at <ISO-8601> --note <resolution>"
+            ),
+            "options": ["resume-stop", "rewind", "abandon"],
+        }
     return None
 
 
@@ -819,6 +1372,37 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 f"batch state {batch.get('state')!r} cannot resolve a flow gate",
                 remedy="move the batch to awaiting-approval or paused before resolving the gate",
             )
+        gate_name = str(stage.get("gate", "human-approval"))
+        gate_candidate: str | None = None
+        if outcome == "approved" and isinstance(batch.get("worktree"), str):
+            gate_candidate = require_clean_delivery_state(repo, batch)
+            if isinstance(state.get("candidate_commit"), str):
+                record_delivery_evidence(
+                    batch,
+                    stage_id=stage_id,
+                    visit=_stage_visit(state, stage_id),
+                    kind="gate",
+                    role_or_gate=gate_name,
+                    candidate_commit=gate_candidate,
+                    dispatch_id=None,
+                    report_sha256=None,
+                    outcome="approved",
+                    approved_by=approval["approved_by"],
+                    approved_at=approval["approved_at"],
+                )
+        adv = advance(
+            batch,
+            outcome=str(outcome),
+            moment=approval["approved_at"],
+            approver=approval["approved_by"],
+            decision=FLOW_GATE_ACTION,
+            gate={"kind": "human-approval", "name": gate_name},
+            note=note,
+            candidate_commit=gate_candidate,
+            identity_kind="human",
+            repo=repo,
+        )
+        ctx = cast(JsonObject, adv["flow_decision"])
         batch.setdefault("coordinator_decisions", []).append(
             {
                 "decision": FLOW_GATE_ACTION,
@@ -827,13 +1411,12 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 "approved_by": approval["approved_by"],
                 "approved_at": approval["approved_at"],
                 "note": note,
+                "gate": ctx["gate"],
+                "timestamp": ctx["timestamp"],
+                "identity": ctx["identity"],
+                "run_context": ctx["run_context"],
+                "reason": ctx["reason"],
             }
-        )
-        advance(
-            batch,
-            outcome=str(outcome),
-            moment=approval["approved_at"],
-            approver=approval["approved_by"],
         )
         _safe_id(batch["batch_id"], "batch")
         _replace_record(
@@ -845,6 +1428,12 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 "outcome": outcome,
                 "approver": {"kind": "human", "name": approval["approved_by"]},
                 "approved_at": approval["approved_at"],
+                "gate": ctx["gate"],
+                "timestamp": ctx["timestamp"],
+                "identity": ctx["identity"],
+                "run_context": ctx["run_context"],
+                "reason": ctx["reason"],
+                "note": note,
             },
         )
         if batch.get("state") == "completed":
@@ -909,6 +1498,8 @@ def check_resume_allowed(batch: Mapping[str, object]) -> None:
     state = batch.get("flow_state")
     if isinstance(state, dict) and state.get("status") == "halted":
         reason = state.get("halt_reason")
+        if reason in RESUMABLE_HALT_REASONS:
+            return
         raise CoordinatorError(
             f"cannot resume a halted flow batch (halt_reason={reason!r}); "
             "limits and terminal halts cannot be bypassed by resume-stop",
@@ -917,8 +1508,493 @@ def check_resume_allowed(batch: Mapping[str, object]) -> None:
         )
 
 
+_AMBIGUOUS_EXECUTION_STATES = frozenset(
+    {"launching", "running", "stopping", "unknown", "lost"}
+)
+_AMBIGUOUS_RUNTIME_FAILURE_KINDS = frozenset({"timeout", "worker-exited-without-report"})
+_AMBIGUOUS_FAILURE_DOMAINS = frozenset({"timeout", "unknown", "cancelled"})
+_READ_ONLY_FLOW_ROLES = frozenset({"architect", "code-review", "qa", "verification"})
+_NETWORK_COMMAND_RE = re.compile(
+    r"\b(?:git\s+push|curl|wget|gh\s+(?:pr|release|issue)|npm\s+publish|cargo\s+publish|twine\s+upload)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class RetrySafetyVerdict:
+    """Fail-closed safety assessment for retrying a flow stage automatically."""
+
+    safe: bool
+    ambiguous_external_action: bool
+    reason: str
+    details: str
+    evidence: JsonObject
+
+    def to_dict(self) -> JsonObject:
+        return {
+            "safe": self.safe,
+            "ambiguous_external_action": self.ambiguous_external_action,
+            "reason": self.reason,
+            "details": self.details,
+            "evidence": copy.deepcopy(self.evidence),
+        }
+
+
+def verify_clean_worktree(
+    repo: Path, worktree: Path | str, expected_commit: str | None = None
+) -> str:
+    """Verify `worktree` is a clean Git checkout (ignoring runtime paths) at `expected_commit`."""
+    del repo
+    checkout = Path(worktree).resolve()
+    if not checkout.is_dir():
+        raise CoordinatorError(
+            f"flow worktree does not exist: {checkout}",
+            remedy="restore the batch worktree before continuing",
+        )
+    try:
+        actual = _git(checkout, "rev-parse", "--verify", "HEAD^{commit}")
+    except CoordinatorError as exc:
+        raise CoordinatorError(
+            f"flow worktree is not a valid git checkout: {checkout}",
+            remedy="use a real git worktree on the batch branch",
+        ) from exc
+    status = _git(checkout, "status", "--porcelain", "--untracked-files=normal")
+    mutable_paths: list[str] = []
+    for line in status.splitlines():
+        path = line[3:].split(" -> ", 1)[-1].replace("\\", "/")
+        if not path.startswith(RUNTIME_PATH_PREFIXES):
+            mutable_paths.append(path)
+    if mutable_paths:
+        raise CoordinatorError(
+            "flow worktree is dirty; mutable files outside runtime paths: "
+            + ", ".join(mutable_paths),
+            remedy="commit or resolve the dirty files before continuing this flow stage",
+        )
+    if expected_commit is not None and actual != expected_commit:
+        raise CoordinatorError(
+            f"flow worktree HEAD {actual} does not match expected commit {expected_commit}",
+            remedy="align the worktree to the pinned candidate commit or re-run previous gates",
+        )
+    return actual
+
+
+def _role_mode(batch: Mapping[str, object], role_name: str) -> str:
+    manifest = pinned_role_manifest(batch, role_name)
+    if isinstance(manifest, dict) and isinstance(manifest.get("mode"), str):
+        return str(manifest["mode"])
+    return "read-only" if role_name in _READ_ONLY_FLOW_ROLES else "write"
+
+
+def _is_local_tooling_blocker(report: Mapping[str, object] | None) -> bool:
+    if not isinstance(report, Mapping):
+        return False
+    tb = report.get("tooling_blocker")
+    if not isinstance(tb, Mapping):
+        return False
+    tool = tb.get("tool")
+    command = tb.get("command")
+    message = tb.get("message")
+    if not (
+        isinstance(tool, str)
+        and tool.strip()
+        and isinstance(command, str)
+        and command.strip()
+        and isinstance(message, str)
+        and message.strip()
+    ):
+        return False
+    return _NETWORK_COMMAND_RE.search(command) is None
+
+
+def assess_retry_safety(
+    repo: Path,
+    root: Path,
+    batch: Mapping[str, object],
+    dispatch: Mapping[str, object],
+    *,
+    status: Mapping[str, object] | None = None,
+    report: Mapping[str, object] | None = None,
+    target_stage: str | None = None,
+    config: Mapping[str, object] | None = None,
+) -> RetrySafetyVerdict:
+    """Fail-closed evaluation of whether retrying a flow stage automatically is safe."""
+    del root
+    from harness.orchestration import operational_guards
+
+    def deny(reason: str, details: str, *, ambiguous: bool = True, **ev: object) -> RetrySafetyVerdict:
+        return RetrySafetyVerdict(
+            safe=False,
+            ambiguous_external_action=ambiguous,
+            reason=reason,
+            details=details,
+            evidence=dict(ev),
+        )
+
+    st: Mapping[str, object] = status if isinstance(status, Mapping) else {}
+    raw_rf = st.get("runtime_failure")
+    rf: Mapping[str, object] = raw_rf if isinstance(raw_rf, Mapping) else {}
+    raw_exec = st.get("execution")
+    exec_obj: Mapping[str, object] = raw_exec if isinstance(raw_exec, Mapping) else {}
+
+    # 1. Live/unknown worker or unfinished/lost execution.
+    if st.get("state") in LIVE_DISPATCH_STATES:
+        return deny(
+            "live-worker",
+            f"dispatch status state is {st.get('state')!r}; worker may still be running",
+            status_state=st.get("state"),
+        )
+    if st.get("worker_state") in {"live", "unknown"}:
+        return deny(
+            "unknown-worker-state",
+            f"worker_state is {st.get('worker_state')!r}",
+            worker_state=st.get("worker_state"),
+        )
+    exec_state = st.get("execution_state") or exec_obj.get("state")
+    if exec_state in _AMBIGUOUS_EXECUTION_STATES:
+        return deny(
+            "ambiguous-execution-state",
+            f"execution_state is {exec_state!r}",
+            execution_state=exec_state,
+        )
+
+    # 2. Ambiguous runtime failure.
+    rf_kind = rf.get("kind")
+    if rf_kind in _AMBIGUOUS_RUNTIME_FAILURE_KINDS:
+        return deny(
+            f"runtime-failure-{rf_kind}",
+            f"runtime_failure.kind is {rf_kind!r}; external side effects cannot be ruled out",
+            runtime_failure_kind=rf_kind,
+        )
+    if rf_kind == "runtime-unavailable" and rf.get("worker_started") is not False:
+        return deny(
+            "runtime-unavailable-unproven-start",
+            "runtime-unavailable without worker_started=False cannot prove the worker did not start",
+            worker_started=rf.get("worker_started"),
+        )
+
+    # 3. Publish purpose.
+    if dispatch.get("purpose") == "publish" and not (
+        rf.get("worker_started") is False or rf.get("pre_push") is True
+    ):
+        return deny(
+            "publish-ambiguous-external-action",
+            "publish dispatch failure without proven pre-push refusal requires human involvement",
+            purpose="publish",
+        )
+
+    # 4. QA stages / failure domain ambiguity.
+    rep = report if isinstance(report, Mapping) else None
+    raw_qa = rep.get("qa_stages") if rep is not None else None
+    qa_stages: Mapping[str, object] = raw_qa if isinstance(raw_qa, Mapping) else {}
+    raw_diag = qa_stages.get("diagnosis")
+    diagnosis: Mapping[str, object] = raw_diag if isinstance(raw_diag, Mapping) else {}
+    diag_category = diagnosis.get("category") or qa_stages.get("diagnosis_category")
+    if qa_stages.get("code_checks_started") == "unknown":
+        return deny(
+            "qa-checks-unknown",
+            "qa_stages.code_checks_started is 'unknown'",
+            code_checks_started="unknown",
+        )
+    if diag_category == "unknown":
+        return deny(
+            "qa-diagnosis-unknown",
+            "qa_stages diagnosis category is 'unknown'",
+            diagnosis_category="unknown",
+        )
+    raw_rep_failure = rep.get("failure") if rep is not None else None
+    rep_failure: Mapping[str, object] = (
+        raw_rep_failure if isinstance(raw_rep_failure, Mapping) else {}
+    )
+    failure_domain = rep_failure.get("domain") or st.get("failure_domain")
+    if failure_domain in _AMBIGUOUS_FAILURE_DOMAINS:
+        return deny(
+            f"failure-domain-{failure_domain}",
+            f"failure_domain is {failure_domain!r}",
+            failure_domain=failure_domain,
+        )
+
+    # 5. Write role blocked/failed without confirmed local tooling blocker or worker_started=False.
+    role_name = str(dispatch.get("role") or "")
+    mode = _role_mode(batch, role_name)
+    report_outcome = rep.get("outcome") if rep is not None else None
+    worker_not_started = rf.get("worker_started") is False
+    has_tooling = _is_local_tooling_blocker(rep)
+    if (
+        mode == "write"
+        and report_outcome in {"blocked", "failed"}
+        and not has_tooling
+        and not worker_not_started
+    ):
+        return deny(
+            "write-role-blocked-unproven",
+            f"write role '{role_name}' ended {report_outcome!r} without proven non-start or local tooling blocker",
+            role=role_name,
+            outcome=report_outcome,
+        )
+
+    # 6. Open attention.
+    if batch.get("needs_attention") is True:
+        return deny(
+            "needs-attention",
+            f"batch has open needs_attention ({batch.get('attention_reason')})",
+            ambiguous=False,
+            attention_reason=batch.get("attention_reason"),
+        )
+
+    # 7. Dirty worktree check.
+    worktree = batch.get("worktree")
+    actual_head: str | None = None
+    if isinstance(worktree, str) and worktree.strip():
+        try:
+            actual_head = verify_clean_worktree(repo, worktree)
+        except CoordinatorError as exc:
+            return deny("dirty-worktree", exc.message, ambiguous=True)
+
+    # 8. Budget limits.
+    raw_contract = batch.get("flow_contract")
+    contract: Mapping[str, object] = raw_contract if isinstance(raw_contract, Mapping) else {}
+    raw_state = batch.get("flow_state")
+    state: Mapping[str, object] = raw_state if isinstance(raw_state, Mapping) else {}
+    raw_stages = contract.get("stages")
+    stages: Mapping[str, object] = raw_stages if isinstance(raw_stages, Mapping) else {}
+    stage_id = target_stage or current_stage_id(batch)
+    max_infra = (
+        core_config._attention_policy(cast(JsonObject, config))["max_infrastructure_retries"]
+        if isinstance(config, Mapping)
+        else 2
+    )
+    if _stage_retry_count(state, stage_id) >= max_infra and not (
+        report_outcome == "completed" and isinstance(stage_id, str)
+    ):
+        return deny(
+            "max-infrastructure-retries",
+            f"stage '{stage_id}' reached max_infrastructure_retries ({max_infra})",
+            ambiguous=False,
+            stage_id=stage_id,
+            max_infrastructure_retries=max_infra,
+        )
+    recorded = cast(list[JsonObject], batch.get("coordinator_decisions", []))
+    tooling_streak = operational_guards.tooling_retry_streak(recorded)
+    if has_tooling and tooling_streak >= operational_guards.MAX_CONSECUTIVE_TOOLING_RETRIES:
+        return deny(
+            "tooling-retry-limit",
+            f"consecutive tooling retries exhausted ({tooling_streak})",
+            ambiguous=False,
+            tooling_streak=tooling_streak,
+        )
+
+    # --- Confirmed safe cases ---
+
+    # Safe 1: Proven non-start on clean worktree at snapshot_commit.
+    if worker_not_started:
+        snap = dispatch.get("snapshot_commit")
+        if isinstance(snap, str) and actual_head is not None and actual_head != snap:
+            return deny(
+                "snapshot-head-mismatch",
+                f"worktree HEAD {actual_head} does not match snapshot_commit {snap}",
+                ambiguous=True,
+            )
+        return RetrySafetyVerdict(
+            safe=True,
+            ambiguous_external_action=False,
+            reason="worker-not-started",
+            details="runtime confirmed worker never started on a clean worktree",
+            evidence={"snapshot_commit": snap, "head": actual_head},
+        )
+
+    # Safe 2: Explicit graph transition on['changes_requested'] on clean completed report.
+    if report_outcome == "completed" and isinstance(stage_id, str) and stage_id in stages:
+        stage_def = stages[stage_id]
+        raw_on = stage_def.get("on") if isinstance(stage_def, Mapping) else None
+        on_map: Mapping[str, object] = raw_on if isinstance(raw_on, Mapping) else {}
+        next_target = on_map.get("changes_requested")
+        if isinstance(next_target, str) and next_target in stages:
+            raw_visits = state.get("visits")
+            visits: Mapping[str, object] = raw_visits if isinstance(raw_visits, Mapping) else {}
+            raw_used = visits.get(next_target, 0)
+            used = raw_used if isinstance(raw_used, int) and not isinstance(raw_used, bool) else 0
+            limit = effective_limit(cast(Mapping[str, object], stages[next_target]))
+            raw_total = state.get("total_transitions", 0)
+            total = (
+                raw_total if isinstance(raw_total, int) and not isinstance(raw_total, bool) else 0
+            )
+            budget = total_transition_budget(contract)
+            if used + 1 <= limit and total + 1 <= budget:
+                return RetrySafetyVerdict(
+                    safe=True,
+                    ambiguous_external_action=False,
+                    reason="explicit-changes-requested",
+                    details=f"explicit graph edge {stage_id}.on.changes_requested -> {next_target}",
+                    evidence={"from_stage": stage_id, "to_stage": next_target, "head": actual_head},
+                )
+            return deny(
+                "max-visits-exhausted",
+                f"transition {stage_id} -> {next_target} would exceed visit or transition budget",
+                ambiguous=False,
+                target=next_target,
+                visits=used,
+                max_visits=limit,
+            )
+
+    # Safe 3: Read-only role with confirmed idempotent operational reason.
+    if mode == "read-only":
+        if (
+            qa_stages.get("failed_stage") == "preparation"
+            and qa_stages.get("code_checks_started") == "not_started"
+            and diag_category == "infrastructure"
+        ):
+            return RetrySafetyVerdict(
+                safe=True,
+                ambiguous_external_action=False,
+                reason="read-only-preparation-infrastructure",
+                details="read-only role failed in infrastructure preparation before checks started",
+                evidence={"role": role_name, "failed_stage": "preparation"},
+            )
+        dispatch_id = dispatch.get("dispatch_id")
+        pressure = any(
+            isinstance(item, Mapping)
+            and item.get("dispatch_id") == dispatch_id
+            and item.get("level") == "critical"
+            for item in cast(list[object], batch.get("context_pressure", []))
+        )
+        if pressure:
+            return RetrySafetyVerdict(
+                safe=True,
+                ambiguous_external_action=False,
+                reason="read-only-context-pressure",
+                details="read-only role stopped under recorded critical context pressure",
+                evidence={"role": role_name, "dispatch_id": dispatch_id},
+            )
+        if has_tooling:
+            return RetrySafetyVerdict(
+                safe=True,
+                ambiguous_external_action=False,
+                reason="read-only-tooling-blocker",
+                details="read-only role reported a structured local tooling blocker",
+                evidence={"role": role_name},
+            )
+
+    # Safe 4: Write role with structured local non-network tooling blocker on clean commit.
+    if mode == "write" and has_tooling:
+        rep_commit = rep.get("commit_sha") if rep is not None else None
+        if isinstance(rep_commit, str) and actual_head is not None and actual_head != rep_commit:
+            return deny(
+                "report-commit-mismatch",
+                f"worktree HEAD {actual_head} does not match report commit {rep_commit}",
+                ambiguous=True,
+            )
+        return RetrySafetyVerdict(
+            safe=True,
+            ambiguous_external_action=False,
+            reason="write-local-tooling-blocker",
+            details="write role reported a structured local non-network tooling blocker on clean commit",
+            evidence={"role": role_name, "head": actual_head},
+        )
+
+    return deny(
+        "unproven-retry-safety",
+        "retry safety could not be confirmed from recorded facts",
+        ambiguous=True,
+        role=role_name,
+        outcome=report_outcome,
+    )
+
+
+def prepare_stage_retry(
+    batch: JsonObject,
+    *,
+    moment: str,
+    approver: str,
+    note: str | None = None,
+    reason: str | None = None,
+    max_retries: int | None = None,
+    dispatch_id: str | None = None,
+    gate_kind: str = "recovery",
+    gate_name: str = "resume-stop",
+    decision: str = "resume-stop",
+    candidate_commit: str | None = None,
+    identity_kind: str | None = None,
+) -> JsonObject:
+    """Re-open the current flow stage for retry without altering monotonic `visits`."""
+    contract = cast(JsonObject, batch["flow_contract"])
+    state = cast(JsonObject, batch["flow_state"])
+    stages = cast(dict[str, JsonObject], contract["stages"])
+    stage_id = cast(str | None, state.get("current_stage"))
+    if not isinstance(stage_id, str) or stage_id not in stages:
+        raise CoordinatorError(
+            "flow batch has no active current_stage to retry",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    retries = cast(dict[str, int], state.setdefault("stage_retries", {}))
+    current_retries = _stage_retry_count(state, stage_id)
+    limit = flows.MAX_VISITS if max_retries is None else max_retries
+    if current_retries + 1 > limit:
+        raise CoordinatorError(
+            f"cannot retry flow stage {stage_id!r}: stage retry budget exhausted "
+            f"({current_retries}/{limit})",
+            remedy="resolve the underlying failure or abandon the batch",
+        )
+    new_count = current_retries + 1
+    retries[stage_id] = new_count
+    prev_details = state.get("halt_details")
+    resolved_reason = reason
+    if not resolved_reason and isinstance(prev_details, dict):
+        raw_reason = prev_details.get("reason")
+        if isinstance(raw_reason, str) and raw_reason.strip():
+            resolved_reason = raw_reason.strip()
+    state["status"] = "running"
+    state["halt_reason"] = None
+    state["halt_details"] = None
+    batch["state"] = "awaiting-approval"
+    batch["next_action"] = stage_next_action(batch)
+    batch.pop("required_next_role", None)
+    visit = _stage_visit(state, stage_id)
+    ctx = build_decision_context(
+        batch,
+        decision=decision,
+        gate_kind=gate_kind,
+        gate_name=gate_name,
+        stage_id=stage_id,
+        visit=visit,
+        outcome="stage_retry",
+        timestamp=moment,
+        identity_kind=_identity_kind(approver, identity_kind),
+        identity_name=approver,
+        dispatch_id=dispatch_id,
+        to_stage=stage_id,
+        stage_retry=new_count,
+        candidate_commit=candidate_commit,
+        reason=resolved_reason,
+        note=note,
+    )
+    entry: JsonObject = {
+        "from_stage": stage_id,
+        "outcome": "stage_retry",
+        "target": stage_id,
+        "dispatch_id": dispatch_id,
+        "at": moment,
+        "approved_by": approver,
+        **ctx,
+    }
+    cast(list[JsonObject], state.setdefault("history", [])).append(entry)
+    return {
+        "status": state["status"],
+        "current_stage": stage_id,
+        "stage_retry": new_count,
+        "next_action": batch.get("next_action"),
+        "flow_decision": ctx,
+    }
+
+
 def prepare_rewind(
-    batch: JsonObject, target: str, *, moment: str, approver: str | None = None
+    batch: JsonObject,
+    target: str,
+    *,
+    moment: str,
+    approver: str | None = None,
+    note: str | None = None,
+    reason: str | None = None,
+    candidate_commit: str | None = None,
 ) -> str:
     """Rewind a flow batch to an already-reached stage without resetting monotonic visit counts."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -951,19 +2027,39 @@ def prepare_rewind(
             f"cannot rewind flow batch: total transition budget exhausted ({current_total}/{budget})",
             remedy="abandon the batch and plan a new run",
         )
-    prev_stage = state.get("current_stage")
+    prev_stage = cast(str | None, state.get("current_stage"))
     state["status"] = "running"
     state["current_stage"] = target
     visits[target] = used + 1
     state["total_transitions"] = current_total + 1
     state["halt_reason"] = None
     state["halt_details"] = None
+    actor_name = approver if approver is not None else "policy:flow"
+    ctx = build_decision_context(
+        batch,
+        decision="rewind",
+        gate_kind="recovery",
+        gate_name="rewind",
+        stage_id=prev_stage,
+        visit=used + 1,
+        outcome="rewind",
+        timestamp=moment,
+        identity_kind=_identity_kind(actor_name),
+        identity_name=actor_name,
+        dispatch_id=None,
+        to_stage=target,
+        stage_retry=_stage_retry_count(state, target),
+        candidate_commit=candidate_commit,
+        reason=reason,
+        note=note,
+    )
     entry: JsonObject = {
         "from_stage": prev_stage,
         "outcome": "rewind",
         "target": target,
         "dispatch_id": None,
         "at": moment,
+        **ctx,
     }
     if approver is not None:
         entry["approved_by"] = approver
@@ -983,11 +2079,21 @@ def lifecycle_summary(batch: Mapping[str, object]) -> JsonObject | None:
         return None
     contract = cast(Mapping[str, object], batch["flow_contract"])
     state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    halt_details = state.get("halt_details")
+    blocked_reason = (
+        halt_details.get("reason")
+        if isinstance(halt_details, dict) and isinstance(halt_details.get("reason"), str)
+        else None
+    )
+    stage_retries = state.get("stage_retries")
     return {
         "flow_name": contract.get("flow_name"),
         "status": state.get("status"),
         "current_stage": state.get("current_stage"),
         "halt_reason": state.get("halt_reason"),
+        "blocked_reason": blocked_reason,
+        "candidate_commit": state.get("candidate_commit"),
+        "stage_retries": dict(stage_retries) if isinstance(stage_retries, dict) else {},
         "total_transitions": state.get("total_transitions"),
     }
 

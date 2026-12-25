@@ -955,6 +955,8 @@ AUTO_STOP_REASONS = {
         "review-deferred-evidence",
         "flow.human-approval",
         "flow.halted",
+        "flow.blocked",
+        "flow.retry-unsafe",
         "cause-confirmation-required",
     ),
 }

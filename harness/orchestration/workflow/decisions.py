@@ -253,6 +253,11 @@ def decision_packet(args: argparse.Namespace) -> JsonObject:
             ]
             entry = pending[0] if len(pending) == 1 else None
         if entry is None:
+            from harness.orchestration.workflow import flow_execution
+
+            flow_packet = flow_execution.gate_decision_packet(batch)
+            if flow_packet is not None:
+                return _hold_options(flow_packet, batch, held)
             next_packet: JsonObject = {
                 "batch_id": batch["batch_id"],
                 "ticket": batch["ticket"],
@@ -1852,6 +1857,41 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             )
         policy_auto_accept = getattr(args, "_policy_auto_accept", False)
         policy_retry = getattr(args, "_policy_infrastructure_retry", False)
+        if is_flow and args.decision == "retry" and (auto_inputs is not None or policy_retry):
+            verdict = flow_execution.assess_retry_safety(
+                repo,
+                root,
+                batch,
+                dispatch,
+                status=_load_dispatch_status(root, dispatch["dispatch_id"]),
+                report=report,
+                config=config,
+            )
+            if not verdict.safe:
+                if auto_inputs is not None:
+                    return auto_policy.persist_stop(
+                        ledger,
+                        repo,
+                        root,
+                        config,
+                        batch,
+                        auto_policy.Stop(
+                            "no-automatic-route",
+                            "flow.retry-unsafe"
+                            if verdict.ambiguous_external_action
+                            or report.get("outcome") != "blocked"
+                            else "flow.blocked",
+                            {
+                                "dispatch_id": dispatch["dispatch_id"],
+                                "verdict": verdict.to_dict(),
+                            },
+                        ),
+                        detected_by="batch auto-decide",
+                    )
+                raise CoordinatorError(
+                    f"policy retry refused for flow stage ({verdict.reason}): {verdict.details}",
+                    remedy="resolve the blocker or ambiguous external outcome manually before retrying",
+                )
         # Set only by the policy auto-accept branch below, which names the accepting policy.
         accepted_policy: str | None = None
         if auto_inputs is not None:
@@ -1869,13 +1909,14 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     remedy="use an explicit coordinator decision",
                 )
             readiness = authorize(repo, root, batch, dispatch, report)
-            if routing is None:
+            if routing is None and not is_flow:
                 raise CoordinatorError(
                     "a policy infrastructure retry has no retry routing record",
                     remedy=INTERNAL_INVARIANT_REMEDY,
                 )
-            routing["infrastructure_readiness"] = readiness
-            routing["source_report_sha256"] = pending[0]["report_sha256"]
+            if routing is not None:
+                routing["infrastructure_readiness"] = readiness
+                routing["source_report_sha256"] = pending[0]["report_sha256"]
             approval = {
                 "approved_by": "policy:infrastructure-retry",
                 "approved_at": utils._now(),
@@ -1998,23 +2039,113 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         if routing is not None:
             decision_entry["next_role"] = routing["next_role"]
         batch.setdefault("coordinator_decisions", []).append(decision_entry)
+        flow_decision: JsonObject | None = None
         if is_flow:
             if args.decision == "abandon":
                 batch.pop("next_action", None)
                 batch.pop("required_next_role", None)
                 batch["state"] = "abandoned"
             else:
-                outcome = flow_execution.decision_to_outcome(
-                    "accept-conditional" if conditional else args.decision
+                effective_decision = "accept-conditional" if conditional else args.decision
+                outcome = flow_execution.resolve_role_report_outcome(
+                    batch, dispatch, report, effective_decision
                 )
-                if outcome is not None:
-                    flow_execution.advance(
+                blocker_reason = (
+                    flow_execution.extract_blocker_reason(report, note=decision["note"])
+                    if outcome in {"blocked", "stage_retry"}
+                    else None
+                )
+                gate_meta: JsonObject = {
+                    "kind": "role-report",
+                    "name": str(report.get("role") or dispatch.get("role") or stage),
+                }
+                if outcome == "stage_retry":
+                    adv = flow_execution.prepare_stage_retry(
+                        batch,
+                        moment=decision["approved_at"],
+                        approver=decision["approved_by"],
+                        note=decision["note"],
+                        reason=blocker_reason,
+                        dispatch_id=pending[0]["dispatch_id"],
+                        gate_kind=str(gate_meta["kind"]),
+                        gate_name=str(gate_meta["name"]),
+                        decision=decision["decision"],
+                        candidate_commit=cast(str | None, dispatch.get("candidate_commit")),
+                        identity_kind=approver["kind"],
+                    )
+                    flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
+                elif outcome is not None:
+                    bound_candidate = cast(str | None, dispatch.get("candidate_commit"))
+                    if outcome == "completed" and isinstance(batch.get("worktree"), str):
+                        role_name = str(report.get("role") or dispatch.get("role") or stage)
+                        if flow_execution._role_mode(batch, role_name) == "write" and isinstance(
+                            report.get("commit_sha"), str
+                        ):
+                            commit_sha = _candidate_commit(repo, report["commit_sha"])
+                            flow_execution.verify_clean_worktree(
+                                repo, batch["worktree"], expected_commit=commit_sha
+                            )
+                            flow_execution.bind_candidate(
+                                batch,
+                                commit_sha,
+                                superseded_at=decision["approved_at"],
+                                reason="write-candidate-updated",
+                            )
+                            bound_candidate = commit_sha
+                        elif role_name in {"code-review", "qa", "verification"}:
+                            head = flow_execution.require_clean_delivery_state(repo, batch)
+                            if isinstance(bound_candidate, str) and bound_candidate != head:
+                                raise CoordinatorError(
+                                    f"dispatch candidate_commit {bound_candidate} does not match "
+                                    f"clean worktree HEAD {head}",
+                                    remedy="re-run the delivery gate on the current candidate commit",
+                                )
+                            flow_state = cast(JsonObject, batch["flow_state"])
+                            cur_stage = str(flow_state.get("current_stage") or stage)
+                            flow_execution.record_delivery_evidence(
+                                batch,
+                                stage_id=cur_stage,
+                                visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                kind="role",
+                                role_or_gate=role_name,
+                                candidate_commit=head,
+                                dispatch_id=pending[0]["dispatch_id"],
+                                report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                outcome="accepted",
+                                approved_by=decision["approved_by"],
+                                approved_at=decision["approved_at"],
+                            )
+                            bound_candidate = head
+                    failure_info = report.get("failure")
+                    failure_domain = (
+                        failure_info.get("domain")
+                        if isinstance(failure_info, dict)
+                        and isinstance(failure_info.get("domain"), str)
+                        else None
+                    )
+                    adv = flow_execution.advance(
                         batch,
                         outcome=outcome,
                         dispatch_id=pending[0]["dispatch_id"],
                         moment=decision["approved_at"],
                         approver=decision["approved_by"],
+                        reason=blocker_reason,
+                        note=decision["note"],
+                        gate=gate_meta,
+                        decision=decision["decision"],
+                        candidate_commit=bound_candidate,
+                        identity_kind=approver["kind"],
+                        report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                        failure_domain=failure_domain,
+                        repo=repo,
                     )
+                    flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
+                if flow_decision is not None:
+                    decision_entry["gate"] = flow_decision["gate"]
+                    decision_entry["timestamp"] = flow_decision["timestamp"]
+                    decision_entry["identity"] = flow_decision["identity"]
+                    decision_entry["run_context"] = flow_decision["run_context"]
+                    decision_entry["reason"] = flow_decision["reason"]
                 if auto_inputs is not None:
                     flow_stop = flow_execution.auto_stop_for_flow(batch)
                     if flow_stop is not None:
@@ -2149,7 +2280,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
             BatchRecord.from_dict(batch),
             decision=event_audit(batch["recovery_events"][-1])
             if batch.get("state") == "paused"
-            else _decision_audit(pending[0], decision, approver),
+            else _decision_audit(pending[0], decision, approver, flow_decision=flow_decision),
         )
         _move_bugfix_stage_after(ledger, batch, dispatch, report, decision, routing)
         if args.decision == "abandon":
@@ -2267,7 +2398,11 @@ def _move_bugfix_stage_after(
 
 
 def _decision_audit(
-    entry: JsonObject, decision: JsonObject, approver: JsonObject
+    entry: JsonObject,
+    decision: JsonObject,
+    approver: JsonObject,
+    *,
+    flow_decision: JsonObject | None = None,
 ) -> JsonObject:
     """The ``decision`` detail stored on the batch transition audit record (no I/O).
 
@@ -2276,7 +2411,7 @@ def _decision_audit(
     is ``{"kind": "policy" | "human", "name": ...}``, set by the path that approved the decision.
     """
     routing = decision.get("routing")
-    return {
+    audit: JsonObject = {
         "dispatch_id": entry["dispatch_id"],
         "decision": decision["decision"],
         "route": _require_route(routing["route"])
@@ -2290,6 +2425,14 @@ def _decision_audit(
         "approver": approver,
         "approved_at": decision["approved_at"],
     }
+    if flow_decision is not None:
+        audit["gate"] = flow_decision["gate"]
+        audit["timestamp"] = flow_decision["timestamp"]
+        audit["identity"] = flow_decision["identity"]
+        audit["run_context"] = flow_decision["run_context"]
+        audit["reason"] = flow_decision["reason"]
+        audit["note"] = flow_decision["note"]
+    return audit
 
 
 def _approver_source(approved_by: object) -> str:

@@ -1041,6 +1041,121 @@ pub fn flow_contract_immutable(before: &Object, after: &Object) -> Check {
     Ok(())
 }
 
+const FLOW_HALT_REASONS: [&str; 5] = [
+    "max_visits_exhausted",
+    "terminal_halt",
+    "unmapped_outcome",
+    "blocked_awaiting_resolution",
+    "ambiguous_external_outcome",
+];
+
+fn check_monotonic_u64_map(
+    label: &str,
+    old_map: Option<&Map<String, Value>>,
+    new_map: &Map<String, Value>,
+    min_value: u64,
+) -> Check {
+    for (stage, val) in new_map {
+        let Some(num) = val.as_u64() else {
+            return fail(format!(
+                "batch flow_state {label}.{stage} must be an integer"
+            ));
+        };
+        if num < min_value {
+            return fail(format!(
+                "batch flow_state {label}.{stage} must be >= {min_value}"
+            ));
+        }
+        if let Some(prev) = old_map.and_then(|m| m.get(stage)).and_then(Value::as_u64)
+            && num < prev
+        {
+            return fail(format!(
+                "batch flow_state {label}.{stage} cannot decrease ({prev} -> {num})"
+            ));
+        }
+    }
+    if let Some(prev_map) = old_map {
+        for stage in prev_map.keys() {
+            if !new_map.contains_key(stage) {
+                return fail(format!(
+                    "batch flow_state {label}.{stage} cannot be removed"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Enforce invariants on `batch.flow_state` across replacements (issue #1169).
+pub fn flow_state_invariants(before: &Object, after: &Object) -> Check {
+    let Some(new_val) = after.get("flow_state") else {
+        return Ok(());
+    };
+    let Some(new_state) = new_val.as_object() else {
+        return fail("batch flow_state must be an object");
+    };
+    let old_state = before.get("flow_state").and_then(Value::as_object);
+
+    let halt_reason = field(new_state, "halt_reason");
+    if !halt_reason.is_null() {
+        let valid = halt_reason
+            .as_str()
+            .is_some_and(|r| FLOW_HALT_REASONS.contains(&r));
+        if !valid {
+            return fail(format!(
+                "batch flow_state has invalid halt_reason {}",
+                python_repr(halt_reason)
+            ));
+        }
+    }
+
+    if let Some(new_visits) = new_state.get("visits").and_then(Value::as_object) {
+        let old_visits = old_state
+            .and_then(|s| s.get("visits"))
+            .and_then(Value::as_object);
+        check_monotonic_u64_map("visits", old_visits, new_visits, 1)?;
+    }
+    if let Some(new_retries) = new_state.get("stage_retries").and_then(Value::as_object) {
+        let old_retries = old_state
+            .and_then(|s| s.get("stage_retries"))
+            .and_then(Value::as_object);
+        check_monotonic_u64_map("stage_retries", old_retries, new_retries, 0)?;
+    }
+
+    let pinned_candidate = new_state.get("candidate_commit").and_then(Value::as_str);
+    if let Some(Value::Array(evidence)) = new_state.get("delivery_evidence") {
+        for entry in evidence {
+            let Some(obj) = entry.as_object() else {
+                return fail("batch flow_state delivery_evidence entries must be objects");
+            };
+            if let Some(expected) = pinned_candidate
+                && obj.get("candidate_commit").and_then(Value::as_str) != Some(expected)
+            {
+                return fail(
+                    "batch flow_state delivery_evidence candidate_commit does not match pinned candidate_commit",
+                );
+            }
+        }
+    }
+
+    for key in ["history", "superseded_delivery_evidence"] {
+        let old_list = old_state
+            .and_then(|s| s.get(key))
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let new_list = new_state
+            .get(key)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        if new_list.len() < old_list.len() || new_list[..old_list.len()] != *old_list {
+            return fail(format!(
+                "batch flow_state {key} is append-only: earlier entries changed or vanished"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A replaced batch keeps every scope extension it had, in order: the list only grows.
 pub fn scope_extensions_append_only(before: &Object, after: &Object) -> Check {
     let old = list(before, "scope_extensions")?;

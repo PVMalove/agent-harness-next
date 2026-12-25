@@ -1051,6 +1051,9 @@ impl Applying<'_> {
                     // Issue #1168: a batch's flow_contract is pinned once and never mutated.
                     crate::policy::flow_contract_immutable(&stored.record, &record)
                         .map_err(|problem| invariant(format!("{path}: {problem}")))?;
+                    // Issue #1169: enforce flow_state monotonicity, append-only logs, and candidate binding.
+                    crate::policy::flow_state_invariants(&stored.record, &record)
+                        .map_err(|problem| invariant(format!("{path}: {problem}")))?;
                     // ADR 0052, section 1: a bugfix stage moves only with its decision.
                     let decision = match &item.mutation.kind {
                         MutationKind::Replace { decision, .. } => decision.as_ref(),

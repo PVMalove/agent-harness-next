@@ -924,6 +924,22 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
                     "blocked flow batch has no resumable stage",
                     remedy="inspect flow_state before choosing a recovery path",
                 )
+            if operator is None:
+                verdict = flow_execution.assess_retry_safety(
+                    repo,
+                    root,
+                    batch,
+                    _load_dispatch(root, latest["dispatch_id"]),
+                    status=status,
+                    config=core_config._config(repo),
+                )
+                if not verdict.safe:
+                    raise CoordinatorError(
+                        f"automatic operational recovery refused for flow batch ({verdict.reason}): "
+                        f"{verdict.details}",
+                        remedy="stop or verify the worker outcome, then pass explicit human "
+                        "--approved-by, --approved-at and --note",
+                    )
         else:
             if not isinstance(next_action, str):
                 if (
@@ -977,18 +993,43 @@ def resume_batch(args: argparse.Namespace) -> JsonObject:
             )
         batch["next_action"] = next_action
         batch["state"] = "awaiting-approval"
-        batch.setdefault("coordinator_decisions", []).append(
-            {
-                "decision": "resume",
-                "dispatch_id": latest["dispatch_id"],
-                "approved_by": operator["approved_by"]
-                if operator
-                else "policy:operational-recovery",
-                "approved_at": operator["approved_at"] if operator else moment,
-                "note": reason,
-                "next_role": next_action,
-            }
-        )
+        resume_entry: JsonObject = {
+            "decision": "resume",
+            "dispatch_id": latest["dispatch_id"],
+            "approved_by": operator["approved_by"]
+            if operator
+            else "policy:operational-recovery",
+            "approved_at": operator["approved_at"] if operator else moment,
+            "note": reason,
+            "next_role": next_action,
+        }
+        if flow_execution.has_flow(batch):
+            stage_id = flow_execution.current_stage_id(batch)
+            ctx = flow_execution.build_decision_context(
+                batch,
+                decision="resume",
+                gate_kind="recovery",
+                gate_name="resume",
+                stage_id=stage_id,
+                visit=flow_execution._stage_visit(batch.get("flow_state") or {}, stage_id),
+                outcome="stage_retry",
+                timestamp=resume_entry["approved_at"],
+                identity_kind="human" if operator else "policy",
+                identity_name=resume_entry["approved_by"],
+                dispatch_id=latest["dispatch_id"],
+                to_stage=stage_id,
+                stage_retry=flow_execution._stage_retry_count(
+                    batch.get("flow_state") or {}, stage_id
+                ),
+                reason=reason,
+                note=reason,
+            )
+            resume_entry["gate"] = ctx["gate"]
+            resume_entry["timestamp"] = ctx["timestamp"]
+            resume_entry["identity"] = ctx["identity"]
+            resume_entry["run_context"] = ctx["run_context"]
+            resume_entry["reason"] = ctx["reason"]
+        batch.setdefault("coordinator_decisions", []).append(resume_entry)
         _replace_record(ledger, BatchRecord.from_dict(batch))
     return {
         "batch_id": batch["batch_id"],
