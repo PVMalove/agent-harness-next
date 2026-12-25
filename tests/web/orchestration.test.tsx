@@ -304,6 +304,10 @@ describe("the Orchestration route", () => {
     const recheck = within(document.querySelector('#view-actions [data-action="recheck"]') as HTMLElement).getByRole("button");
     act(() => fireEvent.click(recheck));
     expect(socket.sent.filter((body) => body.type === "container_route.view")).toHaveLength(2);
+    // Clicking a QA container explicitly previews the container route for role `qa`.
+    act(() => fireEvent.click(within(rows[0] as HTMLElement).getByRole("button")));
+    const qaRoute = answer(socket, "container_route.view", ROUTE);
+    expect(qaRoute).toMatchObject({ batch: "b-887", role: "qa", runtime: "" });
     expect(socket.sent.filter((body) => body.type === "job.start")).toEqual([]);
   });
 

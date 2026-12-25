@@ -355,6 +355,14 @@ class RuntimeQaPolicy:
             )
             combined = sanitise(stdout + ("\n" if stdout and stderr else "") + stderr)
             run.outputs.append(format_command_log(sanitise(text), code, combined))
+            raw_duration = record.get("duration_ms")
+            duration_ms = (
+                raw_duration
+                if isinstance(raw_duration, int)
+                and not isinstance(raw_duration, bool)
+                and raw_duration >= 0
+                else 0
+            )
             checks.append(
                 {
                     "command": text,
@@ -373,7 +381,7 @@ class RuntimeQaPolicy:
                     output=combined,
                     stdout=sanitise(stdout),
                     stderr=sanitise(stderr),
-                    duration_ms=int(cast(int, record.get("duration_ms", 0))),
+                    duration_ms=duration_ms,
                     failed_nodeids=junit_failures(junit, checkout)
                     if code != 0 and isinstance(junit, str)
                     else (),

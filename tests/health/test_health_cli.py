@@ -366,3 +366,62 @@ def test_health_names_the_sources_the_runtime_store_keeps_out_of_the_index(
     assert index["status"] == "ok"
     assert "ledger, qa_finding" in index["message"]
     assert "runtime store" in index["message"]
+
+
+def test_cmd_health_check_requires_fix_and_rejects_manual_or_unknown_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--check validates against --fix, --hook, --online, and FIXERS whitelist."""
+    _init_repo(tmp_path)
+    parser = CLI["parser"]()
+
+    parsed = parser.parse_args(
+        ["health", str(tmp_path), "--fix", "--check", "files.skill_registry", "--json"]
+    )
+    assert parsed.checks == ["files.skill_registry"]
+
+    assert (
+        CLI["cmd_health"](
+            SimpleNamespace(
+                repo=str(tmp_path), json=True, fix=False, online=False, checks=["files.skill_registry"]
+            )
+        )
+        == 2
+    )
+    assert "--fix" in capsys.readouterr().err
+
+    assert (
+        CLI["cmd_health"](
+            SimpleNamespace(
+                repo=str(tmp_path), json=True, fix=True, online=False, checks=["hooks.policy"]
+            )
+        )
+        == 2
+    )
+    assert "hooks.policy" in capsys.readouterr().err
+
+    assert (
+        CLI["cmd_health"](
+            SimpleNamespace(
+                repo=str(tmp_path), json=True, fix=True, online=False, checks=["tracker.labels"]
+            )
+        )
+        == 2
+    )
+    assert "--online" in capsys.readouterr().err
+
+    assert (
+        CLI["cmd_health"](
+            SimpleNamespace(
+                repo=str(tmp_path),
+                json=True,
+                fix=True,
+                online=False,
+                hook="hooks.policy",
+                checks=["files.skill_registry"],
+            )
+        )
+        == 2
+    )
+    assert "--hook" in capsys.readouterr().err
+

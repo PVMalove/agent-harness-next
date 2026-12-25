@@ -126,6 +126,7 @@ export interface UnifiedReportModel {
   developerCommits: DeveloperCommitEntry[] | null;
   changedFiles: string[] | null;
   checks: CheckItem[] | null;
+  totalDurationSeconds: number | null;
   checkedItems: CheckedItem[] | null;
   findings: ReviewFindingItem[] | null;
   commitPlan: CommitPlanEntry[];
@@ -238,6 +239,17 @@ export function parseStructuredChecks(report: ReportBody | null): CheckItem[] | 
   if (!report) return null;
   const qaStagesObj = isRecord(report.qa_stages) ? report.qa_stages : null;
   if (qaStagesObj && Array.isArray(qaStagesObj.stages)) {
+    const checkDurations = new Map<string, number>();
+    if (Array.isArray(report.checks_run)) {
+      for (const raw of report.checks_run) {
+        if (!isRecord(raw)) continue;
+        const command = asString(raw.command).trim();
+        const duration = asNonNegativeNumber(raw.duration_seconds);
+        if (command && duration !== null && !checkDurations.has(command)) {
+          checkDurations.set(command, duration);
+        }
+      }
+    }
     const items: CheckItem[] = [];
     for (const raw of qaStagesObj.stages) {
       if (!isRecord(raw)) continue;
@@ -245,12 +257,13 @@ export function parseStructuredChecks(report: ReportBody | null): CheckItem[] | 
       if (!command) continue;
       const result = parseCheckResult(raw.result);
       const exitCode = typeof raw.exit_code === "number" && Number.isInteger(raw.exit_code) ? raw.exit_code : null;
+      const durationSeconds = asNonNegativeNumber(raw.duration_seconds) ?? checkDurations.get(command) ?? null;
       items.push({
         command,
         result,
         evidence: asString(raw.diagnostics || raw.evidence).trim(),
         exitCode,
-        durationSeconds: asNonNegativeNumber(raw.duration_seconds),
+        durationSeconds,
         notRunReason: result === "not_run" ? asString(raw.not_run_reason).trim() : "",
         stage: asString(raw.stage).trim(),
       });
@@ -511,9 +524,37 @@ function parseQaDiagnosis(report: ReportBody | null): QaDiagnosisInfo | null {
   return { category, basis, signals };
 }
 
+export function sumCheckDurations(checks: readonly CheckItem[] | null): number | null {
+  if (!checks || checks.length === 0) return null;
+  let total = 0;
+  let count = 0;
+  for (const check of checks) {
+    if (check.durationSeconds !== null) {
+      total += check.durationSeconds;
+      count += 1;
+    }
+  }
+  return count > 0 ? total : null;
+}
+
+function sessionDurationSeconds(
+  session: Partial<Pick<RosterDispatch, "started_at" | "last_event_at">> | null | undefined,
+): number | null {
+  if (!session?.started_at || !session?.last_event_at) return null;
+  const start = Date.parse(session.started_at);
+  const end = Date.parse(session.last_event_at);
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
+  return (end - start) / 1000;
+}
+
 export function formatDurationSeconds(seconds: number): string {
   if (seconds < 1) return `${seconds.toFixed(1)} с`;
   if (seconds < 60) return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} с`;
+  if (seconds >= 3600) {
+    const hours = Math.floor(seconds / 3600);
+    const mins = Math.round((seconds - hours * 3600) / 60);
+    return mins > 0 ? `${hours} ч ${mins} мин` : `${hours} ч`;
+  }
   const mins = Math.floor(seconds / 60);
   const secs = Math.round(seconds - mins * 60);
   return secs > 0 ? `${mins} мин ${secs} с` : `${mins} мин`;
@@ -525,7 +566,7 @@ export function parseUnifiedReport(
   report: ReportBody | null,
   options: {
     commits?: BatchCommits | null;
-    session?: Pick<RosterDispatch, "dispatch_id" | "branch"> | null;
+    session?: (Pick<RosterDispatch, "dispatch_id" | "branch"> & Partial<Pick<RosterDispatch, "started_at" | "last_event_at">>) | null;
     prUrl?: string;
     prState?: string | null;
   } = {},
@@ -611,6 +652,7 @@ export function parseUnifiedReport(
     developerCommits,
     changedFiles,
     checks,
+    totalDurationSeconds: sumCheckDurations(checks) ?? sessionDurationSeconds(options.session),
     checkedItems,
     findings,
     commitPlan,

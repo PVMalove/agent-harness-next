@@ -128,8 +128,10 @@ function parseDispatch(value: unknown): RosterDispatch | null {
     "last_event_at",
     "runtime",
   ];
-  if (Object.keys(value).length !== fields.length + 6 || typeof value.silent !== "boolean") return null;
+  const hasDecision = "decision" in value;
+  if (Object.keys(value).length !== fields.length + 6 + (hasDecision ? 1 : 0) || typeof value.silent !== "boolean") return null;
   if (typeof value.batch_deletable !== "boolean") return null;
+  if (hasDecision && !isOptionalText(value.decision)) return null;
   const commits = value.commits;
   if (!(commits === null || (Number.isInteger(commits) && (commits as number) >= 0))) return null;
   if (!(value.observation === null || isObservation(value.observation))) return null;

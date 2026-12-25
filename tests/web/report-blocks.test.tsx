@@ -168,7 +168,7 @@ describe("Unified ReportBlock UI", () => {
 
     const checksFold = container.querySelector('details[data-report-section="checks"]') as HTMLDetailsElement;
     expect(checksFold.open).toBe(false);
-    expect(checksFold.querySelector(".ds-aa-fold-meta")!.textContent).toBe("1 пройдено · 1 не запускалась");
+    expect(checksFold.querySelector(".ds-aa-fold-meta")!.textContent).toBe("1 пройдено · 1 не запускалась · 7.6 с");
     expect(checksFold.textContent).toContain("7.6 с");
     expect(checksFold.textContent).toContain("offline");
 
@@ -182,7 +182,7 @@ describe("Unified ReportBlock UI", () => {
     expect(findingsFold.querySelector(".ds-aa-floc")!.textContent).toBe("src/Tab.tsx:149");
   });
 
-  test("auto-opens blockers, failed checks, and blocker findings immediately", () => {
+  test("keeps blockers, failed checks, and blocker findings collapsed by default across all roles", () => {
     const report = {
       role: "code-review",
       outcome: "failed",
@@ -205,12 +205,12 @@ describe("Unified ReportBlock UI", () => {
     };
 
     const { container } = renderWithLang(<ReportBlock role="code-review" report={report} />);
-    expect(container.querySelector('[data-status-expanded="risks"]')!.textContent).toContain("Potential regression");
-    expect(container.querySelector('[data-status-expanded="blockers"]')!.textContent).toContain("CI red");
-    expect(container.querySelector('[data-status-expanded="prohibited"]')!.textContent).toContain("Edited locked vendor file");
-    expect((container.querySelector('details[data-report-section="checks"]') as HTMLDetailsElement).open).toBe(true);
-    expect((container.querySelector('details[data-check-result="fail"]') as HTMLDetailsElement).open).toBe(true);
-    expect((container.querySelector('details[data-report-section="findings"]') as HTMLDetailsElement).open).toBe(true);
+    const details = [...container.querySelectorAll("details")] as HTMLDetailsElement[];
+    expect(details.length).toBeGreaterThan(0);
+    expect(details.every((el) => !el.open)).toBe(true);
+    expect(container.querySelector('details[data-status-expanded="risks"]')!.textContent).toContain("Potential regression");
+    expect(container.querySelector('details[data-status-expanded="blockers"]')!.textContent).toContain("CI red");
+    expect(container.querySelector('details[data-status-expanded="prohibited"]')!.textContent).toContain("Edited locked vendor file");
   });
 
   test("handles legacy reports without new optional fields and separates нет данных from нет замечаний", () => {
@@ -247,7 +247,7 @@ describe("Unified ReportBlock UI", () => {
     expect(model.findings).toBeNull();
   });
 
-  test("renders role-tailored Architect, Developer, and QA layouts with open primary blocks and no raw text", () => {
+  test("renders role-tailored Architect, Developer, and QA layouts with all blocks collapsed by default and QA test durations", () => {
     const arch = renderWithLang(
       <ReportBlock
         role="architect"
@@ -269,9 +269,10 @@ describe("Unified ReportBlock UI", () => {
       />,
     );
     expect(arch.container.textContent).not.toContain("ARCH-RAW-HIDDEN");
-    expect((arch.container.querySelector('details[data-commit-plan="true"]') as HTMLDetailsElement).open).toBe(true);
+    expect([...arch.container.querySelectorAll("details")].every((el) => !(el as HTMLDetailsElement).open)).toBe(true);
+    expect(arch.container.querySelector('details[data-commit-plan="true"]')).not.toBeNull();
     expect(arch.container.querySelector('details[data-report-section="boundaries"]')).not.toBeNull();
-    expect((arch.container.querySelector('details[data-report-section="risks"]') as HTMLDetailsElement).open).toBe(true);
+    expect(arch.container.querySelector('details[data-report-section="risks"]')).not.toBeNull();
 
     const dev = renderWithLang(
       <ReportBlock
@@ -309,8 +310,9 @@ describe("Unified ReportBlock UI", () => {
       />,
     );
     expect(dev.container.textContent).not.toContain("DEV-RAW-HIDDEN");
+    expect([...dev.container.querySelectorAll("details")].every((el) => !(el as HTMLDetailsElement).open)).toBe(true);
     const devCommits = dev.container.querySelector('details[data-report-section="commits"]') as HTMLDetailsElement;
-    expect(devCommits.open).toBe(true);
+    expect(devCommits.open).toBe(false);
     expect(devCommits.querySelector(".ds-aa-fold-meta")!.textContent).toContain("+60 −4");
     expect(devCommits.querySelector(".ds-aa-rln-count")!.textContent).toBe("Файлов: 2");
     expect(devCommits.querySelector(".ds-aa-add")!.textContent).toBe("+60");
@@ -347,8 +349,10 @@ describe("Unified ReportBlock UI", () => {
       />,
     );
     expect(qa.container.textContent).not.toContain("QA-RAW-HIDDEN");
-    expect((qa.container.querySelector('details[data-report-section="failed-checks"]') as HTMLDetailsElement).open).toBe(true);
-    expect((qa.container.querySelector('details[data-report-section="checks"]') as HTMLDetailsElement).open).toBe(false);
+    expect([...qa.container.querySelectorAll("details")].every((el) => !(el as HTMLDetailsElement).open)).toBe(true);
+    expect(qa.container.querySelector('[data-report-badge="duration"]')!.textContent).toBe("время: 15 с");
+    expect(qa.container.querySelector('details[data-report-section="failed-checks"] .ds-aa-fold-meta')!.textContent).toBe("1 · 12 с");
+    expect(qa.container.querySelector('details[data-report-section="checks"] .ds-aa-fold-meta')!.textContent).toBe("1 · 3 с");
     expect(qa.container.querySelector('details[data-report-section="not-run-checks"]')!.textContent).toContain("gate stopped");
     expect(qa.container.querySelector('[data-qa-diagnosis="true"]')!.textContent).toContain("Playwright focus assertion failed");
   });

@@ -67,6 +67,25 @@ function HookPolicyRow({ facts }: { facts: ConfigurationFacts }) {
   return <FileRow name="hook-policy.json" sub={sub.filter(Boolean).join(" · ")} state={policy.schema !== null ? `schema ${policy.schema}` : t("valid")} tone="ok" />;
 }
 
+function StandardsRow({ facts }: { facts: ConfigurationFacts }) {
+  const { t } = useI18n();
+  const standards = facts.standards;
+  if (!standards) {
+    return <FileRow name="standards.json" sub=".harness/standards.json" state={<NoData why={t("Сервер не прислал настройки стандартов")} />} tone="idle" />;
+  }
+  const profile = typeof standards.document.scale_profile === "string" ? standards.document.scale_profile : "core";
+  const sub = [
+    standards.path,
+    profile,
+    standards.index_exists ? t("индекс собран") : t("индекс отсутствует"),
+    standards.sha256 ? `sha256 ${shortDigest(standards.sha256)}` : t("показан документ по умолчанию"),
+    ...standards.problems,
+  ];
+  const [word, tone]: readonly [string, Tone] =
+    standards.problems.length > 0 ? ["ошибка", "err"] : standards.exists ? ["valid", "ok"] : ["по умолчанию", "idle"];
+  return <FileRow name="standards.json" sub={sub.filter(Boolean).join(" · ")} state={t(word)} tone={tone} />;
+}
+
 function StoreRow({ store, pending }: { store: StoreFacts | null; pending: boolean }) {
   const { t } = useI18n();
   const why = store ? store.reason || t("Снимок Главной ещё не получен") : t("Снимок Главной ещё не получен");
@@ -143,6 +162,7 @@ export function OverviewTab({ facts, draft, store, profiles, commands, onParam }
           })}
           <SkillProfilesRow profiles={profiles} />
           <HookPolicyRow facts={facts} />
+          <StandardsRow facts={facts} />
           <StoreRow store={store} pending={facts.transaction_pending} />
         </div>
         <div className="ds-cf-foot">

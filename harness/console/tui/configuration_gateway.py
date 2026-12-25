@@ -17,6 +17,7 @@ from ..kernel import configuration_writes
 from ..kernel.catalog import CONFIGURATION_COMMANDS
 from ..kernel.configuration import ConfigurationDraft
 from ..kernel.configuration_snapshot import ConfigurationFacts, collect_configuration
+from ..kernel.standards_snapshot import collect_standards
 from .client import ConsoleClientError, ScreenClient, job_start_fits
 
 # The configuration CLI's exit code of a stale file (`configuration_cli.STALE_EXIT`).
@@ -46,6 +47,10 @@ class ConfigurationGateway(Protocol):
     def recover(self) -> str: ...
 
     def restore(self, version: str, expected: dict[str, str]) -> str: ...
+
+    def standards_snapshot(self, *, force: bool = False) -> dict[str, object]: ...
+
+    def apply_standards(self, document: dict[str, object], expected: str) -> str: ...
 
 
 class ServerConfiguration:
@@ -96,6 +101,20 @@ class ServerConfiguration:
     def restore(self, version: str, expected: dict[str, str]) -> str:
         return self._run("restore", _compact({"version": version, "expected": expected}))
 
+    def standards_snapshot(self, *, force: bool = False) -> dict[str, object]:
+        try:
+            found = self._client.standards_configuration(force=force)
+        except ConsoleClientError as exc:
+            raise ValueError(str(exc)) from None
+        if found is None:
+            raise ValueError("Сервер консоли не вернул секцию standards")
+        return dict(found)
+
+    def apply_standards(self, document: dict[str, object], expected: str) -> str:
+        return self._run(
+            "standards", _compact({"document": document, "expected": expected})
+        )
+
 
 class LocalConfiguration:
     """The configuration of a project the console server does not serve, written in process."""
@@ -132,4 +151,12 @@ class LocalConfiguration:
     def restore(self, version: str, expected: dict[str, str]) -> str:
         return configuration_writes.restore(
             self.repo, _compact({"version": version, "expected": expected})
+        )
+
+    def standards_snapshot(self, *, force: bool = False) -> dict[str, object]:
+        return collect_standards(self.repo)
+
+    def apply_standards(self, document: dict[str, object], expected: str) -> str:
+        return configuration_writes.apply_standards(
+            self.repo, _compact({"document": document, "expected": expected})
         )

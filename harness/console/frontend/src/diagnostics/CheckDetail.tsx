@@ -6,6 +6,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { checkRationale, groupLabel, useI18n } from "../i18n";
+import { canFixCheck, isAutoFixable } from "../ws/screens";
 import type { HealthCheck } from "../ws/screens";
 import { STATUS_DOT } from "./CheckList";
 
@@ -21,7 +22,7 @@ export function CheckDetail({
   cli: string;
   online: boolean;
   clock: string;
-  onFix: () => void;
+  onFix: (checkId: string) => void;
   /** The applied fixes and the fix command panel, under the check. */
   children?: ReactNode;
 }) {
@@ -36,6 +37,9 @@ export function CheckDetail({
     );
   };
   const rationale = check ? checkRationale(language, check.id) : null;
+  const autoFixable = check ? isAutoFixable(check) : false;
+  const fixableNow = check ? canFixCheck(check) : false;
+  const manualOnly = check !== null && !autoFixable && check.status !== "ok";
   return (
     <section className="ds-panel ds-diag-detail" id="diag-detail-panel" aria-label={t("Детали проверки")}>
       <div className="ds-panel-body ds-diag-card" id="diag-detail" data-scroll="text" role="region" tabIndex={0} aria-label={t("Детали проверки")}>
@@ -59,13 +63,24 @@ export function CheckDetail({
                 className="ds-btn ds-btn-sm ds-btn-primary"
                 type="button"
                 id="diag-fix"
-                disabled={check.status === "ok"}
-                title={t("Применяются только внутренние фиксы. Команды «Как исправить» остаются ручными.")}
-                onClick={onFix}
+                data-auto-fixable={String(autoFixable)}
+                disabled={!fixableNow}
+                title={
+                  manualOnly
+                    ? t("Автофикс недоступен: выполните рекомендацию из блока «Как исправить».")
+                    : t("Применяются только внутренние фиксы. Команды «Как исправить» остаются ручными.")
+                }
+                onClick={() => onFix(check.id)}
               >
-                {t("Исправить")}
+                {manualOnly ? t("Только вручную") : t("Исправить")}
               </button>
             </div>
+
+            {manualOnly && (
+              <p className="ds-diag-note" id="diag-manual-note">
+                {t("Автофикс недоступен: выполните рекомендацию из блока «Как исправить».")}
+              </p>
+            )}
 
             <div className="ds-diag-box">
               <dl className="ds-diag-kv ds-diag-prose">

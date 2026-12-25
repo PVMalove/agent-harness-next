@@ -52,6 +52,7 @@ def test_each_parameter_takes_type_choices_and_default_from_the_schema() -> None
         assert param["choices"] == node.get("enum", [])
         assert param["default"] == node.get("default")
         assert param["minimum"] == node.get("minimum")
+        assert param["maximum"] == node.get("maximum")
         assert param["description"] == node.get("description", "")
         assert isinstance(param["label"], str) and param["label"]
 

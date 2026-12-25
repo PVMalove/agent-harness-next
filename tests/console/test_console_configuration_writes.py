@@ -239,3 +239,85 @@ def test_a_first_skill_profiles_file_expects_no_file(tmp_path: Path) -> None:
 
     assert code == 0
     assert json.loads((repo / ".harness/skill-profiles.json").read_text(encoding="utf-8")) == CONFIG
+
+
+def test_apply_standards_validates_digest_symlink_secrets_and_schema(
+    tmp_path: Path,
+) -> None:
+    from harness.console.kernel.configuration_snapshot import config_digest
+
+    rag_section: dict[str, object] = {
+        "enabled": True,
+        "vector": False,
+        "top_k": 5,
+        "min_similarity": 0.25,
+        "max_tokens": 4000,
+    }
+    valid_doc: dict[str, object] = {
+        "scale_profile": "production",
+        "architecture": "modular-monolith",
+        "languages": ["python"],
+        "technologies": ["postgresql", "redis"],
+        "custom_technologies": ["my-service"],
+        "context_package": {"max_tokens": 6000},
+        "rag": rag_section,
+    }
+    request = json.dumps({"document": valid_doc, "expected": ""})
+    message = configuration_writes.apply_standards(tmp_path, request)
+    target = tmp_path / ".harness/standards.json"
+    assert ".harness/standards.json" in message
+    assert json.loads(target.read_text(encoding="utf-8")) == valid_doc
+
+    # Stale digest is refused with StaleConfiguration.
+    with pytest.raises(StaleConfiguration):
+        configuration_writes.apply_standards(tmp_path, request)
+
+    current_digest = config_digest(target.read_bytes())
+
+    # Invalid schema is refused without overwriting the file.
+    bad_schema = json.dumps(
+        {"document": {**valid_doc, "scale_profile": "invalid"}, "expected": current_digest}
+    )
+    with pytest.raises(ValueError, match="scale_profile"):
+        configuration_writes.apply_standards(tmp_path, bad_schema)
+    assert json.loads(target.read_text(encoding="utf-8")) == valid_doc
+
+    # Secret value is refused without overwriting the file.
+    secret_doc = {**valid_doc, "rag": {**rag_section, "model": "ghp_123456789012345678901234567890123456"}}
+    with pytest.raises(ValueError):
+        configuration_writes.apply_standards(
+            tmp_path, json.dumps({"document": secret_doc, "expected": current_digest})
+        )
+    assert json.loads(target.read_text(encoding="utf-8")) == valid_doc
+
+    # Symlink target is refused.
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    target.unlink()
+    target.symlink_to(outside)
+    with pytest.raises(ValueError, match="ссылка"):
+        configuration_writes.apply_standards(
+            tmp_path, json.dumps({"document": valid_doc, "expected": ""})
+        )
+
+
+def test_collect_standards_returns_safe_defaults_and_detects_symlink(
+    tmp_path: Path,
+) -> None:
+    from harness.console.kernel.standards_snapshot import collect_standards
+
+    empty = collect_standards(tmp_path)
+    assert empty["exists"] is False
+    assert empty["sha256"] == ""
+    assert empty["problems"] == []
+    assert isinstance(empty["document"], dict)
+    assert "scale_profiles" in empty["schema"]  # type: ignore[operator]
+
+    target = tmp_path / ".harness/standards.json"
+    target.parent.mkdir(parents=True)
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    target.symlink_to(outside)
+    linked = collect_standards(tmp_path)
+    assert linked["problems"]
+

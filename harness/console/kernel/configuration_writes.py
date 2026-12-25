@@ -19,11 +19,16 @@ from harness import skill_profiles
 
 from harness.configuration import (
     SECRET_MASK,
+    inside_project,
+    parse_config_json,
     parse_object,
     read_config_bundle,
+    reject_secrets,
 )
 from harness.configuration_store import ConfigurationStore, StaleConfiguration
+from harness.health.project_files import STANDARDS_CONFIG_REL
 from harness.json_types import JsonObject
+from harness.standards.config import validate_config as validate_standards_config
 
 from .configuration import (
     CONFIG_NAMES,
@@ -289,6 +294,39 @@ def apply_skill_profiles(repo: Path, request: str) -> str:
     )
 
 
+def apply_standards(repo: Path, request: str) -> str:
+    """Safely write `.harness/standards.json` from `{"document", "expected"}` with strict JSON
+    parsing, project-boundary/symlink checks, optimistic digest lock, secret rejection, full
+    standards schema validation, and atomic replacement."""
+    raw = parse_config_json(request)
+    if not isinstance(raw, dict):
+        raise ValueError("Запрос записи стандартов должен быть JSON-объектом")
+    document, expected = raw.get("document"), raw.get("expected")
+    if not isinstance(expected, str):
+        raise ValueError("Запрос записи стандартов без digest файла")
+    if not isinstance(document, dict):
+        raise ValueError("Настройки стандартов должны быть JSON-объектом")
+    repo = repo.expanduser().resolve()
+    path = repo / STANDARDS_CONFIG_REL
+    inside_project(repo, path)
+    if path.is_symlink():
+        raise ValueError(
+            f"{STANDARDS_CONFIG_REL.as_posix()} — ссылка: запись отклонена"
+        )
+    current = path.read_bytes() if path.exists() else None
+    if config_digest(current) != expected:
+        raise StaleConfiguration(_STALE)
+    reject_secrets(document)
+    problems = validate_standards_config(document)
+    if problems:
+        raise ValueError("Настройки стандартов отклонены: " + "; ".join(problems))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomically(
+        path, (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    )
+    return f"{STANDARDS_CONFIG_REL.as_posix()} записан"
+
+
 # The CLI operation name of every write.
 OPERATIONS: dict[str, Callable[[Path, str], str]] = {
     "save-draft": save_draft,
@@ -298,4 +336,5 @@ OPERATIONS: dict[str, Callable[[Path, str], str]] = {
     "recover": recover,
     "restore": restore,
     "skill-profiles": apply_skill_profiles,
+    "standards": apply_standards,
 }

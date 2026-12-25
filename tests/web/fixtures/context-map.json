@@ -22,7 +22,8 @@
           "path": "a.py",
           "seed": "changed",
           "reason": "changed in diff (modified)",
-          "via": null
+          "via": null,
+          "utility_score": 8
         }
       ]
     },
@@ -38,7 +39,8 @@
             "edge": "imports",
             "kind": "import",
             "confidence": "high"
-          }
+          },
+          "utility_score": null
         },
         {
           "path": "c.py",
@@ -49,7 +51,8 @@
             "edge": "references",
             "kind": "unique-name-ref",
             "confidence": "medium"
-          }
+          },
+          "utility_score": null
         },
         {
           "path": "d.py",
@@ -60,7 +63,8 @@
             "edge": "references",
             "kind": "ambiguous-name-ref",
             "confidence": "low"
-          }
+          },
+          "utility_score": null
         }
       ]
     }

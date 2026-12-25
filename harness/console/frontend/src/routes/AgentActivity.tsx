@@ -8,7 +8,7 @@
    reset. On a desktop window the page fits the window: the lists and the open tab scroll inside
    their islands. Marking a batch for deletion runs `batch-mark-delete` through the command panel
    with the server's confirmation. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
@@ -62,6 +62,22 @@ export function AgentActivity() {
   useEffect(() => {
     if (selectedGone) setFilter((current) => ({ ...current, dispatch: null }));
   }, [selectedGone]);
+  // Refresh the ledger snapshot when a roster transition updates dispatch states or decisions.
+  const rosterSig = live.dispatches.map((entry) => `${entry.dispatch_id}:${entry.state}:${entry.decision ?? ""}:${entry.batch_state}`).join("|");
+  const prevRosterSigRef = useRef<string | null>(null);
+  const ledgerSettled = ledger.data !== null || ledger.error !== null;
+  const refreshLedger = ledger.refresh;
+  useEffect(() => {
+    if (live.orchestration === null) return;
+    if (prevRosterSigRef.current === null) {
+      prevRosterSigRef.current = rosterSig;
+      return;
+    }
+    if (prevRosterSigRef.current !== rosterSig) {
+      prevRosterSigRef.current = rosterSig;
+      if (ledgerSettled) refreshLedger(true);
+    }
+  }, [live.orchestration, rosterSig, ledgerSettled, refreshLedger]);
   const onCommits = useCallback((data: BatchCommits) => {
     setCommits((current) => {
       const next = { ...current };

@@ -293,13 +293,14 @@ export const HEALTH_REPORT = {
   online: false,
   summary: { ok: 2, warn: 1, fail: 1, skipped: 1 },
   checks: [
-    { id: "files.lock", group: "files", status: "ok", message: "harness.lock на месте", fix: null },
+    { id: "files.lock", group: "files", status: "ok", message: "harness.lock на месте", fix: null, auto_fixable: false },
     {
       id: "hooks.policy",
       group: "hooks",
       status: "fail",
       message: "Нет .harness/hook-policy.json",
       fix: { text: "Запустите обновление", command: "harness update ." },
+      auto_fixable: false,
     },
     {
       id: "environment.uv",
@@ -307,11 +308,13 @@ export const HEALTH_REPORT = {
       status: "warn",
       message: "uv старше рекомендуемого",
       fix: { text: "Обновите uv", command: null },
+      auto_fixable: false,
     },
-    { id: "tracker.online", group: "tracker", status: "skipped", message: "Онлайн-проверки не выполнялись", fix: null },
-    { id: "directories.sandboxes", group: "directories", status: "ok", message: "Каталоги на месте", fix: null },
+    { id: "tracker.online", group: "tracker", status: "skipped", message: "Онлайн-проверки не выполнялись", fix: null, auto_fixable: false },
+    { id: "directories.sandboxes", group: "directories", status: "ok", message: "Каталоги на месте", fix: null, auto_fixable: true },
   ],
   fixes_applied: [],
+  fix_errors: [],
 };
 
 /** The first page of a paged screen snapshot whose JSON text is `text`. */

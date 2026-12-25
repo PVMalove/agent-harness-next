@@ -32,10 +32,10 @@ HUBS_LIMIT = 10
 _ERROR_TAIL_LINES = 20
 
 BUILD_WARNING = (
-    "Построение карты запускает Repo Map CLI для HEAD. В режиме tier=full CLI может установить "
-    "offline parser bundle (uv pip install --offline) в "
-    ".harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется. Результат "
-    "сохраняется в кэш Repo Map."
+    "Построение карты запускает Repo Map CLI для HEAD с --no-cache: существующий кэш для HEAD "
+    "обходится и перезаписывается. В режиме tier=full CLI может установить offline parser bundle "
+    "(uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не "
+    "используется."
 )
 
 # Schema v1 enum order: the order relations are listed in.

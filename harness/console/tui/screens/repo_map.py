@@ -21,6 +21,7 @@ from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
     Input,
+    Select,
     Static,
     TabbedContent,
     TabPane,
@@ -36,7 +37,7 @@ from ...kernel import repo_map as console_repo_map
 from ...kernel.repo_map import RepoMapView
 from ...kernel.repo_map_snapshot import RepoMapFacts, shown_view
 from ...kernel.runner import CommandRunner, capturing_runner
-from ...kernel import brand, i18n
+from ...kernel import brand, context_map as console_context_map, i18n
 from ...kernel import repo_map_settings
 from .. import icons
 from ..client import ConsoleClientError, ScreenClient
@@ -61,6 +62,7 @@ _BUTTONS = {
 _TABS = {
     "tab-summary": ("Сводка", "Свод"),
     "tab-files": ("Файлы", "Файлы"),
+    "tab-task": ("Контекст задачи", "Задача"),
     "tab-hubs": ("Хабы", "Хабы"),
     "tab-diagnostics": ("Диагностики", "Диагн."),
     "tab-settings": ("Настройки", "Настр."),
@@ -194,6 +196,8 @@ class RepoMapScreen(ConsoleShell):
         self._narrow = False
         self._tab = "tab-summary"
         self._selected: str | None = None
+        self._task_loaded = False
+        self._task_batch: str | None = None
 
     def _facts_status(self) -> tuple[str, str]:
         """The status line once the first snapshot is read, with the kind that gives it its
@@ -301,6 +305,16 @@ class RepoMapScreen(ConsoleShell):
                                 classes="no-i18n",
                                 markup=False,
                             )
+            with TabPane(_TABS["tab-task"][narrow], id="tab-task"):
+                with SectionCard(title="Контекст задачи", id="task-context-card"):
+                    yield Select([], prompt="Выберите batch", id="task-batch-select")
+                    with VerticalScroll(id="task-context-scroll"):
+                        yield Static(
+                            "Откройте вкладку, чтобы загрузить Context Package",
+                            id="task-context-view",
+                            classes="no-i18n",
+                            markup=False,
+                        )
             with TabPane(_TABS["tab-hubs"][narrow], id="tab-hubs"):
                 with SectionCard(
                     title="Хабы", note="по входящей степени", id="hubs-card"
@@ -379,6 +393,75 @@ class RepoMapScreen(ConsoleShell):
         )
         if event.pane.id == "tab-diagnostics":
             self._load(force=True)
+        elif event.pane.id == "tab-task" and not self._task_loaded:
+            self._load_task_batches()
+
+    def _load_task_batches(self) -> None:
+        self._task_loaded = True
+        view = self.query_one("#task-context-view", Static)
+        view.update(icons.tr_text(self._language, icons.loading("Загружаю batch…")))
+
+        def work() -> None:
+            try:
+                ledger = self._client.reports()
+                options = [
+                    (f"{b.ticket} · {b.batch_id}", b.batch_id) for b in ledger.batches
+                ]
+                error = ""
+            except Exception as exc:
+                options = []
+                error = str(exc) or type(exc).__name__
+            call_from_worker(self, lambda: self._apply_task_batches(options, error))
+
+        self.run_worker(work, thread=True, exclusive=True, group="repo-map-task")
+
+    def _apply_task_batches(
+        self, options: list[tuple[str, str]], error: str
+    ) -> None:
+        select = self.query_one("#task-batch-select", Select)
+        view = self.query_one("#task-context-view", Static)
+        if error:
+            view.update(f"Не удалось загрузить список batch: {error}")
+            return
+        select.set_options(options)
+        if not options:
+            view.update(i18n.tr(self._language, "Нет batch"))
+            return
+        first_batch = options[0][1]
+        select.value = first_batch
+        self._load_task_map(first_batch)
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id != "task-batch-select":
+            return
+        if isinstance(event.value, str) and event.value and event.value != self._task_batch:
+            self._load_task_map(event.value)
+
+    def _load_task_map(self, batch_id: str) -> None:
+        self._task_batch = batch_id
+        view = self.query_one("#task-context-view", Static)
+        view.update(
+            icons.tr_text(self._language, icons.loading("Загружаю Context Package…"))
+        )
+
+        def work() -> None:
+            try:
+                payload = self._client.context_map(batch_id)
+                text = (
+                    "Context Package для выбранного batch не найден."
+                    if payload is None
+                    else "\n".join(console_context_map.task_context_lines(payload))
+                )
+            except Exception as exc:
+                text = f"Не удалось прочитать context_package.map: {exc}"
+            call_from_worker(self, lambda: self._show_task_map(batch_id, text))
+
+        self.run_worker(work, thread=True, exclusive=True, group="repo-map-task")
+
+    def _show_task_map(self, batch_id: str, text: str) -> None:
+        if self._task_batch != batch_id:
+            return
+        self.query_one("#task-context-view", Static).update(text)
 
     def _load(self, *, force: bool) -> None:
         """Read the `repo_map.snapshot` of the server in a worker, then show it; `force` asks

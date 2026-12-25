@@ -52,6 +52,11 @@ _HELP = {
     "story_points.full_threshold": "Оценки не ниже этого порога предлагают pipeline::full с отдельными этапами проверки.",
     "story_points.gray_zone": "Промежуточная оценка вызывает дополнительную оценку сложности. Настройте согласованно с обоими порогами.",
     "story_points.hours": "Необязательно: сколько часов человеку нужно на задачу каждой оценки, ключи — значения шкалы. to-tickets показывает оценку времени в карточке и итоговой таблице.",
+    "standards_rag": "Параметры оценки качества поиска стандартов (Standards RAG). Включайте после настройки `.harness/standards.json` и построения индекса стандартов.",
+    "standards_rag.enabled": "Включить проверку порогов качества Standards RAG при сборке отчётов и оценке поиска стандартов.",
+    "standards_rag.top_k": "Число верхних результатов, участвующих в оценке качества Standards RAG (целое число ≥ 1).",
+    "standards_rag.min_recall_at_5": "Минимальная допустимая полнота Recall@5 в диапазоне от 0.0 до 1.0.",
+    "standards_rag.max_noise_ratio": "Максимальная допустимая доля шума в результатах поиска в диапазоне от 0.0 до 1.0.",
 }
 # value -> (what it does, limitation, when to choose it); plain strings are one-line effects.
 _EFFECTS: dict[str, str | tuple[str, str, str]] = {

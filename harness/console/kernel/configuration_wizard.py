@@ -252,6 +252,7 @@ def wizard_parameters(
                 "choices": list(choices) if isinstance(choices, list) else [],
                 "default": node.get("default"),
                 "minimum": node.get("minimum"),
+                "maximum": node.get("maximum"),
                 "description": node.get("description", ""),
                 "recommendation": _recommendation(steps, file, path),
             }

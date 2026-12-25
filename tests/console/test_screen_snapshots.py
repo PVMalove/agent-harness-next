@@ -238,13 +238,27 @@ def test_a_health_report_survives_its_json_contract() -> None:
     )
     assert report_from_payload(json.loads(json.dumps(to_json(report)))) == report
     payload = to_json(report)
+    # Backward compatibility: payloads without auto_fixable / fix_errors still decode.
+    legacy = {
+        k: v for k, v in payload.items() if k != "fix_errors"
+    }
+    legacy_checks = payload["checks"]
+    assert isinstance(legacy_checks, list)
+    legacy["checks"] = [
+        {k: v for k, v in check.items() if k != "auto_fixable"}
+        for check in legacy_checks
+    ]
+    assert report_from_payload(legacy) == report
     checks = payload["checks"]
     assert isinstance(checks, list)
     broken: object
     for broken in (
         {**payload, "schema_version": 2},
         {**payload, "checks": [{**checks[0], "status": "great"}]},
+        {**payload, "checks": [{**checks[0], "auto_fixable": "yes"}]},
         {**payload, "fixes_applied": "c.d"},
+        {**payload, "fix_errors": "oops"},
+        {**payload, "extra_key": 1},
         {key: value for key, value in payload.items() if key != "online"},
         [],
     ):

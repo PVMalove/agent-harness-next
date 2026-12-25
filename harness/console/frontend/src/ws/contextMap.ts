@@ -66,6 +66,27 @@ const via = exact({
   confidence: (value) => CONFIDENCES.includes(value),
 });
 const maybeCount = nullable(count);
+const utilityScore: Check = (value) =>
+  value === undefined ||
+  value === null ||
+  (Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 10);
+const mapFile: Check = (value) => {
+  if (!isObject(value)) return false;
+  const keys = Object.keys(value);
+  const allowed = new Set(["path", "seed", "reason", "via", "utility_score"]);
+  if (!keys.every((key) => allowed.has(key))) return false;
+  return (
+    Object.hasOwn(value, "path") &&
+    string(value.path) &&
+    Object.hasOwn(value, "seed") &&
+    (value.seed === null || SEEDS.includes(value.seed)) &&
+    Object.hasOwn(value, "reason") &&
+    nullable(string)(value.reason) &&
+    Object.hasOwn(value, "via") &&
+    nullable(via)(value.via) &&
+    utilityScore(value.utility_score)
+  );
+};
 
 const snapshot = exact({
   batch_id: nullable(string),
@@ -84,14 +105,7 @@ const snapshot = exact({
   steps: list(
     exact({
       step: integer,
-      files: list(
-        exact({
-          path: string,
-          seed: (value) => value === null || SEEDS.includes(value),
-          reason: nullable(string),
-          via: nullable(via),
-        }),
-      ),
+      files: list(mapFile),
     }),
   ),
   outside: list(exact({ path: string, via })),

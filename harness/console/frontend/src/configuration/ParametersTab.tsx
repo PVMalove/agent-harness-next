@@ -52,6 +52,7 @@ function NumberField({ param, label, value, onChange }: { param: WizardParam; la
     const number = Number(typed);
     if (param.type === "integer" && !Number.isInteger(number)) return null;
     if (param.minimum !== null && param.minimum !== undefined && number < param.minimum) return null;
+    if (param.maximum !== null && param.maximum !== undefined && number > param.maximum) return null;
     return number;
   };
   return (

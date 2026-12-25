@@ -249,6 +249,7 @@
 .ds-row {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 12px;
   min-height: 40px;
   padding: 4px 12px;

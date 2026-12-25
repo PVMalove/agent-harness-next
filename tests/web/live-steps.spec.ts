@@ -237,6 +237,15 @@ test("timeline supports keyboard expansion, visible focus, WCAG AA muted contras
   expect(focusOutline).not.toBe("none");
   await page.keyboard.press("Enter");
   await expect(page.locator('#work-chat .ds-aa-step[data-kind="tool"] details').first()).toHaveAttribute("open", "");
+  // An expanded step must keep its full content height (flex: none) and never paint over the next step.
+  const noOverlap = await page.evaluate(() => {
+    const toolStep = document.querySelector('#work-chat .ds-aa-step[data-kind="tool"]') as HTMLElement;
+    const detail = toolStep.querySelector(".ds-aa-row-detail") as HTMLElement;
+    const nextStep = toolStep.nextElementSibling as HTMLElement | null;
+    if (!nextStep) return true;
+    return detail.getBoundingClientRect().bottom <= nextStep.getBoundingClientRect().top + 1;
+  });
+  expect(noOverlap).toBe(true);
   // Check computed WCAG AA contrast (>= 4.5:1) for muted row text against surface background.
   const contrast = await page.evaluate(() => {
     const parseRgb = (str: string) => {

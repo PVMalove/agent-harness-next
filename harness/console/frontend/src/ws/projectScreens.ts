@@ -123,6 +123,7 @@ export interface WizardParam {
   choices: (string | number | boolean)[];
   default: unknown;
   minimum: number | null;
+  maximum?: number | null;
   description: string;
   /** The console recommendation of the shared wizard steps; null without one. Absent from a
       server older than the console. */
@@ -162,9 +163,30 @@ export interface ConfigurationFacts {
   /** The generated `.harness/hook-policy.json` (kernel/configuration_snapshot.py
       `read_hook_policy`); absent from a server without it. */
   hook_policy?: HookPolicyFacts;
+  /** Read-only snapshot of `.harness/standards.json` (kernel/standards_snapshot.py); absent from
+      a server without it. */
+  standards?: StandardsFacts;
   /** Per adapter of the preview: the CLI it starts and whether it is found; absent from a server
       without it. */
   adapter_cli?: AdapterCli[];
+}
+
+export interface StandardsSchemaInfo {
+  languages: string[];
+  technologies: string[];
+  scale_profiles: string[];
+  architectures: string[];
+  custom_technology_pattern: string;
+}
+
+export interface StandardsFacts {
+  path: string;
+  exists: boolean;
+  sha256: string;
+  document: JsonObject;
+  problems: string[];
+  index_exists: boolean;
+  schema: StandardsSchemaInfo;
 }
 
 export interface HookPolicyFacts {
@@ -281,7 +303,7 @@ export function parseUpdateDiff(value: unknown): UpdateDiff | null {
   return updateDiff(value) ? (value as UpdateDiff) : null;
 }
 
-const wizardFields: Record<string, Check> = {
+const wizardRequired: Record<string, Check> = {
   group: string,
   file: (value) => (CONFIG_NAMES as readonly unknown[]).includes(value),
   path: list(string),
@@ -292,11 +314,18 @@ const wizardFields: Record<string, Check> = {
   minimum: (value) => value === null || typeof value === "number",
   description: string,
 };
-const withItems: Record<string, Check> = { ...wizardFields, item_type: nullable(string) };
-const withRecommendation = { recommendation: nullable(exact({ value: () => true, reason: string })) };
-/** A parameter as an older server sends it (without item_type or recommendation) or as the current one does. */
-const wizardParam = (value: unknown) =>
-  [wizardFields, withItems, { ...wizardFields, ...withRecommendation }, { ...withItems, ...withRecommendation }].some((schema) => exact(schema)(value));
+const wizardOptional: Record<string, Check> = {
+  item_type: nullable(string),
+  maximum: (value) => value === null || typeof value === "number",
+  recommendation: nullable(exact({ value: () => true, reason: string })),
+};
+/** A parameter as an older server sends it (without item_type, maximum or recommendation) or as the current one does. */
+const wizardParam: Check = (value) =>
+  isObject(value) &&
+  Object.entries(wizardRequired).every(([key, check]) => Object.hasOwn(value, key) && check(value[key])) &&
+  Object.keys(value).every(
+    (key) => Object.hasOwn(wizardRequired, key) || (Object.hasOwn(wizardOptional, key) && wizardOptional[key]!(value[key])),
+  );
 const configVersion = exact({
   id: string,
   created_at: string,
@@ -323,19 +352,36 @@ const hookPolicy = exact({
   sha256: string,
   error: string,
 });
+const standardsSchema = exact({
+  languages: strings,
+  technologies: strings,
+  scale_profiles: strings,
+  architectures: strings,
+  custom_technology_pattern: string,
+});
+const standardsFacts = exact({
+  path: string,
+  exists: flag,
+  sha256: string,
+  document: (value) => isObject(value),
+  problems: strings,
+  index_exists: flag,
+  schema: standardsSchema,
+});
 const adapterCli = exact({ path: string, cli: nullable(string), found: nullable(flag) });
 
 /** The facts of a configuration.snapshot reply, or null for any other shape. */
 export function parseConfiguration(value: unknown): ConfigurationFacts | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-  const { wizard, versions, version, hook_policy, adapter_cli, ...facts } = value as Record<string, unknown>;
+  const { wizard, versions, version, hook_policy, standards, adapter_cli, ...facts } = value as Record<string, unknown>;
   if (!configuration(facts)) return null;
   if (wizard !== undefined && wizard !== null && !list(wizardParam)(wizard)) return null;
   if (versions !== undefined && !list(configVersion)(versions)) return null;
   if (version !== undefined && !selectedVersion(version)) return null;
   if (hook_policy !== undefined && !hookPolicy(hook_policy)) return null;
+  if (standards !== undefined && !standardsFacts(standards)) return null;
   if (adapter_cli !== undefined && !list(adapterCli)(adapter_cli)) return null;
-  const extra = Object.fromEntries(Object.entries({ wizard, versions, version, hook_policy, adapter_cli }).filter(([, item]) => item !== undefined));
+  const extra = Object.fromEntries(Object.entries({ wizard, versions, version, hook_policy, standards, adapter_cli }).filter(([, item]) => item !== undefined));
   return { ...facts, ...extra } as unknown as ConfigurationFacts;
 }
 

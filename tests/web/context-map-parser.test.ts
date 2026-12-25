@@ -40,7 +40,7 @@ describe("context_package.map", () => {
     expect(parseContextMap(old)).not.toBeNull();
   });
 
-  test("refuses an unknown edge, confidence, reason or seed source", () => {
+  test("refuses an unknown edge, confidence, reason, seed source or invalid utility_score", () => {
     const edge = clone(CONTEXT_MAP);
     edge.outside[0]!.via.edge = "calls";
     const confidence = clone(CONTEXT_MAP);
@@ -49,6 +49,17 @@ describe("context_package.map", () => {
     reason.excluded[0]!.reason = "policy";
     const seed = clone(CONTEXT_MAP) as unknown as { seeds: Record<string, number> };
     seed.seeds.ticket = 1;
-    for (const value of [edge, confidence, reason, seed, "map"]) expect(parseContextMap(value)).toBeNull();
+    const tooHigh = clone(CONTEXT_MAP);
+    (tooHigh.steps[0]!.files[0] as Record<string, unknown>).utility_score = 11;
+    const tooLow = clone(CONTEXT_MAP);
+    (tooLow.steps[0]!.files[0] as Record<string, unknown>).utility_score = 0;
+    const badType = clone(CONTEXT_MAP);
+    (badType.steps[0]!.files[0] as Record<string, unknown>).utility_score = "8";
+    for (const value of [edge, confidence, reason, seed, tooHigh, tooLow, badType, "map"]) {
+      expect(parseContextMap(value)).toBeNull();
+    }
+    const legacy = clone(CONTEXT_MAP);
+    delete (legacy.steps[0]!.files[0] as Record<string, unknown>).utility_score;
+    expect(parseContextMap(legacy)).not.toBeNull();
   });
 });

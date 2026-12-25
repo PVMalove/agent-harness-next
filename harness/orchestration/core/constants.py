@@ -686,7 +686,7 @@ QA_STAGES_FIELDS = frozenset({"stages", "failed_stage", "code_checks_started"})
 QA_STAGES_OPTIONAL_FIELDS = frozenset({"diagnosis"})
 QA_STAGE_ENTRY_FIELDS = frozenset({"stage", "command", "result", "exit_code"})
 QA_STAGE_ENTRY_OPTIONAL_FIELDS = frozenset(
-    {"executed_command", "diagnostics", "domain"}
+    {"executed_command", "diagnostics", "domain", "duration_seconds"}
 )
 # The failure domains harness-runtime classifies the ending of a containerised QA command as
 # (ADR 0022, section 3); a stage entry names one only when its exit code is not its own result.

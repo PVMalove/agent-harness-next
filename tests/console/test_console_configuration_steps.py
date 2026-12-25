@@ -146,6 +146,19 @@ def test_project_facts_follow_a_changed_makefile_in_a_long_lived_server(
     assert project_facts(tmp_path).qa_commands == ("make verify",)
 
 
+def test_standards_rag_help_entries_exist() -> None:
+    from harness.console.kernel.configuration_steps import _HELP
+
+    for key in (
+        "standards_rag",
+        "standards_rag.enabled",
+        "standards_rag.top_k",
+        "standards_rag.min_recall_at_5",
+        "standards_rag.max_noise_ratio",
+    ):
+        assert key in _HELP and _HELP[key].strip()
+
+
 @pytest.fixture(autouse=True)
 def no_remote_branch(monkeypatch: pytest.MonkeyPatch) -> None:
     from harness.console.kernel import project_facts

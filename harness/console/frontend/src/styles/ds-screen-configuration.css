@@ -50,8 +50,9 @@
 .ds-cf-stack-params { gap: 0; }
 
 /* Islands */
-.ds-cf-island { gap: 9px; min-height: 0; padding: 13px 15px; overflow: hidden; }
+.ds-cf-island { gap: 9px; min-width: 0; min-height: 0; padding: 13px 15px; overflow: hidden; }
 .ds-cf-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; flex: none; gap: 8px; }
+.ds-cf-head-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .ds-cf-head-nowrap { flex-wrap: nowrap; }
 .ds-cf-head-main { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .ds-cf-title { margin: 0; font-family: var(--ds-display); font-size: var(--ds-fs-3); font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; }
@@ -342,6 +343,16 @@ span.ds-cf-skill:hover { border-color: var(--ds-line); color: var(--ds-muted); }
 .ds-cf-cmds { display: flex; flex-wrap: wrap; gap: 5px; }
 .ds-cf-cmd { padding: 2px 8px; border: 1px solid var(--ds-line); border-radius: 8px; background: var(--ds-raised); color: var(--ds-fg); font-family: var(--ds-mono); font-size: var(--ds-fs-1); cursor: pointer; }
 .ds-cf-cmd:hover { border-color: var(--ds-line-strong); }
+
+/* Standards tab */
+.ds-cf-standards-rag { flex-wrap: wrap; }
+.ds-cf-standards-rag .ds-cf-row-main { flex: 1 1 180px; }
+.ds-cf-standards-rag .ds-cf-row-sub { white-space: normal; overflow-wrap: anywhere; }
+.ds-cf-standards-form .ds-cf-row { flex-wrap: wrap; }
+.ds-cf-standards-form .ds-cf-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ds-cf-standards-form .ds-input { max-width: 100%; min-width: 0; }
+.ds-cf-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: 100%; min-width: 0; }
+.ds-cf-standards-pre { flex: 1; min-height: 0; overflow: auto; }
 
 /* Narrower windows: the three-column tabs give the middle column the room. */
 @media (max-width: 1320px) and (min-width: 901px) {

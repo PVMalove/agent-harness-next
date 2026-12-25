@@ -971,6 +971,7 @@ class RosterDispatch(_Strict):  # type: ignore[explicit-any]
     execution: ExecutionSummary | None
     runtime: str
     commits: Annotated[int, Field(ge=0)] | None
+    decision: str | None = None
 
 
 class StepsRosterReply(_Envelope):  # type: ignore[explicit-any]

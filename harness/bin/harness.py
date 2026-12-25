@@ -2011,9 +2011,14 @@ def _cli_snapshot_diff(repo: Path) -> JsonObject:
 def cmd_health(args: argparse.Namespace) -> int:
     """Выполнить все зарегистрированные проверки harness health и вывести отчёт."""
     repo = Path(args.repo).expanduser().resolve()
+    fix = getattr(args, "fix", False)
+    online = getattr(args, "online", False)
+    checks = list(getattr(args, "checks", None) or ())
     if hook_id := getattr(args, "hook", None):
-        if args.fix or args.online:
-            print("--hook нельзя сочетать с --fix или --online", file=sys.stderr)
+        if fix or online or checks:
+            print(
+                "--hook нельзя сочетать с --fix, --online или --check", file=sys.stderr
+            )
             return 2
         try:
             detail = describe_hook(repo, hook_id)
@@ -2022,12 +2027,29 @@ def cmd_health(args: argparse.Namespace) -> int:
             return 2
         print(json.dumps(detail, ensure_ascii=False, indent=None if args.json else 2))
         return 0
+    if checks:
+        if not fix:
+            print("--check можно использовать только вместе с --fix", file=sys.stderr)
+            return 2
+        for check_id in checks:
+            if check_id not in health_registry.FIXERS:
+                print(
+                    f"Проверка {check_id} не поддерживает автоматическое исправление",
+                    file=sys.stderr,
+                )
+                return 2
+            if check_id in health_registry.ONLINE_FIXERS and not online:
+                print(
+                    f"Проверка {check_id} требует флага --online", file=sys.stderr
+                )
+                return 2
     report = health_registry.run(
         repo,
         snapshot_diff=_cli_snapshot_diff,
         output_encoding=ORIGINAL_STDOUT_ENCODING,
-        fix=getattr(args, "fix", False),
-        online=getattr(args, "online", False),
+        fix=fix,
+        fix_checks=checks or None,
+        online=online,
         harness_cli=HARNESS_CLI,
         hook_templates=hook_template_files(),
     )
@@ -2748,6 +2770,13 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="create missing .harness directories and regenerate a stale skill registry; "
         "system settings and worktrees are never changed",
+    )
+    health.add_argument(
+        "--check",
+        action="append",
+        dest="checks",
+        metavar="CHECK_ID",
+        help="with --fix, apply the fixer only for the specified auto-fixable check id; repeatable",
     )
     health.add_argument(
         "--online",

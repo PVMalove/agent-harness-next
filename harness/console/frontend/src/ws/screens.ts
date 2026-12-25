@@ -21,6 +21,7 @@ export interface HealthCheck {
   status: CheckStatus;
   message: string;
   fix: CheckFix | null;
+  auto_fixable?: boolean;
 }
 
 export interface HealthReport {
@@ -30,6 +31,7 @@ export interface HealthReport {
   summary: HealthCounters;
   checks: HealthCheck[];
   fixes_applied: string[];
+  fix_errors?: string[];
 }
 
 export interface Size {
@@ -125,23 +127,50 @@ const has =
   (value) =>
     isObject(value) && Object.entries(schema).every(([key, check]) => Object.hasOwn(value, key) && check(value[key]));
 
+const exactWithOptional =
+  (required: Record<string, Check>, optionalFields: Record<string, Check>): Check =>
+  (value) => {
+    if (!isObject(value)) return false;
+    const keys = Object.keys(value);
+    return (
+      Object.entries(required).every(([key, check]) => Object.hasOwn(value, key) && check(value[key])) &&
+      keys.every(
+        (key) =>
+          Object.hasOwn(required, key) ||
+          (Object.hasOwn(optionalFields, key) && optionalFields[key]!(value[key])),
+      )
+    );
+  };
+
 const counters = exact({ ok: count, warn: count, fail: count, skipped: count });
 const status: Check = (value) => typeof value === "string" && (CHECK_STATUSES as readonly string[]).includes(value);
-const check = exact({
-  id: string,
-  group: string,
-  status,
-  message: string,
-  fix: nullable(exact({ text: string, command: nullable(string) })),
-});
-const report = exact({
-  schema_version: (value) => value === 1,
-  repo: string,
-  online: flag,
-  summary: counters,
-  checks: list(check),
-  fixes_applied: list(string),
-});
+const check = exactWithOptional(
+  {
+    id: string,
+    group: string,
+    status,
+    message: string,
+    fix: nullable(exact({ text: string, command: nullable(string) })),
+  },
+  { auto_fixable: flag },
+);
+const report = exactWithOptional(
+  {
+    schema_version: (value) => value === 1,
+    repo: string,
+    online: flag,
+    summary: counters,
+    checks: list(check),
+    fixes_applied: list(string),
+  },
+  { fix_errors: list(string) },
+);
+
+/** True when a check has an internal auto-fixer registered on the server. */
+export const isAutoFixable = (item: HealthCheck): boolean => item.auto_fixable === true;
+/** True when a check can be targeted by the per-check auto-fix button. */
+export const canFixCheck = (item: HealthCheck): boolean =>
+  isAutoFixable(item) && (item.status === "fail" || item.status === "warn");
 
 const size = exact({ bytes: count, files: count });
 const plan = exact({

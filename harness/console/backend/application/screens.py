@@ -316,10 +316,17 @@ class ScreenService:
 
     async def report(self, dispatch_id: str) -> Paged:
         """The whole body of one completion report; `NotFound` when the ledger has none."""
-        ledger, _, _ = await self._cached_ledger(False)
+        ledger, cached, _ = await self._cached_ledger(False)
         for entry in ledger.view.reports:
             if entry.dispatch_id == dispatch_id:
                 return await self._paged(entry.report)
+        if cached and any(
+            stage.dispatch_id == dispatch_id for stage in ledger.view.stages
+        ):
+            ledger, _, _ = await self._cached_ledger(True)
+            for entry in ledger.view.reports:
+                if entry.dispatch_id == dispatch_id:
+                    return await self._paged(entry.report)
         raise NotFound(dispatch_id)
 
     async def brief(self, dispatch_id: str) -> Paged:
@@ -511,11 +518,16 @@ class ScreenService:
         }
 
     def job_finished(self, command_id: str) -> None:
-        """Drop the sources that a finished configuration job made stale: Settings and
-        Diagnostics both serve the configuration digests a write is checked against."""
+        """Drop the sources that a finished job made stale: Settings and Diagnostics both serve
+        the configuration digests a write is checked against, and health fixes change reports."""
         if command_id.startswith("configuration-"):
             self._configuration.drop()
             self._features.drop()
+        elif command_id.startswith("diagnostics-"):
+            self._health[False].drop()
+            self._health[True].drop()
+        elif command_id == "repo-map-build":
+            self._repo_map.drop()
 
     async def features(self, *, force: bool = False) -> dict[str, object]:
         """The Harness feature registry of Diagnostics with the configuration digests a toggle

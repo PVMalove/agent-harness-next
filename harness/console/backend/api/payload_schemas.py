@@ -67,6 +67,7 @@ class ContextMapFile(_StrictPayload):  # type: ignore[explicit-any]
     seed: ContextMapFileSeed | None
     reason: str | None
     via: ContextMapGraphVia | None
+    utility_score: Annotated[int, Field(ge=1, le=10)] | None = None
 
 
 class ContextMapStep(_StrictPayload):  # type: ignore[explicit-any]

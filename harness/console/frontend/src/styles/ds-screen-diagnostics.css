@@ -78,7 +78,7 @@
 .ds-app .ds-diag-fpill:hover { background: var(--ds-raised); color: var(--ds-fg); }
 .ds-app .ds-diag-fpill[aria-pressed="true"] { border-color: var(--ds-line-strong); background: var(--ds-surface); color: var(--ds-fg); }
 .ds-diag-scroll { position: relative; display: flex; flex-direction: column; gap: 2px; padding-right: 2px; overflow-y: auto; }
-.ds-diag-group { display: flex; flex-direction: column; gap: 2px; }
+.ds-diag-group { display: flex; flex: none; flex-direction: column; gap: 2px; }
 .ds-diag-group-label { margin: 0; padding: 8px 8px 3px; color: var(--ds-faint); font-size: var(--ds-fs-1); font-weight: 600; }
 .ds-diag-group:first-child .ds-diag-group-label { padding-top: 2px; }
 .ds-app .ds-diag-row {

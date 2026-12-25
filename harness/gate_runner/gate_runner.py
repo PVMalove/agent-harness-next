@@ -1322,6 +1322,12 @@ def _stage_record(stage: str, item: StageCommand) -> dict[str, object]:
         "result": "pass" if item.exit_code == 0 else "fail",
         "exit_code": item.exit_code,
     }
+    if (
+        isinstance(item.duration_ms, int)
+        and not isinstance(item.duration_ms, bool)
+        and item.duration_ms >= 0
+    ):
+        record["duration_seconds"] = round(item.duration_ms / 1000.0, 3)
     if item.executed != item.command:
         record["executed_command"] = item.executed
     if item.exit_code != 0:

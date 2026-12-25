@@ -20,7 +20,7 @@ import { useScreen } from "../screens/useScreen";
 import type { LocalJob } from "../ws/jobs";
 import { parseFeatures } from "../ws/features";
 import type { Feature } from "../ws/features";
-import { checkTotal, parseHealthReport } from "../ws/screens";
+import { canFixCheck, checkTotal, parseHealthReport } from "../ws/screens";
 import type { HealthReport } from "../ws/screens";
 import { snapshotClock } from "../update/format";
 import { TabPanel } from "../views/Tabs";
@@ -29,6 +29,8 @@ import { TabPanel } from "../views/Tabs";
 export const FIX_COMMANDS: Readonly<Record<string, boolean>> = {
   "diagnostics-fix": false,
   "diagnostics-online-fix": true,
+  "diagnostics-fix-check": false,
+  "diagnostics-online-fix-check": true,
 };
 
 const cliLine = (online: boolean) => (online ? "harness health . --online" : "harness health .");
@@ -72,6 +74,7 @@ export function Diagnostics() {
   const screen = useScreen({ type: "diagnostics.snapshot", online }, parseHealthReport);
   const features = useScreen({ type: "features.snapshot" }, parseFeatures);
   const [fixed, setFixed] = useState<HealthReport | null>(null);
+  const [fixRan, setFixRan] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
   const [request, setRequest] = useState<RunRequest | null>(null);
   const [toggle, setToggle] = useState<RunRequest | null>(null);
@@ -98,29 +101,41 @@ export function Diagnostics() {
 
   const refresh = () => {
     setFixed(null);
+    setFixRan(false);
     setFixError(null);
     screen.refresh(true);
     features.refresh(true);
   };
   const switchMode = (next: boolean) => {
     setFixed(null);
+    setFixRan(false);
     setFixError(null);
     setOnline(next);
   };
-  const fix = () => {
+  const fixAll = () => {
     setFixError(null);
     setRequest({ command_id: shownOnline ? "diagnostics-online-fix" : "diagnostics-fix", values: {}, nonce: Date.now() });
+  };
+  const fixCheck = (checkId: string) => {
+    setFixError(null);
+    setRequest({
+      command_id: shownOnline ? "diagnostics-online-fix-check" : "diagnostics-fix-check",
+      values: { check_id: checkId },
+      nonce: Date.now(),
+    });
   };
   const onJobDone = (job: LocalJob) => {
     if (!Object.hasOwn(FIX_COMMANDS, job.command_id)) return;
     const next = fixReport(job);
     if (next) {
       setFixed(next);
+      setFixRan(true);
       setCheckedAt(new Date());
       return;
     }
     setFixError(job.error || t("Отчёт не построен"));
     setFixed(null);
+    setFixRan(false);
     screen.refresh(true);
   };
   // A switch goes only through the confirmed configuration write: the configuration command panel
@@ -159,6 +174,8 @@ export function Diagnostics() {
   const share = (count: number) => (total > 0 ? `${(count / total) * 100}%` : "0%");
   const snapshot = features.data;
   const switchable = snapshot ? snapshot.features.filter((item) => item.toggle !== null).length : 0;
+  const hasAutoFixable = report ? report.checks.some(canFixCheck) : false;
+  const fixErrors = report?.fix_errors ?? [];
 
   return (
     <div className="ds-page ds-fit" data-section="Diagnostics">
@@ -283,6 +300,17 @@ export function Diagnostics() {
                   </span>
                 </>
               )}
+              {" "}
+              <button
+                id="diag-fix-all"
+                className="ds-btn ds-btn-sm"
+                type="button"
+                disabled={!hasAutoFixable}
+                title={hasAutoFixable ? t("Применяются только внутренние фиксы") : t("Нет автоисправимых проблемных проверок")}
+                onClick={fixAll}
+              >
+                {t("Исправить все")}
+              </button>
             </span>
           </div>
           <div className="ds-diag-bar" aria-hidden="true">
@@ -309,7 +337,7 @@ export function Diagnostics() {
               onQuery={setQuery}
               onSelect={setSelected}
             />
-            <CheckDetail check={current} cli={cliLine(report.online)} online={report.online} clock={clock} onFix={fix}>
+            <CheckDetail check={current} cli={cliLine(report.online)} online={report.online} clock={clock} onFix={fixCheck}>
               {report.fixes_applied.length > 0 && (
                 <div className="ds-diag-box" id="diag-fixes">
                   <div className="ds-diag-box-head">
@@ -322,6 +350,21 @@ export function Diagnostics() {
                     ))}
                   </ul>
                 </div>
+              )}
+              {fixErrors.length > 0 && (
+                <div className="ds-alert ds-alert-err" role="alert" id="diag-fix-errors">
+                  <b>{t("Ошибки при применении фиксов:")}</b>
+                  <ul className="ds-diag-fixes">
+                    {fixErrors.map((text, index) => (
+                      <li key={index}>{text}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {fixRan && report.fixes_applied.length === 0 && fixErrors.length === 0 && (
+                <p className="ds-diag-box ds-diag-callout" id="diag-fix-none" role="status">
+                  {t("Автофикс завершился без изменений")}
+                </p>
               )}
               <div className="ds-legacy-island ds-diag-jobs">
                 <CommandPanel section="diagnostics" listed={false} request={request} onJobDone={onJobDone} />
