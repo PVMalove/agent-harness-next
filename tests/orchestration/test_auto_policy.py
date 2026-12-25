@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
+from harness.fmea.ids import FmeaId
 from harness.orchestration.core import config
 from harness.orchestration.core.constants import (
     AUTO_REPORT_FIELDS,
@@ -1042,6 +1043,162 @@ class AutoDecisionTableTests(unittest.TestCase):
         )
         self.assertIsNone(auto_policy.environment_stop("qa", report, Path("/work/repo")))
         self.assertEqual(self._category("qa", report).decision, "retry")
+
+    def test_qa_preparation_environment_stop_requires_confirmation(self) -> None:
+        confirmed: JsonObject = {
+            "outcome": "blocked",
+            "qa_stages": {
+                "stages": [
+                    {
+                        "stage": "preparation",
+                        "command": "make bootstrap",
+                        "result": "fail",
+                        "exit_code": 2,
+                        "diagnostics": "dns error: failed to lookup address information",
+                    },
+                    {
+                        "stage": "environment-probe",
+                        "command": "probe egress",
+                        "result": "fail",
+                        "exit_code": 6,
+                        "diagnostics": "dns error",
+                    },
+                    {
+                        "stage": "project-file-check",
+                        "command": "uv lock --offline --check",
+                        "result": "pass",
+                        "exit_code": 0,
+                    },
+                ],
+                "failed_stage": "preparation",
+                "code_checks_started": "not_started",
+                "diagnosis": {"category": "infrastructure", "signals": ["log:network"]},
+            },
+        }
+        stop = auto_policy.environment_stop("qa", confirmed, Path("/work/repo"))
+        assert stop is not None
+        self.assertEqual(
+            (stop.category, stop.reason), ("no-automatic-route", "qa-environment-failure")
+        )
+        self.assertEqual(stop.evidence["command"], "make bootstrap")
+        self.assertEqual(
+            stop.evidence["classification"],
+            {"method": "structured", "category": "environment_preparation"},
+        )
+        self.assertEqual(
+            stop.evidence["failure"]["domain"], "environment_preparation"
+        )
+        self.assertIn("batch rewind --to qa", stop.evidence["remedy"])
+
+        # Runtime domain recorded on failed preparation stage is structured confirmation.
+        runtime_confirmed: JsonObject = {
+            "outcome": "blocked",
+            "qa_stages": {
+                "stages": [
+                    {
+                        "stage": "preparation",
+                        "command": "make bootstrap",
+                        "result": "fail",
+                        "exit_code": 127,
+                        "domain": "tooling",
+                    }
+                ],
+                "failed_stage": "preparation",
+                "code_checks_started": "not_started",
+                "diagnosis": {"category": "unknown", "signals": []},
+            },
+        }
+        runtime_stop = auto_policy.environment_stop(
+            "qa", runtime_confirmed, Path("/work/repo")
+        )
+        assert runtime_stop is not None
+        self.assertEqual(runtime_stop.evidence["classification"]["category"], "tooling")
+        self.assertIn("batch rewind --to qa", runtime_stop.evidence["remedy"])
+
+        # Unconfirmed preparation failure (even with log:network) returns None.
+        unconfirmed: JsonObject = {
+            "outcome": "blocked",
+            "qa_stages": {
+                "stages": [
+                    {
+                        "stage": "preparation",
+                        "command": "make bootstrap",
+                        "result": "fail",
+                        "exit_code": 2,
+                        "diagnostics": "dns error: failed to lookup address information",
+                    }
+                ],
+                "failed_stage": "preparation",
+                "code_checks_started": "not_started",
+                "diagnosis": {"category": "unknown", "signals": ["log:network"]},
+            },
+        }
+        self.assertIsNone(
+            auto_policy.environment_stop("qa", unconfirmed, Path("/work/repo"))
+        )
+
+        # Confirmed project-defect preparation failure returns None (developer retry path).
+        defect: JsonObject = {
+            "outcome": "failed",
+            "qa_stages": {
+                "stages": [
+                    {
+                        "stage": "preparation",
+                        "command": "make bootstrap",
+                        "result": "fail",
+                        "exit_code": 1,
+                    },
+                    {
+                        "stage": "project-file-check",
+                        "command": "uv lock --offline --check",
+                        "result": "fail",
+                        "exit_code": 1,
+                    },
+                ],
+                "failed_stage": "preparation",
+                "code_checks_started": "not_started",
+                "diagnosis": {"category": "project-defect", "signals": []},
+            },
+        }
+        self.assertIsNone(auto_policy.environment_stop("qa", defect, Path("/work/repo")))
+
+    def test_finish_records_fmea_id_on_unproven_failure_error(self) -> None:
+        unconfirmed_report: JsonObject = {
+            "outcome": "blocked",
+            "qa_stages": {
+                "stages": [
+                    {
+                        "stage": "preparation",
+                        "command": "make bootstrap",
+                        "result": "fail",
+                        "exit_code": 2,
+                        "diagnostics": "tunnel error: failed to create underlying connection",
+                    }
+                ],
+                "failed_stage": "preparation",
+                "code_checks_started": "not_started",
+                "diagnosis": {"category": "unknown", "signals": ["log:network"]},
+            },
+        }
+        with self.assertRaises(decisions.UnprovenFailureError) as raised:
+            decisions._retry_routing(
+                "qa",
+                unconfirmed_report,
+                dispatch_candidate="a",
+                current_candidate="a",
+                explicit_category=None,
+            )
+        self.assertIs(raised.exception.fmea, FmeaId.QA_PREPARATION_UNCONFIRMED)
+        stop = auto_policy.finish(
+            None, raised.exception, budget_exhausted=False, bug_ticket=None
+        )
+        assert stop is not None
+        self.assertEqual(
+            (stop.category, stop.reason), ("no-automatic-route", "unknown-reason")
+        )
+        self.assertEqual(
+            stop.evidence["fmea"], FmeaId.QA_PREPARATION_UNCONFIRMED.value
+        )
 
     def test_a_stop_outside_the_closed_list_cannot_exist(self) -> None:
         with self.assertRaises(CoordinatorError):
