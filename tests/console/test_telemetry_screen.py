@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from rich.text import Text
 from textual.widgets import Button, Input, OptionList, Select, Static
 
@@ -41,10 +42,16 @@ class _FakeLogClient:
         self.started = 0
 
     def subscribe_logs(
-        self, *, on_state=None, on_entries=None, on_error=None, backlog=500, cursor=None
+        self,
+        *,
+        on_state: object = None,
+        on_entries: object = None,
+        on_error: object = None,
+        backlog: int = 500,
+        cursor: int | None = None,
     ) -> _FakeSubscription:
         self.started += 1
-        if on_state is not None:
+        if callable(on_state):
             on_state(0, False, "available", None)
         return self.subscription
 
@@ -127,7 +134,9 @@ def _wire_screen(
     return widgets
 
 
-def test_telemetry_screen_shows_known_false_without_stage_events(monkeypatch) -> None:
+def test_telemetry_screen_shows_known_false_without_stage_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = _FakeLogClient()
     screen = TelemetryScreen(
         Path("/tmp/repo"),
@@ -160,7 +169,7 @@ def test_telemetry_screen_shows_known_false_without_stage_events(monkeypatch) ->
 
 
 def test_telemetry_screen_renders_levels_pauses_filters_inspects_and_copies_plain(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeLogClient()
     entries = [
@@ -232,7 +241,7 @@ def test_telemetry_screen_renders_levels_pauses_filters_inspects_and_copies_plai
 
 
 def test_orchestration_and_worker_observation_open_telemetry_screen(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeLogClient()
     app = _FakeApp(client)

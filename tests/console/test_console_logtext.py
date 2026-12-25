@@ -216,7 +216,7 @@ def test_build_stage_strip_tracks_stages_for_selected_batch_and_saga() -> None:
 
 
 def test_build_saga_tree_groups_by_saga_id_and_tracks_worst_status() -> None:
-    entries = [
+    entries: list[dict[str, object]] = [
         {
             "timestamp": "2026-12-25T10:00:00Z",
             "level": "Information",
