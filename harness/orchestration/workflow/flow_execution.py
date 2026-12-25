@@ -47,7 +47,18 @@ FLOW_CONTRACT_SCHEMA_VERSION = 1
 FLOW_STATE_SCHEMA_VERSION = 1
 FLOW_GATE_ACTION = "flow-gate"
 FLOW_STATUSES = frozenset({"running", "completed", "halted"})
-HALT_REASONS = frozenset({"max_visits_exhausted", "terminal_halt", "unmapped_outcome"})
+HALT_REASONS = frozenset(
+    {
+        "max_visits_exhausted",
+        "terminal_halt",
+        "unmapped_outcome",
+        "blocked_awaiting_resolution",
+        "ambiguous_external_outcome",
+    }
+)
+RESUMABLE_HALT_REASONS = frozenset(
+    {"blocked_awaiting_resolution", "ambiguous_external_outcome"}
+)
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -365,6 +376,16 @@ def _validate_flow_state(state: object, contract: Mapping[str, object]) -> None:
             "batch flow_state history must be a list",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+    if "stage_retries" in state:
+        retries = state.get("stage_retries")
+        if not isinstance(retries, dict) or any(
+            k not in stages or isinstance(v, bool) or not isinstance(v, int) or v < 0
+            for k, v in retries.items()
+        ):
+            raise CoordinatorError(
+                "batch flow_state stage_retries must map stage ids to non-negative integers",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
 
 
 FLOW_STAGE_FIELDS = frozenset(
@@ -468,7 +489,7 @@ def build_flow_stage(batch: Mapping[str, object]) -> JsonObject:
         profile_name = None
         snapshot = None
         links = {}
-    return {
+    flow_stage: JsonObject = {
         "flow_name": contract["flow_name"],
         "stage_id": stage_id,
         "visit": visits.get(stage_id, 1),
@@ -477,6 +498,10 @@ def build_flow_stage(batch: Mapping[str, object]) -> JsonObject:
         "snapshot": snapshot,
         "links": links,
     }
+    retry_count = _stage_retry_count(state, stage_id)
+    if retry_count > 0:
+        flow_stage["attempt"] = 1 + retry_count
+    return flow_stage
 
 
 def validate_flow_stage(batch: Mapping[str, object], dispatch: Mapping[str, object]) -> None:
@@ -492,11 +517,24 @@ def validate_flow_stage(batch: Mapping[str, object], dispatch: Mapping[str, obje
         return
     contract = cast(Mapping[str, object], batch["flow_contract"])
     flow_stage = dispatch.get("flow_stage")
-    if not isinstance(flow_stage, dict) or set(flow_stage) != FLOW_STAGE_FIELDS:
+    if not isinstance(flow_stage, dict):
         raise CoordinatorError(
             "dispatch flow_stage is malformed",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+    keys = set(flow_stage)
+    if keys not in (FLOW_STAGE_FIELDS, FLOW_STAGE_FIELDS | {"attempt"}):
+        raise CoordinatorError(
+            "dispatch flow_stage is malformed",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if "attempt" in flow_stage:
+        attempt = flow_stage["attempt"]
+        if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 2:
+            raise CoordinatorError(
+                "dispatch flow_stage attempt must be an integer >= 2",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
     stages = cast(Mapping[str, object], contract["stages"])
     stage_id = flow_stage["stage_id"]
     stage = stages.get(stage_id) if isinstance(stage_id, str) else None
@@ -810,6 +848,8 @@ def advance(
     decision: str | None = None,
     candidate_commit: str | None = None,
     identity_kind: str | None = None,
+    report_sha256: str | None = None,
+    failure_domain: str | None = None,
 ) -> JsonObject:
     """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -859,7 +899,32 @@ def advance(
     history.append(entry)
 
     if not isinstance(target, str):
-        _halt_batch(batch, state, "unmapped_outcome", {"stage_id": stage_id, "outcome": outcome})
+        if outcome == "blocked":
+            blocker_reason = (
+                reason.strip()
+                if isinstance(reason, str) and reason.strip()
+                else note.strip()
+                if isinstance(note, str) and note.strip() and note.strip().lower() != "none"
+                else "unspecified blocker"
+            )
+            _halt_batch(
+                batch,
+                state,
+                "blocked_awaiting_resolution",
+                {
+                    "stage_id": stage_id,
+                    "visit": visit,
+                    "role": stage.get("role"),
+                    "outcome": "blocked",
+                    "reason": blocker_reason,
+                    "dispatch_id": dispatch_id,
+                    "report_sha256": report_sha256,
+                    "failure_domain": failure_domain,
+                    "recorded_at": moment,
+                },
+            )
+        else:
+            _halt_batch(batch, state, "unmapped_outcome", {"stage_id": stage_id, "outcome": outcome})
     elif target == "halt":
         _halt_batch(batch, state, "terminal_halt", {"stage_id": stage_id, "outcome": outcome})
     elif target == "end":
@@ -930,9 +995,13 @@ def auto_stop_for_flow(
     if state.get("status") == "halted":
         details = state.get("halt_details")
         evidence: JsonObject = dict(details) if isinstance(details, dict) else {}
-        if state.get("halt_reason") == "max_visits_exhausted":
+        halt_reason = state.get("halt_reason")
+        if halt_reason == "max_visits_exhausted":
             return ("budget-exhausted", "flow.max_visits", evidence)
-        evidence["halt_reason"] = state.get("halt_reason")
+        if halt_reason == "blocked_awaiting_resolution":
+            evidence["halt_reason"] = halt_reason
+            return ("no-automatic-route", "flow.blocked", evidence)
+        evidence["halt_reason"] = halt_reason
         return ("no-automatic-route", "flow.halted", evidence)
     if state.get("status") == "running":
         stage = current_stage(batch)
@@ -1002,6 +1071,49 @@ def gate_decision_packet(batch: Mapping[str, object]) -> JsonObject | None:
                 "--outcome approved|rejected --approved-by <human> --approved-at <ISO-8601>"
             ),
             "options": list(flows.GATE_OUTCOMES),
+        }
+    if status == "halted" and state.get("halt_reason") in RESUMABLE_HALT_REASONS:
+        halt_details = state.get("halt_details")
+        details_dict = halt_details if isinstance(halt_details, dict) else {}
+        blocked_reason = details_dict.get("reason")
+        return {
+            "batch_id": batch_id,
+            "ticket": batch.get("ticket"),
+            "action": "resume-stop",
+            "flow_name": contract.get("flow_name"),
+            "stage_id": stage_id,
+            "visit": visit,
+            "gate": {
+                "kind": "recovery",
+                "name": "resume-stop",
+                "stage_id": stage_id,
+                "visit": visit,
+            },
+            "halt_reason": state.get("halt_reason"),
+            "halt_details": copy.deepcopy(details_dict),
+            "blocked_reason": blocked_reason,
+            "branch": batch.get("branch"),
+            "worktree": batch.get("worktree"),
+            "base_sha": batch.get("base_commit"),
+            "snapshot_sha": candidate or batch.get("base_commit"),
+            "candidate_sha": candidate,
+            "changed_files": [],
+            "checks": [],
+            "risks": {"status": "none", "details": ""},
+            "blockers": {
+                "status": "present" if isinstance(blocked_reason, str) and blocked_reason else "none",
+                "details": blocked_reason if isinstance(blocked_reason, str) else "",
+            },
+            "run_context": run_context,
+            "needs_attention": bool(batch.get("needs_attention", False)),
+            "approval_reason": (
+                f"flow stage '{stage_id}' is halted ({state.get('halt_reason')}) and awaits resolution"
+            ),
+            "next_command": (
+                f"coordinator.py batch resume-stop --batch {batch_id} "
+                "--approved-by <human> --approved-at <ISO-8601> --note <resolution>"
+            ),
+            "options": ["resume-stop", "rewind", "abandon"],
         }
     return None
 
@@ -1169,12 +1281,100 @@ def check_resume_allowed(batch: Mapping[str, object]) -> None:
     state = batch.get("flow_state")
     if isinstance(state, dict) and state.get("status") == "halted":
         reason = state.get("halt_reason")
+        if reason in RESUMABLE_HALT_REASONS:
+            return
         raise CoordinatorError(
             f"cannot resume a halted flow batch (halt_reason={reason!r}); "
             "limits and terminal halts cannot be bypassed by resume-stop",
             remedy="inspect flow_state.halt_details; use batch rewind only to an already-reached "
             "stage with remaining visit budget, or abandon the batch",
         )
+
+
+def prepare_stage_retry(
+    batch: JsonObject,
+    *,
+    moment: str,
+    approver: str,
+    note: str | None = None,
+    reason: str | None = None,
+    max_retries: int | None = None,
+    dispatch_id: str | None = None,
+    gate_kind: str = "recovery",
+    gate_name: str = "resume-stop",
+    decision: str = "resume-stop",
+    candidate_commit: str | None = None,
+    identity_kind: str | None = None,
+) -> JsonObject:
+    """Re-open the current flow stage for retry without altering monotonic `visits`."""
+    contract = cast(JsonObject, batch["flow_contract"])
+    state = cast(JsonObject, batch["flow_state"])
+    stages = cast(dict[str, JsonObject], contract["stages"])
+    stage_id = cast(str | None, state.get("current_stage"))
+    if not isinstance(stage_id, str) or stage_id not in stages:
+        raise CoordinatorError(
+            "flow batch has no active current_stage to retry",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    retries = cast(dict[str, int], state.setdefault("stage_retries", {}))
+    current_retries = _stage_retry_count(state, stage_id)
+    limit = flows.MAX_VISITS if max_retries is None else max_retries
+    if current_retries + 1 > limit:
+        raise CoordinatorError(
+            f"cannot retry flow stage {stage_id!r}: stage retry budget exhausted "
+            f"({current_retries}/{limit})",
+            remedy="resolve the underlying failure or abandon the batch",
+        )
+    new_count = current_retries + 1
+    retries[stage_id] = new_count
+    prev_details = state.get("halt_details")
+    resolved_reason = reason
+    if not resolved_reason and isinstance(prev_details, dict):
+        raw_reason = prev_details.get("reason")
+        if isinstance(raw_reason, str) and raw_reason.strip():
+            resolved_reason = raw_reason.strip()
+    state["status"] = "running"
+    state["halt_reason"] = None
+    state["halt_details"] = None
+    batch["state"] = "awaiting-approval"
+    batch["next_action"] = stage_next_action(batch)
+    batch.pop("required_next_role", None)
+    visit = _stage_visit(state, stage_id)
+    ctx = build_decision_context(
+        batch,
+        decision=decision,
+        gate_kind=gate_kind,
+        gate_name=gate_name,
+        stage_id=stage_id,
+        visit=visit,
+        outcome="stage_retry",
+        timestamp=moment,
+        identity_kind=_identity_kind(approver, identity_kind),
+        identity_name=approver,
+        dispatch_id=dispatch_id,
+        to_stage=stage_id,
+        stage_retry=new_count,
+        candidate_commit=candidate_commit,
+        reason=resolved_reason,
+        note=note,
+    )
+    entry: JsonObject = {
+        "from_stage": stage_id,
+        "outcome": "stage_retry",
+        "target": stage_id,
+        "dispatch_id": dispatch_id,
+        "at": moment,
+        "approved_by": approver,
+        **ctx,
+    }
+    cast(list[JsonObject], state.setdefault("history", [])).append(entry)
+    return {
+        "status": state["status"],
+        "current_stage": stage_id,
+        "stage_retry": new_count,
+        "next_action": batch.get("next_action"),
+        "flow_decision": ctx,
+    }
 
 
 def prepare_rewind(

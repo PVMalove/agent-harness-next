@@ -265,11 +265,21 @@ STOPPED_STATES = frozenset({"paused", "blocked", "failed"})
 
 def stopped_route(batch: JsonObject) -> str | None:
     """The existing audited event that recovers a stopped batch, as ``batch resume-stop`` itself
-    chooses it: ``resume-stop`` for an environment stop of an active dispatch or for a pending
-    report, ``rewind`` for any other stop (a human then names the gate); ``None`` when the batch
-    is not stopped.  Recovery never invents another lifecycle event (issue #684)."""
+    chooses it: ``resume-stop`` for an environment stop of an active dispatch, a pending report,
+    or a blocked flow stage awaiting resolution; ``rewind`` for any other stop (a human then
+    names the gate); ``None`` when the batch is not stopped."""
     if batch.get("state") not in STOPPED_STATES or terminal(batch):
         return None
+    from harness.orchestration.workflow import flow_execution
+
+    if flow_execution.has_flow(batch):
+        flow_state = batch.get("flow_state")
+        if (
+            isinstance(flow_state, dict)
+            and flow_state.get("status") == "halted"
+            and flow_state.get("halt_reason") in flow_execution.RESUMABLE_HALT_REASONS
+        ):
+            return "resume-stop"
     entries = active_dispatches(batch)
     stop = _stop_to_resume(batch)
     if entries and (not stop or stop.get("reason") in ENVIRONMENT_REASONS):
@@ -483,7 +493,38 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
         before = batch["state"]
         retired: list[str] = []
         source_id = None
-        if entry is not None and (
+        flow_decision: JsonObject | None = None
+        flow_state = batch.get("flow_state") if flow_execution.has_flow(batch) else None
+        if (
+            isinstance(flow_state, dict)
+            and flow_state.get("status") == "halted"
+            and flow_state.get("halt_reason") in flow_execution.RESUMABLE_HALT_REASONS
+        ):
+            halt_details = flow_state.get("halt_details")
+            source_id = (
+                halt_details.get("dispatch_id")
+                if isinstance(halt_details, dict)
+                and isinstance(halt_details.get("dispatch_id"), str)
+                else None
+            )
+            retried = flow_execution.prepare_stage_retry(
+                batch,
+                moment=approver["approved_at"],
+                approver=approver["approved_by"],
+                note=note,
+                dispatch_id=source_id,
+                gate_kind="recovery",
+                gate_name="resume-stop",
+                decision="resume-stop",
+                identity_kind="human",
+            )
+            flow_decision = cast(JsonObject | None, retried.get("flow_decision"))
+            evidence = {
+                "stop": stop,
+                "stage_retry": retried["stage_retry"],
+                "flow_decision": flow_decision,
+            }
+        elif entry is not None and (
             not stop or stop.get("reason") in ENVIRONMENT_REASONS
         ):
             source_id = entry["dispatch_id"]
@@ -522,23 +563,32 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
             evidence=evidence,
             dispatch_id=source_id,
         )
+        resume_decision: JsonObject = {
+            "decision": "resume-stop",
+            **approver,
+            "note": note,
+            "dispatch_id": source_id,
+            "routing": {
+                "route": "environmental-restart"
+                if source_id and flow_decision is None
+                else "rewind",
+                "candidate_commit": event["snapshot_commit"],
+                "recovery_event_sha256": event["record_sha256"],
+            },
+        }
+        if flow_decision is not None:
+            resume_decision["gate"] = flow_decision["gate"]
+            resume_decision["timestamp"] = flow_decision["timestamp"]
+            resume_decision["identity"] = flow_decision["identity"]
+            resume_decision["run_context"] = flow_decision["run_context"]
+            resume_decision["reason"] = flow_decision["reason"]
         _record_recovery(
             ledger,
             repo,
             batch,
             event,
             retired,
-            {
-                "decision": "resume-stop",
-                **approver,
-                "note": note,
-                "dispatch_id": source_id,
-                "routing": {
-                    "route": "environmental-restart" if source_id else "rewind",
-                    "candidate_commit": event["snapshot_commit"],
-                    "recovery_event_sha256": event["record_sha256"],
-                },
-            },
+            resume_decision,
         )
         return _recovery_result(batch, event)
 

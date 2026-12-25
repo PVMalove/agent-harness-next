@@ -2016,10 +2016,36 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 )
                 blocker_reason = (
                     flow_execution.extract_blocker_reason(report, note=decision["note"])
-                    if outcome == "blocked"
+                    if outcome in {"blocked", "stage_retry"}
                     else None
                 )
-                if outcome is not None:
+                gate_meta: JsonObject = {
+                    "kind": "role-report",
+                    "name": str(report.get("role") or dispatch.get("role") or stage),
+                }
+                if outcome == "stage_retry":
+                    adv = flow_execution.prepare_stage_retry(
+                        batch,
+                        moment=decision["approved_at"],
+                        approver=decision["approved_by"],
+                        note=decision["note"],
+                        reason=blocker_reason,
+                        dispatch_id=pending[0]["dispatch_id"],
+                        gate_kind=str(gate_meta["kind"]),
+                        gate_name=str(gate_meta["name"]),
+                        decision=decision["decision"],
+                        candidate_commit=cast(str | None, dispatch.get("candidate_commit")),
+                        identity_kind=approver["kind"],
+                    )
+                    flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
+                elif outcome is not None:
+                    failure_info = report.get("failure")
+                    failure_domain = (
+                        failure_info.get("domain")
+                        if isinstance(failure_info, dict)
+                        and isinstance(failure_info.get("domain"), str)
+                        else None
+                    )
                     adv = flow_execution.advance(
                         batch,
                         outcome=outcome,
@@ -2028,21 +2054,20 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         approver=decision["approved_by"],
                         reason=blocker_reason,
                         note=decision["note"],
-                        gate={
-                            "kind": "role-report",
-                            "name": str(report.get("role") or dispatch.get("role") or stage),
-                        },
+                        gate=gate_meta,
                         decision=decision["decision"],
                         candidate_commit=cast(str | None, dispatch.get("candidate_commit")),
                         identity_kind=approver["kind"],
+                        report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                        failure_domain=failure_domain,
                     )
                     flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
-                    if flow_decision is not None:
-                        decision_entry["gate"] = flow_decision["gate"]
-                        decision_entry["timestamp"] = flow_decision["timestamp"]
-                        decision_entry["identity"] = flow_decision["identity"]
-                        decision_entry["run_context"] = flow_decision["run_context"]
-                        decision_entry["reason"] = flow_decision["reason"]
+                if flow_decision is not None:
+                    decision_entry["gate"] = flow_decision["gate"]
+                    decision_entry["timestamp"] = flow_decision["timestamp"]
+                    decision_entry["identity"] = flow_decision["identity"]
+                    decision_entry["run_context"] = flow_decision["run_context"]
+                    decision_entry["reason"] = flow_decision["reason"]
                 if auto_inputs is not None:
                     flow_stop = flow_execution.auto_stop_for_flow(batch)
                     if flow_stop is not None:

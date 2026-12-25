@@ -407,6 +407,7 @@
         "flow.max_visits": "A flow-graph transition would exceed a stage's max_visits limit or the total flow transition budget.",
         "flow.human-approval": "The flow graph reached a human-approval gate stage; a human must resolve it with batch gate.",
         "flow.halted": "The flow graph reached a terminal halt transition or an unmapped outcome.",
+        "flow.blocked": "A flow stage ended blocked without an explicit transition; the reason is preserved and waits for human resolution via batch resume-stop.",
         "cause-confirmation-required": "The confirm-cause decision of a bugfix batch needs a human: a hotfix, no ticket RCA labeled rca::done, a reported root cause that differs from the ticket RCA, or no red red_test record."
       },
       "groups": {
@@ -441,6 +442,7 @@
           "review-deferred-evidence",
           "flow.human-approval",
           "flow.halted",
+          "flow.blocked",
           "cause-confirmation-required"
         ]
       }

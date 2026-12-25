@@ -219,6 +219,7 @@
     "review-deferred-evidence",
     "flow.human-approval",
     "flow.halted",
+    "flow.blocked",
     "cause-confirmation-required"
   ],
   "AUTO_STOP_FIELDS": [
