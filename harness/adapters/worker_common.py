@@ -93,12 +93,33 @@ DEVELOPER_SKILL_INSTRUCTION = (
 # outside the hashed orchestration package, so this repeats the literal of
 # harness/orchestration/core/worker_contract.py; a parity test keeps both equal.
 CONTRACT_ROLES_RELATIVE = ".harness/orchestration/roles"
+PROJECT_ROLES_RELATIVE = ".harness/roles"
 CONTRACT_RULES_RELATIVE = ".claude/rules"
 CONTRACT_INSTRUCTION = (
     "Contracts: before task work, read the common role contract {roles}/common.md and your role "
     "contract {roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
     "and Russian report text by {rules}/technical-russian.md."
 )
+PROJECT_CONTRACT_INSTRUCTION = (
+    "Contracts: before task work, read the common role contract {roles}/common.md and your role "
+    "contract {project_roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
+    "and Russian report text by {rules}/technical-russian.md."
+)
+
+
+def contract_instruction(repo: Path, role: str) -> str:
+    """Return the contract-reading line pointing built-in roles to orchestration/roles and project roles to .harness/roles."""
+    builtin_roles = (repo / CONTRACT_ROLES_RELATIVE).resolve()
+    project_roles = (repo / PROJECT_ROLES_RELATIVE).resolve()
+    rules = (repo / CONTRACT_RULES_RELATIVE).resolve()
+    if not (builtin_roles / f"{role}.md").is_file() and (project_roles / f"{role}.md").is_file():
+        return PROJECT_CONTRACT_INSTRUCTION.format(
+            roles=builtin_roles,
+            project_roles=project_roles,
+            rules=rules,
+            role=role,
+        )
+    return CONTRACT_INSTRUCTION.format(roles=builtin_roles, rules=rules, role=role)
 
 HOST_START = """\
 You are the {role} worker for dispatch {dispatch_id}.
@@ -216,14 +237,7 @@ def build_worker_prompt(
             else HOST_CONTEXT.format(cli=cli, dispatch_id=brief["dispatch_id"])
         ),
     )
-    prompt += (
-        CONTRACT_INSTRUCTION.format(
-            roles=(repo / CONTRACT_ROLES_RELATIVE).resolve(),
-            rules=(repo / CONTRACT_RULES_RELATIVE).resolve(),
-            role=brief["role"],
-        )
-        + "\n"
-    )
+    prompt += contract_instruction(repo, brief["role"]) + "\n"
     if brief["role"] == "developer":
         prompt += (
             DEVELOPER_SKILL_INSTRUCTION.format(

@@ -1165,7 +1165,9 @@ def validate_orchestration_config(repo: Path, problems: list[str]) -> None:
         )
     problems.extend(
         health_problems(
-            repo / ORCHESTRATION_CONFIG_REL, repo / ".harness/orchestration/roles"
+            repo / ORCHESTRATION_CONFIG_REL,
+            repo / ".harness/orchestration/roles",
+            project_roles_root=repo / ".harness/roles",
         )
     )
 

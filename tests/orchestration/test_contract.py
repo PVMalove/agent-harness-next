@@ -205,7 +205,7 @@ class ContractErrorInvariantTests(unittest.TestCase):
             and isinstance(node.exc.func, ast.Name)
             and node.exc.func.id == "ContractError"
         ]
-        self.assertEqual(len(sites), 45)
+        self.assertEqual(len(sites), 54)
         for site in sites:
             assert isinstance(site.exc, ast.Call)
             remedies = [
@@ -1774,6 +1774,129 @@ class TicketDiffVerificationCommandsTests(unittest.TestCase):
 
         self.assertIn(self.DERIVED, accepted)
         self.assertNotIn(self.DERIVED, refused)
+
+
+class ProjectRolesContractTest(unittest.TestCase):
+    def test_load_role_manifest_supports_inline_empty_list_without_adding_missing_keys(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.md"
+            path.write_text(
+                "---\nname: legacy\nmode: read-only\nrequired_capabilities:\n  - code-review\nrequired_resources: []\n---\n",
+                encoding="utf-8",
+            )
+            loaded = contract.load_role_manifest(path)
+            self.assertEqual(loaded["required_resources"], [])
+            self.assertNotIn("tools", loaded)
+
+            plain = Path(tmp) / "plain.md"
+            plain.write_text(
+                "---\nname: plain\nmode: read-only\nrequired_capabilities:\n  - code-review\n---\n",
+                encoding="utf-8",
+            )
+            plain_loaded = contract.load_role_manifest(plain)
+            self.assertNotIn("required_resources", plain_loaded)
+            self.assertEqual(contract.role_required_resources(plain_loaded), ())
+
+    def test_project_role_requires_mode_and_tools_and_forbids_write_tools_when_read_only(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            builtin = root / ".harness/orchestration/roles"
+            project = root / ".harness/roles"
+            builtin.mkdir(parents=True)
+            project.mkdir(parents=True)
+            (builtin / "developer.md").write_text(
+                "---\nname: developer\nmode: write\nrequired_capabilities:\n  - backend-development\n---\n",
+                encoding="utf-8",
+            )
+            (builtin / "code-review.md").write_text(
+                "---\nname: code-review\nmode: read-only\nrequired_capabilities:\n  - code-review\nrisk_triggers:\n"
+                + "".join(
+                    f"  - {trigger}\n"
+                    for trigger in sorted(contract.CODE_REVIEW_REQUIRED_RISK_TRIGGERS)
+                )
+                + "---\n",
+                encoding="utf-8",
+            )
+            (project / "auditor.md").write_text(
+                "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Write\n---\n",
+                encoding="utf-8",
+            )
+            config = {
+                "provider_profiles": {
+                    "p": {
+                        "capabilities": ["backend-development", "code-review"],
+                        "fallback": [],
+                        "known_limitations": [],
+                    }
+                },
+                "assignment_plans": {
+                    "code-review": {
+                        "runtimes": {"claude": {"profiles": ["p"], "model": "m", "effort": "high"}},
+                    },
+                    "auditor": {
+                        "runtimes": {"claude": {"profiles": ["p"], "model": "m", "effort": "high"}},
+                    },
+                },
+                "concurrency_budget": 1,
+                "verification_commands": ["make lint"],
+            }
+            problems = contract.configuration_problems(
+                config, builtin, project_roles_root=project
+            )
+            self.assertTrue(any("write tool" in p for p in problems), problems)
+
+            # Fix auditor to valid read-only with Read+Bash; widening tool_policy.roles must fail
+            (project / "auditor.md").write_text(
+                "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Bash\n---\n",
+                encoding="utf-8",
+            )
+            config["tool_policy"] = {"roles": {"auditor": ["Read", "Bash", "Edit"]}}
+            problems = contract.configuration_problems(
+                config, builtin, project_roles_root=project
+            )
+            self.assertTrue(any("exceeds manifest tools" in p for p in problems), problems)
+
+            # Valid narrowing succeeds
+            config["tool_policy"] = {"roles": {"auditor": ["Read"]}}
+            problems = contract.configuration_problems(
+                config, builtin, project_roles_root=project
+            )
+            self.assertEqual(problems, [])
+
+    def test_resolve_allowed_tools_respects_manifest_tools_ceiling(self) -> None:
+        manifest = {"name": "auditor", "mode": "read-only", "tools": ["Read", "Bash"]}
+        # Absent role policy uses manifest tools, never tool_policy.modes or DEFAULT_ALLOWED_TOOLS
+        self.assertEqual(
+            contract.resolve_allowed_tools(
+                {"tool_policy": {"modes": {"read-only": ["Read", "Grep", "Glob", "Bash"]}}},
+                "auditor",
+                "read-only",
+                role_manifest=manifest,
+            ),
+            ["Read", "Bash"],
+        )
+        # Narrowing succeeds
+        self.assertEqual(
+            contract.resolve_allowed_tools(
+                {"tool_policy": {"roles": {"auditor": ["Read"]}}},
+                "auditor",
+                "read-only",
+                role_manifest=manifest,
+            ),
+            ["Read"],
+        )
+        # Widening raises ContractError
+        with self.assertRaises(contract.ContractError):
+            contract.resolve_allowed_tools(
+                {"tool_policy": {"roles": {"auditor": ["Read", "Edit"]}}},
+                "auditor",
+                "read-only",
+                role_manifest=manifest,
+            )
 
 
 if __name__ == "__main__":

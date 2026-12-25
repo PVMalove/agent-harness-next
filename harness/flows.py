@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 from harness.errors import HarnessError
 from harness.json_types import JsonObject
-from harness.skill_profiles import NAME_PATTERN, disk_roles
+from harness.skill_profiles import NAME_PATTERN, parse_resource_dependency, role_inventory
 
 CONFIG_REL = Path(".harness/flows.json")
 SUPPORTED_VERSION = 1
@@ -240,6 +240,10 @@ def _validate_stage(
     stage_ids: AbstractSet[str],
     roles: AbstractSet[str],
     profiles: AbstractSet[str],
+    *,
+    profile_resources: Mapping[str, AbstractSet[str]] | None = None,
+    resource_kinds: Mapping[str, str] | None = None,
+    role_dependencies: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[list[str], list[str], bool]:
     """Проверить стадию: (проблемы, цели-стадии переходов, есть ли корректный `max_visits`)."""
     kind = stage.get("kind")
@@ -247,10 +251,42 @@ def _validate_stage(
         return [f"{where}.kind: must be one of gate, role"], [], False
     problems = _unexpected(where, stage, _STAGE_KEYS[kind])
     if kind == "role":
-        if not _member(stage.get("role"), roles):
-            problems.append(f"{where}.role: unknown role {_quoted(stage.get('role'))}")
-        if "profile" in stage and not _member(stage["profile"], profiles):
-            problems.append(f"{where}.profile: unknown profile {_quoted(stage['profile'])}")
+        role_name = stage.get("role")
+        if not _member(role_name, roles):
+            problems.append(f"{where}.role: unknown role {_quoted(role_name)}")
+        profile_name = stage.get("profile")
+        if "profile" in stage and not _member(profile_name, profiles):
+            problems.append(f"{where}.profile: unknown profile {_quoted(profile_name)}")
+        if isinstance(role_name, str) and role_dependencies is not None:
+            deps = role_dependencies.get(role_name, ())
+            if deps:
+                if "profile" not in stage or not isinstance(profile_name, str):
+                    problems.append(
+                        f"{where}.profile: role '{role_name}' declares required_resources and requires a profile"
+                    )
+                elif profile_resources is not None and profile_name in profile_resources:
+                    members = profile_resources[profile_name]
+                    for spec in deps:
+                        try:
+                            req_kind, req_id = parse_resource_dependency(spec)
+                        except ValueError as exc:
+                            problems.append(f"{where}.role: {exc}")
+                            continue
+                        if req_id not in members:
+                            problems.append(
+                                f"{where}.profile: role '{role_name}' requires resource '{spec}', "
+                                f"which profile '{profile_name}' does not include"
+                            )
+                        elif (
+                            req_kind is not None
+                            and resource_kinds is not None
+                            and resource_kinds.get(req_id) != req_kind
+                        ):
+                            problems.append(
+                                f"{where}.profile: role '{role_name}' requires resource '{spec}' "
+                                f"(kind '{req_kind}'), but resource '{req_id}' has kind "
+                                f"'{resource_kinds.get(req_id)}'"
+                            )
     elif not _member(stage.get("gate"), GATES):
         problems.append(
             f"{where}.gate: unknown gate {_quoted(stage.get('gate'))} "
@@ -305,6 +341,10 @@ def _validate_flow(
     flow: dict[str, object],
     roles: AbstractSet[str],
     profiles: AbstractSet[str],
+    *,
+    profile_resources: Mapping[str, AbstractSet[str]] | None = None,
+    resource_kinds: Mapping[str, str] | None = None,
+    role_dependencies: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[str]:
     where = f"flows.{name}"
     problems = _unexpected(where, flow, FLOW_KEYS)
@@ -329,7 +369,14 @@ def _validate_flow(
     for stage_id, stage in stages.items():
         stage_where = f"{where}.stages.{stage_id}"
         found, targets, has_limit = _validate_stage(
-            stage_where, stage, set(stages), roles, profiles
+            stage_where,
+            stage,
+            set(stages),
+            roles,
+            profiles,
+            profile_resources=profile_resources,
+            resource_kinds=resource_kinds,
+            role_dependencies=role_dependencies,
         )
         problems.extend(found)
         edges[stage_id] = targets
@@ -360,7 +407,12 @@ def _has_role_stage(flows: Mapping[str, dict[str, object]]) -> bool:
     return False
 
 
-def validate_config(data: object, roles: AbstractSet[str]) -> list[str]:
+def validate_config(
+    data: object,
+    roles: AbstractSet[str],
+    *,
+    role_dependencies: Mapping[str, tuple[str, ...]] | None = None,
+) -> list[str]:
     """Собрать все нарушения контракта `.harness/flows.json` сразу, без остановки на первом.
 
     `roles` — установленные роли (`skill_profiles.disk_roles`). Пустое множество при role-стадиях
@@ -376,6 +428,20 @@ def validate_config(data: object, roles: AbstractSet[str]) -> list[str]:
     problems.extend(resource_problems)
     profile_problems, profiles = _validate_profiles(data.get("profiles", {}), resources)
     problems.extend(profile_problems)
+    resource_kinds: dict[str, str] = {}
+    raw_resources = data.get("resources", {})
+    if isinstance(raw_resources, dict):
+        for rid, entry in raw_resources.items():
+            if isinstance(rid, str) and isinstance(entry, dict) and isinstance(entry.get("kind"), str):
+                resource_kinds[rid] = entry["kind"]
+    profile_resources: dict[str, AbstractSet[str]] = {}
+    raw_profiles = data.get("profiles", {})
+    if isinstance(raw_profiles, dict):
+        for pname, entry in raw_profiles.items():
+            if isinstance(pname, str) and isinstance(entry, dict) and isinstance(entry.get("resources"), list):
+                profile_resources[pname] = {
+                    item for item in entry["resources"] if isinstance(item, str)
+                }
     flow_problems, flows = _named_objects("flows", data.get("flows"))
     problems.extend(flow_problems)
     if isinstance(data.get("flows"), dict) and not data["flows"]:
@@ -387,7 +453,17 @@ def validate_config(data: object, roles: AbstractSet[str]) -> list[str]:
     if not roles and _has_role_stage(flows):
         problems.append(NO_ROLES_PROBLEM)
     for name, flow in flows.items():
-        problems.extend(_validate_flow(name, flow, roles, profiles))
+        problems.extend(
+            _validate_flow(
+                name,
+                flow,
+                roles,
+                profiles,
+                profile_resources=profile_resources,
+                resource_kinds=resource_kinds,
+                role_dependencies=role_dependencies,
+            )
+        )
     return problems
 
 
@@ -402,7 +478,10 @@ def check(repo: Path) -> list[str] | None:
     config, problems = load_config(repo)
     if config is None and not problems:
         return None
-    return problems or validate_config(config, disk_roles(repo))
+    if problems:
+        return problems
+    roles, role_dependencies, role_problems = role_inventory(repo)
+    return [*role_problems, *validate_config(config, roles, role_dependencies=role_dependencies)]
 
 
 def select_flow(repo: Path, requested: str | None) -> Selection | None:
@@ -419,7 +498,9 @@ def select_flow(repo: Path, requested: str | None) -> Selection | None:
             f"flow '{requested}' is requested, but .harness/flows.json does not exist",
             remedy="create .harness/flows.json with that flow or run without --flow",
         )
-    problems = problems or validate_config(config, disk_roles(repo))
+    if not problems:
+        roles, role_dependencies, role_problems = role_inventory(repo)
+        problems = [*role_problems, *validate_config(config, roles, role_dependencies=role_dependencies)]
     if problems or config is None:
         _raise(problems)
     assert config is not None

@@ -545,3 +545,128 @@ def test_hand_written_validator_mirrors_the_json_schema() -> None:
     assert set(definitions["target"]["anyOf"][1]["enum"]) == flows.TERMINALS
     assert "blocked" in definitions["roleStage"]["properties"]["on"]["description"]
     assert "resolution" in definitions["roleStage"]["properties"]["on"]["description"]
+    assert ".harness/roles/" in definitions["roleStage"]["properties"]["role"]["description"]
+
+
+def _write_role(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+
+
+def test_project_role_validates_required_resources_and_kind(tmp_path: Path) -> None:
+    _write_role(
+        tmp_path / ".harness/orchestration/roles/developer.md",
+        "---\nname: developer\nmode: write\nrequired_capabilities:\n  - backend-development\n---\n",
+    )
+    _write_role(
+        tmp_path / ".harness/roles/auditor.md",
+        "---\n"
+        "name: auditor\n"
+        "mode: read-only\n"
+        "tools:\n"
+        "  - Read\n"
+        "  - Bash\n"
+        "required_resources:\n"
+        "  - skill:sec-scan\n"
+        "  - my-rule\n"
+        "---\n",
+    )
+    cfg = {
+        "version": 1,
+        "default_flow": "main",
+        "resources": {
+            "sec-scan": {"kind": "skill", "source": {"type": "installed", "name": "sec-scan"}},
+            "my-rule": {"kind": "rule", "source": {"type": "installed", "name": "my-rule"}},
+            "wrong-kind": {"kind": "rule", "source": {"type": "installed", "name": "sec-scan"}},
+        },
+        "profiles": {
+            "full": {"resources": ["sec-scan", "my-rule"]},
+            "partial": {"resources": ["my-rule"]},
+            "mismatch": {"resources": ["my-rule"]},
+        },
+        "flows": {
+            "main": {
+                "start": "audit",
+                "stages": {
+                    "audit": {"kind": "role", "role": "auditor", "profile": "full", "on": {"completed": "end"}}
+                },
+            }
+        },
+    }
+    (tmp_path / flows.CONFIG_REL).write_text(json.dumps(cfg), encoding="utf-8")
+    assert flows.check(tmp_path) == []
+
+    # Missing profile on stage with required_resources
+    no_prof = json.loads(json.dumps(cfg))
+    del no_prof["flows"]["main"]["stages"]["audit"]["profile"]
+    (tmp_path / flows.CONFIG_REL).write_text(json.dumps(no_prof), encoding="utf-8")
+    problems = flows.check(tmp_path)
+    assert problems and any("requires a profile" in p for p in problems)
+
+    # Missing required resource in profile
+    partial = json.loads(json.dumps(cfg))
+    partial["flows"]["main"]["stages"]["audit"]["profile"] = "partial"
+    (tmp_path / flows.CONFIG_REL).write_text(json.dumps(partial), encoding="utf-8")
+    problems = flows.check(tmp_path)
+    assert problems and any("sec-scan" in p for p in problems)
+
+    # Kind mismatch
+    mismatch = json.loads(json.dumps(cfg))
+    mismatch["resources"]["sec-scan"]["kind"] = "rule"
+    (tmp_path / flows.CONFIG_REL).write_text(json.dumps(mismatch), encoding="utf-8")
+    problems = flows.check(tmp_path)
+    assert problems and any("kind" in p and "sec-scan" in p for p in problems)
+
+
+def test_project_role_collision_and_symlink_escape_are_rejected(tmp_path: Path) -> None:
+    _write_role(
+        tmp_path / ".harness/orchestration/roles/developer.md",
+        "---\nname: developer\nmode: write\nrequired_capabilities:\n  - backend-development\n---\n",
+    )
+    _write_role(
+        tmp_path / ".harness/roles/developer.md",
+        "---\nname: developer\nmode: read-only\ntools:\n  - Read\n---\n",
+    )
+    cfg = {
+        "version": 1,
+        "default_flow": "main",
+        "flows": {
+            "main": {
+                "start": "dev",
+                "stages": {"dev": {"kind": "role", "role": "developer", "on": {"completed": "end"}}},
+            }
+        },
+    }
+    (tmp_path / flows.CONFIG_REL).write_text(json.dumps(cfg), encoding="utf-8")
+    problems = flows.check(tmp_path)
+    assert problems and any("collides with built-in" in p for p in problems)
+
+    # Replace colliding file with escaping symlink
+    (tmp_path / ".harness/roles/developer.md").unlink()
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.md"
+    outside.write_text("---\nname: evil\nmode: read-only\ntools:\n  - Read\n---\n", encoding="utf-8")
+    try:
+        (tmp_path / ".harness/roles/evil.md").symlink_to(outside)
+        problems = flows.check(tmp_path)
+        assert problems and any("outside the project" in p for p in problems)
+    finally:
+        outside.unlink(missing_ok=True)
+
+
+def test_legacy_role_without_required_resources_is_compatible(tmp_path: Path) -> None:
+    _write_role(
+        tmp_path / ".harness/orchestration/roles/developer.md",
+        "---\nname: developer\nmode: write\nrequired_capabilities:\n  - backend-development\n---\n",
+    )
+    cfg = {
+        "version": 1,
+        "default_flow": "main",
+        "flows": {
+            "main": {
+                "start": "dev",
+                "stages": {"dev": {"kind": "role", "role": "developer", "on": {"completed": "end"}}},
+            }
+        },
+    }
+    (tmp_path / flows.CONFIG_REL).write_text(json.dumps(cfg), encoding="utf-8")
+    assert flows.check(tmp_path) == []

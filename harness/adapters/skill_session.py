@@ -206,6 +206,42 @@ def require_profile_settled(
             remedy=f"run {reapply} (it restores a snapshot with the same bytes) or "
             f"{command} --reset, then send the dispatch again",
         )
+    if expected_flow_stage is not None:
+        raw_deps = expected_flow_stage.get("required_resources")
+        if isinstance(raw_deps, list) and raw_deps:
+            provenance = profile_lock.read(root / profile_lock.PROVENANCE_NAME)
+            entries = (
+                provenance.get("resources") if isinstance(provenance, dict) else None
+            )
+            by_id: dict[str, str] = {}
+            if isinstance(entries, list):
+                for entry in entries:
+                    if (
+                        isinstance(entry, dict)
+                        and isinstance(entry.get("id"), str)
+                        and isinstance(entry.get("kind"), str)
+                    ):
+                        by_id[entry["id"]] = entry["kind"]
+            for spec in raw_deps:
+                if not isinstance(spec, str) or not spec.strip():
+                    raise SkillSessionError(
+                        f"invalid required_resources entry {spec!r} on flow stage",
+                        remedy="fix required_resources in the role manifest and propose a new dispatch",
+                    )
+                if ":" in spec:
+                    req_kind, _, req_id = spec.partition(":")
+                else:
+                    req_kind, req_id = None, spec
+                if req_id not in by_id:
+                    raise SkillSessionError(
+                        f"required resource '{spec}' is missing from snapshot {snapshot}",
+                        remedy="add the resource to the stage profile in .harness/flows.json and retry",
+                    )
+                if req_kind is not None and by_id[req_id] != req_kind:
+                    raise SkillSessionError(
+                        f"required resource '{spec}' expects kind '{req_kind}', got '{by_id[req_id]}'",
+                        remedy="fix the resource kind in .harness/flows.json or the role manifest",
+                    )
 
 
 def verify_brief(main: Path, brief: Mapping[str, object]) -> None:

@@ -188,14 +188,7 @@ def build_prompt(
         if container
         else HOST_CONTEXT.format(cli=cli, dispatch_id=brief["dispatch_id"]),
     )
-    prompt += (
-        CONTRACT_INSTRUCTION.format(
-            roles=(repo / CONTRACT_ROLES_RELATIVE).resolve(),
-            rules=(repo / CONTRACT_RULES_RELATIVE).resolve(),
-            role=brief["role"],
-        )
-        + "\n"
-    )
+    prompt += worker_common.contract_instruction(repo, brief["role"]) + "\n"
     if brief["role"] == "developer":
         prompt += (
             DEVELOPER_SKILL_INSTRUCTION.format(

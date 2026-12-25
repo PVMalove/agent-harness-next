@@ -197,7 +197,7 @@
         },
         "role": {
           "$ref": "#/definitions/name",
-          "description": "Installed role manifest under .harness/orchestration/roles/."
+          "description": "Installed built-in role manifest under .harness/orchestration/roles/ or project role manifest under .harness/roles/."
         },
         "profile": {
           "$ref": "#/definitions/name"

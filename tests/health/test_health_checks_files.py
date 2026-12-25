@@ -840,6 +840,41 @@ def test_check_flows_is_registered_after_the_context_budget() -> None:
     assert ids[ids.index("files.context_budget") + 1] == "files.flows"
 
 
+def test_check_flows_validates_project_role_required_resources_and_collisions(
+    tmp_path: Path,
+) -> None:
+    project_roles = tmp_path / ".harness/roles"
+    project_roles.mkdir(parents=True)
+    (project_roles / "auditor.md").write_text(
+        "---\nname: auditor\nmode: read-only\ntools:\n  - Read\nrequired_resources:\n  - skill:sec\n---\n",
+        encoding="utf-8",
+    )
+    repo = _flow_repo(
+        tmp_path,
+        {
+            "version": 1,
+            "default_flow": "main",
+            "flows": {
+                "main": {
+                    "start": "audit",
+                    "stages": {"audit": {"kind": "role", "role": "auditor", "on": {"completed": "end"}}},
+                }
+            },
+        },
+    )
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+    assert result.status == "fail"
+    assert "requires a profile" in result.message
+
+    (project_roles / "developer.md").write_text(
+        "---\nname: developer\nmode: read-only\ntools:\n  - Read\n---\n",
+        encoding="utf-8",
+    )
+    result = checks.check_flows(_context(repo, lock=_ORCHESTRATION_LOCK))
+    assert result.status == "fail"
+    assert "collides with built-in" in result.message
+
+
 # --- files.worktree_profile (#1167) ------------------------------------------------------------
 
 

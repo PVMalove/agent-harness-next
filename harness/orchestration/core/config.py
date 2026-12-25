@@ -31,12 +31,14 @@ from harness.orchestration.contract import (
     EFFORT_LEVELS,
     HUMAN_APPROVAL_GATES,
     ROLE_CONTRACT_STEMS,
+    ROLE_NAME_PATTERN,
     ContractError,
     load_role_manifest,
     qa_gate_commands,
     reject_sensitive,
     resolve_assignment,
     resolve_runtime_name,
+    validate_role_manifest_data,
     verification_profile_for,
 )
 from harness.orchestration.core.project_config import (
@@ -434,18 +436,91 @@ def _roles_dir(repo: Path) -> Path:
     return workspace._runtime_snapshot_root(repo) / "roles"
 
 
-def _role(repo: Path, name: str) -> JsonObject:
-    """The installed manifest of exactly ``name``: never a case variant or a path elsewhere."""
-    roles = _roles_dir(repo)
-    installed = sorted(
-        path.stem for path in roles.glob("*.md") if path.stem not in ROLE_CONTRACT_STEMS
+def _project_roles_dir(repo: Path) -> Path:
+    """Project-owned role manifests directory (outside the hashed runtime package)."""
+    return repo.resolve() / ".harness/roles"
+
+
+def _role_location(repo: Path, name: str) -> tuple[str, Path]:
+    """Return `("builtin" | "project", path)` for `name`, refusing collisions and path escapes."""
+    if name in ROLE_CONTRACT_STEMS or not ROLE_NAME_PATTERN.fullmatch(name):
+        raise CoordinatorError(
+            f"invalid or reserved role name {name!r}",
+            remedy="choose a role name matching ^[a-z0-9][a-z0-9_-]*$ other than common/_common",
+        )
+    builtin_dir = _roles_dir(repo)
+    builtin_path = builtin_dir / f"{name}.md"
+    project_dir = _project_roles_dir(repo)
+    project_path = project_dir / f"{name}.md"
+    has_builtin = builtin_path.is_file()
+    has_project = project_path.exists() or project_path.is_symlink()
+    if has_builtin and has_project:
+        raise CoordinatorError(
+            f"project role manifest '.harness/roles/{name}.md' collides with built-in role '{name}'",
+            remedy="rename or remove the conflicting file in .harness/roles/",
+        )
+    if has_builtin:
+        return "builtin", builtin_path
+    if has_project:
+        repo_resolved = repo.resolve()
+        try:
+            resolved_dir = project_dir.resolve(strict=True)
+            resolved_file = project_path.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise CoordinatorError(
+                f"project role manifest '.harness/roles/{name}.md' cannot be resolved: {exc}",
+                remedy="keep the project role manifest inside .harness/roles/",
+            ) from exc
+        if not resolved_dir.is_relative_to(repo_resolved) or not resolved_file.is_relative_to(repo_resolved):
+            raise CoordinatorError(
+                f"project role manifest '.harness/roles/{name}.md' resolves outside the project",
+                remedy="keep project role manifests and symlinks inside the repository",
+            )
+        if not resolved_file.is_file():
+            raise CoordinatorError(
+                f"project role manifest '.harness/roles/{name}.md' is not a file",
+                remedy="replace it with a Markdown role manifest file",
+            )
+        return "project", resolved_file
+    builtin_names = sorted(
+        path.stem for path in builtin_dir.glob("*.md") if path.stem not in ROLE_CONTRACT_STEMS
     )
+    project_names = (
+        sorted(
+            path.stem
+            for path in project_dir.glob("*.md")
+            if path.stem not in ROLE_CONTRACT_STEMS and ROLE_NAME_PATTERN.fullmatch(path.stem)
+        )
+        if project_dir.is_dir()
+        else []
+    )
+    installed = sorted(set(builtin_names) | set(project_names))
     if installed and (problem := enum_problem("role", name, installed)):
         raise CoordinatorError(problem, remedy=enum_remedy("the role", installed))
+    return "builtin", builtin_path
+
+
+def _role_with_source(repo: Path, name: str) -> tuple[JsonObject, str]:
+    """Load and validate a built-in or project role manifest, returning `(manifest, source)`."""
+    source, path = _role_location(repo, name)
     try:
-        return load_role_manifest(roles / f"{name}.md")
+        manifest = load_role_manifest(path)
     except ContractError as exc:
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+    if source == "project":
+        problems = validate_role_manifest_data(manifest, name, path.name, source="project")
+        if problems:
+            raise CoordinatorError(
+                "; ".join(problems),
+                remedy=f"fix the project role manifest .harness/roles/{name}.md",
+            )
+    return manifest, source
+
+
+def _role(repo: Path, name: str) -> JsonObject:
+    """The installed manifest of exactly ``name`` (built-in or project-owned)."""
+    manifest, _ = _role_with_source(repo, name)
+    return manifest
 
 
 def _verification_commands(config: JsonObject) -> list[str]:
