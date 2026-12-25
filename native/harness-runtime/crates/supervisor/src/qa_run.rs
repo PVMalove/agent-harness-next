@@ -60,11 +60,18 @@ fn malformed(detail: &str) -> ErrorBody {
 }
 
 fn denied(detail: impl Into<String>) -> ErrorBody {
+    let message = detail.into();
+    tracing::warn!(
+        target: "harness.runtime.supervisor.qa_run",
+        event = "supervisor.qa_run_denied",
+        detail = %message,
+        "QA run denied by policy"
+    );
     ErrorBody::new(
         ErrorCode::PolicyDenied,
         FailureDomain::Policy,
         false,
-        detail,
+        message,
         "run only the approved commands of a working QA dispatch whose brief pins qa_execution, at the attempt of its status and in its clean room; nothing was written",
     )
 }
@@ -466,6 +473,14 @@ impl Supervisor {
     pub fn qa_run(self: &Arc<Self>, request: &Request) -> Result<Value, ErrorBody> {
         let state = self.state()?.to_path_buf();
         let qa = qa_request(request)?;
+        let _span = tracing::info_span!(
+            target: "harness.runtime.supervisor.qa_run",
+            "supervisor_qa_run",
+            dispatch_id = %qa.dispatch_id,
+            correlation_id = %request.operation_id,
+            saga_id = %request.operation_id,
+        )
+        .entered();
         self.reconcile_all();
         let lock = self.lock_of(&request.operation_id);
         let _held = acquire(&lock, request.request_deadline)?;
@@ -691,6 +706,15 @@ impl Supervisor {
     /// removal of the run's objects.
     fn drive_qa(&self, job: &RunJob, engine: &Arc<dyn engine::Engine>) {
         let id = &job.execution.id;
+        // Tracing spans do not cross thread::spawn automatically; re-enter with run enrich fields.
+        let _span = tracing::info_span!(
+            target: "harness.runtime.supervisor.qa_run",
+            "qa_drive",
+            dispatch_id = %job.execution.dispatch_id,
+            correlation_id = %id,
+            saga_id = %id,
+        )
+        .entered();
         let base = argv::qa_base(&job.execution.dispatch_id, job.execution.attempt);
         let run = QaRun {
             engine: engine.kind(),

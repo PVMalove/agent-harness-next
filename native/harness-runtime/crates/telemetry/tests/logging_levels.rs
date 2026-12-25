@@ -165,3 +165,241 @@ fn engine_policy_denial_logs_warning_or_error_with_source_context_and_correlatio
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn state_saga_logging_levels_and_audit_isolation() {
+    let base = temp_dir("state-saga");
+    let state_dir = base.join("state");
+    let logs_dir = base.join("logs/runtime");
+    fs::create_dir_all(&state_dir).expect("create state dir");
+
+    let runtime_db = state_dir.join("runtime.db");
+    state::schema::create(&runtime_db).expect("create runtime.db");
+    let mut conn = Connection::open(&runtime_db).expect("open runtime.db");
+
+    let mut config = LoggingConfig::default();
+    config.minimum_level.default = LogLevel::Information;
+    config
+        .minimum_level
+        .overrides
+        .insert("harness.runtime.saga".to_owned(), LogLevel::Debug);
+    config.redirect_in_tui = true;
+
+    let (subscriber, _handle, _stats) = build_subscriber_with_options(
+        &logs_dir,
+        config,
+        TelemetryOptions {
+            clock: Arc::new(|| 1_792_653_019_972_174),
+            extra_secrets: Vec::new(),
+            stderr_writer: None,
+            include_env_secrets: false,
+        },
+    );
+
+    tracing::subscriber::with_default(subscriber, || {
+        let tx = state::saga::begin(&mut conn).expect("begin saga tx");
+        let work = state::saga::BeginStep {
+            step_id: "step-work-1",
+            saga_id: "saga-1597",
+            contour: state::saga::SagaContour::TicketBatch,
+            step_name: "implement",
+            idempotency_key: "key-work-1",
+            payload: &json!({}),
+        };
+        let state::saga::BeginOutcome::Started(step) =
+            state::saga::begin_step(&tx, &work, "2026-12-25T12:00:00Z").expect("begin step")
+        else {
+            panic!("expected started step");
+        };
+        let failed =
+            state::saga::fail_step(&tx, &step, &json!({"err": "boom"}), "2026-12-25T12:00:01Z")
+                .expect("fail step");
+        let retried =
+            state::saga::retry_forward(&tx, &failed, "2026-12-25T12:00:02Z").expect("retry step");
+        let _done = state::saga::complete_step(&tx, &retried, &json!({}), "2026-12-25T12:00:03Z")
+            .expect("complete step");
+
+        let audit_before_pivot: i64 = tx
+            .query_row("SELECT COUNT(*) FROM audit", [], |row| row.get(0))
+            .expect("count audit before pivot");
+        assert_eq!(
+            audit_before_pivot, 0,
+            "ordinary saga steps must never write to audit"
+        );
+
+        let pivot = state::saga::BeginStep {
+            step_id: "step-pivot-1",
+            saga_id: "saga-1597",
+            contour: state::saga::SagaContour::TicketBatch,
+            step_name: "push",
+            idempotency_key: "key-pivot-1",
+            payload: &json!({}),
+        };
+        let state::saga::BeginOutcome::Started(pstep) =
+            state::saga::begin_step(&tx, &pivot, "2026-12-25T12:00:04Z").expect("begin pivot")
+        else {
+            panic!("expected started pivot");
+        };
+        let pdone = state::saga::complete_step(&tx, &pstep, &json!({}), "2026-12-25T12:00:05Z")
+            .expect("complete pivot");
+        assert!(state::saga::begin_compensation(&tx, &pdone, "2026-12-25T12:00:06Z").is_err());
+        tx.commit().expect("commit saga tx");
+    });
+
+    let rows: Vec<(String, String, Option<String>, Option<String>)> = {
+        let log_conn = Connection::open(logs_dir.join("telemetry.sqlite3")).expect("open log db");
+        log_conn
+            .prepare(
+                "SELECT level, source_context, saga_id, step_id FROM telemetry_logs ORDER BY id ASC",
+            )
+            .expect("prepare")
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("collect")
+    };
+
+    assert!(
+        rows.iter().any(|(lvl, ctx, saga, step)| lvl == "Debug"
+            && ctx == "harness.runtime.saga.step"
+            && saga.as_deref() == Some("saga-1597")
+            && step.as_deref() == Some("step-work-1")),
+        "expected Debug step event: {rows:?}"
+    );
+    assert!(
+        rows.iter().any(|(lvl, ctx, saga, step)| lvl == "Warning"
+            && ctx == "harness.runtime.saga.step"
+            && saga.as_deref() == Some("saga-1597")
+            && step.as_deref() == Some("step-work-1")),
+        "expected Warning fail_step event: {rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|(lvl, ctx, saga, step)| lvl == "Information"
+                && ctx == "harness.runtime.saga.pivot"
+                && saga.as_deref() == Some("saga-1597")
+                && step.as_deref() == Some("step-pivot-1")),
+        "expected Information pivot event: {rows:?}"
+    );
+    assert!(
+        rows.iter().any(|(lvl, ctx, saga, _)| lvl == "Error"
+            && ctx == "harness.runtime.saga.compensation"
+            && saga.as_deref() == Some("saga-1597")),
+        "expected Error post_pivot_error event: {rows:?}"
+    );
+
+    let audit_after_pivot: i64 = conn
+        .query_row("SELECT COUNT(*) FROM audit", [], |row| row.get(0))
+        .expect("count audit after pivot");
+    assert_eq!(audit_after_pivot, 1, "only pivot step writes to audit");
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn longest_prefix_segment_boundary_and_secret_redaction_across_all_sinks() {
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+    impl Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("lock").write(buf)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let base = temp_dir("prefix-redact");
+    let logs_dir = base.join("logs/runtime");
+    let stderr_bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let stderr_writer: telemetry::SharedWriter =
+        Arc::new(Mutex::new(Box::new(SharedBuf(Arc::clone(&stderr_bytes)))));
+
+    let secret = "super-secret-value-1597-XYZ";
+    let mut config = LoggingConfig::default();
+    config.minimum_level.default = LogLevel::Information;
+    config
+        .minimum_level
+        .overrides
+        .insert("harness.runtime.ipc".to_owned(), LogLevel::Warning);
+    config.redirect_in_tui = false;
+    config.redact_secrets = true;
+
+    let (subscriber, _handle, _stats) = build_subscriber_with_options(
+        &logs_dir,
+        config,
+        TelemetryOptions {
+            clock: Arc::new(|| 1_792_653_019_972_174),
+            extra_secrets: vec![secret.to_owned()],
+            stderr_writer: Some(stderr_writer),
+            include_env_secrets: false,
+        },
+    );
+
+    tracing::subscriber::with_default(subscriber, || {
+        // Must be suppressed by harness.runtime.ipc=Warning.
+        tracing::info!(target: "harness.runtime.ipc.session", "suppressed info");
+        // Must NOT match harness.runtime.ipc due to dotted segment boundary.
+        tracing::info!(target: "harness.runtime.ipc_v2", "allowed ipc_v2 info");
+        // Warning containing a secret must be redacted in CLEF, SQLite, and stderr.
+        tracing::warn!(
+            target: "harness.runtime.ipc.session",
+            authorization = format!("Bearer {secret}").as_str(),
+            "rejected auth with {secret}"
+        );
+    });
+
+    let db_rows: Vec<(String, String, String)> = {
+        let conn = Connection::open(logs_dir.join("telemetry.sqlite3")).expect("open db");
+        conn.prepare("SELECT level, source_context, message FROM telemetry_logs ORDER BY id ASC")
+            .expect("prepare")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("collect")
+    };
+    assert!(
+        !db_rows
+            .iter()
+            .any(|(_, ctx, msg)| ctx == "harness.runtime.ipc.session"
+                && msg.contains("suppressed")),
+        "harness.runtime.ipc.session info should be filtered out: {db_rows:?}"
+    );
+    assert!(
+        db_rows
+            .iter()
+            .any(|(_, ctx, msg)| ctx == "harness.runtime.ipc_v2" && msg.contains("allowed")),
+        "harness.runtime.ipc_v2 must not match harness.runtime.ipc: {db_rows:?}"
+    );
+    for (_, _, msg) in &db_rows {
+        assert!(!msg.contains(secret), "secret leaked into SQLite: {msg}");
+    }
+
+    let stderr_text = String::from_utf8(stderr_bytes.lock().expect("lock").clone()).expect("utf8");
+    assert!(
+        !stderr_text.contains(secret),
+        "secret leaked into stderr: {stderr_text}"
+    );
+    assert!(stderr_text.contains("ipc_v2"));
+
+    let clef_files: Vec<_> = fs::read_dir(&logs_dir)
+        .expect("read logs dir")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".clef.jsonl"))
+        .collect();
+    assert!(!clef_files.is_empty(), "expected CLEF output file");
+    for entry in clef_files {
+        let text = fs::read_to_string(entry.path()).expect("read clef");
+        assert!(
+            !text.contains(secret),
+            "secret leaked into CLEF {}: {text}",
+            entry.path().display()
+        );
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}

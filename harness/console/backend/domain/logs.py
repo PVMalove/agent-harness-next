@@ -7,15 +7,18 @@ application/api/infrastructure imports.
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Literal, cast
 
 from harness.orchestration.contract import LOGGING_ENRICH_FIELDS, LOGGING_LEVELS
+from harness.orchestration.core.logging_context import (
+    _LOG_CONTEXT as _LOG_CONTEXT,
+    current_log_context as current_log_context,
+    log_context as log_context,
+)
 from harness.orchestration.worker_observation import redact_visible
 
 VERBOSE_LEVEL = 5
@@ -61,10 +64,6 @@ _QUERY_SECRET = re.compile(
 )
 _JSON_SECRET = re.compile(
     r'(?i)("(?:[\w-]*(?:token|secret|password|passwd|credential|api[_-]?key|authorization)[\w-]*)"\s*:\s*")([^"]*)(")'
-)
-
-_LOG_CONTEXT: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar(
-    "harness_console_log_context", default={}
 )
 
 
@@ -140,29 +139,6 @@ def effective_minimum_level(
     if best_prefix is not None:
         return normalize_log_level(overrides[best_prefix])
     return normalize_log_level(default_level)
-
-
-@contextlib.contextmanager
-def log_context(**fields: str | None) -> Iterator[None]:
-    """Bind enrichment fields (``LOGGING_ENRICH_FIELDS``) to the current async/thread context."""
-    current = dict(_LOG_CONTEXT.get())
-    for key, value in fields.items():
-        if key not in _ENRICH_FIELD_SET:
-            continue
-        if value is None:
-            current.pop(key, None)
-        else:
-            current[key] = value
-    token = _LOG_CONTEXT.set(current)
-    try:
-        yield
-    finally:
-        _LOG_CONTEXT.reset(token)
-
-
-def current_log_context() -> dict[str, str]:
-    """Shallow copy of the currently bound enrichment fields."""
-    return dict(_LOG_CONTEXT.get())
 
 
 _URL_PATTERN = re.compile(r"https?://[^\s\"'<>]+")

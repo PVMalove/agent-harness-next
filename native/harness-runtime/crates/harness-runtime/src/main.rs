@@ -515,8 +515,26 @@ impl Failure {
     /// Print the report and give back the exit code of its kind.
     fn print(&self) -> ExitCode {
         match self {
-            Self::Refused(report) => report.print(EXIT_REFUSED),
-            Self::Failed(report) => report.print(EXIT_FAILED),
+            Self::Refused(report) => {
+                tracing::warn!(
+                    target: "harness.runtime.cli",
+                    event = "cli.refused",
+                    code = report.code.as_str(),
+                    detail = %report.message,
+                    "harness-runtime command refused"
+                );
+                report.print(EXIT_REFUSED)
+            }
+            Self::Failed(report) => {
+                tracing::error!(
+                    target: "harness.runtime.cli",
+                    event = "cli.failed",
+                    code = report.code.as_str(),
+                    detail = %report.message,
+                    "harness-runtime command failed"
+                );
+                report.print(EXIT_FAILED)
+            }
         }
     }
 }
@@ -537,6 +555,21 @@ fn load_logging_config(repo: &std::path::Path) -> state::orchestration_config::L
     )
 }
 
+fn cli_command_name(command: CliCommand) -> &'static str {
+    match command {
+        CliCommand::Serve => "serve",
+        CliCommand::Stop => "stop",
+        CliCommand::Restart => "restart",
+        CliCommand::Migrate => "migrate",
+        CliCommand::Init => "init",
+        CliCommand::Rollback => "rollback",
+        CliCommand::RepairImportApproval => "repair-import-approval",
+        CliCommand::CtrlBreak => "ctrl-break",
+        CliCommand::Autostart(AutostartCmd::Ensure) => "ensure",
+        CliCommand::Autostart(AutostartCmd::Release) => "release",
+    }
+}
+
 /// Initialize the global telemetry subscriber only when `<repo>/.harness` already exists, so
 /// invalid `--repo` arguments never create directories.
 fn init_telemetry(repo: &std::path::Path) -> Option<telemetry::TelemetryHandle> {
@@ -550,7 +583,6 @@ fn serve(args: &Args) -> Result<(), Failure> {
     // The environment is read once: the runtime directory never moves while the runtime serves.
     let paths = resolve_paths(&args.repo, &Environment::of_process())
         .map_err(|err| Failure::Refused(Report::new(err.code(), &err, err.remedy())))?;
-    let _telemetry = init_telemetry(&args.repo);
     // The handler comes before the bind: a signal then never kills a bound server without
     // `Drop` removing its socket and token.
     let stop = Arc::new(AtomicBool::new(false));
@@ -693,6 +725,11 @@ fn stop(args: &Args) -> Result<Stopped, Failure> {
         match Client::connect(&paths, &repo) {
             Ok(client) => break client,
             Err(ClientError::NotRunning(_)) if Instant::now() < deadline => {
+                tracing::debug!(
+                    target: "harness.runtime.poll.stop",
+                    event = "cli.stop_connect_poll",
+                    "waiting for runtime IPC during stop"
+                );
                 std::thread::sleep(LOCK_POLL);
             }
             Err(err) => return Err(client_failure(err)),
@@ -712,6 +749,11 @@ fn wait_until_free(paths: &RuntimePaths) -> Result<(), Failure> {
         match ipc::hold_instance_lock(paths) {
             Ok(_free) => return Ok(()),
             Err(StartError::AlreadyRunning(_)) if Instant::now() < deadline => {
+                tracing::debug!(
+                    target: "harness.runtime.poll.stop",
+                    event = "cli.stop_lock_poll",
+                    "waiting for runtime instance lock release"
+                );
                 std::thread::sleep(LOCK_POLL);
             }
             Err(StartError::AlreadyRunning(_)) => {
@@ -893,31 +935,34 @@ fn main() -> ExitCode {
             .print(EXIT_REFUSED);
         }
     };
+    let _telemetry = init_telemetry(&args.repo);
+    let correlation_id = format!("cli-{}-{}", std::process::id(), state::time::now_millis());
+    let _cli_span = tracing::info_span!(
+        target: "harness.runtime.cli",
+        "cli_command",
+        command = cli_command_name(args.command),
+        correlation_id = %correlation_id,
+    )
+    .entered();
     match args.command {
         CliCommand::Stop => {
-            let _telemetry = init_telemetry(&args.repo);
             return stop(&args).map_or_else(|failure| failure.print(), |s| print_stopped(&s));
         }
         CliCommand::Restart => {
-            let _telemetry = init_telemetry(&args.repo);
             if let Err(failure) = stop(&args) {
                 return failure.print();
             }
         }
         CliCommand::Migrate => {
-            let _telemetry = init_telemetry(&args.repo);
             return migrate(&args);
         }
         CliCommand::Init => {
-            let _telemetry = init_telemetry(&args.repo);
             return init(&args);
         }
         CliCommand::Rollback => {
-            let _telemetry = init_telemetry(&args.repo);
             return rollback(&args);
         }
         CliCommand::RepairImportApproval => {
-            let _telemetry = init_telemetry(&args.repo);
             return repair_import_approval(&args);
         }
         CliCommand::Serve | CliCommand::CtrlBreak | CliCommand::Autostart(_) => {}

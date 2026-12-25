@@ -71,6 +71,7 @@ from harness.orchestration.core.constants import (
     MAX_LEASE_TTL_SECONDS,
     ZERO_ALLOWED_POLICY_FIELDS,
 )
+from harness.orchestration.core.logging_context import log_guard_event
 from harness.orchestration.core.system_fields import enum_problem, enum_remedy
 from harness.orchestration.core.utils import (
     CoordinatorError,
@@ -81,12 +82,23 @@ from harness.orchestration.core.utils import (
 
 
 _logger = logging.getLogger(__name__)
+_SOURCE_CONTEXT = "harness.orchestration.core.config"
 
 
 def _reject_sensitive(value: object, location: str) -> None:
     try:
         reject_sensitive(value, location)
     except ContractError as exc:
+        # Log only the location, never the rejected secret value.
+        log_guard_event(
+            _logger,
+            "config.sensitive_value_rejected",
+            "sensitive value rejected in %s",
+            location,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            location=location,
+        )
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
 
 
@@ -142,6 +154,13 @@ def _config(repo: Path) -> JsonObject:
     try:
         bundle = read_config_bundle(repo)
     except (OSError, ValueError):
+        log_guard_event(
+            _logger,
+            "config.read_failed",
+            "cannot read project configuration",
+            level=logging.ERROR,
+            source_context=_SOURCE_CONTEXT,
+        )
         raise CoordinatorError(
             "cannot read project configuration",
             remedy="repair the configuration or recover its transaction",
@@ -150,6 +169,16 @@ def _config(repo: Path) -> JsonObject:
         repo, bundle["orchestration.json"], roles_root=_roles_dir(repo)
     )
     if not result.valid:
+        error_count = sum(1 for item in result.diagnostics if item.severity == "error")
+        log_guard_event(
+            _logger,
+            "config.invalid",
+            "invalid project orchestration config (%s error(s))",
+            error_count,
+            level=logging.ERROR,
+            source_context=_SOURCE_CONTEXT,
+            error_count=error_count,
+        )
         raise CoordinatorError(
             "invalid project orchestration config: "
             + "; ".join(
@@ -161,7 +190,14 @@ def _config(repo: Path) -> JsonObject:
             "use config validate --json for structured diagnostics",
         )
     for item in result.diagnostics:
-        _logger.warning("WARN: %s", json.dumps(item.to_dict(), ensure_ascii=False))
+        log_guard_event(
+            _logger,
+            "config.diagnostic",
+            "WARN: %s",
+            json.dumps(item.to_dict(), ensure_ascii=False),
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
     value = result.document
     project = _configuration_data(bundle["project.json"], "project config")
     _reject_sensitive(project, "project config")
@@ -574,17 +610,41 @@ def _human_approval_gate(config: JsonObject) -> str:
 def _approval_policy(config: JsonObject) -> str:
     policy = config.get("approval_policy", "manual_all")
     if policy not in APPROVAL_POLICIES:
+        log_guard_event(
+            _logger,
+            "config.approval_policy_invalid",
+            "invalid approval_policy: %r",
+            policy,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
         raise CoordinatorError(
             "approval_policy must be manual_all, milestone, low_risk, auto or auto_pilot",
             remedy="set approval_policy to 'manual_all', 'milestone', 'low_risk', 'auto' or 'auto_pilot' in the project orchestration config",
         )
     if policy == "auto" and _human_approval_gate(config) == "tty":
         # `auto` approves by policy, `tty` demands a human on a terminal: no step could ever run.
+        log_guard_event(
+            _logger,
+            "config.approval_policy_invalid",
+            "approval_policy=auto incompatible with human_approval_gate=tty",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            policy="auto",
+        )
         raise CoordinatorError(
             AUTO_TTY_PROBLEM,
             remedy="set human_approval_gate to 'trusted', or choose an approval_policy other than 'auto'",
         )
     if policy == "auto_pilot" and _human_approval_gate(config) == "tty":
+        log_guard_event(
+            _logger,
+            "config.approval_policy_invalid",
+            "approval_policy=auto_pilot incompatible with human_approval_gate=tty",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            policy="auto_pilot",
+        )
         raise CoordinatorError(
             AUTO_PILOT_TTY_PROBLEM,
             remedy="set human_approval_gate to 'trusted', or choose an approval_policy other than 'auto_pilot'",
@@ -597,6 +657,15 @@ def _autopilot_policy(config: JsonObject) -> JsonObject:
     if "autopilot_policy" in config:
         problems = autopilot_policy_problems(config["autopilot_policy"])
         if problems:
+            log_guard_event(
+                _logger,
+                "config.autopilot_policy_invalid",
+                "invalid autopilot_policy (%s problem(s))",
+                len(problems),
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                problem_count=len(problems),
+            )
             raise CoordinatorError(
                 "; ".join(problems),
                 remedy="fix autopilot_policy in .harness/orchestration.json",
@@ -639,6 +708,15 @@ def _logging_config(config: JsonObject) -> JsonObject:
     if "logging" in config:
         problems = logging_problems(config["logging"])
         if problems:
+            log_guard_event(
+                _logger,
+                "config.logging_config_invalid",
+                "invalid logging config (%s problem(s))",
+                len(problems),
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                problem_count=len(problems),
+            )
             raise CoordinatorError(
                 "; ".join(problems),
                 remedy="fix logging in .harness/orchestration.json",
