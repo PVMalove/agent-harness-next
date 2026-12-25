@@ -48,6 +48,12 @@ fn error(code: ErrorCode, domain: FailureDomain, message: String, remedy: &str) 
 }
 
 fn policy_denied(message: String, remedy: &str) -> ErrorBody {
+    tracing::warn!(
+        target: "harness.runtime.supervisor.container",
+        event = "supervisor.container_denied",
+        detail = %message,
+        "container operation denied by policy"
+    );
     error(
         ErrorCode::PolicyDenied,
         FailureDomain::Policy,
@@ -412,6 +418,12 @@ impl Supervisor {
     /// # Errors
     /// `malformed_request`; `policy_denied` for the repository or a mount.
     pub fn container_observe(self: &Arc<Self>, request: &Request) -> Result<Value, ErrorBody> {
+        let _span = tracing::info_span!(
+            target: "harness.runtime.supervisor.container",
+            "container_observe",
+            correlation_id = %request.operation_id,
+        )
+        .entered();
         let plan = request
             .payload
             .as_ref()

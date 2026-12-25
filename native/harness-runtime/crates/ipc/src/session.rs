@@ -129,7 +129,70 @@ fn operation_id_of(body: &[u8]) -> String {
         .unwrap_or_default()
 }
 
+fn extract_enrich_ids(request: &Request) -> (Option<&str>, Option<&str>, Option<&str>) {
+    let payload = request.payload.as_ref().and_then(Value::as_object);
+    let field = |name: &str| {
+        payload
+            .and_then(|map| map.get(name))
+            .and_then(Value::as_str)
+    };
+    (
+        request
+            .dispatch_id
+            .as_deref()
+            .or_else(|| field("dispatch_id")),
+        request.batch_id.as_deref().or_else(|| field("batch_id")),
+        field("ticket"),
+    )
+}
+
 fn failure(operation_id: &str, error: ErrorBody, close: bool) -> Reply {
+    failure_with_target("harness.runtime.ipc.session", operation_id, error, close)
+}
+
+fn failure_with_target(target: &str, operation_id: &str, error: ErrorBody, close: bool) -> Reply {
+    if matches!(
+        error.code,
+        ErrorCode::Internal | ErrorCode::InvariantViolation
+    ) {
+        if target == "harness.runtime.ipc.worktree" {
+            tracing::error!(
+                target: "harness.runtime.ipc.worktree",
+                event = "ipc.worktree_error",
+                correlation_id = %operation_id,
+                code = error.code.as_str(),
+                detail = %error.message,
+                "IPC worktree operation failed"
+            );
+        } else {
+            tracing::error!(
+                target: "harness.runtime.ipc.session",
+                event = "ipc.request_error",
+                correlation_id = %operation_id,
+                code = error.code.as_str(),
+                detail = %error.message,
+                "IPC request failed"
+            );
+        }
+    } else if target == "harness.runtime.ipc.worktree" {
+        tracing::warn!(
+            target: "harness.runtime.ipc.worktree",
+            event = "ipc.worktree_refused",
+            correlation_id = %operation_id,
+            code = error.code.as_str(),
+            detail = %error.message,
+            "IPC worktree operation refused"
+        );
+    } else {
+        tracing::warn!(
+            target: "harness.runtime.ipc.session",
+            event = "ipc.request_refused",
+            correlation_id = %operation_id,
+            code = error.code.as_str(),
+            detail = %error.message,
+            "IPC request refused"
+        );
+    }
     Reply {
         response: Response::error(operation_id, error),
         close,
@@ -162,6 +225,23 @@ impl Session {
             Ok(request) => request,
             Err(err) => return malformed(&operation_id_of(body), &err.to_string()),
         };
+        let (dispatch_id, batch_id, ticket) = extract_enrich_ids(&request);
+        let _span = tracing::info_span!(
+            target: "harness.runtime.ipc.session",
+            "ipc_request",
+            correlation_id = %request.operation_id,
+            operation = %request.operation,
+            dispatch_id = dispatch_id,
+            batch_id = batch_id,
+            ticket = ticket,
+        )
+        .entered();
+        tracing::debug!(
+            target: "harness.runtime.ipc.session",
+            event = "ipc.request_received",
+            operation = %request.operation,
+            "handling IPC request"
+        );
         if request.request_deadline < now_ms {
             return failure(
                 &request.operation_id,
@@ -754,6 +834,13 @@ fn worktree_operation(
     since: u32,
     serve: fn(Option<&Path>, Option<&Value>) -> Result<Value, ErrorBody>,
 ) -> Reply {
+    let _span = tracing::info_span!(
+        target: "harness.runtime.ipc.worktree",
+        "ipc_worktree",
+        operation = %request.operation,
+        correlation_id = %request.operation_id,
+    )
+    .entered();
     if negotiated_minor < since {
         return newer_minor(
             &request.operation_id,
@@ -763,10 +850,15 @@ fn worktree_operation(
             since,
         );
     }
-    answer(
-        request,
-        serve(shared.state_dir.as_deref(), request.payload.as_ref()),
-    )
+    match serve(shared.state_dir.as_deref(), request.payload.as_ref()) {
+        Ok(result) => ok(&request.operation_id, result),
+        Err(error) => failure_with_target(
+            "harness.runtime.ipc.worktree",
+            &request.operation_id,
+            error,
+            false,
+        ),
+    }
 }
 
 /// A client names its repository by a working tree root. The runtime serves the repository, not
