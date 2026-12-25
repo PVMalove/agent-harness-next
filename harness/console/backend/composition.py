@@ -35,6 +35,7 @@ from harness.orchestration.core.constants import LIVE_DISPATCH_STATES
 from ...json_types import JsonObject
 from .api.request_router import RequestRouter
 from .application.advisor import AdvisorService
+from .application.batch_logs import BatchLogsQuery
 from .application.decisions import DecisionService
 from .application.events import POLL_INTERVAL_SECONDS, OrchestrationEvents
 from .application.executors import BlockingPool
@@ -80,6 +81,7 @@ from .domain.approvals import DecisionsSnapshot
 from .domain.snapshots import HOME_TTL_SECONDS
 from .infrastructure import command_journal
 from .infrastructure.advisor import CliAdvisor
+from .infrastructure.batch_logs import build_batch_log_archive
 from .infrastructure.batch_git import (
     LedgerUnavailable,
     RangeCache,
@@ -470,6 +472,7 @@ def compose(
             steps,
             HomeActivityQuery(events, now=utc_now_iso),
             advisor=AdvisorService(CliAdvisor(repo), executor=slow_pool),
+            batch_logs=BatchLogsQuery(repo, build_batch_log_archive),
             logs=logs,
         ),
         Discovery,
