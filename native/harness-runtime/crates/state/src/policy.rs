@@ -899,8 +899,8 @@ fn auto_records(batch: &Object) -> Check {
             Some(obj) if exact_keys(obj, &LEGACY_AUTO_REPORT_FIELDS) => &LEGACY_AUTO_REPORT_FIELDS,
             _ => &AUTO_REPORT_FIELDS,
         };
-        let report = sealed_record(report, fields)
-            .map_err(|problem| auto_error("auto_report", problem))?;
+        let report =
+            sealed_record(report, fields).map_err(|problem| auto_error("auto_report", problem))?;
         if field(report, "batch_id") != field(batch, "batch_id")
             || field(report, "stop") != field(batch, "auto_stop")
         {
