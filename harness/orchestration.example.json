@@ -503,6 +503,10 @@
     }
   },
   "qa_preparation": [],
-  "qa_environment_probes": [],
-  "qa_project_file_checks": []
+  "qa_environment_probes": [
+    "proxy=\"${HTTPS_PROXY:-${HTTP_PROXY:-${https_proxy:-${http_proxy:-}}}}\"; target=\"https://pypi.org/simple/\"; if [ ! -f uv.lock ] && [ -f Cargo.lock ]; then target=\"https://index.crates.io/\"; elif [ ! -f uv.lock ] && [ -f package-lock.json ]; then target=\"https://registry.npmjs.org/\"; fi; if [ -n \"$proxy\" ]; then echo \"checking egress via configured proxy\" >&2; fi; if command -v curl >/dev/null 2>&1; then curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null \"$target\"; else python3 -c \"import sys, urllib.request; req=urllib.request.Request(sys.argv[1], method='HEAD'); urllib.request.urlopen(req, timeout=10).close()\" \"$target\"; fi"
+  ],
+  "qa_project_file_checks": [
+    "checked=0; if [ -f uv.lock ]; then checked=1; uv lock --offline --check || exit $?; fi; if [ -f Cargo.lock ]; then checked=1; cargo metadata --locked --offline --format-version 1 >/dev/null || exit $?; fi; if [ -f package-lock.json ] && command -v npm >/dev/null 2>&1; then checked=1; npm ls --package-lock-only >/dev/null 2>&1 || exit $?; fi; test \"$checked\" -eq 1 || { echo \"no supported lockfile found for offline check\" >&2; exit 1; }"
+  ]
 }
