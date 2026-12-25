@@ -368,6 +368,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
         "DROP TRIGGER executions_transition;
          DROP TRIGGER executions_terminal;
          DROP TABLE executions;
+         DROP TABLE saga_steps;
          DROP INDEX dispatch_batch_id;
          DROP INDEX record_collection;
          ALTER TABLE batch DROP COLUMN bugfix_stage;
@@ -392,7 +393,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (9, 9));
+    assert_eq!((SCHEMA_VERSION, version), (10, 10));
     let body: String = old
         .query_row("SELECT body_json FROM batch WHERE id = 'b'", [], |row| {
             row.get(0)
@@ -431,4 +432,75 @@ fn a_corrupt_json_column_of_an_execution_is_refused_loudly() {
     let error = executions::load(&connection, "op").unwrap_err();
 
     assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
+}
+
+#[test]
+fn executions_sync_to_saga_steps_and_revision_conflict_writes_nothing_to_saga() {
+    let connection = store("saga-sync");
+    let before_audit = audit_tail(&connection).0;
+
+    let intent = launching(&connection);
+    assert_eq!(executions::saga_id(&intent.id), "execution:op");
+    let replay = executions::replay(&connection, &intent.id).unwrap();
+    assert_eq!(replay.steps.len(), 1);
+    assert_eq!(replay.steps[0].step_name, "implement");
+    assert_eq!(replay.steps[0].state, state::saga::StepState::Pending);
+
+    let running_exec = executions::transition(
+        &connection,
+        &intent,
+        ExecutionState::Running,
+        Change {
+            identity: Some(identity()),
+            pgid: Some(42),
+            ..Change::default()
+        },
+        "2026-10-01T00:00:01+00:00",
+    )
+    .unwrap();
+    let rev_before_conflict =
+        executions::replay(&connection, &intent.id).unwrap().steps[0].revision;
+    assert_eq!(
+        executions::replay(&connection, &intent.id).unwrap().steps[0].state,
+        state::saga::StepState::Running
+    );
+
+    // Stale transition fails with RevisionConflict and changes neither saga_steps nor audit.
+    let conflict = executions::transition(
+        &connection,
+        &intent,
+        ExecutionState::Lost,
+        Change::default(),
+        "2026-10-01T00:00:02+00:00",
+    )
+    .unwrap_err();
+    assert_eq!(conflict.code, ErrorCode::RevisionConflict);
+    assert_eq!(
+        executions::replay(&connection, &intent.id).unwrap().steps[0].revision,
+        rev_before_conflict
+    );
+    assert_eq!(audit_tail(&connection).0, before_audit + 2);
+
+    // Exit completes the saga step and releases the lease only now.
+    let exited = executions::transition(
+        &connection,
+        &running_exec,
+        ExecutionState::Exited,
+        Change {
+            exit: Some(json!({"exit_code": 0})),
+            ..Change::default()
+        },
+        "2026-10-01T00:00:03+00:00",
+    )
+    .unwrap();
+    assert!(exited.lease_released_at.is_some());
+    assert_eq!(
+        executions::replay(&connection, &intent.id).unwrap().steps[0].state,
+        state::saga::StepState::Completed
+    );
+    assert_eq!(
+        audit_tail(&connection).0,
+        before_audit + 3,
+        "no extra saga audit rows for ordinary execution steps"
+    );
 }
