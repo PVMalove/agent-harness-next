@@ -9,6 +9,7 @@
 //! `0700` runtime directory with a `SO_PEERCRED` peer check, or on Windows a named pipe with a
 //! DACL for the current user and a client SID check, and a capability token on both.
 
+mod autopilot;
 mod client;
 mod lifetime;
 mod paths;
@@ -28,6 +29,7 @@ mod test_scratch;
 mod token;
 mod worktree;
 
+pub use autopilot::{AutopilotController, CliAutopilotTracker, CommandOutput, CommandRunner};
 pub use client::{Client, ClientError};
 pub use lifetime::{DEFAULT_OWNER_TTL, Lifetime, MAX_KEY_LEN, valid_key};
 pub use paths::{

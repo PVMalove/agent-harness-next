@@ -32,6 +32,8 @@ pub struct Shared {
     /// The owners of a runtime the autostart hook started (ADR 0031); a manual runtime never
     /// stops by itself.
     pub lifetime: Arc<crate::lifetime::Lifetime>,
+    /// Live `auto_pilot` controller and read-only `saga_steps` inspection seam (ADR 0054).
+    pub autopilot: Arc<crate::autopilot::AutopilotController>,
 }
 
 /// One `hello` feature of this runtime besides the supervisor's (`supervisor::FEATURES`).
@@ -77,7 +79,7 @@ impl Feature {
 /// The features `hello` lists, in this order, before the supervisor's. `Session::handle` serves
 /// the operations of this table and of `supervisor::FEATURES` only; a unit test checks that it
 /// routes each of them.
-const FEATURES: [Feature; 16] = [
+const FEATURES: [Feature; 20] = [
     // The owners of the runtime (ADR 0031): every runtime answers them, a manual one too.
     Feature::always("status"),
     Feature::always("shutdown"),
@@ -103,6 +105,11 @@ const FEATURES: [Feature; 16] = [
     Feature::of_store("worktree.commit"),
     Feature::of_store("worktree.rebase"),
     Feature::of_store("worktree.merge"),
+    // Live auto_pilot controller and read-only Saga inspection (ADR 0054).
+    Feature::of_store("autopilot.start"),
+    Feature::of_store("autopilot.status"),
+    Feature::of_store("autopilot.stop"),
+    Feature::of_store("saga.status"),
 ];
 
 /// The answer to one frame.
@@ -366,6 +373,18 @@ impl Session {
             "container.remove" => answer(&request, shared.supervisor.container_remove(&request)),
             "qa.run" => answer(&request, shared.supervisor.qa_run(&request)),
             "qa.stop" => answer(&request, shared.supervisor.qa_stop(&request)),
+            "autopilot.start" => answer(
+                &request,
+                shared
+                    .autopilot
+                    .start_epic(request.payload.as_ref(), &request.operation_id),
+            ),
+            "autopilot.status" => answer(&request, shared.autopilot.status()),
+            "autopilot.stop" => answer(&request, shared.autopilot.stop()),
+            "saga.status" => answer(
+                &request,
+                shared.autopilot.saga_status(request.payload.as_ref()),
+            ),
             // An operation of the table without a route: a unit test keeps this arm unreachable.
             _ => unknown_operation(&request),
         }
@@ -933,6 +952,7 @@ mod tests {
             snapshots: Default::default(),
             supervisor: Default::default(),
             lifetime: Default::default(),
+            autopilot: Default::default(),
         }
     }
 
@@ -1022,7 +1042,7 @@ mod tests {
 
         assert_eq!(code(&reply), ErrorCode::ProtocolUnsupported);
         let error = reply.response.error.unwrap();
-        assert_eq!(error.facts["server"], json!({"major": 1, "minor": 10}));
+        assert_eq!(error.facts["server"], json!({"major": 1, "minor": 11}));
         assert!(error.remedy.contains("update harness"));
         assert!(reply.close);
     }
@@ -1386,6 +1406,10 @@ mod tests {
             "worktree.commit",
             "worktree.rebase",
             "worktree.merge",
+            "autopilot.start",
+            "autopilot.status",
+            "autopilot.stop",
+            "saga.status",
         ];
         // The supervisor serves its operations where the platform supervises processes.
         if supervisor::Supervisor::supported() {

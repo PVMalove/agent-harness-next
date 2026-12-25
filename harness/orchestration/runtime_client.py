@@ -27,6 +27,7 @@ import stat
 import struct
 import sys
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
@@ -79,13 +80,15 @@ EXECUTION_STATES = ("launching", "running", "stopping", "exited", "lost", "unkno
 # worktree whose git metadata the sandbox mounts read-only (ADR 0038, #1246); minor 10 adds the
 # ``page`` field of ``state.read`` and the ``next`` field of its answer, the read of a collection
 # larger than one frame a page at a time (ADR 0049).
-PROTOCOL_VERSION = (1, 10)
+PROTOCOL_VERSION = (1, 11)
 # The protocol minor a filtered ``state.read`` needs (ADR 0020, section 3). A fixed floor, not
 # ``PROTOCOL_VERSION[1]``: a later minor keeps it. The floor of the recovery records, minor 5, is
 # ``RECOVERY_PROTOCOL`` in ``recovery_status/runtime.py``.
 FILTER_PROTOCOL_MINOR = 7
 # The protocol minor a paged ``state.read`` needs (ADR 0049), a fixed floor as the filter's.
 PAGE_PROTOCOL_MINOR = 10
+# The protocol minor for live autopilot control and read-only saga inspection (ADR 0054).
+AUTOPILOT_PROTOCOL_MINOR = 11
 # A paged read whose store moved between two of its pages starts again, at most this many times.
 PAGE_READ_ATTEMPTS = 3
 # The runtime operation that judges the stored QA evidence of a Release Gate pair.
@@ -1018,6 +1021,83 @@ def runtime_status(args: argparse.Namespace) -> JsonObject:
         "features": reply.hello.get("features"),
         "runtime": reply.result,
     }
+
+
+def pilot_start(args: argparse.Namespace) -> JsonObject:
+    """``pilot start``: start an ``epic_autopilot`` run on the repository's runtime."""
+    repo = _repo(args)
+    client = RuntimeClient(repo)
+    tickets: list[object] = []
+    tickets_file = getattr(args, "tickets_file", None)
+    if tickets_file:
+        raw = json.loads(Path(str(tickets_file)).read_text(encoding="utf-8"))
+        if not isinstance(raw, list):
+            raise HarnessError(
+                "tickets file must contain a JSON array",
+                remedy="pass a JSON file containing an array of ticket descriptors",
+            )
+        tickets = raw
+    payload: JsonObject = {
+        "epic_id": str(args.epic),
+        "integration_branch": str(args.integration_branch),
+        "base_branch": str(args.base_branch),
+        "tickets": tickets,
+    }
+    worker_cmd = getattr(args, "worker_command", None)
+    if worker_cmd:
+        parsed_cmd = shlex.split(str(worker_cmd))
+        if parsed_cmd:
+            payload["worker_command"] = parsed_cmd
+    reply = client.call(
+        "autopilot.start",
+        operation_id=f"pilot-start-{args.epic}-{uuid.uuid4().hex[:8]}",
+        payload=payload,
+        timeout_seconds=float(args.timeout),
+        requires_minor=AUTOPILOT_PROTOCOL_MINOR,
+    )
+    return reply.result
+
+
+def pilot_status(args: argparse.Namespace) -> JsonObject:
+    """``pilot status``: read current/last ``auto_pilot`` run status from the runtime."""
+    client = RuntimeClient(_repo(args))
+    reply = client.call(
+        "autopilot.status",
+        operation_id=f"pilot-status-{client.paths.repo_id}",
+        timeout_seconds=float(args.timeout),
+        requires_minor=AUTOPILOT_PROTOCOL_MINOR,
+    )
+    return reply.result
+
+
+def pilot_stop(args: argparse.Namespace) -> JsonObject:
+    """``pilot stop``: request graceful stop of the active ``auto_pilot`` epic run."""
+    client = RuntimeClient(_repo(args))
+    reply = client.call(
+        "autopilot.stop",
+        operation_id=f"pilot-stop-{client.paths.repo_id}-{uuid.uuid4().hex[:8]}",
+        timeout_seconds=float(args.timeout),
+        requires_minor=AUTOPILOT_PROTOCOL_MINOR,
+    )
+    return reply.result
+
+
+def saga_status(args: argparse.Namespace) -> JsonObject:
+    """``saga status``: read-only inspection of ``saga_steps`` across all seven contours."""
+    client = RuntimeClient(_repo(args))
+    payload: JsonObject = {}
+    if getattr(args, "saga_id", None):
+        payload["saga_id"] = str(args.saga_id)
+    if getattr(args, "contour", None):
+        payload["contour"] = str(args.contour)
+    reply = client.call(
+        "saga.status",
+        operation_id=f"saga-status-{client.paths.repo_id}",
+        payload=payload,
+        timeout_seconds=float(args.timeout),
+        requires_minor=AUTOPILOT_PROTOCOL_MINOR,
+    )
+    return reply.result
 
 
 def read_state_pages(

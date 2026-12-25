@@ -159,6 +159,88 @@ def build_parser(
     )
     runtime_status.set_defaults(handler=handlers.runtime_status)
 
+    pilot = commands.add_parser(
+        "pilot",
+        help="start, inspect, or stop the embedded auto_pilot daemon on harness-runtime",
+    )
+    pilot_commands = pilot.add_subparsers(dest="pilot_command", required=True)
+    pilot_start_parser = pilot_commands.add_parser(
+        "start",
+        help="Start an epic_autopilot saga run on the runtime",
+    )
+    pilot_start_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    pilot_start_parser.add_argument("--epic", required=True, help="epic issue ID")
+    pilot_start_parser.add_argument(
+        "--integration-branch",
+        required=True,
+        help="target integration/* branch for ticket merges",
+    )
+    pilot_start_parser.add_argument(
+        "--base-branch",
+        default="master",
+        help="repository base branch (never auto-merged)",
+    )
+    pilot_start_parser.add_argument(
+        "--tickets-file",
+        help="path to JSON array of queued ticket descriptors",
+    )
+    pilot_start_parser.add_argument(
+        "--worker-command",
+        help="optional literal command prefix executed for queued tickets without an open PR",
+    )
+    pilot_start_parser.add_argument(
+        "--timeout", type=float, default=10.0, help="IPC timeout in seconds"
+    )
+    pilot_start_parser.set_defaults(handler=handlers.pilot_start)
+
+    pilot_status_parser = pilot_commands.add_parser(
+        "status",
+        help="Read-only: report current or last auto_pilot run status",
+    )
+    pilot_status_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    pilot_status_parser.add_argument(
+        "--timeout", type=float, default=5.0, help="IPC timeout in seconds"
+    )
+    pilot_status_parser.set_defaults(handler=handlers.pilot_status)
+
+    pilot_stop_parser = pilot_commands.add_parser(
+        "stop",
+        help="Request graceful stop of the active auto_pilot epic run",
+    )
+    pilot_stop_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    pilot_stop_parser.add_argument(
+        "--timeout", type=float, default=15.0, help="IPC timeout in seconds"
+    )
+    pilot_stop_parser.set_defaults(handler=handlers.pilot_stop)
+
+    saga = commands.add_parser(
+        "saga",
+        help="read-only inspection of saga_steps across all seven operational contours",
+    )
+    saga_commands = saga.add_subparsers(dest="saga_command", required=True)
+    saga_status_parser = saga_commands.add_parser(
+        "status",
+        help="Show incomplete sagas or replay a single saga by ID",
+    )
+    saga_status_parser.add_argument(
+        "--repo", default=argparse.SUPPRESS, help="target project root"
+    )
+    saga_status_parser.add_argument("--saga-id", help="replay a specific saga ID")
+    saga_status_parser.add_argument(
+        "--contour",
+        help="filter incomplete sagas by contour name",
+    )
+    saga_status_parser.add_argument(
+        "--timeout", type=float, default=5.0, help="IPC timeout in seconds"
+    )
+    saga_status_parser.set_defaults(handler=handlers.saga_status)
+
     worktree = commands.add_parser(
         "worktree",
         help="manage an issue worktree and prepare or check in-process session access",
