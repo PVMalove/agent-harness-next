@@ -153,7 +153,9 @@ test("«По задаче» reads the Context Package map of the batch: seeds, g
   expect(tile("tokens")).toContain("symbol_graph144/80k");
   expect(tile("tokens")).toContain("59/1k");
   expect(tile("tokens")).toContain(`≤ ${(80000).toLocaleString("ru")}`);
-  expect(document.querySelector("#repo-place")?.textContent).toBe("в карте задачи · шаг 0 · seed · изменён в batch");
+  expect(document.querySelector("#repo-place")?.textContent).toContain("в карте задачи · шаг 0 · seed · изменён в batch");
+  expect(document.querySelector('#repo-list [data-path="a.py"] [data-utility-score="8"]')?.textContent).toBe("8/10");
+  expect(document.querySelector('#repo-place [data-utility-score="8"]')?.textContent).toBe("8/10");
   expect(document.querySelector("#repo-file")?.textContent).toContain("Файла нет в общей карте HEAD");
   act(() => fireEvent.click(screen.getByRole("button", { name: "lone.py" })));
   expect(document.querySelector("#repo-place")?.textContent).toBe("вне карты · вне графа пакета");

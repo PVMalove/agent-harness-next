@@ -21,9 +21,9 @@ export function parserWord(status: string | undefined, language: string): string
   return words ? words[language === "en" ? 1 : 0] : status;
 }
 
-function Row({ path, active, cut, no, status, statusTone, onSelect, label }: {
+function Row({ path, active, cut, no, status, statusTone, utilityScore, onSelect, label }: {
   path: string; active: boolean; cut?: boolean; no?: ReactNode; status: ReactNode; statusTone?: string;
-  onSelect: (path: string) => void; label?: string;
+  utilityScore?: number | null; onSelect: (path: string) => void; label?: string;
 }) {
   return (
     <button type="button" className={`ds-rm-row${cut ? " ds-rm-cut" : ""}`} aria-pressed={active} title={path} data-path={path} onClick={() => onSelect(path)}>
@@ -31,6 +31,9 @@ function Row({ path, active, cut, no, status, statusTone, onSelect, label }: {
       <FileGlyph doc={isDocument(path)} />
       <span className="ds-sr">{path}</span>
       <span className="ds-rm-name" aria-hidden="true">{label ?? fileName(path)}</span>
+      {utilityScore != null && (
+        <span className="ds-rm-pill ds-rm-pill-xs" data-utility-score={utilityScore}>{utilityScore}/10</span>
+      )}
       <span className={`ds-rm-st${statusTone ? ` ds-rm-${statusTone}` : ""}`} aria-hidden="true">{status}</span>
     </button>
   );
@@ -44,7 +47,7 @@ function TaskList({ groups, selected, onSelect }: { groups: TaskGroup[]; selecte
         <div className="ds-rm-grp"><span>{t(group.label.text, group.label.values)}</span><span>{group.rows.length}</span></div>
         {group.rows.map((row) => (
           <Row key={row.path} path={row.path} active={row.path === selected} cut={row.cut} no={row.no ?? "—"}
-            status={t(row.why.text, row.why.values)} onSelect={onSelect} />
+            utilityScore={row.utilityScore} status={t(row.why.text, row.why.values)} onSelect={onSelect} />
         ))}
       </div>
     ))}</>
@@ -188,6 +191,12 @@ function FileDetail({ map, facts, path, groups, taskMode, onSelect, onGraph }: {
               <i className={`ds-dot ds-dot-${place && !place.cut ? "ok" : "idle"}`} aria-hidden="true" />
               {place && !place.cut ? t("в карте задачи · шаг {step} · {why}", { step: place.step ?? 0, why: t(place.why.text, place.why.values) })
                 : place ? t("вне карты · {why}", { why: t(place.why.text, place.why.values) }) : t("вне карты")}
+              {place?.utilityScore != null && (
+                <>
+                  {" · "}
+                  <span data-utility-score={place.utilityScore}>{place.utilityScore}/10</span>
+                </>
+              )}
             </span>
           )}
         </div>

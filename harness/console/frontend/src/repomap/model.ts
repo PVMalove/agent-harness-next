@@ -93,6 +93,7 @@ export interface TaskRow {
   step: number | null;
   why: { text: string; values?: Record<string, string> };
   cut: boolean;
+  utilityScore: number | null;
 }
 export interface TaskGroup { key: string; label: { text: string; values?: Record<string, string> }; rows: TaskRow[] }
 
@@ -123,15 +124,16 @@ export function taskGroups(task: ContextMap): TaskGroup[] {
         step: step.step,
         why: file.via ? viaWhy(file.via) : file.seed ? { text: "seed · {why}", values: { why: SEED_WHY[file.seed] } } : { text: "seed" },
         cut: false,
+        utilityScore: typeof file.utility_score === "number" ? file.utility_score : null,
       })),
     });
   }
   const cut: TaskRow[] = [
-    ...task.excluded.map((item) => ({ path: item.path, no: null, step: null, cut: true,
+    ...task.excluded.map((item) => ({ path: item.path, no: null, step: null, cut: true, utilityScore: null,
       why: { text: exclusionLabel(item.reason) } })),
-    ...task.steps.filter((s) => s.step < 0).flatMap((s) => s.files).map((file) => ({ path: file.path, no: null, step: null, cut: true,
+    ...task.steps.filter((s) => s.step < 0).flatMap((s) => s.files).map((file) => ({ path: file.path, no: null, step: null, cut: true, utilityScore: null,
       why: { text: "нет пути от seeds" } })),
-    ...task.outside.map((item) => ({ path: item.path, no: null, step: null, cut: true,
+    ...task.outside.map((item) => ({ path: item.path, no: null, step: null, cut: true, utilityScore: null,
       why: { text: "за глубиной графа · {via}", values: { via: fileName(item.via.path) } } })),
   ];
   const seen = new Set(groups.flatMap((g) => g.rows.map((r) => r.path)));

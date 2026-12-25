@@ -220,6 +220,57 @@ def _int(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _utility_score(value: object) -> int | None:
+    """Return a validated starting-file utility_score in 1..10, or None."""
+    parsed = _int(value)
+    return parsed if parsed is not None and 1 <= parsed <= 10 else None
+
+
+def format_utility_score(value: object) -> str:
+    """Render a starting-file utility_score as `N/10` or `—` when absent/invalid."""
+    score = _utility_score(value)
+    return f"{score}/10" if score is not None else "—"
+
+
+def task_context_lines(payload: Mapping[str, object]) -> list[str]:
+    """Format a `context_package.map` payload as plain lines with utility_score badges."""
+    pkg = _text(payload.get("context_package_id")) or "—"
+    role = _text(payload.get("role")) or "—"
+    tier = _text(payload.get("tier")) or "—"
+    lines = [f"Context Package: {pkg} · роль: {role} · tier: {tier}"]
+    raw_steps = sorted(
+        (
+            item
+            for item in _list(payload.get("steps"))
+            if isinstance(item, Mapping) and _int(item.get("step")) is not None
+        ),
+        key=lambda item: int(item["step"]),  # type: ignore[arg-type]
+    )
+    for step_item in raw_steps:
+        step_num = int(step_item["step"])  # type: ignore[arg-type]
+        if step_num < 0:
+            continue
+        header = "Seeds · шаг 0" if step_num == 0 else f"Шаг {step_num}"
+        lines.append("")
+        lines.append(f"{header}:")
+        for file_item in _list(step_item.get("files")):
+            if not isinstance(file_item, Mapping):
+                continue
+            path = str(file_item.get("path") or "—")
+            score_text = format_utility_score(file_item.get("utility_score"))
+            reason = _text(file_item.get("reason"))
+            via = file_item.get("via")
+            if reason:
+                detail = reason
+            elif isinstance(via, Mapping):
+                detail = f"{via.get('kind', '')} {via.get('path', '')} · {via.get('confidence', '')}".strip()
+            else:
+                detail = ""
+            suffix = f" · {detail}" if detail else ""
+            lines.append(f"  [{score_text}] {path}{suffix}")
+    return lines
+
+
 def map_payload(
     batch: Mapping[str, object],
     package: Mapping[str, object],
@@ -240,6 +291,11 @@ def map_payload(
         for item in starting
         if isinstance(item.get("path"), str)
     }
+    scores = {
+        str(item["path"]): _utility_score(item.get("utility_score"))
+        for item in starting
+        if isinstance(item.get("path"), str)
+    }
     steps, via, outside = _walk(graph, list(reasons), typed)
     for path in graph:
         steps.setdefault(path, -1)
@@ -252,6 +308,7 @@ def map_payload(
                 "seed": seed_source(reason) if reason is not None else None,
                 "reason": reason,
                 "via": via.get(path),
+                "utility_score": scores.get(path),
             }
         )
     memory = _object(package.get("memory"))

@@ -240,6 +240,7 @@ export type Unreachable = number | null;
 export type Path5 = string;
 export type Reason2 = string | null;
 export type Seed = ("changed" | "required" | "preflight" | "neighbour" | "other") | null;
+export type UtilityScore = number | null;
 export type Files1 = ContextMapFile[];
 export type Step = number;
 export type Steps = ContextMapStep[];
@@ -1454,6 +1455,7 @@ export interface ContextMapFile {
   path: Path5;
   reason: Reason2;
   seed: Seed;
+  utility_score?: UtilityScore;
   via: ContextMapGraphVia | null;
 }
 /**

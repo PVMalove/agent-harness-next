@@ -51,6 +51,7 @@ from ..kernel.protocol import (
     ROUTE_REQUEST,
     TASK_BOARD_REQUEST,
     TASK_BOARD_SPECS_REQUEST,
+    CONTEXT_MAP_REQUEST,
     TIMELINE_REQUEST,
     UPDATE_DIFF_REQUEST,
     UPDATE_HARNESS_REQUEST,
@@ -314,6 +315,10 @@ class ScreenClient(HomeClient, Protocol):
     ) -> tuple[MaintenanceView | None, str]: ...
 
     def repo_map(self, *, force: bool = False) -> RepoMapFacts: ...
+
+    def context_map(
+        self, batch_id: str, dispatch_id: str = ""
+    ) -> JsonObject | None: ...
 
     def open_project(self, *, force: bool = False) -> OpenProjectFacts: ...
 
@@ -580,6 +585,25 @@ class ConsoleClient:
                 return None
             raise
         return self._decoded(timeline_from_payload, payload, "хронология")
+
+    def context_map(
+        self, batch_id: str, dispatch_id: str = ""
+    ) -> JsonObject | None:
+        """The `context_package.map` payload for `batch_id` (and optional `dispatch_id`); None
+        when the server has no matching package."""
+        try:
+            body = self._paged(
+                {
+                    "type": CONTEXT_MAP_REQUEST,
+                    "batch_id": batch_id,
+                    "dispatch_id": dispatch_id,
+                }
+            )
+        except ServerError as error:
+            if error.code == "not_found":
+                return None
+            raise
+        return cast(JsonObject, _object(body, "context_package.map"))
 
     def task_board_specs(self, *, force: bool = False) -> BoardSpecs:
         """The open specs of the task board."""

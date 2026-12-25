@@ -1810,6 +1810,20 @@
           ],
           "title": "Seed"
         },
+        "utility_score": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Utility Score"
+        },
         "via": {
           "anyOf": [
             {

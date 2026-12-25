@@ -133,6 +133,11 @@ export function RepoMapTab({ map, error }: { map: ContextMap | null; error: stri
                 <span className="ds-aa-path" title={file.path}>
                   {file.path}
                 </span>
+                {typeof file.utility_score === "number" && (
+                  <span className="ds-aa-pill" data-utility-score={file.utility_score}>
+                    {file.utility_score}/10
+                  </span>
+                )}
                 <span className="ds-aa-rm-why" title={reason(file)}>
                   {reason(file)}
                 </span>
