@@ -17,13 +17,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import re
 import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
@@ -83,6 +84,21 @@ from harness.orchestration.workflow import history, integration_pairs, release_g
 
 INTEGRATION_RECORD_CONTRACT = 1
 INTEGRATION_BRANCH_PREFIX = "integration/"
+logger = logging.getLogger(__name__)
+
+
+class HeadShaDriftError(CoordinatorError):
+    """Raised by a merge adapter when the tracker returns HTTP 409 for head SHA drift."""
+
+    http_status = 409
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        remedy: str = "refresh the PR head SHA and re-verify before retrying the merge",
+    ) -> None:
+        super().__init__(message, remedy=remedy)
 # The epic names its integration branch in its `## Integration Branch` section, on its `Branch:`
 # line when it has one (/publish-epic).
 _EPIC_SECTION = re.compile(r"^##\s+Integration Branch\s*$", re.MULTILINE)
@@ -1593,4 +1609,146 @@ def _merged(
             f"blocker: the tree of {merge_commit} is not the candidate tree that QA checked; "
             f"the next merge from {identity['integration_ref']} needs a new full QA of its head"
         ],
+    }
+
+
+def require_ticket_merge_target(target_branch: str, base_branch: str) -> None:
+    """Forbid auto-merging directly into ``base_branch`` or any branch outside ``integration/*``."""
+    if target_branch == base_branch or not target_branch.startswith(
+        INTEGRATION_BRANCH_PREFIX
+    ):
+        logger.warning(
+            "auto_pilot refused auto-merge into forbidden target branch %r (base_branch=%r)",
+            target_branch,
+            base_branch,
+        )
+        raise CoordinatorError(
+            f"auto_pilot forbids auto-merge into {target_branch!r} "
+            f"(base_branch={base_branch!r}); only {INTEGRATION_BRANCH_PREFIX}* targets "
+            "may be auto-merged",
+            remedy="merge ticket PRs into the epic integration/* branch and leave the final PR "
+            "for explicit human merge",
+        )
+
+
+class _MergeFn(Protocol):
+    def __call__(
+        self, *, pr_number: int, expected_head_sha: str, target_branch: str
+    ) -> JsonObject: ...
+
+
+class _OpenPrFn(Protocol):
+    def __call__(
+        self, *, head: str, base: str, draft: bool, auto_merge: bool
+    ) -> JsonObject: ...
+
+
+def head_pinned_merge(
+    *,
+    pr_number: int,
+    expected_head_sha: str,
+    observed_head_sha: str,
+    target_branch: str,
+    base_branch: str,
+    merge_fn: _MergeFn,
+) -> JsonObject:
+    """Attempt a head-pinned merge into ``integration/*``, skipping on SHA drift (HTTP 409)."""
+    require_ticket_merge_target(target_branch, base_branch)
+    if observed_head_sha != expected_head_sha:
+        logger.warning(
+            "head_sha drift (409) for PR #%s into %s: expected=%s observed=%s; skipping merge",
+            pr_number,
+            target_branch,
+            expected_head_sha,
+            observed_head_sha,
+        )
+        return {
+            "status": "skipped",
+            "reason": "head-sha-drift",
+            "http_status": 409,
+            "merged": False,
+            "pr_number": pr_number,
+            "expected_head_sha": expected_head_sha,
+            "observed_head_sha": observed_head_sha,
+            "target_branch": target_branch,
+        }
+    try:
+        result = merge_fn(
+            pr_number=pr_number,
+            expected_head_sha=expected_head_sha,
+            target_branch=target_branch,
+        )
+    except HeadShaDriftError:
+        logger.warning(
+            "head_sha drift (409) returned by tracker during merge of PR #%s; skipping merge",
+            pr_number,
+        )
+        return {
+            "status": "skipped",
+            "reason": "head-sha-drift",
+            "http_status": 409,
+            "merged": False,
+            "pr_number": pr_number,
+            "expected_head_sha": expected_head_sha,
+            "observed_head_sha": observed_head_sha,
+            "target_branch": target_branch,
+        }
+    if isinstance(result, dict) and result.get("http_status") == 409:
+        logger.warning(
+            "tracker responded with HTTP 409 for PR #%s; skipping merge", pr_number
+        )
+        return {
+            "status": "skipped",
+            "reason": "head-sha-drift",
+            "http_status": 409,
+            "merged": False,
+            "pr_number": pr_number,
+            "expected_head_sha": expected_head_sha,
+            "observed_head_sha": observed_head_sha,
+            "target_branch": target_branch,
+        }
+    return {
+        "status": "merged",
+        "merged": True,
+        "pr_number": pr_number,
+        "expected_head_sha": expected_head_sha,
+        "target_branch": target_branch,
+        "result": result,
+    }
+
+
+def open_final_integration_pr(
+    *,
+    epic_id: str,
+    integration_branch: str,
+    base_branch: str,
+    draft: bool = True,
+    open_pr_fn: _OpenPrFn,
+) -> JsonObject:
+    """Open the final epic PR from ``integration/*`` into ``base_branch`` with ``auto_merge=False``."""
+    require_ticket_merge_target(integration_branch, base_branch)
+    opened = open_pr_fn(
+        head=integration_branch,
+        base=base_branch,
+        draft=draft,
+        auto_merge=False,
+    )
+    if isinstance(opened, dict) and opened.get("auto_merge") is True:
+        logger.warning(
+            "tracker returned auto_merge=true for final PR of epic %s into %r; rejecting",
+            epic_id,
+            base_branch,
+        )
+        raise CoordinatorError(
+            f"auto-merge of the final integration PR into {base_branch!r} is forbidden",
+            remedy="leave the final integration PR open for explicit human merge",
+        )
+    return {
+        "status": "awaiting_human_merge",
+        "epic_id": epic_id,
+        "integration_branch": integration_branch,
+        "base_branch": base_branch,
+        "draft": draft,
+        "auto_merge": False,
+        "pr": opened,
     }
