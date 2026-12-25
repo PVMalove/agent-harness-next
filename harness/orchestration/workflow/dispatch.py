@@ -702,9 +702,12 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
         session_effort=getattr(args, "effort", None),
         role_manifest=role_manifest,
     )
-    pf_tools = resolve_allowed_tools(
-        config, args.role, role_manifest["mode"], role_manifest=role_manifest
-    )
+    try:
+        pf_tools = resolve_allowed_tools(
+            config, args.role, role_manifest["mode"], role_manifest=role_manifest
+        )
+    except ContractError as exc:
+        raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
     pf_access = runtime_access.resolve_plan(
         repo,
         Path(batch["worktree"]),

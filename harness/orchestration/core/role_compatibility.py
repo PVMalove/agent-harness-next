@@ -287,9 +287,11 @@ def evaluate(
 
     if transport == "external":
         for req_kind, req_id in parsed_deps:
-            if req_kind == "agent" and "agent" not in cap.native_discovery:
+            effective_kind = req_kind or by_id.get(req_id)
+            if effective_kind == "agent" and "agent" not in cap.native_discovery:
+                spec = f"{req_kind}:{req_id}" if req_kind is not None else req_id
                 hard_errors.append(
-                    f"role '{role_name}' requires agent resource 'agent:{req_id}', "
+                    f"role '{role_name}' requires agent resource '{spec}', "
                     f"but runtime '{runtime}' does not discover .claude/agents"
                 )
         if cap.requires_shell_for_write_probe and not (plain_tools & cap.shell_tools):
@@ -372,7 +374,11 @@ def evaluate(
                         f"runtime '{runtime}' does not auto-load .claude/rules",
                     )
             if "agent" not in cap.native_discovery:
-                required_ids = {req_id for req_kind, req_id in parsed_deps if req_kind in (None, "agent")}
+                required_ids = {
+                    req_id
+                    for req_kind, req_id in parsed_deps
+                    if (req_kind or by_id.get(req_id)) == "agent"
+                }
                 optional_agents = sorted(
                     {
                         rid
