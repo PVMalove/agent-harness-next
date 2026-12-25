@@ -142,6 +142,7 @@ dependencies = [
  "engine",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -523,6 +524,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2",
+ "tracing",
 ]
 
 [[package]]
@@ -556,6 +558,7 @@ dependencies = [
 name = "telemetry"
 version = "0.1.0"
 dependencies = [
+ "engine",
  "nix",
  "rusqlite",
  "serde_json",
