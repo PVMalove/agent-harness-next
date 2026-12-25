@@ -1,6 +1,6 @@
-//! The schema of the store, version 9: what `create` writes, what its CHECKs refuse, and how a
-//! store of version 1 to 8 is brought forward (ADR 0020, sections 3, 4 and 7; ADR 0021, sections
-//! 4 and 6).
+//! The schema of the store, version 10: what `create` writes, what its CHECKs refuse, and how a
+//! store of version 1 to 9 is brought forward (ADR 0020, sections 3, 4 and 7; ADR 0021, sections
+//! 4 and 6; ADR 0054).
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use state::schema::{SCHEMA, SCHEMA_VERSION, create, upgrade};
 const SCHEMA_V1: &str = include_str!("fixtures/schema_v1.sql");
 const SCHEMA_V2: &str = include_str!("fixtures/schema_v2.sql");
 /// The schema text of every older version, by version.
-const OLDER_SCHEMAS: [(i64, &str); 8] = [
+const OLDER_SCHEMAS: [(i64, &str); 9] = [
     (1, SCHEMA_V1),
     (2, SCHEMA_V2),
     (3, include_str!("fixtures/schema_v3.sql")),
@@ -20,6 +20,7 @@ const OLDER_SCHEMAS: [(i64, &str); 8] = [
     (6, include_str!("fixtures/schema_v6.sql")),
     (7, include_str!("fixtures/schema_v7.sql")),
     (8, include_str!("fixtures/schema_v8.sql")),
+    (9, include_str!("fixtures/schema_v9.sql")),
 ];
 
 fn version(connection: &Connection) -> i64 {
@@ -99,11 +100,15 @@ fn is_check_violation(error: &rusqlite::Error) -> bool {
 }
 
 #[test]
-fn a_new_store_has_the_schema_version_nine_and_its_generation_row() {
+fn a_new_store_has_the_schema_version_ten_and_its_generation_row() {
     let connection = fresh();
 
-    assert_eq!(SCHEMA_VERSION, 9);
-    assert_eq!(version(&connection), 9);
+    assert_eq!(SCHEMA_VERSION, 10);
+    assert_eq!(version(&connection), 10);
+    assert_eq!(
+        indexes(&connection, "saga_steps"),
+        ["saga_steps_contour_state", "saga_steps_saga_seq"]
+    );
     let generation: i64 = connection
         .query_row("SELECT revision FROM generation WHERE id = 1", [], |row| {
             row.get(0)
@@ -465,6 +470,11 @@ fn a_store_of_every_older_version_is_upgraded_to_the_schema_a_new_store_has() {
         assert_eq!(columns(&old), columns(&fresh()), "v{from}");
         assert_eq!(indexes(&old, "dispatch"), ["dispatch_batch_id"], "v{from}");
         assert_eq!(indexes(&old, "record"), ["record_collection"], "v{from}");
+        assert_eq!(
+            indexes(&old, "saga_steps"),
+            ["saga_steps_contour_state", "saga_steps_saga_seq"],
+            "v{from}"
+        );
         let migrations: Vec<String> = old
             .prepare("SELECT details_json FROM audit WHERE action = 'schema-migrate'")
             .unwrap()
@@ -676,4 +686,151 @@ fn the_bugfix_columns_of_a_batch_hold_only_the_closed_vocabularies_together() {
             [],
         )
         .unwrap();
+}
+
+#[test]
+fn saga_steps_enforces_checks_and_post_pivot_rollback_triggers() {
+    let connection = fresh();
+    let bad_contour = connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s1', 'sg', 'unknown', 'x', 'reversible', 'k1', 'pending', 't', 't')",
+            [],
+        )
+        .unwrap_err();
+    assert!(is_check_violation(&bad_contour), "{bad_contour}");
+
+    let pivot_comp = connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s2', 'sg', 'ticket_batch', 'push', 'pivot', 'k2', 'compensating', 't', 't')",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        is_check_violation(&pivot_comp)
+            || pivot_comp
+                .to_string()
+                .contains("rollback after a completed pivot"),
+        "{pivot_comp}"
+    );
+
+    let completed_no_ts = connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s3', 'sg', 'ticket_batch', 'plan', 'reversible', 'k3', 'completed', 't', 't')",
+            [],
+        )
+        .unwrap_err();
+    assert!(is_check_violation(&completed_no_ts), "{completed_no_ts}");
+
+    let compensated_no_ts = connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s4', 'sg', 'ticket_batch', 'worktree', 'compensatable', 'k4', 'compensated', 't', 't')",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        is_check_violation(&compensated_no_ts),
+        "{compensated_no_ts}"
+    );
+
+    connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at, completed_at)
+             VALUES ('s-wt', 'sg', 'ticket_batch', 'worktree', 'compensatable', 'k-wt', 'completed', 't', 't', 't')",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at, completed_at)
+             VALUES ('s-push', 'sg', 'ticket_batch', 'push', 'pivot', 'k-push', 'completed', 't', 't', 't')",
+            [],
+        )
+        .unwrap();
+
+    // Post-pivot UPDATE to compensating is blocked by trigger.
+    let post_pivot_update = connection
+        .execute(
+            "UPDATE saga_steps SET state = 'compensating', updated_at = 't2' WHERE step_id = 's-wt'",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        post_pivot_update.to_string().contains("post_pivot")
+            || post_pivot_update
+                .to_string()
+                .contains("rollback after a completed pivot"),
+        "{post_pivot_update}"
+    );
+
+    // Post-pivot INSERT directly into compensating is blocked by trigger.
+    let post_pivot_insert = connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s-impl', 'sg', 'ticket_batch', 'implement', 'compensatable', 'k-impl', 'compensating', 't', 't')",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        post_pivot_insert
+            .to_string()
+            .contains("rollback after a completed pivot"),
+        "{post_pivot_insert}"
+    );
+
+    // Terminal state (`skipped`) cannot change again.
+    connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s-skip', 'sg2', 'ticket_batch', 'plan', 'reversible', 'k-skip', 'skipped', 't', 't')",
+            [],
+        )
+        .unwrap();
+    let terminal_err = connection
+        .execute(
+            "UPDATE saga_steps SET updated_at = 't2' WHERE step_id = 's-skip'",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        terminal_err.to_string().contains("terminal"),
+        "{terminal_err}"
+    );
+    let terminal_state_err = connection
+        .execute(
+            "UPDATE saga_steps SET state = 'running', updated_at = 't2' WHERE step_id = 's-skip'",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        terminal_state_err.to_string().contains("terminal")
+            || terminal_state_err
+                .to_string()
+                .contains("does not allow this transition"),
+        "{terminal_state_err}"
+    );
+
+    // Invalid state transition (`pending` -> `compensated`) is blocked.
+    connection
+        .execute(
+            "INSERT INTO saga_steps (step_id, saga_id, contour, step_name, step_kind, idempotency_key, state, created_at, updated_at)
+             VALUES ('s-pend', 'sg2', 'ticket_batch', 'worktree', 'compensatable', 'k-pend', 'pending', 't', 't')",
+            [],
+        )
+        .unwrap();
+    let invalid_tx = connection
+        .execute(
+            "UPDATE saga_steps SET state = 'compensated', compensated_at = 't2', updated_at = 't2' WHERE step_id = 's-pend'",
+            [],
+        )
+        .unwrap_err();
+    assert!(
+        invalid_tx
+            .to_string()
+            .contains("does not allow this transition"),
+        "{invalid_tx}"
+    );
 }
