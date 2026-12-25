@@ -373,18 +373,18 @@ impl Session {
             "container.remove" => answer(&request, shared.supervisor.container_remove(&request)),
             "qa.run" => answer(&request, shared.supervisor.qa_run(&request)),
             "qa.stop" => answer(&request, shared.supervisor.qa_stop(&request)),
-            "autopilot.start" => answer(
-                &request,
-                shared
-                    .autopilot
-                    .start_epic(request.payload.as_ref(), &request.operation_id),
-            ),
-            "autopilot.status" => answer(&request, shared.autopilot.status()),
-            "autopilot.stop" => answer(&request, shared.autopilot.stop()),
-            "saga.status" => answer(
-                &request,
-                shared.autopilot.saga_status(request.payload.as_ref()),
-            ),
+            "autopilot.start" => autopilot_operation(shared, &request, negotiated.minor, |ctrl| {
+                ctrl.start_epic(request.payload.as_ref(), &request.operation_id)
+            }),
+            "autopilot.status" => {
+                autopilot_operation(shared, &request, negotiated.minor, |ctrl| ctrl.status())
+            }
+            "autopilot.stop" => {
+                autopilot_operation(shared, &request, negotiated.minor, |ctrl| ctrl.stop())
+            }
+            "saga.status" => autopilot_operation(shared, &request, negotiated.minor, |ctrl| {
+                ctrl.saga_status(request.payload.as_ref())
+            }),
             // An operation of the table without a route: a unit test keeps this arm unreachable.
             _ => unknown_operation(&request),
         }
@@ -842,6 +842,34 @@ const _: () = assert!(WORKTREE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
 /// added them (issue #1246).
 const WORKTREE_CHANGE_SINCE_MINOR: u32 = 9;
 const _: () = assert!(WORKTREE_CHANGE_SINCE_MINOR <= PROTOCOL_VERSION.minor);
+/// The protocol minor of `autopilot.start`, `autopilot.status`, `autopilot.stop`, and
+/// `saga.status`: version 11 added them (issue #1654).
+const AUTOPILOT_SINCE_MINOR: u32 = 11;
+const _: () = assert!(AUTOPILOT_SINCE_MINOR <= PROTOCOL_VERSION.minor);
+
+fn autopilot_operation<F>(
+    shared: &Shared,
+    request: &Request,
+    negotiated_minor: u32,
+    serve: F,
+) -> Reply
+where
+    F: FnOnce(&crate::autopilot::AutopilotController) -> Result<Value, ErrorBody>,
+{
+    if negotiated_minor < AUTOPILOT_SINCE_MINOR {
+        return newer_minor(
+            &request.operation_id,
+            &format!("the operation {}", request.operation),
+            "send the request again",
+            negotiated_minor,
+            AUTOPILOT_SINCE_MINOR,
+        );
+    }
+    if shared.state_dir.is_none() {
+        return no_state(&request.operation_id);
+    }
+    answer(request, serve(&shared.autopilot))
+}
 
 /// A `worktree.*` operation: a managed issue worktree that a sandboxed coordinator cannot create,
 /// remove, commit, rebase or merge in itself, because its sandbox mounts `.git/worktrees`
@@ -1323,6 +1351,10 @@ mod tests {
         };
         let outcome = state::migrate::run(&root, &approval).unwrap();
         let mut shared = shared_for(&root);
+        shared.autopilot = Arc::new(crate::autopilot::AutopilotController::new(
+            Some(state_dir.clone()),
+            Some(root.clone()),
+        ));
         shared.state_dir = Some(state_dir);
         (shared, root, outcome.authority.store_id, dir)
     }
@@ -1660,5 +1692,88 @@ mod tests {
 
         assert_eq!(code(&reply), ErrorCode::MalformedRequest);
         assert!(!reply.close);
+    }
+
+    #[test]
+    fn autopilot_and_saga_operations_require_protocol_minor_11() {
+        let (shared, root, _, _dir) = serving_a_store();
+        let mut session = authenticated_at(&shared, &root, 10);
+
+        for operation in [
+            "autopilot.start",
+            "autopilot.status",
+            "autopilot.stop",
+            "saga.status",
+        ] {
+            let reply = session.handle(&shared, &worktree_body(operation, json!({})), NOW);
+            assert_eq!(code(&reply), ErrorCode::ProtocolUnsupported, "{operation}");
+            let facts = reply.response.error.unwrap().facts;
+            assert_eq!(facts["negotiated_minor"], 10);
+            assert_eq!(facts["required_minor"], 11);
+        }
+    }
+
+    #[test]
+    fn autopilot_and_saga_operations_refuse_runtime_without_store() {
+        let (shared, root, _dir) = setup();
+        let mut session = authenticated_at(&shared, &root, 11);
+
+        for operation in [
+            "autopilot.start",
+            "autopilot.status",
+            "autopilot.stop",
+            "saga.status",
+        ] {
+            let reply = session.handle(&shared, &worktree_body(operation, json!({})), NOW);
+            assert_eq!(code(&reply), ErrorCode::NotFound, "{operation}");
+            assert!(!reply.close);
+        }
+    }
+
+    #[test]
+    fn autopilot_and_saga_operations_route_through_session_on_serving_store() {
+        let (shared, root, _, _dir) = serving_a_store();
+        let mut session = authenticated_at(&shared, &root, 11);
+
+        let status = session.handle(&shared, &worktree_body("autopilot.status", json!({})), NOW);
+        assert_eq!(status.response.status, Status::Ok);
+        assert_eq!(status.response.result.unwrap()["running"], false);
+
+        let stopped = session.handle(&shared, &worktree_body("autopilot.stop", json!({})), NOW);
+        assert_eq!(stopped.response.status, Status::Ok);
+
+        let sagas = session.handle(&shared, &worktree_body("saga.status", json!({})), NOW);
+        assert_eq!(sagas.response.status, Status::Ok);
+        assert!(sagas.response.result.unwrap()["incomplete_sagas"].is_array());
+
+        let filtered = session.handle(
+            &shared,
+            &worktree_body("saga.status", json!({"contour": "epic_autopilot"})),
+            NOW,
+        );
+        assert_eq!(filtered.response.status, Status::Ok);
+
+        let bad_contour = session.handle(
+            &shared,
+            &worktree_body("saga.status", json!({"contour": "nonexistent"})),
+            NOW,
+        );
+        assert_eq!(code(&bad_contour), ErrorCode::MalformedRequest);
+
+        // Without approval_policy="auto_pilot", autopilot.start is denied cleanly.
+        let denied = session.handle(
+            &shared,
+            &worktree_body(
+                "autopilot.start",
+                json!({
+                    "epic_id": "1590",
+                    "integration_branch": "integration/demo",
+                    "base_branch": "master",
+                    "tickets": [],
+                }),
+            ),
+            NOW,
+        );
+        assert_eq!(code(&denied), ErrorCode::PolicyDenied);
     }
 }

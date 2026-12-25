@@ -122,6 +122,9 @@ from harness.orchestration.ledger.ledger_admin import (
     release_ledger_lock as release_ledger_lock,
 )
 from harness.orchestration.ledger.ledger_admin import reset_ledger as reset_ledger
+from harness.orchestration.runtime_client import autopilot_start as autopilot_start
+from harness.orchestration.runtime_client import autopilot_status as autopilot_status
+from harness.orchestration.runtime_client import autopilot_stop as autopilot_stop
 from harness.orchestration.runtime_client import pilot_start as pilot_start
 from harness.orchestration.runtime_client import pilot_status as pilot_status
 from harness.orchestration.runtime_client import pilot_stop as pilot_stop

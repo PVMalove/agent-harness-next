@@ -48,3 +48,5 @@ disable-model-invocation: true
 
 - Финальный PR эпика в `base_branch` открывается с `auto_merge: false` и всегда сливается человеком.
 - Команды `pilot` и `saga` работают только через IPC `harness-runtime` и никогда не пишут в SQLite напрямую.
+- Опция `--worker-command` принимает только разрешённый бинарь из allowlist (`claude`, `codex`, `harness`) без путей и оболочек (`sh`/`bash`/`cmd`).
+- Многошаговые Python-контуры `ticket_batch` и `release_cut` остаются за пределами Rust runtime (наблюдение доступно через `coordinator.py saga status --contour ...`; полный перенос их бизнес-шагов вынесен в отдельный этап).

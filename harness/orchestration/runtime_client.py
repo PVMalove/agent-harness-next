@@ -1023,29 +1023,55 @@ def runtime_status(args: argparse.Namespace) -> JsonObject:
     }
 
 
-def pilot_start(args: argparse.Namespace) -> JsonObject:
+def _default_base_branch(repo: Path) -> str:
+    """Resolve ``base_branch`` from ``.harness/project.json`` (fallback ``"master"``)."""
+    project_json = repo / ".harness" / "project.json"
+    try:
+        data = json.loads(project_json.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "master"
+    if isinstance(data, dict):
+        branch = data.get("base_branch")
+        if isinstance(branch, str) and branch.strip():
+            return branch.strip()
+    return "master"
+
+
+def autopilot_start(args: argparse.Namespace) -> JsonObject:
     """``pilot start``: start an ``epic_autopilot`` run on the repository's runtime."""
     repo = _repo(args)
     client = RuntimeClient(repo)
     tickets: list[object] = []
     tickets_file = getattr(args, "tickets_file", None)
     if tickets_file:
-        raw = json.loads(Path(str(tickets_file)).read_text(encoding="utf-8"))
+        try:
+            raw = json.loads(Path(str(tickets_file)).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HarnessError(
+                f"cannot read tickets file {tickets_file!r}: {exc}",
+                remedy="pass a readable path to a valid JSON file containing an array of tickets",
+            ) from exc
         if not isinstance(raw, list):
             raise HarnessError(
                 "tickets file must contain a JSON array",
                 remedy="pass a JSON file containing an array of ticket descriptors",
             )
         tickets = raw
+    base_branch_arg = getattr(args, "base_branch", None)
+    base_branch = (
+        str(base_branch_arg)
+        if isinstance(base_branch_arg, str) and base_branch_arg.strip()
+        else _default_base_branch(repo)
+    )
     payload: JsonObject = {
         "epic_id": str(args.epic),
         "integration_branch": str(args.integration_branch),
-        "base_branch": str(args.base_branch),
+        "base_branch": base_branch,
         "tickets": tickets,
     }
     worker_cmd = getattr(args, "worker_command", None)
     if worker_cmd:
-        parsed_cmd = shlex.split(str(worker_cmd))
+        parsed_cmd = shlex.split(str(worker_cmd), posix=(os.name != "nt"))
         if parsed_cmd:
             payload["worker_command"] = parsed_cmd
     reply = client.call(
@@ -1058,19 +1084,19 @@ def pilot_start(args: argparse.Namespace) -> JsonObject:
     return reply.result
 
 
-def pilot_status(args: argparse.Namespace) -> JsonObject:
+def autopilot_status(args: argparse.Namespace) -> JsonObject:
     """``pilot status``: read current/last ``auto_pilot`` run status from the runtime."""
     client = RuntimeClient(_repo(args))
     reply = client.call(
         "autopilot.status",
-        operation_id=f"pilot-status-{client.paths.repo_id}",
+        operation_id=f"pilot-status-{client.paths.repo_id}-{uuid.uuid4().hex[:8]}",
         timeout_seconds=float(args.timeout),
         requires_minor=AUTOPILOT_PROTOCOL_MINOR,
     )
     return reply.result
 
 
-def pilot_stop(args: argparse.Namespace) -> JsonObject:
+def autopilot_stop(args: argparse.Namespace) -> JsonObject:
     """``pilot stop``: request graceful stop of the active ``auto_pilot`` epic run."""
     client = RuntimeClient(_repo(args))
     reply = client.call(
@@ -1080,6 +1106,11 @@ def pilot_stop(args: argparse.Namespace) -> JsonObject:
         requires_minor=AUTOPILOT_PROTOCOL_MINOR,
     )
     return reply.result
+
+
+pilot_start = autopilot_start
+pilot_status = autopilot_status
+pilot_stop = autopilot_stop
 
 
 def saga_status(args: argparse.Namespace) -> JsonObject:
@@ -1092,7 +1123,7 @@ def saga_status(args: argparse.Namespace) -> JsonObject:
         payload["contour"] = str(args.contour)
     reply = client.call(
         "saga.status",
-        operation_id=f"saga-status-{client.paths.repo_id}",
+        operation_id=f"saga-status-{client.paths.repo_id}-{uuid.uuid4().hex[:8]}",
         payload=payload,
         timeout_seconds=float(args.timeout),
         requires_minor=AUTOPILOT_PROTOCOL_MINOR,

@@ -179,8 +179,8 @@ def build_parser(
     )
     pilot_start_parser.add_argument(
         "--base-branch",
-        default="master",
-        help="repository base branch (never auto-merged)",
+        default=None,
+        help="repository base branch (default: base_branch from .harness/project.json or master; never auto-merged)",
     )
     pilot_start_parser.add_argument(
         "--tickets-file",

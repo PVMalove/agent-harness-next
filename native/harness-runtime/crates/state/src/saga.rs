@@ -565,6 +565,28 @@ pub fn begin_step(
     Ok(BeginOutcome::Started(created))
 }
 
+/// Start a saga step or resume an in-progress/failed one into `running`, returning `Ok(None)` when
+/// the step is already settled (`completed`, `compensated`, or `skipped`).
+///
+/// # Errors
+/// Returns any error from [`begin_step`], [`mark_running`], or [`retry_forward`].
+pub fn begin_or_resume(
+    tx: &Connection,
+    spec: &BeginStep<'_>,
+    at: &str,
+) -> Result<Option<SagaStep>, ErrorBody> {
+    match begin_step(tx, spec, at)? {
+        BeginOutcome::Started(step) => Ok(Some(step)),
+        BeginOutcome::AlreadyDone(_) => Ok(None),
+        BeginOutcome::InProgress(existing) => match existing.state {
+            StepState::Pending => Ok(Some(mark_running(tx, &existing, None, at)?)),
+            StepState::Failed => Ok(Some(retry_forward(tx, &existing, at)?)),
+            StepState::Running => Ok(Some(existing)),
+            _ => Ok(None),
+        },
+    }
+}
+
 /// Transition a `pending` step to `running` with CAS on `revision`.
 ///
 /// # Errors

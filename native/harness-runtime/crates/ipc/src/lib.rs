@@ -29,7 +29,10 @@ mod test_scratch;
 mod token;
 mod worktree;
 
-pub use autopilot::{AutopilotController, CliAutopilotTracker, CommandOutput, CommandRunner};
+pub use autopilot::{
+    AutopilotController, CliAutopilotTracker, CommandOutput, CommandRunner, EpicRunSpec,
+    ProcessCommandRunner,
+};
 pub use client::{Client, ClientError};
 pub use lifetime::{DEFAULT_OWNER_TTL, Lifetime, MAX_KEY_LEN, valid_key};
 pub use paths::{
