@@ -45,6 +45,28 @@ const REMEDY: &str = "restore the record from a backup or the snapshot of instal
 
 /// The field a plan written before explicit scopes did not have.
 const WITHOUT_SCOPE: &str = "allowed_paths";
+/// Legacy 19-field `AUTO_REPORT_FIELDS` before `unenforced_restrictions` (#1170).
+const LEGACY_AUTO_REPORT_FIELDS: [&str; 19] = [
+    "accepted_risks",
+    "batch_id",
+    "branch",
+    "budget",
+    "candidate_commit",
+    "commit_plan",
+    "decisions",
+    "dod_coverage",
+    "findings",
+    "next_human_action",
+    "outcome",
+    "qa",
+    "record_sha256",
+    "recorded_at",
+    "retries",
+    "review",
+    "schema_version",
+    "stop",
+    "ticket",
+];
 
 fn fail<T>(message: impl Into<String>) -> std::result::Result<T, String> {
     Err(message.into())
@@ -873,8 +895,12 @@ fn auto_records(batch: &Object) -> Check {
         }
     }
     if let Some(report) = batch.get("auto_report") {
-        let report = sealed_record(report, &AUTO_REPORT_FIELDS)
-            .map_err(|problem| auto_error("auto_report", problem))?;
+        let fields: &[&str] = match report.as_object() {
+            Some(obj) if exact_keys(obj, &LEGACY_AUTO_REPORT_FIELDS) => &LEGACY_AUTO_REPORT_FIELDS,
+            _ => &AUTO_REPORT_FIELDS,
+        };
+        let report =
+            sealed_record(report, fields).map_err(|problem| auto_error("auto_report", problem))?;
         if field(report, "batch_id") != field(batch, "batch_id")
             || field(report, "stop") != field(batch, "auto_stop")
         {

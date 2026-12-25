@@ -298,7 +298,9 @@ def inspect_configuration(
         else document
     )
     problems = configuration_problems(
-        effective, roles_root or repo / ".harness/orchestration/roles"
+        effective,
+        roles_root or repo / ".harness/orchestration/roles",
+        project_roles_root=repo / ".harness/roles",
     )
     try:
         diagnostics.extend(schema_diagnostics(repo, "orchestration.json", effective))

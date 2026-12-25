@@ -31,6 +31,7 @@ def requires_attestation(dispatch: Mapping[str, object]) -> bool:
     """Writer/review startup proof is mandatory; projects may also require it for other roles."""
     return (
         dispatch.get("role") in WORKER_ROLES_REQUIRING_ISSUE_WORKTREE
+        or dispatch.get("access") == "write"
         or dispatch.get("worker_attestation_required") is True
     )
 
@@ -113,10 +114,11 @@ def _registered_worktrees(repo: Path) -> set[Path]:
 def attest(repo: Path, dispatch: Mapping[str, object], worktree: str) -> dict[str, str]:
     """Return immutable startup evidence or reject a wrong CWD before role work is accepted."""
     checkout = Path(worktree).resolve()
-    if (
+    is_writer = (
         dispatch.get("role") in WORKER_ROLES_REQUIRING_ISSUE_WORKTREE
-        and checkout == repo.resolve()
-    ):
+        or dispatch.get("access") == "write"
+    )
+    if is_writer and checkout == repo.resolve():
         raise AttestationError(
             "worker checkout must be the registered issue worktree, not the coordinator main checkout",
             remedy="start the worker in the batch's registered issue worktree and report its canonical top-level path",
@@ -124,7 +126,10 @@ def attest(repo: Path, dispatch: Mapping[str, object], worktree: str) -> dict[st
     expected_path = dispatch.get("worker_worktree")
     if (
         expected_path is None
-        and dispatch.get("role") in ISSUE_WORKTREE_WRITER_ROLES
+        and (
+            dispatch.get("role") in ISSUE_WORKTREE_WRITER_ROLES
+            or dispatch.get("access") == "write"
+        )
     ):
         expected_path = dispatch.get("worktree")
     if isinstance(expected_path, str) and checkout != Path(expected_path).resolve():
@@ -167,7 +172,7 @@ def attest(repo: Path, dispatch: Mapping[str, object], worktree: str) -> dict[st
         )
     role = dispatch.get("role")
     branch = _git(checkout, "branch", "--show-current")
-    if role in ISSUE_WORKTREE_WRITER_ROLES:
+    if role in ISSUE_WORKTREE_WRITER_ROLES or dispatch.get("access") == "write":
         expected_branch = dispatch.get("branch")
         if not isinstance(expected_branch, str):
             raise AttestationError(

@@ -349,3 +349,32 @@ def test_preflight_remedy_names_only_files_of_the_target_project(tmp_path: Path)
     assert "profiles.core.skills: must not be empty" in raised.value.message
     assert ".harness/skill-profiles.json" in raised.value.remedy
     assert "harness/project/" not in raised.value.remedy
+
+
+def test_disk_roles_includes_valid_project_roles_and_reports_problems(tmp_path: Path) -> None:
+    builtin = tmp_path / ".harness/orchestration/roles"
+    builtin.mkdir(parents=True)
+    (builtin / "developer.md").write_text(
+        "---\nname: developer\nmode: write\nrequired_capabilities:\n  - backend-development\n---\n",
+        encoding="utf-8",
+    )
+    project = tmp_path / ".harness/roles"
+    project.mkdir(parents=True)
+    (project / "auditor.md").write_text(
+        "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Bash\nrequired_resources: []\n---\n",
+        encoding="utf-8",
+    )
+    assert skill_profiles.disk_roles(tmp_path) == frozenset({"developer", "auditor"})
+    roles, deps, problems = skill_profiles.role_inventory(tmp_path)
+    assert roles == frozenset({"developer", "auditor"})
+    assert deps["auditor"] == ()
+    assert problems == []
+
+    # Invalid read-only project role declaring write tool
+    (project / "bad.md").write_text(
+        "---\nname: bad\nmode: read-only\ntools:\n  - Read\n  - Write\n---\n",
+        encoding="utf-8",
+    )
+    roles, deps, problems = skill_profiles.role_inventory(tmp_path)
+    assert "bad" not in roles
+    assert any("write tool" in p for p in problems)

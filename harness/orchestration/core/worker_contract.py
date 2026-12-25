@@ -9,10 +9,16 @@ parity test keeps the copies equal.
 from __future__ import annotations
 
 ROLES_RELATIVE = ".harness/orchestration/roles"
+PROJECT_ROLES_RELATIVE = ".harness/roles"
 RULES_RELATIVE = ".claude/rules"
 
 INSTRUCTION = (
     "Contracts: before task work, read the common role contract {roles}/common.md and your role "
     "contract {roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
+    "and Russian report text by {rules}/technical-russian.md."
+)
+PROJECT_ROLE_INSTRUCTION = (
+    "Contracts: before task work, read the common role contract {roles}/common.md and your role "
+    "contract {project_roles}/{role}.md. Write English coordination text by {rules}/technical-english.md "
     "and Russian report text by {rules}/technical-russian.md."
 )

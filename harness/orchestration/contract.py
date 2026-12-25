@@ -54,7 +54,21 @@ DOCKER_CONTAINER_PROBLEM = (
     f"{DOCKER_PROBLEM_PREFIX} requires access_policy.defaults.container with a worker_image, "
     "or, without defaults, access_policy.operations.qa.container"
 )
-ROLE_FIELDS = frozenset({"name", "mode", "required_capabilities", "risk_triggers"})
+ROLE_FIELDS = frozenset(
+    {
+        "name",
+        "mode",
+        "required_capabilities",
+        "risk_triggers",
+        "tools",
+        "required_resources",
+    }
+)
+ROLE_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+RESOURCE_KINDS = frozenset({"skill", "rule", "agent"})
+PROJECT_ROLE_WRITE_TOOLS = frozenset(
+    {"Edit", "Write", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "replace"}
+)
 # The roles directory also holds the shared role contract, which is no role manifest.
 ROLE_CONTRACT_STEM = "common"
 # Existing 1.x installations named the shared contract "_common.md".
@@ -250,9 +264,156 @@ def load_role_manifest(path: Path) -> JsonObject:
                 remedy=f"in {path.name}, use only 'key: value' or '  - item' lines in the frontmatter block",
             )
         key, value = field.groups()
-        current = key if not value else None
-        metadata[key] = [] if not value else value
+        if value == "[]":
+            current = None
+            metadata[key] = []
+        elif not value:
+            current = key
+            metadata[key] = []
+        else:
+            current = None
+            metadata[key] = value
     return metadata
+
+
+def parse_resource_dependency(spec: object) -> tuple[str | None, str]:
+    """Parse `<resource_id>` or `<kind>:<resource_id>` into `(kind | None, resource_id)`."""
+    if not isinstance(spec, str) or not spec.strip():
+        raise ContractError(
+            f"invalid required_resources entry {spec!r}",
+            remedy="use '<resource_id>' or '<kind>:<resource_id>' with kind in skill, rule, agent",
+        )
+    if ":" in spec:
+        kind, sep, resource_id = spec.partition(":")
+        if not sep or kind not in RESOURCE_KINDS or not ROLE_NAME_PATTERN.fullmatch(resource_id):
+            raise ContractError(
+                f"invalid required_resources entry {spec!r}",
+                remedy="use '<resource_id>' or '<kind>:<resource_id>' with kind in skill, rule, agent",
+            )
+        return kind, resource_id
+    if not ROLE_NAME_PATTERN.fullmatch(spec):
+        raise ContractError(
+            f"invalid required_resources entry {spec!r}",
+            remedy=f"use a resource id matching {ROLE_NAME_PATTERN.pattern}",
+        )
+    return None, spec
+
+
+def role_required_resources(
+    manifest: Mapping[str, object],
+) -> tuple[tuple[str | None, str], ...]:
+    """Return parsed `required_resources` of a role manifest; legacy manifests yield `()`."""
+    raw = manifest.get("required_resources")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ContractError(
+            f"role manifest {manifest.get('name')!r} required_resources must be a list",
+            remedy="declare required_resources as a YAML list or [] in the role manifest",
+        )
+    return tuple(parse_resource_dependency(item) for item in raw)
+
+
+def role_required_resource_specs(manifest: Mapping[str, object]) -> tuple[str, ...]:
+    """Return raw `required_resources` strings of a role manifest; legacy manifests yield `()`."""
+    raw = manifest.get("required_resources")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ContractError(
+            f"role manifest {manifest.get('name')!r} required_resources must be a list",
+            remedy="declare required_resources as a YAML list or [] in the role manifest",
+        )
+    for item in raw:
+        parse_resource_dependency(item)
+    return tuple(str(item) for item in raw)
+
+
+def validate_role_manifest_data(
+    role: Mapping[str, object], stem: str, label: str, *, source: str = "builtin"
+) -> list[str]:
+    """Validate a parsed role manifest without mutating it; `source` is `builtin` or `project`."""
+    prefix = (
+        f"project role manifest {label}"
+        if source == "project"
+        else f"orchestration role manifest {label}"
+    )
+    problems: list[str] = []
+    unknown = sorted(set(role) - ROLE_FIELDS)
+    if unknown:
+        problems.append(f"{prefix} has unknown field(s): {', '.join(unknown)}")
+    if role.get("name") != stem:
+        problems.append(f"{prefix} name must be {stem!r}")
+    if source == "project" and (
+        stem in ROLE_CONTRACT_STEMS or not ROLE_NAME_PATTERN.fullmatch(stem)
+    ):
+        problems.append(f"{prefix} has invalid or reserved role name {stem!r}")
+    if problem := enum_problem(f"{prefix} mode", role.get("mode"), ROLE_MODES):
+        problems.append(problem)
+    if source == "builtin":
+        if not string_list(role.get("required_capabilities")):
+            problems.append(f"{prefix} required_capabilities must be a non-empty list")
+    elif "required_capabilities" in role and (
+        not string_list(role["required_capabilities"]) or not role["required_capabilities"]
+    ):
+        problems.append(f"{prefix} required_capabilities must be a non-empty list")
+    if source == "project":
+        tools = role.get("tools")
+        if not valid_tool_list(tools):
+            problems.append(
+                f"{prefix} tools must be a non-empty list of unique tool names"
+            )
+        elif role.get("mode") == "read-only":
+            write_tools = sorted(
+                tool
+                for tool in tools
+                if tool.split("(", 1)[0].strip() in PROJECT_ROLE_WRITE_TOOLS
+            )
+            if write_tools:
+                problems.append(
+                    f"{prefix} read-only role cannot declare write tool(s): "
+                    + ", ".join(write_tools)
+                )
+    elif "tools" in role:
+        tools = role["tools"]
+        if not valid_tool_list(tools):
+            problems.append(
+                f"{prefix} tools must be a non-empty list of unique tool names"
+            )
+        elif role.get("mode") == "read-only":
+            write_tools = sorted(
+                tool
+                for tool in tools
+                if tool.split("(", 1)[0].strip() in PROJECT_ROLE_WRITE_TOOLS
+            )
+            if write_tools:
+                problems.append(
+                    f"{prefix} read-only role cannot declare write tool(s): "
+                    + ", ".join(write_tools)
+                )
+    if "risk_triggers" in role and (
+        not string_list(role["risk_triggers"])
+        or (source == "project" and not role["risk_triggers"])
+    ):
+        problems.append(f"{prefix} risk_triggers must be a non-empty list")
+    if "required_resources" in role:
+        raw_deps = role["required_resources"]
+        if not isinstance(raw_deps, list):
+            problems.append(f"{prefix} required_resources must be a list")
+        else:
+            seen: set[str] = set()
+            for item in raw_deps:
+                try:
+                    parse_resource_dependency(item)
+                except ContractError as exc:
+                    problems.append(f"{prefix} {exc.message}")
+                    continue
+                if item in seen:
+                    problems.append(
+                        f"{prefix} required_resources has duplicate '{item}'"
+                    )
+                seen.add(str(item))
+    return problems
 
 
 def is_clean_path_pattern(path: str) -> bool:
@@ -657,7 +818,14 @@ def resolve_assignment(
             remedy=f"set the role manifest's name to {role_name!r} and mode to one of {sorted(ROLE_MODES)}",
         )
     required = role.get("required_capabilities")
-    if not isinstance(required, list) or not all(non_empty(item) for item in required):
+    if required is not None and (
+        not isinstance(required, list) or not all(non_empty(item) for item in required)
+    ):
+        raise ContractError(
+            f"role manifest {role_name!r} has invalid required capabilities",
+            remedy=f"set required_capabilities to a non-empty list on the {role_name!r} role manifest",
+        )
+    if required is not None and not required:
         raise ContractError(
             f"role manifest {role_name!r} has no required capabilities",
             remedy=f"add a non-empty required_capabilities list to the {role_name!r} role manifest",
@@ -711,8 +879,9 @@ def resolve_assignment(
                 remedy=f"define provider_profiles[{candidate_id!r}] as an object",
             )
         capabilities = profile.get("capabilities")
-        if not isinstance(capabilities, list) or not set(required).intersection(
-            capabilities
+        if required is not None and (
+            not isinstance(capabilities, list)
+            or not set(required).intersection(capabilities)
         ):
             raise ContractError(
                 f"provider profile {candidate_id!r} is incompatible with role {role_name!r}",
@@ -1211,10 +1380,43 @@ def resolve_allowed_tools(
     role_name: str,
     mode: str,
     *,
+    role_manifest: Mapping[str, object] | None = None,
     test_author: bool = False,
 ) -> list[str]:
-    """Инструменты, фиксируемые в brief роли: запись роли в проекте, иначе запись для режима, иначе встроенный дефолт режима манифеста."""
+    """Инструменты, фиксируемые в brief роли.
+
+    Если манифест роли объявляет `tools`, этот список является потолком: `tool_policy.roles[role]`
+    может только сужать его (непустое подмножество), а отсутствие записи роли не откатывается к
+    `tool_policy.modes[mode]` или `DEFAULT_ALLOWED_TOOLS[mode]`.
+    """
     policy = config.get("tool_policy")
+    role_entries = (
+        policy.get("roles")
+        if isinstance(policy, dict) and isinstance(policy.get("roles"), dict)
+        else None
+    )
+    if isinstance(role_manifest, Mapping) and "tools" in role_manifest:
+        ceiling = role_manifest["tools"]
+        if not valid_tool_list(ceiling):
+            raise ContractError(
+                f"role manifest {role_name!r} tools must be a non-empty list of unique tool names",
+                remedy=f"fix tools in the {role_name!r} role manifest",
+            )
+        if role_entries is not None and role_name in role_entries:
+            override = role_entries[role_name]
+            if not valid_tool_list(override):
+                raise ContractError(
+                    f"tool_policy.roles.{role_name} must be a non-empty list of unique tool names",
+                    remedy=f"set tool_policy.roles.{role_name} to a non-empty subset of manifest tools",
+                )
+            extra = sorted(set(override) - set(ceiling))
+            if extra:
+                raise ContractError(
+                    f"tool_policy.roles.{role_name} exceeds manifest tools: {', '.join(extra)}",
+                    remedy=f"keep tool_policy.roles.{role_name} within the role manifest tools {ceiling}",
+                )
+            return list(override)
+        return list(ceiling)
     if isinstance(policy, dict):
         for section, key in (("roles", role_name), ("modes", mode)):
             entries = policy.get(section)
@@ -1232,7 +1434,9 @@ def valid_tool_list(value: object) -> TypeGuard[list[str]]:
 
 
 def _tool_policy_problems(
-    config: Mapping[str, object], role_names: set[str]
+    config: Mapping[str, object],
+    role_names: set[str],
+    roles: Mapping[str, JsonObject] | None = None,
 ) -> list[str]:
     """Валидировать структуру и допустимые значения конфигурации tool_policy."""
     if "tool_policy" not in config:
@@ -1263,6 +1467,16 @@ def _tool_policy_problems(
                 problems.append(
                     f"orchestration tool_policy.{section}.{name} must be a non-empty list of unique tool names"
                 )
+                continue
+            if section == "roles" and roles is not None and name in roles:
+                ceiling = roles[name].get("tools")
+                if valid_tool_list(ceiling):
+                    extra = sorted(set(tools) - set(ceiling))
+                    if extra:
+                        problems.append(
+                            f"orchestration tool_policy.roles.{name} exceeds manifest tools: "
+                            + ", ".join(extra)
+                        )
     return problems
 
 
@@ -1637,7 +1851,12 @@ def access_policy_problems(value: object, roles: set[str]) -> list[str]:
     return errors
 
 
-def health_problems(config_path: Path, roles_root: Path) -> list[str]:
+def health_problems(
+    config_path: Path,
+    roles_root: Path,
+    *,
+    project_roles_root: Path | None = None,
+) -> list[str]:
     """Вернуть диагностические замечания к здоровью конфигурации без изменения состояния проекта."""
     problems: list[str] = []
     try:
@@ -1649,11 +1868,20 @@ def health_problems(config_path: Path, roles_root: Path) -> list[str]:
         return [f"{config_path.as_posix()} is not valid JSON: {exc}"]
     if not isinstance(config, dict):
         return [f"{config_path.as_posix()} must contain a JSON object"]
-    return configuration_problems(config, roles_root, config_path.as_posix())
+    return configuration_problems(
+        config,
+        roles_root,
+        config_path.as_posix(),
+        project_roles_root=project_roles_root,
+    )
 
 
 def configuration_problems(
-    config: JsonObject, roles_root: Path, location: str = ".harness/orchestration.json"
+    config: JsonObject,
+    roles_root: Path,
+    location: str = ".harness/orchestration.json",
+    *,
+    project_roles_root: Path | None = None,
 ) -> list[str]:
     """Validate a draft without writing it to the active project config."""
     problems: list[str] = []
@@ -1713,36 +1941,78 @@ def configuration_problems(
                     str(exc).replace("role manifest", "orchestration role manifest")
                 )
                 continue
-            unknown = sorted(set(role) - ROLE_FIELDS)
-            if unknown:
-                problems.append(
-                    f"orchestration role manifest {path.name} has unknown field(s): {', '.join(unknown)}"
-                )
-            if role.get("name") != path.stem:
-                problems.append(
-                    f"orchestration role manifest {path.name} name must be {path.stem!r}"
-                )
-            if problem := enum_problem(
-                f"orchestration role manifest {path.name} mode",
-                role.get("mode"),
-                ROLE_MODES,
-            ):
-                problems.append(problem)
-            if not string_list(role.get("required_capabilities")):
-                problems.append(
-                    f"orchestration role manifest {path.name} required_capabilities must be a non-empty list"
-                )
-            # Only the code-review triggers route a change (#1234); another role may omit them.
-            if "risk_triggers" in role and not string_list(role["risk_triggers"]):
-                problems.append(
-                    f"orchestration role manifest {path.name} risk_triggers must be a non-empty list"
-                )
+            role_problems = validate_role_manifest_data(
+                role, path.stem, path.name, source="builtin"
+            )
+            problems.extend(role_problems)
             if isinstance(role.get("name"), str):
                 if role["name"] in roles:
                     problems.append(
                         f"duplicate orchestration role manifest: {role['name']}"
                     )
                 roles[role["name"]] = role
+    project_role_names: set[str] = set()
+    if project_roles_root is not None and (
+        project_roles_root.exists() or project_roles_root.is_symlink()
+    ):
+        repo_boundary = (
+            project_roles_root.parent.parent.resolve()
+            if project_roles_root.parts[-2:] == (".harness", "roles")
+            else project_roles_root.resolve()
+        )
+        try:
+            resolved_dir = project_roles_root.resolve(strict=True)
+        except (OSError, RuntimeError):
+            problems.append("project roles directory '.harness/roles' cannot be resolved")
+            resolved_dir = None
+        if resolved_dir is not None and not resolved_dir.is_relative_to(repo_boundary):
+            problems.append(
+                "project roles directory '.harness/roles' resolves outside the project"
+            )
+            resolved_dir = None
+        if resolved_dir is not None and resolved_dir.is_dir():
+            for path in sorted(project_roles_root.glob("*.md")):
+                if path.stem in ROLE_CONTRACT_STEMS:
+                    problems.append(
+                        f"project role manifest {path.name} uses reserved contract stem {path.stem!r}"
+                    )
+                    continue
+                if not ROLE_NAME_PATTERN.fullmatch(path.stem):
+                    problems.append(
+                        f"project role manifest {path.name} has invalid role name {path.stem!r}"
+                    )
+                    continue
+                if path.stem in roles:
+                    problems.append(
+                        f"project role manifest {path.name} collides with built-in role {path.stem!r}"
+                    )
+                    continue
+                try:
+                    resolved_file = path.resolve(strict=True)
+                except (OSError, RuntimeError):
+                    problems.append(
+                        f"project role manifest {path.name} cannot be resolved"
+                    )
+                    continue
+                if not resolved_file.is_relative_to(repo_boundary):
+                    problems.append(
+                        f"project role manifest {path.name} resolves outside the project"
+                    )
+                    continue
+                try:
+                    role = load_role_manifest(resolved_file)
+                except ContractError as exc:
+                    problems.append(
+                        str(exc).replace("role manifest", "project role manifest")
+                    )
+                    continue
+                role_problems = validate_role_manifest_data(
+                    role, path.stem, path.name, source="project"
+                )
+                problems.extend(role_problems)
+                if not role_problems and isinstance(role.get("name"), str):
+                    roles[role["name"]] = role
+                    project_role_names.add(role["name"])
     review = roles.get("code-review")
     if review is not None:
         if review.get("mode") != "read-only":
@@ -1958,15 +2228,18 @@ def configuration_problems(
                 ):
                     problems.append(problem)
                 for profile_id in profile_ids:
+                    required_caps = roles[role_name].get("required_capabilities")
                     if profile_id not in profiles:
                         problems.append(
                             f"unknown provider profile {profile_id!r} for role {role_name!r}"
                         )
-                    elif not set(
-                        roles[role_name].get("required_capabilities", [])
-                    ).intersection(profile_capabilities.get(profile_id, set())):
+                    elif (
+                        required_caps is not None or role_name not in project_role_names
+                    ) and not set(required_caps or []).intersection(
+                        profile_capabilities.get(profile_id, set())
+                    ):
                         problems.append(
-                            f"provider profile {profile_id!r} has incompatible capability for role {role_name!r}; requires one of {', '.join(sorted(roles[role_name].get('required_capabilities', [])))}"
+                            f"provider profile {profile_id!r} has incompatible capability for role {role_name!r}; requires one of {', '.join(sorted(required_caps or []))}"
                         )
                 try:
                     resolve_assignment(
@@ -2085,7 +2358,7 @@ def configuration_problems(
             problems.append(
                 "orchestration communication_policy coordinator_report_language must be ru"
             )
-    problems.extend(_tool_policy_problems(config, set(roles)))
+    problems.extend(_tool_policy_problems(config, set(roles), roles))
     problems.extend(_operational_policy_problems(config))
     problems.extend(
         _policy_problem(

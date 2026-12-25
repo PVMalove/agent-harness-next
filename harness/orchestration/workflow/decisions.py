@@ -417,6 +417,7 @@ def decision_packet(args: argparse.Namespace) -> JsonObject:
             "rebase_check": rebase.rebase_check(repo, report, dispatch)
             if report
             else None,
+            "unenforced_restrictions": list(dispatch.get("unenforced_restrictions") or []),
             "report": str(_records_root(root) / entry["report"]) if report else None,
             "diff": f"git diff {rebase.batch_base(repo, batch)}..{candidate}"
             if candidate
@@ -1516,10 +1517,15 @@ def _revalidate_pending(
     report: JsonObject,
 ) -> None:
     """Validate the pending report and its brief again, as every decision on them does."""
+    from harness.orchestration.workflow import flow_execution
+
     _validate_dispatch(repo, config, root, batch, dispatch)
-    _validate_report_in_batch(
-        repo, root, batch, dispatch, report, _role(repo, dispatch["role"])
-    )
+    role_manifest = (
+        flow_execution.pinned_role_manifest(batch, dispatch["role"])
+        if flow_execution.has_flow(batch)
+        else None
+    ) or _role(repo, dispatch["role"])
+    _validate_report_in_batch(repo, root, batch, dispatch, report, role_manifest)
 
 
 def decide_batch(args: argparse.Namespace) -> JsonObject:
@@ -2138,6 +2144,10 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         report_sha256=cast(str | None, pending[0].get("report_sha256")),
                         failure_domain=failure_domain,
                         repo=repo,
+                        unenforced_restrictions=cast(
+                            list[JsonObject] | None,
+                            dispatch.get("unenforced_restrictions"),
+                        ),
                     )
                     flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
                 if flow_decision is not None:

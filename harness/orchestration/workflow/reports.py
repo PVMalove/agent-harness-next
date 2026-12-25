@@ -1182,7 +1182,16 @@ def _persist_report(
         )
     _write_exclusive(ledger, report_json, report)
     try:
-        _write_text_exclusive(ledger, report_md, _report_markdown(report))
+        _write_text_exclusive(
+            ledger,
+            report_md,
+            _report_markdown(
+                report,
+                unenforced_restrictions=cast(
+                    list[JsonObject] | None, dispatch.get("unenforced_restrictions")
+                ),
+            ),
+        )
     except CoordinatorError as exc:
         try:
             ledger.delete(report_json, reason="discard incomplete immutable report")
@@ -2202,7 +2211,11 @@ def report_scope_warnings(report: JsonObject, dispatch: JsonObject) -> list[str]
     )
 
 
-def _report_markdown(report: JsonObject) -> str:
+def _report_markdown(
+    report: JsonObject,
+    *,
+    unenforced_restrictions: list[JsonObject] | None = None,
+) -> str:
     lines = [f"# Completion report: {report['dispatch_id']}", ""]
     lines.extend(
         [
@@ -2266,6 +2279,13 @@ def _report_markdown(report: JsonObject) -> str:
             if isinstance(blocker, dict):
                 line += f" (tooling blocker: {blocker['tool']} — `{blocker['command']}`: {blocker['message']})"
             lines.append(line)
+    if unenforced_restrictions:
+        lines.append("- Unenforced role restrictions:")
+        for item in unenforced_restrictions:
+            lines.append(
+                f"  - [{item['code']}] {item['restriction']} "
+                f"({item['runtime']}/{item['transport']}): {item['reason']}"
+            )
     review = report.get("review")
     if isinstance(review, dict):
         lines.extend(

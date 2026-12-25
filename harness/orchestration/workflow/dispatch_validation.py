@@ -15,10 +15,12 @@ from harness.orchestration.contract import (
     valid_tool_list,
     validate_brief_policy,
 )
+from harness.orchestration.core import role_compatibility
 from harness.orchestration.core.config import (
     _project,
     _reject_sensitive,
     _resolve_assignment,
+    _role_with_source,
     _roles_dir,
 )
 from harness.orchestration.core.constants import (
@@ -237,13 +239,15 @@ def _validate_identity_and_context_package(
         )
     package_id = dispatch.get("context_package_id")
     package_sha = dispatch.get("context_package_sha256")
-    if dispatch["role"] in {
-        "architect",
-        "diagnostician",
-        *BATCH_WRITER_ROLES,
-        "verification",
-        "code-review",
-    }:
+    role_source: str | None = None
+    contract = batch.get("flow_contract")
+    if isinstance(contract, dict) and isinstance(contract.get("roles"), dict):
+        entry_meta = contract["roles"].get(dispatch["role"])
+        if isinstance(entry_meta, dict) and entry_meta.get("source") in ("builtin", "project"):
+            role_source = str(entry_meta["source"])
+    if role_source is None and "unenforced_restrictions" in dispatch:
+        role_source = "project"
+    if role_compatibility.uses_context_package(dispatch["role"], role_source=role_source):
         if not isinstance(package_id, str) or not isinstance(package_sha, str):
             raise CoordinatorError(
                 "architect, developer, verification and code-review briefs require a Context Package reference",
@@ -311,6 +315,15 @@ def _validate_identity_and_context_package(
             remedy="the dispatch record was modified after its brief integrity hash was recorded -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
+    if "unenforced_restrictions" in dispatch:
+        restriction_problems = role_compatibility.validate_unenforced_restrictions(
+            dispatch["unenforced_restrictions"]
+        )
+        if restriction_problems:
+            raise CoordinatorError(
+                "; ".join(restriction_problems),
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
     if "transition" in dispatch:
         history_mod._validate_transition_binding(dispatch, batch)
     history_mod._validate_skill_profile(dispatch)
@@ -361,6 +374,24 @@ def _validate_batch_parity_and_assignment(
             remedy="the dispatch record's verification_commands diverged from its batch/role -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
+    from harness.orchestration.workflow import flow_execution
+
+    pinned_manifest = (
+        pinned["role"]
+        if pinned is not None
+        else (
+            flow_execution.pinned_role_manifest(batch, dispatch["role"])
+            if flow_execution.has_flow(batch)
+            else None
+        )
+    )
+    if pinned_manifest is None and not (
+        _roles_dir(repo) / f"{dispatch['role']}.md"
+    ).is_file():
+        try:
+            pinned_manifest, _ = _role_with_source(repo, dispatch["role"])
+        except CoordinatorError:
+            pinned_manifest = None
     if config.get("assignment_plans"):
         try:
             _, assignment = validate_brief_policy(
@@ -368,7 +399,7 @@ def _validate_batch_parity_and_assignment(
                 pinned["project"] if pinned is not None else _project(repo),
                 config,
                 _roles_dir(repo),
-                role_manifest=pinned["role"] if pinned is not None else None,
+                role_manifest=pinned_manifest,
                 allowed_paths=cast(list[str] | None, batch.get("allowed_paths")),
             )
         except ContractError as exc:
@@ -385,7 +416,7 @@ def _validate_batch_parity_and_assignment(
                 session_model=dispatch["resolved_model"],
                 session_effort=dispatch["resolved_effort"],
                 replay=True,
-                role_manifest=pinned["role"] if pinned is not None else None,
+                role_manifest=pinned_manifest,
             )
         )
         if (

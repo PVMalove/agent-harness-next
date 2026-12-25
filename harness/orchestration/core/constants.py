@@ -981,11 +981,14 @@ AUTO_REPORT_FIELDS = frozenset(
         "dod_coverage",
         "review",
         "qa",
+        "unenforced_restrictions",
         "next_human_action",
         "recorded_at",
         "record_sha256",
     }
 )
+# Legacy 19-field auto_report written before project-role unenforced restrictions (#1170).
+LEGACY_AUTO_REPORT_FIELDS = AUTO_REPORT_FIELDS - {"unenforced_restrictions"}
 # Only a value the provider or runtime observed is context telemetry; a model's own claim never is.
 CONTEXT_TELEMETRY_SOURCES = ("probe", "provider-usage", "runtime-adapter")
 CONTEXT_PRESSURE_FIELDS = {

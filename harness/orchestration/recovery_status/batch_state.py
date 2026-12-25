@@ -97,4 +97,13 @@ def lifecycle_view(batch: JsonObject) -> JsonObject:
     flow = flow_execution.lifecycle_summary(batch)
     if flow is not None:
         view["flow"] = flow
+    restrictions = [
+        {"dispatch_id": entry.get("dispatch_id"), **item}
+        for entry in batch.get("dispatches", [])
+        if isinstance(entry, dict) and isinstance(entry.get("unenforced_restrictions"), list)
+        for item in entry["unenforced_restrictions"]
+        if isinstance(item, dict)
+    ]
+    if restrictions:
+        view["unenforced_restrictions"] = restrictions
     return view

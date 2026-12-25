@@ -33,7 +33,7 @@ from harness.skill_profiles import (
     NAME_PATTERN,
     SKILLS_REL,
     SkillProfileError,
-    disk_roles,
+    role_inventory,
     scan_dependencies,
 )
 
@@ -377,7 +377,12 @@ def _load_profile(main: Path, name: str) -> tuple[JsonObject, str]:
             f"'{main / flows.CONFIG_REL}' does not exist",
             remedy="define the profile in .harness/flows.json and repeat the command",
         )
-    problems = problems or flows.validate_config(config, disk_roles(main))
+    if not problems:
+        roles, role_dependencies, role_problems = role_inventory(main)
+        problems = [
+            *role_problems,
+            *flows.validate_config(config, roles, role_dependencies=role_dependencies),
+        ]
     if problems or config is None:
         raise ResourceSnapshotError(
             "invalid .harness/flows.json: " + "; ".join(problems), remedy=flows.REMEDY

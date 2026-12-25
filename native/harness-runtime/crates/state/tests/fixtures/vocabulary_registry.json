@@ -250,7 +250,8 @@
     "review",
     "schema_version",
     "stop",
-    "ticket"
+    "ticket",
+    "unenforced_restrictions"
   ],
   "RECOVERY_EVENT_FIELDS": [
     "approved_at",

@@ -19,7 +19,13 @@ from typing import cast
 from harness import flows, resource_snapshots, worktree_profiles
 from harness.adapters import worktree_profile_lock as profile_lock
 from harness.errors import INTERNAL_INVARIANT_REMEDY
-from harness.orchestration.contract import ContractError, load_role_manifest
+from harness.orchestration.contract import (
+    ContractError,
+    load_role_manifest,
+    parse_resource_dependency,
+    role_required_resource_specs,
+    validate_role_manifest_data,
+)
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core import state_view
 from harness.orchestration.core.constants import (
@@ -47,7 +53,7 @@ from harness.orchestration.ledger.ledger_ops import (
 from harness.orchestration.ledger.lifecycle import BatchRecord, LifecycleLedger
 from harness.orchestration.ledger.repository import read_state_record
 from harness.orchestration.workflow.approval import _approval
-from harness.skill_profiles import disk_roles
+from harness.skill_profiles import role_inventory
 
 FLOW_CONTRACT_SCHEMA_VERSION = 1
 FLOW_STATE_SCHEMA_VERSION = 1
@@ -132,7 +138,6 @@ def _select_from_config(
 
 
 def _pin_roles(repo: Path, stages: Mapping[str, JsonObject]) -> dict[str, JsonObject]:
-    roles_dir = core_config._roles_dir(repo)
     role_names = sorted(
         {
             str(stage["role"])
@@ -142,7 +147,7 @@ def _pin_roles(repo: Path, stages: Mapping[str, JsonObject]) -> dict[str, JsonOb
     )
     pinned: dict[str, JsonObject] = {}
     for role_name in role_names:
-        manifest_path = roles_dir / f"{role_name}.md"
+        source, manifest_path = core_config._role_location(repo, role_name)
         try:
             raw = manifest_path.read_bytes()
             manifest = load_role_manifest(manifest_path)
@@ -153,11 +158,74 @@ def _pin_roles(repo: Path, stages: Mapping[str, JsonObject]) -> dict[str, JsonOb
             ) from exc
         except ContractError as exc:
             raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+        role_problems = validate_role_manifest_data(
+            manifest, role_name, manifest_path.name, source=source
+        )
+        if role_problems:
+            raise CoordinatorError(
+                "; ".join(role_problems),
+                remedy=f"fix the role manifest '{manifest_path}'",
+            )
         pinned[role_name] = {
             "manifest": copy.deepcopy(manifest),
             "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+            "source": source,
         }
     return pinned
+
+
+def _verify_stage_dependencies_in_snapshot(
+    repo: Path,
+    stages: Mapping[str, JsonObject],
+    roles: Mapping[str, JsonObject],
+    pinned_profiles: Mapping[str, JsonObject],
+) -> None:
+    """Verify every role stage's `required_resources` against the prepared snapshot provenance."""
+    store = resource_snapshots.store_path(repo)
+    for stage_id, stage in sorted(stages.items()):
+        if stage.get("kind") != "role":
+            continue
+        role_name = cast(str, stage["role"])
+        manifest = cast(Mapping[str, object], roles[role_name]["manifest"])
+        try:
+            specs = role_required_resource_specs(manifest)
+        except ContractError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+        if not specs:
+            continue
+        profile_name = stage.get("profile")
+        if not isinstance(profile_name, str) or profile_name not in pinned_profiles:
+            raise CoordinatorError(
+                f"flow stage '{stage_id}' role '{role_name}' requires resources {list(specs)}, "
+                "but no profile is pinned for this stage",
+                remedy="assign a profile containing the role's required_resources in .harness/flows.json",
+            )
+        snapshot_id = cast(str, pinned_profiles[profile_name]["snapshot"])
+        provenance_path = store / snapshot_id / profile_lock.PROVENANCE_NAME
+        try:
+            provenance = profile_lock.read(provenance_path)
+        except profile_lock.StateError as exc:
+            raise CoordinatorError(str(exc), remedy="prepare the resource snapshot again") from exc
+        entries = (provenance or {}).get("resources") if isinstance(provenance, dict) else None
+        by_id: dict[str, str] = {}
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str) and isinstance(entry.get("kind"), str):
+                    by_id[entry["id"]] = entry["kind"]
+        for spec in specs:
+            req_kind, req_id = parse_resource_dependency(spec)
+            if req_id not in by_id:
+                raise CoordinatorError(
+                    f"flow stage '{stage_id}' role '{role_name}' requires resource '{spec}', "
+                    f"which is missing from snapshot {snapshot_id} of profile '{profile_name}'",
+                    remedy="add the missing resource to the profile in .harness/flows.json and retry",
+                )
+            if req_kind is not None and by_id[req_id] != req_kind:
+                raise CoordinatorError(
+                    f"flow stage '{stage_id}' role '{role_name}' requires resource '{spec}' "
+                    f"(kind '{req_kind}'), but snapshot resource '{req_id}' has kind '{by_id[req_id]}'",
+                    remedy="fix the resource kind in .harness/flows.json or the role manifest",
+                )
 
 
 def pin_flow_contract(
@@ -187,7 +255,14 @@ def pin_flow_contract(
                 f"flow '{requested_flow}' is requested, but .harness/flows.json does not exist",
                 remedy="create .harness/flows.json with that flow or run without --flow",
             )
-        problems = problems or flows.validate_config(config_data, disk_roles(repo))
+        if not problems:
+            disk_role_set, role_deps, role_problems = role_inventory(repo)
+            problems = [
+                *role_problems,
+                *flows.validate_config(
+                    config_data, disk_role_set, role_dependencies=role_deps
+                ),
+            ]
         if problems or config_data is None:
             raise CoordinatorError(
                 "invalid .harness/flows.json:\n  - " + "\n  - ".join(problems),
@@ -219,6 +294,7 @@ def pin_flow_contract(
             )
         except resource_snapshots.ResourceSnapshotError as exc:
             raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
+        _verify_stage_dependencies_in_snapshot(repo, stages, roles, pinned_profiles)
     catalog = cast(dict[str, JsonObject], config_data.get("resources", {}))
     resource_ids = sorted(
         {
@@ -442,6 +518,19 @@ FLOW_STAGE_FIELDS = frozenset(
 _SETTLED_ENTRY_STATES = frozenset({"reported", "abandoned", "cancelled"})
 
 
+def pinned_role_source(batch: Mapping[str, object], role_name: str) -> str | None:
+    """Return `'builtin'` or `'project'` for a role in `flow_contract.roles`, or None if legacy/absent."""
+    contract = batch.get("flow_contract")
+    if not isinstance(contract, dict):
+        return None
+    roles = contract.get("roles")
+    entry = roles.get(role_name) if isinstance(roles, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else None
+    if source in ("builtin", "project"):
+        return cast(str, source)
+    return None
+
+
 def pinned_role_manifest(
     batch: Mapping[str, object], role_name: str
 ) -> JsonObject | None:
@@ -549,6 +638,13 @@ def build_flow_stage(batch: Mapping[str, object]) -> JsonObject:
     retry_count = _stage_retry_count(state, stage_id)
     if retry_count > 0:
         flow_stage["attempt"] = 1 + retry_count
+    roles = contract.get("roles")
+    role_entry = roles.get(cast(str, stage["role"])) if isinstance(roles, dict) else None
+    manifest = role_entry.get("manifest") if isinstance(role_entry, dict) else None
+    if isinstance(manifest, dict):
+        deps = role_required_resource_specs(manifest)
+        if deps:
+            flow_stage["required_resources"] = list(deps)
     return flow_stage
 
 
@@ -571,11 +667,33 @@ def validate_flow_stage(batch: Mapping[str, object], dispatch: Mapping[str, obje
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
     keys = set(flow_stage)
-    if keys not in (FLOW_STAGE_FIELDS, FLOW_STAGE_FIELDS | {"attempt"}):
+    allowed_optional = {"attempt", "required_resources"}
+    if not FLOW_STAGE_FIELDS <= keys <= (FLOW_STAGE_FIELDS | allowed_optional):
         raise CoordinatorError(
             "dispatch flow_stage is malformed",
             remedy=INTERNAL_INVARIANT_REMEDY,
         )
+    if "required_resources" in flow_stage:
+        raw_deps = flow_stage["required_resources"]
+        if not isinstance(raw_deps, list) or not all(isinstance(item, str) for item in raw_deps):
+            raise CoordinatorError(
+                "dispatch flow_stage required_resources must be a list of strings",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+        role_name = flow_stage["role"]
+        pinned_manifest = (
+            pinned_role_manifest(batch, role_name) if isinstance(role_name, str) else None
+        )
+        expected_deps = (
+            list(role_required_resource_specs(pinned_manifest))
+            if isinstance(pinned_manifest, dict)
+            else []
+        )
+        if raw_deps != expected_deps:
+            raise CoordinatorError(
+                "dispatch flow_stage required_resources does not match the pinned role manifest",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
     if "attempt" in flow_stage:
         attempt = flow_stage["attempt"]
         if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 2:
@@ -678,13 +796,29 @@ def apply_stage_profile(
     try:
         if isinstance(profile_name, str):
             flows_sha256 = str(cast(Mapping[str, object], batch["flow_contract"])["flows_sha256"])
-            return worktree_profiles.apply_pinned_profile(
+            snapshot_id = str(flow_stage["snapshot"])
+            result = worktree_profiles.apply_pinned_profile(
                 repo,
                 worktree,
                 profile=profile_name,
-                snapshot=str(flow_stage["snapshot"]),
+                snapshot=snapshot_id,
                 links=cast(Mapping[str, str], flow_stage["links"]),
                 flows_sha256=flows_sha256,
+            )
+            deps = flow_stage.get("required_resources")
+            if isinstance(deps, list) and deps:
+                _verify_stage_dependencies_in_snapshot(
+                    repo,
+                    {str(flow_stage.get("stage_id", "stage")): {"kind": "role", "role": flow_stage["role"], "profile": profile_name}},
+                    {str(flow_stage["role"]): {"manifest": {"name": flow_stage["role"], "required_resources": list(deps)}}},
+                    {profile_name: {"snapshot": snapshot_id}},
+                )
+            return result
+        deps = flow_stage.get("required_resources")
+        if isinstance(deps, list) and deps:
+            raise CoordinatorError(
+                f"flow stage requires resources {deps}, but no profile is assigned",
+                remedy="assign a profile containing the required resources in .harness/flows.json",
             )
         git_dir = profile_lock.git_dir(worktree)
         if git_dir is not None and (git_dir / profile_lock.MANIFEST_NAME).exists():
@@ -1034,6 +1168,7 @@ def advance(
     report_sha256: str | None = None,
     failure_domain: str | None = None,
     repo: Path | None = None,
+    unenforced_restrictions: list[JsonObject] | None = None,
 ) -> JsonObject:
     """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -1080,6 +1215,8 @@ def advance(
     }
     if approver is not None:
         entry["approved_by"] = approver
+    if unenforced_restrictions:
+        entry["unenforced_restrictions"] = copy.deepcopy(unenforced_restrictions)
     history.append(entry)
 
     if not isinstance(target, str):

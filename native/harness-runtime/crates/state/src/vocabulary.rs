@@ -311,7 +311,7 @@ pub const AUTO_STOP_FIELDS: [&str; 6] = [
 ];
 
 /// `AUTO_REPORT_FIELDS`, sorted.
-pub const AUTO_REPORT_FIELDS: [&str; 19] = [
+pub const AUTO_REPORT_FIELDS: [&str; 20] = [
     "accepted_risks",
     "batch_id",
     "branch",
@@ -331,6 +331,7 @@ pub const AUTO_REPORT_FIELDS: [&str; 19] = [
     "schema_version",
     "stop",
     "ticket",
+    "unenforced_restrictions",
 ];
 
 /// `EVENT_FIELDS` of a recovery event, sorted.
