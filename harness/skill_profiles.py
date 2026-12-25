@@ -539,6 +539,10 @@ def validate_project_role_manifest(
         problems.append(f"project role manifest {where} has unknown field(s): {', '.join(unknown)}")
     if role.get("name") != stem:
         problems.append(f"project role manifest {where} name must be {stem!r}")
+    if stem in ROLE_CONTRACT_STEMS or not NAME_PATTERN.fullmatch(stem):
+        problems.append(
+            f"project role manifest {where} has invalid or reserved role name {stem!r}"
+        )
     mode = role.get("mode")
     if not isinstance(mode, str) or mode not in ROLE_MODES:
         problems.append(

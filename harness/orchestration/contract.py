@@ -391,7 +391,10 @@ def validate_role_manifest_data(
                     f"{prefix} read-only role cannot declare write tool(s): "
                     + ", ".join(write_tools)
                 )
-    if "risk_triggers" in role and not string_list(role["risk_triggers"]):
+    if "risk_triggers" in role and (
+        not string_list(role["risk_triggers"])
+        or (source == "project" and not role["risk_triggers"])
+    ):
         problems.append(f"{prefix} risk_triggers must be a non-empty list")
     if "required_resources" in role:
         raw_deps = role["required_resources"]

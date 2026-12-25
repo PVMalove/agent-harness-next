@@ -1898,6 +1898,131 @@ class ProjectRolesContractTest(unittest.TestCase):
                 role_manifest=manifest,
             )
 
+    def test_project_role_helpers_match_skill_profiles_mirror(self) -> None:
+        from harness import skill_profiles
+
+        self.assertEqual(contract.ROLE_FIELDS, skill_profiles.PROJECT_ROLE_FIELDS)
+        self.assertEqual(contract.ROLE_NAME_PATTERN.pattern, skill_profiles.NAME_PATTERN.pattern)
+        self.assertEqual(contract.RESOURCE_KINDS, skill_profiles.RESOURCE_KINDS)
+        self.assertEqual(
+            contract.PROJECT_ROLE_WRITE_TOOLS, skill_profiles.PROJECT_ROLE_WRITE_TOOLS
+        )
+        self.assertEqual(contract.ROLE_CONTRACT_STEMS, skill_profiles.ROLE_CONTRACT_STEMS)
+        self.assertEqual(contract.ROLE_MODES, skill_profiles.ROLE_MODES)
+
+        for spec in ("sec-scan", "skill:sec-scan", "rule:tech-ru", "agent:reviewer_1"):
+            self.assertEqual(
+                contract.parse_resource_dependency(spec),
+                skill_profiles.parse_resource_dependency(spec),
+                msg=spec,
+            )
+        for bad_spec in ("", " ", "unknown:foo", "skill:", ":foo", "BadName", "skill:BadName"):
+            with self.assertRaises(contract.ContractError, msg=bad_spec):
+                contract.parse_resource_dependency(bad_spec)
+            with self.assertRaises(ValueError, msg=bad_spec):
+                skill_profiles.parse_resource_dependency(bad_spec)
+
+        valid_texts = [
+            "---\nname: auditor\nmode: read-only\ntools:\n  - Read\n  - Bash\n---\nBody\n",
+            "---\nname: auditor\nmode: read-only\ntools:\n  - Read\nrequired_resources: []\n---\n",
+            "---\nname: auditor\nmode: write\ntools:\n  - Read\n  - Write\nrequired_resources:\n  - skill:s1\n---\n",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, text in enumerate(valid_texts):
+                path = Path(tmp) / f"valid_{index}.md"
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(
+                    contract.load_role_manifest(path),
+                    skill_profiles.parse_role_frontmatter_text(text, path.name),
+                )
+            invalid_texts = [
+                "no frontmatter\n",
+                "---\n  - orphan\n---\n",
+                "---\ninvalid line\n---\n",
+                "---\nname: a\n  - stray\n---\n",
+            ]
+            for index, text in enumerate(invalid_texts):
+                path = Path(tmp) / f"invalid_{index}.md"
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(contract.ContractError, msg=text):
+                    contract.load_role_manifest(path)
+                with self.assertRaises(ValueError, msg=text):
+                    skill_profiles.parse_role_frontmatter_text(text, path.name)
+
+        cases: list[tuple[dict[str, object], str, bool]] = [
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read"]}, "auditor", True),
+            (
+                {
+                    "name": "auditor",
+                    "mode": "write",
+                    "tools": ["Read", "Edit"],
+                    "required_capabilities": ["backend-development"],
+                    "risk_triggers": ["api-public-contract"],
+                    "required_resources": ["skill:sec-scan", "plain-res"],
+                },
+                "auditor",
+                True,
+            ),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read"], "extra": "x"}, "auditor", False),
+            ({"name": "other", "mode": "read-only", "tools": ["Read"]}, "auditor", False),
+            ({"name": "common", "mode": "read-only", "tools": ["Read"]}, "common", False),
+            ({"name": "_common", "mode": "read-only", "tools": ["Read"]}, "_common", False),
+            ({"name": "BadName", "mode": "read-only", "tools": ["Read"]}, "BadName", False),
+            ({"name": "auditor", "mode": "admin", "tools": ["Read"]}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only"}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": []}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read", "Read"]}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read", "Write"]}, "auditor", False),
+            ({"name": "auditor", "mode": "read-only", "tools": ["Read", "Edit(src/**)"]}, "auditor", False),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "required_capabilities": []},
+                "auditor",
+                False,
+            ),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "risk_triggers": []},
+                "auditor",
+                False,
+            ),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "required_resources": "s1"},
+                "auditor",
+                False,
+            ),
+            (
+                {"name": "auditor", "mode": "read-only", "tools": ["Read"], "required_resources": ["bad:x"]},
+                "auditor",
+                False,
+            ),
+            (
+                {
+                    "name": "auditor",
+                    "mode": "read-only",
+                    "tools": ["Read"],
+                    "required_resources": ["s1", "s1"],
+                },
+                "auditor",
+                False,
+            ),
+        ]
+        for manifest, stem, expected_ok in cases:
+            contract_problems = contract.validate_role_manifest_data(
+                manifest, stem, f"{stem}.md", source="project"
+            )
+            profile_problems = skill_profiles.validate_project_role_manifest(
+                manifest, stem, f"{stem}.md"
+            )
+            self.assertEqual(
+                not contract_problems,
+                expected_ok,
+                msg=f"contract({stem}, {manifest}) -> {contract_problems}",
+            )
+            self.assertEqual(
+                not profile_problems,
+                expected_ok,
+                msg=f"skill_profiles({stem}, {manifest}) -> {profile_problems}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
