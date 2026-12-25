@@ -889,17 +889,18 @@ def release_detection_warning(repo: Path) -> str | None:
     """Предупредить, если автоопределение файла версии в корне неоднозначно или сломано.
 
     Возвращает `None`, когда `.harness/project.json` отсутствует, не разбирается или задаёт
-    `release.version_files`: тогда автоопределение не используется.
+    `release.version_files` (включая fallback `docs/settings/project.json`): тогда
+    автоопределение не используется.
     """
     from harness.release import ReleaseError, detect_version_files
-    from harness.release.config import parse_release
+    from harness.release.config import load_release_config
 
     try:
         raw = read_config_file(repo / ".harness/project.json")
         if raw is None:
             return None
         data = json.loads(raw)
-        if not isinstance(data, dict) or parse_release(data).version_files is not None:
+        if not isinstance(data, dict) or load_release_config(repo).version_files is not None:
             return None
     except JSON_READ_ERRORS:
         return None
