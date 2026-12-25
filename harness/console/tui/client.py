@@ -90,7 +90,9 @@ CLOSE_TIMEOUT = 1.0
 # A running job is polled with `job.get`, never waited on under the connection lock.
 JOB_POLL_SECONDS = 0.5
 # The keys of a `configuration.snapshot` reply that only the Web console reads.
-_WEB_ONLY = frozenset({"wizard", "versions", "version", "hook_policy", "adapter_cli"})
+_WEB_ONLY = frozenset(
+    {"wizard", "versions", "version", "hook_policy", "standards", "adapter_cli"}
+)
 
 
 class ConsoleClientError(Exception):
@@ -332,6 +334,10 @@ class ScreenClient(HomeClient, Protocol):
     def update_diff(self, path: str, *, force: bool = False) -> str | None: ...
 
     def configuration(self, *, force: bool = False) -> ConfigurationFacts: ...
+
+    def standards_configuration(
+        self, *, force: bool = False
+    ) -> JsonObject | None: ...
 
     def run_job(
         self,
@@ -816,6 +822,14 @@ class ConsoleClient:
         return self._decoded(
             ConfigurationFacts.from_payload, found, "снимок «Настройка»"
         )
+
+    def standards_configuration(self, *, force: bool = False) -> JsonObject | None:
+        """The `standards` section of `configuration.snapshot`, if present."""
+        found = self._paged({"type": CONFIGURATION_REQUEST, "force": force})
+        if not isinstance(found, dict):
+            return None
+        raw = found.get("standards")
+        return cast(JsonObject, raw) if isinstance(raw, dict) else None
 
     def run_job(
         self,

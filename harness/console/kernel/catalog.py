@@ -680,4 +680,10 @@ CONFIGURATION_COMMANDS: tuple[CatalogEntry, ...] = (
         "skill-profiles",
         Reversibility.OVERWRITES_MANAGED_FILES,
     ),
+    _configuration(
+        "standards",
+        "Применить настройки стандартов",
+        "standards",
+        Reversibility.OVERWRITES_MANAGED_FILES,
+    ),
 )

@@ -338,6 +338,7 @@ def test_the_configuration_writes_run_the_configuration_cli_by_reversibility() -
         "configuration-recover": Reversibility.REVERSIBLE,
         "configuration-restore": Reversibility.OVERWRITES_MANAGED_FILES,
         "configuration-skill-profiles": Reversibility.OVERWRITES_MANAGED_FILES,
+        "configuration-standards": Reversibility.OVERWRITES_MANAGED_FILES,
     }
     assert not set(by_key) & set(ENTRIES)
     for entry in CONFIGURATION_COMMANDS:

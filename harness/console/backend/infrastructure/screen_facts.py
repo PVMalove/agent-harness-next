@@ -29,6 +29,7 @@ from ...kernel.configuration_snapshot import (
     read_version,
 )
 from ...kernel.configuration_wizard import wizard_parameters
+from ...kernel.standards_snapshot import collect_standards
 from ...kernel.container_inventory import configured_engine, container_inventory
 from ...kernel.container_route import Authored, read_authored
 from ...kernel.features import collect_features
@@ -438,6 +439,7 @@ def configuration_facts(repo: Path) -> dict[str, object]:
         "wizard": wizard_parameters(repo, facts),
         "versions": list_versions(repo),
         "hook_policy": read_hook_policy(repo),
+        "standards": collect_standards(repo),
         "adapter_cli": adapter_cli(
             [item["path"] for item in preview.adapters] if preview else [], _which_cli
         ),
