@@ -853,11 +853,16 @@ def _plan_transit_files(
 ) -> None:
     """Plan cleanup for transit files in `scratch`, `pr_body`, and `logs`."""
     inbox = root.parent / AGENT_INBOX_REL
+    telemetry_dirs = (sandboxes / "logs" / "runtime", sandboxes / "logs" / "console")
     for category in ("scratch", "pr_body", "logs"):
         parent = sandboxes / category
         if not parent.is_dir() or parent.is_symlink():
             continue
         for path in sorted(parent.rglob("*")):
+            if category == "logs" and any(
+                path.is_relative_to(telemetry_dir) for telemetry_dir in telemetry_dirs
+            ):
+                continue
             if (
                 path.is_file()
                 and _inside(root, path)
