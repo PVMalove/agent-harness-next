@@ -47,6 +47,7 @@ from harness.orchestration.core.constants import (
     AUTO_DECISION_KINDS,
     AUTO_EVIDENCE_FIELDS,
     AUTO_REPORT_FIELDS,
+    LEGACY_AUTO_REPORT_FIELDS,
     AUTO_STOP_FIELDS,
     AUTO_STOP_REASONS,
     CARRIED_ITEM_BRIEF_ROLES,
@@ -1212,7 +1213,14 @@ def _validate_auto_records(batch: JsonObject) -> None:
         ):
             raise _auto_record_error("auto_stop", "names no listed stop")
     if "auto_report" in batch:
-        report = _check_sealed("auto_report", batch["auto_report"], AUTO_REPORT_FIELDS)
+        raw_auto_report = batch["auto_report"]
+        expected_fields = (
+            LEGACY_AUTO_REPORT_FIELDS
+            if isinstance(raw_auto_report, dict)
+            and set(raw_auto_report) == LEGACY_AUTO_REPORT_FIELDS
+            else AUTO_REPORT_FIELDS
+        )
+        report = _check_sealed("auto_report", raw_auto_report, expected_fields)
         if report["batch_id"] != batch.get("batch_id") or report["stop"] != batch.get(
             "auto_stop"
         ):
@@ -1644,6 +1652,8 @@ _DISPATCH_OPTIONAL_FIELDS = frozenset(
         # The execution the runtime supervises (ADR 0022) of an external brief created on the
         # runtime store.
         "execution",
+        # Unenforced restrictions recorded for project roles (#1170).
+        "unenforced_restrictions",
     }
 )
 

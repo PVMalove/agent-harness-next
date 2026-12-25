@@ -36,6 +36,7 @@ from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.storage import storage_path
 from harness.orchestration.core import config as core_config
+from harness.orchestration.core import role_compatibility
 from harness.orchestration.core.developer_skill import developer_skill
 from harness.orchestration.core import state_view
 from harness.orchestration.core import utils
@@ -373,6 +374,7 @@ class _Handoff:
     access_evidence: JsonObject
     # The installed developer skill a developer worker is told to read (#1161); None otherwise.
     developer_skill: JsonObject | None = None
+    unenforced_restrictions: tuple[JsonObject, ...] = ()
 
 
 def send_dispatch(args: argparse.Namespace) -> JsonObject:
@@ -385,6 +387,13 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         handoff = _reserve_handoff(args, repo, root, ledger, transport, adapter)
     # Reserve this handoff before launching. A concurrent send is now refused, and a worker
     # may acquire the ledger lock for its self-report while the adapter is still returning.
+    for item in handoff.unenforced_restrictions:
+        print(
+            f"warning: unenforced role restriction [{item['code']}] "
+            f"{item['restriction']} ({item['runtime']}/{item['transport']}): {item['reason']}",
+            file=sys.stderr,
+            flush=True,
+        )
     access_evidence, adapter_receipt, execution_receipt = _launch(
         repo, root, ledger, handoff
     )
@@ -396,6 +405,11 @@ def send_dispatch(args: argparse.Namespace) -> JsonObject:
         "transport": handoff.transport,
         **({"adapter_receipt": adapter_receipt} if adapter_receipt else {}),
         **({"execution": execution_receipt} if execution_receipt else {}),
+        **(
+            {"unenforced_restrictions": list(handoff.unenforced_restrictions)}
+            if handoff.unenforced_restrictions
+            else {}
+        ),
         "brief": str(handoff.brief_path),
         "expected_model": dispatch["resolved_model"],
         "worker_worktree": handoff.launch["worktree"],
@@ -507,7 +521,39 @@ def _reserve_handoff(
         require_committable_worktree(repo, dispatch["worktree"])
     # A developer is told to read the installed skill: refuse before anything is recorded.
     skill = developer_skill(repo) if dispatch.get("role") == "developer" else None
-    if flow_execution.has_flow(batch):
+    is_flow = flow_execution.has_flow(batch)
+    if is_flow:
+        role_manifest = flow_execution.pinned_role_manifest(batch, dispatch["role"])
+        role_source = flow_execution.pinned_role_source(batch, dispatch["role"]) or "builtin"
+    else:
+        role_manifest, role_source = core_config._role_with_source(repo, dispatch["role"])
+    if role_manifest is None:
+        role_manifest, role_source = core_config._role_with_source(repo, dispatch["role"])
+    compat = role_compatibility.evaluate(
+        role_name=dispatch["role"],
+        role_manifest=role_manifest,
+        role_source=role_source,
+        runtime=str(dispatch.get("resolved_runtime") or ""),
+        transport=transport,
+        allowed_tools=cast(list[str], dispatch.get("allowed_tools") or []),
+        write_paths=cast(list[str], dispatch.get("write_paths") or []),
+        access_mode=str((plan or {}).get("mode", "inherit")) if isinstance(plan, dict) else "inherit",
+        profile_resources=role_compatibility.profile_resource_pairs(
+            batch, cast(dict[str, object] | None, dispatch.get("flow_stage"))
+        ),
+    )
+    if compat.hard_errors:
+        raise CoordinatorError(
+            "; ".join(compat.hard_errors),
+            remedy="fix the role manifest, stage profile resources, or runtime selection before sending",
+        )
+    restrictions = tuple(
+        cast(
+            list[JsonObject],
+            dispatch.get("unenforced_restrictions") or list(compat.unenforced_restrictions),
+        )
+    )
+    if is_flow:
         flow_execution.require_single_worktree_dispatch(
             root, Path(launch["worktree"]), dispatch, batch
         )
@@ -544,6 +590,7 @@ def _reserve_handoff(
         adapter_preflight=adapter_preflight,
         access_evidence=access_evidence,
         developer_skill=skill,
+        unenforced_restrictions=restrictions,
     )
     if not relaunch and entry is not None:
         # The guard above proved this is the batch's own entry for the dispatch.
@@ -576,6 +623,22 @@ def _mark_dispatched(
     command = handoff.command
     entry["state"] = "dispatched"
     sent_at = utils._now()
+    if handoff.unenforced_restrictions:
+        entry["unenforced_restrictions"] = list(handoff.unenforced_restrictions)
+        if flow_execution.has_flow(batch):
+            flow_state = cast(JsonObject, batch["flow_state"])
+            stage = dispatch.get("flow_stage")
+            flow_state.setdefault("history", []).append(
+                {
+                    "event": "launch_warnings",
+                    "dispatch_id": dispatch["dispatch_id"],
+                    "stage_id": stage.get("stage_id") if isinstance(stage, dict) else None,
+                    "runtime": dispatch.get("resolved_runtime"),
+                    "transport": handoff.transport,
+                    "unenforced_restrictions": list(handoff.unenforced_restrictions),
+                    "at": sent_at,
+                }
+            )
     _safe_id(dispatch["dispatch_id"], "dispatch")
     _replace_record(
         ledger,

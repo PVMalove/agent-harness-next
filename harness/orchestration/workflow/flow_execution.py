@@ -1168,6 +1168,7 @@ def advance(
     report_sha256: str | None = None,
     failure_domain: str | None = None,
     repo: Path | None = None,
+    unenforced_restrictions: list[JsonObject] | None = None,
 ) -> JsonObject:
     """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -1214,6 +1215,8 @@ def advance(
     }
     if approver is not None:
         entry["approved_by"] = approver
+    if unenforced_restrictions:
+        entry["unenforced_restrictions"] = copy.deepcopy(unenforced_restrictions)
     history.append(entry)
 
     if not isinstance(target, str):

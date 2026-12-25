@@ -522,7 +522,11 @@ def _non_empty_string_list(value: object) -> bool:
 
 
 def _valid_project_tools(value: object) -> bool:
-    return _non_empty_string_list(value) and len(set(value)) == len(value)  # type: ignore[arg-type]
+    return (
+        isinstance(value, list)
+        and _non_empty_string_list(value)
+        and len(set(value)) == len(value)
+    )
 
 
 def validate_project_role_manifest(

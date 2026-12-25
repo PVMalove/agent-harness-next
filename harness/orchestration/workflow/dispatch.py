@@ -41,6 +41,7 @@ from harness.orchestration.contract import (
     ticket_diff_plan_commands,
 )
 from harness.orchestration.core import config as core_config
+from harness.orchestration.core import role_compatibility
 from harness.orchestration.core import utils
 from harness.orchestration.core.constants import (
     ACCEPTED_DECISIONS,
@@ -676,9 +677,62 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
     # A writer commits in the issue worktree: a session that cannot write it learns so here,
     # before the brief exists, not from the writer's failed commit (#1126). Read-only git
     # metadata passes while the runtime commits for the writer (#1246).
-    if core_config._role(repo, args.role)["mode"] == "write":
+    role_manifest: JsonObject
+    role_source: str
+    flow_stage: JsonObject | None = None
+    if flow_execution.has_flow(batch):
+        pinned_manifest = flow_execution.pinned_role_manifest(batch, args.role)
+        pinned_source = flow_execution.pinned_role_source(batch, args.role)
+        if pinned_manifest is not None:
+            role_manifest = pinned_manifest
+            role_source = pinned_source or "builtin"
+        else:
+            role_manifest, role_source = core_config._role_with_source(repo, args.role)
+        flow_stage = flow_execution.build_flow_stage(batch)
+    else:
+        role_manifest, role_source = core_config._role_with_source(repo, args.role)
+    if role_manifest["mode"] == "write":
         require_committable_worktree(repo, batch["worktree"])
-    return prepared.to_dict()
+    _, _, _, _, _, pf_transport, pf_runtime = _resolve_assignment(
+        repo,
+        config,
+        args.role,
+        args.runtime,
+        session_model=getattr(args, "model", None),
+        session_effort=getattr(args, "effort", None),
+        role_manifest=role_manifest,
+    )
+    pf_tools = resolve_allowed_tools(
+        config, args.role, role_manifest["mode"], role_manifest=role_manifest
+    )
+    pf_access = runtime_access.resolve_plan(
+        repo,
+        Path(batch["worktree"]),
+        config,
+        args.role,
+        role_manifest["mode"],
+        operation=runtime_access.dispatch_operation(args.role, args.purpose),
+    )
+    compat = role_compatibility.evaluate(
+        role_name=args.role,
+        role_manifest=role_manifest,
+        role_source=role_source,
+        runtime=pf_runtime,
+        transport=pf_transport,
+        allowed_tools=pf_tools,
+        write_paths=(effective_allowed_paths(batch) or []) if role_manifest["mode"] == "write" else [],
+        access_mode=str(pf_access.get("mode", "inherit")),
+        profile_resources=role_compatibility.profile_resource_pairs(batch, flow_stage),
+    )
+    if compat.hard_errors:
+        raise CoordinatorError(
+            "; ".join(compat.hard_errors),
+            remedy="fix the role manifest, stage profile resources, or runtime selection before dispatching",
+        )
+    result = prepared.to_dict()
+    if compat.unenforced_restrictions:
+        result["unenforced_restrictions"] = list(compat.unenforced_restrictions)
+    return result
 
 
 def _newest_decided_dispatch(batch: JsonObject) -> JsonObject | None:
@@ -1331,6 +1385,14 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             stage_refusal = bugfix.stage_gate(batch, role_name, purpose, writer_role)
             if stage_refusal is not None:
                 raise stage_refusal
+        pinned_role_source = (
+            flow_execution.pinned_role_source(batch, role_name) if is_flow else None
+        )
+        role_source = pinned_role_source or (
+            core_config._role_location(repo, role_name)[0]
+            if not is_flow
+            else "builtin"
+        )
         role, ceiling, profile_id, model, effort, transport, resolved_runtime = (
             _resolve_assignment(
                 repo,
@@ -1560,15 +1622,21 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
         if role_name == rebaser.REBASER_ROLE:
             # The rebaser carries the latest accepted candidate, never an unaccepted one.
             snapshot_commit = _latest_developer_candidate(repo, root, batch)
-        if role_name in {
-            "architect",
-            "diagnostician",
-            *BATCH_WRITER_ROLES,
-            "verification",
-            "code-review",
-        }:
+        if role_compatibility.uses_context_package(role_name, role_source=role_source):
+            flow_candidate = (
+                (batch.get("flow_state") or {}).get("candidate_commit")
+                if is_flow and isinstance(batch.get("flow_state"), dict)
+                else None
+            )
             snapshot_commit = (
                 candidate
+                or (
+                    flow_candidate
+                    if role_source == "project"
+                    and role["mode"] == "read-only"
+                    and isinstance(flow_candidate, str)
+                    else None
+                )
                 or _current_developer_candidate(repo, root, batch)
                 or batch.get("branch_start_commit")
                 or batch["base_commit"]
@@ -1791,17 +1859,21 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             )
         # The hook policy and the tool list are pinned with the approval (issue #794): a later
         # edit of hook_policy or of the role tool policy does not change an approved dispatch.
-        allowed_tools = resolve_allowed_tools(
-            config,
-            role_name,
-            role["mode"],
-            test_author=(
-                resolved_runtime == "claude"
-                and transport == "external"
-                and bool(project_snapshot.get("test_paths"))
-                and bool(project_snapshot.get("test_runner"))
-            ),
-        )
+        try:
+            allowed_tools = resolve_allowed_tools(
+                config,
+                role_name,
+                role["mode"],
+                role_manifest=role,
+                test_author=(
+                    resolved_runtime == "claude"
+                    and transport == "external"
+                    and bool(project_snapshot.get("test_paths"))
+                    and bool(project_snapshot.get("test_runner"))
+                ),
+            )
+        except ContractError as exc:
+            raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
         hook_policy_sha256 = hook_policy.hook_policy_sha256(project_hook_policy)
         transition = operational_guards.bind_transition(
             transition,
@@ -1825,6 +1897,27 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
             if pinned_profile is not None:
                 transition = operational_guards.bind_transition(transition, pinned_profile)
+        compat = role_compatibility.evaluate(
+            role_name=role_name,
+            role_manifest=role,
+            role_source=role_source,
+            runtime=resolved_runtime,
+            transport=transport,
+            allowed_tools=allowed_tools,
+            write_paths=write_paths,
+            access_mode=str(access_plan.get("mode", "inherit")),
+            profile_resources=role_compatibility.profile_resource_pairs(batch, flow_stage),
+        )
+        if compat.hard_errors:
+            raise CoordinatorError(
+                "; ".join(compat.hard_errors),
+                remedy="fix the role manifest, stage profile resources, or runtime selection before creating the dispatch",
+            )
+        unenforced = list(compat.unenforced_restrictions)
+        if unenforced:
+            transition = operational_guards.bind_transition(
+                transition, {"unenforced_restrictions": unenforced}
+            )
         pinned_config = pinned_configuration.snapshot(config, project_snapshot, role)
         orchestration_policy["configuration"] = pinned_config
         transition[pinned_configuration.TRANSITION_FIELD] = pinned_config[
@@ -1893,6 +1986,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
                 proposal["skill_profile"] = pinned_profile["skill_profile"]
             if flow_stage is not None:
                 proposal["flow_stage"] = flow_stage
+            if unenforced:
+                proposal["unenforced_restrictions"] = unenforced
             return proposal
         if approval_mode is None:
             # Only a proposal skips the approval mode, and a proposal returned above.
@@ -2014,6 +2109,8 @@ def create_dispatch(args: argparse.Namespace) -> JsonObject:
             brief.update(pinned_profile)
         if flow_stage is not None:
             brief["flow_stage"] = flow_stage
+        if unenforced:
+            brief["unenforced_restrictions"] = unenforced
         if role_name == rebaser.REBASER_ROLE:
             target = brief.get("rebase_target_commit")
             if not isinstance(target, str):

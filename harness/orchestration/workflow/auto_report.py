@@ -251,6 +251,18 @@ def _qa(rows: list[Row]) -> list[JsonObject]:
     ]
 
 
+def _unenforced_restrictions(rows: list[Row]) -> list[JsonObject]:
+    items: list[JsonObject] = []
+    for entry, dispatch, _ in rows:
+        raw = entry.get("unenforced_restrictions") or dispatch.get("unenforced_restrictions")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if isinstance(item, dict):
+                items.append({"dispatch_id": entry["dispatch_id"], **item})
+    return items
+
+
 def build(
     batch: JsonObject,
     rows: list[Row],
@@ -309,6 +321,7 @@ def build(
         "dod_coverage": _dod_coverage(batch, plan, coverage),
         "review": _reviews(rows),
         "qa": _qa(rows),
+        "unenforced_restrictions": _unenforced_restrictions(rows),
         "next_human_action": action,
         "recorded_at": recorded_at,
     }
