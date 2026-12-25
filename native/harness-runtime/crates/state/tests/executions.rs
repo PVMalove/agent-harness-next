@@ -368,6 +368,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
         "DROP TRIGGER executions_transition;
          DROP TRIGGER executions_terminal;
          DROP TABLE executions;
+         DROP TABLE saga_steps;
          DROP INDEX dispatch_batch_id;
          DROP INDEX record_collection;
          ALTER TABLE batch DROP COLUMN bugfix_stage;
@@ -392,7 +393,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (9, 9));
+    assert_eq!((SCHEMA_VERSION, version), (10, 10));
     let body: String = old
         .query_row("SELECT body_json FROM batch WHERE id = 'b'", [], |row| {
             row.get(0)
