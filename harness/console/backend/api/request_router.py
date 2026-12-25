@@ -8,8 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+
+from harness.orchestration.core.logging_context import (
+    extract_enrich_fields,
+    log_context,
+    log_guard_event,
+)
 
 from ...kernel.protocol import (
     ADVISOR_ASK_REQUEST,
@@ -49,6 +56,7 @@ from .protocol.workers import WORKER_TYPES
 from .protocol.workers import replies as worker_replies
 
 _logger = logging.getLogger(__name__)
+_SOURCE_CONTEXT = "harness.console.backend.api.request_router"
 
 # On `open` the shell alone sends Home, the job list and the section catalog, and a route adds
 # the project header and up to three screens of its own. A cached screen is rebuilt by one
@@ -78,8 +86,30 @@ def _frame_kind(raw: str) -> str | None:
     try:
         _, _, kind = parse_envelope(raw)
     except Rejected:
+        log_guard_event(
+            _logger,
+            "ws.frame_rejected",
+            "Console /ws rejected malformed request frame",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
         return None
     return kind
+
+
+def _frame_enrich_fields(raw: str) -> dict[str, str]:
+    """Safely extract enrich fields from a valid envelope and its nested ``values`` mapping."""
+    try:
+        decoded = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(decoded, dict):
+        return {}
+    values = decoded.get("values")
+    return extract_enrich_fields(
+        decoded,
+        values if isinstance(values, dict) else None,
+    )
 
 
 type _StreamFactory = Callable[[RequestRouter, str], AsyncGenerator[str, None]]
@@ -160,22 +190,23 @@ class RouterConnection:
             else (self._requests, MAX_UNFINISHED_REQUESTS)
         )
         if len(pending) >= limit:
-            _logger.warning(
+            log_guard_event(
+                _logger,
+                "ws.backpressure",
                 "Console /ws slot limit reached (kind=%s active=%d limit=%d)",
                 kind,
                 len(pending),
                 limit,
-                extra={
-                    "event": "ws.backpressure",
-                    "reason": (
-                        "subscription_slots_full"
-                        if is_subscription
-                        else "request_slots_full"
-                    ),
-                    "kind": kind or "unknown",
-                    "active": len(pending),
-                    "limit": limit,
-                },
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                reason=(
+                    "subscription_slots_full"
+                    if is_subscription
+                    else "request_slots_full"
+                ),
+                kind=kind or "unknown",
+                active=len(pending),
+                limit=limit,
             )
             await self._reply(busy(raw))
             return
@@ -192,27 +223,40 @@ class RouterConnection:
             if not await self._reply(reply):
                 return
 
+    async def _dispatch(self, raw: str, kind: str | None) -> None:
+        router = self._router
+        if kind is not None and kind.startswith("job."):
+            async with contextlib.aclosing(job_replies(raw, router.jobs)) as replies:
+                await self._stream(replies)
+        elif kind == LOGS_SUBSCRIBE_REQUEST:
+            async with contextlib.aclosing(
+                log_replies(raw, router.logs, self._log_controls)
+            ) as replies:
+                await self._stream(replies)
+        elif kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None:
+            async with contextlib.aclosing(stream_route(router, raw)) as replies:
+                await self._stream(replies)
+        elif kind is not None and (reply_route := _REPLY_ROUTES.get(kind)) is not None:
+            await self._reply(await reply_route(router, self._advice, raw))
+        else:
+            await self._reply(await respond(raw, router.snapshots, router.activity))
+
     async def _answer(self, raw: str, kind: str | None) -> None:
         """Answer one request beside the transport, so a slow check never stalls Ping or Close."""
-        router = self._router
+        fields = _frame_enrich_fields(raw)
         try:
-            if kind is not None and kind.startswith("job."):
-                async with contextlib.aclosing(job_replies(raw, router.jobs)) as replies:
-                    await self._stream(replies)
-            elif kind == LOGS_SUBSCRIBE_REQUEST:
-                async with contextlib.aclosing(
-                    log_replies(raw, router.logs, self._log_controls)
-                ) as replies:
-                    await self._stream(replies)
-            elif kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None:
-                async with contextlib.aclosing(stream_route(router, raw)) as replies:
-                    await self._stream(replies)
-            elif kind is not None and (reply_route := _REPLY_ROUTES.get(kind)) is not None:
-                await self._reply(await reply_route(router, self._advice, raw))
-            else:
-                await self._reply(await respond(raw, router.snapshots, router.activity))
+            with log_context(**fields):
+                await self._dispatch(raw, kind)
         except Exception:
-            _logger.exception("Unhandled error answering console frame (type=%s)", kind)
+            _logger.exception(
+                "Unhandled error answering console frame (type=%s)",
+                kind,
+                extra={
+                    **fields,
+                    "source_context": _SOURCE_CONTEXT,
+                    "event": "ws.handler_error",
+                },
+            )
             # A reply that cannot be produced or sent ends the connection.
             if self._on_failure is not None:
                 self._on_failure()

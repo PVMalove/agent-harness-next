@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from harness.orchestration.core.logging_context import log_guard_event
 
 from ...kernel.i18n import default_language
 from . import admission
 from . import CLOSE_TIMEOUT, HEADER_LIMIT, Runtime
+
+_logger = logging.getLogger("harness.console.backend.api.security")
+_SOURCE_CONTEXT = "harness.console.backend.api.security"
 
 REJECTED = b"Request rejected\n"
 CLOSING = b"Console is closing\n"
@@ -126,6 +132,20 @@ class SecurityMiddleware:
             await send({"type": "http.response.body", "body": b""})
             return
         if status is not None:
+            # Log only status, method, and path — never query_string, Cookie, or Authorization.
+            log_guard_event(
+                _logger,
+                "http.rejected",
+                "HTTP request rejected: %s %s -> %s",
+                str(scope["method"]),
+                str(scope["path"]),
+                status,
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                status=status,
+                method=str(scope["method"]),
+                path=str(scope["path"]),
+            )
             # The final status precedes the body: no 100 Continue, the body is drained after.
             await send(
                 {
@@ -160,6 +180,19 @@ class SecurityMiddleware:
             await self.app(scope, receive, send)
             return
         body = CLOSING if status == 503 else REJECTED
+        # Log only status, method, and path — never query_string, Cookie, or Authorization.
+        log_guard_event(
+            _logger,
+            "ws.handshake_rejected",
+            "WebSocket handshake rejected: %s -> %s",
+            str(scope["path"]),
+            status,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            status=status,
+            method="GET",
+            path=str(scope["path"]),
+        )
         await send(
             {
                 "type": "websocket.http.response.start",
