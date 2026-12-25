@@ -38,7 +38,16 @@
       "type": "object",
       "minProperties": 1,
       "propertyNames": {
-        "$ref": "#/definitions/name"
+        "allOf": [
+          {
+            "$ref": "#/definitions/name"
+          },
+          {
+            "not": {
+              "enum": ["builtin-backend"]
+            }
+          }
+        ]
       },
       "additionalProperties": {
         "$ref": "#/definitions/flow"
@@ -201,6 +210,10 @@
         },
         "profile": {
           "$ref": "#/definitions/name"
+        },
+        "purpose": {
+          "enum": ["work", "publish"],
+          "description": "Dispatch purpose for the role stage; defaults to work."
         },
         "on": {
           "type": "object",

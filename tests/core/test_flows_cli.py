@@ -79,6 +79,39 @@ def test_flows_without_a_file_reports_the_builtin_pipeline(repo: Path) -> None:
     assert json.loads(result.stdout) == {"source": "builtin"}
 
 
+def test_flows_selects_builtin_backend_without_a_file(repo: Path) -> None:
+    result = harness("flows", str(repo), "--flow", "builtin-backend")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["source"] == "builtin"
+    assert report["version"] == 1
+    assert (report["flow"], report["selected_by"], report["start"]) == (
+        "builtin-backend",
+        "explicit",
+        "architect",
+    )
+    assert list(report["stages"]) == [
+        "architect",
+        "developer",
+        "code-review",
+        "qa",
+        "publish",
+    ]
+    assert report["stages"]["publish"]["purpose"] == "publish"
+
+
+def test_flows_selects_builtin_backend_with_a_file(repo: Path) -> None:
+    _write(repo, _config())
+    result = harness("flows", str(repo), "--flow", "builtin-backend")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert (report["source"], report["flow"], report["selected_by"]) == (
+        "builtin",
+        "builtin-backend",
+        "explicit",
+    )
+
+
 def test_flows_uses_the_default_flow(repo: Path) -> None:
     _write(repo, _config())
     result = harness("flows", str(repo))

@@ -1462,8 +1462,13 @@ def cmd_flows(args: argparse.Namespace) -> int:
     if selection is None:
         report: dict[str, object] = {"source": "builtin"}
     else:
+        source = (
+            "builtin"
+            if selection.source == "builtin"
+            else flows.CONFIG_REL.as_posix()
+        )
         report = {
-            "source": flows.CONFIG_REL.as_posix(),
+            "source": source,
             "version": flows.SUPPORTED_VERSION,
             "flow": selection.name,
             "selected_by": selection.selected_by,

@@ -376,7 +376,7 @@ def build_parser(
     )
     create.add_argument(
         "--flow",
-        help="named flow from .harness/flows.json to pin for this batch (defaults to default_flow when the file exists)",
+        help="named flow from .harness/flows.json or built-in 'builtin-backend' to pin for this batch (defaults to default_flow when .harness/flows.json exists)",
     )
     create.set_defaults(handler=handlers.create_batch)
     batch_preflight = batch_commands.add_parser(
