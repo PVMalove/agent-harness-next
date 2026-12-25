@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from .changelog import KEEP_A_CHANGELOG, AssembledRelease, ChangelogFormat, KeepAChangelog, assemble_release
-from .config import RELEASE_PATH_PATTERN, VERSION_FILE_PATTERN, ReleaseConfig, parse_release
+from .config import (
+    FALLBACK_PROJECT_CONFIG_REL,
+    PROJECT_CONFIG_REL,
+    RELEASE_PATH_PATTERN,
+    VERSION_FILE_PATTERN,
+    ReleaseConfig,
+    load_release_config,
+    parse_release,
+)
 from .fragments import (
     BUMPS,
     CATEGORIES,
@@ -36,7 +44,9 @@ from .versions import (
 __all__ = [
     "BUMPS",
     "CATEGORIES",
+    "FALLBACK_PROJECT_CONFIG_REL",
     "KEEP_A_CHANGELOG",
+    "PROJECT_CONFIG_REL",
     "PROVIDERS",
     "RELEASE_PATH_PATTERN",
     "SEMVER_PATTERN",
@@ -60,6 +70,7 @@ __all__ = [
     "assemble_release",
     "check_pull_request",
     "detect_version_files",
+    "load_release_config",
     "next_version",
     "parse_fragment",
     "parse_release",

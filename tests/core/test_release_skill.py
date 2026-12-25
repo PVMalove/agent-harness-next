@@ -10,7 +10,10 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from harness.bin.harness import package_files
+from harness.release import ReleaseConfig, ReleaseError, load_release_config
 from tests.core.test_developer_skill import _frontmatter, _section
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -270,6 +273,91 @@ def test_clean_clone_release_cut_bumps_both_versions_and_syncs_uv_lock(
             check=False,
         )
         assert uv_check.returncode == 0, uv_check.stderr
+
+
+def test_load_release_config_falls_back_to_docs_settings(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            "docs/settings/project.json": json.dumps(
+                {
+                    "release": {
+                        "version_files": ["harness/VERSION", "pyproject.toml"],
+                        "changelog": "HISTORY.md",
+                        "fragments_dir": "changes.d",
+                    }
+                }
+            )
+        },
+    )
+
+    assert load_release_config(repo) == ReleaseConfig(
+        version_files=("harness/VERSION", "pyproject.toml"),
+        changelog="HISTORY.md",
+        fragments_dir="changes.d",
+    )
+
+
+def test_load_release_config_merges_explicit_primary_fields_with_fallback(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            ".harness/project.json": json.dumps({"release": {"changelog": "CUSTOM.md"}}),
+            "docs/settings/project.json": json.dumps(
+                {
+                    "release": {
+                        "version_files": ["harness/VERSION", "pyproject.toml"],
+                        "changelog": "HISTORY.md",
+                        "fragments_dir": "changes.d",
+                    }
+                }
+            ),
+        },
+    )
+
+    assert load_release_config(repo) == ReleaseConfig(
+        version_files=("harness/VERSION", "pyproject.toml"),
+        changelog="CUSTOM.md",
+        fragments_dir="changes.d",
+    )
+
+
+def test_load_release_config_prefers_primary_version_files_without_reading_fallback(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            ".harness/project.json": json.dumps({"release": {"version_files": ["VERSION"]}}),
+            "docs/settings/project.json": "{not valid json",
+        },
+    )
+
+    assert load_release_config(repo) == ReleaseConfig(version_files=("VERSION",))
+
+
+def test_load_release_config_fails_closed_on_invalid_fallback(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            ".harness/project.json": json.dumps({"release": {}}),
+            "docs/settings/project.json": json.dumps({"release": {"version_files": "VERSION"}}),
+        },
+    )
+
+    with pytest.raises(ReleaseError, match=r"docs/settings/project\.json"):
+        load_release_config(repo)
+
+
+def test_load_release_config_fails_closed_on_invalid_primary(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {".harness/project.json": "{invalid json"})
+
+    with pytest.raises(ReleaseError, match=r"\.harness/project\.json"):
+        load_release_config(repo)
+
+
+def test_load_release_config_returns_defaults_without_either_file(tmp_path: Path) -> None:
+    assert load_release_config(tmp_path) == ReleaseConfig()
 
 
 SKILL = SKILL_DIR / "SKILL.md"
