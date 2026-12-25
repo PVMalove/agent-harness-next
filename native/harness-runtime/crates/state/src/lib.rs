@@ -12,6 +12,7 @@ pub mod approval;
 pub mod archive;
 pub mod audit;
 pub mod authority;
+pub mod bugfix;
 pub mod canonical;
 mod closed_batch;
 pub mod error;

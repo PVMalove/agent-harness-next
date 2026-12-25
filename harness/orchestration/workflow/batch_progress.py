@@ -19,9 +19,14 @@ from harness.orchestration.core.constants import (
 )
 from harness.orchestration.core.utils import JsonObject
 from harness.orchestration.ledger.recovery_chain import active_dispatches
-from harness.orchestration.workflow.history import _accepted_architect
+from harness.orchestration.workflow.history import (
+    _accepted_architect,
+    confirmed_cause,
+    is_bugfix,
+)
 
 ARCHITECT = "architect"
+DIAGNOSTICIAN = "diagnostician"
 CODE_REVIEW = "code-review"
 QA = "qa"
 PUBLISH = "publish"
@@ -92,6 +97,8 @@ def _segment(role: str, entries: list[JsonObject], batch: JsonObject) -> JsonObj
         status = _status(entries[-1])
     elif role == ARCHITECT and _accepted_architect(batch):
         status = DONE
+    elif role == DIAGNOSTICIAN and confirmed_cause(batch) is not None:
+        status = DONE
     else:
         status = WAITING
     return {"role": role, "status": status, "attempts": len(entries)}
@@ -110,7 +117,8 @@ def batch_progress(batch: JsonObject) -> JsonObject:
     groups = _by_role(batch)
     gates = batch.get("required_gates", [])
     writer = batch_writer_role(batch)
-    order = [ARCHITECT, writer]
+    # A bugfix batch starts with the diagnostician instead of the architect (ADR 0052).
+    order = [DIAGNOSTICIAN if is_bugfix(batch) else ARCHITECT, writer]
     order += [role for role in OPTIONAL_ROLES if role in groups]
     tail = []
     if "review" in gates or CODE_REVIEW in groups:
@@ -120,4 +128,11 @@ def batch_progress(batch: JsonObject) -> JsonObject:
     fixed = set(order) | {CODE_REVIEW, QA, PUBLISH}
     order += [role for role in groups if role not in fixed]
     order += tail + [PUBLISH]
-    return {"segments": [_segment(role, groups.get(role, []), batch) for role in order]}
+    progress: JsonObject = {
+        "segments": [_segment(role, groups.get(role, []), batch) for role in order]
+    }
+    # ADR 0052, section 1: a bugfix batch shows its kind and stage; another batch is unchanged.
+    if "bugfix_stage" in batch:
+        progress["kind"] = batch.get("kind")
+        progress["bugfix_stage"] = batch["bugfix_stage"]
+    return progress

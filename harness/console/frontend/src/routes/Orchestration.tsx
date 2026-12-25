@@ -8,9 +8,8 @@
    of a batch (recovery.view). The batch chosen on one tab is the batch the others open. Every
    figure is the server's; the TUI's command menu is not reproduced. */
 import { useState } from "react";
-import { LedgerAbsent, PageHeader, PipeTabs, ScreenState } from "../ds";
+import { LedgerAbsent, PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { useDecisions } from "../decisions/useDecisions";
-import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { ContainersTab } from "../orchestration/ContainersTab";
 import { FlowTab } from "../orchestration/FlowTab";
@@ -64,9 +63,9 @@ export function Orchestration() {
                 {t("Снимок {age} назад", { age: duration(screen.ageSeconds ?? 0) })}
               </span>
             )}
-            <button id="orch-refresh" className="ds-btn" type="button" onClick={() => screen.refresh(true)}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
-            </button>
+            <RefreshButton id="orch-refresh" className="ds-btn" loading={screen.loading} onClick={() => screen.refresh(true)}>
+              {" "}{t("Обновить")}
+            </RefreshButton>
           </>
         }
       />

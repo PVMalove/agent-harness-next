@@ -83,3 +83,93 @@ def test_antigravity_uv_cache_checks_write_file_rule(
     )
     ok_res = runtime_sandbox.check_antigravity_uv_cache(_ctx(repo))
     assert ok_res.status == "ok"
+
+
+def _orchestration_ctx(repo: Path, *, runtime: str = "antigravity", transport: str = "external") -> HealthContext:
+    harness_dir = repo / ".harness"
+    harness_dir.mkdir(parents=True, exist_ok=True)
+    (harness_dir / "orchestration.json").write_text(
+        json.dumps(
+            {
+                "assignment_plans": {
+                    "developer": {
+                        "transport": transport,
+                        "default_runtime": runtime,
+                        "runtimes": {runtime: {"model": "gemini-4-neon-high"}},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    return HealthContext(
+        repo=repo,
+        lock={"capabilities": ["backend-orchestration"]},
+        lock_error=None,
+        online=False,
+    )
+
+
+def test_antigravity_sandbox_warns_for_external_workers_when_sandbox_enabled_or_access_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    home = tmp_path / "home"
+    settings_path = home / ".gemini" / "antigravity-cli" / "settings.json"
+    settings_path.parent.mkdir(parents=True)
+    monkeypatch.setenv("ANTIGRAVITY_CLI_HOME", str(home))
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/agy")
+    ctx = _orchestration_ctx(repo)
+
+    # Terminal sandbox enabled blocks linked worktree writes.
+    settings_path.write_text(
+        json.dumps({"enableTerminalSandbox": True, "allowNonWorkspaceAccess": True}),
+        encoding="utf-8",
+    )
+    res_sandbox = runtime_sandbox.check_antigravity_sandbox(ctx)
+    assert res_sandbox.status == "warn"
+    assert "терминальная песочница" in res_sandbox.message
+    assert res_sandbox.fix is not None
+    assert '"enableTerminalSandbox": false' in res_sandbox.fix.text
+    assert '"allowNonWorkspaceAccess": true' in res_sandbox.fix.text
+    assert "worker_write_probe.py" in res_sandbox.fix.text
+    assert "ANTIGRAVITY_CLI_HOME" in res_sandbox.fix.text
+
+    # Nested sandbox.enabled=true also warns.
+    settings_path.write_text(
+        json.dumps({"sandbox": {"enabled": True}, "allowNonWorkspaceAccess": True}),
+        encoding="utf-8",
+    )
+    res_nested = runtime_sandbox.check_antigravity_sandbox(ctx)
+    assert res_nested.status == "warn"
+
+    # Missing allowNonWorkspaceAccess warns even when terminal sandbox is disabled.
+    settings_path.write_text(
+        json.dumps({"enableTerminalSandbox": False}),
+        encoding="utf-8",
+    )
+    res_no_access = runtime_sandbox.check_antigravity_sandbox(ctx)
+    assert res_no_access.status == "warn"
+    assert "allowNonWorkspaceAccess" in res_no_access.message
+
+    # Explicit disable + allowNonWorkspaceAccess=true passes (even if agentMode=auto is present).
+    settings_path.write_text(
+        json.dumps(
+            {
+                "agentMode": "auto",
+                "enableTerminalSandbox": False,
+                "allowNonWorkspaceAccess": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    res_ok = runtime_sandbox.check_antigravity_sandbox(ctx)
+    assert res_ok.status == "ok"
+    assert "linked worktree" in res_ok.message
+
+    # Non-antigravity orchestration preserves the standard interactive sandbox check.
+    claude_ctx = _orchestration_ctx(repo, runtime="claude", transport="external")
+    settings_path.write_text(json.dumps({"enableTerminalSandbox": True}), encoding="utf-8")
+    assert runtime_sandbox.check_antigravity_sandbox(claude_ctx).status == "ok"
+

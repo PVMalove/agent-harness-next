@@ -468,8 +468,9 @@ class TicketDiffDispatchTests(TicketDiffFixture):
     def test_the_first_developer_plan_selects_the_tests_of_its_expected_files(
         self,
     ) -> None:
-        """Issue #1292: the first developer has no diff yet, so its plan selects from the
-        files batch preflight expects the ticket to change."""
+        """Issue #1617: expected_files must not add speculative tests to the first developer's
+        plan or verification_commands; only static policy stages and committed base..snapshot tests
+        apply, while diff_source keeps the recorded expected_files."""
         self._configure(self._on())
 
         briefs = self._briefs(
@@ -487,14 +488,83 @@ class TicketDiffDispatchTests(TicketDiffFixture):
             },
         )
         self.assertEqual(_stage(plan, "tests")["selection"], "ticket-diff")
-        self.assertEqual(_stage(plan, "tests")["nodeids"], ["services/test_y.py"])
-        self.assertNotIn("not_run_stages", plan)
-        derived = ["make lint", "python -m pytest -q services/test_y.py"]
+        self.assertEqual(_stage(plan, "tests")["nodeids"], [])
+        self.assertEqual(
+            plan["not_run_stages"],
+            [{"stage_id": "tests", "reason": "no-tests-in-diff"}],
+        )
+        derived = ["make lint"]
         self.assertEqual(first["verification_commands"], derived)
         self.assertEqual(first["transition"]["verification_commands"], derived)
         self.assertEqual(
             first["transition"]["verification_plan_sha256"],
             verification_plan.plan_sha256(plan),
+        )
+
+    def test_first_developer_succeeds_when_expected_files_differ_from_actual_diff(
+        self,
+    ) -> None:
+        """Issue #1617: a guessed test in expected_files that never appears in the actual diff
+        does not enter brief.verification_commands, so the first developer reports pass and
+        code-review/qa select the actual test from base..candidate."""
+        self._configure(self._on())
+
+        briefs = self._briefs(
+            "test_actual",
+            "z",
+            expected_files=["services/test_guessed.py", "services/x.py"],
+        )
+
+        first = briefs["first"]
+        self.assertEqual(first["verification_commands"], ["make lint"])
+        self.assertEqual(_stage(first["verification_plan"], "tests")["nodeids"], [])
+        self.assertEqual(
+            first["verification_plan"]["not_run_stages"],
+            [{"stage_id": "tests", "reason": "no-tests-in-diff"}],
+        )
+        for name in ("clean_review", "qa"):
+            with self.subTest(brief=name):
+                self.assertEqual(
+                    _stage(briefs[name]["verification_plan"], "tests")["nodeids"],
+                    ["services/test_actual.py"],
+                )
+                self.assertEqual(
+                    briefs[name]["verification_commands"],
+                    ["make lint", "python -m pytest -q services/test_actual.py"],
+                )
+
+    def test_first_developer_plan_keeps_committed_tests_but_skips_expected_files(
+        self,
+    ) -> None:
+        """Issue #1617: when base != snapshot, committed tests in base..snapshot remain in the
+        first developer's plan, while speculative tests from expected_files are ignored."""
+        self._configure(self._on())
+        fx = self.fx
+        batch_id = fx._create_batch(
+            integration_ref=self.integration_ref,
+            expected_files=["services/test_guessed.py", "services/x.py"],
+        )["batch_id"]
+        fx._accepted_architect(batch_id)
+        candidate, _changed = fx._developer_commit("test_existing")
+
+        plan = verification_plan.build_expected_plan(
+            fx.repo,
+            self._on(),
+            base=fx._batch_record(batch_id)["base_commit"],
+            snapshot=candidate,
+            expected_files=["services/test_guessed.py", "services/x.py"],
+        )
+
+        self.assertEqual(
+            _stage(plan, "tests")["nodeids"], ["services/test_existing.py"]
+        )
+        self.assertNotIn("not_run_stages", plan)
+        self.assertEqual(
+            plan["diff_source"],
+            {
+                "kind": "expected_files",
+                "expected_files": ["services/test_guessed.py", "services/x.py"],
+            },
         )
 
     def test_a_first_developer_of_skill_files_runs_no_pytest_and_says_why(

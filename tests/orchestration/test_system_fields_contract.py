@@ -270,6 +270,7 @@ def test_the_defaults_and_groups_of_the_inventory() -> None:
         "repo_map.tier": "full",
         "context_package.role": "shared",
         "batch.required_gate": "none",
+        "batch.bugfix_qa_scope": "ticket-impact",
         "qa_lane.owner_kind": "dispatch",
         "hook.profile": "standard",
     }
@@ -654,6 +655,10 @@ BINDINGS: dict[str, dict[str, Iterable[str]]] = {
         ],
     },
     "batch.state": {"BatchState": constants.BatchState},
+    "batch.kind": {"BATCH_KINDS": constants.BATCH_KINDS},
+    "batch.bugfix_stage": {"BugfixStage": constants.BugfixStage},
+    "batch.bugfix_qa_scope": {"BUGFIX_QA_SCOPES": constants.BUGFIX_QA_SCOPES},
+    "batch.bugfix_stage_move": {"BUGFIX_STAGE_MOVES": constants.BUGFIX_STAGE_MOVES},
     "batch.next_action": {
         "NEXT_ACTION_DISPATCH_ROLE keys | ACCEPT_NEXT_STEP actions": {
             *constants.NEXT_ACTION_DISPATCH_ROLE,
@@ -932,6 +937,9 @@ CLI_BINDINGS: dict[CommandOption, tuple[str, str]] = {
         EQUAL,
     ),
     (("batch", "create"), "--required-gate"): ("batch.required_gate", EQUAL),
+    (("batch", "create"), "--kind"): ("batch.kind", EQUAL),
+    (("batch", "preflight"), "--kind"): ("batch.kind", EQUAL),
+    (("batch", "create"), "--qa-scope"): ("batch.bugfix_qa_scope", EQUAL),
     (("batch", "create"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "preflight"), "--writer-role"): ("pipeline.role", SUBSET),
     (("batch", "list"), "--state"): ("batch.state", EQUAL),

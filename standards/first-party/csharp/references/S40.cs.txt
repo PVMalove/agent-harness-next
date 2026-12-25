@@ -1,0 +1,8 @@
+using System.Diagnostics;
+var counters = new ProcessStartInfo("dotnet-counters");
+foreach (var arg in new[] { "collect", "--process-id", args[0], "--counters", "System.Runtime",
+                           "--duration", "00:02:00", "--output", "runtime.csv", "--format", "csv" })
+    counters.ArgumentList.Add(arg);
+using var capture = Process.Start(counters) ?? throw new InvalidOperationException();
+await capture.WaitForExitAsync();
+return capture.ExitCode;

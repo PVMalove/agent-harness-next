@@ -14,11 +14,15 @@
 
 ## PR дочернего тикета
 
-1. Целевая ветка берётся из `## Integration Branch` тикета или строки `**Integration branch:**`
-   локального тикета, иначе это `base_branch`. Из тикета берётся и его единственная метка `type::*`:
+1. Целевая ветка — это `--target <ветка>`, если флаг задан; иначе цель bugfix batch тикета,
+   который вёл `/fix-bug`; иначе `## Integration Branch` тикета или строка `**Integration branch:**`
+   локального тикета, а без них — `base_branch`. Если `--target` расходится с целью bugfix batch,
+   навык останавливается. Цель `release/*` допустима только для тикета `type::hotfix`, а тикет
+   `type::bug` из bugfix batch уходит только в `integration/*`. Из тикета берётся и его единственная метка `type::*`:
    если её нет или их несколько, навык останавливается и спрашивает тип, а не выводит его из заголовка
    или diff.
-2. Ветка должна быть чистой, соответствовать `branch_pattern` и совпадать со своей upstream-веткой.
+2. Ветка должна быть чистой, соответствовать `branch_pattern`, не быть веткой `release/*` и совпадать
+   со своей upstream-веткой.
    Если песочница закрыла `.git/config` на запись, `git push -u` не записывает upstream; тогда навык
    сверяет `HEAD` с SHA из `git ls-remote origin refs/heads/<ветка>`. По той же причине PR на GitHub
    открывается с явным `--head <ветка>`, а MR на GitLab — запросом
@@ -42,7 +46,8 @@
    `integration collect-ci` или запускает `integration local-qa`. При включённом
    `verification_plan_policy.ticket_diff_selection` PR тикета в `integration/*` подтверждается
    прогоном своего diff (`ticket-diff`, CI `verify-light`), а причина `light_check` никогда не
-   подтверждает пару `full`.
+   подтверждает пару `full`. Пару тикета bugfix в `integration/*` или `release/*` подтверждает
+   evidence `ticket-impact` его batch, а пару в `base_branch` — только `full`.
 
 ## После merge
 

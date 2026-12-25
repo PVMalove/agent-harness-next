@@ -32,7 +32,7 @@ def test_the_reply_of_the_real_registry_validates_and_fits_one_frame(tmp_path: P
 
     model = REPLIES.validate_python(reply)
     assert isinstance(model, FeaturesSnapshotReply)
-    assert len(model.features) == 26
+    assert len(model.features) == 29
     assert reply["cached"] is False and "snapshot_id" not in reply
     assert set(cast(dict[str, str], reply["config_digests"])) == {
         "project.json",

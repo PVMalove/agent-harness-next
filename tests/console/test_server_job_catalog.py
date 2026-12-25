@@ -140,6 +140,8 @@ def test_every_section_lists_only_kernel_catalog_entries(tmp_path: Path) -> None
     assert [c["command_id"] for c in listed["diagnostics"]] == [
         "diagnostics-fix",
         "diagnostics-online-fix",
+        "diagnostics-fix-check",
+        "diagnostics-online-fix-check",
     ]
     every = {str(c["command_id"]) for commands in listed.values() for c in commands}
     # Decisions have their own catalog; they are not offered as general section commands.

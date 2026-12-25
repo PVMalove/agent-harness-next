@@ -1,0 +1,10 @@
+public sealed class SearchBudget
+{
+    private readonly SemaphoreSlim slots = new(8, 8);
+    public async Task<IResult> Read(Func<CancellationToken, Task<IResult>> read, CancellationToken ct)
+    {
+        if (!await slots.WaitAsync(0, ct)) return Results.StatusCode(503);
+        try { return await read(ct); }
+        finally { slots.Release(); }
+    }
+}

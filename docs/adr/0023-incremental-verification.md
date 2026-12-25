@@ -216,6 +216,23 @@ developer теперь тоже получает план `ticket-diff`. Сво�
   они проходят тот же путь с diff-прогоном, а PR в `master` ждёт зелёного полного прогона.
   Автоматического создания fix-тикетов нет.
 
+### Поправка 2026-12-17 (ADR 0052): выбор `ticket-impact` для batch bugfix
+
+Поправка добавляет четвёртый выбор для batch bugfix ([ADR 0052](0052-bugfix-route.md)). Разделы 5–7
+и поправка #938 для остальных batch не меняются.
+
+- **Выбор.** `ticket-impact` — объединение тестов diff тикета (как `ticket-diff`) и `related_tests`
+  из `ImpactSet` (как `focused`). Любая причина `unknown` расширяет выбор до `full`, как в разделе 1.
+  Batch bugfix получает `ticket-impact` для developer-retry, code-review и QA, если его цель —
+  `integration/*`, а человек не задал полный прогон. Флаг `ticket_diff_selection` на этот выбор не
+  влияет.
+- **Раздел 5 (полный gate).** Пару batch bugfix в `integration/*` подтверждают стадии
+  `ticket-impact`. Строгость выборов пары упорядочена: `full` > `ticket-impact` > `ticket-diff`.
+  Запись пары с более слабым выбором не подтверждает более строгое требование. Пару в ветку по
+  умолчанию по-прежнему подтверждает только `full`, в том числе для hotfix.
+- **CI.** Задание `verify-light` гоняет только тесты diff и пару с требованием `ticket-impact` не
+  подтверждает; её подтверждает локальный QA batch или полный CI.
+
 ## Операционные последствия
 
 - **Approval.** `verification_plan_sha256` и `verification_commands` закрепляются при approval;

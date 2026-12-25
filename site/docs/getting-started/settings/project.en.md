@@ -163,8 +163,8 @@ Tables have two columns: the field and its contract — type, constraints, effec
 where useful. A path such as `test_runner.database.ready_command` names a nested field; `[]`
 denotes an array element.
 
-The schema declares no `default` values. Values in the complete example and installer template
-are chosen settings, not universal defaults. Behavior when optional fields are absent is
+The schema declares `default` values only for the `standards_rag` fields. Values in the complete
+example and installer template are chosen settings, not universal defaults. Behavior when optional fields are absent is
 described separately.
 
 ## Top-level fields
@@ -187,6 +187,7 @@ described separately.
 | `story_points` | Optional scoring scale and routing thresholds object. The four threshold and scale fields are required when present; `hours` is optional. Without it, story-point routing is not configured. |
 | `memory` | Optional object containing only the required `memory.enabled` field. Without the object, memory is off. |
 | `memory_policy` | Optional object selecting sources, redaction rules, and the memory budget. All six fields are required when present. |
+| `standards_rag` | Optional object with settings for local hybrid RAG search over engineering standards and its evaluation thresholds. Every nested field is optional. |
 
 `shell: bash` runs each QA command through `bash -lc`; `shell: powershell` uses
 `powershell -NoProfile -NonInteractive -Command`. Select the appropriate shell explicitly on
@@ -323,6 +324,20 @@ source is indexed as usual. `harness memory build` and `harness memory rebuild` 
 types in the `skipped_source_types` field and on stderr, and `harness health` names them in the
 `memory.index` check. If the selector is damaged or has an unsupported version, `memory.index`
 states why the index cannot be built.
+
+## Standards search: standards_rag
+
+Every field is optional; the schema and validator reject other keys inside the object.
+
+| Field | Contract |
+| --- | --- |
+| `standards_rag.enabled` | Boolean: `true` or `false`, default `true`. Enables local hybrid RAG search over engineering standards. |
+| `standards_rag.top_k` | Integer from 1, default `5`: maximum number of standards chunks returned per search query. |
+| `standards_rag.min_recall_at_5` | Number from 0 to 1, default `0.75`: minimum Recall@5 when `harness standards eval` evaluates search. |
+| `standards_rag.max_noise_ratio` | Number from 0 to 1, default `0.5`: maximum allowed share of irrelevant results in the same evaluation. |
+
+`harness standards eval` takes its thresholds from the `--min-recall` and `--max-noise` flags, which
+have the same defaults. See the [standards library guide](../../guides/standards-library.md).
 
 ## Complete example
 

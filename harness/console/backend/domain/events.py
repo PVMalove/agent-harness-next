@@ -29,6 +29,8 @@ class BatchFacts:
     # When the batch was created (`batch.created_at`); "" when the record has none. It never
     # changes, so it gives no event.
     created_at: str = ""
+    # dispatch_id -> recorded coordinator decision (`accept`, `retry`, ...) from each batch entry.
+    dispatch_decisions: Mapping[str, str] = field(default_factory=dict)
 
 
 def stop_key(stop: Record | None) -> str:
@@ -62,6 +64,7 @@ def compact(observation: Observation) -> View:
                 "branch": batch.branch,
                 "created_at": batch.created_at,
                 "dispatches": [list(entry) for entry in batch.dispatches],
+                "dispatch_decisions": dict(batch.dispatch_decisions),
                 "decisions": len(batch.decisions),
                 "auto_decisions": len(batch.auto_decisions),
                 "auto_stop": stop_key(batch.auto_stop),

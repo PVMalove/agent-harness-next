@@ -8,13 +8,12 @@
    reset. On a desktop window the page fits the window: the lists and the open tab scroll inside
    their islands. Marking a batch for deletion runs `batch-mark-delete` through the command panel
    with the server's confirmation. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { DecisionPanel } from "../decisions/DecisionPanel";
-import { Loading, PageHeader, PipeTabs } from "../ds";
-import { Icon } from "../icons";
+import { Loading, PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
 import { useScreen } from "../screens/useScreen";
 import { ActivityStats, ActivityTimeline } from "../steps/ActivityViews";
@@ -63,6 +62,22 @@ export function AgentActivity() {
   useEffect(() => {
     if (selectedGone) setFilter((current) => ({ ...current, dispatch: null }));
   }, [selectedGone]);
+  // Refresh the ledger snapshot when a roster transition updates dispatch states or decisions.
+  const rosterSig = live.dispatches.map((entry) => `${entry.dispatch_id}:${entry.state}:${entry.decision ?? ""}:${entry.batch_state}`).join("|");
+  const prevRosterSigRef = useRef<string | null>(null);
+  const ledgerSettled = ledger.data !== null || ledger.error !== null;
+  const refreshLedger = ledger.refresh;
+  useEffect(() => {
+    if (live.orchestration === null) return;
+    if (prevRosterSigRef.current === null) {
+      prevRosterSigRef.current = rosterSig;
+      return;
+    }
+    if (prevRosterSigRef.current !== rosterSig) {
+      prevRosterSigRef.current = rosterSig;
+      if (ledgerSettled) refreshLedger(true);
+    }
+  }, [live.orchestration, rosterSig, ledgerSettled, refreshLedger]);
   const onCommits = useCallback((data: BatchCommits) => {
     setCommits((current) => {
       const next = { ...current };
@@ -97,7 +112,9 @@ export function AgentActivity() {
     setNotice(markDeleteNotice(job, request?.values.batch ?? "", t));
     ledger.refresh(true);
   };
-  const prState = session ? (ledger.data?.ledger.batches.find((item) => item.batch_id === session.batch_id)?.pr_state ?? null) : null;
+  const batchEntry = session ? (ledger.data?.ledger.batches.find((item) => item.batch_id === session.batch_id) ?? null) : null;
+  const prState = batchEntry?.pr_state ?? null;
+  const prUrl = batchEntry?.pr_url ?? "";
   const tabs = [
     { id: "overview", label: tabLabel("Обзор") },
     { id: "timeline", label: t("Таймлайн") },
@@ -111,16 +128,19 @@ export function AgentActivity() {
         actions={
           <>
             <PipeTabs id="work" label={section("Ход работы")} value={tab} onChange={(id) => setTab(id as Tab)} tabs={tabs} />
-            <button className="ds-btn" id="work-refresh" type="button" onClick={refresh}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}
-            </button>
+            <RefreshButton className="ds-btn" id="work-refresh" loading={ledger.loading || rosterLoading} onClick={refresh}>
+              {" "}{t("Обновить")}
+            </RefreshButton>
           </>
         }
       />
       {live.error ? (
         <div className="ds-alert ds-alert-err" role="alert" data-code={live.error}>
           <div>
-            <b>{t("Поток шагов не получен: {code}", { code: live.error })}</b>
+            <b>
+              {t("Поток шагов не получен: {code}", { code: live.error })}
+              {live.errorMessage ? ` (${live.errorMessage})` : ""}
+            </b>
             <p>{t("Консоль переподключится сама; если ошибка повторяется, откройте Диагностику.")}</p>
           </div>
         </div>
@@ -174,6 +194,7 @@ export function AgentActivity() {
                 session={session}
                 dispatches={live.dispatches}
                 prState={prState}
+                prUrl={prUrl}
                 now={now}
                 reload={reload}
                 onCommits={onCommits}

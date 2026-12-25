@@ -38,6 +38,7 @@ def test_run_wires_every_registered_group(tmp_path: Path) -> None:
         "directories",
         "repo_map",
         "memory",
+        "standards",
         "environment",
         "hooks",
         "tracker",
@@ -232,3 +233,80 @@ def test_a_crashing_fix_action_keeps_the_check_result_and_the_run_continues(
     assert "test.before" in report.fix_errors[0]
     assert "OSError" in report.fix_errors[0]
     assert "read-only" in report.fix_errors[0]
+
+
+def test_fix_checks_runs_only_targeted_fixer_and_sets_auto_fixable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Targeted fix runs only requested checks and marks auto_fixable on every result."""
+    ran: list[str] = []
+
+    def make_check(check_id: str) -> registry.CheckFn:
+        def _check(_context: HealthContext) -> CheckResult:
+            return CheckResult(
+                id=check_id,
+                group="test",
+                status="ok" if check_id in ran else "fail",
+                message="m",
+            )
+
+        return _check
+
+    def make_fix(check_id: str) -> registry.FixFn:
+        def _fix(_context: HealthContext, _result: CheckResult) -> str | None:
+            ran.append(check_id)
+            return f"fixed:{check_id}"
+
+        return _fix
+
+    monkeypatch.setattr(
+        registry,
+        "REGISTRY",
+        [
+            ("test.one", make_check("test.one")),
+            ("test.two", make_check("test.two")),
+            ("test.manual", make_check("test.manual")),
+        ],
+    )
+    monkeypatch.setattr(
+        registry,
+        "FIXERS",
+        {"test.one": make_fix("test.one"), "test.two": make_fix("test.two")},
+    )
+    monkeypatch.setattr(registry, "ONLINE_FIXERS", frozenset())
+
+    report = registry.run(tmp_path, fix=True, fix_checks={"test.one"})
+
+    assert ran == ["test.one"]
+    assert report.fixes_applied == ["fixed:test.one"]
+    by_id = {c.id: c for c in report.checks}
+    assert by_id["test.one"].status == "ok" and by_id["test.one"].auto_fixable is True
+    assert by_id["test.two"].status == "fail" and by_id["test.two"].auto_fixable is True
+    assert (
+        by_id["test.manual"].status == "fail"
+        and by_id["test.manual"].auto_fixable is False
+    )
+
+
+def test_online_fixer_is_skipped_when_online_is_false(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An online fixer never runs during an offline health --fix call."""
+    ran: list[str] = []
+
+    def _fix(_context: HealthContext, _result: CheckResult) -> str | None:
+        ran.append("online")
+        return "fixed:online"
+
+    monkeypatch.setattr(registry, "REGISTRY", [("tracker.labels", _ok("tracker.labels"))])
+    monkeypatch.setattr(registry, "FIXERS", {"tracker.labels": _fix})
+    monkeypatch.setattr(registry, "ONLINE_FIXERS", frozenset({"tracker.labels"}))
+
+    offline_report = registry.run(tmp_path, online=False, fix=True)
+    assert ran == []
+    assert offline_report.checks[0].auto_fixable is True
+
+    online_report = registry.run(tmp_path, online=True, fix=True)
+    assert ran == ["online"]
+    assert online_report.fixes_applied == ["fixed:online"]
+

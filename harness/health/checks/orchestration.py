@@ -29,6 +29,7 @@ from pathlib import Path
 from harness.configuration import read_config_json
 from harness.errors import INTERNAL_INVARIANT_REMEDY, HarnessError
 
+from .. import runtime_build
 from ..context import HealthContext
 from ..model import CheckResult, Fix, JsonObject
 from ..tree_usage import measure as measure_tree
@@ -236,6 +237,67 @@ def check_runtime(context: HealthContext) -> CheckResult:
             f"runtime работает: pid={reply.result.get('pid', '?')} "
             f"server_version={reply.hello.get('server_version', '?')} протокол={version}"
         ),
+    )
+
+
+def check_runtime_build(context: HealthContext) -> CheckResult:
+    """Whether the release build of `native/harness-runtime` is present and fresh (#1524).
+
+    Uses the exact same rule as `.claude/hooks/runtime_autostart.py` via `runtime_build.binary`.
+    Repositories without `native/harness-runtime` never receive a false warning.
+    """
+    check_id = "orchestration.runtime_build"
+    has_workspace = (context.repo / runtime_build.WORKSPACE / "Cargo.toml").is_file()
+    if not context.orchestration_enabled() and not has_workspace:
+        return _skipped(check_id, context)
+    kind, path = runtime_build.binary(context.repo)
+    if kind == "source":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="ok",
+            message=f"release-сборка harness-runtime актуальна ({path})",
+        )
+    if kind == "stale":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="warn",
+            message=(
+                f"release-сборка harness-runtime устарела ({path}): исходники новее бинарника "
+                "или отсутствует dep-info; хук runtime-autostart откажется её запускать"
+            ),
+            fix=Fix(
+                text="пересоберите release-сборку harness-runtime",
+                command=runtime_build.BUILD,
+            ),
+        )
+    if kind == "unbuilt":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="warn",
+            message=f"release-бинарник harness-runtime не собран ({path})",
+            fix=Fix(
+                text="соберите release-сборку harness-runtime",
+                command=runtime_build.BUILD,
+            ),
+        )
+    if kind == "path":
+        return CheckResult(
+            id=check_id,
+            group="orchestration",
+            status="skipped",
+            message=(
+                "workspace native/harness-runtime отсутствует; используется установленный "
+                f"бинарник из PATH ({path})"
+            ),
+        )
+    return CheckResult(
+        id=check_id,
+        group="orchestration",
+        status="skipped",
+        message="workspace native/harness-runtime отсутствует: проверка свежести сборки не применяется",
     )
 
 

@@ -223,6 +223,22 @@ def test_health_fixes_are_a_confirmed_server_job_read_back_as_the_report(
     assert client.calls == [("job", key, {}, True)]
 
 
+@pytest.mark.parametrize("online", [False, True])
+def test_targeted_health_fix_passes_check_id(
+    online: bool, no_local_health: None
+) -> None:
+    from harness.console.tui.server_api import apply_health_fixes
+
+    client = FakeClient()
+    client.job = JobResult("completed", 0, _report_json(["files.skill_registry"]), "", False, None)
+    report = apply_health_fixes(
+        client, online=online, check_id="files.skill_registry"  # type: ignore[arg-type]
+    )
+    assert report.fixes_applied == ["files.skill_registry"]
+    key = "diagnostics-online-fix-check" if online else "diagnostics-fix-check"
+    assert client.calls == [("job", key, {"check_id": "files.skill_registry"}, True)]
+
+
 @pytest.mark.parametrize(
     "job",
     [

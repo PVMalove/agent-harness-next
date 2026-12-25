@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Reviews the changes since a fixed point (commit, branch, tag, or a PR's target) against this repo's coding standards and the originating issue's acceptance criteria, in two parallel sub-agents. Use when asked to review a branch, a PR, or work in progress; reports findings only, never edits code (use /qa-gate for checks).
+description: Reviews changes since a fixed point against coding standards and the issue's acceptance criteria in two parallel sub-agents. Use when asked to review a branch, PR, or WIP; reports findings only, never edits code (use /qa-gate for checks).
 ---
 
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies. Never edit code;
@@ -11,10 +11,7 @@ report findings only.
 
 Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
 
-This workflow is runtime-neutral: use the existing manually configured review mechanism. It
-must not launch a runtime-specific adapter, choose a provider or model, or change the reviewed
-branch. Write both sub-agent briefs and the aggregated report in the
-`language` from `.harness/project.json` (default `ru`), whatever the prompt's language.
+This workflow is runtime-neutral: use the existing manually configured review mechanism. It must not launch a runtime-specific adapter, choose a provider or model, or change the reviewed branch. Write both sub-agent briefs and the aggregated report in the `language` from `.harness/project.json` (default `ru`), whatever the prompt's language.
 
 The issue tracker should have been provided to you. If `.harness/instructions/issue-tracker.md` is missing, tell the user to run `harness update`, which seeds it from the harness templates. On GitLab, every `glab` command takes `-R <project-url>`; `<project-url>` and the other GitLab placeholders (`<host>`, `<project-id>`) are defined in `.harness/instructions/issue-tracker.md` → GitLab → Conventions.
 
@@ -49,7 +46,11 @@ what counts as scope creep; pass them to the Spec axis.
 
 ### 3. Identify the standards sources
 
-Anything in the repo that documents how code should be written, such as `CODING_STANDARDS.md` or `CONTRIBUTING.md`.
+Use the active standards library first; if it is absent, fall back to anything in the repo that documents how code should be written, such as `CODING_STANDARDS.md` or `CONTRIBUTING.md`.
+
+**Engineering standards**
+
+In a dispatch, use Context Package standards first. Ask the coordinator for missing evidence within package boundaries. Otherwise use `.harness/standards/INDEX.md` and filtered `harness standards search` with local overrides. If the library is absent, follow project rules and retain the smell baseline. Keep historical memory separate. Apply C06 (`C06-standards-review-checklist.md`) and C09 (`C09-observability-checklist.md`) on the Standards axis only, separate from Spec. Treat theory-only as a warning only. Stay read-only. Never rebuild the index.
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** — a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Read `references/smell-baseline.md` before launching the Standards axis: it states how the baseline yields to the repo's standards. Like any standard here, skip anything tooling already enforces.
 
@@ -60,6 +61,7 @@ Launch the `code-review-standards` and `code-review-spec` subagents defined in `
 **`code-review-standards` prompt** — include:
 
 - The full diff command and commit list.
+- Applicable C06 (`C06-standards-review-checklist.md`) and C09 (`C09-observability-checklist.md`) rules and their effective sources from step 3.
 - The list of standards-source files you found in step 3, **plus `references/smell-baseline.md`** pasted in full — the sub-agent has no other access to it.
 
 **`code-review-spec` prompt** — include:

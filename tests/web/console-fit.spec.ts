@@ -1,6 +1,6 @@
 /* Window fit of the screens moved to the design system v3: Help (7 tabs), Harness (5) and Repo Map
    (3) of #1091, Diagnostics (Функции, Проверки), Update (the file tabs Изменения, Seed, Миграция store),
-   Project (Проекты, Установка и состав), Settings (5 tabs, the JSON file tabs), Orchestration (6 tabs),
+   Project (Проекты, Установка и состав), Settings (6 tabs, the JSON file tabs), Orchestration (6 tabs),
    Reports and Publication (3, one screen) at five window sizes. Every other tab list on the screen is
    walked in each of these tabs too: the feature detail (Готовность / Конфигурация / Связи) of
    Diagnostics. In every tab the page does not
@@ -74,7 +74,7 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["diagnostics", 2],
   ["update-harness", 3],
   ["open-project", 2],
-  ["configuration", 5],
+  ["configuration", 6],
   ["orchestration", 5],
   ["reports", 3],
   ["publish", 3],

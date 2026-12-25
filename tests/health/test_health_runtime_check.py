@@ -131,6 +131,7 @@ def test_health_probes_unavailable_runtime_once_across_all_orchestration_checks(
         check_id: fn(context)
         for check_id, fn in (
             ("orchestration.runtime", checks.check_runtime),
+            ("orchestration.runtime_build", checks.check_runtime_build),
             ("orchestration.ledger_summary", checks.check_ledger_summary),
             ("orchestration.unfinished_batches", checks.check_unfinished_batches),
             ("orchestration.blocked_batches", checks.check_blocked_batches),

@@ -62,6 +62,7 @@ SHELL_TOKENS = {
 # One colour per worker role, so a role reads the same on the dashboard and in the worker view.
 ROLE_COLORS = {
     "architect": "#B79CED",
+    "diagnostician": "#C98AC4",
     "developer": "#E58A6A",
     "code-review": "#E5A04B",
     "qa": "#6FB7C9",

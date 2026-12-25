@@ -119,6 +119,7 @@ def test_every_screen_request_round_trips_through_the_websocket_route(
             orchestration = await _read(socket, {"type": "orchestration.snapshot"})
             assert isinstance(orchestration, dict)
             assert orchestration["lock"] == {"lock": {"locked": False}, "error": None}
+            assert orchestration["bugfix"] == {"batches": [], "unavailable": ""}
             recovery = await _read(
                 socket, {"type": "recovery.snapshot", "batch": "b-1"}
             )
@@ -438,8 +439,42 @@ def test_the_job_service_builds_the_repo_map_of_the_given_commit(tmp_path: Path)
         script = Path(ran[0][2])
         assert ran[0][1] == "-B" and script.is_absolute() and script.is_file()
         assert (script.parent.name, script.name) == ("repo_map", "repo_map.py")
-        assert ran[0][3:] == ["--repo", str(tmp_path), "--commit", HEAD]
+        assert ran[0][3:] == ["--repo", str(tmp_path), "--commit", HEAD, "--no-cache"]
         assert not REPO_MAP_BUILD.read_only and not REPO_MAP_BUILD.needs_confirmation
+
+    asyncio.run(scenario())
+
+
+def test_screen_service_drops_repo_map_cache_after_rebuild(tmp_path: Path) -> None:
+    from harness.console.backend.application.screens import ScreenService
+
+    calls = 0
+
+    def collect(_repo: Path) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return {"calls": calls}
+
+    service = ScreenService(
+        tmp_path,
+        ttl=60.0,
+        clock=lambda: 0.0,
+        ledger=lambda _r: None,  # type: ignore[arg-type]
+        ledger_online=lambda _r: None,  # type: ignore[arg-type]
+        lock=lambda _r: None,  # type: ignore[arg-type]
+        recovery=None,  # type: ignore[arg-type]
+        route=None,  # type: ignore[arg-type]
+        repo_map=collect,
+    )
+
+    async def scenario() -> None:
+        first = await service.repo_map()
+        assert not first.cached and calls == 1
+        second = await service.repo_map()
+        assert second.cached and calls == 1
+        service.job_finished("repo-map-build")
+        third = await service.repo_map()
+        assert not third.cached and calls == 2
 
     asyncio.run(scenario())
 
@@ -683,5 +718,65 @@ def test_the_widest_cached_map_reaches_the_terminal_console_in_pages_below_the_m
             assert len(sizes) > 2
             assert max(sizes) < MESSAGE_LIMIT
             assert RepoMapFacts.from_payload(json.loads(text)) == wide
+
+    asyncio.run(scenario())
+
+
+def test_report_refreshes_stale_cached_ledger_when_dispatch_just_reported(
+    tmp_path: Path,
+) -> None:
+    from harness.console.kernel.reports import LedgerView, ReportEntry, StageEntry
+
+    class LateReportFacts(Facts):
+        def ledger(self, repo: Path, /) -> LedgerView:
+            view = super().ledger(repo)
+            if self.calls.get("ledger", 0) >= 2:
+                entry = ReportEntry(
+                    "d-late",
+                    "b-1",
+                    "#1",
+                    "qa",
+                    "completed",
+                    "2026-12-25T10:00:00+00:00",
+                    {"role": "qa", "outcome": "completed", "output": "fresh"},
+                )
+                view.reports.append(entry)
+                view.stages.append(
+                    StageEntry(
+                        "d-late",
+                        "b-1",
+                        "#1",
+                        "qa",
+                        "reported",
+                        "2026-12-25T10:00:00+00:00",
+                        entry,
+                    )
+                )
+            else:
+                view.stages.append(
+                    StageEntry(
+                        "d-late",
+                        "b-1",
+                        "#1",
+                        "qa",
+                        "working",
+                        "2026-12-25T09:59:00+00:00",
+                        None,
+                    )
+                )
+            return view
+
+    facts = LateReportFacts()
+    runtime = _runtime(tmp_path, facts)
+
+    async def scenario() -> None:
+        async with AsgiWebSocket(create_app(runtime), PORT, TOKEN) as socket:
+            await _read(socket, {"type": "reports.snapshot"})
+            assert facts.calls["ledger"] == 1
+            body = await _read(
+                socket, {"type": "reports.report", "dispatch_id": "d-late"}
+            )
+            assert body == {"role": "qa", "outcome": "completed", "output": "fresh"}
+            assert facts.calls["ledger"] == 2
 
     asyncio.run(scenario())

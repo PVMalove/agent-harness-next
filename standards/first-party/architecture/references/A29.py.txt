@@ -1,0 +1,5 @@
+def deliver(client, job):
+    try:
+        return client.submit(job.body, key=job.id, timeout=2)
+    except TimeoutError:
+        return PendingReconciliation(job.id)

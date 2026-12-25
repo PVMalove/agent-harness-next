@@ -58,6 +58,45 @@ ANTIGRAVITY_TO_HARNESS_TOOL: dict[str, str] = {
 }
 
 
+def _format_tool_summary(tool_call: JsonObject, tool_name: str) -> str:
+    tool_input = _extract_tool_input(tool_call)
+    for key in ("CommandLine", "command", "cmd"):
+        val = tool_input.get(key)
+        if isinstance(val, str) and val.strip():
+            return redact_visible(val.strip())[:240]
+    for key in ("Path", "file_path", "path", "TargetFile"):
+        val = tool_input.get(key)
+        if isinstance(val, str) and val.strip():
+            return redact_visible(val.strip())[:240]
+    for key in ("Query", "Pattern", "query", "pattern"):
+        val = tool_input.get(key)
+        if isinstance(val, str) and val.strip():
+            return redact_visible(val.strip())[:240]
+    title = tool_call.get("title")
+    if isinstance(title, str) and title.strip() and title.strip() != tool_name:
+        return redact_visible(title.strip())[:240]
+    return ""
+
+
+def _extract_tool_output(update: JsonObject) -> str:
+    raw_output = update.get("rawOutput")
+    text = ""
+    if isinstance(raw_output, str):
+        text = raw_output
+    elif isinstance(raw_output, dict):
+        for key in ("output", "stdout", "stderr", "content", "text", "error"):
+            val = raw_output.get(key)
+            if isinstance(val, str) and val.strip():
+                text = val
+                break
+        if not text and isinstance(raw_output.get("exit_code"), int):
+            text = f"exit_code={raw_output['exit_code']}"
+    if not text:
+        text = _extract_text(update.get("content"))
+    text = text.strip()
+    return redact_visible(text)[:1200] if text else ""
+
+
 def _normalize_tool_name(tool_call: JsonObject) -> str:
     raw_name = tool_call.get("name")
     if isinstance(raw_name, str) and raw_name.strip():
@@ -261,6 +300,8 @@ def _stream_runtime(
             process.terminate()
 
     threading.Thread(target=initialization_watchdog, daemon=True).start()
+    pending_tools: dict[str, tuple[str, str]] = {}
+    last_output_chunks: list[str] = []
     try:
         while raw := stdout.readline(1048576):
             try:
@@ -281,21 +322,67 @@ def _stream_runtime(
                 if update_type == "agent_message_chunk":
                     text = _extract_text(update.get("content"))
                     if text:
+                        last_output_chunks.append(text)
                         publish({"kind": "output", "text": redact_visible(text)})
                 elif update_type == "tool_call":
+                    last_output_chunks.clear()
                     tool_name = _normalize_tool_name(update)
                     if tool_name:
-                        publish({"kind": "tool", "text": redact_visible(tool_name)})
+                        call_id = update.get("toolCallId")
+                        summary = _format_tool_summary(update, tool_name)
+                        if isinstance(call_id, str) and call_id:
+                            pending_tools[call_id] = (tool_name, summary)
+                        publish(
+                            {
+                                "kind": "tool",
+                                "text": redact_visible(
+                                    f"{tool_name}: {summary}" if summary else tool_name
+                                ),
+                            }
+                        )
                 elif update_type == "tool_call_update":
                     status = update.get("status")
                     if isinstance(status, str) and status in ("completed", "failed"):
+                        last_output_chunks.clear()
+                        call_id = update.get("toolCallId")
+                        remembered_name, remembered_summary = (
+                            pending_tools.pop(call_id, ("", ""))
+                            if isinstance(call_id, str) and call_id
+                            else ("", "")
+                        )
                         tool_name = _normalize_tool_name(update)
+                        if tool_name == "unknown" and remembered_name:
+                            tool_name = remembered_name
+                        out = _extract_tool_output(update)
                         publish(
                             {
                                 "kind": "tool-result",
-                                "text": redact_visible(f"{tool_name}: {status}"),
+                                "text": out
+                                if out
+                                else redact_visible(f"{tool_name}: {status}"),
                             }
                         )
+                        if tool_name == "Bash" and remembered_summary:
+                            if (
+                                "coordinator.py" in remembered_summary
+                                and "report submit" in remembered_summary
+                            ):
+                                publish(
+                                    {
+                                        "kind": "report-submit",
+                                        "text": redact_visible(
+                                            f"report submit ({status})"
+                                        ),
+                                    }
+                                )
+                            elif "test_summary.py" in remembered_summary:
+                                first = out.splitlines()[0] if out else f"check ({status})"
+                                publish(
+                                    {
+                                        "kind": "check-result",
+                                        "text": redact_visible(first)[:240],
+                                    }
+                                )
                 continue
 
             if method == "session/request_permission" and "id" in value:
@@ -430,8 +517,14 @@ def _stream_runtime(
                     else "completed"
                 )
                 ok = "error" not in value and label in ("end_turn", "completed")
+                final_text = redact_visible("".join(last_output_chunks).strip())
                 publish(
-                    {"kind": "result" if ok else "error", "text": f"Turn {label}"}
+                    {
+                        "kind": "result" if ok else "error",
+                        "text": (final_text or "Completed")
+                        if ok
+                        else f"Turn {label}",
+                    }
                 )
                 with write_lock:
                     stdin.close()

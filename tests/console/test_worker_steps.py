@@ -18,6 +18,7 @@ from harness.console.backend.domain.worker_steps import (
     StepsPage,
     WorkerFacts,
     page_from_reading,
+    in_process,
     select_source,
     valid_dispatch_id,
 )
@@ -82,6 +83,14 @@ def test_foreign_receipt_and_in_process_transport_select_no_log() -> None:
 
     assert select_source(_facts(status={"adapter_receipt": foreign})) == "none"
     assert select_source(_facts({"resolved_transport": "in-process"})) == "none"
+
+
+def test_a_publish_selects_its_structured_steps_whatever_the_transport() -> None:
+    for transport in ("external", "in-process"):
+        facts = _facts({"purpose": "publish", "resolved_transport": transport})
+
+        assert select_source(facts) == "structured"
+        assert not in_process(facts)
 
 
 def test_dispatch_ids_are_single_safe_names() -> None:
@@ -314,6 +323,42 @@ def test_infrastructure_reads_records_without_a_lock_and_changes_nothing(
     }
     assert after == before
     assert read_worker_facts(tmp_path, "dispatch-b") is None
+
+
+def test_infrastructure_reads_the_publish_steps_from_the_worker_log(
+    tmp_path: Path,
+) -> None:
+    root = _ledger(tmp_path)
+    dispatch = {
+        "dispatch_id": "dispatch-a",
+        "state": "approved",
+        "purpose": "publish",
+        "resolved_transport": "external",
+        "report_staging_path": str(
+            tmp_path / ".harness/.sandboxes/scratch/inbox/dispatch-a.json"
+        ),
+    }
+    (root / "dispatches/dispatch-a.json").write_text(json.dumps(dispatch))
+    (root / "dispatch-status/dispatch-a.json").write_text(
+        json.dumps({"dispatch_id": "dispatch-a", "state": "approved"})
+    )
+    logs = tmp_path / ".harness/.sandboxes/scratch/worker-logs"
+    logs.mkdir(parents=True)
+    events = [
+        {"type": "harness-event", "kind": "tool", "text": "git push"},
+        {"type": "harness-event", "kind": "result", "text": "Published"},
+    ]
+    (logs / "dispatch-a.log").write_text("".join(json.dumps(e) + "\n" for e in events))
+    facts = read_worker_facts(tmp_path, "dispatch-a")
+    assert facts is not None
+
+    reading = read_worker_log(tmp_path, facts, select_source(facts), 0, STEP_BUDGET_BYTES)
+
+    assert reading["source"] == "structured"
+    assert reading["steps"] == [
+        {"kind": "tool", "text": "git push"},
+        {"kind": "result", "text": "Published"},
+    ]
 
 
 def test_infrastructure_reads_the_run_log_of_a_supervised_worker_while_it_grows(
@@ -720,3 +765,17 @@ def test_an_unanswering_runtime_is_an_unavailable_ledger_never_an_unknown_dispat
     facts = _facts({"dispatch_id": "dispatch-a", "batch_id": "batch-1"})
     with pytest.raises(WorkerLedgerUnavailable):
         read_worker_checkpoints(tmp_path, facts)
+
+
+def test_qa_stage_tail_clamps_offset_past_smaller_stage_log(tmp_path: Path) -> None:
+    from harness.orchestration.worker_observation import _stage_tail
+
+    log = tmp_path / "002.stdout.log"
+    log.write_text("line-1\nline-2\n", encoding="utf-8")
+    size = log.stat().st_size
+    lines, end = _stage_tail(log, start=size + 500)
+    assert end == size
+    assert lines == ["line-1", "line-2"]
+    same_lines, same_end = _stage_tail(log, start=size)
+    assert same_lines == []
+    assert same_end == size

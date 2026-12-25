@@ -13,6 +13,12 @@ import re
 from pathlib import Path
 from typing import cast
 
+from harness.context_builder.context_builder import (
+    ContextPackageError,
+    StandardsSlot,
+    build_standards,
+    project_standards,
+)
 from harness.errors import INTERNAL_INVARIANT_REMEDY
 from harness.fmea.ids import FmeaId
 from harness.memory.index import context as memory_context
@@ -32,6 +38,7 @@ from harness.orchestration.core.config import (
     _reject_sensitive,
 )
 from harness.orchestration.core.constants import (
+    BATCH_KINDS,
     BATCH_WRITER_ROLES,
     ACCEPTED_DECISIONS,
     ATTENTION_EVENT_KINDS,
@@ -249,6 +256,7 @@ def _validate_context_package(
 ) -> None:
     _reject_sensitive(package, "context package")
     if set(package) not in (
+        CONTEXT_PACKAGE_FIELDS | {"standards"},
         CONTEXT_PACKAGE_FIELDS,
         V4_CONTEXT_PACKAGE_FIELDS,
         V3_CONTEXT_PACKAGE_FIELDS,
@@ -355,6 +363,28 @@ def _review_context_summary(
     }
 
 
+def _dispatch_context_summary(
+    package: JsonObject,
+    *,
+    role: str,
+    review_focus: bool = False,
+    review_scope: list[str] | None = None,
+    carried: JsonObject | None = None,
+) -> JsonObject:
+    """Build the dispatch brief's Context Package summary for one role."""
+    summary = (
+        _review_context_summary(package, review_scope or [], carried or {})
+        if review_focus
+        else _context_package_summary(package)
+    )
+    raw_standards = package.get("standards")
+    if isinstance(raw_standards, dict) and raw_standards:
+        summary["standards"] = project_standards(
+            cast(StandardsSlot, raw_standards), role
+        )
+    return summary
+
+
 def _context_package_quality_warning(package: JsonObject) -> JsonObject | None:
     """Return the Repo Map degradation facts a human must see before approving a dispatch."""
     provenance = package.get("parser_provenance")
@@ -390,6 +420,30 @@ def _context_package_tier(package: JsonObject) -> str:
     if not isinstance(tier, str) or tier not in REPO_MAP_TIER_ORDER:
         return "full"
     return tier
+
+
+def _standards_mismatch(repo: Path, package: JsonObject) -> JsonObject | None:
+    raw_frozen = package.get("standards")
+    frozen = raw_frozen if isinstance(raw_frozen, dict) else {}
+    try:
+        current = build_standards(repo)
+    except ContextPackageError as exc:
+        return {"reason": str(exc)}
+    if frozen == current:
+        return None
+    raw_before = frozen.get("documents")
+    before = raw_before if isinstance(raw_before, dict) else {}
+    after = current.get("documents", {})
+    for key in sorted(set(before) | set(after)):
+        if key not in before or key not in after:
+            return {"id": key, "reason": "selection"}
+        before_doc = before[key]
+        if (
+            not isinstance(before_doc, dict)
+            or before_doc.get("effective_sha256") != after[key]["effective_sha256"]
+        ):
+            return {"id": key, "reason": "effective_sha256"}
+    return {"reason": "standards projection changed"}
 
 
 def _reusable_context_package(
@@ -442,6 +496,8 @@ def _reusable_context_package(
         ):
             continue
         if _memory_pointer_mismatch(repo, package) is not None:
+            continue
+        if _standards_mismatch(repo, package) is not None:
             continue
         return package
     return None
@@ -526,8 +582,10 @@ def _context_package_freshness(
         current_candidate is None or package["candidate_commit"] == current_candidate
     )
     mismatch = _memory_pointer_mismatch(repo, package)
-    fresh = fresh and mismatch is None
+    standards = _standards_mismatch(repo, package)
+    fresh = fresh and mismatch is None and standards is None
     return {
+        **({"standards_mismatch": standards} if standards is not None else {}),
         **(
             {
                 "memory_diagnostic": "frozen memory source changed, unavailable or revoked",
@@ -578,6 +636,13 @@ def _latest_developer_candidate(repo: Path, root: Path, batch: JsonObject) -> st
             "candidate dispatch requires an accepted developer completion report",
             remedy="accept the developer's completion report before creating a candidate dispatch",
         )
+    # The changelog stage of a bugfix batch (#1542) carries the reviewed candidate to the commit
+    # of its changelog fragment; a batch without the stage has no such record.
+    changelogs = batch.get("bugfix_changelogs")
+    if isinstance(changelogs, list) and changelogs:
+        newest = changelogs[-1]
+        if newest.get("reviewed_candidate") == candidates[-1]:
+            return str(newest["candidate"])
     return candidates[-1]
 
 
@@ -715,7 +780,21 @@ def _current_developer_candidate(
     except CoordinatorError:
         from harness.orchestration.ledger.recovery_chain import writer_start
 
-        return writer_start(batch) or _superseding_start_commit(batch)
+        return (
+            writer_start(batch)
+            or _superseding_start_commit(batch)
+            or _confirmed_cause_commit(root, batch)
+        )
+
+
+def _confirmed_cause_commit(root: Path, batch: JsonObject) -> str | None:
+    """The commit of the diagnostician report whose cause a bugfix batch confirmed: base plus the
+    red test, where the first developer of the batch starts (ADR 0052, section 2)."""
+    entry = confirmed_cause(batch)
+    if entry is None:
+        return None
+    commit = _pending_report(root, batch, entry).get("commit_sha")
+    return commit if isinstance(commit, str) else None
 
 
 def _superseding_start_commit(batch: JsonObject) -> str | None:
@@ -774,6 +853,50 @@ def _accepted_architect(batch: JsonObject) -> bool:
         and isinstance(item.get("decision"), dict)
         and item["decision"].get("decision") in ACCEPTED_DECISIONS
         for item in active_dispatches(batch)
+    )
+
+
+def is_bugfix(batch: JsonObject) -> bool:
+    """Whether ``batch`` is a bugfix batch (``batch create --kind bugfix``, ADR 0052)."""
+    return batch.get("kind") == BATCH_KINDS[0]
+
+
+def confirmed_cause(batch: JsonObject) -> JsonObject | None:
+    """The newest accepted diagnostician entry of ``batch`` whose decision confirmed the cause
+    (``decision.cause_confirmation``, ADR 0052, section 2), or ``None``."""
+    for item in reversed(active_dispatches(batch)):
+        decision = item.get("decision")
+        if (
+            item.get("role") == "diagnostician"
+            and item.get("state") == "reported"
+            and isinstance(decision, dict)
+            and decision.get("decision") in ACCEPTED_DECISIONS
+            and isinstance(decision.get("cause_confirmation"), dict)
+        ):
+            return item
+    return None
+
+
+def coding_gate(batch: JsonObject, role_name: str) -> tuple[str, str] | None:
+    """The refusal (message, remedy) of a coding dispatch of ``role_name`` in ``batch``, or
+    ``None`` when the planning stage of the batch was accepted.
+
+    A bugfix batch needs an accepted confirm-cause decision; every other batch keeps the accepted
+    architect report it always needed."""
+    if is_bugfix(batch):
+        if confirmed_cause(batch) is not None:
+            return None
+        return (
+            f"a {role_name} dispatch of a bugfix batch requires an accepted confirm-cause "
+            "decision",
+            "dispatch the diagnostician, run `batch red-test`, and accept its report "
+            f"before dispatching {role_name}",
+        )
+    if _accepted_architect(batch):
+        return None
+    return (
+        f"a {role_name} dispatch requires an accepted architect report for the same batch",
+        f"accept an architect completion report for this batch before dispatching {role_name}",
     )
 
 
@@ -1111,6 +1234,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         "communication_policy",
         "allowed_paths",
         "writer_role",
+        # ADR 0052, section 1: a bugfix batch and its plan name the same bugfix object.
+        "bugfix",
     ):
         if (field in batch) != (field in plan):
             raise CoordinatorError(
@@ -1126,6 +1251,8 @@ def _validate_batch_integrity(root: Path, batch: JsonObject) -> None:
         batch.get("allowed_paths") != plan.get("allowed_paths")
         or batch.get("writer_role") != plan.get("writer_role")
         or batch_writer_role(batch) not in BATCH_WRITER_ROLES
+        or batch.get("bugfix") != plan.get("bugfix")
+        or (batch.get("kind") == "bugfix") != (plan.get("kind") == "bugfix")
     ):
         raise CoordinatorError(
             "batch record does not match its immutable plan",

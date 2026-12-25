@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from harness.context_builder.context_builder import (
     ContextPackageError,
     build_context_package,
+    project_standards,
 )
 from harness.memory.index import context as memory_context
 from harness.memory.search import search_candidates, degraded
@@ -84,6 +85,11 @@ def show_context_package(args: argparse.Namespace) -> JsonObject:
                 "dispatch Context Package hash does not match its immutable package",
                 remedy="inspect ledger integrity before using this package",
             )
+        if package.get("standards"):
+            package = {
+                **package,
+                "standards": project_standards(package["standards"], dispatch["role"]),
+            }
         section = args.section
         if section:
             if section not in package:
@@ -107,7 +113,9 @@ def _task_seed_paths(root: Path, batch: JsonObject) -> list[str]:
     from harness.orchestration.workflow import commit_plan as plan_rules
     from harness.orchestration.workflow.history import _pending_report
 
-    for item in plan_rules.decided_entries(batch, "architect", ACCEPTED_DECISIONS):
+    for item in plan_rules.decided_entries(
+        batch, plan_rules.planning_role(batch), ACCEPTED_DECISIONS
+    ):
         seeds = _pending_report(root, batch, item).get("context_seeds")
         if not isinstance(seeds, dict):
             break
@@ -303,6 +311,7 @@ def _persist_context_package(
         "parser_provenance": built.parser_provenance,
         "token_estimator_version": built.token_estimator_version,
         "map_selection": built.map_selection,
+        **({"standards": built.standards} if built.standards else {}),
     }
     _reject_sensitive(package, "context package")
     _safe_id(package["context_package_id"], "context package")

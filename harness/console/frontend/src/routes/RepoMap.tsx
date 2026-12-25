@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
 import { downloadJson } from "../diagnostics/exportReport";
-import { Loading, PageHeader, PipeTabs } from "../ds";
+import { Loading, PageHeader, PipeTabs, RefreshButton } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
 import { Banner } from "../repomap/Banner";
@@ -34,11 +34,11 @@ const ERROR_LABELS: Readonly<Record<string, string>> = {
   snapshot_expired: "Снимок Repo Map устарел: обновите страницу",
 };
 const BUILD_REASON =
-  "Построение карты запускает Repo Map CLI для HEAD. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется. Результат сохраняется в кэш Repo Map.";
+  "Построение карты запускает Repo Map CLI для HEAD с --no-cache: существующий кэш для HEAD обходится и перезаписывается. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется.";
 
 export function RepoMap() {
   const { t, language, section } = useI18n();
-  const { client, state, facts, ageSeconds, map: current, error, onBuilt } = useRepoMap();
+  const { state, facts, ageSeconds, map: current, loading: repoLoading, error, refresh: refreshRepoMap, onBuilt } = useRepoMap();
   const { batches } = useBatches();
   const [tab, setTab] = useState<Tab>("files");
   const [mode, setMode] = useState<MapMode>("general");
@@ -76,8 +76,8 @@ export function RepoMap() {
     else if (map) downloadJson(`repo-map-${map.commit.slice(0, 12)}.json`, map);
   };
   const refresh = () => {
-    client.requestRepoMap(true);
-    if (mode === "task" && batch) client.requestScreen({ type: "context_package.map", params: { batch } });
+    refreshRepoMap();
+    if (mode === "task" && batch) task.refresh();
   };
 
   const memory = facts ? memoryState(facts.memory) : null;
@@ -113,7 +113,7 @@ export function RepoMap() {
         subtitle={t("Карта кода под задачу: seeds из тикета и batch, граф импортов и память проекта (FTS5 / ADR 0010) для Context Package.")}
         actions={<>
           {age && <span className="ds-head-note ds-rm-mono" id="repo-updated" title={`${t("Кэш")} · ${ageSeconds ?? 0} s`}>{t("Снимок")} {t(age.text, age.values)}</span>}
-          <button className="ds-btn" type="button" id="repo-refresh" onClick={refresh} disabled={!online}><Icon name="refresh" className="ds-ic-sm" /> {t("Обновить")}</button>
+          <RefreshButton className="ds-btn" id="repo-refresh" loading={repoLoading || (mode === "task" && task.loading)} onClick={refresh} disabled={!online}>{" "}{t("Обновить")}</RefreshButton>
           {rebuild(true)}
           <button className="ds-btn" type="button" disabled={mode === "task" ? !task.data : !map} onClick={exportMap}><Icon name="download" className="ds-ic-sm" /> {t("Экспорт")}</button>
         </>}

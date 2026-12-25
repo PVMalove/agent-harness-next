@@ -3,9 +3,8 @@
    facts, and the catalog of the harness job section. Nothing runs here: cleaning, removing a
    worktree and every catalog command are asked of the page's CommandPanel, whose dialog shows the
    server's confirmation and binds a cleanup to the digest of the plan shown here. */
-import type { ReactNode } from "react";
 import { useState } from "react";
-import { Loading, Panel } from "../ds";
+import { Panel } from "../ds";
 import { Icon } from "../icons";
 import { reasonText, useI18n } from "../i18n";
 import type { CommandDescriptor } from "../ws/jobs";
@@ -137,7 +136,7 @@ function CleanupPanel({ facts, error, mode, onMode, onClean, onRemove }: {
   );
 }
 
-function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onRun, jobs }: {
+function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onRun }: {
   commands: CommandDescriptor[] | null;
   query: string;
   filter: Category | "all";
@@ -146,7 +145,6 @@ function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onR
   /** Why a command cannot run from its row, or null. */
   blocked: (command: CommandDescriptor) => string | null;
   onRun: (command: CommandDescriptor) => void;
-  jobs: ReactNode;
 }) {
   const { t } = useI18n();
   const all = commands ?? [];
@@ -161,7 +159,7 @@ function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onR
       className="ds-hx-panel"
       fill
       title={t("Каталог команд Harness")}
-      meta={<span className="ds-hx-mono" id="harness-commands-count">{commands === null ? <Loading inline label={t("Загрузка каталога команд…")} /> : t("{shown} из {total} · job сервера", { shown: shown.length, total: all.length })}</span>}
+      meta={<span className="ds-hx-mono" id="harness-commands-count">{commands === null ? <span className="ds-hx-faint">{t("Загрузка каталога команд…")}</span> : t("{shown} из {total} · job сервера", { shown: shown.length, total: all.length })}</span>}
     >
       <div className="ds-hx-chips" role="group" aria-label={t("Группы команд")}>
         <button type="button" aria-pressed={filter === "all"} onClick={() => onFilter("all")}>{t("Все")} {all.length}</button>
@@ -206,7 +204,6 @@ function CatalogPanel({ commands, query, filter, onQuery, onFilter, blocked, onR
           );
         })}
       </ul>
-      {jobs}
     </Panel>
   );
 }
@@ -225,7 +222,6 @@ export function MaintenanceTab(props: {
   onFilter: (filter: Category | "all") => void;
   blocked: (command: CommandDescriptor) => string | null;
   onRun: (command: CommandDescriptor) => void;
-  jobs: ReactNode;
 }) {
   return (
     <div className="ds-hx-split">
@@ -238,7 +234,6 @@ export function MaintenanceTab(props: {
         onFilter={props.onFilter}
         blocked={props.blocked}
         onRun={props.onRun}
-        jobs={props.jobs}
       />
     </div>
   );

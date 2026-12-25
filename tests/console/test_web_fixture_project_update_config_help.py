@@ -23,6 +23,7 @@ from harness.console.kernel.configuration_snapshot import (
 )
 from harness.console.kernel.configuration import RuntimeAdapterPreview
 from harness.console.kernel.configuration_wizard import wizard_parameters
+from harness.console.kernel.standards_snapshot import collect_standards
 from harness.console.kernel.harness_facts import HarnessState
 from harness.console.kernel.help_text import HelpSections, help_sections
 from harness.console.kernel.open_project_snapshot import Candidate, OpenProjectFacts
@@ -164,8 +165,9 @@ def configuration_extras() -> JsonObject:
         (Path(root) / ".harness").mkdir()
         (Path(root) / ".harness/hook-policy.json").write_text(json.dumps(HOOK_POLICY_FILE), encoding="utf-8")
         hook_policy = read_hook_policy(Path(root))
+        standards = collect_standards(Path(root))
     found = adapter_cli(ADAPTERS, lambda name: "/usr/bin/claude" if name == "claude" else None)
-    return {"hook_policy": hook_policy, "adapter_cli": found}
+    return {"hook_policy": hook_policy, "standards": standards, "adapter_cli": found}
 
 
 def configuration() -> ConfigurationFacts:
@@ -374,9 +376,9 @@ def test_the_fixtures_decode_with_the_tui_codecs() -> None:
     assert UpdateHarnessFacts.from_payload(_committed("update-harness.json")) == update()
     configured = _committed("configuration.json")
     wizard = configured.pop("wizard")
-    assert {key: configured.pop(key) for key in ("hook_policy", "adapter_cli")} == (
-        configuration_extras()
-    )
+    assert {
+        key: configured.pop(key) for key in ("hook_policy", "standards", "adapter_cli")
+    } == configuration_extras()
     assert ConfigurationFacts.from_payload(configured) == configuration()
     assert wizard == wizard_parameters(Path(REPO)) and wizard
     for language in ("ru", "en"):
@@ -415,7 +417,7 @@ def test_each_facts_file_is_what_the_tui_shows_for_its_fixture() -> None:
         {
             k: v
             for k, v in _committed("configuration.json").items()
-            if k not in {"wizard", "hook_policy", "adapter_cli"}
+            if k not in {"wizard", "hook_policy", "standards", "adapter_cli"}
         }
     )
     assert "⚠ требует обновления" in configured

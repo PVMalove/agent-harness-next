@@ -1,0 +1,2 @@
+def can_edit(actor, order):
+    return actor.tenant == order.tenant and "orders:write" in actor.scopes

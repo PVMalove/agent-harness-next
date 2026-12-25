@@ -104,8 +104,8 @@ def _project(tmp_path: Path) -> Path:
                 "estimated_tokens": 1200,
                 "size_bytes": 4800,
                 "starting_files": [
-                    {"path": "a.py", "reason": "changed in diff (modified)"},
-                    {"path": "t.py", "reason": "explicit read input at pinned snapshot"},
+                    {"path": "a.py", "reason": "changed in diff (modified)", "utility_score": 8},
+                    {"path": "t.py", "reason": "explicit read input at pinned snapshot", "utility_score": 11},
                 ],
                 "symbol_graph": GRAPH,
                 "related_tests": ["t.py"],
@@ -142,17 +142,17 @@ def test_the_map_of_a_dispatch_groups_its_files_by_graph_step(tmp_path: Path) ->
     assert payload["seeds"] == {"changed": 1, "required": 1, "memory": 1}
     assert payload["steps"] == [
         {"step": 0, "files": [
-            {"path": "a.py", "seed": "changed", "reason": "changed in diff (modified)", "via": None},
+            {"path": "a.py", "seed": "changed", "reason": "changed in diff (modified)", "via": None, "utility_score": 8},
             {"path": "t.py", "seed": "required", "reason": "explicit read input at pinned snapshot",
-             "via": None},
+             "via": None, "utility_score": None},
         ]},
         {"step": 1, "files": [
             {"path": "b.py", "seed": None, "reason": None, "via": {
-                "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}},
+                "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}, "utility_score": None},
         ]},
         {"step": 2, "files": [
             {"path": "c.py", "seed": None, "reason": None, "via": {
-                "path": "b.py", "edge": "imports", "kind": "import", "confidence": "high"}},
+                "path": "b.py", "edge": "imports", "kind": "import", "confidence": "high"}, "utility_score": None},
         ]},
     ]
     # Schema version 3 records no reference kind: its confidence is unknown.
@@ -296,13 +296,13 @@ def test_a_v5_package_names_each_edge_confidence_and_the_files_left_out(tmp_path
     assert payload is not None
     assert payload["steps"][1] == {"step": 1, "files": [  # type: ignore[index]
         {"path": "b.py", "seed": None, "reason": None, "via": {
-            "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}},
+            "path": "a.py", "edge": "imports", "kind": "import", "confidence": "high"}, "utility_score": None},
         {"path": "c.py", "seed": None, "reason": None, "via": {
             "path": "a.py", "edge": "references", "kind": "unique-name-ref",
-            "confidence": "medium"}},
+            "confidence": "medium"}, "utility_score": None},
         {"path": "d.py", "seed": None, "reason": None, "via": {
             "path": "a.py", "edge": "references", "kind": "ambiguous-name-ref",
-            "confidence": "low"}},
+            "confidence": "low"}, "utility_score": None},
     ]}
     assert payload["outside"] == [{"path": "far.py", "via": {
         "path": "c.py", "edge": "references", "kind": "unique-name-ref", "confidence": "medium"}}]
@@ -366,3 +366,50 @@ def test_the_task_map_is_compared_with_the_general_map_of_its_commit(tmp_path: P
         "general_only_paths": ["z.py"],
         "paths_truncated": False,
     }
+
+
+def test_utility_score_validation_and_formatting() -> None:
+    from harness.console.kernel.context_map import (
+        format_utility_score,
+        task_context_lines,
+    )
+
+    assert format_utility_score(8) == "8/10"
+    assert format_utility_score(True) == "—"
+    assert format_utility_score(0) == "—"
+    assert format_utility_score(11) == "—"
+    assert format_utility_score(None) == "—"
+
+    lines = task_context_lines(
+        {
+            "context_package_id": "cp-1",
+            "steps": [
+                {
+                    "step": 0,
+                    "files": [
+                        {"path": "a.py", "seed": "changed", "reason": "r", "utility_score": 9},
+                        {"path": "b.py", "seed": "required", "reason": "r", "utility_score": None},
+                    ],
+                },
+                {
+                    "step": 1,
+                    "files": [
+                        {
+                            "path": "c.py",
+                            "via": {
+                                "path": "a.py",
+                                "edge": "imports",
+                                "kind": "import",
+                                "confidence": "high",
+                            },
+                            "utility_score": None,
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+    joined = "\n".join(lines)
+    assert "a.py" in joined and "9/10" in joined
+    assert "b.py" in joined and "—" in joined
+    assert "c.py" in joined

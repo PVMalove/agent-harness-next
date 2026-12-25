@@ -1086,12 +1086,12 @@ def run(ctx: SimpleNamespace) -> None:
         == 0
     ):
         sys.exit("check-branch-name.sh ignored the configured branch_pattern")
-    result = run_hook(hook, pv_project, "git checkout -b release/rel-1-test")
+    result = run_hook(hook, pv_project, "git checkout -b task/rel-1-test")
     if result.returncode != 0:
         sys.exit(
             f"check-branch-name.sh rejected a branch matching the configured pattern: {result.stderr}"
         )
-    result = run_hook(hook, pv_project, "git switch -c release/rel-2-test")
+    result = run_hook(hook, pv_project, "git switch -c task/rel-2-test")
     if result.returncode != 0:
         sys.exit(
             f"check-branch-name.sh rejected a switch command matching the configured pattern: {result.stderr}"
@@ -1099,7 +1099,7 @@ def run(ctx: SimpleNamespace) -> None:
 
     # Escaped quotes, multiline JSON, and Git command flags in check-branch-name.sh:
     escaped_branch_payload = json.dumps(
-        {"tool_input": {"command": 'git checkout -b "release/rel-1-test"'}}
+        {"tool_input": {"command": 'git checkout -b "task/rel-1-test"'}}
     )
     if (
         run_hook(hook, pv_project, "", raw_payload=escaped_branch_payload).returncode
@@ -1119,7 +1119,7 @@ def run(ctx: SimpleNamespace) -> None:
             "check-branch-name.sh allowed an invalid branch name enclosed in escaped quotes"
         )
     multiline_branch_payload = json.dumps(
-        {"tool_input": {"command": "git checkout -b release/rel-1-test"}},
+        {"tool_input": {"command": "git checkout -b task/rel-1-test"}},
         indent=2,
     )
     if (
@@ -1129,21 +1129,21 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("check-branch-name.sh rejected a multiline JSON payload")
     if (
         run_hook(
-            hook, pv_project, "git checkout -b release/rel-1-test --track origin/master"
+            hook, pv_project, "git checkout -b task/rel-1-test --track origin/master"
         ).returncode
         != 0
     ):
         sys.exit("check-branch-name.sh rejected checkout -b with trailing --track flag")
     if (
         run_hook(
-            hook, pv_project, "git switch -c release/rel-1-test -t origin/master"
+            hook, pv_project, "git switch -c task/rel-1-test -t origin/master"
         ).returncode
         != 0
     ):
         sys.exit("check-branch-name.sh rejected switch -c with trailing -t flag")
-    if run_hook(hook, pv_project, "git switch -C release/rel-1-test").returncode != 0:
+    if run_hook(hook, pv_project, "git switch -C task/rel-1-test").returncode != 0:
         sys.exit("check-branch-name.sh rejected switch -C (force create)")
-    if run_hook(hook, pv_project, "git checkout -B release/rel-1-test").returncode != 0:
+    if run_hook(hook, pv_project, "git checkout -B task/rel-1-test").returncode != 0:
         sys.exit("check-branch-name.sh rejected checkout -B (force create)")
     if run_hook(hook, pv_project, "git checkout -b -f").returncode == 0:
         sys.exit("check-branch-name.sh allowed a flag '-f' as a branch name")
@@ -1154,13 +1154,13 @@ def run(ctx: SimpleNamespace) -> None:
     # integration branch, while allowing an issue branch to push normally.
     direct_hook = pv_project / ".claude" / "hooks" / "block-direct-master.sh"
     run_step(
-        ["git", "checkout", "-q", "-b", "release/rel-1-test"],
+        ["git", "checkout", "-q", "-b", "task/rel-1-test"],
         cwd=pv_project,
         check=True,
     )
     if (
         run_hook(
-            direct_hook, pv_project, "git push origin release/rel-1-test"
+            direct_hook, pv_project, "git push origin task/rel-1-test"
         ).returncode
         != 0
     ):
@@ -1177,7 +1177,7 @@ def run(ctx: SimpleNamespace) -> None:
 
     # Escaped quotes, multiline JSON, and Git command flags in block-direct-master.sh:
     escaped_push_ok = json.dumps(
-        {"tool_input": {"command": 'git push origin "release/rel-1-test"'}}
+        {"tool_input": {"command": 'git push origin "task/rel-1-test"'}}
     )
     if (
         run_hook(direct_hook, pv_project, "", raw_payload=escaped_push_ok).returncode
@@ -1207,7 +1207,7 @@ def run(ctx: SimpleNamespace) -> None:
             "block-direct-master.sh allowed a push to integration branch with escaped quotes"
         )
     multiline_push_ok = json.dumps(
-        {"tool_input": {"command": "git push origin release/rel-1-test"}},
+        {"tool_input": {"command": "git push origin task/rel-1-test"}},
         indent=2,
     )
     if (
@@ -1228,7 +1228,7 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("block-direct-master.sh allowed a multiline JSON push to main")
     if (
         run_hook(
-            direct_hook, pv_project, "git push -u origin release/rel-1-test"
+            direct_hook, pv_project, "git push -u origin task/rel-1-test"
         ).returncode
         != 0
     ):
@@ -1237,7 +1237,7 @@ def run(ctx: SimpleNamespace) -> None:
         run_hook(
             direct_hook,
             pv_project,
-            "git push --force-with-lease origin release/rel-1-test",
+            "git push --force-with-lease origin task/rel-1-test",
         ).returncode
         != 0
     ):
@@ -1246,7 +1246,7 @@ def run(ctx: SimpleNamespace) -> None:
         )
     if (
         run_hook(
-            direct_hook, pv_project, "git push --set-upstream origin release/rel-1-test"
+            direct_hook, pv_project, "git push --set-upstream origin task/rel-1-test"
         ).returncode
         != 0
     ):
@@ -1485,6 +1485,7 @@ def run(ctx: SimpleNamespace) -> None:
         ("git push -u origin feature/issue-2-wt", direct_wt),
         (f"git -C {wt} commit -m x", None),
         (f"git -C {wt} push origin feature/issue-2-wt", None),
+        (f"git -C {repo} push origin HEAD:feature/issue-2-wt", None),
         (f"cd {wt} && git commit -m x", None),
         (f"cd {wt}; git commit -m x", None),
         (f"cd {wt} && git add -A && git commit -m x && git push", None),
@@ -1551,7 +1552,7 @@ def run(ctx: SimpleNamespace) -> None:
         (direct_wt, f"git -C {repo} commit -m x", None),
         (direct_wt, f"cd {repo} && git commit -m x", None),
         (direct_wt, f"git -C {repo} push", None),
-        (direct_wt, f"git -C {repo} push origin HEAD:feature/issue-2-wt", None),
+        (direct_wt, f"git -C {repo} push origin HEAD", None),
         (direct_wt, "git commit -m x", direct_repo),
         # A `cd` that may not run, or runs in a subshell, a pipeline or the background, does
         # not move a later call out of the protected checkout.
@@ -1602,7 +1603,7 @@ def run(ctx: SimpleNamespace) -> None:
     # default pattern instead of crashing or blocking every branch name.
     saved_project_json = project_json.read_text(encoding="utf-8")
     project_json.unlink()
-    if run_hook(hook, pv_project, "git checkout -b release/rel-1-test").returncode == 0:
+    if run_hook(hook, pv_project, "git checkout -b task/rel-1-test").returncode == 0:
         sys.exit(
             "check-branch-name.sh fallback unexpectedly accepted a non-default branch with no project.json"
         )
@@ -1618,7 +1619,7 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("block-dangerous-git.sh blocked git status")
     if (
         run_hook(
-            dangerous_hook, pv_project, "git checkout -b release/rel-1-test"
+            dangerous_hook, pv_project, "git checkout -b task/rel-1-test"
         ).returncode
         != 0
     ):

@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import type { HarnessOverview, MaintenanceView } from "../ws/screens";
+import { storeVersionLabel } from "../ws/types";
 import { formatSize } from "./format";
 
 function Card({ label, corner, value, sub, id }: { label: string; corner: ReactNode; value: ReactNode; sub: ReactNode; id?: string }) {
@@ -43,8 +44,10 @@ export function Kpis({ overview, maintenance, unavailable }: { overview: Harness
         id="harness-kpi-store"
         label="Runtime store"
         corner={overview ? dot(storeTone, storeWord) : null}
-        value={store?.schema != null ? `schema ${store.schema}` : "—"}
-        sub={store ? `${store.authority} · ${store.audit_records ?? "—"}` : overview ? t("Хранилище состояния не найдено") : unavailable}
+        value={storeVersionLabel(store) ?? "—"}
+        sub={store
+          ? [store.authority, store.db_schema != null && store.schema != null ? `ledger v${store.schema}` : null, store.audit_records ?? "—"].filter((item) => item !== null).join(" · ")
+          : overview ? t("Хранилище состояния не найдено") : unavailable}
       />
       <Card
         id="harness-kpi-skills"

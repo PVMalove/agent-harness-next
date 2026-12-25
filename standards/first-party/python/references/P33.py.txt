@@ -1,0 +1,15 @@
+import asyncio, random, httpx
+
+async def fetch(client, url):
+    limits = httpx.Timeout(connect=0.3, pool=0.1, write=0.5, read=0.6)
+    async with asyncio.timeout(2):
+        for attempt in range(2):
+            try:
+                response = await client.get(url, timeout=limits)
+                return response.raise_for_status()
+            except httpx.ConnectTimeout as error:
+                if attempt:
+                    raise ConnectionError("upstream_timeout") from error
+                await asyncio.sleep(random.uniform(0, 0.1))
+            except httpx.RequestError as error:
+                raise ConnectionError("upstream_unavailable") from error

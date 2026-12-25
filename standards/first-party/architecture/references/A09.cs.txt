@@ -1,0 +1,11 @@
+// Both repositories use one transaction. Disposal rolls back unfinished work.
+static async Task SaveOrder(IOrderUnitOfWork work, Order order, IDomainEvent created,
+    CancellationToken cancellationToken)
+{
+    await using (work)
+    {
+        await work.Orders.SaveAsync(order, cancellationToken);
+        await work.AppendOutboxAsync(created, cancellationToken);
+        await work.CommitAsync(cancellationToken);
+    }
+}

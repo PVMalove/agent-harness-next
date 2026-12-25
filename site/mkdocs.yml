@@ -193,6 +193,7 @@ nav:
       - "/fast-implement": guides/fast-implement.md
       - TDD: guides/tdd.md
       - Code review: guides/code-review.md
+      - Библиотека инженерных стандартов: guides/standards-library.md
       - QA gate и Release Gate: guides/qa-gate.md
       - Примеры: guides/examples.md
       - Troubleshooting: guides/troubleshooting.md
@@ -249,6 +250,8 @@ nav:
                   - qa-gate: skills/qa-gate.md
                   - delivery-stats: skills/delivery-stats.md
                   - to-pull-requests: skills/to-pull-requests.md
+                  - release: skills/release.md
+                  - fix-bug: skills/fix-bug.md
               - Настройка:
                   - start-project: skills/start-project.md
                   - integrate-project: skills/integrate-project.md

@@ -21,8 +21,9 @@ import { NO_SCHEMA, PENDING, writeBlock } from "../configuration/format";
 import { OverviewTab } from "../configuration/OverviewTab";
 import { ParametersTab } from "../configuration/ParametersTab";
 import { SkillProfilesTab } from "../configuration/SkillProfilesTab";
+import { StandardsTab } from "../configuration/StandardsTab";
 import { downloadJson } from "../diagnostics/exportReport";
-import { PageHeader, PipeTabs, ScreenState } from "../ds";
+import { PageHeader, PipeTabs, RefreshButton, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
 import { Icon } from "../icons";
 import { useScreen } from "../screens/useScreen";
@@ -36,7 +37,7 @@ import type { SkillProfilesSnapshot } from "../ws/skillProfiles";
 import type { StoreFacts } from "../ws/types";
 import type { Tone } from "../configuration/model";
 
-type Tab = "overview" | "adapters" | "parameters" | "skills" | "diff";
+type Tab = "overview" | "adapters" | "parameters" | "skills" | "standards" | "diff";
 type Run = (command: string, values: Record<string, string>, reason: string) => void;
 
 /** The catalog commands of the configuration section, as the CommandPanel asks for them; null
@@ -57,6 +58,7 @@ function useSectionCommands(): CommandDescriptor[] | null {
 interface ProfilesRead {
   data: SkillProfilesSnapshot | null;
   error: string | null;
+  loading: boolean;
 }
 
 /** Reads skill_profiles.snapshot and hands it to the route. The route mounts it only after
@@ -67,7 +69,7 @@ function SkillProfilesSource({ onRead, refresher }: { onRead: (read: ProfilesRea
   const screen = useScreen({ type: "skill_profiles.snapshot" }, parseSkillProfiles);
   refresher.current = () => screen.refresh(true);
   const error = screen.error ? screen.error.message || screen.error.code : null;
-  useEffect(() => onRead({ data: screen.data, error }), [screen.data, error]);
+  useEffect(() => onRead({ data: screen.data, error, loading: screen.loading }), [screen.data, error, screen.loading]);
   return null;
 }
 
@@ -92,6 +94,8 @@ function Settings({ facts, profiles, profilesError, store, commands, run }: {
   const current = preview?.adapters.filter((item) => item.status === "current").length ?? 0;
   const profileCount = Object.keys((profiles?.config.document?.profiles as Record<string, unknown> | undefined) ?? {}).length;
   const profilesTone: Tone = !profiles ? "idle" : profiles.errors.length || profiles.config.problems.length ? "err" : profiles.lock.state === "synced" ? "ok" : profiles.config.exists ? "warn" : "idle";
+  const standards = facts.standards;
+  const standardsTone: Tone = !standards ? "idle" : standards.problems.length > 0 ? "err" : standards.exists ? "ok" : "idle";
   const changes = draft.changes.length;
   const apply = () => {
     const digests = Object.fromEntries(CONFIG_NAMES.map((name) => [name, facts.files[name].digest]));
@@ -112,6 +116,7 @@ function Settings({ facts, profiles, profilesError, store, commands, run }: {
       badge: changes ? <><Dot tone="warn" />{t("{count} прав.", { count: changes })}</> : facts.wizard?.length ?? undefined,
     },
     { id: "skills", label: t("Профили скиллов"), badge: profiles ? <><Dot tone={profilesTone} />{profileCount}</> : undefined },
+    { id: "standards", label: t("Стандарты"), badge: standards ? <Dot tone={standardsTone} /> : undefined },
     { id: "diff", label: t("Diff и версии"), badge: facts.versions?.length ?? 0 },
   ];
   const openParam = (key: string | null) => {
@@ -127,6 +132,7 @@ function Settings({ facts, profiles, profilesError, store, commands, run }: {
             <Pill key={name} tone={fileTone(name)}>{name}</Pill>
           ))}
           <Pill tone={profilesTone}>skill-profiles.json</Pill>
+          <Pill tone={standardsTone}>standards.json</Pill>
           {changes > 0 && <Pill tone="warn">{t("Черновик: {count}", { count: changes })}</Pill>}
         </div>
       </div>
@@ -142,6 +148,9 @@ function Settings({ facts, profiles, profilesError, store, commands, run }: {
       <TabPanel id="settings" tab="skills" value={tab} className="ds-tabpanel ds-cf-tab">
         <SkillProfilesTab key={profiles?.config.sha256 ?? "none"} facts={profiles} error={profilesError} onRun={run} />
       </TabPanel>
+      <TabPanel id="settings" tab="standards" value={tab} className="ds-tabpanel ds-cf-tab">
+        <StandardsTab key={standards?.sha256 ?? "none"} facts={standards} configFacts={facts} onRun={run} onOpenParam={openParam} />
+      </TabPanel>
       <TabPanel id="settings" tab="diff" value={tab} className="ds-tabpanel ds-cf-tab">
         <DiffTab facts={facts} draft={draft} block={block} onRun={run} />
       </TabPanel>
@@ -152,7 +161,7 @@ function Settings({ facts, profiles, profilesError, store, commands, run }: {
 export function Configuration() {
   const { t } = useI18n();
   const screen = useScreen({ type: "configuration.snapshot" }, parseConfiguration);
-  const [profiles, setProfiles] = useState<ProfilesRead>({ data: null, error: null });
+  const [profiles, setProfiles] = useState<ProfilesRead>({ data: null, error: null, loading: false });
   const reloadProfiles = useRef<(() => void) | null>(null);
   const profilesStale = useRef(false);
   const commands = useSectionCommands();
@@ -176,6 +185,7 @@ export function Configuration() {
     if (!facts) return;
     const body: Record<string, unknown> = Object.fromEntries(CONFIG_NAMES.map((name) => [name, facts.files[name].document]));
     if (profiles.data?.config.document) body["skill-profiles.json"] = profiles.data.config.document;
+    if (facts.standards?.document) body["standards.json"] = facts.standards.document;
     downloadJson("harness-config.json", body);
   };
 
@@ -191,9 +201,9 @@ export function Configuration() {
                 {t("Снимок {age} с назад", { age: Math.round(screen.ageSeconds ?? 0) })}
               </span>
             )}
-            <button id="configuration-refresh" className="ds-btn" type="button" onClick={refresh}>
-              <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить")}
-            </button>
+            <RefreshButton id="configuration-refresh" className="ds-btn" loading={screen.loading || profiles.loading} onClick={refresh}>
+              {" "}{t("Проверить")}
+            </RefreshButton>
             <button className="ds-btn" type="button" disabled={!facts} onClick={exportConfigs}>
               <Icon name="download" className="ds-ic-sm" /> {t("Экспорт")}
             </button>

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Mapping
@@ -125,6 +127,101 @@ def _cutover_at(root: Path) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _has_wal_frames(root: Path) -> bool:
+    """True when a non-empty `runtime.db-wal` exists or cannot be inspected safely."""
+    wal_path = root / "runtime.db-wal"
+    try:
+        return wal_path.is_file() and wal_path.stat().st_size > 0
+    except OSError:
+        return True
+
+
+def _is_busy_or_locked(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int) and (code & 0xFF) in (
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    ):
+        return True
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
+
+_MAX_WAL_COPY_BYTES = 64 * 1024 * 1024
+
+
+def _read_wal_copy_schema(root: Path) -> int | None:
+    """Read `PRAGMA user_version` from a private temp copy of `runtime.db` + `-wal` when the
+    live directory is read-only. Never touches the live store and never ignores WAL frames."""
+    import shutil
+    import tempfile
+
+    db_path = root / "runtime.db"
+    wal_path = root / "runtime.db-wal"
+    shm_path = root / "runtime.db-shm"
+    try:
+        total = db_path.stat().st_size + wal_path.stat().st_size
+        if shm_path.is_file():
+            total += shm_path.stat().st_size
+        if total > _MAX_WAL_COPY_BYTES:
+            return None
+        with tempfile.TemporaryDirectory(prefix="harness-wal-ro-") as tmp:
+            dst = Path(tmp) / "runtime.db"
+            shutil.copyfile(db_path, dst)
+            shutil.copyfile(wal_path, Path(tmp) / "runtime.db-wal")
+            if shm_path.is_file():
+                shutil.copyfile(shm_path, Path(tmp) / "runtime.db-shm")
+            with contextlib.closing(sqlite3.connect(dst, timeout=0.5)) as conn:
+                row = conn.execute("PRAGMA user_version").fetchone()
+    except (sqlite3.Error, OSError, ValueError):
+        return None
+    if (
+        row
+        and isinstance(row[0], int)
+        and not isinstance(row[0], bool)
+        and row[0] > 0
+    ):
+        return row[0]
+    return None
+
+
+def _runtime_db_schema(root: Path) -> int | None:
+    """Read SQLite `PRAGMA user_version` from `runtime.db` strictly read-only (ADR 0020 §1)."""
+    db_path = root / "runtime.db"
+    if not db_path.is_file():
+        return None
+    uri = db_path.resolve().as_uri()
+    for suffix in ("?mode=ro", "?mode=ro&immutable=1"):
+        try:
+            with contextlib.closing(
+                sqlite3.connect(f"{uri}{suffix}", uri=True, timeout=0.5)
+            ) as conn:
+                row = conn.execute("PRAGMA user_version").fetchone()
+        except sqlite3.OperationalError as exc:
+            # Skip immutable=1 when the DB is busy/locked or has WAL frames: immutable ignores -wal
+            # and could return a stale checkpointed user_version. On a read-only FS with a WAL,
+            # replay from a bounded private temp copy instead.
+            if suffix == "?mode=ro":
+                if _is_busy_or_locked(exc):
+                    return None
+                if _has_wal_frames(root):
+                    if "readonly" in str(exc).lower():
+                        return _read_wal_copy_schema(root)
+                    return None
+            continue
+        except (sqlite3.Error, OSError, ValueError):
+            return None
+        if (
+            row
+            and isinstance(row[0], int)
+            and not isinstance(row[0], bool)
+            and row[0] > 0
+        ):
+            return row[0]
+        return None
+    return None
+
+
 def store_facts(
     repo: Path,
     *,
@@ -173,6 +270,7 @@ def store_facts(
             cutover_at=_cutover_at(root),
             reason=reason,
             start_command=start_command,
+            db_schema=_runtime_db_schema(root),
         )
     records = LifecycleLedger(root).records_root_lenient()
     audit = records / "audit" if records is not None else None

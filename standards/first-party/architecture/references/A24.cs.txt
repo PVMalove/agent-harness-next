@@ -1,0 +1,8 @@
+static async Task<T> OpenClient<T>(string path, Func<string, T> create,
+    CancellationToken cancellationToken)
+{
+    var contents = await File.ReadAllTextAsync(path, cancellationToken);
+    var token = contents.TrimEnd('\r', '\n');
+    if (token.Length == 0) throw new InvalidOperationException("Missing client credential");
+    return create(token);
+}

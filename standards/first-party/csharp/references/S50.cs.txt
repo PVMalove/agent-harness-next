@@ -1,0 +1,12 @@
+public sealed record Credited(long Revision, decimal Amount);
+public sealed class Account
+{
+    public long Revision { get; private set; }
+    public decimal Balance { get; private set; }
+    public void Replay(Credited e)
+    {
+        if (e.Revision != Revision + 1) throw new InvalidOperationException("Revision gap");
+        Balance += e.Amount;
+        Revision = e.Revision;
+    }
+}

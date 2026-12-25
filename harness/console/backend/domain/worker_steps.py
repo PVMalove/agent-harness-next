@@ -86,7 +86,10 @@ class StepsPage:
 
 def select_source(facts: WorkerFacts) -> str:
     """A supervised worker's run log or a bound runtime receipt gives structured steps; an
-    external adapter gives a plain log; a QA run in containers gives its stages (#1296)."""
+    external adapter gives a plain log; a QA run in containers gives its stages (#1296); the
+    coordinator's `dispatch publish` writes structured steps whatever the transport."""
+    if facts.dispatch.get("purpose") == "publish":
+        return "structured"
     if facts.dispatch.get("role") == "qa":
         return "stages" if facts.dispatch.get("qa_execution") else "none"
     if facts.dispatch.get("execution"):
@@ -105,8 +108,12 @@ def select_source(facts: WorkerFacts) -> str:
 
 
 def in_process(facts: WorkerFacts) -> bool:
-    """An in-process worker runs inside the coordinator session and writes no step log."""
-    return facts.dispatch.get("resolved_transport") == "in-process"
+    """An in-process worker runs inside the coordinator session and writes no step log; a publish
+    is no worker: `dispatch publish` logs its steps itself."""
+    return (
+        facts.dispatch.get("resolved_transport") == "in-process"
+        and facts.dispatch.get("purpose") != "publish"
+    )
 
 
 def no_log_page(dispatch_id: str, offset: int, *, qa: bool = False) -> StepsPage:
@@ -126,7 +133,29 @@ def no_log_page(dispatch_id: str, offset: int, *, qa: bool = False) -> StepsPage
     )
 
 
-def page_from_reading(dispatch_id: str, reading: Mapping[str, object]) -> StepsPage:
+def _strip_repo_prefixes(value: str, prefixes: tuple[str, ...]) -> str:
+    """Strip exact absolute worktree/repo root prefixes literally so UI paths stay repo-relative."""
+    if not prefixes or not value:
+        return value
+    out = value
+    for prefix in prefixes:
+        if prefix and "/" in prefix:
+            clean = prefix.rstrip("/")
+            if not clean:
+                continue
+            out = out.replace(f"{clean}/", "")
+            out = out.replace(f"{clean} ", ". ")
+            if out.endswith(clean):
+                out = f"{out[: -len(clean)]}."
+    return out
+
+
+def page_from_reading(
+    dispatch_id: str,
+    reading: Mapping[str, object],
+    *,
+    strip_prefixes: tuple[str, ...] = (),
+) -> StepsPage:
     """Only the page fields and each step's kind and text reach a client."""
     steps = reading.get("steps")
     reason = reading.get("reason")
@@ -134,6 +163,7 @@ def page_from_reading(dispatch_id: str, reading: Mapping[str, object]) -> StepsP
     offset = reading.get("offset")
     source = text(reading.get("source"))
     state = text(reading.get("state"))
+    ordered = tuple(sorted((p for p in strip_prefixes if p), key=len, reverse=True))
     return StepsPage(
         dispatch_id=dispatch_id,
         source=source if source in SOURCES else "none",
@@ -146,7 +176,10 @@ def page_from_reading(dispatch_id: str, reading: Mapping[str, object]) -> StepsP
         more=reading.get("more") is True,
         last_step_age_seconds=age if isinstance(age, int) else None,
         steps=tuple(
-            WorkerStep(kind=text(step.get("kind")), text=text(step.get("text")))
+            WorkerStep(
+                kind=text(step.get("kind")),
+                text=_strip_repo_prefixes(text(step.get("text")), ordered),
+            )
             for step in (steps if isinstance(steps, list) else [])
             if isinstance(step, Mapping)
         ),

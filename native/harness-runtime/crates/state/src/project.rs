@@ -33,6 +33,8 @@ pub const BATCH: Spec = Spec {
         ("risk_reassessment_required", Column::Bool),
         ("risk_reassessment_candidate", Column::Text),
         ("risk_reassessment_pending_next", Column::Bool),
+        ("kind", Column::Text),
+        ("bugfix_stage", Column::Text),
     ],
 };
 pub const PLAN: Spec = Spec {
@@ -276,6 +278,25 @@ mod tests {
             "{error}"
         );
         assert!(error.to_string().contains("p-1"), "{error}");
+    }
+
+    #[test]
+    fn the_kind_and_stage_of_a_bugfix_batch_are_columns_and_come_back() {
+        let record = json!({
+            "state": "active",
+            "kind": "bugfix",
+            "bugfix": {"qa_scope": "full", "target": "integration/x"},
+            "bugfix_stage": "diagnose",
+        });
+        let Value::Object(members) = record.clone() else {
+            panic!("an object")
+        };
+
+        let params = BATCH.split("b", members);
+
+        assert_eq!(params[5], Sql::Text("bugfix".to_owned()));
+        assert_eq!(params[6], Sql::Text("diagnose".to_owned()));
+        assert_eq!(round_trip(&BATCH, record.clone()), record);
     }
 
     #[test]

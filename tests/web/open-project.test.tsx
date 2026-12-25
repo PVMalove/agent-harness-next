@@ -123,7 +123,7 @@ describe("the Project route (v4 R4)", () => {
       ["01 · Проект", "project", "Git найден · GitHub", "ok"],
       ["02 · Harness", "1.5.1", "232 файла · обновление", "ok"],
       ["03 · Capability", "engineering-suite", "Задачи, QA и ручная настройка project.json", "ok"],
-      ["04 · Runtime", "schema 3", "generation-1a2b3c4d · audit 1240", "idle"],
+      ["04 · Runtime", "ledger v3", "generation-1a2b3c4d · audit 1240", "idle"],
       ["05 · Проверки", "42 / 56", "2 ош · 1 вним → Диагностика", "warn"],
     ]);
     expect(flow.querySelector('[data-node="checks"] a')?.getAttribute("href")).toBe("#/diagnostics");

@@ -5,9 +5,12 @@
    accepted advice change only the shared draft (configuration/draft.ts); «Применить…» runs the
    confirmed `configuration-apply`. */
 import { useEffect, useState } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useI18n } from "../i18n";
 import type { ConfigName, ConfigurationFacts, JsonObject, WizardParam } from "../ws/projectScreens";
 import { AiChat } from "./AiChat";
+import { AssignmentPlansEditor, isAssignmentPlansValue } from "./AssignmentPlansEditor";
+import { ObjectJsonEditor, isPlainObject } from "./StructuredJsonEditor";
 import { JsonCode, JsonValue, NoData, Pill, isStructured } from "./bits";
 import { jsonEqual } from "./changes";
 import type { ConfigurationDraft } from "./draft";
@@ -49,6 +52,7 @@ function NumberField({ param, label, value, onChange }: { param: WizardParam; la
     const number = Number(typed);
     if (param.type === "integer" && !Number.isInteger(number)) return null;
     if (param.minimum !== null && param.minimum !== undefined && number < param.minimum) return null;
+    if (param.maximum !== null && param.maximum !== undefined && number > param.maximum) return null;
     return number;
   };
   return (
@@ -81,6 +85,7 @@ function scalarOf(text: string, type: string): string | number | null {
 /** A list of scalars as lines, one item per line, or a map of scalars as `key: value` lines. Only
     text that is whole and valid reaches the draft; the field keeps its own text meanwhile. */
 function LinesField({ param, label, value, onChange }: { param: WizardParam; label: string; value: unknown; onChange: (value: unknown) => void }) {
+  const { t } = useI18n();
   const type = param.item_type ?? "string";
   const map = param.type === "object";
   const lines = (current: unknown): string => {
@@ -110,7 +115,84 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
       return parsed !== undefined && jsonEqual(parsed, value) ? typed : outer;
     });
   }, [outer]);
-  return (
+  const [cardMode, setCardMode] = useState(false);
+  const [newItem, setNewItem] = useState("");
+  const items = Array.isArray(value) ? value.map(String) : [];
+  if (param.type === "array" && cardMode) {
+    const updateAt = (index: number, next: string) => {
+      const copy = [...items];
+      copy[index] = next;
+      const parsed = parse(copy.join("\n"));
+      if (parsed !== undefined) onChange(parsed);
+    };
+    const removeAt = (index: number) => {
+      const copy = items.filter((_, i) => i !== index);
+      const parsed = parse(copy.join("\n"));
+      if (parsed !== undefined) onChange(parsed);
+    };
+    const addItem = () => {
+      const trimmed = newItem.trim();
+      if (!trimmed) return;
+      const parsed = parse([...items, trimmed].join("\n"));
+      if (parsed !== undefined) {
+        onChange(parsed);
+        setNewItem("");
+      }
+    };
+    return (
+      <div className="ds-cf-ap-wrap">
+        <div className="ds-cf-ap-toolbar">
+          <span className="ds-cf-meta">{`${items.length}`}</span>
+          <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCardMode(false)}>
+            {t("Текст")}
+          </button>
+        </div>
+        <div className="ds-cf-ap-list">
+          {items.map((item, index) => (
+            <div key={index} className="ds-cf-ap-card ds-cf-kv-card">
+              <div className="ds-cf-kv-row">
+                <input
+                  type="text"
+                  className="ds-input ds-cf-ctl ds-cf-ap-model"
+                  aria-label={`${label} #${index + 1}`}
+                  value={item}
+                  onChange={(event) => updateAt(index, event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="ds-cf-icon-btn"
+                  aria-label={`${t("Удалить")} #${index + 1}`}
+                  onClick={() => removeAt(index)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="ds-cf-kv-add-one">
+          <input
+            type="text"
+            className="ds-input ds-cf-ctl"
+            aria-label={`${label} new item`}
+            placeholder="+"
+            value={newItem}
+            onChange={(event) => setNewItem(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addItem();
+              }
+            }}
+          />
+          <button type="button" className="ds-btn ds-btn-sm" disabled={!newItem.trim()} onClick={addItem}>
+            +
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const textarea = (
     <textarea
       className="ds-input ds-cf-ctl ds-cf-ctl-json"
       aria-label={label}
@@ -124,6 +206,18 @@ function LinesField({ param, label, value, onChange }: { param: WizardParam; lab
         if (parsed !== undefined) onChange(parsed);
       }}
     />
+  );
+  if (param.type !== "array") return textarea;
+  return (
+    <div className="ds-cf-ap-wrap">
+      <div className="ds-cf-ap-toolbar">
+        <span className="ds-cf-meta">{`${items.length}`}</span>
+        <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCardMode(true)}>
+          {t("Карточки")}
+        </button>
+      </div>
+      {textarea}
+    </div>
   );
 }
 
@@ -154,7 +248,7 @@ function JsonField({ label, value, onChange }: { label: string; value: unknown; 
       className="ds-input ds-cf-ctl ds-cf-ctl-json"
       aria-label={label}
       spellCheck={false}
-      rows={Math.min(Math.max(text.split("\n").length, 2), 10)}
+      rows={Math.min(Math.max(text.split("\n").length, 3), 18)}
       aria-invalid={text.trim() !== "" && !valid(text) ? true : undefined}
       value={text}
       onChange={(event) => {
@@ -190,6 +284,29 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
     );
   }
   if (param.type === "integer" || param.type === "number") return <NumberField param={param} label={label} value={value} onChange={onChange} />;
+  if (param.path.length === 1 && param.path[0] === "assignment_plans" && isAssignmentPlansValue(value)) {
+    return (
+      <AssignmentPlansEditor
+        value={value}
+        onChange={onChange}
+        renderRaw={() => <JsonField label={label} value={value} onChange={onChange} />}
+      />
+    );
+  }
+  if (param.type === "object" && isPlainObject(value)) {
+    return (
+      <ObjectJsonEditor
+        label={label}
+        value={value}
+        onChange={onChange}
+        renderRaw={() => (
+          param.item_type
+            ? <LinesField param={param} label={label} value={value} onChange={onChange} />
+            : <JsonField label={label} value={value} onChange={onChange} />
+        )}
+      />
+    );
+  }
   if ((param.type === "array" || param.type === "object") && param.item_type) return <LinesField param={param} label={label} value={value} onChange={onChange} />;
   if (param.type === "array" || param.type === "object" || param.type === "json") return <JsonField label={label} value={value} onChange={onChange} />;
   return (
@@ -197,7 +314,7 @@ function Control({ param, value, onChange }: { param: WizardParam; value: unknow
       className="ds-input ds-cf-ctl ds-cf-ctl-text"
       aria-label={label}
       type="text"
-      placeholder={param.default === null ? t("не задано") : shown(param.default)}
+      placeholder={param.default === null ? "" : shown(param.default)}
       value={value === undefined ? "" : String(value)}
       onChange={(event) => onChange(event.target.value)}
     />
@@ -219,6 +336,12 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
   const dirty = !jsonEqual(value, servedValue(facts, param));
   const recommendation = param.recommendation ?? null;
   const limits = param.choices.length > 0 ? `${t("варианты:")} ${param.choices.map(String).join(" | ")}` : param.minimum !== null ? `min ≥ ${param.minimum}` : null;
+  const leaf = t(param.label).endsWith(leafOf(param)) ? "" : leafOf(param);
+  const defaultNote =
+    param.default === null
+      ? ""
+      : `${t("умолч")}: ${isStructured(param.default) ? (Array.isArray(param.default) ? `[${param.default.length}]` : "{…}") : shown(param.default)}`;
+  const subtitle = [leaf, defaultNote].filter(Boolean).join(" · ");
   return (
     <div className="ds-cf-param" data-param={keyOf(param)} data-json={!SCALAR.has(param.type) || undefined} data-active={active || undefined} data-dirty={dirty || undefined} onClick={onSelect}>
       <div className="ds-cf-param-main">
@@ -240,7 +363,7 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
             </button>
             {dirty && <Pill tone="warn" dot={false}>{t("изменено")}</Pill>}
           </span>
-          <small>{`${t(param.label).endsWith(leafOf(param)) ? "" : `${leafOf(param)} · `}${t("умолч")}: ${param.default === null ? "—" : isStructured(param.default) ? (Array.isArray(param.default) ? `[${param.default.length}]` : "{…}") : shown(param.default)}`}</small>
+          {subtitle ? <small>{subtitle}</small> : null}
         </span>
         <span onClick={(event) => event.stopPropagation()}>
           <Control param={param} value={value} onChange={onSet} />
@@ -270,9 +393,11 @@ function ParamRow({ facts, draft, param, active, info, onSelect, onInfo, onSet }
               <button type="button" className="ds-btn ds-btn-sm" disabled={!recommendation} onClick={() => recommendation && onSet(recommendation.value)}>
                 {t("Принять рекомендацию")}
               </button>
-              <button type="button" className="ds-btn ds-btn-sm" disabled={param.default === null} onClick={() => onSet(param.default)}>
-                {t("По умолчанию")}
-              </button>
+              {param.default !== null && (
+                <button type="button" className="ds-btn ds-btn-sm" onClick={() => onSet(param.default)}>
+                  {t("По умолчанию")}
+                </button>
+              )}
             </span>
           </span>
         </div>
@@ -297,6 +422,49 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
   const [folded, setFolded] = useState<ReadonlySet<ConfigName>>(new Set());
   const [info, setInfo] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  const readSize = (key: string, fallback: number, min: number, max: number) => {
+    try {
+      const saved = Number(window.localStorage.getItem(key));
+      return Number.isFinite(saved) && saved >= min && saved <= max ? saved : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const saveSize = (key: string, value: number) => {
+    try {
+      window.localStorage.setItem(key, String(value));
+    } catch {
+      // Ignore storage errors in private/restricted browsers.
+    }
+  };
+  const [chatHeight, setChatHeight] = useState<number>(() => readSize("harness-console.cf.chatHeight", 248, 120, 640));
+  const [treeWidth, setTreeWidth] = useState<number>(() => readSize("harness-console.cf.treeWidth", 228, 160, 420));
+  const [liveWidth, setLiveWidth] = useState<number>(() => readSize("harness-console.cf.liveWidth", 392, 260, 680));
+  const startResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    axis: "x" | "y",
+    startValue: number,
+    min: number,
+    max: number,
+    sign: 1 | -1,
+    storageKey: string,
+    apply: (next: number) => void,
+  ) => {
+    event.preventDefault();
+    const startPos = axis === "x" ? event.clientX : event.clientY;
+    const onMove = (moveEvent: PointerEvent) => {
+      const pos = axis === "x" ? moveEvent.clientX : moveEvent.clientY;
+      const next = Math.max(min, Math.min(max, Math.round(startValue + sign * (pos - startPos))));
+      apply(next);
+      saveSize(storageKey, next);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
   if (params.length === 0) {
     return (
       <section className="ds-panel ds-cf-island" id="configuration-wizard">
@@ -322,8 +490,12 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
   const dirtyOf = (item: WizardParam) => !jsonEqual(draftValue(facts, draft, item), servedValue(facts, item));
   const document = draft.document(file);
   const [word, tone] = fileState(facts, file);
+  const splitStyle = {
+    "--ds-cf-tree-w": `${treeWidth}px`,
+    "--ds-cf-live-w": `${liveWidth}px`,
+  } as CSSProperties;
   return (
-    <div className="ds-cf-split ds-cf-split-params" id="configuration-wizard">
+    <div className="ds-cf-split ds-cf-split-params" id="configuration-wizard" style={splitStyle}>
       <section className="ds-panel ds-cf-island" id="configuration-tree" aria-labelledby="configuration-tree-title">
         <div className="ds-cf-head">
           <h2 className="ds-cf-title" id="configuration-tree-title">{t("JSON-структура")}</h2>
@@ -388,7 +560,16 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
         </div>
       </section>
 
-      <div className="ds-cf-stack">
+      <div
+        className="ds-cf-resizer-x"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("Изменить ширину дерева JSON-структуры")}
+        title={t("Потяните, чтобы изменить размер блоков")}
+        onPointerDown={(event) => startResize(event, "x", treeWidth, 160, 420, 1, "harness-console.cf.treeWidth", setTreeWidth)}
+      />
+
+      <div className="ds-cf-stack ds-cf-stack-params">
         <section className="ds-panel ds-cf-island ds-cf-fields" id="configuration-fields" aria-labelledby="configuration-fields-title">
           <div className="ds-cf-head ds-cf-head-nowrap">
             <div className="ds-cf-head-main">
@@ -422,8 +603,27 @@ export function ParametersTab({ facts, draft, selected, onSelect, blocked, onApp
             </p>
           )}
         </section>
-        <AiChat param={param} refusal={broken ? t(BROKEN) : null} onAccept={set(param)} />
+        <div
+          className="ds-cf-resizer-y"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t("Изменить высоту ИИ-чата")}
+          title={t("Потяните, чтобы изменить размер блоков")}
+          onPointerDown={(event) => startResize(event, "y", chatHeight, 120, 640, -1, "harness-console.cf.chatHeight", setChatHeight)}
+        />
+        <div className="ds-cf-chat-host" style={{ flexBasis: `${chatHeight}px` }}>
+          <AiChat param={param} refusal={broken ? t(BROKEN) : null} onAccept={set(param)} />
+        </div>
       </div>
+
+      <div
+        className="ds-cf-resizer-x"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("Изменить ширину предпросмотра JSON")}
+        title={t("Потяните, чтобы изменить размер блоков")}
+        onPointerDown={(event) => startResize(event, "x", liveWidth, 260, 680, -1, "harness-console.cf.liveWidth", setLiveWidth)}
+      />
 
       <section className="ds-panel ds-cf-island" id="configuration-live" aria-labelledby="configuration-live-title">
         <div className="ds-cf-head ds-cf-head-nowrap">

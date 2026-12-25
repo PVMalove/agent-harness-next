@@ -168,8 +168,15 @@ def assess_startup(
         )
     elif model_match is None:
         classification = "model-self-report-missing"
-    elif worker == "stopped" and status.get("state") in LIVE_DISPATCH_STATES:
-        # The worker self-reported, then its process was proven gone with no report recorded.
+    elif worker == "stopped" and (
+        status.get("state") in LIVE_DISPATCH_STATES
+        or (
+            isinstance(failure, Mapping)
+            and failure.get("kind") == "worker-exited-without-report"
+        )
+    ):
+        # The worker self-reported, then its process was proven gone with no report recorded;
+        # the runtime reaction may already have blocked the dispatch for that reason (#1529).
         classification = "worker-exited-without-report"
     else:
         classification = None

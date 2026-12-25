@@ -132,6 +132,11 @@ export function TicketModal({
             )}
             <span className="ds-bd-tag">{card.command}</span>
             <DispatchTag card={card} />
+            {card.assignee && (
+              <span className="ds-bd-tag ds-bd-assignee" id="board-assignee">
+                @{card.assignee}
+              </span>
+            )}
           </div>
         </div>
         <button className="ds-btn ds-btn-sm ds-btn-ghost ds-bd-close" type="button" aria-label={t("Закрыть")} onClick={onClose}>

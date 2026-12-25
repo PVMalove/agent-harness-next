@@ -1,0 +1,5 @@
+def save_order(uow, order, event):
+    with uow:
+        uow.orders.add(order)
+        uow.outbox.append(event)
+        uow.commit()

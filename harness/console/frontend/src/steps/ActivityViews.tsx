@@ -15,14 +15,27 @@ const LIVE_STATES: ReadonlySet<string> = new Set(["dispatched", "working"]);
 /** The closed batch states (`TERMINAL_BATCH_STATES`): nothing in such a batch waits for a decision. */
 const CLOSED_BATCH_STATES: ReadonlySet<string> = new Set(["completed", "not-required", "abandoned", "deleting"]);
 
+/** Whether the dispatch is a direct /fast-implement run (no coordinator batch). */
+export const isFastImplement = (entry: { purpose?: string | null }): boolean => entry.purpose === "fast-implement";
+
 /** Whether the dispatch is running now. */
 export const isLive = (entry: RosterDispatch): boolean => LIVE_STATES.has(entry.state);
 
-/** The mockup's status of one roster entry; a dispatch of a closed batch waits for nothing (#1388). */
+/** Decisions that accept a reported dispatch as completed. */
+const ACCEPTED_DECISIONS: ReadonlySet<string> = new Set(["accept", "accept-conditional", "override-warning"]);
+
+/** Whether a reported dispatch finished with an accepted decision (or in a completed batch). */
+export const isCompletedDispatch = (entry: RosterDispatch): boolean =>
+  entry.state === "reported" &&
+  (ACCEPTED_DECISIONS.has(entry.decision ?? "") || entry.batch_state === "completed" || entry.batch_state === "not-required");
+
+/** The mockup's status of one roster entry; a dispatch of a closed batch or one that already has
+    a recorded coordinator decision waits for nothing (#1388). */
 export function sessionStatus(entry: RosterDispatch): SessionStatus {
   if (CLOSED_BATCH_STATES.has(entry.batch_state)) return "other";
   if (entry.state === "failed" || entry.state === "blocked" || entry.batch_state === "blocked") return "blocked";
   if (isLive(entry)) return "running";
+  if (entry.decision) return "other";
   if (entry.batch_state === "awaiting-approval" || entry.state === "reported" || entry.state === "approved") {
     return "awaiting";
   }
@@ -42,18 +55,27 @@ export const STATUS_LABEL: Record<Exclude<SessionStatus, "other">, string> = {
 /** The mockup's role names and icons; a role without one keeps its own name and the activity glyph. */
 export const ROLE_NAMES: Record<string, string> = {
   architect: "Architect",
+  diagnostician: "Diagnostician",
   developer: "Developer",
   "code-review": "Review",
   review: "Review",
   qa: "QA",
+  verification: "Verification",
+  publish: "Publisher",
 };
 export const ROLE_ICON: Record<string, string> = {
   architect: "architect",
+  diagnostician: "diagnostician",
   developer: "developer",
   "code-review": "review",
   review: "review",
   qa: "qa",
+  verification: "shield",
+  publish: "upload",
 };
+/** The role label key of a roster dispatch: publish runs use `publish` (Publisher). */
+export const dispatchRole = (entry: { role: string; purpose?: string | null }): string =>
+  entry.purpose === "publish" ? "publish" : entry.role;
 export const roleName = (role: string): string => ROLE_NAMES[role] ?? role;
 export const roleIcon = (role: string): string => ROLE_ICON[role] ?? "activity";
 
@@ -88,12 +110,17 @@ export function taskGroups(dispatches: readonly RosterDispatch[]): TaskGroup[] {
       groups.push(group);
     }
     let batch = group.batches.at(-1);
-    if (!batch || batch.batch_id !== entry.batch_id) {
+    const sameBatch =
+      batch &&
+      (isFastImplement(entry) && !entry.batch_id
+        ? batch.dispatches.length === 1 && batch.dispatches[0]!.dispatch_id === entry.dispatch_id
+        : batch.batch_id === entry.batch_id && !(batch.dispatches.length > 0 && isFastImplement(batch.dispatches[0]!)));
+    if (!batch || !sameBatch) {
       batch = {
         batch_id: entry.batch_id,
         batch_created_at: entry.batch_created_at,
         batch_state: entry.batch_state,
-        batch_deletable: entry.batch_deletable,
+        batch_deletable: isFastImplement(entry) ? false : entry.batch_deletable,
         branch: entry.branch,
         dispatches: [],
       };
@@ -164,12 +191,16 @@ export function ranMinutes(entry: RosterDispatch, now: number): number | null {
 
 
 /** The runtime names of the console; another runtime keeps its own id. */
-export const RUNTIME_NAMES: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
+export const RUNTIME_NAMES: Readonly<Record<string, string>> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
 export const runtimeName = (runtime: string): string => RUNTIME_NAMES[runtime] ?? runtime;
-/** Whether a runtime's log carries structure: Claude Code logs do, a Codex log is a plain tail.
-    null for a runtime whose log kind the console does not know. */
+/** Whether a runtime's log carries structure: Claude Code and Antigravity logs emit structured
+    JSON events, a Codex log is a plain tail. null for an unknown runtime. */
 export const runtimeSource = (runtime: string): "structured" | "plain" | null =>
-  runtime === "claude" ? "structured" : runtime === "codex" ? "plain" : null;
+  runtime === "claude" || runtime === "antigravity" ? "structured" : runtime === "codex" ? "plain" : null;
 
 /** The one no-data token: a muted caption-size word, the reason in its tooltip. */
 export function NoData({ why }: { why?: string }) {
@@ -190,13 +221,28 @@ export function Pulse() {
   );
 }
 
-const ROUTE: [string, string[]][] = [
+const BASE_ROUTE: [string, string[]][] = [
   ["Architect", ["architect"]],
   ["Developer", ["developer"]],
   ["Review", ["review", "code-review"]],
   ["QA", ["qa"]],
   ["Publish", ["developer"]],
 ];
+
+/** Build the route stages for a batch: include Diagnostician and Verification only when present. */
+function routeForBatch(batch: readonly RosterDispatch[]): [string, string[]][] {
+  const hasDiagnostician = batch.some((entry) => entry.role === "diagnostician");
+  const hasVerification = batch.some((entry) => entry.role === "verification");
+  const steps: [string, string[]][] = [];
+  if (hasDiagnostician) steps.push(["Diagnostician", ["diagnostician"]]);
+  for (const stage of BASE_ROUTE) {
+    steps.push(stage);
+    if (stage[0] === "QA" && hasVerification) {
+      steps.push(["Verification", ["verification"]]);
+    }
+  }
+  return steps;
+}
 
 /** A roster dispatch belongs to a route stage by role; publish is a developer dispatch with
     purpose `publish`, and the Developer stage never counts it. */
@@ -208,6 +254,49 @@ function onStage(name: string, roles: string[], entry: RosterDispatch): boolean 
 
 type StageState = "pending" | "done" | "current";
 
+export interface RetryLoop {
+  from: string;
+  count: number;
+}
+
+/** Detect developer retries after a later stage (Review, QA, Publish) from chronological batch order. */
+export function developerRetries(batch: readonly RosterDispatch[]): { devRuns: number; loops: RetryLoop[] } {
+  const ordered = batch
+    .map((entry, index) => ({ entry, index, at: Date.parse(entry.started_at || entry.last_event_at) }))
+    .sort((a, b) => {
+      const aOk = !Number.isNaN(a.at);
+      const bOk = !Number.isNaN(b.at);
+      if (aOk && bOk && a.at !== b.at) return a.at - b.at;
+      return a.index - b.index;
+    })
+    .map(({ entry }) => entry);
+  const route = routeForBatch(batch);
+  const stageOf = (entry: RosterDispatch): string | null => {
+    for (const [name, roles] of route) {
+      if (onStage(name, roles, entry)) return name;
+    }
+    return null;
+  };
+  let devRuns = 0;
+  let lastAfterDev: string | null = null;
+  const counts = new Map<string, number>();
+  for (const entry of ordered) {
+    const stage = stageOf(entry);
+    if (!stage) continue;
+    if (stage === "Developer") {
+      if (devRuns > 0 && lastAfterDev) {
+        counts.set(lastAfterDev, (counts.get(lastAfterDev) ?? 0) + 1);
+      }
+      devRuns += 1;
+      lastAfterDev = null;
+    } else if (stage === "Review" || stage === "QA" || stage === "Publish") {
+      if (devRuns > 0) lastAfterDev = stage;
+    }
+  }
+  const loops = [...counts.entries()].map(([from, count]) => ({ from, count }));
+  return { devRuns, loops };
+}
+
 /** The route of the selected session's batch: Architect › Developer › Review › QA › Publish › PR in
     one raised row (the mockup's animation 3); the stage of the shown session is raised. The working stage carries the orange pulse; when no
     stage works and the session waits for a decision, its stage carries the warning radar. The
@@ -216,19 +305,33 @@ export function SessionRoute({
   session,
   dispatches,
   prState,
+  prUrl = "",
 }: {
   session: RosterDispatch;
   dispatches: readonly RosterDispatch[];
   prState: string | null;
+  prUrl?: string;
 }) {
   const { t, state: stateText } = useI18n();
   const batch = dispatches.filter((entry) => entry.batch_id === session.batch_id);
-  const steps = ROUTE.map(([name, roles]) => {
+  const route = routeForBatch(batch);
+  const retries = developerRetries(batch);
+  const retryFrom = new Set(retries.loops.map((loop) => loop.from));
+  const steps = route.map(([name, roles]) => {
     const entry = batch.filter((item) => onStage(name, roles, item)).at(-1);
     const state: StageState = !entry ? "pending" : sessionStatus(entry) === "running" ? "current" : "done";
     return { name, state, entry, self: onStage(name, roles, session), label: entry ? stateText(entry.state) : t("Не начат") };
   });
-  steps.push({ name: "PR", state: prState ? "done" : "pending", entry: undefined, self: false, label: prState ? stateText(prState) : t("Не начат") });
+  // Only a PR the tracker found passes the stage; a missing one is not open, an unknown one unchecked.
+  const prFound = prState === "found";
+  const prLabel = prFound
+    ? prUrl
+      ? t("Открыт · {url}", { url: prUrl })
+      : t("Открыт")
+    : prState === "missing"
+      ? t("Не открыт")
+      : t("Не начат");
+  steps.push({ name: "PR", state: prFound ? "done" : "pending", entry: undefined, self: false, label: prLabel });
   // No stage works and the session waits: its own stage is the current one, in the warning tone.
   const waiting = !steps.some((step) => step.state === "current") && sessionStatus(session) === "awaiting";
   const shown = steps.map((step) => ({
@@ -236,27 +339,24 @@ export function SessionRoute({
     warn: waiting && step.entry?.dispatch_id === session.dispatch_id,
     state: waiting && step.entry?.dispatch_id === session.dispatch_id ? ("current" as StageState) : step.state,
   }));
+  const devRetryCount = Math.max(0, retries.devRuns - 1);
   return (
-    <div className="ds-aa-route" id="work-route" role="list" aria-label={t("Маршрут сессии")}>
-      {shown.map((step, index) => {
-        const next = shown[index + 1];
-        const chevrons = !next
-          ? null
-          : next.state === "current"
-            ? `ds-aa-chevs ds-aa-chevs-active${next.warn ? " ds-aa-chevs-warn" : ""}`
-            : step.state === "done" && next.state === "done"
-              ? "ds-aa-chevs ds-aa-chevs-done"
-              : "ds-aa-chevs";
-        return (
-          <Fragment key={step.name}>
-            <span
-              role="listitem"
-              className={`ds-aa-node ds-aa-node-${step.state}${step.warn ? " ds-aa-node-warn" : ""}${step.self ? " ds-aa-node-self" : ""}`}
-              aria-current={step.self ? "step" : undefined}
-              data-step={step.name}
-              data-state={step.state}
-              title={step.label}
-            >
+    <div className="ds-aa-route-wrap">
+      <div className="ds-aa-route" id="work-route" role="list" aria-label={t("Маршрут сессии")}>
+        {shown.map((step, index) => {
+          const next = shown[index + 1];
+          const hasBackArrow = step.name === "Developer" && retryFrom.size > 0;
+          const chevrons = !next
+            ? null
+            : next.state === "current"
+              ? `ds-aa-chevs ds-aa-chevs-active${next.warn ? " ds-aa-chevs-warn" : ""}`
+              : step.state === "done" && next.state === "done"
+                ? "ds-aa-chevs ds-aa-chevs-done"
+                : "ds-aa-chevs";
+          const isPrLink = step.name === "PR" && prFound && Boolean(prUrl);
+          const nodeClass = `ds-aa-node ds-aa-node-${step.state}${step.warn ? " ds-aa-node-warn" : ""}${step.self ? " ds-aa-node-self" : ""}${isPrLink ? " ds-aa-node-link" : ""}`;
+          const nodeBody = (
+            <>
               {step.state === "current" && !step.warn ? (
                 <Pulse />
               ) : (
@@ -266,18 +366,73 @@ export function SessionRoute({
                 </span>
               )}
               <span>{step.name}</span>
+              {step.name === "Developer" && devRetryCount > 0 ? (
+                <span className="ds-aa-retry-badge" data-retries={devRetryCount} title={t("Повторы разработчика: {count}", { count: devRetryCount })}>
+                  ↺{devRetryCount}
+                </span>
+              ) : null}
               <span className="ds-sr"> · {step.label}</span>
-            </span>
-            {chevrons ? (
-              <span className={chevrons} aria-hidden="true">
-                <i>›</i>
-                <i>›</i>
-                <i>›</i>
+            </>
+          );
+          return (
+            <Fragment key={step.name}>
+              {isPrLink ? (
+                <a
+                  role="listitem"
+                  className={nodeClass}
+                  href={prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-step={step.name}
+                  data-state={step.state}
+                  title={step.label}
+                >
+                  {nodeBody}
+                </a>
+              ) : (
+                <span
+                  role="listitem"
+                  className={nodeClass}
+                  aria-current={step.self ? "step" : undefined}
+                  data-step={step.name}
+                  data-state={step.state}
+                  title={step.label}
+                >
+                  {nodeBody}
+                </span>
+              )}
+              {chevrons ? (
+                <span className={`${chevrons}${hasBackArrow ? " ds-aa-chevs-retry" : ""}`} aria-hidden="true">
+                  <span className="ds-aa-chev-row">
+                    <i>›</i>
+                    <i>›</i>
+                    <i>›</i>
+                  </span>
+                  {hasBackArrow ? (
+                    <span className="ds-aa-chev-back" data-retry-back="true">
+                      <i>‹</i>
+                      <i>‹</i>
+                      <i>‹</i>
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+            </Fragment>
+          );
+        })}
+      </div>
+      {retries.loops.length > 0 ? (
+        <div className="ds-aa-retry-row" data-retry-loops="true" role="status">
+          {retries.loops.map((loop) => (
+            <span className="ds-aa-retry-chip" key={loop.from} data-retry-from={loop.from}>
+              <span className="ds-aa-retry-arrows" aria-hidden="true">‹‹‹</span>
+              <span>
+                {loop.from} → Developer · {t("повтор")} ×{loop.count}
               </span>
-            ) : null}
-          </Fragment>
-        );
-      })}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,0 +1,9 @@
+var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseDefaultServiceProvider(options =>
+{
+    options.ValidateScopes = true;
+    options.ValidateOnBuild = true;
+});
+builder.Services.AddScoped<IReserve, Reserve>();
+builder.Services.AddSingleton(TimeProvider.System);
+var app = builder.Build();

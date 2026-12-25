@@ -1,0 +1,10 @@
+from sqlalchemy.dialects.postgresql import insert
+
+async def consume(session, inbox, event, apply):
+    async with session.begin():
+        stmt = insert(inbox).values(consumer="orders", event_id=event.id)
+        key = await session.scalar(stmt.on_conflict_do_nothing(
+            index_elements=["consumer", "event_id"]).returning(inbox.c.event_id))
+        if key is not None:
+            await apply(session, event)
+    await event.ack()

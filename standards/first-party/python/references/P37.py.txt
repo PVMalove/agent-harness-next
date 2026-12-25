@@ -1,0 +1,4 @@
+LATENCY = "histogram_quantile(0.95, sum by (le, service) (rate(http_duration_seconds_bucket[5m])))"
+ERRORS = ('sum by (service) (rate(http_requests_total{status=~"5.."}[5m])) / '
+          'sum by (service) (rate(http_requests_total[5m]))')
+LAG = "max by (service) (outbox_oldest_seconds)"

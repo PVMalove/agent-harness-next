@@ -6,7 +6,7 @@
 import { useState } from "react";
 // The Harness mascot (docs/rfc/docs-site.md §5.2), shipped as a local file.
 import mascot from "../assets/mascot.svg";
-import { Switch } from "../ds";
+import { RefreshButton, Switch } from "../ds";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import { NoData } from "../steps/ActivityViews";
@@ -214,6 +214,11 @@ function Card({
           {kind}
         </span>
         <DispatchTag card={card} />
+        {card.assignee && (
+          <span className="ds-bd-tag ds-bd-assignee" data-assignee={card.assignee}>
+            @{card.assignee}
+          </span>
+        )}
         {!card.closed && card.open_blockers > 0 && (
           <span className="ds-bd-tag ds-bd-blocked" title={t("блокеров: {count}", { count: card.open_blockers })}>
             <i className="ds-bd-dot ds-bd-dot-err" aria-hidden="true" />
@@ -418,7 +423,7 @@ export function BoardFrame() {
 
 export type BoardStateKind = "nospecs" | "empty" | "nosnapshot";
 
-export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onRefresh: () => void }) {
+export function BoardStatePanel({ kind, onRefresh, loading = false }: { kind: BoardStateKind; onRefresh: () => void; loading?: boolean }) {
   const { t, section } = useI18n();
   const [title, text] =
     kind === "nospecs"
@@ -434,9 +439,9 @@ export function BoardStatePanel({ kind, onRefresh }: { kind: BoardStateKind; onR
       <h2 className="ds-bd-state-title">{title}</h2>
       <p className="ds-bd-state-text">{text}</p>
       <div className="ds-head-actions">
-        <button className="ds-btn ds-btn-primary" type="button" onClick={onRefresh}>
-          <Icon name="refresh" className="ds-bd-ic" /> {t("Обновить")}
-        </button>
+        <RefreshButton className="ds-btn ds-btn-primary" iconClassName="ds-bd-ic" loading={loading} onClick={onRefresh}>
+          {" "}{t("Обновить")}
+        </RefreshButton>
         <a className="ds-btn" href={href("help")}>
           <Icon name="help" className="ds-bd-ic" /> {section("Help")}
         </a>
@@ -454,7 +459,7 @@ export function BoardUpdating() {
     <div className="ds-bd-updating" id="board-updating" role="status" aria-live="polite">
       <span className="ds-bd-updating-body">
         <span className="ds-bd-mascot-stage" aria-hidden="true">
-          <img className="ds-bd-mascot" src={mascot} alt="" width={48} height={65} />
+          <img className="ds-bd-mascot" src={mascot} alt="" width={32} height={43} />
         </span>
         {t("Идёт обновление…")}
       </span>

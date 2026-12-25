@@ -1,4 +1,4 @@
-"""The feature registry of the Diagnostics screen: the 26 features of the package catalog, the
+"""The feature registry of the Diagnostics screen: the 29 features of the package catalog, the
 state rule, the dependency graph and the settings rows read from a project."""
 
 from __future__ import annotations
@@ -53,12 +53,12 @@ def _by_id(repo: Path) -> dict[str, dict[str, object]]:
     return {cast(str, item["id"]): item for item in features}
 
 
-def test_the_registry_lists_26_features_of_the_real_catalog_in_8_categories(
+def test_the_registry_lists_29_features_of_the_real_catalog_in_8_categories(
     tmp_path: Path,
 ) -> None:
     features = _by_id(_project(tmp_path))
 
-    assert len(features) == 26
+    assert len(features) == 29
     assert len(features) == 22 + len(capability_options())
     assert {item["category"] for item in features.values()} == set(CATEGORIES)
     for name, _ in capability_options():

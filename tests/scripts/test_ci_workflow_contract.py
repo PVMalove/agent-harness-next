@@ -41,6 +41,11 @@ PLATFORM_GROUP_JOBS = {
     "verify-windows-unit",
     "verify-windows-integration",
 }
+PR_GROUP_JOBS = {
+    "verify-linux-unit",
+    "verify-linux-integration",
+    "verify-windows-unit",
+}
 # The fast gate of the full path: no tests, but every suite waits for it.
 GATE_JOB = "lint"
 # The one debug build of harness-runtime on the full path: it waits for nothing, runs beside the
@@ -54,7 +59,18 @@ UNCHANGED_JOBS = {
 # The jobs that run on both paths without a condition: the console SPA and the public site.
 BOTH_PATHS_JOBS = {"console-spa", "docs"}
 GROUPS_JOB = "verify-test-groups"
+# The changelog fragment check of a ticket pull request (#1540, ADR 0053): every pull request
+# except one whose head is an integration branch, a release branch or the default branch (an
+# integration PR or a Sync-PR). It runs no tests, so it is on both paths.
+FRAGMENT_JOB = "changelog-fragment"
+FRAGMENT_CONDITION = (
+    "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'integration/')"
+    " && !startsWith(github.head_ref, 'release/')"
+    " && github.head_ref != github.event.repository.default_branch"
+)
+TICKET_HEAD = "feature/issue-1540-changelog-fragment-ci"
 ALL_JOBS = {
+    FRAGMENT_JOB,
     LIGHT_JOB,
     GATE_JOB,
     BUILD_JOB,
@@ -76,13 +92,12 @@ STAGES = {
         GATE_JOB,
         "docs",
         "verify-windows-unit",
-        "verify-windows-integration",
     },
     "verify-linux-unit": {"docs", GATE_JOB, LIGHT_JOB, BUILD_JOB},
     "verify-linux-integration": {"docs", GATE_JOB, LIGHT_JOB, BUILD_JOB},
     "verify-windows-unit": {"docs", GATE_JOB, LIGHT_JOB},
-    "verify-windows-integration": {"docs", GATE_JOB, LIGHT_JOB},
-    GROUPS_JOB: PLATFORM_GROUP_JOBS,
+    "verify-windows-integration": {"docs", GATE_JOB},
+    GROUPS_JOB: PR_GROUP_JOBS,
     "diff-coverage": {GATE_JOB, "docs", BUILD_JOB},
     "repo-map-bundle": {"parser-bundle", GATE_JOB},
     "runtime-ipc-windows": {GATE_JOB},
@@ -101,6 +116,9 @@ FULL_SUITE_MARKERS = (
 TRIGGERS = (
     "on:\n"
     "  workflow_call:\n"
+    "  workflow_dispatch:\n"
+    "  schedule:\n"
+    '    - cron: "0 3 * * *"\n'
     "  pull_request:\n"
     "    types: [opened, synchronize, reopened, edited]\n"
     "  push:\n"
@@ -144,7 +162,7 @@ def _condition(job: str) -> str | None:
     return raw
 
 
-def _atom(text: str, event: str, base_ref: str) -> bool:
+def _atom(text: str, event: str, base_ref: str, head_ref: str = TICKET_HEAD) -> bool:
     text = text.strip()
     negated = text.startswith("!")
     if negated:
@@ -157,17 +175,21 @@ def _atom(text: str, event: str, base_ref: str) -> bool:
         value = (event == equal[2]) == (equal[1] == "==")
     elif prefix := re.fullmatch(r"startsWith\(github\.base_ref, '([^']+)'\)", text):
         value = base_ref.startswith(prefix[1])
+    elif prefix := re.fullmatch(r"startsWith\(github\.head_ref, '([^']+)'\)", text):
+        value = head_ref.startswith(prefix[1])
+    elif text == "github.head_ref != github.event.repository.default_branch":
+        value = head_ref != "master"
     else:
         raise AssertionError(f"the contract test cannot evaluate {text!r}")
     return value != negated
 
 
-def _runs(condition: str | None, event: str, base_ref: str) -> bool:
+def _runs(condition: str | None, event: str, base_ref: str, head_ref: str = TICKET_HEAD) -> bool:
     """Whether a job with ``condition`` runs for the event, by the grammar the workflow uses."""
     if condition is None:
         return True
     return any(
-        all(_atom(atom, event, base_ref) for atom in alternative.split("&&"))
+        all(_atom(atom, event, base_ref, head_ref) for atom in alternative.split("&&"))
         for alternative in condition.split("||")
     )
 
@@ -177,13 +199,15 @@ def _running(event: str, base_ref: str) -> set[str]:
         name for name, job in _jobs().items() if _runs(_condition(job), event, base_ref)
     }
     if event == "pull_request":
-        running.update(PLATFORM_GROUP_JOBS | {GROUPS_JOB})
+        running.update(PR_GROUP_JOBS | {GROUPS_JOB})
+        running.discard("verify-windows-integration")
         if base_ref.startswith("integration/"):
             running.discard("verify-windows")
         else:
             running.add("verify-windows")
     else:
-        running.difference_update(PLATFORM_GROUP_JOBS | {GROUPS_JOB})
+        running.difference_update(PR_GROUP_JOBS | {GROUPS_JOB})
+        running.add("verify-windows-integration")
         running.add("verify-windows")
     return running
 
@@ -250,10 +274,11 @@ class LightPathTests(unittest.TestCase):
             {
                 LIGHT_JOB,
                 GROUPS_JOB,
-                *PLATFORM_GROUP_JOBS,
+                *PR_GROUP_JOBS,
                 "private-terms",
                 "parser-bundle",
                 "dashboard",
+                FRAGMENT_JOB,
                 *BOTH_PATHS_JOBS,
             },
         )
@@ -433,30 +458,75 @@ class FullPathTests(unittest.TestCase):
     ) -> None:
         running = _running("pull_request", "master")
 
-        self.assertEqual(running, ALL_JOBS - {LIGHT_JOB})
+        self.assertEqual(running, ALL_JOBS - {LIGHT_JOB, "verify-windows-integration"})
 
     def test_a_pull_request_into_another_branch_runs_the_full_jobs(self) -> None:
         self.assertEqual(
             _running("pull_request", "release/1.x"),
-            ALL_JOBS - {LIGHT_JOB},
+            ALL_JOBS - {LIGHT_JOB, "verify-windows-integration"},
         )
         # A branch that only starts with the word is no integration branch.
         self.assertEqual(
             _running("pull_request", "integrations"),
-            ALL_JOBS - {LIGHT_JOB},
+            ALL_JOBS - {LIGHT_JOB, "verify-windows-integration"},
         )
+
+    def test_windows_integration_runs_only_outside_pull_requests(self) -> None:
+        job = _jobs()["verify-windows-integration"]
+        self.assertIn("github.event_name != 'pull_request'", job)
+        self.assertIn("!cancelled()", job)
 
     def test_a_push_to_master_and_a_call_from_another_workflow_run_the_full_jobs(
         self,
     ) -> None:
         # A called workflow sees the event of its caller; none of them is a pull request here.
-        for event in ("push", "workflow_dispatch"):
+        for event in ("push", "workflow_dispatch", "schedule"):
             with self.subTest(event=event):
                 self.assertEqual(
                     _running(event, ""),
                     ALL_JOBS
-                    - {LIGHT_JOB, GROUPS_JOB, *PLATFORM_GROUP_JOBS, "diff-coverage", "private-terms"},
+                    - {
+                        LIGHT_JOB,
+                        GROUPS_JOB,
+                        *PR_GROUP_JOBS,
+                        "diff-coverage",
+                        "private-terms",
+                        FRAGMENT_JOB,
+                    },
                 )
+
+
+class ChangelogFragmentJobTests(unittest.TestCase):
+    def test_the_job_checks_every_ticket_pull_request_on_both_paths(self) -> None:
+        condition = _condition(_jobs()[FRAGMENT_JOB])
+
+        self.assertEqual(condition, FRAGMENT_CONDITION)
+        for base_ref in ("integration/bugfix-route", "master", "release/2.2"):
+            with self.subTest(base_ref=base_ref):
+                self.assertTrue(_runs(condition, "pull_request", base_ref))
+        self.assertFalse(_runs(condition, "push", ""))
+
+    def test_an_integration_pr_and_a_sync_pr_are_no_ticket_pull_requests(self) -> None:
+        condition = _condition(_jobs()[FRAGMENT_JOB])
+
+        for head_ref in ("integration/bugfix-route", "release/2.2", "master"):
+            with self.subTest(head_ref=head_ref):
+                self.assertFalse(_runs(condition, "pull_request", "master", head_ref))
+
+    def test_the_job_passes_the_version_files_of_this_repository_explicitly(self) -> None:
+        job = _jobs()[FRAGMENT_JOB]
+
+        self.assertIn("python -m scripts.check_changelog_fragment", job)
+        self.assertIn("--version-file harness/VERSION --version-file pyproject.toml", job)
+        self.assertNotIn(".harness/project.json", job)
+
+    def test_the_job_reads_the_title_from_the_event_file_and_the_whole_history(self) -> None:
+        job = _jobs()[FRAGMENT_JOB]
+
+        self.assertNotIn("github.event.pull_request.title", job)
+        self.assertIn("$GITHUB_EVENT_PATH", job)
+        self.assertIn("fetch-depth: 0", job)
+        self.assertIn("--title-file", job)
 
 
 class DashboardTests(unittest.TestCase):

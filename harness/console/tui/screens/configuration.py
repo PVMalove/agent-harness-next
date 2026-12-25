@@ -93,6 +93,7 @@ _START_LABELS = {
     "configure-both": ("Оба файла", "Оба"),
     "save-current-version": ("Сохранить версию", "Сохранить версию"),
     "open-versions": ("Версии / восстановить", "Версии"),
+    "configure-standards": ("standards.json", "standards"),
     "preview-adapters": ("Просмотр установки и обновления", "Просмотр обновления"),
 }
 
@@ -260,6 +261,7 @@ class ConfigurationScreen(ConsoleShell):
         wizard reads and writes the files in process."""
         super().__init__()
         self.repo = repo
+        self._client = client
         self._gateway: ConfigurationGateway = (
             LocalConfiguration(repo) if client is None else ServerConfiguration(client)
         )
@@ -294,6 +296,7 @@ class ConfigurationScreen(ConsoleShell):
             "save-current-version": self._request_save_current,
             "reload-external": self._reload_external,
             "open-versions": self._open_versions,
+            "configure-standards": self._open_standards,
             "ask-advisor": self._ask_advisor,
             "check-advisor": self._check_advisor,
             "menu-add": self._menu_add,
@@ -455,6 +458,7 @@ class ConfigurationScreen(ConsoleShell):
                     yield self._start_button("configure-project")
                     yield self._start_button("configure-orchestration")
                     yield self._start_button("configure-both")
+                    yield self._start_button("configure-standards")
                 yield Static(
                     "Изменения применяются после просмотра и подтверждения.",
                     classes="wide-only",
@@ -1256,6 +1260,15 @@ class ConfigurationScreen(ConsoleShell):
         from .configuration_versions import ConfigurationVersionsScreen
 
         self.app.push_screen(ConfigurationVersionsScreen(self.repo, self._gateway))
+
+    def _open_standards(self) -> None:
+        from .configuration_standards import ConfigurationStandardsScreen
+
+        self.app.push_screen(
+            ConfigurationStandardsScreen(
+                self.repo, self._gateway, client=self._client
+            )
+        )
 
     def _confirm_apply(self) -> None:
         self.app.push_screen(

@@ -1,0 +1,7 @@
+def route(read, replica, primary):
+    if not read.eventual:
+        return primary
+    lag = replica.lag
+    if replica.healthy and lag is not None and 0 <= lag <= read.max_lag:
+        return replica
+    return primary.reserve_or_reject()

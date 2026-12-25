@@ -622,6 +622,256 @@
       "title": "BriefRequest",
       "type": "object"
     },
+    "BugfixBaseRedTest": {
+      "additionalProperties": false,
+      "properties": {
+        "base_commit": {
+          "title": "Base Commit",
+          "type": "string"
+        },
+        "checked_at": {
+          "title": "Checked At",
+          "type": "string"
+        },
+        "commit": {
+          "title": "Commit",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "red",
+            "green",
+            "not-runnable",
+            "unavailable"
+          ],
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result",
+        "commit",
+        "base_commit",
+        "checked_at"
+      ],
+      "title": "BugfixBaseRedTest",
+      "type": "object"
+    },
+    "BugfixBatch": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "hotfix": {
+          "title": "Hotfix",
+          "type": "boolean"
+        },
+        "pair": {
+          "$ref": "#/$defs/BugfixPair"
+        },
+        "qa_scope": {
+          "title": "Qa Scope",
+          "type": "string"
+        },
+        "red_test": {
+          "$ref": "#/$defs/BugfixRedTest"
+        },
+        "release_gate": {
+          "enum": [
+            "not-applicable",
+            "waiting",
+            "awaiting-pair",
+            "pair-recorded"
+          ],
+          "title": "Release Gate",
+          "type": "string"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "stages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "stage",
+        "stages",
+        "target",
+        "hotfix",
+        "qa_scope",
+        "red_test",
+        "pair",
+        "release_gate"
+      ],
+      "title": "BugfixBatch",
+      "type": "object"
+    },
+    "BugfixBatches": {
+      "additionalProperties": false,
+      "properties": {
+        "batches": {
+          "items": {
+            "$ref": "#/$defs/BugfixBatch"
+          },
+          "title": "Batches",
+          "type": "array"
+        },
+        "unavailable": {
+          "title": "Unavailable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batches",
+        "unavailable"
+      ],
+      "title": "BugfixBatches",
+      "type": "object"
+    },
+    "BugfixCandidateRedTest": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "title": "Commit",
+          "type": "string"
+        },
+        "qa_dispatch_id": {
+          "title": "Qa Dispatch Id",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "green",
+            "failed",
+            "pending",
+            "not-selected"
+          ],
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result",
+        "commit",
+        "qa_dispatch_id"
+      ],
+      "title": "BugfixCandidateRedTest",
+      "type": "object"
+    },
+    "BugfixPair": {
+      "additionalProperties": false,
+      "properties": {
+        "recorded": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BugfixRecordedPair"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "required": {
+          "enum": [
+            "full",
+            "ticket-impact",
+            "ticket-diff"
+          ],
+          "title": "Required",
+          "type": "string"
+        }
+      },
+      "required": [
+        "required",
+        "recorded"
+      ],
+      "title": "BugfixPair",
+      "type": "object"
+    },
+    "BugfixRecordedPair": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_sha": {
+          "title": "Candidate Sha",
+          "type": "string"
+        },
+        "selection": {
+          "enum": [
+            "full",
+            "ticket-impact",
+            "ticket-diff"
+          ],
+          "title": "Selection",
+          "type": "string"
+        },
+        "target_sha": {
+          "title": "Target Sha",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_sha",
+        "target_sha",
+        "selection"
+      ],
+      "title": "BugfixRecordedPair",
+      "type": "object"
+    },
+    "BugfixRedTest": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BugfixBaseRedTest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BugfixCandidateRedTest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "test_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Test Id"
+        }
+      },
+      "required": [
+        "test_id",
+        "base",
+        "candidate"
+      ],
+      "title": "BugfixRedTest",
+      "type": "object"
+    },
     "CliStatusPayload": {
       "additionalProperties": false,
       "description": "What the CLI check learned; null for a stage it did not reach.",
@@ -1559,6 +1809,20 @@
             }
           ],
           "title": "Seed"
+        },
+        "utility_score": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Utility Score"
         },
         "via": {
           "anyOf": [
@@ -5751,6 +6015,9 @@
         "analytics": {
           "$ref": "#/$defs/LedgerAnalyticsPayload"
         },
+        "bugfix": {
+          "$ref": "#/$defs/BugfixBatches"
+        },
         "containers": {
           "anyOf": [
             {
@@ -5791,7 +6058,8 @@
         "kpi",
         "analytics",
         "containers",
-        "history"
+        "history",
+        "bugfix"
       ],
       "title": "OrchestrationSnapshotPayload",
       "type": "object"
@@ -7186,6 +7454,18 @@
           ],
           "title": "Commits"
         },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decision"
+        },
         "dispatch_id": {
           "title": "Dispatch Id",
           "type": "string"
@@ -7708,7 +7988,7 @@
     },
     "StorePayload": {
       "additionalProperties": false,
-      "description": "The state authority read without the ledger lock; in the runtime-store epoch the audit count\ncomes from a bounded `state.validate` of the running runtime. Unread facts are null and\n`reason` says why.",
+      "description": "The state authority read without the ledger lock; in the runtime-store epoch the audit count\ncomes from a bounded `state.validate` of the running runtime, `schema` is the `ledger.json`\npointer format version and `db_schema` is the SQLite `PRAGMA user_version` of `runtime.db`.\nUnread facts are null and `reason` says why.",
       "properties": {
         "audit_records": {
           "anyOf": [
@@ -7741,6 +8021,19 @@
             }
           ],
           "title": "Cutover At"
+        },
+        "db_schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Db Schema"
         },
         "generation": {
           "anyOf": [

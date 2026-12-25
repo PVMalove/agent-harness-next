@@ -1,0 +1,5 @@
+def engine_for(tenant_ids, routes, engines):
+    owners = {routes[tenant] for tenant in tenant_ids}
+    if len(owners) != 1:
+        raise ValueError("one_shard_required")
+    return engines[owners.pop()]

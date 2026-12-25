@@ -1,0 +1,14 @@
+from kernel_domain.errors import Error
+from kernel_domain.result import Result
+
+
+def update_flag(allowed: bool, changed: bool, denial: Error) -> Result[bool]:
+    if not allowed:
+        return Result[bool].fail(denial)
+    return Result[bool].ok(changed)
+
+
+def describe(outcome: Result[bool]) -> str:
+    if outcome.is_err:
+        return outcome.error.code
+    return "changed" if outcome.value else "unchanged"

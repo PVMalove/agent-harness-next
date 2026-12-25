@@ -1,0 +1,23 @@
+from typing import Annotated
+
+from dependency_injector.wiring import Provide, inject
+from fastapi import APIRouter, Depends
+from kernel_platform.http.envelope import ApiResponse
+from kernel_platform.http.match import match_created
+
+# Host imports the request schema, authorization dependency, actor mapper,
+# container, application handler and ProductView from its service packages.
+router = APIRouter(prefix="/products")
+
+
+@router.post("", response_model=ApiResponse[ProductView], status_code=201)
+@inject
+async def create_product(
+    request: ProductCreateRequest,
+    principal: Annotated[AuthContext, Depends(auth.required)],
+    handler: Annotated[
+        CreateProductCommandHandler, Depends(Provide[Container.create_product])
+    ],
+) -> ApiResponse[ProductView]:
+    command = request.to_command(actor=to_actor(principal))
+    return match_created(await handler.execute(command))

@@ -134,7 +134,10 @@ def test_the_screen_facts_adapter_is_the_kernel_collector(tmp_path: Path) -> Non
     payload = screen_facts.configuration_facts(tmp_path)
     wizard = payload.pop("wizard")
     assert payload.pop("versions") == []
+    from harness.console.kernel.standards_snapshot import collect_standards
+
     assert payload.pop("hook_policy") == read_hook_policy(tmp_path)
+    assert payload.pop("standards") == collect_standards(tmp_path)
     assert payload.pop("adapter_cli") == []
 
     found = ConfigurationFacts.from_payload(payload)

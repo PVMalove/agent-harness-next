@@ -219,6 +219,33 @@ class DeveloperDispatchReadsTheSkillTests(unittest.TestCase):
         ):
             self.assertIn(marker, section)
 
+    def test_skill_adds_a_changelog_fragment_for_a_user_visible_change(self) -> None:
+        """R13: фрагмент в том же diff, документация без фрагмента, changelog и версия не меняются."""
+        section = _section(SKILL, "Changelog fragment")
+        for marker in (
+            "Every ticket adds its changelog fragment",
+            "changes behavior for the user",
+            "`bump: patch`",
+            "under `docs/` or `site/`",
+            "Markdown that agents read",
+            "`<fragments_dir>/<issue>.md` in the same diff",
+            "`release.fragments_dir`",
+            "`bump`",
+            "`category`",
+            "changes only documentation needs no fragment",
+            "Never edit the changelog",
+            "only a release cut changes them",
+        ):
+            self.assertIn(marker, section)
+
+    def test_role_applies_the_fragment_rule_of_the_skill(self) -> None:
+        """R13: роль применяет правило о фрагменте из скилла; путь вне allowed paths — scope_extension."""
+        section = _section(self.ROLE, "Developer skill")
+        self.assertIn("apply its scope, test-first, changelog fragment and evidence discipline", section)
+        common = _normalized(self.ROLE.parent / "common.md")
+        self.assertIn("When the work needs a path outside the brief's `allowed_paths`", common)
+        self.assertIn("`scope_extension:", common)
+
     def test_implement_worker_prompt_carries_the_dispatch_instruction(self) -> None:
         """Проверить, что шаблон промпта implement передаёт developer_skill.instruction."""
         text = _normalized(self.IMPLEMENT)

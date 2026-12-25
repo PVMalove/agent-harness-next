@@ -77,6 +77,8 @@ These skills were added specially for this build — they do not exist upstream.
 | `architect` (skill) | Manual comparison of architectural options; when memory is enabled, looks for precedents. |
 | `developer` (skill) | Implements an agreed change in the issue branch and reports changes, checks, unverified items, risks and blockers. |
 | `publish-epic` (skill) | Publishes an approved specification as the epic with its labels and creates the integration branch with the grill docs. |
+| `release` (skill) | Releases `base_branch` or the `release/X.Y` line from changelog fragments: shows the version, then creates the release ticket, branch and PR after separate confirmations and offers the Sync-PR chain. |
+| `fix-bug` (skill) | Fixes a `type::bug` or `type::hotfix` ticket through a bugfix batch: chooses the target from the label and `--target`, after a confirmation attaches the bug to its epic or creates `release/X.Y`, writes the changelog fragment before QA and drives the batch to publish. |
 | `pr-composer` (subagent) | Fills in the PR body from the project template and returns the path to the file. |
 
 `pr-composer` ships as a subagent, not as a skill: a session or another skill calls it, and the model

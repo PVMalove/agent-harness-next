@@ -301,10 +301,10 @@ for line in sys.stdin:
                 "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "hidden"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call", "name": "read_file"}
+                "update": {"sessionUpdate": "tool_call", "toolCallId": "tc-1", "name": "read_file", "rawInput": {"Path": "demo.py"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
-                "update": {"sessionUpdate": "tool_call_update", "name": "read_file", "status": "completed"}
+                "update": {"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "name": "read_file", "status": "completed", "rawOutput": {"output": "print('hi')"}}
             }}), flush=True)
             print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
                 "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": "task complete"}}
@@ -325,10 +325,42 @@ for line in sys.stdin:
     }
     code = antigravity_worker.serve_turn(job, emit=events.append, receipt=receipt)
     assert code == 0
-    assert any(e["kind"] == "tool" and e["text"] == "read_file" for e in events)
-    assert any(e["kind"] == "tool-result" and "completed" in e["text"] for e in events)
+    assert any(e["kind"] == "tool" and e["text"] == "read_file: demo.py" for e in events)
+    assert any(e["kind"] == "tool-result" and e["text"] == "print('hi')" for e in events)
     assert any(e["kind"] == "output" and e["text"] == "task complete" for e in events)
+    assert any(e["kind"] == "result" and e["text"] == "task complete" for e in events)
+    assert not any("Turn end_turn" in e.get("text", "") for e in events)
     assert not any("hidden" in e.get("text", "") for e in events)
+
+
+def test_format_tool_summary_and_extract_tool_output_cover_all_shapes(tmp_path: Path) -> None:
+    inside = tmp_path / "src" / "app.py"
+    inside.parent.mkdir(parents=True)
+    inside.write_text("x = 1\n", encoding="utf-8")
+
+    # Shell command, relative path inside worktree, query/pattern, title fallback, empty.
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"CommandLine": "git status"}}, "run_command", tmp_path
+    ) == "git status"
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"Path": str(inside)}}, "read_file", tmp_path
+    ) == "src/app.py"
+    assert antigravity_worker._format_tool_summary(
+        {"rawInput": {"Query": "needle"}}, "grep_search", tmp_path
+    ) == "needle"
+    assert antigravity_worker._format_tool_summary(
+        {"title": "Inspect config"}, "custom_tool", tmp_path
+    ) == "Inspect config"
+    assert antigravity_worker._format_tool_summary(
+        {"title": "custom_tool"}, "custom_tool", tmp_path
+    ) == ""
+
+    # Output extraction: str, dict output, dict exit_code, content list, empty.
+    assert antigravity_worker._extract_tool_output({"rawOutput": "ok"}) == "ok"
+    assert antigravity_worker._extract_tool_output({"rawOutput": {"stdout": "done"}}) == "done"
+    assert antigravity_worker._extract_tool_output({"rawOutput": {"exit_code": 0}}) == "exit_code=0"
+    assert antigravity_worker._extract_tool_output({"content": [{"text": "hello"}]}) == "hello"
+    assert antigravity_worker._extract_tool_output({}) == ""
 
 
 def test_serve_turn_reports_early_exit_failure_in_receipt(tmp_path: Path) -> None:
@@ -375,4 +407,118 @@ def test_worktree_session_prepares_antigravity_command(tmp_path: Path) -> None:
     argv = result["argv"]
     assert isinstance(argv, list) and argv[0] == "agy"
     assert "--add-dir" in argv
+
+
+def test_serve_turn_probe_nonzero_exit_code_reports_redacted_diagnostics_and_fmea(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_server = tmp_path / "fake_agy_probe_127.py"
+    fake_server.write_text(
+        """
+import json, sys
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    req_id = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {
+            "sessionId": "sess-agy-127",
+            "models": {"currentModelId": "gemini-4-neon-high"},
+        }}), flush=True)
+    elif method == "session/prompt":
+        print(json.dumps({"jsonrpc": "2.0", "id": "p-1", "method": "session/request_permission", "params": {
+            "options": [{"optionId": "proceed_once", "kind": "allow_once"}],
+            "toolCall": {"name": "run_command", "rawInput": {"CommandLine": "probe-cmd"}},
+        }}), flush=True)
+        assert json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"] == "proceed_once"
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "name": "run_command",
+                "status": "completed",
+                "rawOutput": {
+                    "exit_code": 127,
+                    "output": "bash: line 1: /repo/.harness/.venv/bin/python: No such file or directory",
+                },
+            }
+        }}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    brief = _brief(tmp_path)
+    receipt = tmp_path / "probe-127-receipt.json"
+    job: antigravity_worker.Job = {
+        "command": [sys.executable, "-u", str(fake_server)],
+        "probe": "probe-cmd",
+        "prompt": "run task",
+        "brief": brief,
+        "worktree": str(tmp_path),
+    }
+    code = antigravity_worker.serve_turn(job, emit=None, receipt=receipt)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "exit_code=127" in err
+    assert "No such file or directory" in err
+    fmea_id, fmea_title = antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA
+    assert f"REMEDY: {antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY}" in err
+    assert f"FMEA: {fmea_id} ({fmea_title})" in err
+    saved = json.loads(receipt.read_text(encoding="utf-8"))
+    assert saved["ready"] is False
+    assert saved["fmea"] == fmea_id
+
+
+def test_serve_turn_probe_uncalled_includes_redacted_cli_message_and_stop_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_server = tmp_path / "fake_agy_probe_uncalled.py"
+    fake_server.write_text(
+        """
+import json, sys
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    req_id = msg.get("id")
+    method = msg.get("method")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {
+            "sessionId": "sess-agy-uncalled",
+            "models": {"currentModelId": "gemini-4-neon-high"},
+        }}), flush=True)
+    elif method == "session/prompt":
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"text": "Quota refused for token sk-supersecretvalue123456"},
+            }
+        }}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    brief = _brief(tmp_path)
+    receipt = tmp_path / "probe-uncalled-receipt.json"
+    job: antigravity_worker.Job = {
+        "command": [sys.executable, "-u", str(fake_server)],
+        "probe": "probe-cmd",
+        "prompt": "run task",
+        "brief": brief,
+        "worktree": str(tmp_path),
+    }
+    code = antigravity_worker.serve_turn(job, emit=None, receipt=receipt)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "probe_called=False" in err
+    assert "probe_verified=False" in err
+    assert "stop_reason='end_turn'" in err
+    assert "Quota refused for token <redacted>" in err
+    assert "sk-supersecretvalue123456" not in err
+    fmea_id, fmea_title = antigravity_worker.ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_FMEA
+    assert f"FMEA: {fmea_id} ({fmea_title})" in err
+
 

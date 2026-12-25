@@ -29,6 +29,12 @@ from pathlib import Path
 from types import FrameType
 from typing import NamedTuple
 
+# The container executor marks the worker environment with ``HARNESS_EXECUTOR=docker`` (ADR 0025).
+# The one spelling of that marker for every adapter: this module has no harness imports, so each
+# adapter and the coordinator's by-path load can read it.
+EXECUTOR_ENV = "HARNESS_EXECUTOR"
+CONTAINER_EXECUTOR = "docker"
+
 DISCOVERY_LINKS = (".agents/skills", ".claude/skills")
 OPTIONAL_DISCOVERY_LINKS = (".gemini/skills",)
 ALL_DISCOVERY_LINKS = (*DISCOVERY_LINKS, *OPTIONAL_DISCOVERY_LINKS)
@@ -93,7 +99,7 @@ def skip_reason(brief: Mapping[str, object], environ: Mapping[str, str]) -> str 
     target = brief.get("rebase_target_commit")
     if isinstance(target, str):
         return f"the brief rebases onto {target}; {FULL_SET}"
-    if environ.get("HARNESS_EXECUTOR") == "docker":
+    if environ.get(EXECUTOR_ENV) == CONTAINER_EXECUTOR:
         return f"the container executor cannot reach host skill paths; {FULL_SET}"
     return None
 

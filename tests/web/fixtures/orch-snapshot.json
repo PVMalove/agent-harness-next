@@ -156,6 +156,51 @@
       "unfinished": 2
     }
   },
+  "bugfix": {
+    "batches": [
+      {
+        "batch_id": "b-889",
+        "hotfix": true,
+        "pair": {
+          "recorded": {
+            "candidate_sha": "cccccccccccccccccccccccccccccccccccccccc",
+            "selection": "ticket-impact",
+            "target_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "required": "ticket-impact"
+        },
+        "qa_scope": "ticket-impact",
+        "red_test": {
+          "base": {
+            "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "checked_at": "2026-11-08T10:05:00+00:00",
+            "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "result": "red"
+          },
+          "candidate": {
+            "commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "qa_dispatch_id": "d-889-qa",
+            "result": "green"
+          },
+          "test_id": "tests/test_parser.py::test_empty_line"
+        },
+        "release_gate": "pair-recorded",
+        "stage": "release-gate",
+        "stages": [
+          "diagnose",
+          "confirm-cause",
+          "developer",
+          "code-review",
+          "changelog",
+          "qa",
+          "publish",
+          "release-gate"
+        ],
+        "target": "release/1.4"
+      }
+    ],
+    "unavailable": ""
+  },
   "containers": {
     "containers": [
       {
@@ -329,6 +374,39 @@
         "state": "abandoned",
         "terminal": true,
         "ticket": "#885"
+      },
+      {
+        "batch_id": "b-889",
+        "branch": "feature/issue-889",
+        "created_at": "2026-10-29T08:00:00+00:00",
+        "dispatches": 4,
+        "next_action": "",
+        "open_dispatches": 0,
+        "progress": [
+          {
+            "attempts": 1,
+            "role": "diagnostician",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "developer",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "code-review",
+            "status": "done"
+          },
+          {
+            "attempts": 1,
+            "role": "qa",
+            "status": "done"
+          }
+        ],
+        "state": "active",
+        "terminal": false,
+        "ticket": "#889"
       }
     ],
     "unavailable": ""

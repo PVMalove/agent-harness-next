@@ -21,9 +21,10 @@ from harness.repo_map.change_impact import (
     CargoTarget,
     ImpactSet,
     TicketDiffSelection,
+    TicketImpactSelection,
     compute_change_impact,
-    expected_diff_selection,
     ticket_diff_selection,
+    ticket_impact_selection,
 )
 from harness.repo_map.git_source import blob_contents
 from harness.repo_map.policy import RepoMapPolicy
@@ -42,6 +43,8 @@ PLAN_ROLES = ("developer", "code-review", "qa")
 PYTEST_KIND = "pytest"
 IMPACT_NOT_COVERED = "impact_not_covered"
 TICKET_DIFF = "ticket-diff"
+# The selection of a bugfix batch QA: the ticket diff tests plus the ChangeImpact tests (#1539).
+TICKET_IMPACT = "ticket-impact"
 # Why a ticket-diff pytest stage has no command; the id QA evidence records for it as well.
 NO_TESTS_IN_DIFF = "no-tests-in-diff"
 # The target prefix under which the ticket-diff selection applies (ADR 0023, section 7).
@@ -182,11 +185,12 @@ def ticket_diff_active(
 
 def _ticket_diff_stage(
     template: Mapping[str, object],
-    selection: TicketDiffSelection,
+    selection: TicketDiffSelection | TicketImpactSelection,
     *,
     fingerprint: str,
+    label: str = TICKET_DIFF,
 ) -> JsonObject:
-    """A pytest stage of the ticket-diff plan: exactly the diff's Python test modules, never widened."""
+    """A pytest stage of a scoped plan: exactly the selection's Python test modules, never widened."""
     argv = list(cast(Sequence[str], template["argv"]))
     nodeids = list(selection.python_tests)
     return {
@@ -194,14 +198,18 @@ def _ticket_diff_stage(
         "kind": template["kind"],
         "argv": argv + nodeids,
         "timeout_seconds": template["timeout_seconds"],
-        "selection": TICKET_DIFF,
+        "selection": label,
         "nodeids": nodeids,
         "environment_fingerprint": fingerprint,
     }
 
 
 def _cargo_stage(
-    target: CargoTarget, *, timeout_seconds: object, fingerprint: str
+    target: CargoTarget,
+    *,
+    timeout_seconds: object,
+    fingerprint: str,
+    label: str = TICKET_DIFF,
 ) -> JsonObject:
     """A ``custom`` stage that runs one cargo test target of the diff."""
     return {
@@ -209,10 +217,16 @@ def _cargo_stage(
         "kind": "custom",
         "argv": target.argv(),
         "timeout_seconds": timeout_seconds,
-        "selection": TICKET_DIFF,
+        "selection": label,
         "nodeids": [target.target_id],
         "environment_fingerprint": fingerprint,
     }
+
+
+def scoped_section(plan: Mapping[str, object]) -> Mapping[str, object] | None:
+    """The ``ticket_diff`` or ``ticket_impact`` section of a scoped plan; ``None`` for others."""
+    section = plan.get("ticket_diff", plan.get("ticket_impact"))
+    return cast(Mapping[str, object], section) if section is not None else None
 
 
 def uncovered_tests(plan: Mapping[str, object]) -> list[str]:
@@ -220,9 +234,9 @@ def uncovered_tests(plan: Mapping[str, object]) -> list[str]:
 
     Тесты покрыты, если любая стадия pytest имеет выбор ``full`` либо ``nodeids`` перечисляют сам
     тестовый файл целиком: nodeid внутри файла (``file::test``) файл не покрывает. План с разделом
-    ``ticket_diff`` проверяется по выбору diff тикета (``_uncovered_diff_tests``).
+    ``ticket_diff`` или ``ticket_impact`` проверяется по своему выбору (``_uncovered_diff_tests``).
     """
-    if "ticket_diff" in plan:
+    if scoped_section(plan) is not None:
         return _uncovered_diff_tests(plan)
     impact = cast(Mapping[str, Sequence[str]], plan["impact"])
     related = list(impact["related_tests"])
@@ -240,13 +254,13 @@ def uncovered_tests(plan: Mapping[str, object]) -> list[str]:
 
 
 def _uncovered_diff_tests(plan: Mapping[str, object]) -> list[str]:
-    """Tests of a ticket-diff plan's selection that no stage selects (ADR 0023, section 7).
+    """Tests of a scoped plan's selection that no stage selects (ADR 0023, section 7).
 
     A Python test is covered by a ``full`` pytest stage or by a stage listing its module; a cargo
-    target only by a stage listing its ``target_id``. The import graph's ``related_tests`` do not
-    count: the selection is the diff, never widened. Python tests come first, in plan order.
+    target only by a stage listing its ``target_id``. The plan's ``impact`` does not count: the
+    section is the selection. Python tests come first, in plan order.
     """
-    diff = cast(Mapping[str, object], plan["ticket_diff"])
+    diff = cast(Mapping[str, object], scoped_section(plan))
     python_tests = cast(Sequence[str], diff["python_tests"])
     cargo_targets = cast(Sequence[Mapping[str, str]], diff["cargo_targets"])
     stages = cast(Sequence[Mapping[str, object]], plan["stages"])
@@ -273,7 +287,7 @@ def require_covered(plan: Mapping[str, object]) -> None:
     не заменяет.
     """
     missing = uncovered_tests(plan)
-    if missing and "ticket_diff" in plan:
+    if missing and scoped_section(plan) is not None:
         raise CoordinatorError(
             f"{IMPACT_NOT_COVERED}: the verification plan skips "
             f"{len(missing)} test(s) of the ticket diff selection: {', '.join(missing)}",
@@ -300,6 +314,7 @@ def build_plan(
     repo_map_policy: RepoMapPolicy | None = None,
     runtime_images: Mapping[str, str | None] | None = None,
     integration_ref: str | None = None,
+    qa_scope: str | None = None,
 ) -> JsonObject:
     """План проверки роли для diff ``base..candidate`` по замороженной ``policy``.
 
@@ -312,6 +327,11 @@ def build_plan(
     план выбирает ровно тесты diff самого тикета (ADR 0023, раздел 7): стадия pytest получает
     ``ticket-diff`` по добавленным и изменённым тестовым модулям, а каждая цель cargo test из diff
     добавляется стадией ``custom``. Выбор не расширяется до ``full`` ни ``unknown``, ни ролью QA.
+
+    Для QA batch bugfix ``qa_scope`` задан, и флаг ``ticket_diff_selection`` не действует (#1539):
+    план выбирает ``ticket-impact`` (раздел ``ticket_impact``) — тесты diff тикета и
+    ``related_tests`` ChangeImpact. Любая причина ``unknown``, ``qa_scope == "full"`` или пустой
+    выбор расширяют его до обычного плана QA, где все стадии ``full``.
     """
     if role not in PLAN_ROLES:
         raise CoordinatorError(
@@ -328,7 +348,25 @@ def build_plan(
         max_related_tests=threshold,
     )
     fingerprint = environment_fingerprint(repo, candidate, runtime_images)
-    if ticket_diff_active(policy, integration_ref):
+    if role == "qa" and qa_scope is not None:
+        impact_selection = ticket_impact_selection(
+            ticket_diff_selection(repo, base, candidate, policy=repo_map_policy),
+            impact,
+            full_requested=qa_scope == "full",
+        )
+        if not impact_selection.full:
+            return _ticket_diff_plan(
+                policy,
+                impact,
+                impact_selection,
+                base=base,
+                candidate=candidate,
+                role=role,
+                fingerprint=fingerprint,
+                section="ticket_impact",
+                label=TICKET_IMPACT,
+            )
+    elif ticket_diff_active(policy, integration_ref):
         return _ticket_diff_plan(
             policy,
             impact,
@@ -362,19 +400,18 @@ def build_expected_plan(
     repo_map_policy: RepoMapPolicy | None = None,
     runtime_images: Mapping[str, str | None] | None = None,
 ) -> JsonObject:
-    """The ticket-diff plan of a first developer: the tests of the diff it is expected to make.
+    """The ticket-diff plan of a first developer: committed ``base..snapshot`` tests only.
 
-    A first developer has no diff of its own yet, so the plan selects from ``base..snapshot`` plus
-    the batch's ``expected_files`` (issue #1292), with the same rules as a ticket-diff plan
-    (ADR 0023, section 7). The caller builds it only when ``ticket_diff_active`` holds.
+    A first developer has no diff of its own yet, so the plan selects tests strictly from
+    ``base..snapshot`` and never guesses tests from ``expected_files`` (issue #1617); static
+    policy stages still apply, and ``diff_source`` preserves ``expected_files`` for traceability.
+    The caller builds it only when ``ticket_diff_active`` holds.
     """
     threshold = cast(int, policy["max_related_tests"])
     impact = compute_change_impact(
         repo, base, snapshot, policy=repo_map_policy, max_related_tests=threshold
     )
-    selection = expected_diff_selection(
-        repo, base, snapshot, expected_files, policy=repo_map_policy
-    )
+    selection = ticket_diff_selection(repo, base, snapshot, policy=repo_map_policy)
     plan = _ticket_diff_plan(
         policy,
         impact,
@@ -394,20 +431,24 @@ def build_expected_plan(
 def _ticket_diff_plan(
     policy: Mapping[str, object],
     impact: ImpactSet,
-    selection: TicketDiffSelection,
+    selection: TicketDiffSelection | TicketImpactSelection,
     *,
     base: str,
     candidate: str,
     role: str,
     fingerprint: str,
+    section: str = "ticket_diff",
+    label: str = TICKET_DIFF,
 ) -> JsonObject:
-    """The plan of the ticket's own diff: the template stages, then one cargo stage per target.
+    """The plan of a scoped selection: the template stages, then one cargo stage per target.
 
-    A pytest stage that selects no test gets no command; ``not_run_stages`` names it with the
-    reason ``no-tests-in-diff``, so the brief says why the tests do not run."""
+    ``section`` and ``label`` name the selection: ``ticket_diff``/``ticket-diff`` for the ticket's
+    own diff, ``ticket_impact``/``ticket-impact`` for a bugfix QA. A pytest stage that selects no
+    test gets no command; ``not_run_stages`` names it with the reason ``no-tests-in-diff``, so the
+    brief says why the tests do not run."""
     templates = cast(Sequence[Mapping[str, object]], policy["stages"])
     stages: list[JsonObject] = [
-        _ticket_diff_stage(template, selection, fingerprint=fingerprint)
+        _ticket_diff_stage(template, selection, fingerprint=fingerprint, label=label)
         if template["kind"] == PYTEST_KIND
         else _stage(template, impact, widen=True, fingerprint=fingerprint)
         for template in templates
@@ -418,7 +459,9 @@ def _ticket_diff_plan(
         if template["kind"] == PYTEST_KIND
     )
     stages += [
-        _cargo_stage(target, timeout_seconds=pytest_timeout, fingerprint=fingerprint)
+        _cargo_stage(
+            target, timeout_seconds=pytest_timeout, fingerprint=fingerprint, label=label
+        )
         for target in selection.cargo_targets
     ]
     plan: JsonObject = {
@@ -427,7 +470,7 @@ def _ticket_diff_plan(
         "role": role,
         "max_related_tests": policy["max_related_tests"],
         "impact": impact.to_json(),
-        "ticket_diff": {
+        section: {
             "python_tests": list(selection.python_tests),
             "cargo_targets": [
                 {"target_id": target.target_id, "argv": target.argv()}

@@ -1,0 +1,6 @@
+from random import uniform
+
+def retry_delay(attempt, remaining):
+    if not 0 <= attempt < 3 or remaining <= 0.1:
+        return None
+    return uniform(0, min(0.1 * 2**attempt, 1, remaining - 0.1))

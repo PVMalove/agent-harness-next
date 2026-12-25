@@ -1,5 +1,6 @@
-/* A small, safe Markdown renderer for the console guide of help.snapshot: `#`–`###` headings,
-   `- ` list items, `|` tables, blank-line paragraphs, `code`, **bold** and [text](target). Every
+/* A small, safe Markdown renderer for the console guide of help.snapshot and the agent messages
+   of the session thread: `#`–`###` headings, `- ` list items with one nested level, `|` tables,
+   fenced code, blank-line paragraphs, `code`, **bold** and [text](target). Every
    piece becomes a React element with text children; no HTML string is injected, and a link shows
    its target as code instead of an anchor, so the page never points to an external URL. */
 import type { ReactNode } from "react";
@@ -28,7 +29,8 @@ export function inline(text: string): ReactNode[] {
 
 type Block =
   | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; items: string[] }
+  | { kind: "list"; items: string[]; sub?: string[][] }
+  | { kind: "code"; lines: string[] }
   | { kind: "table"; rows: string[][] }
   | { kind: "paragraph"; lines: string[] };
 
@@ -52,7 +54,15 @@ export function blocks(markdown: string): Block[] {
   for (const raw of markdown.split("\n")) {
     const line = raw.trimEnd();
     const heading = /^(#{1,3}) (.*)$/.exec(line);
-    if (!line.trim()) {
+    const fence = /^\s*```/.test(line);
+    if (open?.kind === "code") {
+      // A fenced block keeps every line as it is, up to its closing fence.
+      if (fence) close();
+      else open.lines.push(raw);
+    } else if (fence) {
+      close();
+      open = { kind: "code", lines: [] };
+    } else if (!line.trim()) {
       close();
     } else if (heading) {
       close();
@@ -69,9 +79,14 @@ export function blocks(markdown: string): Block[] {
         open = { kind: "table", rows: [] };
       }
       if (!isRule(line)) (open as { rows: string[][] }).rows.push(cells(line));
+    } else if (open?.kind === "list" && /^\s{2,}- /.test(raw)) {
+      // An indented item belongs to the last top-level item.
+      const sub = (open.sub ??= []);
+      (sub[open.items.length - 1] ??= []).push(line.trim().slice(2));
     } else if (open?.kind === "list" && raw.startsWith("  ")) {
-      const items = (open as { items: string[] }).items;
-      items[items.length - 1] += ` ${line.trim()}`;
+      const nested = open.sub?.[open.items.length - 1];
+      if (nested?.length) nested[nested.length - 1] += ` ${line.trim()}`;
+      else open.items[open.items.length - 1] += ` ${line.trim()}`;
     } else {
       if (open?.kind !== "paragraph") {
         close();
@@ -89,7 +104,8 @@ const plain = (text: string) => text.replace(/[`*]/g, "").replace(/\[([^\]]+)\]\
 /** The text a block shows, lower-cased and without markup, for the search of the Help page. */
 export function blockText(block: Block): string {
   if (block.kind === "heading") return plain(block.text);
-  if (block.kind === "list") return plain(block.items.join(" "));
+  if (block.kind === "list") return plain([...block.items, ...(block.sub ?? []).flat()].join(" "));
+  if (block.kind === "code") return block.lines.join(" ").toLowerCase();
   if (block.kind === "table") return plain(block.rows.map((row) => row.join(" ")).join(" "));
   return plain(block.lines.join(" "));
 }
@@ -100,8 +116,9 @@ export function countItems(markdown: string): number {
 }
 
 /** `match` keeps only the blocks that contain the (lower-cased) query. `title` is the heading of
-    the panel around the text: a leading heading that repeats it is not drawn a second time. */
-export function Markdown({ text, match = "", title }: { text: string; match?: string; title?: string }) {
+    the panel around the text: a leading heading that repeats it is not drawn a second time.
+    `breaks` keeps a single line break inside a paragraph, as a chat message means it. */
+export function Markdown({ text, match = "", title, breaks = false }: { text: string; match?: string; title?: string; breaks?: boolean }) {
   const list = blocks(text);
   const first = list[0];
   if (title && first?.kind === "heading" && first.text.trim().toLowerCase() === title.trim().toLowerCase()) list.shift();
@@ -117,7 +134,16 @@ export function Markdown({ text, match = "", title }: { text: string; match?: st
           return (
             <ul key={index}>
               {block.items.map((item, at) => (
-                <li key={at}>{inline(item)}</li>
+                <li key={at}>
+                  {inline(item)}
+                  {block.sub?.[at]?.length ? (
+                    <ul>
+                      {block.sub[at]!.map((child, nested) => (
+                        <li key={nested}>{inline(child)}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
               ))}
             </ul>
           );
@@ -147,6 +173,25 @@ export function Markdown({ text, match = "", title }: { text: string; match?: st
                 </tbody>
               </table>
             </div>
+          );
+        }
+        if (block.kind === "code") {
+          return (
+            <pre key={index}>
+              <code>{block.lines.join("\n")}</code>
+            </pre>
+          );
+        }
+        if (breaks) {
+          return (
+            <p key={index}>
+              {block.lines.map((line, at) => (
+                <span key={at}>
+                  {at ? <br /> : null}
+                  {inline(line)}
+                </span>
+              ))}
+            </p>
           );
         }
         return <p key={index}>{inline(block.lines.join(" "))}</p>;

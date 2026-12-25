@@ -46,6 +46,22 @@ this line to the calling skill:
 phase never selects or takes the next ticket itself. When a human invoked this skill directly, with no calling skill, report the draft
 path and stop.
 
+## As the diagnostician of a bugfix batch
+
+In an orchestration dispatch with the role `diagnostician` (the first role of a bugfix batch, which
+has no architect), follow the role contract `.harness/orchestration/roles/diagnostician.md`:
+
+- **The ticket has the label `rca::done`.** Carry over its cause tree and "Root cause" section
+  instead of repeating the diagnosis, and report the root cause with `source: ticket-rca` as a
+  verbatim copy of that section.
+- **The ticket has no label `rca::done`.** Run Phases 1–4. From Phase 5 write only the failing
+  regression test and watch it fail; never apply the fix. Report the root cause with
+  `source: diagnosed`.
+
+Commit the test only inside the project's `test_paths` and report it as `red_test`; the coordinator
+runs it on the batch base and accepts the report only when it fails. Phase 6 and the fix belong to
+the developer after the confirm-cause decision. The RCA phase on an error stop does not change.
+
 ## Phase 1 — Build a feedback loop
 
 **This is the skill.** Everything else is mechanical. If you have a **tight** pass/fail signal for the bug — one that goes red on _this_ bug — you will find the cause; bisection, hypothesis-testing, and instrumentation all just consume it. If you don't have one, no amount of staring at code will save you.

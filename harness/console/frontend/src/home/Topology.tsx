@@ -9,6 +9,7 @@ import { href } from "../navigation";
 import { LINKS, ageText, linkFailing, linkShort, linkState, uptimeText } from "../routes/homeActivity";
 import type { Link } from "../routes/homeActivity";
 import type { HomeActivity, HomeSnapshot, StoreFacts } from "../ws/types";
+import { storeSchemaSummary } from "../ws/types";
 
 type Translate = (text: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -102,8 +103,8 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
   const sub: Record<NodeId, string> = {
     policy: "coordinator · approval",
     ipc: "typed request · CAS",
-    runtime: `single writer · schema ${store?.schema ?? "—"}`,
-    sqlite: `generation ${shortGeneration(store?.generation)}`,
+    runtime: `single writer · ${storeSchemaSummary(store) ?? "—"}`,
+    sqlite: store?.db_schema != null ? `DB v${store.db_schema} · generation ${shortGeneration(store.generation)}` : `generation ${shortGeneration(store?.generation)}`,
     supervisor: "process · OCI · QA",
     audit: store?.audit_records != null ? t("{count} записей", { count: store.audit_records }) : t("нет данных"),
     receipts: "exit evidence · QA",
@@ -113,7 +114,14 @@ export function Topology({ snapshot, activity }: { snapshot: HomeSnapshot | null
     policy: t("Принимает решения политики, проверяет approval и формирует план верификации."),
     ipc: t("Типизированный обмен между Python-координатором и Rust runtime с проверкой ревизии."),
     runtime: store
-      ? [t("Единственный писатель состояния (authority: {authority}), schema {schema}.", { authority: store.authority, schema: store.schema ?? "—" }), store.reason ? t(store.reason) : ""]
+      ? [
+          t("Единственный писатель состояния (authority: {authority}), формат ledger {ledger}, схема БД {db}.", {
+            authority: store.authority,
+            ledger: store.schema != null ? `v${store.schema}` : "—",
+            db: store.db_schema != null ? `v${store.db_schema}` : "—",
+          }),
+          store.reason ? t(store.reason) : "",
+        ]
           .filter(Boolean)
           .join(" ")
       : t("Нет данных о runtime-store в текущем снимке."),

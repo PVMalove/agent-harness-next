@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Collection, Mapping
 
 from .checks import directories as directory_checks
 from .checks import environment as environment_checks
@@ -31,6 +32,7 @@ from .checks import orchestration as orchestration_checks
 from .checks import repo_map as repo_map_checks
 from .checks import runtime_sandbox as runtime_sandbox_checks
 from .checks import skills as skills_checks
+from .checks import standards as standards_checks
 from .checks import test_author as test_author_checks
 from .checks import tracker as tracker_checks
 from .checks import windows as windows_checks
@@ -66,6 +68,11 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("repo_map.tier", repo_map_checks.check_tier),
     ("memory.index", memory_checks.check_index),
     ("memory.model", memory_checks.check_model),
+    ("standards.config", standards_checks.check_config),
+    ("standards.catalog", standards_checks.check_catalog),
+    ("standards.index", standards_checks.check_index),
+    ("standards.rag", standards_checks.check_rag),
+    ("standards.rag_model", standards_checks.check_rag_model),
     ("environment.os", environment_checks.check_os),
     ("environment.git", environment_checks.check_git),
     ("environment.git_identity", environment_checks.check_git_identity),
@@ -108,6 +115,7 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("tracker.labels", tracker_checks.check_labels),
     ("tracker.git_base", tracker_checks.check_git_base),
     ("orchestration.runtime", orchestration_checks.check_runtime),
+    ("orchestration.runtime_build", orchestration_checks.check_runtime_build),
     ("orchestration.ledger_summary", orchestration_checks.check_ledger_summary),
     ("orchestration.unfinished_batches", orchestration_checks.check_unfinished_batches),
     ("orchestration.blocked_batches", orchestration_checks.check_blocked_batches),
@@ -128,7 +136,10 @@ FIXERS: dict[str, FixFn] = {
     },
     "tracker.labels": tracker_checks.fix_labels,
     "hooks.test_author_config": test_author_checks.fix_test_author_config,
+    "standards.index": standards_checks.fix_standards_index,
 }
+ONLINE_FIXERS: frozenset[str] = frozenset({"tracker.labels"})
+FIXABLE_CHECKS: frozenset[str] = frozenset(FIXERS)
 
 
 def _load_lock(repo: Path) -> tuple[JsonObject | None, str | None]:
@@ -157,14 +168,16 @@ def run(
     snapshot_diff: Callable[[Path], JsonObject] | None = None,
     output_encoding: str | None = None,
     fix: bool = False,
+    fix_checks: Collection[str] | None = None,
     harness_cli: tuple[str, ...] = ("harness",),
     hook_templates: Mapping[str, bytes] | None = None,
 ) -> Report:
     """Создать HealthContext и выполнить все зарегистрированные проверки без преждевременного выхода.
 
-    При `fix=True` для проверок, зарегистрированных в `FIXERS`, применяется действие по исправлению
-    сразу после выполнения; описание выполненного действия добавляется в `report.fixes_applied`,
-    а проверка запускается повторно, чтобы отчёт отражал состояние после исправления.
+    При `fix=True` для проверок, зарегистрированных в `FIXERS` (и перечисленных в `fix_checks`, если
+    он задан), применяется действие по исправлению сразу после выполнения; описание выполненного
+    действия добавляется в `report.fixes_applied`, а проверка запускается повторно, чтобы отчёт
+    отражал состояние после исправления.
 
     Параметры `snapshot_diff`, `output_encoding`, `harness_cli` и `hook_templates` передаются в `HealthContext`
     без изменений (см. docstring класса — их передают только `cmd_health` в `harness/bin/harness.py` и консоль).
@@ -181,14 +194,23 @@ def run(
         hook_templates=hook_templates,
     )
     report = Report(schema_version=1, repo=str(repo), online=online)
+    target_checks = None if fix_checks is None else frozenset(fix_checks)
     for check_id, check_fn in REGISTRY:
         result = _run_isolated(check_id, check_fn, context)
-        fixer = FIXERS.get(check_id) if fix else None
-        if fixer is not None:
-            applied = _apply_isolated(fixer, context, result, report.fix_errors)
+        auto_fixable = check_id in FIXERS
+        should_fix = (
+            fix
+            and auto_fixable
+            and (target_checks is None or check_id in target_checks)
+            and (online or check_id not in ONLINE_FIXERS)
+        )
+        if should_fix:
+            applied = _apply_isolated(FIXERS[check_id], context, result, report.fix_errors)
             if applied is not None:
                 report.fixes_applied.append(applied)
                 result = _run_isolated(check_id, check_fn, context)
+        if result.auto_fixable != auto_fixable:
+            result = replace(result, auto_fixable=auto_fixable)
         report.checks.append(result)
     return report
 

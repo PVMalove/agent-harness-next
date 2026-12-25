@@ -46,6 +46,9 @@ REWIND_STAGES = (
 # Position of each stage or next_action in the pipeline; rewind may only go to an equal or lower rank.
 STAGE_RANKS = {
     "architect": 0,
+    # The diagnostician plans a bugfix batch in place of the architect (ADR 0052, section 2).
+    "diagnostician": 0,
+    "diagnose": 0,
     "developer": 1,
     # A pinned specialist writer holds the developer stage of its batch (BATCH_WRITER_ROLES).
     **dict.fromkeys(SPECIALIST_WRITER_ROLES, 1),

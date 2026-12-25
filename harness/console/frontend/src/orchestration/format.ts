@@ -238,12 +238,16 @@ export function lockLines(lock: Record<string, unknown> | null, error: string | 
 /** The diagram node of each role (`conflict-resolver` and `rebaser` work as a developer). */
 export const ROLE_NODE: Readonly<Record<string, string>> = {
   architect: "Архитектор",
+  // The diagnosis of a bugfix batch plans the fix: its live step pulses on the planning node.
+  diagnostician: "Архитектор",
   developer: "Разработчик",
   "conflict-resolver": "Разработчик",
   rebaser: "Разработчик",
   review: "Code review",
   "code-review": "Code review",
   qa: "QA · clean-room",
+  verification: "Verification",
+  publish: "Публикация",
 };
 const LIVE = new Set(["working", "dispatched"]);
 const stageTime = (stage: StageHead): string => stage.at || stage.started_at;

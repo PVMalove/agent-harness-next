@@ -145,6 +145,9 @@ class RosterDispatch:
     # The commits the dispatch authored on the batch branch, as `batch.commits` counts them;
     # None until counted or when its batch cannot be read.
     commits: int | None = None
+    # The coordinator decision recorded on the batch entry (`accept`, `retry`, ...), or None while
+    # undecided.
+    decision: str | None = None
 
     def to_wire(self) -> dict[str, object]:
         return {
@@ -167,6 +170,7 @@ class RosterDispatch:
             "execution": None if self.execution is None else self.execution.to_wire(),
             "runtime": self.runtime,
             "commits": self.commits,
+            "decision": self.decision,
         }
 
 
@@ -280,6 +284,8 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
         closed = batch_state in _CLOSED_BATCH_STATES
         deletable = batch_state in _DELETABLE_BATCH_STATES
         entries = batch.get("dispatches")
+        raw_decisions = batch.get("dispatch_decisions")
+        dispatch_decisions = raw_decisions if isinstance(raw_decisions, dict) else {}
         for entry in entries if isinstance(entries, list) else []:
             if not isinstance(entry, list) or len(entry) != 3:
                 continue
@@ -304,6 +310,7 @@ def roster_from_view(view: Mapping[str, object] | None) -> tuple[RosterDispatch,
                     branch=_id(batch.get("branch")) or "",
                     batch_created_at=_id(batch.get("created_at")) or "",
                     batch_deletable=deletable,
+                    decision=_id(dispatch_decisions.get(dispatch_id)),
                 )
             )
     return tuple(roster)

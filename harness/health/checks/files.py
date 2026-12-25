@@ -28,6 +28,7 @@ from ..project_files import (
     SEED_CAPABILITIES,
     native_link_target,
     project_registry,
+    release_detection_warning,
     seed_baseline_problems,
     validate_integrations,
     validate_orchestration_config,
@@ -397,6 +398,15 @@ def check_project_json(context: HealthContext) -> CheckResult:
             ),
         )
     if (context.repo / ".harness" / "project.json").is_file():
+        warning = release_detection_warning(context.repo)
+        if warning is not None:
+            return CheckResult(
+                id="files.project_json",
+                group="files",
+                status="warn",
+                message=warning,
+                fix=Fix(text="задайте release.version_files в .harness/project.json"),
+            )
         return CheckResult(
             id="files.project_json",
             group="files",

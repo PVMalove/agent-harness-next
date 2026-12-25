@@ -1,0 +1,8 @@
+// Call only for replay-safe operations. Attempt is zero-based. Null stops the loop.
+static TimeSpan? RetryDelay(int attempt, TimeSpan remaining)
+{
+    double available = remaining.TotalMilliseconds - 100;
+    if (attempt is < 0 or >= 3 || available <= 0) return null;
+    double cap = Math.Min(available, Math.Min(1000, 100 * (1 << attempt)));
+    return TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * cap);
+}

@@ -1,0 +1,4 @@
+def test_shipped_order_cannot_be_cancelled(api, shipped, outbox):
+    response = api.post(f"/orders/{shipped.id}/cancel")
+    assert response.status_code == 409
+    assert not outbox.contains("OrderCancelled", shipped.id)

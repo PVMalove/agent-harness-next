@@ -8,9 +8,8 @@
 import { useEffect, useState } from "react";
 import { CommandPanel } from "../commands/CommandPanel";
 import type { RunRequest } from "../commands/CommandPanel";
-import { PageHeader, ScreenState } from "../ds";
+import { PageHeader, RefreshButton, ScreenState } from "../ds";
 import { useI18n } from "../i18n";
-import { Icon } from "../icons";
 import { useServedRepo } from "../project/format";
 import { useConsole } from "../useConsole";
 import type { JobSummary } from "../ws/jobs";
@@ -92,7 +91,9 @@ function stripPills(facts: UpdateHarnessFacts, t: (text: string) => string, lang
   else if (total) pills.push({ dot: "warn", text: found });
   else pills.push({ dot: "ok", text: t("Расхождений нет") });
   if (facts.store || facts.store_target_schema !== null) {
-    pills.push({ dot: "idle", text: `Store schema ${facts.store?.schema ?? "?"} → ${facts.store_target_schema ?? "?"}` });
+    const ledgerPart = `Ledger format v${facts.store?.schema ?? "?"} → v${facts.store_target_schema ?? "?"}`;
+    const text = facts.store?.db_schema != null ? `${ledgerPart} · DB v${facts.store.db_schema}` : ledgerPart;
+    pills.push({ dot: "idle", text });
   }
   return pills;
 }
@@ -159,9 +160,9 @@ export function UpdateHarness() {
         title={t("Обновление")}
         subtitle={t("Предпросмотр изменений в управляемых файлах · запуск только после подтверждения")}
         actions={
-          <button id="update-recheck" className="ds-btn" type="button" onClick={() => screen.refresh(true)}>
-            <Icon name="refresh" className="ds-ic-sm" /> {t("Проверить заново")}
-          </button>
+          <RefreshButton id="update-recheck" className="ds-btn" loading={screen.loading} onClick={() => screen.refresh(true)}>
+            {" "}{t("Проверить заново")}
+          </RefreshButton>
         }
       />
 

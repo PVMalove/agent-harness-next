@@ -161,7 +161,7 @@ def test_health_names_the_supported_runtime_and_where_to_select_it(
     result = hooks.check_test_author(HealthContext(repo=project, lock={}, online=False))
 
     assert "runtime_unsupported" in result.message
-    assert "поддержан runtime: claude, codex" in result.message
+    assert "поддержан runtime: antigravity, claude, codex, gemini" in result.message
     assert "assignment_plans.developer.runtimes" in result.message
     assert "assignment_plans.developer.default_runtime" in result.message
 
@@ -262,6 +262,52 @@ def test_health_reports_gemini_preflight_refusal_without_running_bash(
 
     assert result.status == "warn"
     assert "preflight: isolation_unavailable" in result.message
+
+
+def test_health_uses_the_antigravity_preflight_without_claude_trust_or_bash(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = project / ".harness/project.json"
+    config = json.loads(path.read_text())
+    config["test_author"] = {
+        "runtime": "antigravity",
+        "model": "gemini-helium-high",
+        "effort": "high",
+    }
+    path.write_text(json.dumps(config))
+    calls: list[Path] = []
+
+    def checked(repo: Path, selection: dict[str, object], *, planned: bool) -> None:
+        assert selection["runtime"] == "antigravity" and planned
+        calls.append(repo)
+
+    def unexpected_trust_read(repo: Path) -> None:
+        pytest.fail("Antigravity diagnostics must not look up Claude trust")
+
+    def unexpected_shell_call(
+        command: list[str], *args: object, **kwargs: object
+    ) -> object:
+        if command and command[0] == "git":
+            return real_run_tool(command, *args, **kwargs)  # type: ignore[arg-type]
+        pytest.fail(
+            f"Antigravity diagnostics must not run external adapter via {command!r}"
+        )
+
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "other"))
+    monkeypatch.setattr(hooks, "preflight_author", checked)
+    monkeypatch.setattr(hooks, "_trusted_by", unexpected_trust_read)
+    monkeypatch.setattr(hooks, "run_tool", unexpected_shell_call)
+    context = HealthContext(repo=project, lock={}, online=False)
+
+    assert hooks.check_test_author(context).status == "ok"
+    assert hooks.check_test_author_root(context).status == "ok"
+    trust = hooks.check_test_author_trust(context)
+    guard = hooks.check_test_author_guard(context)
+    probe = hooks.check_test_author_probe(context)
+    assert trust.status == "skipped" and "Antigravity" in trust.message
+    assert guard.status == "skipped" and "Antigravity" in guard.message
+    assert probe.status == "skipped" and "Antigravity" in probe.message
+    assert calls == [project.resolve()]
 
 
 def test_health_scopes_preflight_to_this_checkout_and_names_the_in_process_launcher(

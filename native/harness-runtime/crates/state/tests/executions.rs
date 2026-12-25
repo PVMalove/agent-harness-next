@@ -370,6 +370,8 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
          DROP TABLE executions;
          DROP INDEX dispatch_batch_id;
          DROP INDEX record_collection;
+         ALTER TABLE batch DROP COLUMN bugfix_stage;
+         ALTER TABLE batch DROP COLUMN kind;
          PRAGMA user_version = 3;
          INSERT INTO batch (id, state, body_json) VALUES ('b', 'active', '{\"a\":1}');
          INSERT INTO dispatch (id, batch_id, state, body_json) VALUES ('d', 'b', 'working', '{}');
@@ -390,7 +392,7 @@ fn a_store_of_version_three_is_upgraded_to_the_current_schema_and_keeps_its_rows
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (8, 8));
+    assert_eq!((SCHEMA_VERSION, version), (9, 9));
     let body: String = old
         .query_row("SELECT body_json FROM batch WHERE id = 'b'", [], |row| {
             row.get(0)

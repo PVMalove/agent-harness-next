@@ -127,7 +127,16 @@ class WorkerStepsQuery:
         reading = await asyncio.to_thread(
             self._log, self.repo, facts, source, offset, self._budget
         )
-        return page_from_reading(dispatch_id, reading)
+        raw_wt = facts.dispatch.get("worktree")
+        prefixes = tuple(
+            p
+            for p in (
+                raw_wt if isinstance(raw_wt, str) and "/" in raw_wt else "",
+                str(self.repo),
+            )
+            if p
+        )
+        return page_from_reading(dispatch_id, reading, strip_prefixes=prefixes)
 
     async def follow(
         self, dispatch_id: str, offset: int

@@ -67,6 +67,7 @@ class ContextMapFile(_StrictPayload):  # type: ignore[explicit-any]
     seed: ContextMapFileSeed | None
     reason: str | None
     via: ContextMapGraphVia | None
+    utility_score: Annotated[int, Field(ge=1, le=10)] | None = None
 
 
 class ContextMapStep(_StrictPayload):  # type: ignore[explicit-any]
@@ -325,6 +326,59 @@ class LedgerBatchHistory(_StrictPayload):  # type: ignore[explicit-any]
     unavailable: str
 
 
+BugfixBaseRedTestResult = Literal["red", "green", "not-runnable", "unavailable"]
+BugfixCandidateRedTestResult = Literal["green", "failed", "pending", "not-selected"]
+BugfixPairSelection = Literal["full", "ticket-impact", "ticket-diff"]
+BugfixReleaseGate = Literal["not-applicable", "waiting", "awaiting-pair", "pair-recorded"]
+
+
+class BugfixBaseRedTest(_StrictPayload):  # type: ignore[explicit-any]
+    result: BugfixBaseRedTestResult
+    commit: str
+    base_commit: str
+    checked_at: str
+
+
+class BugfixCandidateRedTest(_StrictPayload):  # type: ignore[explicit-any]
+    result: BugfixCandidateRedTestResult
+    commit: str
+    qa_dispatch_id: str
+
+
+class BugfixRedTest(_StrictPayload):  # type: ignore[explicit-any]
+    test_id: str | None
+    base: BugfixBaseRedTest | None
+    candidate: BugfixCandidateRedTest | None
+
+
+class BugfixRecordedPair(_StrictPayload):  # type: ignore[explicit-any]
+    candidate_sha: str
+    target_sha: str
+    selection: BugfixPairSelection
+
+
+class BugfixPair(_StrictPayload):  # type: ignore[explicit-any]
+    required: BugfixPairSelection
+    recorded: BugfixRecordedPair | None
+
+
+class BugfixBatch(_StrictPayload):  # type: ignore[explicit-any]
+    batch_id: str
+    stage: str
+    stages: list[str]
+    target: str
+    hotfix: bool
+    qa_scope: str
+    red_test: BugfixRedTest
+    pair: BugfixPair
+    release_gate: BugfixReleaseGate
+
+
+class BugfixBatches(_StrictPayload):  # type: ignore[explicit-any]
+    batches: list[BugfixBatch]
+    unavailable: str
+
+
 class OrchestrationSnapshotPayload(_StrictPayload):  # type: ignore[explicit-any]
     ledger: ReportsSnapshotPayload
     lock: LedgerLockState
@@ -332,6 +386,7 @@ class OrchestrationSnapshotPayload(_StrictPayload):  # type: ignore[explicit-any
     analytics: LedgerAnalyticsPayload
     containers: LedgerContainerSnapshot | None
     history: LedgerBatchHistory
+    bugfix: BugfixBatches
 
 
 class LedgerTimelineEvent(_StrictPayload):  # type: ignore[explicit-any]

@@ -13,6 +13,14 @@ pair passes. The harness never rewrites an integration branch: on `refresh`, and
 `integration prepare` runs again for its new head. `integration refresh` and `integration resolve`
 refuse such a record.
 
+## Bugfix target (skill step 1)
+
+A ticket fixed by `/fix-bug` has a bugfix batch (`kind: bugfix`). Without `--target`, the PR target
+is the batch's `integration_ref` that `integration status <ticket-branch>` reports. If `--target`
+differs from that target, stop and name both. A `release/*` target is allowed only for a
+`type::hotfix` ticket, and a `type::hotfix` ticket targets only `release/*`; a `type::bug` ticket of
+a bugfix batch targets only `integration/*`. Any other combination is a stop.
+
 ## A. Before the PR (skill step 3)
 
 Resolve the full current SHA with `git rev-parse HEAD` after the step 2 synchronization and validate it
@@ -39,5 +47,5 @@ Run these after opening the PR and after any later update of its branch (a refre
 - `next.action: wait` (a check is still running): repeat the command after a pause of about a minute, at most ten times, then ask the developer whether to keep waiting or to use local QA. Waiting spends no resolver cycle.
 - `next.action: local-qa` (CI is missing or unusable): run the existing fallback `integration local-qa --record <integration_record_id> --ci-condition <next.ci_condition> --reason "<reason from collect-ci>"` (the full local QA of the exact pair through the shared QA lane). An `unavailable` or `exhausted` result is an operational stop reported as such, never a code failure.
 - `next.action: route` (CI of exactly this pair failed and was recorded): follow the route action through `integration next` below; run no local QA. The `local_qa_required: true` that collect-ci returns next to it is inherited semantics for every non-accepted outcome, and `route` takes precedence.
-- **Test policy by PR target (projects with `verification_plan_policy.ticket_diff_selection` on).** A ticket PR into an `integration/*` branch is confirmed by the run of its own diff: the pair requires `ticket-diff` and CI runs `verify-light`. The PR of the integration branch into the default branch needs a pair that requires `full`, so it needs the full CI that `integration collect-ci` accepts, or the fallback `integration local-qa`. The `light_check` reason means a `-light` check is listed in `ci_required_checks`; it never confirms a `full` pair, so take the `local-qa` fallback or ask the operator to list the full checks. If the full run fails before the default branch, do not patch the integration branch directly: ask the developer to open fix tickets whose base is that integration branch, and each follows the diff run of its own PR.
+- **Test policy by PR target (projects with `verification_plan_policy.ticket_diff_selection` on).** A ticket PR into an `integration/*` branch is confirmed by the run of its own diff: the pair requires `ticket-diff` and CI runs `verify-light`. The PR of the integration branch into the default branch needs a pair that requires `full`, so it needs the full CI that `integration collect-ci` accepts, or the fallback `integration local-qa`. The `light_check` reason means a `-light` check is listed in `ci_required_checks`; it never confirms a `full` pair, so take the `local-qa` fallback or ask the operator to list the full checks. If the full run fails before the default branch, do not patch the integration branch directly: ask the developer to open fix tickets whose base is that integration branch, and each follows the diff run of its own PR. The pair of a bugfix ticket (`/fix-bug`) into an `integration/*` or `release/*` branch is confirmed by `ticket-impact` evidence of its batch (D9); a pair into `base_branch` is confirmed only by `full`, never by `ticket-impact`.
 - Then run `integration next <ticket-branch> --pull-request <n>` and act on `step` as in part A: `verify` (repeat this part), `route-failure`/`human-decision` (stop and hand over; operational failures never appear here), `refresh` (the target moved: repeat refresh, update the PR and this part), `release-gate-refused` (the Release Gate refuses this pair: its `refusals` name a moved issue branch, a target outside the candidate history or QA evidence `qa.evidence.verify` refused; stop and hand the data to the coordinator session, never merge), or `handoff`.

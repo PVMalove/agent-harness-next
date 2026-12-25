@@ -536,6 +536,7 @@ def _run_branch_hook(
     *,
     env_extra: dict[str, str] | None = None,
     cwd: Path | None = None,
+    hook: str = "check-branch-name.sh",
 ) -> subprocess.CompletedProcess[str]:
     assert _BASH is not None
     env = {
@@ -547,7 +548,7 @@ def _run_branch_hook(
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [_BASH, str(HOOKS / "check-branch-name.sh")],
+        [_BASH, str(HOOKS / hook)],
         input=payload,
         text=True,
         capture_output=True,
@@ -655,3 +656,273 @@ def test_truncated_pr_commands_or_shell_parser_fails_closed_for_direct_commits(
         )
         assert result.returncode != 0, f"{target_name} truncated did not fail closed"
         assert result.stdout.strip() != "allow"
+
+
+RELEASE_BRANCH = "release/2.2"
+
+
+def _with_origin(tmp_path: Path, repo: Path, *existing: str) -> None:
+    """Attach a bare `origin` to `repo` that already holds the `existing` branches."""
+    remote = tmp_path / "origin.git"
+    _git(repo, "init", "--bare", "-q", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    for branch in existing:
+        _git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+
+
+@pytest.mark.parametrize(
+    "command", ["git commit -m change", f"git push origin {RELEASE_BRANCH}"]
+)
+def test_a_release_branch_checkout_blocks_commit_and_push(
+    direct_commits: ModuleType, tmp_path: Path, command: str
+) -> None:
+    repo = _repo(tmp_path, RELEASE_BRANCH)
+    _with_origin(tmp_path, repo, RELEASE_BRANCH)
+    reason = direct_commits.block_reason(command, repo, repo)
+    assert "запрещён" in reason and RELEASE_BRANCH in reason
+
+
+def test_block_direct_master_blocks_a_commit_on_a_release_branch(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, RELEASE_BRANCH)
+    payload: dict[str, object] = {
+        "tool_input": {"command": "git commit -m change"},
+        "cwd": str(repo),
+    }
+    result = _direct_master(payload, repo)
+    assert result.returncode == 2, result.stderr
+    assert RELEASE_BRANCH in result.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"git push origin HEAD:{RELEASE_BRANCH}",
+        f"git push origin HEAD:refs/heads/{RELEASE_BRANCH}",
+    ],
+)
+def test_a_push_into_an_existing_release_branch_is_blocked(
+    direct_commits: ModuleType, tmp_path: Path, command: str
+) -> None:
+    repo = _repo(tmp_path, ISSUE_BRANCH)
+    _with_origin(tmp_path, repo, RELEASE_BRANCH)
+    reason = direct_commits.block_reason(command, repo, repo)
+    assert "запрещён" in reason and RELEASE_BRANCH in reason
+
+
+@pytest.mark.parametrize(
+    ("branch", "command"),
+    [
+        (ISSUE_BRANCH, f"git push origin v2.2.3:refs/heads/{RELEASE_BRANCH}"),
+        (RELEASE_BRANCH, f"git push origin {RELEASE_BRANCH}"),
+        (RELEASE_BRANCH, f"git push -u origin {RELEASE_BRANCH}"),
+        ("master", f"git push origin HEAD:{RELEASE_BRANCH}"),
+    ],
+)
+def test_a_push_that_only_creates_a_missing_release_branch_is_allowed(
+    direct_commits: ModuleType, tmp_path: Path, branch: str, command: str
+) -> None:
+    repo = _repo(tmp_path, branch)
+    _git(repo, "tag", "v2.2.3")
+    _with_origin(tmp_path, repo)
+    assert direct_commits.block_reason(command, repo, repo) == ""
+
+
+def test_a_push_creating_a_release_branch_cannot_carry_a_protected_ref(
+    direct_commits: ModuleType, tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path, RELEASE_BRANCH)
+    _with_origin(tmp_path, repo)
+    reason = direct_commits.block_reason(
+        f"git push origin {RELEASE_BRANCH} HEAD:master", repo, repo
+    )
+    assert "запрещён" in reason
+
+
+def test_a_release_push_is_blocked_when_the_remote_cannot_be_checked(
+    direct_commits: ModuleType, tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path, ISSUE_BRANCH)
+    reason = direct_commits.block_reason(
+        f"git push missing HEAD:{RELEASE_BRANCH}", repo, repo
+    )
+    assert "не удалось проверить" in reason
+
+
+def test_any_release_prefixed_checkout_blocks_a_commit(
+    direct_commits: ModuleType, tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path, "release/next")
+    reason = direct_commits.block_reason("git commit -m change", repo, repo)
+    assert "запрещён" in reason and "release/next" in reason
+
+
+@pytest.mark.skipif(_BASH is None, reason="check-branch-name.sh requires bash")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"git switch -c {RELEASE_BRANCH} v2.2.3",
+        f"git checkout -b {RELEASE_BRANCH} v2.2.3",
+    ],
+)
+def test_check_branch_name_allows_creating_a_release_branch(
+    tmp_path: Path, command: str
+) -> None:
+    payload = json.dumps({"tool_input": {"command": command}})
+    result = _run_branch_hook(payload, env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(_BASH is None, reason="check-branch-name.sh requires bash")
+@pytest.mark.parametrize("name", [RELEASE_BRANCH, "release/next"])
+def test_check_branch_name_does_not_inspect_git_branch(
+    tmp_path: Path, name: str
+) -> None:
+    """`git branch <name>` is outside the hook: any name passes, so `release/X.Y` does too."""
+    payload = json.dumps({"tool_input": {"command": f"git branch {name} v2.2.3"}})
+    result = _run_branch_hook(payload, env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(_BASH is None, reason="check-branch-name.sh requires bash")
+@pytest.mark.parametrize(
+    "name", ["release/next", "release/2.2.3", "release/2.2-hotfix"]
+)
+def test_check_branch_name_rejects_other_release_names(
+    tmp_path: Path, name: str
+) -> None:
+    payload = json.dumps({"tool_input": {"command": f"git switch -c {name}"}})
+    result = _run_branch_hook(payload, env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)})
+    assert result.returncode == 2
+    assert "[branch-name]" in result.stderr
+
+
+@pytest.mark.skipif(_BASH is None, reason="check-worktree-branch-name.sh requires bash")
+@pytest.mark.parametrize(("name", "code"), [(RELEASE_BRANCH, 0), ("release/next", 2)])
+def test_check_worktree_branch_name_accepts_only_the_release_line_form(
+    tmp_path: Path, name: str, code: int
+) -> None:
+    result = _run_branch_hook(
+        json.dumps({"tool_input": {"name": name}}),
+        env_extra={"CLAUDE_PROJECT_DIR": str(tmp_path)},
+        hook="check-worktree-branch-name.sh",
+    )
+    assert result.returncode == code, result.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"git push origin --delete {ISSUE_BRANCH}",
+        f"git push origin -d {ISSUE_BRANCH}",
+        f"git push origin :{ISSUE_BRANCH}",
+        f"git push --delete origin {ISSUE_BRANCH}",
+        f"git push origin {ISSUE_BRANCH}",
+        f"git push origin HEAD:{ISSUE_BRANCH}",
+        f"git push origin HEAD:refs/heads/{ISSUE_BRANCH}",
+        f"git push origin {ISSUE_BRANCH} feature/issue-2-other",
+        f"git push -o ci.skip origin {ISSUE_BRANCH}",
+        f"git push origin +refs/heads/{ISSUE_BRANCH}",
+    ],
+)
+def test_explicit_unprotected_push_refspecs_pass_from_protected_checkout(
+    direct_commits: ModuleType, tmp_path: Path, command: str
+) -> None:
+    repo = _repo(tmp_path, "master")
+    assert direct_commits.block_reason(command, repo, repo) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push",
+        "git push origin",
+        "git push -u origin",
+        "git push origin HEAD",
+        "git push origin @",
+        "git push origin :",
+        "git push origin HEAD:",
+        "git push -o ci.skip origin",
+        "git push --push-option ci.skip origin",
+        "git push --receive-pack /bin/cat origin",
+        "git push --exec /bin/cat origin",
+        "git push --repo origin",
+        f"git push origin {ISSUE_BRANCH} HEAD",
+        "git commit -m change",
+        f"git push origin {ISSUE_BRANCH} && git commit -m change",
+    ],
+)
+def test_implicit_push_and_commit_stay_blocked_from_protected_checkout(
+    direct_commits: ModuleType, tmp_path: Path, command: str
+) -> None:
+    repo = _repo(tmp_path, "master")
+    assert "запрещён" in direct_commits.block_reason(command, repo, repo)
+
+
+@pytest.mark.parametrize("checkout", ["master", ISSUE_BRANCH])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin --delete master",
+        "git push origin -d master",
+        "git push origin :master",
+        "git push origin :refs/heads/master",
+        "git push origin HEAD:master",
+        "git push origin -- master",
+        "git push origin --delete main",
+        "git push origin HEAD:main",
+        "git push origin --delete develop",
+        "git push origin HEAD:develop",
+        "git push origin --delete integration/existing",
+        "git push origin :integration/existing",
+        "git push origin HEAD:integration/existing",
+        f"git push origin --delete {RELEASE_BRANCH}",
+        f"git push origin :{RELEASE_BRANCH}",
+        f"git push origin HEAD:{RELEASE_BRANCH}",
+        "git push origin --delete release/next",
+        "git push origin HEAD:release/next",
+        f"git push origin {ISSUE_BRANCH} master",
+        f"git push origin {ISSUE_BRANCH} --delete master",
+        "git push --all origin",
+        "git push origin --branches",
+        "git push --mirror origin",
+        "git push origin 'refs/heads/*:refs/heads/*'",
+    ],
+)
+def test_protected_ref_delete_or_update_stays_blocked(
+    direct_commits: ModuleType, tmp_path: Path, checkout: str, command: str
+) -> None:
+    repo = _repo(tmp_path, checkout)
+    harness_dir = repo / ".harness"
+    harness_dir.mkdir()
+    (harness_dir / "project.json").write_text(
+        json.dumps({"base_branch": "develop"}), encoding="utf-8"
+    )
+    _with_origin(tmp_path, repo, "integration/existing", RELEASE_BRANCH)
+    reason = direct_commits.block_reason(command, repo, repo)
+    assert "запрещён" in reason, (checkout, command, reason)
+
+
+def test_missing_integration_branch_creation_still_passes_from_master(
+    direct_commits: ModuleType, tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path, "master")
+    _with_origin(tmp_path, repo)
+    assert (
+        direct_commits.block_reason("git push origin HEAD:integration/new", repo, repo)
+        == ""
+    )
+
+
+def test_block_direct_master_allows_explicit_delete_and_blocks_protected_delete(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path, "master")
+    allowed = _direct_master(
+        _exec_payload(repo, command=f"git push origin --delete {ISSUE_BRANCH}"), repo
+    )
+    assert allowed.returncode == 0, allowed.stderr
+    blocked = _direct_master(
+        _exec_payload(repo, command="git push origin --delete master"), repo
+    )
+    assert blocked.returncode == 2, blocked.stderr
+    assert "master" in blocked.stderr

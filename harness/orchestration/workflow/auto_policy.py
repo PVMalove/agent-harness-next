@@ -12,6 +12,8 @@ every decision it takes goes through ``decide_batch`` with its validation unchan
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -35,6 +37,9 @@ from harness.orchestration.core.report_evidence import (
     evidence_is_none,
 )
 from harness.orchestration.core.constants import (
+    BUGFIX_HOTFIX_TARGET_PREFIX,
+    PLANNING_ROLES,
+    RetryReason,
     AUTO_RETRY_SEVERITY_RANKS,
     AUTO_STOP_REASONS,
     BLOCK_BYPASS_REASON_CATEGORY,
@@ -66,6 +71,7 @@ from harness.orchestration.ledger.recovery_chain import active_dispatches
 from harness.orchestration.workflow import approval as approvals
 from harness.orchestration.workflow import carried_items
 from harness.orchestration.workflow import commit_plan as plan_rules
+from harness.orchestration.workflow import red_test
 from harness.orchestration.workflow import scope_extension
 from harness.orchestration.workflow import (
     decisions,
@@ -170,6 +176,7 @@ class Inputs:
     bug_ticket: str | None = None
     block_bypass: bool = False
     note: str | None = None
+    ticket_rca_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -239,6 +246,7 @@ def inputs_from(args: argparse.Namespace) -> Inputs:
         bug_ticket=ticket,
         block_bypass=block_bypass,
         note=note,
+        ticket_rca_file=getattr(args, "ticket_rca_file", None),
     )
 
 
@@ -289,6 +297,7 @@ def accept_obstacles(
     if isinstance(review, dict):
         ranks = AUTO_RETRY_SEVERITY_RANKS
         threshold = ranks[auto_retry_min_severity]
+        recommendation = review.get("recommendation")
         actionable = False
         for axis in ("standards", "spec"):
             evidence = review.get(axis)
@@ -302,6 +311,11 @@ def accept_obstacles(
             if any(
                 isinstance(finding, dict)
                 and ranks.get(str(finding.get("severity")), -1) >= threshold
+                and not (
+                    finding.get("severity") == "info"
+                    and recommendation == ReviewRecommendation.ACCEPT
+                    and axis_severity == "clean"
+                )
                 for finding in evidence.get("findings", [])
             ):
                 actionable = True
@@ -309,9 +323,9 @@ def accept_obstacles(
             obstacles.append(
                 f"the review has findings at or above the {auto_retry_min_severity} retry threshold"
             )
-        if review.get("recommendation") == ReviewRecommendation.RETRY or (
+        if recommendation == ReviewRecommendation.RETRY or (
             auto_retry_min_severity != "info"
-            and review.get("recommendation") != ReviewRecommendation.ACCEPT
+            and recommendation != ReviewRecommendation.ACCEPT
         ):
             obstacles.append("the review recommendation is not accept")
         if deferred_environment_criteria(report):
@@ -1551,6 +1565,15 @@ def resolve(
         ),
         auto_retry_min_severity=auto_retry_min_severity,
     )
+    confirmation: JsonObject | None = None
+    if stage == red_test.ROLE and choice.decision == "accept":
+        verdict = confirm_cause(repo, batch, dispatch, report, inputs)
+        if isinstance(verdict, Stop):
+            return Resolution(stop=verdict)
+        if isinstance(verdict, Choice):
+            choice = verdict
+        else:
+            confirmation = verdict
     fields: JsonObject = {
         "decision": choice.decision,
         "note": _note(choice, inputs),
@@ -1562,8 +1585,10 @@ def resolve(
         "findings_file": inputs.findings_file,
         "commit_plan_file": inputs.commit_plan_file,
     }
+    if confirmation is not None:
+        fields["_cause_confirmation"] = confirmation
     if choice.decision == "accept":
-        if report.get("role") == "architect":
+        if report.get("role") in PLANNING_ROLES:
             # A plan file that cannot be read is a session input error: the command refuses and
             # records nothing. The plan in the file or in the report goes through the gate.
             document = (
@@ -1624,6 +1649,110 @@ def resolve(
     if stop is not None:
         return Resolution(stop=stop)
     return Resolution(fields={**fields, "_auto_routing": routing}, choice=choice)
+
+
+RCA_DONE_LABEL = "rca::done"
+TICKET_RCA_FIELDS = frozenset({"ticket", "labels", "root_cause"})
+
+
+def normalize_cause(text: str) -> str:
+    """The comparable form of a root cause: collapsed whitespace, stripped, case-folded."""
+    return " ".join(text.split()).casefold()
+
+
+def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
+    """The ticket RCA file the session wrote and its sha256, or ``None`` when there is none."""
+    if path is None:
+        return None
+    try:
+        raw = Path(path).read_bytes()
+        document = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CoordinatorError(
+            f"--ticket-rca-file {path} is not a readable JSON file: {exc}",
+            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from the bug ticket and run "
+            "batch auto-decide again",
+        ) from exc
+    if (
+        not isinstance(document, dict)
+        or set(document) != TICKET_RCA_FIELDS
+        or not isinstance(document["ticket"], str)
+        or not isinstance(document["labels"], list)
+        or not all(isinstance(label, str) for label in document["labels"])
+        or not isinstance(document["root_cause"], str)
+    ):
+        raise CoordinatorError(
+            f"--ticket-rca-file {path} must be {{\"ticket\": str, \"labels\": [str], "
+            "\"root_cause\": str}",
+            remedy="write the ticket, its labels and its verbatim Root cause section",
+        )
+    return document, hashlib.sha256(raw).hexdigest()
+
+
+def confirm_cause(
+    repo: Path,
+    batch: JsonObject,
+    dispatch: JsonObject,
+    report: JsonObject,
+    inputs: Inputs,
+) -> JsonObject | Choice | Stop:
+    """The confirm-cause decision of a clean diagnostician report under ``auto`` (ADR 0052, R5).
+
+    The policy confirms the cause (the returned ``cause_confirmation`` fields) only outside a
+    hotfix, with a ``red`` record of the red test, and when the ticket has ``rca::done`` and its
+    root cause equals the reported one. A ``green`` or ``not-runnable`` record retries the
+    diagnosis; every other case stops for a human."""
+    del repo
+
+    def stop(reason: str, **evidence: object) -> Stop:
+        return Stop(
+            "no-automatic-route",
+            "cause-confirmation-required",
+            {"reason": reason, **evidence},
+        )
+
+    entry = next(
+        item
+        for item in batch.get("dispatches", [])
+        if item.get("dispatch_id") == dispatch["dispatch_id"]
+    )
+    record = red_test.check_for(batch, entry.get("report_sha256"))
+    if record is not None and record.get("result") in {"green", "not-runnable"}:
+        return Choice(
+            "retry",
+            RetryReason.REQUIREMENTS.value,
+            False,
+            False,
+            f"the red_test of the diagnostician report is {record['result']} on the base",
+        )
+    target = str((batch.get("bugfix") or {}).get("target", ""))
+    if target.startswith(BUGFIX_HOTFIX_TARGET_PREFIX):
+        return stop("hotfix", target=target)
+    if record is None or record.get("result") != "red":
+        return stop("red-test-unchecked", red_test=record)
+    found = _ticket_rca(inputs.ticket_rca_file)
+    if found is None:
+        # The session can fix this one: it reads the ticket and runs the command again.
+        raise CoordinatorError(
+            "confirming the cause of a diagnostician report under approval_policy auto needs "
+            "the ticket RCA",
+            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from `gh issue view` of the "
+            "bug ticket to a file and run batch auto-decide again with --ticket-rca-file",
+        )
+    rca, digest = found
+    if rca["ticket"] != batch.get("ticket") or RCA_DONE_LABEL not in rca["labels"]:
+        return stop(
+            "rca-missing",
+            ticket=batch.get("ticket"),
+            rca_ticket=rca["ticket"],
+            labels=rca["labels"],
+        )
+    cause = report["root_cause"]
+    if cause.get("source") != "ticket-rca" or normalize_cause(
+        str(cause.get("statement", ""))
+    ) != normalize_cause(rca["root_cause"]):
+        return stop("rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest)
+    return {"rca_match": True, "ticket_rca_sha256": digest}
 
 
 def accepted_risks(

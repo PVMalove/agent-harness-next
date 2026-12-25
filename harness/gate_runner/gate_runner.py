@@ -314,7 +314,14 @@ class CleanRoomPolicy:
 def _remove_read_only(
     function: Callable[[str], object], path: str, _error: BaseException
 ) -> None:
-    """Remove Git's read-only object files on Windows during checkout cleanup."""
+    """Remove read-only entries during checkout cleanup.
+
+    Windows refuses to delete a read-only file; POSIX refuses to delete any entry of a
+    read-only directory, so the parent directory gets owner access too before the retry.
+    """
+    parent = os.path.dirname(path)
+    if parent:
+        os.chmod(parent, os.stat(parent).st_mode | stat.S_IRWXU)
     mode = stat.S_IRWXU if os.path.isdir(path) else (stat.S_IREAD | stat.S_IWRITE)
     os.chmod(path, mode)
     if function is os.open:  # type: ignore[comparison-overlap]
@@ -1315,6 +1322,12 @@ def _stage_record(stage: str, item: StageCommand) -> dict[str, object]:
         "result": "pass" if item.exit_code == 0 else "fail",
         "exit_code": item.exit_code,
     }
+    if (
+        isinstance(item.duration_ms, int)
+        and not isinstance(item.duration_ms, bool)
+        and item.duration_ms >= 0
+    ):
+        record["duration_seconds"] = round(item.duration_ms / 1000.0, 3)
     if item.executed != item.command:
         record["executed_command"] = item.executed
     if item.exit_code != 0:

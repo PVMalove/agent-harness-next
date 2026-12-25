@@ -104,7 +104,7 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.ds-orch-blockers { display: flex; flex-direction: column; gap: 5px; flex: none; max-height: 76px; }
+.ds-orch-blockers { display: flex; flex-direction: column; gap: 5px; flex: none; max-height: 76px; overflow-y: auto; }
 .ds-orch-refusal { margin: 0; color: var(--ds-err); font-size: var(--ds-fs-1); }
 .ds-orch-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; flex: none; }
 .ds-orch-actions .ds-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
@@ -138,7 +138,7 @@
 .ds-orch-route { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 
 /* Queue: pill tabs, filters and the tables */
-.ds-orch-queue-head { min-height: 30px; }
+.ds-orch-queue-head { flex: none; min-height: 30px; }
 .ds-orch-queue .ds-pipe { flex-wrap: nowrap; }
 .ds-orch-queue-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ds-orch-queue-panel[hidden] { display: none; }
@@ -292,7 +292,7 @@
 /* Telemetry: bullets, stacked bars, PR bars, key-value cells, the evidence matrix */
 .ds-orch-bullets { display: flex; flex-direction: column; justify-content: center; gap: 6px; flex: none; }
 /* Three roles in view, as the mockup; any further role scrolls inside. */
-.ds-orch-bullet-list { flex: none; max-height: 100px; }
+.ds-orch-bullet-list { flex: none; max-height: 100px; overflow-y: auto; }
 .ds-orch-bullet { display: flex; flex-direction: column; gap: 3px; }
 .ds-orch-bullet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ds-fs-1); }
 .ds-orch-bullet-head [data-tone="warn"] { color: var(--ds-warn); }
@@ -363,6 +363,7 @@
   display: grid;
   grid-template-columns: minmax(120px, 175px) minmax(0, 1fr) auto;
   align-items: baseline;
+  flex: none;
   gap: 10px;
   padding: 7px 10px;
   border-radius: 10px;

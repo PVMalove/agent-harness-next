@@ -588,7 +588,7 @@ class ReportsScreen(ConsoleShell):
             Group(
                 table,
                 Text(
-                    "\n" + i18n.tr(language, "Enter — отчёт целиком: итог, evidence, выводы"),
+                    "\n" + i18n.tr(language, "Enter — отчёт целиком: отчёт, evidence, выводы"),
                     style=brand.PALETTE["muted"],
                 ),
             )
@@ -840,6 +840,58 @@ class ReportScreen(ConsoleShell):
                     yield Button("t Хронология batch", id="open-timeline", compact=True)
                     yield Button("e Экспорт в Markdown", id="export", compact=True)
             yield FieldGrid(self._fields(), id="report-fields")
+            rc = self.entry.report.get("root_cause")
+            if isinstance(rc, dict):
+                with SectionCard(title="Первопричина", id="card-section-root-cause"):
+                    yield Static(
+                        f"[{rc.get('source', '')} {rc.get('node', '')}] {rc.get('statement', '')}".strip(),
+                        id="section-root-cause",
+                        classes="section-body no-i18n",
+                        markup=False,
+                    )
+            rt = self.entry.report.get("red_test")
+            if isinstance(rt, dict):
+                with SectionCard(title="Красный тест", id="card-section-red-test"):
+                    yield Static(
+                        f"{rt.get('path', '')} :: {rt.get('test_id', '')}".strip(),
+                        id="section-red-test",
+                        classes="section-body no-i18n",
+                        markup=False,
+                    )
+            commit_plan = self.entry.report.get("commit_plan")
+            if isinstance(commit_plan, list) and commit_plan:
+                plan_lines = []
+                for item in commit_plan:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_paths = item.get("expected_paths")
+                    paths = raw_paths if isinstance(raw_paths, list) else []
+                    plan_lines.append(
+                        f"{item.get('id', '?')}: {item.get('summary', '')} ({len(paths)} files)"
+                    )
+                with SectionCard(title="План коммитов", id="card-section-commit-plan"):
+                    yield Static(
+                        "\n".join(plan_lines),
+                        id="section-commit-plan",
+                        classes="section-body no-i18n",
+                        markup=False,
+                    )
+            qa_stages = self.entry.report.get("qa_stages")
+            raw_qa_stages = qa_stages.get("stages") if isinstance(qa_stages, dict) else None
+            if isinstance(raw_qa_stages, list):
+                stage_lines = [
+                    f"{s.get('stage_id') or s.get('name') or 'stage'}: {s.get('result') or s.get('status') or 'skip'}"
+                    for s in raw_qa_stages
+                    if isinstance(s, dict)
+                ]
+                if stage_lines:
+                    with SectionCard(title="Стадии QA", id="card-section-qa-stages"):
+                        yield Static(
+                            "\n".join(stage_lines),
+                            id="section-qa-stages",
+                            classes="section-body no-i18n",
+                            markup=False,
+                        )
             for title, lines in console_reports.report_section_lines(self.entry.report):
                 with SectionCard(
                     title=console_reports.REPORT_SECTION_TITLES.get(title, title),

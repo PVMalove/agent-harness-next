@@ -41,6 +41,13 @@ describe("connection views", () => {
     window.location.hash = "#/";
   });
 
+  test("startup before first snapshot hides connection banner and shows a single mascot loader", () => {
+    setup();
+    expect(banner()).toBeNull();
+    expect(document.querySelectorAll("[data-loading]")).toHaveLength(1);
+    expect(document.querySelectorAll(".ds-loading-mascot")).toHaveLength(1);
+  });
+
   test("connected: online chip, no banner, Home content", () => {
     setup();
     act(() => FakeSocket.last.open());

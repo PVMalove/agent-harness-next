@@ -50,21 +50,19 @@ export function ConnectionBanner() {
   const { t } = useI18n();
   const { state, client } = useConsole();
   if (state.status !== "reconnecting") return null;
-  const waiting = state.attempt === 0 && state.snapshot === null;
+  if (state.attempt === 0 && state.snapshot === null) return null;
   return (
     <div id="connection-banner" className="ds-banner" role="status" aria-live="polite">
       <span className="ds-spinner" />
       <div>
-        <b>{waiting ? t("Ожидание снимка") : t("Переподключение к серверу консоли")}</b>
-        {waiting ? null : (
-          <small>
-            {t("Попытка {attempt} · следующая через {delay} с", {
-              attempt: state.attempt,
-              delay: state.nextDelayMs / 1000,
-            })}
-            {state.stale ? ` · ${t("Последний снимок устарел")}` : ""}
-          </small>
-        )}
+        <b>{t("Переподключение к серверу консоли")}</b>
+        <small>
+          {t("Попытка {attempt} · следующая через {delay} с", {
+            attempt: state.attempt,
+            delay: state.nextDelayMs / 1000,
+          })}
+          {state.stale ? ` · ${t("Последний снимок устарел")}` : ""}
+        </small>
       </div>
       <button className="ds-btn" type="button" onClick={() => client.retryNow()}>
         {t("Повторить сейчас")}

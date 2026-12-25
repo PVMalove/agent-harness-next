@@ -1894,3 +1894,24 @@ def test_setup_and_preflight_come_from_the_server_and_effects_stay_local() -> No
     missing = server_authored(client)
     assert missing.document is None and missing.problem.startswith(AUTHORED_MISSING)
     assert session.recheck().outcome is Outcome.UNAVAILABLE
+
+
+def test_preflight_not_awaiting_writer_is_pending_without_red_blockers() -> None:
+    session, scripted = make_session()
+    scripted.reply(
+        "dispatch preflight",
+        stderr=(
+            "ERROR: the batch is not awaiting a new writer dispatch\n"
+            "REMEDY: finish the current dispatch and record its decision before preparing another writer"
+        ),
+        code=2,
+    )
+    session.select("batch-1", "developer")
+    session.recheck()
+    tab = next(item for item in session.tabs() if item.stage is Stage.PREFLIGHT)
+    assert tab.state is State.PENDING
+    assert tab.reason == "batch на другом этапе"
+    view = session.view(Stage.PREFLIGHT)
+    assert view.blockers == ()
+    assert view.rows[0].state is State.PENDING
+    assert "batch на другом этапе" in view.rows[0].value

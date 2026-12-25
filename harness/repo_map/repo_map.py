@@ -196,13 +196,20 @@ def build_map(
     cache_dir: Path | None = None,
     backend: ParserBackend | None = None,
     read_only: bool = False,
+    bypass_cache: bool = False,
 ) -> str:
     """Построить Repo Map для коммита, по возможности переиспользуя проверенную запись кэша.
 
     Проверяет бюджет и политику, закрепляет коммит и отбирает tracked-пути. Для уровня `full` парсер
     берётся из `backend`, по умолчанию — `BundleParserBackend`. Результат кэшируется, если запрос
-    `full` не деградировал.
+    `full` не деградировал. При `bypass_cache=True` существующая запись кэша игнорируется и
+    перезаписывается свежим результатом (несовместимо с `read_only=True`).
     """
+    if read_only and bypass_cache:
+        raise PolicyError(
+            "--no-cache cannot be combined with read-only mode",
+            remedy="drop --no-cache or run without read-only mode",
+        )
     effective_policy = policy or RepoMapPolicy()
     _check_budget(max_tokens, effective_policy)
     pinned = resolve_commit(repo, commit, effective_policy.timeout_seconds)
@@ -224,7 +231,7 @@ def build_map(
         else storage_path(repo, *RESULTS_CACHE)
     )
     key = cache_key(pinned, normalized_seeds, max_tokens, effective_policy, identity)
-    cached = read_cache(root, key, pinned)
+    cached = None if bypass_cache else read_cache(root, key, pinned)
     if cached is not None and (
         backend is None or json.loads(cached).get("tier") == "full"
     ):
@@ -247,7 +254,9 @@ def build_map(
     general_key = cache_key(pinned, [], max_tokens, effective_policy, identity)
     # A task build parses the whole commit anyway; ranking it once more without seeds caches the
     # general map of the commit for the console at the cost of one more budget selection.
-    if root != general_root and read_cache(general_root, general_key, pinned) is None:
+    if root != general_root and (
+        bypass_cache or read_cache(general_root, general_key, pinned) is None
+    ):
         seed_sets.append([])
     results = _build_map(
         pinned, paths, max_tokens, seed_sets, effective_policy, backend
@@ -268,6 +277,11 @@ def main() -> int:
     parser.add_argument("--max-tokens", type=int)
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--cache-dir", type=Path)
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="ignore any existing cached Repo Map entry and overwrite it with a fresh build",
+    )
     args = parser.parse_args()
     # The context builder reads the map as UTF-8; a legacy Windows code page cannot encode a
     # non-ASCII path.
@@ -290,6 +304,7 @@ def main() -> int:
                 args.seed,
                 policy,
                 cache_dir=args.cache_dir,
+                bypass_cache=args.no_cache,
             )
         )
     except HarnessError as exc:

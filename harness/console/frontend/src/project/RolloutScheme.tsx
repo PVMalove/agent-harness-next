@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Panel } from "../ds";
 import { useI18n } from "../i18n";
 import { href } from "../navigation";
-import { healthTotal } from "../ws/types";
+import { healthTotal, storeSchemaSummary } from "../ws/types";
 import type { HomeSnapshot } from "../ws/types";
 import type { OpenProjectFacts } from "../ws/projectScreens";
 import { Dot } from "./bits";
@@ -59,7 +59,7 @@ export function RolloutScheme({ facts, home, chosen, blocked }: { facts: OpenPro
       ? {
           key: "runtime",
           label: "Runtime",
-          value: `schema ${store.schema ?? "?"}`,
+          value: storeSchemaSummary(store) ?? "—",
           sub: `${store.generation ?? t("нет данных")} · audit ${store.audit_records ?? t("нет данных")}`,
           tone: "idle",
         }

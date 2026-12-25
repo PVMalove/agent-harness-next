@@ -2,12 +2,12 @@
    Офлайн / Онлайн switch and «Контекст» with six areas. Every value is a fact of the Home snapshot
    or of the counted activity; a fact without a source reads "нет данных". */
 import type { ReactNode } from "react";
-import { Icon } from "../icons";
+import { RefreshButton } from "../ds";
 import { groupLabel, useI18n } from "../i18n";
 import { href } from "../navigation";
 import { ageText } from "../routes/homeActivity";
 import type { AreaCounters, HarnessInstall, HealthCounters, HomeActivity, HomeSnapshot } from "../ws/types";
-import { healthTotal } from "../ws/types";
+import { healthTotal, storeSchemaSummary } from "../ws/types";
 
 type Translate = (text: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -34,6 +34,7 @@ export function HealthCard({
   onMode,
   onRefresh,
   canRefresh,
+  refreshing = false,
   checkedAt,
 }: {
   health: HealthCounters | null;
@@ -42,6 +43,7 @@ export function HealthCard({
   onMode: (online: boolean) => void;
   onRefresh: () => void;
   canRefresh: boolean;
+  refreshing?: boolean;
   checkedAt: Date | null;
 }) {
   const { t, language } = useI18n();
@@ -74,17 +76,15 @@ export function HealthCard({
               {t("Онлайн")}
             </button>
           </div>
-          <button
+          <RefreshButton
             id="home-refresh"
             className="ds-btn ds-btn-sm ds-btn-ghost ds-home-icon-btn"
-            type="button"
+            loading={refreshing}
             disabled={!canRefresh}
             aria-label={t("Проверить")}
             title={t("Проверить")}
             onClick={onRefresh}
-          >
-            <Icon name="refresh" className="ds-ic-sm" />
-          </button>
+          />
         </div>
       </div>
 
@@ -240,7 +240,7 @@ export function ContextCard({ snapshot, activity }: { snapshot: HomeSnapshot | n
             <Fact label="Authority" value={store?.authority ?? null} />
             <Fact
               label="Schema"
-              value={store?.schema != null ? `${store.schema} · ${store.generation ?? "—"}` : null}
+              value={storeSchemaSummary(store) ? `${storeSchemaSummary(store)} · ${store?.generation ?? "—"}` : null}
             />
             <Fact label="Audit" value={store?.audit_records != null ? t("{count} записей", { count: store.audit_records }) : null} />
           </dl>

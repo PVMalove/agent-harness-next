@@ -1903,3 +1903,163 @@ fn replacing_a_batch_cannot_add_remove_or_mutate_flow_contract() {
 
     assert_eq!(code(&err), ErrorCode::InvariantViolation);
 }
+
+/// A copy of the fixture batch as the bugfix batch `id` at `stage`, with the target `target`.
+fn bugfix_batch(repo: &Repo, id: &str, stage: &str, target: &str) -> Map<String, Value> {
+    let (mut record, _) = stored(repo, &batch_path()).unwrap();
+    record.insert("batch_id".to_owned(), json!(id));
+    record.insert("state".to_owned(), json!("active"));
+    record.insert("kind".to_owned(), json!("bugfix"));
+    record.insert(
+        "bugfix".to_owned(),
+        json!({"qa_scope": "ticket-impact", "target": target}),
+    );
+    record.insert("bugfix_stage".to_owned(), json!(stage));
+    record
+}
+
+fn create_batch(
+    repo: &Repo,
+    op: &str,
+    record: &Map<String, Value>,
+) -> Result<state::write::Written, ErrorBody> {
+    let id = record["batch_id"].as_str().unwrap().to_owned();
+    write(
+        &repo.state(),
+        &request(
+            op,
+            Some(&id),
+            None,
+            json!([{"op": "create", "path": format!("batches/{id}.json"),
+                    "content": canonical(&Value::Object(record.clone()))}]),
+        ),
+    )
+}
+
+fn replace_with(
+    repo: &Repo,
+    op: &str,
+    record: &Map<String, Value>,
+    revision: u64,
+    decision: Option<Value>,
+) -> Result<state::write::Written, ErrorBody> {
+    let id = record["batch_id"].as_str().unwrap().to_owned();
+    let mut mutation = json!({"op": "replace", "path": format!("batches/{id}.json"),
+        "content": canonical(&Value::Object(record.clone())), "expected_revision": revision});
+    if let Some(decision) = decision {
+        mutation["decision"] = decision;
+    }
+    write(
+        &repo.state(),
+        &request(op, Some(&id), Some(revision), json!([mutation])),
+    )
+}
+
+#[test]
+fn a_new_bugfix_batch_starts_at_diagnose_and_a_malformed_one_is_refused() {
+    let repo = cut_over("bugfix-create");
+    let audit_before = count(&repo, "audit");
+    for (n, broken) in [
+        bugfix_batch(&repo, OTHER_BATCH, "developer", "integration/x"),
+        bugfix_batch(&repo, OTHER_BATCH, "diagnose", "main"),
+        bugfix_batch(&repo, OTHER_BATCH, "diagnose", "release/"),
+        {
+            let mut record = bugfix_batch(&repo, OTHER_BATCH, "diagnose", "integration/x");
+            record.remove("bugfix_stage");
+            record
+        },
+        {
+            let mut record = bugfix_batch(&repo, OTHER_BATCH, "diagnose", "integration/x");
+            record.insert(
+                "bugfix".to_owned(),
+                json!({"qa_scope": "some", "target": "integration/x"}),
+            );
+            record
+        },
+    ]
+    .iter()
+    .enumerate()
+    {
+        let error = create_batch(&repo, &format!("op-bad-{n}"), broken).unwrap_err();
+        assert_eq!(code(&error), ErrorCode::InvariantViolation, "{broken:?}");
+    }
+    assert_eq!(count(&repo, "audit"), audit_before);
+
+    create_batch(
+        &repo,
+        "op-1",
+        &bugfix_batch(&repo, OTHER_BATCH, "diagnose", "integration/x"),
+    )
+    .unwrap();
+    let (record, _) = stored(&repo, &format!("batches/{OTHER_BATCH}.json")).unwrap();
+    assert_eq!(record["bugfix_stage"], "diagnose");
+}
+
+#[test]
+fn a_bugfix_stage_moves_only_with_its_decision_and_the_audit_keeps_a_rewind() {
+    let repo = cut_over("bugfix-move");
+    let mut record = bugfix_batch(&repo, OTHER_BATCH, "diagnose", "integration/x");
+    create_batch(&repo, "op-1", &record).unwrap();
+
+    record.insert("bugfix_stage".to_owned(), json!("confirm-cause"));
+    let error = replace_with(
+        &repo,
+        "op-2",
+        &record,
+        1,
+        Some(json!({"decision": "bugfix-stage"})),
+    )
+    .unwrap_err();
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+    let advance = json!({"decision": "bugfix-stage", "bugfix_stage":
+        {"from_stage": "diagnose", "move": "advance", "to_stage": "confirm-cause"}});
+    replace_with(&repo, "op-3", &record, 1, Some(advance)).unwrap();
+
+    record.insert("bugfix_stage".to_owned(), json!("code-review"));
+    let skip = json!({"decision": "bugfix-stage", "bugfix_stage":
+        {"from_stage": "confirm-cause", "move": "advance", "to_stage": "code-review"}});
+    let error = replace_with(&repo, "op-4", &record, 2, Some(skip)).unwrap_err();
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+
+    record.insert("bugfix_stage".to_owned(), json!("diagnose"));
+    let unapproved = json!({"decision": "bugfix-stage", "bugfix_stage":
+        {"from_stage": "confirm-cause", "move": "rewind", "to_stage": "diagnose"}});
+    let error = replace_with(&repo, "op-5", &record, 2, Some(unapproved)).unwrap_err();
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+    let rewind = json!({"decision": "bugfix-stage", "bugfix_stage": {
+        "approved_at": "2026-12-18T00:00:00+00:00", "approved_by": "operator",
+        "from_stage": "confirm-cause", "move": "rewind", "reason": "the cause is wrong",
+        "to_stage": "diagnose"}});
+    replace_with(&repo, "op-6", &record, 2, Some(rewind.clone())).unwrap();
+    let (action, details) = &audit_tail(&repo, 1)[0];
+    assert_eq!(action, "transition");
+    assert_eq!(details["decision"], rewind);
+
+    record.insert(
+        "bugfix".to_owned(),
+        json!({"qa_scope": "full", "target": "integration/x"}),
+    );
+    let error = replace_with(&repo, "op-7", &record, 3, None).unwrap_err();
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+}
+
+#[test]
+fn an_ordinary_batch_refuses_a_bugfix_stage_decision_and_keeps_its_bytes() {
+    let repo = cut_over("bugfix-plain");
+    let (record, revision) = stored(&repo, &batch_path()).unwrap();
+    let decision = json!({"decision": "bugfix-stage", "bugfix_stage":
+        {"from_stage": "diagnose", "move": "advance", "to_stage": "confirm-cause"}});
+
+    let error = replace_with(&repo, "op-1", &record, revision, Some(decision)).unwrap_err();
+
+    assert_eq!(code(&error), ErrorCode::InvariantViolation);
+    let connection = store(&repo);
+    let columns: (Option<String>, Option<String>) = connection
+        .query_row(
+            "SELECT kind, bugfix_stage FROM batch WHERE id = ?1",
+            [BATCH],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(columns, (None, None));
+}

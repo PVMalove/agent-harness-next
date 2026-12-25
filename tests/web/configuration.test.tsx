@@ -81,12 +81,12 @@ const VERSIONS = [
 describe("the Configuration route", () => {
   beforeEach(() => FakeSocket.reset());
 
-  test("has five pill tabs: Overview, Adapters, Parameters, Skill profiles, Diff and versions", () => {
+  test("has six pill tabs: Overview, Adapters, Parameters, Skill profiles, Standards, Diff and versions", () => {
     renderPage({ ...CONFIGURATION, wizard: WIZARD, versions: VERSIONS });
-    expect(screen.getAllByRole("tab").map((item) => item.textContent)).toEqual(["1Обзор", "2Адаптеры1/3", "3Параметры5", "4Профили скиллов2", "5Diff и версии1"]);
+    expect(screen.getAllByRole("tab").map((item) => item.textContent)).toEqual(["1Обзор", "2Адаптеры1/3", "3Параметры5", "4Профили скиллов2", "5Стандарты", "6Diff и версии1"]);
     expect(document.querySelectorAll("main [role=tablist]")).toHaveLength(1);
     expect(document.querySelector("main [role=tablist]")?.className).toBe("ds-pipe");
-    expect([...document.querySelectorAll("#configuration-file-state .ds-cf-pill")].map((item) => item.textContent)).toEqual(["project.json", "orchestration.json", "skill-profiles.json"]);
+    expect([...document.querySelectorAll("#configuration-file-state .ds-cf-pill")].map((item) => item.textContent)).toEqual(["project.json", "orchestration.json", "skill-profiles.json", "standards.json"]);
   });
 
   test("shows every fact the TUI shows on the Adapters tab and the store root on Diff and versions", () => {
@@ -106,7 +106,7 @@ describe("the Configuration route", () => {
     const actions = [...document.querySelectorAll(".ds-page-head .ds-head-actions > :is(button, a)")];
     expect(actions.map((item) => item.textContent?.trim())).toEqual(["Проверить", "Экспорт"]);
     const rows = [...document.querySelectorAll("#configuration-files [data-file]")];
-    expect(rows.map((row) => row.getAttribute("data-file"))).toEqual(["project.json", "orchestration.json", "skill-profiles.json", "hook-policy.json", "runtime-store"]);
+    expect(rows.map((row) => row.getAttribute("data-file"))).toEqual(["project.json", "orchestration.json", "skill-profiles.json", "hook-policy.json", "standards.json", "runtime-store"]);
     const hooks = document.querySelector('#configuration-files [data-file="hook-policy.json"]')?.textContent ?? "";
     expect(hooks).toContain("standard");
     expect(hooks).toContain("3 критичных guard");
@@ -465,5 +465,60 @@ describe("the Skill profiles tab", () => {
     act(() => fireEvent.click(button("configuration-skill-profiles")));
     confirm();
     expect(JSON.parse(String((starts(socket).at(-1)!.values as Record<string, string>).request)).expected).toBe("");
+  });
+});
+
+describe("the Standards tab and standards_rag maximum", () => {
+  beforeEach(() => FakeSocket.reset());
+
+  test("edits .harness/standards.json and submits confirmed configuration-standards job", () => {
+    const { socket } = renderPage();
+    tab("Стандарты");
+    expect(document.querySelector("#standards-rag-card")).toBeTruthy();
+    const profile = screen.getByLabelText("scale_profile") as HTMLSelectElement;
+    act(() => fireEvent.change(profile, { target: { value: "production" } }));
+    const save = document.querySelector("#standards-save") as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    act(() => fireEvent.click(save));
+    confirm();
+    const start = starts(socket).at(-1)!;
+    expect(start).toMatchObject({ command_id: "configuration-standards", confirmed: true });
+    const req = JSON.parse(String((start.values as Record<string, string>).request));
+    expect(req.document.scale_profile).toBe("production");
+    expect(req.expected).toBe("");
+  });
+
+  test("validates JSON draft and blocks invalid standards.json", () => {
+    renderPage();
+    tab("Стандарты");
+    act(() => fireEvent.click(document.querySelector("#standards-toggle-json")!));
+    const input = document.querySelector("#standards-json-input") as HTMLTextAreaElement;
+    act(() => fireEvent.change(input, { target: { value: '{"scale_profile":"nope"}' } }));
+    expect(document.querySelector("#standards-problems")?.textContent).toContain("scale_profile");
+    expect((document.querySelector("#standards-save") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("NumberField enforces schema maximum on standards_rag.min_recall_at_5", () => {
+    const param = {
+      group: "project",
+      file: "project.json" as const,
+      path: ["standards_rag", "min_recall_at_5"],
+      label: "Standards RAG: минимум Recall@5",
+      type: "number",
+      choices: [],
+      default: 0.7,
+      minimum: 0,
+      maximum: 1,
+      description: "Recall@5 threshold",
+      recommendation: null,
+    };
+    renderPage({ ...CONFIGURATION, wizard: [...WIZARD, param] });
+    tab("Параметры");
+    act(() => fireEvent.click(within(screen.getByRole("tree")).getByRole("treeitem", { name: /standards_rag/ })));
+    const field = screen.getByLabelText("Standards RAG: минимум Recall@5") as HTMLInputElement;
+    act(() => fireEvent.change(field, { target: { value: "1.5" } }));
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    act(() => fireEvent.change(field, { target: { value: "0.8" } }));
+    expect(field.getAttribute("aria-invalid")).toBeNull();
   });
 });

@@ -41,10 +41,23 @@ def verification_status(result: ApiResult | None) -> str:
     return _text(_packet(result)[1].get("status"))
 
 
+_NOT_AWAITING_WRITER = "not awaiting a new writer dispatch"
+
+
+def _is_not_awaiting_writer(result: ApiResult) -> bool:
+    """Whether `dispatch preflight` refused only because the batch is on another stage."""
+    return (
+        not result.ok
+        and _NOT_AWAITING_WRITER in (result.problem_text or "").lower()
+    )
+
+
 def preflight_tab_state(result: ApiResult | None) -> tuple[State, str]:
     if result is None:
         return State.NOT_CHECKED, "не запрашивалось"
     if not result.ok:
+        if _is_not_awaiting_writer(result):
+            return State.PENDING, "batch на другом этапе"
         state = State.BLOCKED if result.outcome is Outcome.REFUSED else State.FAILED
         return state, result.problem_text or result.outcome.value
     status = verification_status(result)
@@ -152,6 +165,15 @@ def preflight_view(result: ApiResult | None, selection: Selection) -> StageView:
         )
         return StageView(Stage.PREFLIGHT, pending, (recheck,), notes=notes)
     if not result.ok:
+        if _is_not_awaiting_writer(result):
+            waiting = (
+                Row(
+                    "Preflight",
+                    "batch на другом этапе: новый writer dispatch сейчас не ожидается",
+                    State.PENDING,
+                ),
+            )
+            return StageView(Stage.PREFLIGHT, waiting, (recheck,), notes=notes)
         failure = _call_failure("Preflight", result)
         return StageView(
             Stage.PREFLIGHT,

@@ -51,6 +51,7 @@ from ..kernel.protocol import (
     ROUTE_REQUEST,
     TASK_BOARD_REQUEST,
     TASK_BOARD_SPECS_REQUEST,
+    CONTEXT_MAP_REQUEST,
     TIMELINE_REQUEST,
     UPDATE_DIFF_REQUEST,
     UPDATE_HARNESS_REQUEST,
@@ -89,7 +90,9 @@ CLOSE_TIMEOUT = 1.0
 # A running job is polled with `job.get`, never waited on under the connection lock.
 JOB_POLL_SECONDS = 0.5
 # The keys of a `configuration.snapshot` reply that only the Web console reads.
-_WEB_ONLY = frozenset({"wizard", "versions", "version", "hook_policy", "adapter_cli"})
+_WEB_ONLY = frozenset(
+    {"wizard", "versions", "version", "hook_policy", "standards", "adapter_cli"}
+)
 
 
 class ConsoleClientError(Exception):
@@ -315,6 +318,10 @@ class ScreenClient(HomeClient, Protocol):
 
     def repo_map(self, *, force: bool = False) -> RepoMapFacts: ...
 
+    def context_map(
+        self, batch_id: str, dispatch_id: str = ""
+    ) -> JsonObject | None: ...
+
     def open_project(self, *, force: bool = False) -> OpenProjectFacts: ...
 
     def help(self, language: str) -> HelpSections: ...
@@ -327,6 +334,10 @@ class ScreenClient(HomeClient, Protocol):
     def update_diff(self, path: str, *, force: bool = False) -> str | None: ...
 
     def configuration(self, *, force: bool = False) -> ConfigurationFacts: ...
+
+    def standards_configuration(
+        self, *, force: bool = False
+    ) -> JsonObject | None: ...
 
     def run_job(
         self,
@@ -581,6 +592,25 @@ class ConsoleClient:
             raise
         return self._decoded(timeline_from_payload, payload, "хронология")
 
+    def context_map(
+        self, batch_id: str, dispatch_id: str = ""
+    ) -> JsonObject | None:
+        """The `context_package.map` payload for `batch_id` (and optional `dispatch_id`); None
+        when the server has no matching package."""
+        try:
+            body = self._paged(
+                {
+                    "type": CONTEXT_MAP_REQUEST,
+                    "batch_id": batch_id,
+                    "dispatch_id": dispatch_id,
+                }
+            )
+        except ServerError as error:
+            if error.code == "not_found":
+                return None
+            raise
+        return cast(JsonObject, _object(body, "context_package.map"))
+
     def task_board_specs(self, *, force: bool = False) -> BoardSpecs:
         """The open specs of the task board."""
         payload = self._paged({"type": TASK_BOARD_SPECS_REQUEST, "force": force})
@@ -792,6 +822,14 @@ class ConsoleClient:
         return self._decoded(
             ConfigurationFacts.from_payload, found, "снимок «Настройка»"
         )
+
+    def standards_configuration(self, *, force: bool = False) -> JsonObject | None:
+        """The `standards` section of `configuration.snapshot`, if present."""
+        found = self._paged({"type": CONFIGURATION_REQUEST, "force": force})
+        if not isinstance(found, dict):
+            return None
+        raw = found.get("standards")
+        return cast(JsonObject, raw) if isinstance(raw, dict) else None
 
     def run_job(
         self,

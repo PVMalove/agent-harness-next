@@ -12,6 +12,7 @@ from typing import Literal
 
 from harness.configuration_schema import PACKAGE
 from harness.errors import HarnessError
+from harness.storage import rel_posix
 from harness.health.model import JsonObject
 
 from .catalog import SETUP_COMMANDS, CatalogEntry
@@ -92,7 +93,7 @@ def inspect_target(value: str) -> ProjectTarget:
     except (ValueError, KeyError, TypeError):
         raise ValueError(LOCK_BROKEN) from None
     conflicts = tuple(
-        str(path.relative_to(repo))
+        rel_posix(path, repo)
         for path in (
             repo / ".agents/skills",
             repo / ".claude/skills",
@@ -118,6 +119,9 @@ _LABELS = {
     "mattpocock-suite": "Upstream — полный закреплённый набор скиллов",
     "engineering-suite": "Workflow — задачи, QA и ручная настройка project.json",
     "backend-orchestration": "Backend — workflow и роли; добавляет orchestration.json",
+    "standards-core": "Стандарты — архитектура, общие стандарты и шаблоны",
+    "standards-python": "Стандарты Python — нормы Python поверх standards-core",
+    "standards-csharp": "Стандарты C# — нормы C# поверх standards-core",
 }
 
 
@@ -150,6 +154,9 @@ _DETAILS = {
     "mattpocock-suite": "Полный закреплённый upstream-набор скиллов. Не содержит workflow project.json; подходит, когда нужны только скиллы.",
     "engineering-suite": "Workflow задач, QA и code-review; создаёт project.json. Нужен для мастера project.json; без ролей оркестрации.",
     "backend-orchestration": "Всё из workflow плюс роли и координатор; добавляет orchestration.json. Выбирайте для backend-проекта с автоматизацией этапов.",
+    "standards-core": "Устанавливает базовые стандарты и шаблоны в .harness/standards/, а схему в .harness/standards.schema.json.",
+    "standards-python": "Расширяет standards-core стандартами Python в .harness/standards/python/.",
+    "standards-csharp": "Расширяет standards-core стандартами C# в .harness/standards/csharp/.",
 }
 
 
@@ -201,7 +208,7 @@ def installation_blockers(target: ProjectTarget, capability: str) -> tuple[str, 
             if parent == repo:
                 break
             if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
-                blocked.add(str(parent.relative_to(repo)))
+                blocked.add(rel_posix(parent, repo))
     if lock:
         try:
             diff = snapshot_diff(repo, [capability])

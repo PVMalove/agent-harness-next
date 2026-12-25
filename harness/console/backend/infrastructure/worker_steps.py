@@ -84,6 +84,10 @@ def read_worker_log(
     if source == "stages":
         path, reason = qa_commands_dir(repo / STATE_REL, facts.dispatch, facts.status)
         reader = read_qa_stage_steps
+    elif source == "structured" and facts.dispatch.get("purpose") == "publish":
+        # `dispatch publish` writes its steps where the standalone adapters write their log.
+        path, reason = external_log_path(repo, facts.dispatch)
+        reader = read_structured_steps
     elif source == "structured" and facts.dispatch.get("execution"):
         path, reason = supervised_log_path(repo / STATE_REL, facts.dispatch)
         reader = read_structured_steps

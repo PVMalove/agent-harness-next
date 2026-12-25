@@ -1,0 +1,14 @@
+using System.Threading.Channels;
+using Microsoft.Extensions.DependencyInjection;
+var jobs = Channel.CreateBounded<Job>(new BoundedChannelOptions(128)
+{
+    FullMode = BoundedChannelFullMode.Wait, SingleReader = true
+});
+static async Task Consume(ChannelReader<Job> reader, IServiceScopeFactory scopes, CancellationToken ct)
+{
+    await foreach (var item in reader.ReadAllAsync(ct))
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IHandler>().Handle(item, ct);
+    }
+}

@@ -1,0 +1,81 @@
+name: standards-rag-eval
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "standards/**"
+      - "harness/standards/**"
+      - "tests/standards/golden_standards.json"
+      - ".github/workflows/standards-rag-eval.yml"
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "standards/**"
+      - "harness/standards/**"
+      - "tests/standards/golden_standards.json"
+      - ".github/workflows/standards-rag-eval.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  golden-vector-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Configure evaluation paths
+        run: |
+          {
+            echo "STANDARDS_EVAL_VENV=${{ runner.temp }}/standards-rag-venv"
+            echo "STANDARDS_EVAL_REPO=${{ runner.temp }}/standards-eval-repo"
+            echo "STANDARDS_EVAL_REPORT=${{ runner.temp }}/standards-rag-eval-report.json"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: Install the locked standards-rag group in an isolated venv (no sqlite-vec)
+        run: |
+          python -m venv "$STANDARDS_EVAL_VENV"
+          "$STANDARDS_EVAL_VENV/bin/python" harness/bin/harness.py standards rag-runtime-install
+      - name: Initialize temporary repo with all standards capabilities
+        run: |
+          mkdir -p "$STANDARDS_EVAL_REPO"
+          git -C "$STANDARDS_EVAL_REPO" init -b main
+          "$STANDARDS_EVAL_VENV/bin/python" harness/bin/harness.py init "$STANDARDS_EVAL_REPO" \
+            --capability standards-core \
+            --capability standards-python \
+            --capability standards-csharp
+      - name: Install pinned ONNX model with SHA-256 verification
+        run: |
+          "$STANDARDS_EVAL_VENV/bin/python" harness/bin/harness.py standards rag-install \
+            "$STANDARDS_EVAL_REPO" --json
+      - name: Build standards RAG index with embeddings
+        run: |
+          "$STANDARDS_EVAL_VENV/bin/python" harness/bin/harness.py standards index \
+            "$STANDARDS_EVAL_REPO" --rebuild-cache
+      - name: Evaluate golden standards dataset with strict vector gate
+        run: |
+          "$STANDARDS_EVAL_VENV/bin/python" harness/bin/harness.py standards eval \
+            "$STANDARDS_EVAL_REPO" \
+            --dataset "$GITHUB_WORKSPACE/tests/standards/golden_standards.json" \
+            --min-recall 0.75 \
+            --max-noise 0.55 \
+            --require-vector \
+            --json > "$STANDARDS_EVAL_REPORT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: standards-rag-eval-report
+          path: ${{ env.STANDARDS_EVAL_REPORT }}
+          if-no-files-found: warn

@@ -37,6 +37,7 @@
     "Dispatch с такими фильтрами нет": "No dispatches match these filters",
     "Enter — открыть отчёт": "Enter — open the report",
     "Enter — отчёт целиком: итог, evidence, выводы": "Enter — the whole report: outcome, evidence, conclusions",
+    "Enter — отчёт целиком: отчёт, evidence, выводы": "Enter — the whole report: report, evidence, conclusions",
     "Enter — промпт и полная карточка": "Enter — prompt and full card",
     "Enter — хронология": "Enter — timeline",
     "Evidence по стадиям": "Evidence by stage",
@@ -65,6 +66,7 @@
     "ID диагностики": "Diagnostic ID",
     "ID контейнера": "Container ID",
     "In-process воркер работает внутри сессии coordinator и не отдаёт поток событий. Ход работы виден по heartbeat, self-report модели и чекпоинтам.": "An in-process worker runs inside the coordinator session and has no event stream. Follow its progress through the heartbeat, the model self-report and the checkpoints.",
+    "JSON настроек стандартов": "Standards configuration JSON",
     "Job уже не выполняется": "The job is no longer running",
     "Ledger не прочитан": "Ledger not read",
     "Ledger недоступен": "The ledger is unavailable",
@@ -129,6 +131,8 @@
     "b Собрать": "b Build",
     "b Собрать карту": "b Build map",
     "batch {batch} выбран в истории": "batch {batch} chosen in the history",
+    "batch на другом этапе": "batch at another stage",
+    "batch на другом этапе: новый writer dispatch сейчас не ожидается": "batch at another stage: a new writer dispatch is not expected right now",
     "blocked / без статуса": "blocked / no status",
     "detached-запуск, тишина, exit 0 и отсутствие отчёта не принимают отчёт, не доказывают остановку и не закрывают задачу: это отдельные факты.": "A detached launch, silence, exit 0 and a missing report neither accept a report, prove a stop nor close the task: they are separate facts.",
     "diff недоступен:": "diff unavailable:",
@@ -256,6 +260,8 @@
     "«Готово» заполняет закрытие тикета после подтверждённого merge": "“Done” is filled by closing the ticket after a confirmed merge",
     "Автоматический путь остановлен: {category}": "Automatic path stopped: {category}",
     "Авторизация": "Authorization",
+    "Автофикс завершился без изменений": "Auto-fix finished with no changes",
+    "Автофикс недоступен: выполните рекомендацию из блока «Как исправить».": "Auto-fix is unavailable: follow the recommendation in “How to fix”.",
     "Агент пишет один поведенческий тест для шага Red в TDD и запускает его через защищённый runner.": "An agent writes one behaviour test for the TDD Red step and runs it through the protected runner.",
     "Агент установлен": "Agent installed",
     "Агенты ищут по коду без индекса.": "Agents search the code without an index.",
@@ -271,6 +277,7 @@
     "Английский язык": "English language",
     "Аренда QA lane, с": "QA lane lease, s",
     "Архитектор": "Architect",
+    "Архитектура, общие стандарты и шаблоны": "Architecture, common standards and templates",
     "Аттестация всех воркеров": "Attestation of every worker",
     "Базовая ветка": "Base branch",
     "Без runtime оркестрация не работает. Запустите его вне песочницы агента:": "Orchestration does not work without the runtime. Start it outside the agent sandbox:",
@@ -360,6 +367,7 @@
     "Всё из workflow плюс роли и координатор; добавляет orchestration.json. Выбирайте для backend-проекта с автоматизацией этапов.": "Everything from workflow plus roles and the coordinator; adds orchestration.json. Choose it for a backend project with stage automation.",
     "Входящие": "Incoming",
     "Вы пришли с экрана": "Opened from",
+    "Выберите batch": "Select a batch",
     "Выберите batch в истории": "Choose a batch in the history",
     "Выберите batch, чтобы открыть его хронологию": "Choose a batch to open its timeline",
     "Выберите worker": "Select worker",
@@ -489,6 +497,7 @@
     "Дрейф": "Drift",
     "Дрейф управляемых файлов": "Managed-file drift",
     "Другой проект открывается своей командой в терминале; сервер не переключается.": "Another project opens with its own command in a terminal; the server does not switch.",
+    "Единственный писатель состояния (authority: {authority}), формат ledger {ledger}, схема БД {db}.": "Single state writer (authority: {authority}), ledger format {ledger}, DB schema {db}.",
     "Есть незавершённая запись конфигурации": "A configuration write is pending",
     "Есть незавершённая запись: сначала восстановите её.": "A write is pending: recover it first.",
     "Ещё не запускалось в этой консоли · запуски harness update вне консоли не записываются.": "Not run in this console yet · harness update runs outside the console are not recorded.",
@@ -598,6 +607,8 @@
     "Использовать блок (снять — убрать его целиком)": "Use the block (clear to remove it entirely)",
     "Использовать параметр (снять — оставить его отсутствующим)": "Use the parameter (untick to leave it absent)",
     "Исправить": "Fix",
+    "Исправить все": "Fix all",
+    "Исправить проверку": "Fix check",
     "Исправление": "Remedy",
     "Исправление не удалось": "The fix failed",
     "Исправление недоступно: дождитесь отчёта": "Fix is unavailable: wait for the report",
@@ -681,6 +692,7 @@
     "Контейнерный маршрут": "Container route",
     "Контейнеры": "Containers",
     "Контекст": "Context",
+    "Контекст задачи": "Task context",
     "Контекст запуска": "Launch context",
     "Контекст проекта": "Project context",
     "Контекст собирается без памяти проекта.": "The context is built without project memory.",
@@ -791,6 +803,8 @@
     "Неизвестно": "Unknown",
     "Неизвестный исход не считается успехом. Действия восстановления выполняются только после подтверждения.": "An unknown outcome is not a success. Recovery actions run only after a confirmation.",
     "Некорректный запрос": "Bad request",
+    "Нет batch": "No batches",
+    "Нет автоисправимых проблемных проверок": "No auto-fixable failing or warning checks",
     "Нет булевого ключа конфигурации для переключения": "No boolean configuration key to switch",
     "Нет данных": "No data",
     "Нет доступа к трекеру": "No access to the tracker",
@@ -814,6 +828,8 @@
     "Номер спеки": "Spec number",
     "Номер тикета": "Ticket number",
     "Нормализация ядра: сначала превью diff": "Core normalization: diff preview first",
+    "Нормы C# поверх standards-core": "C# guidelines on top of standards-core",
+    "Нормы Python поверх standards-core": "Python guidelines on top of standards-core",
     "Нужен абсолютный путь": "An absolute path is needed",
     "Нужна для": "Required by",
     "Нужно превью плана очистки: запустите команду из TUI": "Needs a cleanup plan preview: run the command from the TUI",
@@ -910,6 +926,7 @@
     "Открыть": "Open",
     "Открыть / подключить проект": "Open / connect project",
     "Открыть recovery": "Open recovery",
+    "Открыть standards_rag": "Open standards_rag",
     "Открыть другой проект →": "Open another project →",
     "Открыть задачу": "Open task",
     "Открыть меню": "Open menu",
@@ -960,6 +977,7 @@
     "Ошибка плана очистки: ": "Cleanup plan error: ",
     "Ошибки": "Errors",
     "Ошибки · внимание": "Errors · warnings",
+    "Ошибки при применении фиксов:": "Errors while applying fixes:",
     "Пакет": "Package",
     "Пакет контекста": "Context package",
     "Пакет решения": "Decision packet",
@@ -1039,6 +1057,7 @@
     "Подтвердите решение": "Confirm decision",
     "Подтвердите удаление": "Confirm the removal",
     "Подтвердить": "Confirm",
+    "Подтвердить фикс": "Confirm fix",
     "Подтвердить фиксы": "Confirm fixes",
     "Подтверждение": "Confirmation",
     "Подтверждения, повторы, передача человеку.": "Confirmations, retries, handoff to a human.",
@@ -1092,7 +1111,7 @@
     "Последняя подтверждённая граница": "Last confirmed boundary",
     "Построен": "Built",
     "Построение Repo Map для HEAD": "Building the Repo Map for HEAD",
-    "Построение карты запускает Repo Map CLI для HEAD. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется. Результат сохраняется в кэш Repo Map.": "Building the map runs the Repo Map CLI for HEAD. In tier=full mode the CLI may install an offline parser bundle (uv pip install --offline) into .harness/.sandboxes/cache/repo_map/parser_bundle/; no network is used. The result is saved in the Repo Map cache.",
+    "Построение карты запускает Repo Map CLI для HEAD с --no-cache: существующий кэш для HEAD обходится и перезаписывается. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется.": "Building the map runs the Repo Map CLI for HEAD with --no-cache: the existing cache for HEAD is bypassed and overwritten. In tier=full mode the CLI may install an offline parser bundle (uv pip install --offline) into .harness/.sandboxes/cache/repo_map/parser_bundle/; no network is used.",
     "Построить Repo Map для HEAD": "Build the Repo Map for HEAD",
     "Построить Repo Map для HEAD {commit}?": "Build Repo Map for HEAD {commit}?",
     "Построить Repo Map для показанного HEAD": "Build the Repo Map for the shown HEAD",
@@ -1118,6 +1137,9 @@
     "Применить исправления восстановления": "Apply recovery fixes",
     "Применить конфигурацию": "Apply the configuration",
     "Применить локальные фиксы Диагностики": "Apply the local Diagnostics fixes",
+    "Применить локальный фикс одной проверки Диагностики": "Apply the local fix for one Diagnostics check",
+    "Применить настройки стандартов": "Apply standards configuration",
+    "Применить онлайн-фикс одной проверки Диагностики": "Apply the online fix for one Diagnostics check",
     "Применить показанный план": "Apply the displayed plan",
     "Применить профили скиллов": "Apply the skill profiles",
     "Применить режим": "Apply mode",
@@ -1147,6 +1169,7 @@
     "Проверка": "Check",
     "Проверка Repo Map": "Repo Map check",
     "Проверка доступов →": "Check access →",
+    "Проверка и JSON": "Validation and JSON",
     "Проверка не выбрана": "No check selected",
     "Проверка окружения перед запуском роли и подготовка QA.": "Environment checks before a role starts and QA preparation.",
     "Проверка пути не читает Git и .harness: команда открывает проект своим сервером.": "Checking the path reads neither Git nor .harness: the command opens the project with its own server.",
@@ -1215,6 +1238,8 @@
     "Расхождений нет": "No differences",
     "Расхождений нет: показывать нечего.": "No differences: nothing to show.",
     "Расхождения": "Drift",
+    "Расширяет standards-core стандартами C# в .harness/standards/csharp/.": "Extends standards-core with C# standards in .harness/standards/csharp/.",
+    "Расширяет standards-core стандартами Python в .harness/standards/python/.": "Extends standards-core with Python standards in .harness/standards/python/.",
     "Ревизия": "Revision",
     "Ревью": "Review",
     "Ревью выполняется вручную.": "Review is done by hand.",
@@ -1286,6 +1311,7 @@
     "Сервер консоли обслуживает один проект; другой проект открывается своей командой в терминале.": "The console server serves one project; another project opens with its own command in a terminal.",
     "Сервер консоли отвечает": "The console server answers",
     "Сервер не прислал каталог параметров": "The server sent no parameter catalog",
+    "Сервер не прислал настройки стандартов": "The server did not send standards configuration",
     "Сервер не прислал список версий": "The server sent no version list",
     "Сервер недоступен": "Server unavailable",
     "Сервер ответил ошибкой.": "The server answered with an error.",
@@ -1382,6 +1408,7 @@
     "Состояние:": "State:",
     "Состояния": "States",
     "Состояния стадий": "Stage states",
+    "Сохранить standards.json": "Save standards.json",
     "Сохранить версию": "Save version",
     "Сохранить текущий набор без редактирования.": "Save the current set without editing.",
     "Сохранить текущую конфигурацию как версию": "Save the current configuration as a version",
@@ -1410,6 +1437,13 @@
     "Стадии и отчёты": "Stages and reports",
     "Стадии, completion reports и хронология batch из ledger.": "Stages, completion reports and the batch timeline from the ledger.",
     "Стадий ещё нет: ни один dispatch не записан в ledger": "No stages yet: the ledger records no dispatch",
+    "Стандарты": "Standards",
+    "Стандарты C#": "C# standards",
+    "Стандарты C# — нормы C# поверх standards-core": "C# standards — C# guidelines on top of standards-core",
+    "Стандарты Python": "Python standards",
+    "Стандарты Python — нормы Python поверх standards-core": "Python standards — Python guidelines on top of standards-core",
+    "Стандарты проекта": "Project standards",
+    "Стандарты — архитектура, общие стандарты и шаблоны": "Standards — architecture, common standards and templates",
     "Старейшая не завершённая": "Oldest unfinished",
     "Старейшее ожидание": "Oldest wait",
     "Старение работы": "Work aging",
@@ -1452,6 +1486,7 @@
     "Токенов (оценка)": "Tokens (estimate)",
     "Токены": "Tokens",
     "Только без блокеров": "Only without blockers",
+    "Только вручную": "Manual only",
     "Только наблюдаемые события; отсутствие события не доказывает остановку.": "Observed events only; a missing event does not prove a stop.",
     "Только отмеченные seed-файлы.": "Only the ticked seed files.",
     "Только отмеченные seed-файлы; остальное не меняется.": "Only the ticked seed files; nothing else changes.",
@@ -1497,6 +1532,7 @@
     "Уровень": "Tier",
     "Усилие": "Effort",
     "Успешно разобраны": "Parsed successfully",
+    "Устанавливает базовые стандарты и шаблоны в .harness/standards/, а схему в .harness/standards.schema.json.": "Installs core standards and templates in .harness/standards/ and the schema at .harness/standards.schema.json.",
     "Установите его через «Открыть проект».": "Install it through “Open project”.",
     "Установить": "Install",
     "Установить выбранные": "Install selected",
@@ -1547,6 +1583,7 @@
     "Фильтр событий": "Event filter",
     "Фильтры": "Filters",
     "Фокус": "Focus",
+    "Форма": "Form",
     "Функции": "Features",
     "Функции загружаются…": "Loading features…",
     "Функции недоступны": "Features unavailable",
@@ -1673,6 +1710,7 @@
     "восстановится": "will be restored",
     "время ?": "time ?",
     "время cutover не записано": "cutover time not recorded",
+    "время: {value}": "duration: {value}",
     "все": "all",
     "входящие": "incoming",
     "выберите batch в истории ниже": "choose a batch in the history below",
@@ -1709,6 +1747,7 @@
     "доступно": "available",
     "доступно {version}": "available {version}",
     "есть": "present",
+    "есть правки": "modified",
     "ещё {count} строк": "{count} more lines",
     "ещё не выполнялась": "not done yet",
     "ещё не завершилось": "not finished yet",
@@ -1738,6 +1777,8 @@
     "из harness diff": "from harness diff",
     "из {total} задач": "of {total} tickets",
     "изменены только скрытые значения или форматирование": "only hidden values or formatting changed",
+    "индекс отсутствует": "index missing",
+    "индекс собран": "index built",
     "инструмент": "tool",
     "исходящие": "outgoing",
     "итог": "outcome",
@@ -1766,6 +1807,7 @@
     "локальном трекере": "the local tracker",
     "локальный путь": "local path",
     "маршрут": "route",
+    "миграция формата ledger.json": "ledger.json format migration",
     "мин": "min",
     "минуты": "minutes",
     "можно удалить": "can remove",
@@ -1886,6 +1928,7 @@
     "по данным ledger": "from the ledger",
     "по ролям": "by role",
     "по тикетам": "by ticket",
+    "по умолчанию": "default",
     "повтор или дефект": "retry or defect",
     "повторные dispatch": "repeated dispatches",
     "подтверждено": "confirmed",
@@ -1996,6 +2039,7 @@
     "файлы адаптера из harness.lock": "adapter files from harness.lock",
     "факт резервной копии в указателе не хранится": "the pointer keeps no backup fact",
     "формат лога worker не распознан, текст не показывается": "the worker log format is not recognised; its text is not shown",
+    "формат указателя runtime-store": "runtime-store pointer format",
     "хвост лога (последние {count} из {total} строк):": "log tail (last {count} of {total} lines):",
     "хотя бы один retry": "at least one retry",
     "хук": "hook",
@@ -2106,6 +2150,7 @@
     "memory": "Память проекта",
     "orchestration": "Оркестрация",
     "repo_map": "Repo Map",
+    "standards": "Стандарты проекта",
     "tracker": "Трекер задач"
   },
   "rationales": {
@@ -2389,6 +2434,10 @@
       "en": "Without a running harness-runtime serve, orchestration and worktree cleanup do not work.",
       "ru": "Без запущенного harness-runtime serve оркестрация и очистка worktree не работают."
     },
+    "orchestration.runtime_build": {
+      "en": "A stale or unbuilt release binary under native/harness-runtime is refused by the runtime-autostart hook and stalls orchestration on the next runtime restart.",
+      "ru": "Устаревший или несобранный release-бинарник в native/harness-runtime не запускается хуком runtime-autostart, и оркестрация прерывается при следующем перезапуске runtime."
+    },
     "orchestration.stale_dispatches": {
       "en": "A dispatch without a heartbeat has likely hung or lost its worker and holds the slot.",
       "ru": "Dispatch без heartbeat, скорее всего, завис или потерял worker и держит слот."
@@ -2404,6 +2453,26 @@
     "repo_map.tier": {
       "en": "Dispatches get their context from the Repo Map; an incomplete map gives roles a wrong picture of the code.",
       "ru": "Dispatch получает контекст из Repo Map; неполная карта даёт роли неверное представление о коде."
+    },
+    "standards.catalog": {
+      "en": "The standards catalog and .harness/overlays/standards-local.lock verify document integrity and warn on stale_extension when a base standard changes.",
+      "ru": "Каталог стандартов и .harness/overlays/standards-local.lock проверяют целостность документов и предупреждают о stale_extension при обновлении базы."
+    },
+    "standards.config": {
+      "en": ".harness/standards.json selects project languages, technologies and scale_profile; a schema error breaks standards filtering.",
+      "ru": "Файл .harness/standards.json задаёт языки, технологии и scale_profile проекта; ошибка в схеме ломает отбор стандартов."
+    },
+    "standards.index": {
+      "en": "Agents discover active standards through .harness/standards/INDEX.md; a stale index hides local overlays and profile updates.",
+      "ru": "Агенты находят актуальные стандарты через .harness/standards/INDEX.md; устаревший индекс скрывает локальные оверлеи и изменения профиля."
+    },
+    "standards.rag": {
+      "en": "The isolated standards RAG cache (.harness/.sandboxes/cache/standards/) speeds up normative search without affecting ContextPackage.",
+      "ru": "Изолированный кэш RAG стандартов (.harness/.sandboxes/cache/standards/) ускоряет поиск по нормативной базе без влияния на ContextPackage."
+    },
+    "standards.rag_model": {
+      "en": "Shows whether the pinned ONNX model for hybrid standards search is installed; without it, deterministic fts5_fallback runs instead.",
+      "ru": "Показывает, установлена ли закреплённая ONNX-модель для гибридного поиска стандартов; при её отсутствии работает детерминированный fts5_fallback."
     },
     "tracker.auth": {
       "en": "Without tracker CLI authentication issues, PRs and comments cannot be created.",
@@ -3016,6 +3085,10 @@
       "en": "Runtime process",
       "ru": "Процесс runtime"
     },
+    "orchestration.runtime_build": {
+      "en": "Runtime build",
+      "ru": "Сборка runtime"
+    },
     "orchestration.stale_dispatches": {
       "en": "Stale dispatches",
       "ru": "Зависшие dispatch"
@@ -3031,6 +3104,26 @@
     "repo_map.tier": {
       "en": "Repo Map tier",
       "ru": "Уровень Repo Map"
+    },
+    "standards.catalog": {
+      "en": "Standards catalog",
+      "ru": "Каталог стандартов"
+    },
+    "standards.config": {
+      "en": "Standards configuration",
+      "ru": "Конфигурация стандартов"
+    },
+    "standards.index": {
+      "en": "Standards index",
+      "ru": "Индекс стандартов"
+    },
+    "standards.rag": {
+      "en": "Standards RAG cache",
+      "ru": "Кэш RAG стандартов"
+    },
+    "standards.rag_model": {
+      "en": "Standards RAG model",
+      "ru": "Модель RAG стандартов"
     },
     "tracker.auth": {
       "en": "Tracker sign-in",

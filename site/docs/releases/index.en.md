@@ -11,6 +11,68 @@ notes. The canonical list with assets is in [GitHub Releases](https://github.com
 
 <div class="ah-releases" markdown="1">
 
+## v2.4.0 — 22 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 10 · Changed: 1 · Fixed: 7 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.4.0">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: the `/fix-bug` bug-fix route with the `bugfix` batch kind, the `diagnostician` role, a red test and cause confirmation, and the release model: `changelog.d/` fragments, the `/release` command, `release/X.Y` branches and Sync-PRs. The `harness-runtime` store migrates to schema `v9`.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[ticket-impact test selection]:** QA of a `bugfix` batch runs the ticket's diff tests together with the tests of modules that import the changed code, and falls back to a full run when the impact is unknown or with `--qa-scope full`. Release Gate orders pair strictness as `full` > `ticket-impact` > `ticket-diff`, so evidence with a weaker selection never confirms a pair that requires a stricter one. (#1539)
+    - **[Required changelog fragment]:** The `developer` skill and role add a `changelog.d/<issue>.md` fragment to every ticket PR except documentation-only PRs, and this repository's CI rejects a ticket PR without a fragment or with a `CHANGELOG.md` or version edit outside a release. (#1540)
+    - **[Release command]:** The `/release [--line X.Y]` skill computes the version from changelog fragments, after the first confirmation creates the release ticket and branch with the assembled `CHANGELOG.md` section and the bumped version, opens the PR after the second confirmation and offers the Sync-PR chain; publication from `release/**` never marks an older line as Latest. (#1541)
+    - **[/fix-bug command]:** `/fix-bug` fixes a `type::bug` or `type::hotfix` ticket: it picks the target branch by label and `--target`, after confirmation attaches the bug to an epic or creates `release/X.Y` from the line's tag, and drives the bugfix batch to publish, with a `patch`/`Fixed` changelog fragment in the candidate before QA. `/to-pull-requests --target` opens the PR into the bugfix batch target, and for `integration/*` and `release/*` the pair is confirmed by `ticket-impact` evidence. (#1542)
+    - **[Bugfix batch in the console]:** The web console orchestration tabs show a bugfix batch's stages and target, the `red_test` result on base and on the candidate, the pair selection and the release gate state of a hotfix, while an ordinary batch looks as before. The console only reads the ledger and never changes it. (#1543)
+    - **[Version providers]:** The release model reads and writes the version in `pyproject.toml`, `Cargo.toml`, `package.json`, `.csproj`, `gradle.properties` and `VERSION`. The `release` object in `.harness/project.json` sets the version files and the changelog; without it, autodetection takes the single file found and stops with a list when there are several. (#1534)
+    - **[release/* branches]:** Hooks block a direct commit and push to `release/*` as they do for `base_branch` and `integration/*`, but allow the push that creates a `release/X.Y` branch absent on the remote for the first hotfix of a line. (#1535)
+    - **[bugfix batch kind]:** `batch create --kind bugfix` drives a bug through its own stage machine from the diagnostician to publish, and a transition out of stage order is rejected. (#1536)
+    - **[Changelog fragments]:** A ticket PR describes its change with a `changelog.d/<issue>.md` fragment carrying a version bump and a category, and a release assembles the fragments into a `CHANGELOG.md` section and computes the version from the highest bump. (#1537)
+    - **[diagnostician role]:** A `bugfix` batch starts with the diagnostician, who writes a red test. A test that is green on base is rejected, and the developer starts only after the `confirm-cause` decision, which the `auto` policy takes itself when the cause matches and which always waits for a human for a hotfix. (#1538)
+
+    **Changed**
+
+    - **[Store schema v9]:** On first open, `harness-runtime` migrates `state/runtime.db` from schema `v8` to `v9` for `bugfix` batches. A runtime of the previous version does not open a `v9` database, so a rollback is possible only by restoring a copy of the `v8` database. (#1536)
+
+    **Fixed**
+
+    - **[Waiting for an exited worker]:** `dispatch wait` reports `startup_failed` or `worker_exited_without_report` at once when a supervised worker exits without a report, instead of waiting until `--timeout`. (#1529)
+    - **[QA directory cleanup]:** QA no longer fails with `PermissionError` after its checks when a test left a read-only directory in the temporary checkout: cleanup opens access to the parent directory and removes its contents. (#1530)
+    - **[Runtime autostart test]:** The `harness-runtime` autostart check in a temporary project no longer fails without the installed `harness` package: the test installation places `.harness/health/runtime_build.py`, as `harness init` does. (#1569)
+    - **[Repeated bugfix-batch diagnostician]:** A repeated diagnostician continues the issue branch from the previous diagnostician's commit and no longer hits a `dispatch preflight` refusal, and `batch red-test` records a skipped or unbuilt test as `not-runnable`, not `green`. (#1576)
+    - **[qa-gate hooks without python]:** The `record-qa-gate-pass.sh`, `require-qa-gate.sh` and `mark-qa-gate-passed.sh` hooks look for `python3` first and then `python`, so the qa-gate mark is recorded in an environment with only `python3`. Without an interpreter, the hook blocks the action with a clear message instead of exit code 127. (#1577)
+    - **[Adapter tests in QA]:** `qa run` no longer breaks the worker adapter tests: they do not inherit `HARNESS_EXECUTOR=docker` from the container executor and check host behavior, as in a local run. (#1579)
+    - **[Test skip without runtime]:** The repeated bugfix-batch diagnostician test is now skipped without a built `harness-runtime`, like the other runtime tests, instead of failing. (#1581)
+
+## v2.3.0 — 21 December 2026 {.ah-release-title}
+
+<p class="ah-release-meta">Added: 5 · Changed: 2 · Fixed: 3 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.3.0">Open on GitHub</a></p>
+
+<p class="ah-release-summary">Highlights: the architect and the developer get a library of engineering standards for Python and C# with local hybrid Standards RAG search and the `standards_rag` setting. The web console "Settings" screen gets visual editors and resizable panels, and `ContextPackage` ranks starting files by usefulness when they exceed the ceiling.</p>
+
+??? note "Full notes"
+
+    **Added**
+
+    - **[Engineering standards library]:** Normative standards packs (`standards-core`, `standards-python`, `standards-csharp`) are added, together with the validated `.harness/standards.json` config, local `replace`/`extend` overrides, a deterministic standards slot in `ContextPackage` projected by role (`architect`, `developer`, `code-review`, `test-author`) and a local hybrid Standards RAG (SQLite FTS5 + ONNX `intfloat/multilingual-e5-small`, `rag_lock.json`, the commands `standards search`, `rag-install`, `eval`, `index --rebuild-cache`, and the non-blocking checks `standards.rag` and `standards.rag_model`). (#1462, #1467, #1557)
+    - **[standards_rag settings]:** `harness/project/project.schema.json`, `validate_project_json` and the web console settings wizard get the optional `standards_rag` section (`enabled`, `top_k`, `min_recall_at_5`, `max_noise_ratio`). (#1566)
+    - **[Visual editors and resizing in "Settings"]:** The visual `AssignmentPlansEditor` for `assignment_plans`, a single `ObjectJsonEditor` with a `JSON` toggle for every `object` block (`extensions`, `provider_profiles` and others), a **"Cards" / "Text"** card mode for lists, and draggable dividers for the width of the JSON structure tree and JSON preview and the height of the AI chat, saved in `localStorage`, are added. (#1566)
+    - **[Assignee on the task board and spinners]:** Task board cards and the task modal show the `assignee` login (GitHub/GitLab); refresh and check buttons across the console now use `RefreshButton` with a spinner. (#1566)
+    - **[site/ documentation]:** A separate section "Engineering standards library for the architect and the developer" (RU/EN) and a description of the new web console features are added. (#1566)
+
+    **Changed**
+
+    - **[Starting file usefulness score]:** When `max_starting_files` is exceeded, `ContextPackage` ranks files on a deterministic `1..10` scale (`score_starting_file`) and prefers working code over `__init__.py` and lock files; when all seeds fit, their original order is kept. (#1467, #1557)
+    - **[Consistent and localized "Settings" screen]:** Empty `умолч: —` captions and the inactive "Default" button for `default === null` are removed, the gap between the settings and the AI chat is narrowed, toolbars are aligned, and English translations are added to `ds.en.json`. (#1566)
+
+    **Fixed**
+
+    - **[Antigravity log in "Progress"]:** Antigravity is shown as a structured source in the legend (`Claude Code, Antigravity: структура`), consecutive streamed `output` chunks are merged into one readable block, and the duplicated tool prefix (`read_file: completed`) is shortened. (#1566)
+    - **["PRs per day" analytics]:** The orchestration screen enriches PR data with cached bulk tracker requests (`enrich_pr_timings`, 60 s cache) deduplicated by `pr_url`, combined with the background `asyncio.to_thread(build_derived)`. (#1566)
+    - **[False auto-retry on a clean code-review]:** A `code-review` report with `recommendation: "accept"` and only `info` findings no longer starts an automatic `developer-retry`. (#1555)
+
 ## v2.2.3 — 15 December 2026 {.ah-release-title}
 
 <p class="ah-release-meta">Added: 3 · Changed: 4 · Fixed: 13 · Security: 6 · <a href="https://github.com/PVMalove/agent-harness-next/releases/tag/v2.2.3">Open on GitHub</a></p>

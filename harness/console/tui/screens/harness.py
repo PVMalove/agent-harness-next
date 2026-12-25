@@ -892,6 +892,10 @@ class HarnessScreen(ConsoleShell, CommandMenuScreen):
             )
         heading = "Временные файлы" if language == "ru" else "Temporary files"
         self.query_one("#maintenance-summary", Static).update(heading + "\n" + text)
+        refresh = self.query_one("#maintenance-refresh", Button)
+        loading = view is None and not self._maintenance_error
+        refresh.disabled = loading
+        refresh.label = icons.LOADING if loading else icons.REFRESH
         self.query_one("#maintenance-clean", Button).disabled = (
             view is None or not view.soft.plan["remove"] or harness_runs(self).busy
         )

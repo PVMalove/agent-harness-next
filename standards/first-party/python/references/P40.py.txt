@@ -1,0 +1,17 @@
+from hashlib import sha256
+from secrets import token_hex
+from random import randint
+
+async def refresh(redis, key, load):
+    tag = sha256(key.encode()).hexdigest()
+    key = f"view:{{{tag}}}:data"
+    lock = f"view:{{{tag}}}:lock"
+    token = token_hex(16)
+    if not await redis.set(lock, token, nx=True, px=5000):
+        return False
+    body = await load()
+    script = """if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
+    redis.call('set', KEYS[2], ARGV[2], 'EX', ARGV[3])
+    redis.call('del', KEYS[1])
+    return 1"""
+    return bool(await redis.eval(script, 2, lock, key, token, body, randint(45, 55)))

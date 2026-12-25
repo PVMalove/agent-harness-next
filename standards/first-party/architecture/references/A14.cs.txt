@@ -1,0 +1,8 @@
+// Construct the actor from a verified principal. Load the tenant from the stored order.
+public sealed record Actor(Guid Tenant, IReadOnlySet<string> Scopes);
+public sealed record Order(Guid Tenant);
+public static class OrderPolicy
+{
+    public static bool CanEdit(Actor actor, Order order) =>
+        actor.Tenant == order.Tenant && actor.Scopes.Contains("orders:write");
+}

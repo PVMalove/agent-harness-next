@@ -15,9 +15,11 @@
 //! - `local-qa`: a verified local-QA result of the pair, with the same chain from its log;
 //! - `ci`: a CI check of the pair that `integration collect-ci` accepted.
 //!
-//! A pair requires `full` stages unless its stored pair record (contract 2) says `ticket-diff`:
-//! then the stages of the ticket's own diff confirm it as well, and a pytest stage that selected
-//! no test of the diff may stay `not_run`. Focused and failed-only stages never confirm a pair.
+//! A pair requires `full` stages unless its stored pair record (contract 2) says `ticket-impact`
+//! or `ticket-diff`. Selections rank `full` > `ticket-impact` > `ticket-diff`: a stage confirms
+//! the pair when its selection is at least as strict as the required one. For a `ticket-diff`
+//! pair, a pytest stage that selected no test of the diff may stay `not_run`. Focused and
+//! failed-only stages never confirm a pair.
 //! The requirement is read from the stored record alone; the request cannot weaken it.
 //!
 //! Developer and review reports, the `/qa-gate` marker and a stage the store holds no output
@@ -123,7 +125,8 @@ impl Pair {
 }
 
 /// Check a pair record a `state.write` creates at `path`: its contract and the exact fields of it
-/// (contract 1: five; contract 2: those and a `selection`, `full` or `ticket-diff`), its three ids
+/// (contract 1: five; contract 2: those and a `selection`, `full`, `ticket-impact` or
+/// `ticket-diff`), its three ids
 /// and the `pair_id` its pair derives.
 ///
 /// # Errors
@@ -151,14 +154,15 @@ pub fn check_pair_record(path: &str, record: &Map<String, Value>) -> Result<(), 
             .get("selection")
             .and_then(Value::as_str)
             .is_some_and(|selection| {
-                [StageSelection::Full, StageSelection::TicketDiff]
+                PAIR_SELECTIONS
                     .into_iter()
                     .any(|accepted| accepted.as_str() == selection)
             })
     {
         return Err(format!(
-            "the pair record {path} must have the selection {:?} or {:?}",
+            "the pair record {path} must have the selection {:?}, {:?} or {:?}",
             StageSelection::Full.as_str(),
+            StageSelection::TicketImpact.as_str(),
             StageSelection::TicketDiff.as_str()
         ));
     }
@@ -195,19 +199,36 @@ pub fn check_pair_record(path: &str, record: &Map<String, Value>) -> Result<(), 
 
 /// The stage selection the stored pair record requires of the QA evidence of its pair.
 ///
-/// Only a contract-2 record whose `selection` is `ticket-diff` accepts diff evidence. Everything
-/// else is `full`, so a missing record, a record of the first contract and a record with an
-/// unknown value fail closed.
+/// Only a contract-2 record whose `selection` is `ticket-impact` or `ticket-diff` accepts scoped
+/// evidence. Everything else is `full`, so a missing record, a record of the first contract and a
+/// record with an unknown value fail closed.
 pub fn required_selection(record: Option<&Value>) -> StageSelection {
-    let diff = record.is_some_and(|record| {
-        record.get("contract").and_then(Value::as_u64) == Some(PAIR_CONTRACT_V2)
-            && record.get("selection").and_then(Value::as_str)
-                == Some(StageSelection::TicketDiff.as_str())
-    });
-    if diff {
-        StageSelection::TicketDiff
-    } else {
-        StageSelection::Full
+    let Some(record) = record
+        .filter(|record| record.get("contract").and_then(Value::as_u64) == Some(PAIR_CONTRACT_V2))
+    else {
+        return StageSelection::Full;
+    };
+    let selection = record.get("selection").and_then(Value::as_str);
+    [StageSelection::TicketImpact, StageSelection::TicketDiff]
+        .into_iter()
+        .find(|scoped| Some(scoped.as_str()) == selection)
+        .unwrap_or(StageSelection::Full)
+}
+
+/// The selections a contract-2 pair record may hold, strictest first.
+const PAIR_SELECTIONS: [StageSelection; 3] = [
+    StageSelection::Full,
+    StageSelection::TicketImpact,
+    StageSelection::TicketDiff,
+];
+
+/// How strict a stage selection is as pair evidence; `0` never confirms a pair.
+fn rank(selection: StageSelection) -> u8 {
+    match selection {
+        StageSelection::Full => 3,
+        StageSelection::TicketImpact => 2,
+        StageSelection::TicketDiff => 1,
+        StageSelection::Focused | StageSelection::FailedOnly => 0,
     }
 }
 
@@ -775,9 +796,7 @@ fn stage_violations(
     }
     for stage in &document.stages {
         let id = &stage.stage_id;
-        if stage.selection != StageSelection::Full
-            && !(diff && stage.selection == StageSelection::TicketDiff)
-        {
+        if rank(stage.selection) == 0 || rank(stage.selection) < rank(required) {
             found.push(violation(
                 QaEvidenceViolation::SelectionNotFull,
                 at,

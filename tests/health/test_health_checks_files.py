@@ -649,6 +649,29 @@ def test_check_overlay_locks_fails_on_missing_skill_root(tmp_path: Path) -> None
     assert result.status == "fail"
 
 
+def test_check_overlay_locks_ignores_standards_local_lock(tmp_path: Path) -> None:
+    """Проверить, что files.overlay_locks пропускает standards-local.lock без ошибки."""
+    (tmp_path / ".harness/skills").mkdir(parents=True)
+    overlays = tmp_path / ".harness/overlays"
+    overlays.mkdir(parents=True)
+    (overlays / "standards-local.lock").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "overlay_id": "standards-local",
+                "source": {"type": "project-local"},
+                "standards": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = checks.check_overlay_locks(_context(tmp_path, lock={"files": {}}))
+
+    assert result.id == "files.overlay_locks"
+    assert result.status == "ok"
+
+
 def test_check_integrations_skipped_without_lock(tmp_path: Path) -> None:
     """Проверить, что проверка интеграций пропускается без lock-файла."""
     result = checks.check_integrations(_context(tmp_path))

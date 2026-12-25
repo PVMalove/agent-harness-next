@@ -16,7 +16,10 @@ import {
   STATUS_LABEL,
   STATUS_TONE,
   batchTarget,
+  dispatchRole,
   formatMinutes,
+  isCompletedDispatch,
+  isFastImplement,
   isLive,
   ranMinutes,
   roleIcon,
@@ -99,7 +102,10 @@ export function StepFilters({
   const { t, language, state: stateText } = useI18n();
   const counts = statusCounts(dispatches);
   const shown = dispatches.filter(
-    (entry) => (filter.role === null || entry.role === filter.role) && (status === "all" || sessionStatus(entry) === status),
+    (entry) => (filter.role === null || dispatchRole(entry) === filter.role) && (status === "all" || sessionStatus(entry) === status),
+  );
+  const roleOptions = [...new Set([...rosterRoles(dispatches), ...dispatches.map(dispatchRole)])].filter(
+    (role) => role !== "developer" || dispatches.some((entry) => dispatchRole(entry) === "developer"),
   );
   const list = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -177,7 +183,7 @@ export function StepFilters({
             onChange={(event) => onChange({ ...filter, role: event.target.value || null })}
           >
             <option value="">{t("Все роли")}</option>
-            {rosterRoles(dispatches).map((role) => (
+            {roleOptions.map((role) => (
               <option key={role} value={role}>
                 {roleName(role)}
               </option>
@@ -197,18 +203,26 @@ export function StepFilters({
         {taskGroups(shown).map((group, index) => (
           <div key={`${group.ticket}-${index}`} className="ds-aa-task" data-task-group={group.ticket}>
             {group.batches.map((item) => {
-              const deleting = item.batch_state === "deleting";
+              const direct = item.dispatches.some(isFastImplement);
+              const batchKey = direct && !item.batch_id ? `fast:${item.dispatches[0]?.dispatch_id ?? ""}` : item.batch_id;
+              const deleting = !direct && item.batch_state === "deleting";
               const created = shortMoment(item.batch_created_at);
               const target = batchTarget(item, roster);
               return (
-                <div key={item.batch_id} className="ds-aa-batch" data-batch-group={item.batch_id}>
-                  <div className="ds-aa-batch-head" data-batch-title title={item.branch || item.batch_id}>
+                <div key={batchKey} className="ds-aa-batch" data-batch-group={batchKey} data-fast-implement={direct ? "true" : undefined}>
+                  <div className="ds-aa-batch-head" data-batch-title title={item.branch || item.batch_id || "/fast-implement"}>
                     <span className="ds-aa-batch-l">
                       <b data-task-title>{group.ticket || t("Без задачи")}</b>
-                      <span>
-                        {shortBatch(item.batch_id)}
-                        {created ? ` · ${created}` : ""}
-                      </span>
+                      {direct ? (
+                        <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
+                          /fast-implement
+                        </span>
+                      ) : (
+                        <span>
+                          {shortBatch(item.batch_id)}
+                          {created ? ` · ${created}` : ""}
+                        </span>
+                      )}
                       {deleting ? (
                         <span className="ds-aa-deleting" data-batch-deleting title={stateText("deleting")}>
                           <Icon name="trash" />
@@ -216,7 +230,7 @@ export function StepFilters({
                         </span>
                       ) : null}
                     </span>
-                    {onMarkDelete ? (
+                    {onMarkDelete && !direct ? (
                       <button
                         type="button"
                         className="ds-aa-trash"
@@ -235,7 +249,15 @@ export function StepFilters({
                     const on = filter.dispatch === entry.dispatch_id;
                     const shownHere = on || current === entry.dispatch_id;
                     const state = sessionStatus(entry);
-                    const label = deleting ? stateText("deleting") : state === "other" ? stateText(entry.state) : t(STATUS_LABEL[state]);
+                    const completed = !deleting && state === "other" && isCompletedDispatch(entry);
+                    const label = deleting
+                      ? stateText("deleting")
+                      : completed
+                        ? t("Выполнено")
+                        : state === "other"
+                          ? stateText(entry.state)
+                          : t(STATUS_LABEL[state]);
+                    const tone = deleting ? "err" : completed ? "ok" : STATUS_TONE[state] || "idle";
                     const source = runtimeSource(entry.runtime);
                     const made = commits[entry.dispatch_id] ?? entry.commits;
                     return (
@@ -249,16 +271,21 @@ export function StepFilters({
                         title={`${label} · ${entry.branch || entry.batch_id}`}
                         onClick={() => onChange({ ...filter, dispatch: on ? null : entry.dispatch_id })}
                       >
-                        <span className={`ds-aa-st ds-aa-tone-${deleting ? "err" : STATUS_TONE[state] || "idle"}`} data-state={entry.state}>
+                        <span className={`ds-aa-st ds-aa-tone-${tone}`} data-state={entry.state}>
                           <Icon name={deleting ? "trash" : STATUS_ICON[state]} />
                           <span className="ds-sr">{label}</span>
                         </span>
                         <span className="ds-aa-badge">
-                          <Icon name={roleIcon(entry.role)} />
+                          <Icon name={roleIcon(dispatchRole(entry))} />
                         </span>
                         <span className="ds-aa-row-main">
                           <span className="ds-aa-row-top">
-                            <b>{roleName(entry.role)}</b>
+                            <b>{roleName(dispatchRole(entry))}</b>
+                            {isFastImplement(entry) ? (
+                              <span className="ds-aa-fast-badge" data-fast-implement-badge="true">
+                                /fast-implement
+                              </span>
+                            ) : null}
                             <span className="ds-aa-id">{shortDispatch(entry.dispatch_id)}</span>
                           </span>
                           <span className="ds-aa-row-sub">
@@ -295,7 +322,7 @@ export function StepFilters({
         <div className="ds-aa-sources" role="group" aria-label={t("Источники шагов")}>
           <span data-source="structured" title={t("Шаги, роли и инструменты приходят структурированными.")}>
             <i className="ds-dot ds-dot-ok" />
-            Claude Code: {t("структура")}
+            Claude Code, Antigravity: {t("структура")}
           </span>
           <span data-source="plain" title={t("Только хвост обычного лога: его строки не выдаются за шаги, рассуждения модели не показываются.")}>
             <i className="ds-dot" />

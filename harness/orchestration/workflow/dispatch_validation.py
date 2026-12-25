@@ -56,6 +56,15 @@ class _HistoryHelpers(Protocol):
         carried_items: object,
     ) -> JsonObject: ...
     def _context_package_summary(self, package: JsonObject) -> JsonObject: ...
+    def _dispatch_context_summary(
+        self,
+        package: JsonObject,
+        *,
+        role: str,
+        review_focus: bool = False,
+        review_scope: list[str] | None = None,
+        carried: JsonObject | None = None,
+    ) -> JsonObject: ...
     def _validate_transition_binding(
         self, dispatch: JsonObject, batch: JsonObject
     ) -> None: ...
@@ -230,6 +239,7 @@ def _validate_identity_and_context_package(
     package_sha = dispatch.get("context_package_sha256")
     if dispatch["role"] in {
         "architect",
+        "diagnostician",
         *BATCH_WRITER_ROLES,
         "verification",
         "code-review",
@@ -257,16 +267,16 @@ def _validate_identity_and_context_package(
             )
         summary = dispatch.get("context_package_summary")
         if summary is not None:
-            expected_summary = (
-                history_mod._review_context_summary(
-                    package,
-                    dispatch["review_scope"],
-                    dispatch.get("carried_items") or {},
-                )
-                if dispatch["role"] == "code-review"
-                and isinstance(summary, dict)
-                and summary.get("review_focus") is True
-                else history_mod._context_package_summary(package)
+            expected_summary = history_mod._dispatch_context_summary(
+                package,
+                role=dispatch["role"],
+                review_focus=(
+                    dispatch["role"] == "code-review"
+                    and isinstance(summary, dict)
+                    and summary.get("review_focus") is True
+                ),
+                review_scope=dispatch["review_scope"],
+                carried=dispatch.get("carried_items") or {},
             )
             if summary != expected_summary:
                 raise CoordinatorError(
@@ -397,11 +407,19 @@ def _validate_batch_parity_and_assignment(
         else batch.get("allowed_paths", ceiling)
     )
     expected_paths = recorded_scope if dispatch["access"] == "write" else []
+    if dispatch["role"] == "diagnostician":
+        # The diagnostician writes only in the project's test paths (ADR 0052, section 2).
+        project = pinned["project"] if pinned is not None else _project(repo)
+        expected_paths = list(project.get("test_paths") or [])
     design = dispatch.get("accepted_design")
+    core_design = {"dispatch_id", "report_sha256", "output"}
     if design is not None and (
         not isinstance(design, dict)
-        or set(design) != {"dispatch_id", "report_sha256", "output"}
-        or not all(isinstance(value, str) and value for value in design.values())
+        or not core_design <= set(design) <= core_design | {"red_test", "root_cause"}
+        or not all(isinstance(design[key], str) and design[key] for key in core_design)
+        or not all(
+            isinstance(design[key], dict) for key in set(design) - core_design
+        )
     ):
         raise CoordinatorError(
             "dispatch record accepted_design is malformed",

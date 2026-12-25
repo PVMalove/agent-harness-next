@@ -19,6 +19,7 @@ _HARNESS_BIN = Path(__file__).resolve().parents[2] / "harness" / "bin" / "harnes
 
 _ORCHESTRATION_CHECK_IDS = [
     "orchestration.runtime",
+    "orchestration.runtime_build",
     "orchestration.ledger_summary",
     "orchestration.unfinished_batches",
     "orchestration.blocked_batches",

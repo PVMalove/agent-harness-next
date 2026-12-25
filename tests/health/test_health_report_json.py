@@ -32,9 +32,11 @@ def test_to_json_top_level_shape() -> None:
                 "status": "ok",
                 "message": "harness.lock присутствует",
                 "fix": None,
+                "auto_fixable": False,
             }
         ],
         "fixes_applied": [],
+        "fix_errors": [],
     }
 
 

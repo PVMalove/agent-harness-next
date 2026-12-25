@@ -37,9 +37,13 @@ FIELDS = frozenset({"runtime", "model", "effort"})
 RUNTIME_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 # These are protected runtime adapters, not executor defaults. Selection happens first.
 ADAPTERS = {
+    "antigravity": ".harness/health/antigravity_test_author.py",
     "claude": ".claude/hooks/test-author-preflight.sh",
     "codex": ".harness/health/codex_test_author.py",
     "gemini": ".harness/health/gemini_test_author.py",
+}
+RUNTIME_BINARIES = {
+    "antigravity": "agy",
 }
 PREFLIGHT_REASONS = frozenset(
     {
@@ -209,6 +213,16 @@ def preflight_author(
 ) -> None:
     """Dispatch readiness to the selected protected adapter, preserving sanitized refusals."""
     preflight = adapter_for(selection)
+    if selection["runtime"] == "antigravity":
+        from harness.health import antigravity_test_author
+
+        try:
+            antigravity_test_author.preflight(repo, _object(brief) if brief else None)
+        except antigravity_test_author.AntigravityRefused as exc:
+            raise AuthorUnavailable(str(exc)) from None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise AuthorUnavailable("preflight_failed") from None
+        return
     if selection["runtime"] == "codex":
         from harness.health import codex_test_author
 
@@ -267,10 +281,26 @@ def run_author(
     if profile_problems({key: selection.get(key) for key in FIELDS}):
         raise AuthorUnavailable("test_author_config_invalid")
     adapter_for(selection)
-    binary = shutil.which(str(selection["runtime"]))
+    binary = shutil.which(
+        RUNTIME_BINARIES.get(str(selection["runtime"]), str(selection["runtime"]))
+    )
     if binary is None:
         raise AuthorUnavailable("runtime_unavailable")
     preflight_author(repo, selection, brief=brief, launcher=True)
+    if selection["runtime"] == "antigravity":
+        from harness.health import antigravity_test_author, isolated_runner
+
+        try:
+            return antigravity_test_author.run(
+                repo, binary, selection, prompt,
+                brief=_object(brief) if brief else None,
+            )
+        except antigravity_test_author.AntigravityRefused as exc:
+            raise AuthorUnavailable(str(exc)) from None
+        except isolated_runner.Refused as exc:
+            raise AuthorUnavailable(exc.reason) from None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise AuthorUnavailable("author_unavailable") from None
     if selection["runtime"] == "codex":
         from harness.health import codex_test_author, isolated_runner
 

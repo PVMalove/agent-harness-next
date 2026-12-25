@@ -947,6 +947,8 @@ impl Applying<'_> {
         match &item.place {
             Place::Typed(spec, id) => {
                 if spec.table == BATCH.table {
+                    crate::bugfix::check_new(&record)
+                        .map_err(|problem| invariant(format!("{path}: {problem}")))?;
                     if marks_open_batch_deleting(None, record.get("state").and_then(Value::as_str))
                     {
                         return Err(deleting_refused(id, "nothing"));
@@ -1048,6 +1050,13 @@ impl Applying<'_> {
                         .map_err(|problem| invariant(format!("{path}: {problem}")))?;
                     // Issue #1168: a batch's flow_contract is pinned once and never mutated.
                     crate::policy::flow_contract_immutable(&stored.record, &record)
+                        .map_err(|problem| invariant(format!("{path}: {problem}")))?;
+                    // ADR 0052, section 1: a bugfix stage moves only with its decision.
+                    let decision = match &item.mutation.kind {
+                        MutationKind::Replace { decision, .. } => decision.as_ref(),
+                        _ => None,
+                    };
+                    crate::bugfix::check_replace(&stored.record, &record, decision)
                         .map_err(|problem| invariant(format!("{path}: {problem}")))?;
                 }
                 if spec.table == BATCH.table && stored.record.get("state") != record.get("state") {

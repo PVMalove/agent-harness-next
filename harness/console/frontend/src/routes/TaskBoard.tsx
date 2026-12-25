@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import type { FormEvent, ReactNode } from "react";
+import { RefreshButton } from "../ds";
 import {
   BoardBanner,
   BoardColumns,
@@ -25,7 +26,6 @@ import { TicketModal } from "../board/TicketModal";
 import type { BoardFilters } from "../board/format";
 import { useStatusChange } from "../board/useStatusChange";
 import { useBoard, useBoardSpecs } from "../board/useTaskBoard";
-import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import type { Screen } from "../screens/useScreen";
 import type { BoardSpecs, TaskBoard as Board } from "../ws/taskBoard";
@@ -37,11 +37,13 @@ function Head({
   view,
   onView,
   onRefresh,
+  loading = false,
 }: {
   board: Board | null;
   view?: View;
   onView?: (view: View) => void;
   onRefresh: () => void;
+  loading?: boolean;
 }) {
   const { t, section } = useI18n();
   return (
@@ -65,9 +67,9 @@ function Head({
             ))}
           </span>
         )}
-        <button className="ds-btn ds-btn-sm" type="button" id="board-refresh" onClick={onRefresh}>
-          <Icon name="refresh" className="ds-bd-ic" /> {t("Обновить")}
-        </button>
+        <RefreshButton className="ds-btn ds-btn-sm" id="board-refresh" iconClassName="ds-bd-ic" loading={loading} onClick={onRefresh}>
+          {" "}{t("Обновить")}
+        </RefreshButton>
       </div>
     </div>
   );
@@ -146,17 +148,20 @@ function ScreenRefusal({ screen }: { screen: Screen<unknown> }) {
 
 function SpecBoard({
   specs,
+  specsLoading,
   spec,
   onChoose,
   onRefreshSpecs,
 }: {
   /** Null while the specs load: the remembered spec's board is read in parallel with them. */
   specs: BoardSpecs | null;
+  specsLoading: boolean;
   spec: string;
   onChoose: (spec: string) => void;
   onRefreshSpecs: () => void;
 }) {
   const { board: screen, refreshing, updating, refresh, reload } = useBoard(spec);
+  const loading = screen.loading || specsLoading;
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
   // «Открыть задачу» of the session route opens the board on its ticket card (#/board?ticket=…).
   const [params] = useSearchParams();
@@ -173,7 +178,7 @@ function SpecBoard({
   const filterable = board !== null && board.tickets.length > 0;
   return (
     <>
-      <Head board={board} view={view} onView={setView} onRefresh={refreshAll} />
+      <Head board={board} view={view} onView={setView} onRefresh={refreshAll} loading={loading} />
       {specs && (
         <Bar specs={specs} spec={spec} onChoose={onChoose}>
           {filterable && <BoardToolbar board={board} filters={filters} onChange={setFilters} />}
@@ -190,9 +195,9 @@ function SpecBoard({
         <>
           {board.stale && <BoardBanner stale={board.stale} age={unavailable ? null : board.age_seconds} />}
           {unavailable ? (
-            <BoardStatePanel kind="nosnapshot" onRefresh={refreshAll} />
+            <BoardStatePanel kind="nosnapshot" onRefresh={refreshAll} loading={loading} />
           ) : board.tickets.length === 0 ? (
-            <BoardStatePanel kind="empty" onRefresh={refreshAll} />
+            <BoardStatePanel kind="empty" onRefresh={refreshAll} loading={loading} />
           ) : (
             <>
               {view === "board" ? (
@@ -243,10 +248,10 @@ export function TaskBoard() {
   return (
     <div className="ds-page ds-fit ds-bd-page" data-section="Доска задач">
       {spec ? (
-        <SpecBoard key={spec} specs={specs} spec={spec} onChoose={choose} onRefreshSpecs={refreshSpecs} />
+        <SpecBoard key={spec} specs={specs} specsLoading={screen.loading} spec={spec} onChoose={choose} onRefreshSpecs={refreshSpecs} />
       ) : (
         <>
-          <Head board={null} onRefresh={refreshSpecs} />
+          <Head board={null} onRefresh={refreshSpecs} loading={screen.loading} />
           <ScreenRefusal screen={screen} />
           {specs?.stale && <BoardBanner stale={specs.stale} age={null} />}
           {!specs ? (
@@ -255,7 +260,7 @@ export function TaskBoard() {
               {screen.loading && <BoardUpdating />}
             </>
           ) : (
-            <BoardStatePanel kind={specs.stale ? "nosnapshot" : "nospecs"} onRefresh={refreshSpecs} />
+            <BoardStatePanel kind={specs.stale ? "nosnapshot" : "nospecs"} onRefresh={refreshSpecs} loading={screen.loading} />
           )}
         </>
       )}

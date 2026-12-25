@@ -1,0 +1,11 @@
+import asyncio
+
+async def limited(slots, operation):
+    try:
+        await asyncio.wait_for(slots.acquire(), timeout=0.05)
+    except TimeoutError as error:
+        raise ConnectionError("capacity_exhausted") from error
+    try:
+        return await operation()
+    finally:
+        slots.release()

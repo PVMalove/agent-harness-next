@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { LanguageProvider } from "../../harness/console/frontend/src/i18n";
 import { lockLines } from "../../harness/console/frontend/src/orchestration/format";
 import { QueueIsland } from "../../harness/console/frontend/src/orchestration/PipelineTab";
+import { bugfixSegments } from "../../harness/console/frontend/src/orchestration/progress";
 import type { OrchestrationSnapshot } from "../../harness/console/frontend/src/ws/ledger";
 import { CANCEL_REASON, FakeSocket, screenPage } from "./fake-socket";
 import { createAnswerTracker, renderAppRoute } from "./render-route";
@@ -58,6 +59,7 @@ const TUI_ONLY = new Set([
   // History select labels (tui/stats.py batch_label).
   "#887 · в работе · 08.11.2026 09:00 UTC", "#888 · в работе · 08.11.2026 08:00 UTC",
   "#886 · завершён · 01.11.2026 08:00 UTC", "#885 · отменён · 30.10.2026 08:00 UTC",
+  "#889 · в работе · 29.10.2026 08:00 UTC",
 ]);
 const content = () => document.querySelector("main#content")?.textContent ?? "";
 const openTab = (name: string) =>
@@ -166,6 +168,60 @@ describe("the Orchestration route", () => {
     expect(document.querySelector('#orch-dispatch-list [data-dispatch="d-wip"] a')?.getAttribute("href")).toBe("#/agent-activity?batch=b-887");
   });
 
+  test("a bugfix batch card shows its kind, target and stages; an ordinary card stays as it was", () => {
+    renderOrchestration();
+    const card = document.querySelector('#orch-batch-cards [data-batch="b-889"]') as HTMLElement;
+    expect(card.querySelector("[data-bugfix]")?.textContent).toBe("hotfix");
+    expect(card.querySelector("[data-bugfix-target]")?.textContent).toBe("release/1.4");
+    const segments = [...card.querySelectorAll(".ds-orch-segs > span")];
+    expect(segments.map((segment) => segment.getAttribute("data-stage"))).toEqual(ORCHESTRATION.bugfix.batches[0]!.stages);
+    expect(segments.map((segment) => segment.getAttribute("data-status"))).toEqual([...Array(7).fill("done"), "running"]);
+    expect(segments.at(-1)!.getAttribute("title")).toBe("release gate · выполняется");
+    const ordinary = document.querySelector('#orch-batch-cards [data-batch="b-887"]') as HTMLElement;
+    expect(ordinary.querySelector("[data-bugfix]")).toBeNull();
+    expect(ordinary.querySelector("[data-stage]")).toBeNull();
+    expect([...ordinary.querySelectorAll(".ds-orch-segs > span")].map((segment) => segment.getAttribute("data-status"))).toEqual(["done", "running", "waiting", "waiting", "waiting"]);
+  });
+
+  test("bugfix stage segments follow the batch state: a closed or stopped batch never looks finished", () => {
+    const view = { stage: "qa", stages: ["diagnose", "developer", "qa", "publish"] };
+    const statuses = (state: string) => bugfixSegments(view, state).map((segment) => segment.status);
+    expect(statuses("active")).toEqual(["done", "done", "running", "waiting"]);
+    expect(statuses("completed")).toEqual(["done", "done", "done", "done"]);
+    expect(statuses("abandoned")).toEqual(["done", "done", "cancelled", "cancelled"]);
+    expect(statuses("not-required")).toEqual(["done", "done", "cancelled", "cancelled"]);
+    expect(statuses("blocked")).toEqual(["done", "done", "blocked", "waiting"]);
+    expect(statuses("failed")).toEqual(["done", "done", "blocked", "waiting"]);
+  });
+
+  test("the Decisions tab shows the stage, red test, pair selection and release gate of a bugfix batch only", () => {
+    const socket = renderOrchestration();
+    act(() => fireEvent.click(within(document.querySelector('#orch-batch-cards [data-batch="b-889"]') as HTMLElement).getByRole("button", { name: "Recovery" })));
+    expect(view().id).toBe("orch-tab-gates");
+    answer(socket, "recovery.view", RECOVERY);
+    const block = view().querySelector("#orch-bugfix") as HTMLElement;
+    const text = block.textContent ?? "";
+    for (const fact of ["hotfix", "release/1.4", "release gate", "ticket-impact", "красный", "зелёный", "пара записана"]) {
+      expect(text).toContain(fact);
+    }
+    act(() => fireEvent.click(view().querySelector('#recovery-view [data-batch="b-887"]') as HTMLElement));
+    expect(view().querySelector("#orch-bugfix")).toBeNull();
+  });
+
+  test("the ticket queue names the bugfix stage of a bugfix batch", () => {
+    const parsed = ORCHESTRATION as unknown as OrchestrationSnapshot;
+    const bugfix = { ...parsed.bugfix.batches[0]!, batch_id: "b-888", stage: "confirm-cause" };
+    const data = { ...parsed, bugfix: { batches: [bugfix], unavailable: "" } };
+    render(
+      <LanguageProvider>
+        <QueueIsland data={data} selected="" onSelect={() => undefined} now={Date.parse("2026-11-08T10:00:00+00:00")} />
+      </LanguageProvider>,
+    );
+    const stage = (batch: string) => document.querySelector(`#orch-tickets tr[data-batch="${batch}"]`)!.children[2]!.textContent;
+    expect(stage("b-888")).toBe("подтверждение причины");
+    expect(stage("b-887")).not.toContain("подтверждение причины");
+  });
+
   test("a batch card opens its containers and its recovery on the other tabs", () => {
     const socket = renderOrchestration();
     const card = document.querySelector('#orch-batch-cards [data-batch="b-888"]') as HTMLElement;
@@ -214,7 +270,7 @@ describe("the Orchestration route", () => {
     expect(view().querySelector("#ledger-lock")?.textContent).toContain("Lock ledger занят: report submit");
     const history = () => [...document.querySelectorAll("#batch-history [data-batch]")].map((row) => row.getAttribute("data-batch"));
     // Every batch of `batch list`, not only those the file ledger holds.
-    expect(history()).toEqual(["b-887", "b-888", "b-886", "b-885"]);
+    expect(history()).toEqual(["b-887", "b-888", "b-886", "b-885", "b-889"]);
     act(() => fireEvent.change(document.querySelector("#state-filter") as HTMLElement, { target: { value: "completed" } }));
     expect(history()).toEqual(["b-886"]);
     act(() => fireEvent.click(document.querySelector("#open-container-route") as HTMLElement));
@@ -248,6 +304,10 @@ describe("the Orchestration route", () => {
     const recheck = within(document.querySelector('#view-actions [data-action="recheck"]') as HTMLElement).getByRole("button");
     act(() => fireEvent.click(recheck));
     expect(socket.sent.filter((body) => body.type === "container_route.view")).toHaveLength(2);
+    // Clicking a QA container explicitly previews the container route for role `qa`.
+    act(() => fireEvent.click(within(rows[0] as HTMLElement).getByRole("button")));
+    const qaRoute = answer(socket, "container_route.view", ROUTE);
+    expect(qaRoute).toMatchObject({ batch: "b-887", role: "qa", runtime: "" });
     expect(socket.sent.filter((body) => body.type === "job.start")).toEqual([]);
   });
 

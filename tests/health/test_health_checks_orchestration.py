@@ -48,6 +48,7 @@ _NO_CAPABILITY_LOCK: dict[str, object] = {"capabilities": []}
 _ORCHESTRATION_LOCK: dict[str, object] = {"capabilities": ["backend-orchestration"]}
 
 _CHECK_FUNCTIONS: list[Callable[[HealthContext], CheckResult]] = [
+    checks.check_runtime_build,
     checks.check_ledger_summary,
     checks.check_unfinished_batches,
     checks.check_blocked_batches,

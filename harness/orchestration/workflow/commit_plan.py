@@ -221,13 +221,20 @@ def decided_entries(
             yield item
 
 
+def planning_role(batch: JsonObject) -> str:
+    """The role whose accepted report plans the batch: the diagnostician of a bugfix batch, the
+    architect of any other (ADR 0052, section 2)."""
+    return "diagnostician" if batch.get("kind") == "bugfix" else "architect"
+
+
 def accepted_plan_sha256(batch: JsonObject) -> str | None:
-    """The plan digest recorded by the batch's accepted architect decision, if it pinned one.
+    """The plan digest recorded by the batch's accepted planning decision (the architect, or the
+    diagnostician of a bugfix batch), if it pinned one.
 
     A superseding batch without an architect accept of its own falls back to the digest of the
     architect it carried from the abandoned batch (issue #506).
     """
-    for item in decided_entries(batch, "architect", {"accept"}):
+    for item in decided_entries(batch, planning_role(batch), {"accept"}):
         digest = item["decision"].get("commit_plan_sha256")
         return digest if isinstance(digest, str) else None
     link = batch.get("supersedes")

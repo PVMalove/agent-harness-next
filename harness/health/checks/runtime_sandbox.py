@@ -303,9 +303,103 @@ def _gemini_cache_verdict(settings: JsonObject, cache: Path) -> str:
 
 
 def _antigravity_sandbox_enabled(settings: JsonObject) -> bool:
-    if settings.get("enableTerminalSandbox") is True:
+    explicit = settings.get("enableTerminalSandbox")
+    sandbox = settings.get("sandbox")
+    sandbox_flag = sandbox is True or (
+        isinstance(sandbox, dict) and sandbox.get("enabled") is True
+    )
+    if explicit is True or sandbox_flag:
         return True
+    if explicit is False:
+        return False
     return settings.get("agentMode") == "auto"
+
+
+def _uses_external_antigravity_worker(context: HealthContext) -> bool:
+    """True when `backend-orchestration` assigns any `external` role to `antigravity`."""
+    if not context.orchestration_enabled():
+        return False
+    config_path = context.repo / ".harness" / "orchestration.json"
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    plans = data.get("assignment_plans")
+    if not isinstance(plans, dict):
+        return False
+    for plan in plans.values():
+        if not isinstance(plan, dict) or plan.get("transport") != "external":
+            continue
+        default = plan.get("default_runtime")
+        if isinstance(default, str):
+            if default == "antigravity":
+                return True
+            continue
+        runtimes = plan.get("runtimes")
+        if isinstance(runtimes, dict) and "antigravity" in runtimes:
+            return True
+    return False
+
+
+def _antigravity_external_worker_result(
+    path: Path, settings: JsonObject | str, repo: Path
+) -> CheckResult:
+    """Validate Antigravity CLI settings for external ACP workers in linked worktrees (#1522)."""
+    check_id = "environment.antigravity_sandbox"
+    reasons: list[str] = []
+    if isinstance(settings, dict):
+        if _antigravity_sandbox_enabled(settings):
+            reasons.append("включена терминальная песочница (enableTerminalSandbox/agentMode)")
+        if settings.get("allowNonWorkspaceAccess") is not True:
+            reasons.append("allowNonWorkspaceAccess не установлен в true")
+        if not reasons:
+            return CheckResult(
+                id=check_id,
+                group="environment",
+                status="ok",
+                message=(
+                    "Antigravity CLI: настройки совместимы с внешними воркерами в linked "
+                    f"worktree (терминальная песочница отключена, allowNonWorkspaceAccess=true) ({path})"
+                ),
+            )
+        message = (
+            "Antigravity CLI: настройки блокируют запись внешних воркеров из linked "
+            f"worktree ({'; '.join(reasons)}) ({path})"
+        )
+    else:
+        message = (
+            f"Antigravity CLI: {settings} ({path}); без настроек внешние воркеры в "
+            "linked worktree могут не пройти write-probe"
+        )
+    snippet = json.dumps(
+        {
+            "allowNonWorkspaceAccess": True,
+            "enableTerminalSandbox": False,
+            "trustedWorkspaces": [str(repo.resolve())],
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+    return CheckResult(
+        id=check_id,
+        group="environment",
+        status="warn",
+        message=message,
+        fix=Fix(
+            text=(
+                f"в {path} отключите терминальную песочницу и разрешите доступ вне рабочей "
+                f"директории, сохранив остальные поля:\n{snippet}\n"
+                "Без этого `antigravity_worker.py` в linked worktree падает на "
+                "`worker_write_probe.py` (`exit_code=127` или `Errno 30: Read-only file system` "
+                "для `.harness/.sandboxes/scratch/inbox` и `.git`). Если используется "
+                "изолированный профиль-обёртка (например, `agywork` с отдельным `HOME`), "
+                "обновите `settings.json` этого профиля (и при проверке задайте "
+                "`ANTIGRAVITY_CLI_HOME=<home-профиля>`), затем повторите `harness health`."
+            )
+        ),
+    )
 
 
 def _antigravity_write_rules(settings: JsonObject) -> list[str]:
@@ -326,11 +420,12 @@ def _antigravity_write_rules(settings: JsonObject) -> list[str]:
 
 def check_antigravity_sandbox(context: HealthContext) -> CheckResult:
     """Check Antigravity CLI's terminal sandbox settings in `~/.gemini/antigravity-cli/settings.json`."""
-    del context
     path = _antigravity_config_path()
     if shutil.which("agy") is None and not path.exists():
         return _uninstalled("antigravity")
     settings = _read_settings(path)
+    if _uses_external_antigravity_worker(context):
+        return _antigravity_external_worker_result(path, settings, context.repo)
     valid = isinstance(settings, dict) and _antigravity_sandbox_enabled(settings)
     return _result("antigravity", path, settings, valid=valid, snippet=_ANTIGRAVITY_SNIPPET)
 

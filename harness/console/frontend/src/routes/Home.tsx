@@ -21,9 +21,18 @@ export function Home() {
   const { t } = useI18n();
   const { state, client, replies, events, recentEvents, snapshotAt, repliedAt: checkedAt } = useConsole();
   const [online, setOnline] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const firstEvents = useRef(events);
   const snapshot = state.snapshot;
   const activity = useAgedActivity(state.activity, snapshotAt);
+
+  useEffect(() => {
+    setRefreshing(false);
+  }, [replies]);
+
+  useEffect(() => {
+    if (state.status !== "connected") setRefreshing(false);
+  }, [state.status]);
 
   // Offline mode re-reads Home 15 s after each reply; online refreshes only on request.
   useEffect(() => {
@@ -65,8 +74,11 @@ export function Home() {
             areas={snapshot?.areas ?? []}
             online={online}
             onMode={switchMode}
-            onRefresh={() => client.requestHome({ force: true, online })}
+            onRefresh={() => {
+              if (client.requestHome({ force: true, online })) setRefreshing(true);
+            }}
             canRefresh={state.status === "connected"}
+            refreshing={refreshing}
             checkedAt={checkedAt}
           />
           <ContextCard snapshot={snapshot} activity={activity} />

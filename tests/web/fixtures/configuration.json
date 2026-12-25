@@ -87,6 +87,87 @@
   },
   "orchestration_installed": true,
   "schema_installed": true,
+  "standards": {
+    "document": {
+      "context_package": {
+        "max_tokens": 4000
+      },
+      "custom_technologies": [],
+      "languages": [
+        "any"
+      ],
+      "rag": {
+        "enabled": false,
+        "max_tokens": 4000,
+        "min_similarity": 0.0,
+        "top_k": 5,
+        "vector": false
+      },
+      "scale_profile": "core",
+      "technologies": []
+    },
+    "exists": false,
+    "index_exists": false,
+    "path": ".harness/standards.json",
+    "problems": [],
+    "schema": {
+      "architectures": [
+        "monolith",
+        "modular-monolith",
+        "microservices"
+      ],
+      "custom_technology_pattern": "[a-z0-9][a-z0-9_-]*",
+      "languages": [
+        "any",
+        "python",
+        "csharp"
+      ],
+      "scale_profiles": [
+        "core",
+        "production",
+        "highload"
+      ],
+      "technologies": [
+        "postgresql",
+        "mssql",
+        "mongodb",
+        "opensearch",
+        "redis",
+        "rabbitmq",
+        "kafka",
+        "s3",
+        "grpc",
+        "websocket",
+        "keycloak",
+        "docker",
+        "kubernetes",
+        "helm",
+        "argocd",
+        "lgtm",
+        "k6",
+        "nginx",
+        "mysql",
+        "sqlite",
+        "cassandra",
+        "clickhouse",
+        "nats-jetstream",
+        "flink",
+        "dynamodb",
+        "qdrant",
+        "pgvector",
+        "envoy",
+        "opentelemetry",
+        "prometheus",
+        "terraform",
+        "hls",
+        "pgbouncer",
+        "loki",
+        "locust",
+        "tls"
+      ]
+    },
+    "sha256": ""
+  },
   "store_root": "/work/project/.harness/config_versions",
   "transaction_pending": false,
   "wizard": [
@@ -103,6 +184,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Политика согласования",
+      "maximum": null,
       "minimum": null,
       "path": [
         "approval_policy"
@@ -121,6 +203,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Проверка согласования человеком",
+      "maximum": null,
       "minimum": null,
       "path": [
         "human_approval_gate"
@@ -136,6 +219,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Одновременных batch",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "concurrency_budget"
@@ -146,11 +230,12 @@
     {
       "choices": [],
       "default": false,
-      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, developer, conflict-resolver, rebaser, database-migrations, messaging-integration и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
+      "description": "Цель: гарантия целостности рабочего окружения. За что отвечает: требование от воркеров аттестации (подтверждения корректности Git-worktree, ветки и коммита) перед отправкой отчёта. Для architect, diagnostician, developer, conflict-resolver, rebaser, database-migrations, messaging-integration и code-review аттестация обязательна независимо от настройки. Варианты: true (проверка для всех ролей), false (проверка только для перечисленных ролей, по умолчанию).",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
       "label": "Аттестация всех воркеров",
+      "maximum": null,
       "minimum": null,
       "path": [
         "worker_attestation_required"
@@ -171,6 +256,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Минимальная серьёзность для повтора",
+      "maximum": null,
       "minimum": null,
       "path": [
         "auto_retry_min_severity"
@@ -186,6 +272,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Повторов разработчика",
+      "maximum": null,
       "minimum": 0,
       "path": [
         "retry_policy",
@@ -202,6 +289,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Инфраструктурные повторы",
+      "maximum": null,
       "minimum": null,
       "path": [
         "infrastructure_retry_policy",
@@ -218,6 +306,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "Инфраструктурных повторов до остановки",
+      "maximum": null,
       "minimum": 0,
       "path": [
         "attention_policy",
@@ -237,6 +326,7 @@
       "group": "project",
       "item_type": null,
       "label": "Язык отчётов",
+      "maximum": null,
       "minimum": null,
       "path": [
         "language"
@@ -252,6 +342,7 @@
       "group": "project",
       "item_type": null,
       "label": "Базовая ветка",
+      "maximum": null,
       "minimum": null,
       "path": [
         "base_branch"
@@ -270,6 +361,7 @@
       "group": "qa",
       "item_type": null,
       "label": "Оболочка qa-gate",
+      "maximum": null,
       "minimum": null,
       "path": [
         "shell"
@@ -285,6 +377,7 @@
       "group": "qa",
       "item_type": null,
       "label": "Аренда QA lane, с",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -301,6 +394,7 @@
       "group": "dispatch",
       "item_type": null,
       "label": "Ожидание dispatch, с",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -317,6 +411,7 @@
       "group": "dispatch",
       "item_type": null,
       "label": "Интервал опроса dispatch, с",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -333,6 +428,7 @@
       "group": "dispatch",
       "item_type": null,
       "label": "Молчание воркера до зависания, с",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "attention_policy",
@@ -349,6 +445,7 @@
       "group": "dispatch",
       "item_type": null,
       "label": "Интервал heartbeat, с",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "attention_policy",
@@ -365,6 +462,7 @@
       "group": "hooks",
       "item_type": null,
       "label": "Шаблон имени ветки",
+      "maximum": null,
       "minimum": null,
       "path": [
         "branch_pattern"
@@ -374,12 +472,81 @@
     },
     {
       "choices": [],
+      "default": true,
+      "description": "Enable local hybrid RAG search over engineering standards.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: включён",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "standards_rag",
+        "enabled"
+      ],
+      "recommendation": null,
+      "type": "boolean"
+    },
+    {
+      "choices": [],
+      "default": 5,
+      "description": "Maximum number of standards chunks returned per search query.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: top_k",
+      "maximum": null,
+      "minimum": 1,
+      "path": [
+        "standards_rag",
+        "top_k"
+      ],
+      "recommendation": null,
+      "type": "integer"
+    },
+    {
+      "choices": [],
+      "default": 0.75,
+      "description": "Minimum Recall@5 threshold for standards RAG evaluation.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: минимум Recall@5",
+      "maximum": 1,
+      "minimum": 0,
+      "path": [
+        "standards_rag",
+        "min_recall_at_5"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
+      "default": 0.5,
+      "description": "Maximum allowed noise ratio for standards RAG evaluation.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "Standards RAG: максимум шума",
+      "maximum": 1,
+      "minimum": 0,
+      "path": [
+        "standards_rag",
+        "max_noise_ratio"
+      ],
+      "recommendation": null,
+      "type": "number"
+    },
+    {
+      "choices": [],
       "default": null,
       "description": "",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
       "label": "defaults",
+      "maximum": null,
       "minimum": null,
       "path": [
         "access_policy",
@@ -396,6 +563,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "roles",
+      "maximum": null,
       "minimum": null,
       "path": [
         "access_policy",
@@ -412,6 +580,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "operations",
+      "maximum": null,
       "minimum": null,
       "path": [
         "access_policy",
@@ -428,6 +597,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "provider_profiles",
+      "maximum": null,
       "minimum": null,
       "path": [
         "provider_profiles"
@@ -443,6 +613,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "assignment_plans",
+      "maximum": null,
       "minimum": null,
       "path": [
         "assignment_plans"
@@ -458,6 +629,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "backend_zones",
+      "maximum": null,
       "minimum": null,
       "path": [
         "backend_zones"
@@ -473,6 +645,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "verification_commands",
+      "maximum": null,
       "minimum": null,
       "path": [
         "verification_commands"
@@ -488,6 +661,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "developer_verification_commands",
+      "maximum": null,
       "minimum": null,
       "path": [
         "developer_verification_commands"
@@ -503,6 +677,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "workflow_overlays",
+      "maximum": null,
       "minimum": null,
       "path": [
         "workflow_overlays"
@@ -518,6 +693,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "pre_qa_commands",
+      "maximum": null,
       "minimum": null,
       "path": [
         "pre_qa_commands"
@@ -533,6 +709,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "qa_preparation",
+      "maximum": null,
       "minimum": null,
       "path": [
         "qa_preparation"
@@ -548,6 +725,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "qa_environment_probes",
+      "maximum": null,
       "minimum": null,
       "path": [
         "qa_environment_probes"
@@ -563,6 +741,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "qa_project_file_checks",
+      "maximum": null,
       "minimum": null,
       "path": [
         "qa_project_file_checks"
@@ -578,6 +757,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "review_verification_commands",
+      "maximum": null,
       "minimum": null,
       "path": [
         "review_verification_commands"
@@ -593,6 +773,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "verification_profiles",
+      "maximum": null,
       "minimum": null,
       "path": [
         "verification_profiles"
@@ -608,6 +789,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "lint",
+      "maximum": null,
       "minimum": null,
       "path": [
         "retry_verification",
@@ -624,6 +806,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "test_command",
+      "maximum": null,
       "minimum": null,
       "path": [
         "retry_verification",
@@ -640,6 +823,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_related_tests",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "verification_plan_policy",
@@ -651,11 +835,12 @@
     {
       "choices": [],
       "default": false,
-      "description": "Выключатель выбора тестов по diff тикета (ADR 0023). При true и цели integration/* планы developer-retry, code-review и qa выбирают ровно тесты diff base..candidate (selection ticket-diff) и никогда не расширяются до full. Первый developer получает такой же план по ожидаемому diff: base..snapshot плюс expected_files из batch preflight. Команды этих brief выводятся из плана; стадия pytest без тестов команды не получает, а not_run_stages называет причину no-tests-in-diff. При false или цели в ветку по умолчанию планы и команды прежние. Замораживается в batch вместе с политикой.",
+      "description": "Выключатель выбора тестов по diff тикета (ADR 0023). При true и цели integration/* планы developer-retry, code-review и qa выбирают ровно тесты diff base..candidate (selection ticket-diff) и никогда не расширяются до full. Первый developer получает такой же план по ожидаемому diff: base..snapshot плюс expected_files из batch preflight. Команды этих brief выводятся из плана; стадия pytest без тестов команды не получает, а not_run_stages называет причину no-tests-in-diff. При false или цели в ветку по умолчанию планы и команды прежние. Флаг не влияет на выбор ticket-impact плана QA batch bugfix. Замораживается в batch вместе с политикой.",
       "file": "orchestration.json",
       "group": "orchestrator",
       "item_type": null,
       "label": "ticket_diff_selection",
+      "maximum": null,
       "minimum": null,
       "path": [
         "verification_plan_policy",
@@ -672,6 +857,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "stages",
+      "maximum": null,
       "minimum": null,
       "path": [
         "verification_plan_policy",
@@ -688,6 +874,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "test_path_patterns",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_path_patterns"
@@ -703,6 +890,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "low_risk_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "low_risk_paths"
@@ -718,6 +906,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "low_risk_zones",
+      "maximum": null,
       "minimum": null,
       "path": [
         "low_risk_zones"
@@ -733,6 +922,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "agent_to_agent_language",
+      "maximum": null,
       "minimum": null,
       "path": [
         "communication_policy",
@@ -749,6 +939,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "coordinator_report_language",
+      "maximum": null,
       "minimum": null,
       "path": [
         "communication_policy",
@@ -765,6 +956,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "context_limit",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "adaptive_continuation_policy",
@@ -781,6 +973,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "tdd_cycle_count",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "adaptive_continuation_policy",
@@ -797,6 +990,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "failure_log_bytes",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "adaptive_continuation_policy",
@@ -813,6 +1007,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "context_warn_ratio",
+      "maximum": 1,
       "minimum": null,
       "path": [
         "adaptive_continuation_policy",
@@ -829,6 +1024,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "modes",
+      "maximum": null,
       "minimum": null,
       "path": [
         "tool_policy",
@@ -845,6 +1041,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "roles",
+      "maximum": null,
       "minimum": null,
       "path": [
         "tool_policy",
@@ -861,6 +1058,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -877,6 +1075,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "context_window_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -893,6 +1092,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "reserved_prompt_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -909,6 +1109,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "symbol_graph_depth",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -925,6 +1126,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_related_tests",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -941,6 +1143,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "min_starting_files",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -957,6 +1160,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_starting_files",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -973,6 +1177,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "section_index_min_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "context_package_policy",
@@ -989,6 +1194,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_precedent_cards",
+      "maximum": null,
       "minimum": 0,
       "path": [
         "context_package_policy",
@@ -1005,6 +1211,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "precedent_cards_max_tokens",
+      "maximum": null,
       "minimum": 0,
       "path": [
         "context_package_policy",
@@ -1021,6 +1228,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "allow_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1037,6 +1245,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "deny_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1053,6 +1262,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "redact_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1069,6 +1279,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "redact_symbols",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1085,6 +1296,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "python_source_roots",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1101,6 +1313,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_files",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1117,6 +1330,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_file_bytes",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1133,6 +1347,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_path_length",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1149,6 +1364,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_symbol_length",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1165,6 +1381,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_signature_length",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1181,6 +1398,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "timeout_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1197,6 +1415,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1216,6 +1435,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "tier",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1235,6 +1455,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "min_tier",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1254,6 +1475,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "min_tier_by_role.architect",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1274,6 +1496,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "min_tier_by_role.developer",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1294,6 +1517,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "min_tier_by_role.code-review",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1311,6 +1535,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "parser_bundle_registry_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1327,6 +1552,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "parser_bundle_timeout_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1343,6 +1569,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "parser_bundle_max_output_bytes",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "repo_map_policy",
@@ -1359,6 +1586,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "build_config_globs",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1375,6 +1603,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "capabilities_globs",
+      "maximum": null,
       "minimum": null,
       "path": [
         "repo_map_policy",
@@ -1391,6 +1620,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_continuations",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "continuation_policy",
@@ -1407,6 +1637,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_rate_limit_resumes",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "continuation_policy",
@@ -1423,6 +1654,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "worker_startup_timeout_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -1439,6 +1671,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "rate_limit_retry_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -1455,6 +1688,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "worker_execution_timeout_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -1471,6 +1705,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "stop_grace_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -1487,6 +1722,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "qa_command_timeout_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "execution_policy",
@@ -1503,6 +1739,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "retry_queue_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "attention_policy",
@@ -1519,6 +1756,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "lease_ttl_seconds",
+      "maximum": 86400,
       "minimum": 1,
       "path": [
         "lease_ttl_seconds"
@@ -1534,6 +1772,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "approval_ttl_seconds",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "approval_ttl_seconds"
@@ -1549,6 +1788,7 @@
       "group": "orchestrator",
       "item_type": "string",
       "label": "extensions",
+      "maximum": null,
       "minimum": null,
       "path": [
         "extensions"
@@ -1564,6 +1804,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "require_estimates",
+      "maximum": null,
       "minimum": null,
       "path": [
         "preflight_policy",
@@ -1580,6 +1821,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_definition_of_done_items",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1596,6 +1838,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_dependencies",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1612,6 +1855,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_expected_files",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1628,6 +1872,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_expected_services",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1644,6 +1889,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_expected_changed_lines",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1660,6 +1906,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "max_expected_context_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1676,6 +1923,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "estimated_tokens_per_changed_line",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1692,6 +1940,7 @@
       "group": "orchestrator",
       "item_type": null,
       "label": "estimated_tokens_per_file",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "preflight_policy",
@@ -1708,6 +1957,7 @@
       "group": "project",
       "item_type": "string",
       "label": "qa_gate_commands",
+      "maximum": null,
       "minimum": null,
       "path": [
         "qa_gate_commands"
@@ -1723,6 +1973,7 @@
       "group": "project",
       "item_type": "string",
       "label": "pr_checklist",
+      "maximum": null,
       "minimum": null,
       "path": [
         "pr_checklist"
@@ -1742,6 +1993,7 @@
       "group": "project",
       "item_type": null,
       "label": "type",
+      "maximum": null,
       "minimum": null,
       "path": [
         "tracker",
@@ -1758,6 +2010,7 @@
       "group": "project",
       "item_type": null,
       "label": "host",
+      "maximum": null,
       "minimum": null,
       "path": [
         "tracker",
@@ -1774,6 +2027,7 @@
       "group": "project",
       "item_type": null,
       "label": "project",
+      "maximum": null,
       "minimum": null,
       "path": [
         "tracker",
@@ -1790,6 +2044,7 @@
       "group": "project",
       "item_type": "string",
       "label": "ci_required_checks",
+      "maximum": null,
       "minimum": null,
       "path": [
         "ci_required_checks"
@@ -1805,6 +2060,7 @@
       "group": "project",
       "item_type": "string",
       "label": "test_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_paths"
@@ -1824,6 +2080,7 @@
       "group": "project",
       "item_type": null,
       "label": "profile",
+      "maximum": null,
       "minimum": null,
       "path": [
         "hook_policy",
@@ -1840,6 +2097,7 @@
       "group": "project",
       "item_type": null,
       "label": "escalations",
+      "maximum": null,
       "minimum": null,
       "path": [
         "hook_policy",
@@ -1856,6 +2114,7 @@
       "group": "project",
       "item_type": null,
       "label": "command",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1872,6 +2131,7 @@
       "group": "project",
       "item_type": "string",
       "label": "build.command",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1889,6 +2149,7 @@
       "group": "project",
       "item_type": "string",
       "label": "build.artifact_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1906,6 +2167,7 @@
       "group": "project",
       "item_type": null,
       "label": "database.engine",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1923,6 +2185,7 @@
       "group": "project",
       "item_type": "string",
       "label": "database.test_ids",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1940,6 +2203,7 @@
       "group": "project",
       "item_type": "string",
       "label": "database.command",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1957,6 +2221,7 @@
       "group": "project",
       "item_type": "string",
       "label": "database.ready_command",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_runner",
@@ -1974,6 +2239,7 @@
       "group": "project",
       "item_type": "integer",
       "label": "scale",
+      "maximum": null,
       "minimum": null,
       "path": [
         "story_points",
@@ -1990,6 +2256,7 @@
       "group": "project",
       "item_type": null,
       "label": "fast_threshold",
+      "maximum": null,
       "minimum": null,
       "path": [
         "story_points",
@@ -2006,6 +2273,7 @@
       "group": "project",
       "item_type": null,
       "label": "full_threshold",
+      "maximum": null,
       "minimum": null,
       "path": [
         "story_points",
@@ -2022,6 +2290,7 @@
       "group": "project",
       "item_type": null,
       "label": "gray_zone",
+      "maximum": null,
       "minimum": null,
       "path": [
         "story_points",
@@ -2038,6 +2307,7 @@
       "group": "project",
       "item_type": "number",
       "label": "hours",
+      "maximum": null,
       "minimum": null,
       "path": [
         "story_points",
@@ -2054,6 +2324,7 @@
       "group": "project",
       "item_type": null,
       "label": "enabled",
+      "maximum": null,
       "minimum": null,
       "path": [
         "memory",
@@ -2070,6 +2341,7 @@
       "group": "project",
       "item_type": "string",
       "label": "source_types",
+      "maximum": null,
       "minimum": null,
       "path": [
         "memory_policy",
@@ -2086,6 +2358,7 @@
       "group": "project",
       "item_type": "string",
       "label": "allow_paths",
+      "maximum": null,
       "minimum": null,
       "path": [
         "memory_policy",
@@ -2102,6 +2375,7 @@
       "group": "project",
       "item_type": "string",
       "label": "redact_rules",
+      "maximum": null,
       "minimum": null,
       "path": [
         "memory_policy",
@@ -2118,6 +2392,7 @@
       "group": "project",
       "item_type": null,
       "label": "min_similarity",
+      "maximum": 1,
       "minimum": 0,
       "path": [
         "memory_policy",
@@ -2134,6 +2409,7 @@
       "group": "project",
       "item_type": null,
       "label": "top_k",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "memory_policy",
@@ -2150,6 +2426,7 @@
       "group": "project",
       "item_type": null,
       "label": "max_tokens",
+      "maximum": null,
       "minimum": 1,
       "path": [
         "memory_policy",
@@ -2161,11 +2438,63 @@
     {
       "choices": [],
       "default": null,
+      "description": "Version files that share one SemVer version: VERSION, pyproject.toml, package.json, Cargo.toml, gradle.properties or *.csproj, as repository-relative paths. Setting it disables auto-detection.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": "string",
+      "label": "version_files",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "release",
+        "version_files"
+      ],
+      "recommendation": null,
+      "type": "array"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Repository-relative path of the Keep a Changelog file.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "changelog",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "release",
+        "changelog"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
+      "description": "Repository-relative directory of changelog fragments.",
+      "file": "project.json",
+      "group": "project",
+      "item_type": null,
+      "label": "fragments_dir",
+      "maximum": null,
+      "minimum": null,
+      "path": [
+        "release",
+        "fragments_dir"
+      ],
+      "recommendation": null,
+      "type": "string"
+    },
+    {
+      "choices": [],
+      "default": null,
       "description": "Selected runtime ID. An unavailable protected adapter gives an explicit refusal, never a runtime fallback.",
       "file": "project.json",
       "group": "project",
       "item_type": null,
       "label": "runtime",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_author",
@@ -2182,6 +2511,7 @@
       "group": "project",
       "item_type": null,
       "label": "model",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_author",
@@ -2207,6 +2537,7 @@
       "group": "project",
       "item_type": null,
       "label": "effort",
+      "maximum": null,
       "minimum": null,
       "path": [
         "test_author",

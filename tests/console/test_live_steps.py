@@ -168,6 +168,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "execution": None,
             "runtime": "",
             "commits": None,
+            "decision": None,
         },
         {
             "dispatch_id": "dispatch-d",
@@ -187,6 +188,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "execution": None,
             "runtime": "",
             "commits": None,
+            "decision": None,
         },
         {
             "dispatch_id": "dispatch-q",
@@ -206,6 +208,7 @@ def test_the_roster_comes_from_the_compact_view_with_status_states_winning() -> 
             "execution": None,
             "runtime": "",
             "commits": None,
+            "decision": None,
         },
     ]
     assert roster_from_view(None) == ()
@@ -904,3 +907,124 @@ def test_an_unavailable_ledger_leaves_the_count_unknown_and_asks_again() -> None
 
     assert {entry.commits for entry in first} == {None}
     assert asked == ["batch-1", "batch-1"]
+
+
+def test_steps_subscribe_logs_redacted_exception_details_on_collect_failed(
+    caplog: object,
+) -> None:
+    import json
+    import logging
+
+    import pytest
+
+    from harness.console.backend.api.protocol.steps import replies
+
+    assert isinstance(caplog, pytest.LogCaptureFixture)
+
+    class FailingFeed:
+        async def subscribe(self) -> AsyncGenerator[RosterItem | StepsItem, None]:
+            if False:
+                yield  # pragma: no cover
+            raise RuntimeError("boom token=super-secret-value")
+
+    async def _run() -> dict[str, object]:
+        stream = replies(
+            json.dumps({"id": "req-42", "type": "steps.subscribe"}),
+            cast(LiveSteps, FailingFeed()),
+        )
+        try:
+            return cast(dict[str, object], json.loads(await anext(stream)))
+        finally:
+            await stream.aclose()
+
+    with caplog.at_level(
+        logging.ERROR, logger="harness.console.backend.api.protocol.steps"
+    ):
+        reply = asyncio.run(_run())
+
+    assert reply["ok"] is False
+    assert reply["error"] == {
+        "code": "collect_failed",
+        "message": "RuntimeError",
+    }
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert "req-42" in message
+    assert "RuntimeError" in message
+    assert "super-secret-value" not in message
+    assert "<redacted>" in message
+
+
+def test_direct_runs_merge_without_ledger_enrichment() -> None:
+    direct = RosterDispatch(
+        dispatch_id="fast-1",
+        batch_id="should-be-cleared",
+        ticket="#1616",
+        role="developer",
+        state="working",
+        batch_state="active",
+        batch_deletable=True,
+        branch="feature/issue-1616",
+        runtime="antigravity",
+        purpose="fast-implement",
+        silent=False,
+        last_event_at=NOW,
+    )
+    enriched: list[str] = []
+
+    async def _direct_runs() -> tuple[RosterDispatch, ...]:
+        return (direct,)
+
+    async def _timing(dispatch_id: str) -> DispatchTiming | None:
+        enriched.append(dispatch_id)
+        return None
+
+    async def _run() -> RosterItem:
+        feed = LiveSteps(
+            Journal({"store": "file", "batches": {}, "dispatch_states": {}, "qa_outcomes": {}, "qa_attempts": {}}, []),
+            Workers({}),
+            now=lambda: NOW,
+            live_states=LIVE,
+            timing=_timing,
+            direct_runs=_direct_runs,
+        )
+        stream = feed.subscribe()
+        try:
+            item = await anext(stream)
+            assert isinstance(item, RosterItem)
+            return item
+        finally:
+            await stream.aclose()
+
+    roster = asyncio.run(_run())
+    assert len(roster.dispatches) == 1
+    entry = roster.dispatches[0]
+    assert entry.dispatch_id == "fast-1"
+    assert entry.purpose == "fast-implement"
+    assert entry.batch_id == ""
+    assert entry.batch_state == ""
+    assert entry.batch_deletable is False
+    assert enriched == []
+
+
+def test_roster_from_view_carries_recorded_dispatch_decisions() -> None:
+    view = {
+        "batches": {
+            "batch-1": {
+                "ticket": "#1615",
+                "state": "active",
+                "dispatches": [
+                    ["d-arch", "architect", "reported"],
+                    ["d-dev", "developer", "reported"],
+                ],
+                "dispatch_decisions": {"d-arch": "accept"},
+                "decisions": 1,
+            }
+        },
+        "dispatch_states": {},
+    }
+    roster = roster_from_view(view)
+    assert [(entry.dispatch_id, entry.decision) for entry in roster] == [
+        ("d-arch", "accept"),
+        ("d-dev", None),
+    ]
