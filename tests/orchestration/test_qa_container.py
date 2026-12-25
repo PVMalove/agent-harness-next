@@ -27,7 +27,11 @@ from harness.orchestration import qa_lane
 from harness.orchestration.core.utils import CoordinatorError
 from harness.orchestration.ledger import ledger_ops
 from harness.orchestration.ledger.ledger_ops import LedgerBusyError
-from harness.orchestration.qa_execution import executable_check, gate_executables, with_executable_checks
+from harness.orchestration.qa_execution import (
+    executable_check,
+    gate_executables,
+    with_executable_checks,
+)
 from harness.orchestration.workflow import qa_integration
 from tests.orchestration import test_coordinator as coordinator_tests
 from tests.orchestration.fake_clock import FakeClock
@@ -590,7 +594,9 @@ def test_an_selinux_permission_denied_command_blocks_the_report_as_tooling_witho
     assert (lane["lease"], lane["queue"]) == (None, [])
 
 
-def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparation() -> None:
+def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparation() -> (
+    None
+):
     commands: list[str | list[str]] = [
         "make lint",
         "RUSTFLAGS=-Dwarnings env CARGO_TERM_COLOR=never cargo test --locked",
@@ -602,7 +608,10 @@ def test_the_gate_executables_are_bare_names_once_and_checked_after_the_preparat
 
     assert gate_executables(commands) == [
         ("make", "make lint"),
-        ("cargo", "RUSTFLAGS=-Dwarnings env CARGO_TERM_COLOR=never cargo test --locked"),
+        (
+            "cargo",
+            "RUSTFLAGS=-Dwarnings env CARGO_TERM_COLOR=never cargo test --locked",
+        ),
     ]
     policy: JsonObject = {
         "enabled": False,
@@ -662,7 +671,9 @@ def test_a_missing_gate_executable_without_project_file_checks_blocks_the_report
     # Without project-file checks a failed probe proves no environment cause: the pinned
     # `command -v cargo` check still stops QA before any gate command, but as a blocked report.
     repo = qa(
-        preparation=PREPARATION, file_checks=False, gate=["make lint", "cargo test --locked"]
+        preparation=PREPARATION,
+        file_checks=False,
+        gate=["make lint", "cargo test --locked"],
     )
     repo.engine.script("preparation-3", stderr="no cargo\n", exit_code=1)
     repo.engine.script("environment-probe-3", stderr="no cargo\n", exit_code=1)
@@ -690,7 +701,10 @@ def test_a_missing_gate_executable_without_project_file_checks_blocks_the_report
     assert failed == [("preparation", check, 1), ("environment-probe", check, 1)]
     assert f"environment-probe-failed:{check}" in qa_stages["diagnosis"]["signals"]
     # No environment cause is confirmed: triage, no new attempt and no image remedy.
-    assert report["blockers"]["details"] == "coordinator triage required; no automatic retry"
+    assert (
+        report["blockers"]["details"]
+        == "coordinator triage required; no automatic retry"
+    )
     assert repo.attempts() == []
 
 

@@ -260,6 +260,19 @@ def _stop_to_resume(batch: JsonObject) -> JsonObject | None:
     return None if batch.get("manual_recovery") else batch.get("auto_stop")
 
 
+def autopilot_breaker_evidence(batch: JsonObject) -> JsonObject | None:
+    """Return recorded ``auto_pilot`` breaker provenance preserved across human recovery."""
+    breaker = batch.get("autopilot_breaker")
+    if isinstance(breaker, dict):
+        return dict(breaker)
+    stop = batch.get("auto_stop")
+    if isinstance(stop, dict) and isinstance(stop.get("evidence"), dict):
+        inner = stop["evidence"].get("breaker")
+        if isinstance(inner, str) and inner:
+            return {"breaker": inner, "stop": dict(stop)}
+    return None
+
+
 STOPPED_STATES = frozenset({"paused", "blocked", "failed"})
 
 
@@ -502,7 +515,12 @@ def _record_resumed_batch(args: argparse.Namespace) -> JsonObject:
                 remedy="use batch rewind to select an earlier gate with a fresh human approval; "
                 + PRESERVED_REWIND_REMEDY,
             )
-        evidence.update(approval.resume_evidence(args, core_config._config(repo), batch))
+        evidence.update(
+            approval.resume_evidence(args, core_config._config(repo), batch)
+        )
+        breaker = autopilot_breaker_evidence(batch)
+        if breaker is not None:
+            evidence["autopilot_breaker"] = breaker
         batch["state"] = "awaiting-approval"
         batch["manual_recovery"] = True
         evidence["dispatch_count"] = len(batch.get("dispatches", []))
@@ -819,7 +837,9 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
         batch["next_action"] = target
         batch.pop("required_next_role", None)
         batch.pop("environmental_restart", None)
-        evidence.update(approval.resume_evidence(args, core_config._config(repo), batch))
+        evidence.update(
+            approval.resume_evidence(args, core_config._config(repo), batch)
+        )
         batch["manual_recovery"] = True
         if target_rank <= CANDIDATE_INVALIDATING_RANK and candidate:
             batch["rewind_writer_pending"] = True

@@ -31,14 +31,18 @@ def test_the_facts_round_trip_through_their_payload() -> None:
     sut = UpdateHarnessFacts(STATE, "1.0.1", DRIFT)
 
     assert UpdateHarnessFacts.from_payload(sut.to_payload()) == sut
-    bare = UpdateHarnessFacts(HarnessState(False, "", (), 0, 0, "", False), "1.0.1", None)
+    bare = UpdateHarnessFacts(
+        HarnessState(False, "", (), 0, 0, "", False), "1.0.1", None
+    )
     assert UpdateHarnessFacts.from_payload(bare.to_payload()) == bare
 
 
 STORE = StoreFacts("file-ledger", 3, "generation-1", 12)
 
 
-def test_the_store_facts_and_the_target_schema_round_trip_through_their_payload() -> None:
+def test_the_store_facts_and_the_target_schema_round_trip_through_their_payload() -> (
+    None
+):
     sut = UpdateHarnessFacts(STATE, "1.0.1", DRIFT, store=STORE, store_target_schema=4)
 
     payload = sut.to_payload()
@@ -66,7 +70,9 @@ def test_the_store_facts_and_the_target_schema_round_trip_through_their_payload(
         {"store_target_schema": True},
     ],
 )
-def test_store_fields_off_the_schema_are_a_value_error(change: dict[str, object]) -> None:
+def test_store_fields_off_the_schema_are_a_value_error(
+    change: dict[str, object],
+) -> None:
     payload = {**UpdateHarnessFacts(STATE, "1", None, STORE, 4).to_payload(), **change}
 
     with pytest.raises(ValueError):
@@ -165,7 +171,10 @@ def test_the_diff_stats_round_trip_through_their_payload() -> None:
     ],
 )
 def test_diff_stats_off_the_schema_are_a_value_error(stats: object) -> None:
-    payload = {**UpdateHarnessFacts(STATE, "1", DRIFT).to_payload(), "diff_stats": stats}
+    payload = {
+        **UpdateHarnessFacts(STATE, "1", DRIFT).to_payload(),
+        "diff_stats": stats,
+    }
 
     with pytest.raises(ValueError):
         UpdateHarnessFacts.from_payload(payload)

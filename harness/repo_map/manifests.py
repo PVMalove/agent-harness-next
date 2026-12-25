@@ -68,7 +68,10 @@ def _package_targets(base: str, document: Mapping[str, object]) -> Iterator[str]
     """Корни crate пакета: `[lib].path` или `src/lib.rs`, `[[bin]].path` и `src/main.rs`."""
     library = document.get("lib")
     library_path = library.get("path") if isinstance(library, dict) else None
-    targets = [library_path if isinstance(library_path, str) else "src/lib.rs", "src/main.rs"]
+    targets = [
+        library_path if isinstance(library_path, str) else "src/lib.rs",
+        "src/main.rs",
+    ]
     binaries = document.get("bin")
     if isinstance(binaries, list):
         targets += [
@@ -88,7 +91,9 @@ def cargo_manifest_edges(manifests: Mapping[str, bytes], paths: set[str]) -> set
     Учитываются только цели из `paths`; манифест, который не декодируется или не разбирается как
     TOML, рёбер не даёт и не прерывает построение карты.
     """
-    known_manifests = {path for path in paths if posixpath.basename(path) == MANIFEST_NAME}
+    known_manifests = {
+        path for path in paths if posixpath.basename(path) == MANIFEST_NAME
+    }
     edges: set[Edge] = set()
     for source, content in sorted(manifests.items()):
         try:

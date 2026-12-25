@@ -41,6 +41,7 @@ from harness.orchestration.core.workspace import (
 )
 from harness.orchestration.ledger.ledger_ops import _load_context_package
 
+
 class _HistoryHelpers(Protocol):
     def _dispatch_fields_accepted(self, keys: frozenset[str]) -> bool: ...
     def _validate_carried_section(self, dispatch: JsonObject) -> None: ...
@@ -317,7 +318,8 @@ def _validate_identity_and_context_package(
     if "transition" in dispatch:
         if "writer_role" in batch and (
             dispatch["transition"].get("writer_role") != batch["writer_role"]
-            or dispatch["transition"].get("allowed_paths") not in historical_scopes(batch)
+            or dispatch["transition"].get("allowed_paths")
+            not in historical_scopes(batch)
         ):
             raise CoordinatorError(
                 "dispatch approval does not match its planned writer and scope",
@@ -414,18 +416,16 @@ def _validate_batch_parity_and_assignment(
         not isinstance(design, dict)
         or not core_design <= set(design) <= core_design | {"red_test", "root_cause"}
         or not all(isinstance(design[key], str) and design[key] for key in core_design)
-        or not all(
-            isinstance(design[key], dict) for key in set(design) - core_design
-        )
+        or not all(isinstance(design[key], dict) for key in set(design) - core_design)
     ):
         raise CoordinatorError(
             "dispatch record accepted_design is malformed",
             remedy="the dispatch record accepted_design is malformed -- "
             + INTERNAL_INVARIANT_REMEDY,
         )
-    if "allowed_paths" in dispatch and dispatch["allowed_paths"] not in historical_scopes(
-        batch
-    ):
+    if "allowed_paths" in dispatch and dispatch[
+        "allowed_paths"
+    ] not in historical_scopes(batch):
         raise CoordinatorError(
             "dispatch record allowed paths do not match the batch scope",
             remedy="the dispatch record allowed_paths do not match the batch scope -- "
@@ -479,7 +479,9 @@ def _validate_candidate_and_risk_binding(
             )
         history_mod._accepted_qa_for_candidate(root, batch, candidate)
     if dispatch["role"] == "verification":
-        if candidate != history_mod._latest_registered_verification_candidate(repo, batch):
+        if candidate != history_mod._latest_registered_verification_candidate(
+            repo, batch
+        ):
             raise CoordinatorError(
                 "verification dispatch must pin the latest registered candidate",
                 remedy="pin the candidate_commit recorded by the infrastructure retry decision",

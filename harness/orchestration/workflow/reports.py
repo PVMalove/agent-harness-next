@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import math
 import re
 import uuid
@@ -26,6 +27,11 @@ from harness.orchestration.core import config as core_config
 from harness.orchestration.core import utils
 from harness.orchestration.core.check_results import parse_check_result
 from harness.orchestration.core.developer_skill import developer_skill
+from harness.orchestration.core.logging_context import (
+    extract_enrich_fields,
+    log_context,
+    log_guard_event,
+)
 from harness.orchestration.core.report_evidence import evidence_text, validate_evidence
 from harness.orchestration.core.config import (
     _adaptive_continuation_policy,
@@ -163,6 +169,9 @@ from harness.orchestration.workflow.risk import (
     _risk_triggers,
     _validate_trigger_names,
 )
+
+_logger = logging.getLogger(__name__)
+_SOURCE_CONTEXT = "harness.orchestration.workflow.reports"
 
 # The one write role whose change outside write_paths is a warning, not a rejection (issue #633).
 SCOPE_WARNING_ROLE = "developer"
@@ -1771,7 +1780,7 @@ def scope_extension_paths(report: JsonObject) -> list[str]:
         or not _non_empty(extension.get("reason"))
     ):
         raise CoordinatorError(
-            "completion report scope_extension must be {\"paths\": [...], \"reason\": \"...\"} "
+            'completion report scope_extension must be {"paths": [...], "reason": "..."} '
             "with a non-empty reason",
             remedy="report scope_extension as an object with a list of repository-relative "
             "paths or globs and the reason the work needs them",
@@ -1797,9 +1806,7 @@ def _validate_context_seeds(
         return
 
     def refuse(message: str, hint: str) -> CoordinatorError:
-        return CoordinatorError(
-            f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID
-        )
+        return CoordinatorError(f"{message}; {hint}", fmea=FmeaId.REPORT_SCHEMA_INVALID)
 
     if dispatch.get("role") not in PLANNING_ROLES:
         raise refuse(
@@ -1813,7 +1820,7 @@ def _validate_context_seeds(
         or not _non_empty(seeds.get("reason"))
     ):
         raise refuse(
-            "completion report context_seeds must be {\"paths\": [...], \"reason\": \"...\"} "
+            'completion report context_seeds must be {"paths": [...], "reason": "..."} '
             "with a non-empty reason",
             "report context_seeds as an object with a list of tracked file paths and the "
             "reason the developer needs them",
@@ -1883,6 +1890,39 @@ def _validate_report(
     """Validate report shape and its proof through the candidate's history module.
 
     ``allowed_paths`` is the batch scope, for a brief recorded before briefs named it."""
+    with log_context(**extract_enrich_fields(dispatch)):
+        try:
+            _validate_report_inner(
+                report,
+                dispatch,
+                role,
+                repo=repo,
+                base_commit=base_commit,
+                history=history,
+                allowed_paths=allowed_paths,
+            )
+        except CoordinatorError as exc:
+            log_guard_event(
+                _logger,
+                "report.validation_failed",
+                "completion report validation failed: %s",
+                exc.message,
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+            )
+            raise
+
+
+def _validate_report_inner(
+    report: JsonObject,
+    dispatch: JsonObject,
+    role: JsonObject,
+    repo: Path | None = None,
+    base_commit: str | None = None,
+    *,
+    history: FixForwardHistory | None = None,
+    allowed_paths: object = None,
+) -> None:
     _reject_sensitive(report, "completion report")
     if (
         not REPORT_FIELDS <= set(report)
@@ -2446,10 +2486,14 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
             )
         status = _load_dispatch_status(root, dispatch["dispatch_id"])
         entry = _dispatch_entry(batch, dispatch["dispatch_id"])
-        if report_relay is not None and path != Path(
-            dispatch.get("report_staging_path")
-            or _agent_inbox(repo) / f"{dispatch['dispatch_id']}.json"
-        ).resolve():
+        if (
+            report_relay is not None
+            and path
+            != Path(
+                dispatch.get("report_staging_path")
+                or _agent_inbox(repo) / f"{dispatch['dispatch_id']}.json"
+            ).resolve()
+        ):
             raise CoordinatorError(
                 "relay file does not match the worker staging path",
                 remedy="use the exact report_staging_path from the immutable brief",
@@ -2498,7 +2542,23 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
                 remedy="attest the canonical Git worktree (dispatch self-report) before reporting",
             )
         role = pinned["role"]
-        _validate_report_in_batch(repo, root, batch, dispatch, report, role)
+        with log_context(**extract_enrich_fields(dispatch)):
+            _validate_report_in_batch(repo, root, batch, dispatch, report, role)
+            for check in report.get("checks_run", ()):
+                if (
+                    isinstance(check, dict)
+                    and parse_check_result(check.get("result")) == "fail"
+                ):
+                    log_guard_event(
+                        _logger,
+                        "report.check_failed",
+                        "reported check failed: %s",
+                        check.get("command"),
+                        level=logging.WARNING,
+                        source_context=_SOURCE_CONTEXT,
+                        command=check.get("command"),
+                        result="fail",
+                    )
         rebase_check = rebase.rebase_check(repo, report, dispatch)
         # Only a new report must carry its closure: one recorded earlier is decided as a gap.
         carried_items.require_closure(report, dispatch)
@@ -2539,10 +2599,7 @@ def submit_report(args: argparse.Namespace) -> JsonObject:
             }
         )
         return response
-    if (
-        dict(current_config) != dict(config)
-        or current_project != pinned["project"]
-    ):
+    if dict(current_config) != dict(config) or current_project != pinned["project"]:
         response.update(
             {
                 "transition_blocked": True,

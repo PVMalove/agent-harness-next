@@ -70,7 +70,9 @@ def test_record_hook_writes_the_marker_when_path_offers_only_python3(
     assert result.returncode == 0, result.stderr
     marker = checkout / ".claude" / ".qa-gate" / "passed"
     assert marker.is_file()
-    assert marker.read_text(encoding="utf-8").startswith(git(checkout, "rev-parse", "HEAD"))
+    assert marker.read_text(encoding="utf-8").startswith(
+        git(checkout, "rev-parse", "HEAD")
+    )
 
 
 @pytest.mark.parametrize(

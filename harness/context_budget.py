@@ -123,7 +123,11 @@ def _frontmatter(text: str) -> str:
 
 def _codex_hidden(skill_dir: Path) -> bool:
     try:
-        lines = (skill_dir / "agents" / "openai.yaml").read_text(encoding="utf-8").splitlines()
+        lines = (
+            (skill_dir / "agents" / "openai.yaml")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
     except (OSError, UnicodeDecodeError):
         return False
     in_policy = False
@@ -225,14 +229,18 @@ def _markdown_files(directory: Path) -> list[Path]:
     return sorted(path for path in directory.glob("*.md") if path.is_file())
 
 
-def _project_sources(repo: Path, start: StartContext) -> tuple[list[Source], list[Source]]:
+def _project_sources(
+    repo: Path, start: StartContext
+) -> tuple[list[Source], list[Source]]:
     """Источники ячейки без скиллов: (инструкции, импорты и правила; описания субагентов)."""
     head = _optional_file("instructions", repo, start.instructions)
     if head and start.expand_imports:
         head.extend(_imports(repo, repo / start.instructions))
     for path in _markdown_files(repo / start.rules_dir):
         try:
-            head.append(Source("rule", path.relative_to(repo).as_posix(), _file_tokens(path)))
+            head.append(
+                Source("rule", path.relative_to(repo).as_posix(), _file_tokens(path))
+            )
         except OSError:
             continue
     agents: list[Source] = []
@@ -257,11 +265,15 @@ def _installed_skills(repo: Path) -> list[str]:
     ]
 
 
-def _skill_sources(repo: Path, adapter: NativeAdapter, names: list[str]) -> list[Source]:
+def _skill_sources(
+    repo: Path, adapter: NativeAdapter, names: list[str]
+) -> list[Source]:
     sources: list[Source] = []
     for name in names:
         source = _skill_source(
-            adapter, repo / SKILLS_REL / name, (SKILLS_REL / name / "SKILL.md").as_posix()
+            adapter,
+            repo / SKILLS_REL / name,
+            (SKILLS_REL / name / "SKILL.md").as_posix(),
         )
         if source is not None:
             sources.append(source)
@@ -279,7 +291,11 @@ class _Config:
 
 
 def _positive(value: object) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else None
+    return (
+        value
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 1
+        else None
+    )
 
 
 def _config(repo: Path, orchestration_enabled: bool) -> _Config:
@@ -306,7 +322,9 @@ def _config(repo: Path, orchestration_enabled: bool) -> _Config:
         if isinstance(default, str):
             scopes.append(("worker.default", default))
         roles = worker.get("roles") or {}
-        scopes.extend((f"worker.roles.{role}", str(roles[role])) for role in sorted(roles))
+        scopes.extend(
+            (f"worker.roles.{role}", str(roles[role])) for role in sorted(roles)
+        )
     raw_budget = config.get("budget")
     budget: JsonObject = raw_budget if isinstance(raw_budget, dict) else {}
     raw_limits = budget.get("profiles")
@@ -316,7 +334,9 @@ def _config(repo: Path, orchestration_enabled: bool) -> _Config:
         profile_skills=profile_skills,
         total_budget=_positive(budget.get("total_tokens")),
         profile_budgets={
-            name: limit for name, limit in limits.items() if _positive(limit) is not None
+            name: limit
+            for name, limit in limits.items()
+            if _positive(limit) is not None
         },
         window=_positive(config.get("context_window_tokens")),
         problems=(),
@@ -347,7 +367,9 @@ def _outside(adapter: NativeAdapter, home: Path | None) -> Outside:
     return Outside(adapter.runtime, paths, tokens)
 
 
-def measure(repo: Path, *, orchestration_enabled: bool, home: Path | None) -> Measurement:
+def measure(
+    repo: Path, *, orchestration_enabled: bool, home: Path | None
+) -> Measurement:
     """Оценить стартовый контекст проекта `repo` по runtime и профилям; ничего не пишет."""
     repo = repo.resolve()
     config = _config(repo, orchestration_enabled)
@@ -368,7 +390,9 @@ def measure(repo: Path, *, orchestration_enabled: bool, home: Path | None) -> Me
             )
         )
         for scope, profile in config.scopes:
-            skills = _skill_sources(repo, adapter, config.profile_skills.get(profile, []))
+            skills = _skill_sources(
+                repo, adapter, config.profile_skills.get(profile, [])
+            )
             cells.append(
                 Cell(
                     adapter.runtime,

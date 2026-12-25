@@ -29,9 +29,7 @@ HOOK_FAILURE_MODES: dict[str, FmeaId] = {
     "branch-force-delete": FmeaId.HOOK_BRANCH_FORCE_DELETE,
 }
 
-_HUMAN_CONFIG = (
-    "the protected configuration belongs to the human; an agent retry would bypass the guard"
-)
+_HUMAN_CONFIG = "the protected configuration belongs to the human; an agent retry would bypass the guard"
 _ADVISORY = "advisory: the hook never blocks, so its hint stays informational"
 
 # reason_code -> why the block has no recovery scenario.

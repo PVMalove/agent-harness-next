@@ -233,6 +233,73 @@ def test_shell_css_resolves_only_the_shell_tokens() -> None:
     )
 
 
+def test_log_levels_have_palette_colors_unique_glyphs_and_bold_errors() -> None:
+    assert brand.LOG_LEVELS == (
+        "Verbose",
+        "Debug",
+        "Information",
+        "Warning",
+        "Error",
+        "Fatal",
+    )
+    assert brand.LOG_LEVEL_COLORS == {
+        "Verbose": brand.PALETTE["muted"],
+        "Debug": brand.PALETTE["muted"],
+        "Information": brand.PALETTE["primary"],
+        "Warning": brand.PALETTE["warning"],
+        "Error": brand.PALETTE["error"],
+        "Fatal": brand.PALETTE["error"],
+    }
+    assert brand.LOG_LEVEL_ICONS == {
+        "Verbose": "·",
+        "Debug": "D",
+        "Information": "i",
+        "Warning": "⚠",
+        "Error": "✖",
+        "Fatal": "‼",
+    }
+    assert len(set(brand.LOG_LEVEL_ICONS.values())) == 6
+    assert brand.LOG_LEVEL_BOLD == frozenset({"Error", "Fatal"})
+    for level in brand.LOG_LEVELS:
+        glyph, color, is_bold = brand.log_level_style(level)
+        assert glyph == brand.LOG_LEVEL_ICONS[level]
+        assert color == brand.LOG_LEVEL_COLORS[level]
+        assert is_bold is (level in {"Error", "Fatal"})
+    assert brand.log_level_style("info") == ("i", brand.PALETTE["primary"], False)
+    assert brand.log_level_style("warn") == ("⚠", brand.PALETTE["warning"], False)
+    assert brand.log_level_style("critical") == ("‼", brand.PALETTE["error"], True)
+    assert brand.log_level_style("unknown-level") == (
+        "·",
+        brand.PALETTE["muted"],
+        False,
+    )
+
+
+def test_role_color_maps_known_roles_review_alias_and_unknown_fallback() -> None:
+    assert set(brand.ROLE_COLORS) == {
+        "architect",
+        "diagnostician",
+        "developer",
+        "code-review",
+        "qa",
+        "publish",
+        "verification",
+    }
+    for role, color in brand.ROLE_COLORS.items():
+        assert brand.role_color(role) == color
+    assert brand.role_color("review") == brand.ROLE_COLORS["code-review"]
+    assert brand.role_color("unknown-role") == brand.PALETTE["muted"]
+    assert brand.role_color(None) == brand.PALETTE["muted"]
+    assert brand.role_color("") == brand.PALETTE["muted"]
+
+
+def test_brand_module_stays_stdlib_only() -> None:
+    source = Path(brand.__file__).read_text(encoding="utf-8")
+    assert not re.search(
+        r"^\s*(?:from|import)\s+(?:textual|rich)\b", source, re.MULTILINE
+    )
+
+
 @pytest.fixture
 def fixed_git_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(brand, "current_branch", lambda _repo: "main")

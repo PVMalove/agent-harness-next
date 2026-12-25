@@ -3298,3 +3298,49 @@ EN.update(
         "время: {value}": "duration: {value}",
     }
 )
+
+# #1594: structured telemetry log viewer in Orchestration.tsx and TUI TelemetryScreen.
+EN.update(
+    {
+        "Логи": "Logs",
+        "Пауза": "Pause",
+        "Возобновить": "Resume",
+        "Сбросить фильтры": "Reset filters",
+        "runtime недоступен{reason}": "runtime unavailable{reason}",
+        "runtime подключён": "runtime connected",
+        "подключение к потоку": "connecting to stream",
+        "пропущено: {count}": "dropped: {count}",
+        "Поток логов недоступен: {code}": "Log stream unavailable: {code}",
+        "Все уровни": "All levels",
+        "Все источники": "All sources",
+        "Поиск по логам": "Search logs",
+        "Поиск по сообщению и properties": "Search message and properties",
+        "Полоса этапов": "Stage strip",
+        "Неизвестно (Known=false): событий этапов для выбранного batch/Saga нет.": (
+            "Unknown (Known=false): no stage events for the selected batch/Saga."
+        ),
+        "Дерево Saga": "Saga tree",
+        "Событий Saga в буфере нет.": "No Saga events in the buffer.",
+        "Поток событий": "Event stream",
+        "Список логов": "Log list",
+        "Нет записей по выбранным фильтрам.": "No entries match the selected filters.",
+        "Ожидание событий лога.": "Waiting for log events.",
+        "Фильтр по correlation_id": "Filter by correlation_id",
+        "Копировать строку": "Copy line",
+        "Скопировано": "Copied",
+        "Копия": "Copy",
+        "Главная › Оркестрация › Логи": "Home › Orchestration › Logs",
+        "Логи →": "Logs →",
+        "Просмотрщик телеметрии": "Telemetry viewer",
+        "Выберите запись лога для просмотра properties и exception.": (
+            "Select a log entry to inspect properties and exception."
+        ),
+        "Быстрый фильтр уровня": "Quick level filter",
+        "Фильтры полей и уровней": "Field and level filters",
+        "Убрать фильтр {label}": "Remove filter {label}",
+        "Поток на паузе — новые события буферизуются": (
+            "Stream paused — new events are buffered"
+        ),
+        "Живой поток событий (logs.subscribe)": "Live event stream (logs.subscribe)",
+    }
+)

@@ -215,7 +215,9 @@ def test_registry_runs_without_crashing_even_with_a_lock_file_present(
     assert project.status == "ok", project.message
 
 
-def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports() -> None:
+def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports() -> (
+    None
+):
     """Every Python module shipped by CAPABILITIES.json's backend-orchestration capability
     (including engineering-suite) must resolve all `harness.*` imports within shipped resources."""
     import ast
@@ -227,9 +229,7 @@ def test_backend_orchestration_shipped_modules_have_no_missing_harness_imports()
 
     def resolve_resources(name: str) -> list[str]:
         entry = capabilities[name]
-        resources = (
-            resolve_resources(entry["extends"]) if "extends" in entry else []
-        )
+        resources = resolve_resources(entry["extends"]) if "extends" in entry else []
         resources.extend(entry.get("resources", []))
         return resources
 
@@ -293,13 +293,16 @@ def test_standalone_health_validates_release_and_warns_on_ambiguous_version_file
     }
     project_path = target_repo / ".harness" / "project.json"
     project_path.write_text(json.dumps(project), encoding="utf-8")
-    (target_repo / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n', encoding="utf-8")
+    (target_repo / "pyproject.toml").write_text(
+        '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+    )
     (target_repo / "package.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
     context = context_module.HealthContext(repo=target_repo, lock=None, online=False)
 
     warning = checks.check_project_json(context)
     project_path.write_text(
-        json.dumps({**project, "release": {"version_files": "VERSION"}}), encoding="utf-8"
+        json.dumps({**project, "release": {"version_files": "VERSION"}}),
+        encoding="utf-8",
     )
     failure = checks.check_project_json(context)
 

@@ -99,7 +99,8 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         script.write_text(
             f"#!{sys.executable}\n"
             + CLAUDE_PROBE.replace(
-                "emit({'type': 'result'", f"time.sleep({probe_seconds})\nemit({{'type': 'result'"
+                "emit({'type': 'result'",
+                f"time.sleep({probe_seconds})\nemit({{'type': 'result'",
             )
             + f"Path({str(self.cwd_dump)!r}).write_text(os.getcwd())\n"
             + f"Path({str(self.prompt_dump)!r}).write_text(prompt, encoding='utf-8')\n"
@@ -155,7 +156,8 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
             brief, self.brief, self.repo, self.worktree, self.sha
         )
         self.assertIn(
-            str(Path(self.worktree) / ".claude" / "hooks" / "test-author-preflight.sh"), prompt
+            str(Path(self.worktree) / ".claude" / "hooks" / "test-author-preflight.sh"),
+            prompt,
         )
         self.assertIn(f"--worktree {shlex.quote(str(self.worktree))}", prompt)
         self.assertIn(f"--brief {shlex.quote(str(self.brief))}", prompt)
@@ -165,9 +167,7 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
     def test_host_prompts_name_the_pinned_package_section_command(self) -> None:
         brief = json.loads(self.brief.read_text())
         brief.update(role="code-review", allowed_tools=["Read"])
-        command = (
-            f"context-package show --dispatch {brief['dispatch_id']} --section <section>"
-        )
+        command = f"context-package show --dispatch {brief['dispatch_id']} --section <section>"
         codex_path = ADAPTER.with_name("codex_worker.py")
         codex_spec = importlib.util.spec_from_file_location("codex_worker", codex_path)
         assert codex_spec and codex_spec.loader
@@ -212,9 +212,7 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         for adapter in (claude_worker, codex_worker):
             self.assertEqual(adapter.DEVELOPER_SKILL_INSTRUCTION, INSTRUCTION)
             self.assertEqual(adapter.DEVELOPER_SKILL_RELATIVE, DEVELOPER_SKILL_RELATIVE)
-        line = INSTRUCTION.format(
-            path=(self.repo / DEVELOPER_SKILL_RELATIVE).resolve()
-        )
+        line = INSTRUCTION.format(path=(self.repo / DEVELOPER_SKILL_RELATIVE).resolve())
 
         def prompts(brief: dict[str, object]) -> dict[str, str]:
             built = {
@@ -264,7 +262,9 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
             / "skills/first-party/engineering/implement/SKILL.md"
         ).read_text(encoding="utf-8")
         template = INSTRUCTION.format(
-            roles=f"<repo>/{ROLES_RELATIVE}", rules=f"<repo>/{RULES_RELATIVE}", role="<role>"
+            roles=f"<repo>/{ROLES_RELATIVE}",
+            rules=f"<repo>/{RULES_RELATIVE}",
+            role="<role>",
         )
         self.assertIn(template, " ".join(skill.split()))
 
@@ -400,16 +400,22 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         self.assertEqual(command[command.index("--allowedTools") + 1], "Read,Bash,Edit")
         targets = [Path(path) for path in shlex.split(plan["probe"])[2:]]
         self.assertIn(self.worktree, targets)
-        self.assertIn(Path(git(self.worktree, "rev-parse", "--absolute-git-dir")), targets)
+        self.assertIn(
+            Path(git(self.worktree, "rev-parse", "--absolute-git-dir")), targets
+        )
 
-    def test_read_only_probe_checks_report_directory_without_source_writes(self) -> None:
+    def test_read_only_probe_checks_report_directory_without_source_writes(
+        self,
+    ) -> None:
         brief = json.loads(self.brief.read_text())
         brief.update(role="code-review", access="read-only")
 
         command = claude_worker.native_write_probe(brief, self.worktree, [])
         arguments = shlex.split(command)
 
-        self.assertEqual(arguments[2:], [str(Path(brief["report_staging_path"]).parent)])
+        self.assertEqual(
+            arguments[2:], [str(Path(brief["report_staging_path"]).parent)]
+        )
 
     def test_container_worker_is_asked_only_for_the_staged_report(self) -> None:
         brief = json.loads(self.brief.read_text())
@@ -547,7 +553,7 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
                 "emit({'type': 'result', 'subtype': 'success', 'is_error': False,"
                 " 'result': 'Waiting for the background job.'})\n"
                 "sys.stderr.write('Background tasks still running 10m after the last turn "
-                "(shell \"Run verify, lint and tests\"); stopping them. Set "
+                '(shell "Run verify, lint and tests"); stopping them. Set '
                 "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\\n')\n"
                 "sys.stderr.flush()\n"
             ),
@@ -591,7 +597,9 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         self.assertEqual(env_dump.read_text(), "2700000")
         self.assertIn("timeout of up to 2700000 ms", self.prompt_dump.read_text())
 
-    def test_the_foreground_ceiling_defaults_to_the_core_qa_command_timeout(self) -> None:
+    def test_the_foreground_ceiling_defaults_to_the_core_qa_command_timeout(
+        self,
+    ) -> None:
         from harness.orchestration.core.constants import DEFAULT_EXECUTION_POLICY
 
         self.assertEqual(
@@ -603,7 +611,11 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
             claude_worker.DEFAULT_FOREGROUND_TIMEOUT_SECONDS,
         )
         prompt = claude_worker.build_prompt(
-            json.loads(self.brief.read_text()), self.brief, self.repo, self.worktree, "0" * 40
+            json.loads(self.brief.read_text()),
+            self.brief,
+            self.repo,
+            self.worktree,
+            "0" * 40,
         )
         self.assertIn("timeout of up to 3600000 ms", prompt)
 
@@ -635,7 +647,9 @@ class ClaudeWorkerAdapterTest(unittest.TestCase):
         )
 
         # The stdlib-only adapter repeats the line the exit reaction reads; it must never drift.
-        self.assertEqual(claude_worker.BACKGROUND_TASKS_STOPPED, BACKGROUND_TASKS_STOPPED)
+        self.assertEqual(
+            claude_worker.BACKGROUND_TASKS_STOPPED, BACKGROUND_TASKS_STOPPED
+        )
 
     @POSIX_ONLY
     def test_worker_that_dies_at_startup_is_rejected(self) -> None:

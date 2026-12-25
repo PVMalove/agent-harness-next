@@ -99,7 +99,12 @@ class FakeHomeClient:
         self.drift = "clean"
         self.maintenance: tuple[MaintenanceView | None, str] = (None, "")
         self.repo_map_facts = RepoMapFacts(
-            None, None, TierSetting("full", False), MemoryStatus(False, False, (), None), None, {}
+            None,
+            None,
+            TierSetting("full", False),
+            MemoryStatus(False, False, (), None),
+            None,
+            {},
         )
         self.open_project_facts = OpenProjectFacts(
             str(repo), None, "Это не Git-проект", {}, ()
@@ -132,10 +137,15 @@ class FakeHomeClient:
             truncated=False,
         )
 
-    def reports(self, *, force: bool = False, online: bool = False) -> ledger.LedgerView:
+    def reports(
+        self, *, force: bool = False, online: bool = False
+    ) -> ledger.LedgerView:
         self.screen_requests.append(("reports", force, online))
         view = self._load_ledger(self.repo)
-        payload = {**ledger.ledger_payload(view), "reports_kpi": reports_kpi(view).to_payload()}
+        payload = {
+            **ledger.ledger_payload(view),
+            "reports_kpi": reports_kpi(view).to_payload(),
+        }
         return ledger.ledger_from_payload(_wire(payload))
 
     def report(self, dispatch_id: str) -> JsonObject | None:
@@ -213,9 +223,7 @@ class FakeHomeClient:
         self.screen_requests.append(("repo_map", force))
         return RepoMapFacts.from_payload(_wire(self.repo_map_facts.to_payload()))
 
-    def context_map(
-        self, batch_id: str, dispatch_id: str = ""
-    ) -> JsonObject | None:
+    def context_map(self, batch_id: str, dispatch_id: str = "") -> JsonObject | None:
         self.screen_requests.append(("context_map", batch_id, dispatch_id))
         return None
 
@@ -248,9 +256,7 @@ class FakeHomeClient:
         facts = collect_configuration(self.repo)
         return ConfigurationFacts.from_payload(_wire(facts.to_payload()))
 
-    def standards_configuration(
-        self, *, force: bool = False
-    ) -> JsonObject | None:
+    def standards_configuration(self, *, force: bool = False) -> JsonObject | None:
         from typing import cast
 
         from harness.console.kernel.standards_snapshot import collect_standards

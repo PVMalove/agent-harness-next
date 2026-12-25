@@ -133,6 +133,26 @@ def _blank_note(args: argparse.Namespace) -> bool:
     return not _non_empty(args.note) or args.note.strip().lower() == "none"
 
 
+def _autopilot_allows_triggers(config: JsonObject, triggers: list[object]) -> bool:
+    if not triggers:
+        return True
+    from harness.orchestration.workflow import auto_policy
+
+    ap = config.get("autopilot_policy")
+    policy = ap if isinstance(ap, dict) else {}
+    profile = str(policy.get("profile", "prod"))
+    rules = auto_policy.profile_rules(profile)
+    configured = set(policy.get("auto_accept_risk_triggers") or [])
+    for item in triggers:
+        if (
+            not isinstance(item, str)
+            or item not in configured
+            or item in rules.blocked_risk_triggers
+        ):
+            return False
+    return True
+
+
 def _auto_accept_policy(
     config: JsonObject, batch: JsonObject, dispatch: JsonObject, report: JsonObject
 ) -> str | None:
@@ -144,16 +164,22 @@ def _auto_accept_policy(
         "low_risk",
         "milestone",
         "auto",
+        approvals.AUTO_PILOT_POLICY,
     }:
         return None
     # A stop holds the batch until a human recovery hands it back with --resume-auto (ADR 0047).
-    if policy == "auto" and not approvals.auto_resumed(batch):
+    if policy in approvals.AUTO_POLICIES and not approvals.auto_resumed(batch):
         return None
+    report_triggers = report.get("risk_triggers") or []
+    if policy == approvals.AUTO_PILOT_POLICY:
+        triggers_ok = _autopilot_allows_triggers(config, list(report_triggers))
+    else:
+        triggers_ok = not report_triggers
     if (
         report.get("outcome") != "completed"
         or not evidence_is_none(report.get("blockers"))
         or not evidence_is_none(report.get("risks"))
-        or report.get("risk_triggers")
+        or not triggers_ok
         or dispatch.get("purpose") == "publish"
         # A conflict resolution changes code the target never reviewed: a human decides it.
         or dispatch.get("role") == resolver_state.RESOLVER_ROLE
@@ -173,18 +199,25 @@ def _auto_accept_policy(
         return None
     if policy == "low_risk" and not low_risk_eligible(config, batch):
         return None
-    if policy in {"milestone", "auto"}:
-        # `auto` also decides a clean QA report; both keep a risk milestone for a human.
+    if policy in {"milestone", *approvals.AUTO_POLICIES}:
+        # `auto` and `auto_pilot` also decide a clean QA report; milestone keeps it for a human.
         if (policy == "milestone" and dispatch.get("role") == "qa") or batch.get(
             "risk_reassessment_required"
         ):
             return None
         candidate = dispatch.get("candidate_commit")
-        if isinstance(candidate, str) and any(
-            item.get("candidate_commit") == candidate and item.get("matched_triggers")
-            for item in batch.get("risk_assessments", [])
-        ):
-            return None
+        if isinstance(candidate, str):
+            matched_triggers: list[object] = [
+                trigger
+                for item in batch.get("risk_assessments", [])
+                if item.get("candidate_commit") == candidate
+                for trigger in (item.get("matched_triggers") or [])
+            ]
+            if matched_triggers and (
+                policy != approvals.AUTO_PILOT_POLICY
+                or not _autopilot_allows_triggers(config, matched_triggers)
+            ):
+                return None
     for check in report.get("checks_run", []):
         result = check.get("result") if isinstance(check, dict) else None
         if not check_counts_as_success(result):
@@ -664,7 +697,9 @@ def _retry_evidence(
         return (
             RetryReason.CODE,
             "the review confirms a carried item is still open",
-            failure_domains.structured(FailureDomain.CODE_TEST, "carried item still open"),
+            failure_domains.structured(
+                FailureDomain.CODE_TEST, "carried item still open"
+            ),
         )
     checks = report.get("checks_run")
     runtime_ended = _runtime_domain_commands(report)
@@ -687,7 +722,9 @@ def _retry_evidence(
         return (
             RetryReason.CODE,
             "the conflict resolver found a defect in the ticket's own change",
-            failure_domains.structured(FailureDomain.CODE_TEST, "resolver.cause=task-defect"),
+            failure_domains.structured(
+                FailureDomain.CODE_TEST, "resolver.cause=task-defect"
+            ),
         )
     preparation = _qa_preparation_failure(report)
     if preparation is not None and preparation.domain == FailureDomain.CODE_TEST:
@@ -1594,7 +1631,9 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
         # A report that names a scope extension (issue #1330): the approval policy appends it
         # inside the writer's ceiling; a manual accept waits for 'batch extend-scope'.
         requested = scope_extension.requested_paths(batch, report)
-        by_policy = auto_inputs is not None or getattr(args, "_policy_auto_accept", False)
+        by_policy = auto_inputs is not None or getattr(
+            args, "_policy_auto_accept", False
+        )
         if requested and by_policy and approvals.auto_active(config, batch):
             try:
                 scope_extension.check_ceiling(repo, config, batch, requested)
@@ -1737,7 +1776,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         remedy="pass --note (other than 'none') explaining why the carried items "
                         "the review did not close may be accepted",
                     )
-                if args.decision == "override-warning" and deferred_env and (_blank_note(args)):
+                if (
+                    args.decision == "override-warning"
+                    and deferred_env
+                    and (_blank_note(args))
+                ):
                     raise CoordinatorError(
                         "overriding deferred environment criteria requires a recorded note",
                         remedy="pass --note (other than 'none') naming the deferred environment evidence",
@@ -1884,11 +1927,16 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     "policy auto-accept requires a clean non-milestone completed report",
                     remedy="leave this report for an explicit coordinator decision",
                 )
+            policy_name = (
+                approvals.AUTO_POLICY
+                if accepted_policy in approvals.AUTO_POLICIES
+                else accepted_policy
+            )
             approval = {
-                "approved_by": f"policy:{accepted_policy}",
+                "approved_by": f"policy:{policy_name}",
                 "approved_at": utils._now(),
             }
-            approver = {"kind": "policy", "name": accepted_policy}
+            approver = {"kind": "policy", "name": policy_name}
         else:
             approval = _approval(args)
             approver = {"kind": "human", "name": approval["approved_by"]}
@@ -1900,7 +1948,7 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                 AUTO_ACCEPT_RATIONALE
                 if accepted_policy == "low_risk"
                 else AUTO_POLICY_ACCEPT_RATIONALE
-                if accepted_policy == "auto"
+                if accepted_policy in approvals.AUTO_POLICIES
                 else MILESTONE_AUTO_ACCEPT_RATIONALE
             )
             if accepted_policy is not None
@@ -2209,7 +2257,10 @@ def _move_bugfix_stage_after(
             ),
         )
         return
-    if report.get("role") != red_test.ROLE or batch.get("bugfix_stage") != "confirm-cause":
+    if (
+        report.get("role") != red_test.ROLE
+        or batch.get("bugfix_stage") != "confirm-cause"
+    ):
         return
     if "cause_confirmation" in decision:
         move_stage_locked(ledger, batch, "developer", approver=None, reason=None)

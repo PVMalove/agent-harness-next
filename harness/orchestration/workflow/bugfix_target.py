@@ -23,7 +23,12 @@ from harness.orchestration.core.git_utils import (
     git_environment,
     git_failure,
 )
-from harness.orchestration.core.utils import CoordinatorError, JsonObject, _non_empty, _repo
+from harness.orchestration.core.utils import (
+    CoordinatorError,
+    JsonObject,
+    _non_empty,
+    _repo,
+)
 from harness.orchestration.workflow.integration import epic_integration_branch
 
 BUG_LABEL = "type::bug"
@@ -155,7 +160,8 @@ def _integration_target(
     found = [
         str(epic["ticket"])
         for epic in (epics if isinstance(epics, list) else [])
-        if _is_open_specs_epic(epic) and epic_integration_branch(str(epic["body"])) == branch
+        if _is_open_specs_epic(epic)
+        and epic_integration_branch(str(epic["body"])) == branch
     ]
     if len(found) != 1:
         listed = ", ".join(found) or "none"
@@ -201,7 +207,11 @@ def select_bugfix_target(
     if kind == "hotfix":
         line, tag = latest_line_tag(released_tags, value)
         target = f"{RELEASE_PREFIX}{line}"
-        release_branch = {"name": target, "exists": target in remote_branches, "tag": tag}
+        release_branch = {
+            "name": target,
+            "exists": target in remote_branches,
+            "tag": tag,
+        }
         parent = snapshot.get("parent")
         epic: JsonObject = {
             "ticket": parent["ticket"] if isinstance(parent, dict) else None,

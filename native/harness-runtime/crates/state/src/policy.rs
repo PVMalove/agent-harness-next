@@ -1007,7 +1007,13 @@ fn non_empty_text(value: &Value) -> bool {
 pub fn scope_extensions(batch: &Object) -> Check {
     for entry in list(batch, "scope_extensions")? {
         let Some(entry) = entry.as_object() else {
-            return fail("batch scope_extensions holds a malformed entry");
+            let reason = "batch scope_extensions holds a malformed entry";
+            tracing::warn!(
+                target: "harness.runtime.state.policy",
+                reason = reason,
+                "scope extension policy denied"
+            );
+            return fail(reason);
         };
         let keys: std::collections::BTreeSet<&str> = entry.keys().map(String::as_str).collect();
         let expected: std::collections::BTreeSet<&str> = EXTENSION_FIELDS.into_iter().collect();
@@ -1021,7 +1027,13 @@ pub fn scope_extensions(batch: &Object) -> Check {
             && matches!(field(entry, "approver").as_str(), Some("human" | "policy"))
             && (dispatch.is_null() || non_empty_text(dispatch));
         if !well_formed {
-            return fail("batch scope_extensions holds a malformed entry");
+            let reason = "batch scope_extensions holds a malformed entry";
+            tracing::warn!(
+                target: "harness.runtime.state.policy",
+                reason = reason,
+                "scope extension policy denied"
+            );
+            return fail(reason);
         }
     }
     Ok(())
@@ -1032,9 +1044,14 @@ pub fn scope_extensions_append_only(before: &Object, after: &Object) -> Check {
     let old = list(before, "scope_extensions")?;
     let new = list(after, "scope_extensions")?;
     if new.len() < old.len() || new[..old.len()] != *old {
-        return fail(
-            "batch scope_extensions is append-only: an earlier extension changed or vanished",
+        let reason =
+            "batch scope_extensions is append-only: an earlier extension changed or vanished";
+        tracing::error!(
+            target: "harness.runtime.state.policy",
+            reason = reason,
+            "scope extension append-only policy denied"
         );
+        return fail(reason);
     }
     scope_extensions(after)
 }
@@ -1055,6 +1072,14 @@ pub fn validate_batches(records: &Records<'_>) -> Result<()> {
             .and_then(|()| crate::bugfix::check_shape(batch))
             .and_then(|()| immutable_plan(records, batch));
         if let Err(reason) = checked {
+            let batch_id = field(batch, "batch_id").as_str().unwrap_or("unknown");
+            tracing::error!(
+                target: "harness.runtime.state.policy",
+                batch_id = batch_id,
+                path = *path,
+                reason = %reason,
+                "batch policy validation denied"
+            );
             return Err(Error::refused(
                 ErrorCode::InvariantViolation,
                 format!("{reason}: {path}"),

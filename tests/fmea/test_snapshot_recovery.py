@@ -12,7 +12,9 @@ from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
 @pytest.mark.fmea
-def test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot(tmp_path: Path) -> None:
+def test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot(
+    tmp_path: Path,
+) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -23,7 +25,11 @@ def test_dispatch_snapshot_stale_recovers_in_a_checkout_at_the_snapshot(tmp_path
     _git(repo, "commit", "-q", "--allow-empty", "-m", "moved on")
     worker = tmp_path / "worker"
     _git(repo, "worktree", "add", "-q", "--detach", str(worker), "HEAD")
-    dispatch = {"role": "code-review", "snapshot_commit": snapshot, "candidate_commit": snapshot}
+    dispatch = {
+        "role": "code-review",
+        "snapshot_commit": snapshot,
+        "candidate_commit": snapshot,
+    }
 
     with pytest.raises(AttestationError) as caught:
         attest(repo, dispatch, str(worker))

@@ -16,6 +16,7 @@ class GitRunner(Protocol):
         self, repo: Path, *arguments: str
     ) -> subprocess.CompletedProcess[str]: ...
 
+
 # Bound of each local git call; generous because `git worktree remove` deletes a whole checkout.
 GIT_TIMEOUT_SECONDS = 300
 

@@ -17,7 +17,11 @@ from harness.reporting.common import StatsError
 
 TRACKERS = {
     "github": {"type": "github", "host": "github.com", "project": "owner/repo"},
-    "gitlab": {"type": "gitlab", "host": "gitlab.example.test", "project": "group/project"},
+    "gitlab": {
+        "type": "gitlab",
+        "host": "gitlab.example.test",
+        "project": "group/project",
+    },
 }
 
 
@@ -29,7 +33,10 @@ class MissingTrackerCli:
         self._real_run = delivery_stats._run
 
     def __call__(
-        self, command: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
+        self,
+        command: list[str],
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
         if command[0] in ("gh", "glab"):
             self.calls.append(command)

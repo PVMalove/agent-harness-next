@@ -71,7 +71,9 @@ def _head(git_dir: Path, common: Path) -> tuple[str | None, str | None]:
     head = (_read(git_dir / "HEAD", GIT_FILE_BYTES) or "").strip()
     if head.startswith("ref:"):
         ref = head.removeprefix("ref:").strip()
-        branch = ref.removeprefix("refs/heads/") if ref.startswith("refs/heads/") else None
+        branch = (
+            ref.removeprefix("refs/heads/") if ref.startswith("refs/heads/") else None
+        )
         sha = _ref_commit(git_dir, ref) or _ref_commit(common, ref)
         return branch, sha[:SHORT_COMMIT] if sha else None
     return None, head[:SHORT_COMMIT] if _SHA.match(head) else None

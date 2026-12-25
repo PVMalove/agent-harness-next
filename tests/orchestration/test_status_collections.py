@@ -59,7 +59,10 @@ class _Store:
                 if path.split("/")[0] != collection:
                     continue
                 if filter_ is not None and (
-                    (filter_.batch_id is not None and record["batch_id"] != filter_.batch_id)
+                    (
+                        filter_.batch_id is not None
+                        and record["batch_id"] != filter_.batch_id
+                    )
                     or (
                         filter_.dispatch_id is not None
                         and record.get("dispatch_id") != filter_.dispatch_id
@@ -67,7 +70,9 @@ class _Store:
                 ):
                     continue
                 found[path] = record
-        found.update({path: self.records[path] for path in paths if path in self.records})
+        found.update(
+            {path: self.records[path] for path in paths if path in self.records}
+        )
         return found, 1, {}
 
 
@@ -114,7 +119,9 @@ def test_too_large_collections_are_read_one_batch_at_a_time(tmp_path: Path) -> N
     } == set(BATCHES)
 
 
-def test_a_filtered_read_that_is_too_large_is_a_coordinator_error(tmp_path: Path) -> None:
+def test_a_filtered_read_that_is_too_large_is_a_coordinator_error(
+    tmp_path: Path,
+) -> None:
     store = _Store(refuse="batches")
 
     with pytest.raises(CoordinatorError) as raised:
@@ -124,7 +131,9 @@ def test_a_filtered_read_that_is_too_large_is_a_coordinator_error(tmp_path: Path
     assert "--dispatch" in raised.value.remedy
 
 
-def test_batches_too_large_for_one_frame_are_read_through_their_plans(tmp_path: Path) -> None:
+def test_batches_too_large_for_one_frame_are_read_through_their_plans(
+    tmp_path: Path,
+) -> None:
     store = _Store(refuse="batches")
 
     statuses, dispatches, batches = _collections(store, tmp_path)

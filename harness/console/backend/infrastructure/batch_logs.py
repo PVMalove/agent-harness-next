@@ -39,7 +39,9 @@ from ..domain.worker_steps import WorkerFacts, select_source, valid_dispatch_id
 from .state_store import read_store_records
 
 STORE_READ_SECONDS = 2
-_QA_STAGE_FILE = re.compile(r"([0-9]{3,}\.json|[A-Za-z0-9][A-Za-z0-9._-]*\.stdout\.log)")
+_QA_STAGE_FILE = re.compile(
+    r"([0-9]{3,}\.json|[A-Za-z0-9][A-Za-z0-9._-]*\.stdout\.log)"
+)
 
 
 def _records(repo: Path, paths: Sequence[str]) -> dict[str, Mapping[str, object]]:
@@ -89,13 +91,17 @@ def _single_log_entry(
     archive_path = f"dispatches/{dispatch_id}/{source}.{ext}"
     if not path.exists():
         return (
-            BatchLogFile(archive_path=archive_path, status="missing", reason="log_missing"),
+            BatchLogFile(
+                archive_path=archive_path, status="missing", reason="log_missing"
+            ),
             None,
             remaining_budget,
         )
     if not path.is_file():
         return (
-            BatchLogFile(archive_path=archive_path, status="unavailable", reason="log_unreadable"),
+            BatchLogFile(
+                archive_path=archive_path, status="unavailable", reason="log_unreadable"
+            ),
             None,
             remaining_budget,
         )
@@ -115,7 +121,9 @@ def _single_log_entry(
         raw, truncated = _read_capped(path, limit)
     except OSError:
         return (
-            BatchLogFile(archive_path=archive_path, status="unavailable", reason="log_unreadable"),
+            BatchLogFile(
+                archive_path=archive_path, status="unavailable", reason="log_unreadable"
+            ),
             None,
             remaining_budget,
         )
@@ -156,7 +164,11 @@ def _qa_stage_entries(
         candidates = sorted(directory.iterdir(), key=lambda item: item.name)
     except OSError:
         return (
-            [BatchLogFile(archive_path=None, status="unavailable", reason="log_unreadable")],
+            [
+                BatchLogFile(
+                    archive_path=None, status="unavailable", reason="log_unreadable"
+                )
+            ],
             [],
             remaining_budget,
         )

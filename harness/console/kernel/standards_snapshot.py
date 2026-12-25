@@ -122,7 +122,9 @@ def collect_standards(repo: Path) -> dict[str, object]:
         "path": rel,
         "exists": True,
         "sha256": digest,
-        "document": document if isinstance(document, dict) else default_standards_document(),
+        "document": document
+        if isinstance(document, dict)
+        else default_standards_document(),
         "problems": list(problems),
         "index_exists": index_exists,
         "schema": schema,

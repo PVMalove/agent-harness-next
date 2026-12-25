@@ -722,7 +722,10 @@ def probe(
                 )
             )
         test_binds: list[Path | Mount] = [
-            *([] if readonly_tests else zones), *artifacts, cache, reports
+            *([] if readonly_tests else zones),
+            *artifacts,
+            cache,
+            reports,
         ]
         phases.append((test_binds, zones if readonly_tests else []))
         for binds, readonly in phases:
@@ -809,7 +812,10 @@ def run_test(
             if built.exit_code != 0:
                 raise Refused("build_failed")
         binds: list[Path | Mount] = [
-            *([] if readonly_tests else zones), *artifacts, cache, reports
+            *([] if readonly_tests else zones),
+            *artifacts,
+            cache,
+            reports,
         ]
         env = sandbox_environment(cache, reports, environ)
         _probe(

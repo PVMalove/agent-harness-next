@@ -675,7 +675,9 @@ def _copy_tree_preserving_symlinks(src: Path, dst: Path) -> None:
         for name in names:
             entry = src_dir / name
             if entry.is_symlink():
-                deferred_links.append((entry.relative_to(src), os.readlink(entry), entry.is_dir()))
+                deferred_links.append(
+                    (entry.relative_to(src), os.readlink(entry), entry.is_dir())
+                )
                 ignored.append(name)
         return ignored
 

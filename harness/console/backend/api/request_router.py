@@ -8,12 +8,22 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+
+from harness.orchestration.core.logging_context import (
+    extract_enrich_fields,
+    log_context,
+    log_guard_event,
+)
 
 from ...kernel.protocol import (
     ADVISOR_ASK_REQUEST,
     ADVISOR_CANCEL_REQUEST,
+    LOGS_PAUSE_REQUEST,
+    LOGS_RESUME_REQUEST,
+    LOGS_SUBSCRIBE_REQUEST,
     WORKER_SUBSCRIBE_REQUEST,
 )
 from ..application.advisor import AdvisorService
@@ -22,6 +32,7 @@ from ..application.decisions import DecisionService
 from ..application.events import OrchestrationEvents
 from ..application.jobs import JobService
 from ..application.live_steps import LiveSteps
+from ..application.logs import LogStreamService
 from ..application.ports import ActivitySource
 from ..application.screens import ScreenService
 from ..application.snapshots import SnapshotService
@@ -34,6 +45,9 @@ from .protocol.decisions import respond as respond_decisions
 from .protocol.events import ORCHESTRATION_SUBSCRIBE
 from .protocol.events import replies as event_replies
 from .protocol.jobs import replies as job_replies
+from .protocol.logs import LogControls
+from .protocol.logs import replies as log_replies
+from .protocol.logs import respond_control as respond_log_control
 from .protocol.screens import SCREEN_TYPES
 from .protocol.screens import respond as respond_screens
 from .protocol.snapshots import busy, respond
@@ -43,6 +57,7 @@ from .protocol.workers import WORKER_TYPES
 from .protocol.workers import replies as worker_replies
 
 _logger = logging.getLogger(__name__)
+_SOURCE_CONTEXT = "harness.console.backend.api.request_router"
 
 # On `open` the shell alone sends Home, the job list and the section catalog, and a route adds
 # the project header and up to three screens of its own. A cached screen is rebuilt by one
@@ -50,7 +65,7 @@ _logger = logging.getLogger(__name__)
 MAX_UNFINISHED_REQUESTS = 8
 # A subscription stays unfinished while its job runs or its stream is open, so it never takes a
 # request slot.
-MAX_SUBSCRIPTIONS = 4
+MAX_SUBSCRIPTIONS = 6
 
 Send = Callable[[str], Awaitable[bool]]
 
@@ -62,6 +77,7 @@ _SUBSCRIPTION_KINDS: frozenset[str] = frozenset(
         WORKER_SUBSCRIBE_REQUEST,
         STEPS_SUBSCRIBE,
         ADVISOR_ASK_REQUEST,
+        LOGS_SUBSCRIBE_REQUEST,
     }
 )
 
@@ -71,8 +87,30 @@ def _frame_kind(raw: str) -> str | None:
     try:
         _, _, kind = parse_envelope(raw)
     except Rejected:
+        log_guard_event(
+            _logger,
+            "ws.frame_rejected",
+            "Console /ws rejected malformed request frame",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
         return None
     return kind
+
+
+def _frame_enrich_fields(raw: str) -> dict[str, str]:
+    """Safely extract enrich fields from a valid envelope and its nested ``values`` mapping."""
+    try:
+        decoded = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(decoded, dict):
+        return {}
+    values = decoded.get("values")
+    return extract_enrich_fields(
+        decoded,
+        values if isinstance(values, dict) else None,
+    )
 
 
 type _StreamFactory = Callable[[RequestRouter, str], AsyncGenerator[str, None]]
@@ -125,6 +163,8 @@ class RouterConnection:
         self._subscriptions: set[asyncio.Task[None]] = set()
         # The advice requests of this connection; only they can be cancelled from it.
         self._advice: Pending = {}
+        # Active logs.subscribe streams on this connection for inline pause/resume.
+        self._log_controls: LogControls = {}
 
     @property
     def unfinished(self) -> int:
@@ -140,12 +180,35 @@ class RouterConnection:
                 await respond_advisor(raw, self._router.advisor, self._advice)
             )
             return
+        if kind in {LOGS_PAUSE_REQUEST, LOGS_RESUME_REQUEST}:
+            # Pause/resume mutate an in-memory flag and never block, so they take no slot.
+            await self._reply(respond_log_control(raw, self._log_controls))
+            return
+        is_subscription = kind in _SUBSCRIPTION_KINDS
         pending, limit = (
             (self._subscriptions, MAX_SUBSCRIPTIONS)
-            if kind in _SUBSCRIPTION_KINDS
+            if is_subscription
             else (self._requests, MAX_UNFINISHED_REQUESTS)
         )
         if len(pending) >= limit:
+            log_guard_event(
+                _logger,
+                "ws.backpressure",
+                "Console /ws slot limit reached (kind=%s active=%d limit=%d)",
+                kind,
+                len(pending),
+                limit,
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                reason=(
+                    "subscription_slots_full"
+                    if is_subscription
+                    else "request_slots_full"
+                ),
+                kind=kind or "unknown",
+                active=len(pending),
+                limit=limit,
+            )
             await self._reply(busy(raw))
             return
         task = asyncio.create_task(self._answer(raw, kind))
@@ -161,22 +224,42 @@ class RouterConnection:
             if not await self._reply(reply):
                 return
 
+    async def _dispatch(self, raw: str, kind: str | None) -> None:
+        router = self._router
+        if kind is not None and kind.startswith("job."):
+            async with contextlib.aclosing(job_replies(raw, router.jobs)) as replies:
+                await self._stream(replies)
+        elif kind == LOGS_SUBSCRIBE_REQUEST:
+            async with contextlib.aclosing(
+                log_replies(raw, router.logs, self._log_controls)
+            ) as replies:
+                await self._stream(replies)
+        elif (
+            kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None
+        ):
+            async with contextlib.aclosing(stream_route(router, raw)) as replies:
+                await self._stream(replies)
+        elif kind is not None and (reply_route := _REPLY_ROUTES.get(kind)) is not None:
+            await self._reply(await reply_route(router, self._advice, raw))
+        else:
+            await self._reply(await respond(raw, router.snapshots, router.activity))
+
     async def _answer(self, raw: str, kind: str | None) -> None:
         """Answer one request beside the transport, so a slow check never stalls Ping or Close."""
-        router = self._router
+        fields = _frame_enrich_fields(raw)
         try:
-            if kind is not None and kind.startswith("job."):
-                async with contextlib.aclosing(job_replies(raw, router.jobs)) as replies:
-                    await self._stream(replies)
-            elif kind is not None and (stream_route := _STREAM_ROUTES.get(kind)) is not None:
-                async with contextlib.aclosing(stream_route(router, raw)) as replies:
-                    await self._stream(replies)
-            elif kind is not None and (reply_route := _REPLY_ROUTES.get(kind)) is not None:
-                await self._reply(await reply_route(router, self._advice, raw))
-            else:
-                await self._reply(await respond(raw, router.snapshots, router.activity))
+            with log_context(**fields):
+                await self._dispatch(raw, kind)
         except Exception:
-            _logger.exception("Unhandled error answering console frame (type=%s)", kind)
+            _logger.exception(
+                "Unhandled error answering console frame (type=%s)",
+                kind,
+                extra={
+                    **fields,
+                    "source_context": _SOURCE_CONTEXT,
+                    "event": "ws.handler_error",
+                },
+            )
             # A reply that cannot be produced or sent ends the connection.
             if self._on_failure is not None:
                 self._on_failure()
@@ -186,6 +269,7 @@ class RouterConnection:
         unfinished = self._requests | self._subscriptions
         for cancel in self._advice.values():
             cancel.set()
+        self._log_controls.clear()
         for task in unfinished:
             task.cancel()
         await asyncio.gather(*unfinished, return_exceptions=True)
@@ -207,10 +291,12 @@ class RequestRouter:
         *,
         advisor: AdvisorService | None = None,
         batch_logs: BatchLogsQuery | None = None,
+        logs: LogStreamService | None = None,
     ) -> None:
         self.activity = activity
         self.advisor = advisor
         self.batch_logs = batch_logs
+        self.logs = logs
         self.snapshots = snapshots
         self.jobs = jobs
         self.decisions = decisions

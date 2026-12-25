@@ -206,7 +206,9 @@ def test_an_expired_page_and_an_offset_beyond_the_text() -> None:
     beyond = _ask(
         screens, type="snapshot.page", snapshot_id=reply["snapshot_id"], offset=10**9
     )
-    assert isinstance(beyond["error"], dict) and beyond["error"]["code"] == "bad_request"
+    assert (
+        isinstance(beyond["error"], dict) and beyond["error"]["code"] == "bad_request"
+    )
 
 
 def test_a_failed_collect_names_only_the_exception_class() -> None:
@@ -239,9 +241,7 @@ def test_a_health_report_survives_its_json_contract() -> None:
     assert report_from_payload(json.loads(json.dumps(to_json(report)))) == report
     payload = to_json(report)
     # Backward compatibility: payloads without auto_fixable / fix_errors still decode.
-    legacy = {
-        k: v for k, v in payload.items() if k != "fix_errors"
-    }
+    legacy = {k: v for k, v in payload.items() if k != "fix_errors"}
     legacy_checks = payload["checks"]
     assert isinstance(legacy_checks, list)
     legacy["checks"] = [

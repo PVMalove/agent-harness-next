@@ -300,7 +300,9 @@ def test_prepare_skips_an_optional_symlink_and_refuses_a_required_one(
         settings = json.loads(argv[argv.index("--settings") + 1])
         writable = set(settings["sandbox"]["filesystem"]["allowWrite"])
     else:
-        permissions = tomllib.loads(next(value for value in argv if value.startswith("permissions=")))
+        permissions = tomllib.loads(
+            next(value for value in argv if value.startswith("permissions="))
+        )
         filesystem = permissions["permissions"]["harness-coordinator"]["filesystem"]
         writable = {path for path, mode in filesystem.items() if mode == "write"}
     assert str(qa) in writable
@@ -770,12 +772,26 @@ def test_a_stopped_rebase_keeps_its_branch_for_the_check(
     runtime = _answering({"in_progress": False})
 
     allowed, _, err = _run(
-        monkeypatch, capsys, runtime, "rebase", "--repo", str(repo),
-        "--path", str(issue), "--abort",
+        monkeypatch,
+        capsys,
+        runtime,
+        "rebase",
+        "--repo",
+        str(repo),
+        "--path",
+        str(issue),
+        "--abort",
     )
     refused, _, refusal = _run(
-        monkeypatch, capsys, runtime, "rebase", "--repo", str(repo),
-        "--path", str(protected), "--continue",
+        monkeypatch,
+        capsys,
+        runtime,
+        "rebase",
+        "--repo",
+        str(repo),
+        "--path",
+        str(protected),
+        "--continue",
     )
 
     assert allowed == 0, err
@@ -821,7 +837,8 @@ def test_read_only_git_metadata_commits_through_a_runtime_that_serves_it(
             assert refused.value is refusal
         else:
             assert (
-                worktree_lifecycle.require_committable_worktree(repo, str(tree)) == route
+                worktree_lifecycle.require_committable_worktree(repo, str(tree))
+                == route
             )
 
 
@@ -829,7 +846,9 @@ def test_a_worktree_outside_the_managed_roots_never_takes_the_runtime_route(
     repo: Path, tmp_path: Path
 ) -> None:
     tree = tmp_path / "outside-issue-17"
-    _git(repo, "worktree", "add", "--quiet", "-b", "feature/issue-17-outside", str(tree))
+    _git(
+        repo, "worktree", "add", "--quiet", "-b", "feature/issue-17-outside", str(tree)
+    )
     refusal = CoordinatorError("git metadata", remedy="open write access")
 
     with (
@@ -942,15 +961,26 @@ def test_the_real_runtime_creates_and_removes_a_managed_worktree(
 
         assert committed.returncode == 0, committed.stderr
         assert json.loads(committed.stdout)["head"] == _git(tree, "rev-parse", "HEAD")
-        assert _git(tree, "log", "-1", "--format=%s") == "feat: commit through the runtime"
+        assert (
+            _git(tree, "log", "-1", "--format=%s") == "feat: commit through the runtime"
+        )
         assert _git(tree, "status", "--porcelain") == ""
 
         # A rebase onto a moved tip stops on a conflict, and the resolution goes on.
         base = _git(tree, "rev-parse", "HEAD")
         (tree / "added.txt").write_text("ours\n", encoding="utf-8")
-        assert support.coordinator(
-            project, "worktree", "commit", "--path", str(tree), "--message", "feat: ours"
-        ).returncode == 0
+        assert (
+            support.coordinator(
+                project,
+                "worktree",
+                "commit",
+                "--path",
+                str(tree),
+                "--message",
+                "feat: ours",
+            ).returncode
+            == 0
+        )
         _git(project, "checkout", "--quiet", "-b", "moved", "master")
         (project / "added.txt").write_text("theirs\n", encoding="utf-8")
         _git(project, "add", "added.txt")
@@ -993,7 +1023,9 @@ def test_worktree_session_prepare_supports_gemini_and_rejects_network_access(
     project = tmp_path / "repo"
     project.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=project, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=project, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"], cwd=project, check=True
+    )
     subprocess.run(["git", "config", "user.name", "Tester"], cwd=project, check=True)
     (project / "README.md").write_text("hi\n", encoding="utf-8")
     subprocess.run(["git", "add", "README.md"], cwd=project, check=True)

@@ -337,7 +337,10 @@ def check_language_rules(project: Path) -> None:
         delivered = rule.read_bytes()
         if delivered != (ROOT / "harness/project/rules" / name).read_bytes():
             sys.exit(f"installed language rule differs from its source: {name}")
-        if lock["files"].get(f".claude/rules/{name}") != hashlib.sha256(delivered).hexdigest():
+        if (
+            lock["files"].get(f".claude/rules/{name}")
+            != hashlib.sha256(delivered).hexdigest()
+        ):
             sys.exit(f"language rule is not managed by the snapshot lock: {name}")
     if list((project / ".harness").rglob("technical-english.md")):
         sys.exit("installation still contains the old technical-English contract")

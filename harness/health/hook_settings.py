@@ -202,9 +202,7 @@ def _groups(
                 if not isinstance(group, dict) or not isinstance(
                     group.get("hooks"), list
                 ):
-                    return (
-                        f"`{key}.{event}` groups must be objects with a `hooks` list"
-                    )
+                    return f"`{key}.{event}` groups must be objects with a `hooks` list"
                 if not isinstance(group.get("matcher", ""), str):
                     return f"`{key}.{event}` matcher must be a string"
         result[event] = groups
@@ -624,9 +622,7 @@ def is_wired(
 ) -> bool:
     """Подключён ли скрипт `spec` на событии для инструмента `tool` в документе настроек."""
     root_key = (
-        ANTIGRAVITY_HOOK_BLOCK
-        if runtime == "antigravity"
-        else _container_key(document)
+        ANTIGRAVITY_HOOK_BLOCK if runtime == "antigravity" else _container_key(document)
     )
     groups = _groups(document, root_key=root_key)
     if isinstance(groups, str):

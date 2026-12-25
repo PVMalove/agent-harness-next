@@ -22,10 +22,13 @@ if TYPE_CHECKING:
     # The script runs outside the package too: only the type checker reads this import.
     from harness.json_types import JsonObject as State
 
+
 def lock(handle: IO[str], *, exclusive: bool) -> None:
     """Lock the state file; ``fcntl`` is POSIX-only, so it is imported only after the platform check."""
     if sys.platform == "win32":
-        raise OSError("the scripted engine locks its state with fcntl.flock, which needs POSIX")
+        raise OSError(
+            "the scripted engine locks its state with fcntl.flock, which needs POSIX"
+        )
     import fcntl
 
     fcntl.flock(handle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
@@ -70,10 +73,15 @@ class ScriptedEngine:
         self.state_file = directory / f"{binary}.json"
         self.binary = binary
         self._write(
-            {"binary": binary,
-             "info": podman_info() if binary == "podman" else docker_info(),
-             "images": {}, "objects": {},
-             "failures": {}, "calls": [], "runs": {}}
+            {
+                "binary": binary,
+                "info": podman_info() if binary == "podman" else docker_info(),
+                "images": {},
+                "objects": {},
+                "failures": {},
+                "calls": [],
+                "runs": {},
+            }
         )
         wrapper = self.bin / binary
         wrapper.write_text(
@@ -106,35 +114,57 @@ class ScriptedEngine:
         return [c for c in self.calls() if c[1] == "rm" or c[1:3] == ["network", "rm"]]
 
     def script(
-        self, stage_id: str, *, stdout: str = "", stderr: str = "", exit_code: int = 0,
-        hang: bool = False, junit: str = "",
+        self,
+        stage_id: str,
+        *,
+        stdout: str = "",
+        stderr: str = "",
+        exit_code: int = 0,
+        hang: bool = False,
+        junit: str = "",
     ) -> None:
         """What the foreground ``run`` of the QA command ``stage_id`` prints and exits with; a
         hanging one runs until a stop or a kill of its container ends it. ``junit`` is the JUnit
         report the command writes where ``HARNESS_STAGE_JUNIT_XML`` of its ``run`` points."""
+
         def add(state: State) -> None:
             state["runs"][stage_id] = {
-                "stdout": stdout, "stderr": stderr, "exit_code": exit_code, "hang": hang,
+                "stdout": stdout,
+                "stderr": stderr,
+                "exit_code": exit_code,
+                "hang": hang,
                 "junit": junit,
             }
+
         self.update(add)
 
     def runs(self) -> list[list[str]]:
         return [call for call in self.calls() if call[1] == "run"]
 
-    def add_container(self, container_id: str, name: str, labels: dict[str, str], status: str) -> None:
+    def add_container(
+        self, container_id: str, name: str, labels: dict[str, str], status: str
+    ) -> None:
         def add(state: State) -> None:
             state["objects"][container_id] = {
-                "kind": "container", "id": container_id, "name": name, "labels": labels,
-                "status": status, "exit_code": 0,
+                "kind": "container",
+                "id": container_id,
+                "name": name,
+                "labels": labels,
+                "status": status,
+                "exit_code": 0,
             }
+
         self.update(add)
 
     def add_network(self, network_id: str, name: str, labels: dict[str, str]) -> None:
         def add(state: State) -> None:
             state["objects"][network_id] = {
-                "kind": "network", "id": network_id, "name": name, "labels": labels,
+                "kind": "network",
+                "id": network_id,
+                "name": name,
+                "labels": labels,
             }
+
         self.update(add)
 
 
@@ -168,7 +198,8 @@ def _find(state: State, kind: str | None, wanted: str) -> State | None:
         (
             item
             for item in state["objects"].values()
-            if (kind is None or item["kind"] == kind) and wanted in (item["id"], item["name"])
+            if (kind is None or item["kind"] == kind)
+            and wanted in (item["id"], item["name"])
         ),
         None,
     )
@@ -227,24 +258,36 @@ def _answer(state: State, argv: list[str]) -> tuple[int, str, str]:
         if formatted:
             ids = ids[2:]
         object_kind: str | None = (
-            None if verb == "inspect" else ("network" if verb == "network" else "container")
+            None
+            if verb == "inspect"
+            else ("network" if verb == "network" else "container")
         )
         found = [_find(state, object_kind, wanted) for wanted in ids]
         if any(item is None for item in found):
             missing = ids[found.index(None)]
             return 1, "", f"Error: no such object: {missing}"
-        described = [_describe(item, str(state["binary"])) for item in found if item is not None]
+        described = [
+            _describe(item, str(state["binary"])) for item in found if item is not None
+        ]
         if verb == "inspect":
             return 0, str(described[0].get("Id", described[0].get("id"))) + "\n", ""
         return 0, json.dumps(described[0] if formatted else described) + "\n", ""
     if verb == "create" or kind == "network-create":
         name = argv[argv.index("--name") + 1] if verb == "create" else argv[-1]
-        object_id = NETWORK_ID if verb == "network" else (PROXY_ID if name.endswith("-proxy") else WORKER_ID)
+        object_id = (
+            NETWORK_ID
+            if verb == "network"
+            else (PROXY_ID if name.endswith("-proxy") else WORKER_ID)
+        )
         if verb == "network" and name.endswith("-egress-net"):
             object_id = hashlib.sha256(name.encode()).hexdigest()
         state["objects"][object_id] = {
-            "kind": "network" if verb == "network" else "container", "id": object_id,
-            "name": name, "labels": _labels(argv), "status": "created", "exit_code": 0,
+            "kind": "network" if verb == "network" else "container",
+            "id": object_id,
+            "name": name,
+            "labels": _labels(argv),
+            "status": "created",
+            "exit_code": 0,
         }
         return 0, object_id + "\n", ""
     if verb in ("start", "stop", "kill"):
@@ -264,7 +307,11 @@ def _answer(state: State, argv: list[str]) -> tuple[int, str, str]:
         if item is None:
             return 1, "", f"Error: no such object: {argv[-1]}"
         if item.get("status") == "running" and "--force" not in argv:
-            return 1, "", f"cannot remove container {item['name']}: container is running"
+            return (
+                1,
+                "",
+                f"cannot remove container {item['name']}: container is running",
+            )
         del state["objects"][item["id"]]
         return 0, argv[-1] + "\n", ""
     return 1, "", f"the scripted engine has no answer for {argv}"
@@ -278,14 +325,20 @@ def _run(path: Path, argv: list[str]) -> int:
         argv[0] = state["binary"]
         state["calls"].append(argv)
         script: State = next(
-            (value for key, value in state["runs"].items() if name.endswith(f"-{key}")), {}
+            (value for key, value in state["runs"].items() if name.endswith(f"-{key}")),
+            {},
         )
         state["objects"][name] = {
-            "kind": "container", "id": name, "name": name, "labels": _labels(argv),
-            "status": "running", "exit_code": 0,
+            "kind": "container",
+            "id": name,
+            "name": name,
+            "labels": _labels(argv),
+            "status": "running",
+            "exit_code": 0,
         }
     junit = next(
-        (part.split("=", 1)[1] for part in argv if part.startswith(f"{JUNIT_ENV}=")), None
+        (part.split("=", 1)[1] for part in argv if part.startswith(f"{JUNIT_ENV}=")),
+        None,
     )
     if junit is not None and script.get("junit"):
         # The run root is bind-mounted at its own path: the report lands on the host as is.

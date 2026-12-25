@@ -160,7 +160,9 @@ REVIEW_FINDING_OBSTACLES = (
     "the review recommendation is not accept",
 )
 # A `path:line` or `path:first-last` reference in a finding's text, such as `seed.rs:468-477`.
-LOCATION = re.compile(r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?")
+LOCATION = re.compile(
+    r"(?<![\w./-])([\w.-]+(?:/[\w.-]+)*\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?"
+)
 CLEAN_BASIS = (
     "the report is clean: completed, no blockers, every check passed, and nothing is left "
     "uncovered, unclosed, open or outside the approved scope"
@@ -539,9 +541,7 @@ def configuration_stop(report: JsonObject, dispatch: JsonObject) -> Stop | None:
     """The stop for a pytest plan stage that ended with exit code 4, a usage error before any
     test ran (no I/O, issue #1272): the stage's frozen configuration failed, not the code."""
     failed = [
-        row
-        for row in _plan_checks(report, dispatch)
-        if is_pytest_usage_error_row(row)
+        row for row in _plan_checks(report, dispatch) if is_pytest_usage_error_row(row)
     ]
     if not failed:
         return None
@@ -581,7 +581,9 @@ def _narrowed_source(dispatch: JsonObject) -> str | None:
     """The dispatch whose report a narrowed retry brief re-runs; ``None`` for any other brief."""
     section = dispatch.get("carried_items")
     items = (
-        section.get(carried_items.INCOMPLETE_ITEM) if isinstance(section, dict) else None
+        section.get(carried_items.INCOMPLETE_ITEM)
+        if isinstance(section, dict)
+        else None
     )
     for item in items if isinstance(items, list) else []:
         source = item.get("source") if isinstance(item, dict) else None
@@ -937,7 +939,10 @@ def deferred_evidence_stop(
         spec.get("blockers")
     ):
         return None
-    if standards.get("severity") in {"warning", "blocker"} or spec.get("severity") == "blocker":
+    if (
+        standards.get("severity") in {"warning", "blocker"}
+        or spec.get("severity") == "blocker"
+    ):
         return None
     rows = spec.get("criteria")
     if isinstance(rows, list) and any(
@@ -1018,7 +1023,9 @@ def report_stop(
             auto_retry_min_severity=auto_retry_min_severity,
             repeated=[
                 str(row["stage_id"])
-                for row in _repeated_failures(report, dispatch, earlier, identical=False)
+                for row in _repeated_failures(
+                    report, dispatch, earlier, identical=False
+                )
             ],
         )
         or repeated_stop(report, dispatch, earlier)
@@ -1044,7 +1051,9 @@ def earlier_reports(
         entries = entries[: ids.index(dispatch.get("dispatch_id"))]
     found = []
     for entry in reversed(entries):
-        if entry.get("state") != "reported" or not isinstance(entry.get("decision"), dict):
+        if entry.get("state") != "reported" or not isinstance(
+            entry.get("decision"), dict
+        ):
             continue
         try:
             found.append(
@@ -1665,7 +1674,7 @@ def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CoordinatorError(
             f"--ticket-rca-file {path} is not a readable JSON file: {exc}",
-            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from the bug ticket and run "
+            remedy='write {"ticket", "labels", "root_cause"} from the bug ticket and run '
             "batch auto-decide again",
         ) from exc
     if (
@@ -1677,8 +1686,8 @@ def _ticket_rca(path: str | None) -> tuple[JsonObject, str] | None:
         or not isinstance(document["root_cause"], str)
     ):
         raise CoordinatorError(
-            f"--ticket-rca-file {path} must be {{\"ticket\": str, \"labels\": [str], "
-            "\"root_cause\": str}",
+            f'--ticket-rca-file {path} must be {{"ticket": str, "labels": [str], '
+            '"root_cause": str}',
             remedy="write the ticket, its labels and its verbatim Root cause section",
         )
     return document, hashlib.sha256(raw).hexdigest()
@@ -1731,7 +1740,7 @@ def confirm_cause(
         raise CoordinatorError(
             "confirming the cause of a diagnostician report under approval_policy auto needs "
             "the ticket RCA",
-            remedy="write {\"ticket\", \"labels\", \"root_cause\"} from `gh issue view` of the "
+            remedy='write {"ticket", "labels", "root_cause"} from `gh issue view` of the '
             "bug ticket to a file and run batch auto-decide again with --ticket-rca-file",
         )
     rca, digest = found
@@ -1746,7 +1755,9 @@ def confirm_cause(
     if cause.get("source") != "ticket-rca" or normalize_cause(
         str(cause.get("statement", ""))
     ) != normalize_cause(rca["root_cause"]):
-        return stop("rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest)
+        return stop(
+            "rca-mismatch", source=cause.get("source"), ticket_rca_sha256=digest
+        )
     return {"rca_match": True, "ticket_rca_sha256": digest}
 
 
@@ -1870,3 +1881,203 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         if stop is not None
         else batch.get("next_action"),
     }
+
+
+@dataclass(frozen=True)
+class AutopilotProfileRules:
+    """Risk-acceptance and ticket-failure rules for an ``auto_pilot`` deployment profile."""
+
+    profile: str
+    allowed_failure_actions: frozenset[str]
+    blocked_risk_triggers: frozenset[str]
+
+
+_AUTOPILOT_PROFILES: dict[str, AutopilotProfileRules] = {
+    "dev": AutopilotProfileRules(
+        profile="dev",
+        allowed_failure_actions=frozenset({"stop", "defer", "skip"}),
+        blocked_risk_triggers=frozenset(),
+    ),
+    "stage": AutopilotProfileRules(
+        profile="stage",
+        allowed_failure_actions=frozenset({"stop", "defer"}),
+        blocked_risk_triggers=frozenset({"authorization-security"}),
+    ),
+    "prod": AutopilotProfileRules(
+        profile="prod",
+        allowed_failure_actions=frozenset({"stop", "defer"}),
+        blocked_risk_triggers=frozenset(
+            {
+                "authorization-security",
+                "data-migration",
+                "schema-change",
+                "transactions",
+            }
+        ),
+    ),
+}
+
+
+def profile_rules(profile: str) -> AutopilotProfileRules:
+    """Return the validated rule set for ``dev``, ``stage``, or ``prod``."""
+    rules = _AUTOPILOT_PROFILES.get(profile)
+    if rules is None:
+        raise CoordinatorError(
+            f"unknown auto_pilot profile {profile!r}",
+            remedy="configure autopilot_policy.profile as dev, stage, or prod",
+        )
+    return rules
+
+
+@dataclass(frozen=True)
+class EpicReconcileResult:
+    """Outcome of reconciling an epic's PR snapshot against ``veto_breaker_threshold``."""
+
+    outcome: str
+    veto_count: int
+    in_flight_prs: tuple[int, ...]
+    reason: str | None = None
+    breaker: str | None = None
+
+
+def reconcile_epic(
+    prs: list[JsonObject],
+    *,
+    veto_count: int,
+    threshold: int,
+) -> EpicReconcileResult:
+    """Evaluate PR states for ``epic_reconcile``.
+
+    In-flight PRs return ``soft_defer`` and never consume ``veto_breaker``. Hard vetoes
+    increment ``veto_count``; reaching ``threshold`` trips ``veto_breaker``.
+    """
+    in_flight: list[int] = []
+    hard_veto_reason: str | None = None
+    for pr in prs:
+        status = pr.get("status")
+        if status == "in_flight":
+            in_flight.append(int(pr["pr_number"]))
+        elif status == "hard_veto" and hard_veto_reason is None:
+            hard_veto_reason = str(pr.get("reason") or "hard veto")
+    if hard_veto_reason is not None:
+        next_count = veto_count + 1
+        if next_count >= threshold:
+            return EpicReconcileResult(
+                outcome="breaker_tripped",
+                veto_count=next_count,
+                in_flight_prs=tuple(in_flight),
+                reason=hard_veto_reason,
+                breaker="veto_breaker",
+            )
+        return EpicReconcileResult(
+            outcome="hard_veto",
+            veto_count=next_count,
+            in_flight_prs=tuple(in_flight),
+            reason=hard_veto_reason,
+        )
+    if in_flight:
+        return EpicReconcileResult(
+            outcome="soft_defer",
+            veto_count=veto_count,
+            in_flight_prs=tuple(in_flight),
+        )
+    return EpicReconcileResult(
+        outcome="clear",
+        veto_count=veto_count,
+        in_flight_prs=(),
+    )
+
+
+@dataclass(frozen=True)
+class PlatformFailureObservation:
+    """Single failure observation fed into the cross-batch ``platform_breaker``."""
+
+    batch_id: str
+    ticket_id: str
+    reason: str
+    is_infrastructure: bool
+    timestamp_secs: float
+
+
+@dataclass(frozen=True)
+class PlatformBreakerResult:
+    """Evaluation result of the sliding-window cross-batch ``platform_breaker``."""
+
+    tripped: bool
+    count: int
+    threshold: int
+    window_seconds: int
+    batches: tuple[str, ...]
+    reason: str | None = None
+    breaker: str | None = None
+
+
+def evaluate_platform_breaker(
+    observations: list[PlatformFailureObservation],
+    *,
+    enabled: bool,
+    failure_threshold: int,
+    window_seconds: int,
+    now_secs: float | None = None,
+) -> PlatformBreakerResult:
+    """Correlate infrastructure failures across distinct batches inside ``window_seconds``."""
+    if not enabled:
+        return PlatformBreakerResult(
+            tripped=False,
+            count=0,
+            threshold=failure_threshold,
+            window_seconds=window_seconds,
+            batches=(),
+        )
+    infra = [obs for obs in observations if obs.is_infrastructure]
+    if not infra:
+        return PlatformBreakerResult(
+            tripped=False,
+            count=0,
+            threshold=failure_threshold,
+            window_seconds=window_seconds,
+            batches=(),
+        )
+    anchor = max(obs.timestamp_secs for obs in infra) if now_secs is None else now_secs
+    window_start = anchor - window_seconds
+    in_window = [obs for obs in infra if window_start <= obs.timestamp_secs <= anchor]
+    batches = tuple(sorted({obs.batch_id for obs in in_window}))
+    tripped = len(batches) >= failure_threshold
+    return PlatformBreakerResult(
+        tripped=tripped,
+        count=len(batches),
+        threshold=failure_threshold,
+        window_seconds=window_seconds,
+        batches=batches,
+        reason=in_window[-1].reason if tripped and in_window else None,
+        breaker="platform_breaker" if tripped else None,
+    )
+
+
+def evaluate_fix_forward_gate(
+    *,
+    author: str,
+    author_association: str,
+    trusted_actors: list[str],
+    steps_taken: int,
+    max_fix_chain_steps: int,
+) -> JsonObject:
+    """Validate both trusted fix-forward provenance and ``max_fix_chain_steps``."""
+    from harness.orchestration.workflow import fix_forward
+
+    trusted = fix_forward.verify_trusted_fix_source(
+        author=author,
+        author_association=author_association,
+        trusted_actors=trusted_actors,
+    )
+    if not trusted:
+        return {
+            "allowed": False,
+            "reason": "untrusted_fix_source",
+            "steps_taken": steps_taken,
+            "max_fix_chain_steps": max_fix_chain_steps,
+        }
+    return fix_forward.check_fix_chain_limit(
+        steps_taken=steps_taken,
+        max_fix_chain_steps=max_fix_chain_steps,
+    )

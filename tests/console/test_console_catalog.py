@@ -319,7 +319,9 @@ def test_the_seed_update_job_overwrites_the_given_files_as_seed_update_entry() -
     ).cli_argv(REPO)
     assert UPDATE_SEED_SELECTED.key == "update-seed-selected"
     assert UPDATE_SEED_SELECTED.reversibility is Reversibility.OVERWRITES_MANAGED_FILES
-    assert UPDATE_SEED_SELECTED.needs_confirmation and not UPDATE_SEED_SELECTED.read_only
+    assert (
+        UPDATE_SEED_SELECTED.needs_confirmation and not UPDATE_SEED_SELECTED.read_only
+    )
     assert UPDATE_SEED_SELECTED.available(REPO)
     cli = runpy.run_path(str(BIN_HARNESS_PATH))
     args = cli["parser"]().parse_args(UPDATE_SEED_SELECTED.cli_argv(REPO, values)[1:])
@@ -349,7 +351,9 @@ def test_the_configuration_writes_run_the_configuration_cli_by_reversibility() -
         assert "\ndef main(" in script.read_text(encoding="utf-8")
         assert entry.available(REPO) and not entry.read_only and entry.title in EN
         assert entry.typed_confirmation is None
-        assert entry.inputs == (() if entry.key == "configuration-recover" else ("request",))
+        assert entry.inputs == (
+            () if entry.key == "configuration-recover" else ("request",)
+        )
 
 
 def test_the_board_status_change_is_an_external_change_of_cmd_ticket_status() -> None:
@@ -365,7 +369,9 @@ def test_the_board_status_change_is_an_external_change_of_cmd_ticket_status() ->
     values = {"spec": "#900", "ticket": "#915", "to": "progress"}
     cli = runpy.run_path(str(BIN_HARNESS_PATH))
     args = cli["parser"]().parse_args(BOARD_STATUS.cli_argv(REPO, values)[1:])
-    assert args.func.__name__ == BOARD_STATUS.function.split(":")[1] == "cmd_ticket_status"
+    assert (
+        args.func.__name__ == BOARD_STATUS.function.split(":")[1] == "cmd_ticket_status"
+    )
     assert (args.repo, args.spec, args.ticket, args.to) == (
         str(REPO),
         "#900",

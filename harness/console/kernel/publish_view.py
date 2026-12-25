@@ -72,7 +72,9 @@ class LocalGit:
     def tip(self, branch: str) -> str | None:
         if not branch or branch.startswith("-"):
             return None
-        found = self._git("rev-parse", "--verify", "--quiet", f"refs/remotes/{REMOTE}/{branch}")
+        found = self._git(
+            "rev-parse", "--verify", "--quiet", f"refs/remotes/{REMOTE}/{branch}"
+        )
         value = found[1].strip() if found is not None and found[0] == 0 else ""
         return value or None
 
@@ -179,7 +181,10 @@ def publish_entries(view: LedgerView, git: GitFacts) -> tuple[PublishEntry, ...]
             refusal
             for refusal, refused in (
                 (ReleaseGateRefusal.BRANCH_HEAD_MISMATCH.value, matches is False),
-                (ReleaseGateRefusal.TARGET_NOT_IN_CANDIDATE_HISTORY.value, ancestor is False),
+                (
+                    ReleaseGateRefusal.TARGET_NOT_IN_CANDIDATE_HISTORY.value,
+                    ancestor is False,
+                ),
             )
             if refused
         )

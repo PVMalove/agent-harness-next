@@ -34,7 +34,11 @@ def discovery_path(repo: Path) -> Path:
     for part in (root, root / ".sandboxes", path.parent.parent, path.parent, path):
         if part.is_symlink() or part.is_junction():
             raise ValueError("console storage must not contain links")
-        if sys.platform != "win32" and part.exists() and part.stat().st_uid != os.getuid():
+        if (
+            sys.platform != "win32"
+            and part.exists()
+            and part.stat().st_uid != os.getuid()
+        ):
             raise PermissionError("console storage has a foreign owner")
     return path
 

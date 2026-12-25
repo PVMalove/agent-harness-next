@@ -16,7 +16,12 @@ from harness.json_types import JsonObject
 from tests.core.test_uninstall import copy_installed_repo, git, harness
 
 LOCK = ".harness/harness.lock"
-SEED_FOLDERS = (".harness/instructions", ".claude/hooks", ".claude/rules", ".claude/agents")
+SEED_FOLDERS = (
+    ".harness/instructions",
+    ".claude/hooks",
+    ".claude/rules",
+    ".claude/agents",
+)
 RUNTIME_CONFIGS = (".claude/settings.local.json", ".codex/hooks.json")
 RULE = ".claude/rules/token-efficiency.md"
 OLD_BYTES = b"# old seed release\n"
@@ -320,7 +325,12 @@ def test_record_seed_baseline_writes_hash_or_null_and_changes_no_file(
 
 @pytest.mark.parametrize(
     "flag",
-    [["--force"], ["--force-managed-files"], ["--force-seed-files"], ["--force-seed-file", RULE]],
+    [
+        ["--force"],
+        ["--force-managed-files"],
+        ["--force-seed-files"],
+        ["--force-seed-file", RULE],
+    ],
 )
 def test_record_seed_baseline_refuses_force_flags(repo: Path, flag: list[str]) -> None:
     lock_before = (repo / LOCK).read_bytes()
@@ -378,7 +388,9 @@ GUIDE = ".harness/instructions/git-workflow.md"
 MOVED = "Источник правил переехал: раздел 1 (Fundamental Constraints & Tooling) → .claude/rules/git-delivery.md"
 
 
-def test_update_warns_that_the_rule_source_of_a_modified_guide_moved(repo: Path) -> None:
+def test_update_warns_that_the_rule_source_of_a_modified_guide_moved(
+    repo: Path,
+) -> None:
     edited = (repo / GUIDE).read_bytes() + b"\n* **Local rule:** keep it.\n"
     (repo / GUIDE).write_bytes(edited)
 
@@ -400,7 +412,9 @@ def test_update_warns_about_the_move_for_an_unbaselined_guide(repo: Path) -> Non
     result = harness("update", str(repo))
 
     assert result.returncode == 0, result.stderr
-    assert "правила Conventions → .claude/rules/worktree-conventions.md" in result.stdout
+    assert (
+        "правила Conventions → .claude/rules/worktree-conventions.md" in result.stdout
+    )
 
 
 def test_diff_hints_the_moved_rule_source_without_changing_its_json(repo: Path) -> None:
@@ -444,8 +458,13 @@ def test_update_names_the_new_source_of_moved_procedures(repo: Path) -> None:
         assert (repo / relative).read_bytes() == edited[relative]
         for notice in notices:
             assert notice in result.stdout
-    assert "правила Conventions → .claude/rules/worktree-conventions.md" in result.stdout
-    assert "локальный текст старого раздела больше не читается как источник" in result.stdout
+    assert (
+        "правила Conventions → .claude/rules/worktree-conventions.md" in result.stdout
+    )
+    assert (
+        "локальный текст старого раздела больше не читается как источник"
+        in result.stdout
+    )
 
 
 def test_diff_names_every_moved_source_of_a_modified_guide(repo: Path) -> None:

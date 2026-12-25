@@ -46,10 +46,7 @@ _NOT_AWAITING_WRITER = "not awaiting a new writer dispatch"
 
 def _is_not_awaiting_writer(result: ApiResult) -> bool:
     """Whether `dispatch preflight` refused only because the batch is on another stage."""
-    return (
-        not result.ok
-        and _NOT_AWAITING_WRITER in (result.problem_text or "").lower()
-    )
+    return not result.ok and _NOT_AWAITING_WRITER in (result.problem_text or "").lower()
 
 
 def preflight_tab_state(result: ApiResult | None) -> tuple[State, str]:

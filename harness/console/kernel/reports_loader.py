@@ -343,5 +343,7 @@ def load_ledger_view(
         return LedgerView(
             unavailable="ledger оркестрации не найден или не инициализирован"
         )
-    records = {directory: _read_directory(root, directory) for directory in _DIRECTORIES}
+    records = {
+        directory: _read_directory(root, directory) for directory in _DIRECTORIES
+    }
     return _build_view(records, _file_qa_logs(root))

@@ -145,7 +145,14 @@ PARSE_SECONDS = 1.0
         "## Discovery Context\n- a" + " " * 60000 + "x",
         "## Discovery Context\n- a" + " " * 60000 + ":x",
     ],
-    ids=["heading", "heading-hashes", "blocked-by", "blocked-by-dash", "files", "files-colon"],
+    ids=[
+        "heading",
+        "heading-hashes",
+        "blocked-by",
+        "blocked-by-dash",
+        "files",
+        "files-colon",
+    ],
 )
 def test_parse_body_reads_hostile_whitespace_in_linear_time(hostile: str) -> None:
     started = time.perf_counter()
@@ -632,7 +639,9 @@ def test_specs_payload_flags_a_truncated_tracker_listing() -> None:
 
 def test_board_payload_flags_a_truncated_tracker_listing() -> None:
     board = _board()
-    listed = SpecTickets(board.spec, board.tickets, board.blocker_states, truncated=True)
+    listed = SpecTickets(
+        board.spec, board.tickets, board.blocker_states, truncated=True
+    )
 
     assert build_board_payload("github", listed, {}, True)["truncated"] is True
 

@@ -103,6 +103,8 @@ def test_runtime_probe_asks_only_the_runtime_of_its_own_repository(
     assert operation_access._probe_ledger_lock(state_dir)[0] == "verified"
     assert asked == [tmp_path / "repo"]
 
-    state, reason = operation_access._probe_ledger_lock(tmp_path / "elsewhere" / "a" / "b")
+    state, reason = operation_access._probe_ledger_lock(
+        tmp_path / "elsewhere" / "a" / "b"
+    )
     assert state == "denied" and "without --state-dir" in reason
     assert asked == [tmp_path / "repo"]

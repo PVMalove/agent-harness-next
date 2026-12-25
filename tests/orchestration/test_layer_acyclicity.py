@@ -178,7 +178,9 @@ def test_core_ledger_recovery_status_and_workflow_leaves_are_fully_acyclic() -> 
     assert _find_sccs(workflow_leaves, graph) == []
     # Core layer must never import ledger or workflow at top level.
     top_graph = _build_import_graph(modules, include_lazy=False)
-    for mod in sorted(m for m in modules if m.startswith("harness.orchestration.core.")):
+    for mod in sorted(
+        m for m in modules if m.startswith("harness.orchestration.core.")
+    ):
         illegal = [
             target
             for target in top_graph.get(mod, ())

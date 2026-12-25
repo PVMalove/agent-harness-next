@@ -360,7 +360,9 @@ def serve_turn(
             },
         )
         if probe.get("exitCode") != 0:
-            raise ValueError(f"native worker write probe failed: {probe.get('stderr', '')}")
+            raise ValueError(
+                f"native worker write probe failed: {probe.get('stderr', '')}"
+            )
         evidence = {
             "source": "thread/start",
             "thread_id": thread["id"],
@@ -559,7 +561,11 @@ def start(args: argparse.Namespace) -> int:
     )
     skip = skill_session.skip_reason(brief, os.environ)
     if skip is not None:
-        print(f"codex worker: skill profile not applied: {skip}", file=sys.stderr, flush=True)
+        print(
+            f"codex worker: skill profile not applied: {skip}",
+            file=sys.stderr,
+            flush=True,
+        )
     if args.dry_run:
         if skip is None:
             skill_session.verify_brief(repo, brief)
@@ -588,7 +594,9 @@ def start(args: argparse.Namespace) -> int:
     }
     # The role's skill profile from the brief snapshot (ADR 0044 §2): switched links until exit.
     with skill_session.exit_on_sigterm():
-        session = None if skip is not None else skill_session.apply(repo, worktree, brief)
+        session = (
+            None if skip is not None else skill_session.apply(repo, worktree, brief)
+        )
         if brief.get("execution"):
             # Supervised: the runtime launches only briefs with `execution`. The turn runs in
             # this process, so the app-server stays in its group and its exit is this exit.

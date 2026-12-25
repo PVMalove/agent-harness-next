@@ -36,7 +36,9 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "project"
     (root / ".harness").mkdir(parents=True)
     (root / "docs" / "tasks").mkdir(parents=True)
-    shutil.copytree(HOOKS, root / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(
+        HOOKS, root / ".claude" / "hooks", ignore=shutil.ignore_patterns("__pycache__")
+    )
     (root / ".harness" / "project.json").write_text(
         json.dumps(
             {
@@ -58,11 +60,15 @@ def project(tmp_path: Path) -> Path:
 
 def _env(project: Path) -> dict[str, str]:
     """The hook environment; the test interpreter's directory supplies the bare `python` hooks exec."""
-    path = os.pathsep.join(filter(None, (str(Path(sys.executable).parent), os.environ.get("PATH"))))
+    path = os.pathsep.join(
+        filter(None, (str(Path(sys.executable).parent), os.environ.get("PATH")))
+    )
     return {**os.environ, "CLAUDE_PROJECT_DIR": str(project), "PATH": path}
 
 
-def _hook(project: Path, hook_id: str, payload: Mapping[str, object]) -> tuple[int, dict[str, object]]:
+def _hook(
+    project: Path, hook_id: str, payload: Mapping[str, object]
+) -> tuple[int, dict[str, object]]:
     done = subprocess.run(
         [str(BASH), str(project / ".claude" / "hooks" / f"{hook_id}.sh")],
         input=json.dumps(payload),
@@ -77,7 +83,9 @@ def _hook(project: Path, hook_id: str, payload: Mapping[str, object]) -> tuple[i
     return done.returncode, parse_hook_response(done.stderr)
 
 
-def _assert_blocked(result: tuple[int, dict[str, object]], reason: str, fmea: FmeaId) -> None:
+def _assert_blocked(
+    result: tuple[int, dict[str, object]], reason: str, fmea: FmeaId
+) -> None:
     code, verdict = result
     entry = find_entry(fmea)
     assert entry is not None
@@ -97,7 +105,9 @@ def _command(text: str, project: Path) -> dict[str, object]:
 
 @pytest.mark.fmea
 def test_branch_name_recovers_with_a_pattern_branch(project: Path) -> None:
-    blocked = _hook(project, "check-branch-name", _command("git checkout -b badname", project))
+    blocked = _hook(
+        project, "check-branch-name", _command("git checkout -b badname", project)
+    )
     _assert_blocked(blocked, "branch-name", FmeaId.HOOK_BRANCH_NAME)
 
     retry = _command("git checkout -b feature/issue-1-fix", project)
@@ -106,7 +116,9 @@ def test_branch_name_recovers_with_a_pattern_branch(project: Path) -> None:
 
 @pytest.mark.fmea
 def test_worktree_branch_name_recovers_with_a_pattern_name(project: Path) -> None:
-    blocked = _hook(project, "check-worktree-branch-name", {"tool_input": {"name": "badname"}})
+    blocked = _hook(
+        project, "check-worktree-branch-name", {"tool_input": {"name": "badname"}}
+    )
     _assert_blocked(blocked, "worktree-branch-name", FmeaId.HOOK_WORKTREE_BRANCH_NAME)
 
     retry = {"tool_input": {"name": "feature/issue-1-fix"}}
@@ -124,13 +136,19 @@ def test_scratch_location_recovers_inside_docs_tasks(project: Path) -> None:
 
 
 @pytest.mark.fmea
-def test_qa_gate_missing_recovers_after_the_qa_gate_records_the_checkout(project: Path) -> None:
+def test_qa_gate_missing_recovers_after_the_qa_gate_records_the_checkout(
+    project: Path,
+) -> None:
     create = _command("gh pr create --title x", project)
     blocked = _hook(project, "require-qa-gate", create)
     _assert_blocked(blocked, "qa-gate-missing", FmeaId.HOOK_QA_GATE_MISSING)
 
     subprocess.run(
-        [sys.executable, str(project / ".claude" / "hooks" / "qa-gate-state.py"), "record"],
+        [
+            sys.executable,
+            str(project / ".claude" / "hooks" / "qa-gate-state.py"),
+            "record",
+        ],
         env=_env(project),
         cwd=project,
         check=True,
@@ -142,10 +160,14 @@ def test_qa_gate_missing_recovers_after_the_qa_gate_records_the_checkout(project
 
 @pytest.mark.fmea
 def test_unbounded_check_recovers_through_the_bounded_wrapper(project: Path) -> None:
-    blocked = _hook(project, "require-bounded-check", _command("python -m pytest", project))
+    blocked = _hook(
+        project, "require-bounded-check", _command("python -m pytest", project)
+    )
     _assert_blocked(blocked, "unbounded-check", FmeaId.HOOK_UNBOUNDED_CHECK)
 
-    wrapped = "python .harness/skills/qa-gate/scripts/test_summary.py -- python -m pytest"
+    wrapped = (
+        "python .harness/skills/qa-gate/scripts/test_summary.py -- python -m pytest"
+    )
     _assert_allowed(_hook(project, "require-bounded-check", _command(wrapped, project)))
 
 
@@ -172,19 +194,27 @@ def test_direct_commit_recovers_on_an_issue_branch(project: Path) -> None:
 
 
 @pytest.mark.fmea
-def test_pr_body_location_recovers_in_the_worktree_pr_body_folder(project: Path) -> None:
+def test_pr_body_location_recovers_in_the_worktree_pr_body_folder(
+    project: Path,
+) -> None:
     worktree = project / ".harness" / ".sandboxes" / "worktrees" / "issue-1-fix"
     _git(project, "worktree", "add", "-q", "-b", "feature/issue-1-fix", str(worktree))
 
     misplaced = worktree / "docs" / "tasks" / "issue-comment-1-fix.md"
     blocked = _hook(
-        project, "block-scratch-outside-docs-tasks", {"tool_input": {"file_path": str(misplaced)}}
+        project,
+        "block-scratch-outside-docs-tasks",
+        {"tool_input": {"file_path": str(misplaced)}},
     )
     _assert_blocked(blocked, "pr-body-location", FmeaId.HOOK_PR_BODY_LOCATION)
 
     placed = worktree / ".harness" / ".sandboxes" / "pr_body" / "issue-comment-1-fix.md"
     _assert_allowed(
-        _hook(project, "block-scratch-outside-docs-tasks", {"tool_input": {"file_path": str(placed)}})
+        _hook(
+            project,
+            "block-scratch-outside-docs-tasks",
+            {"tool_input": {"file_path": str(placed)}},
+        )
     )
 
 
@@ -195,7 +225,9 @@ def test_public_metadata_file_unreadable_recovers_with_a_written_literal_file(
     publish = _command("gh issue comment 1 --body-file body.md", project)
     blocked = _hook(project, "block-public-attribution", publish)
     _assert_blocked(
-        blocked, "public-metadata-file-unreadable", FmeaId.HOOK_PUBLIC_METADATA_FILE_UNREADABLE
+        blocked,
+        "public-metadata-file-unreadable",
+        FmeaId.HOOK_PUBLIC_METADATA_FILE_UNREADABLE,
     )
 
     (project / "body.md").write_text("Отчёт о выполнении.\n", encoding="utf-8")
@@ -209,15 +241,23 @@ def test_direct_commit_unresolved_recovers_with_a_plain_command_from_the_checkou
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
     computed = _command('cd "$WORKTREE" && git commit -m x', project)
     blocked = _hook(project, "block-direct-master", computed)
-    _assert_blocked(blocked, "direct-commit-unresolved", FmeaId.HOOK_DIRECT_COMMIT_UNRESOLVED)
+    _assert_blocked(
+        blocked, "direct-commit-unresolved", FmeaId.HOOK_DIRECT_COMMIT_UNRESOLVED
+    )
 
-    _assert_allowed(_hook(project, "block-direct-master", _command("git commit -m x", project)))
+    _assert_allowed(
+        _hook(project, "block-direct-master", _command("git commit -m x", project))
+    )
 
 
 @pytest.mark.fmea
-def test_branch_force_delete_recovers_through_harness_branch_delete(project: Path) -> None:
+def test_branch_force_delete_recovers_through_harness_branch_delete(
+    project: Path,
+) -> None:
     blocked = _hook(
-        project, "block-dangerous-git", _command("git branch -D feature/issue-1-fix", project)
+        project,
+        "block-dangerous-git",
+        _command("git branch -D feature/issue-1-fix", project),
     )
     _assert_blocked(blocked, "branch-force-delete", FmeaId.HOOK_BRANCH_FORCE_DELETE)
 
@@ -225,11 +265,17 @@ def test_branch_force_delete_recovers_through_harness_branch_delete(project: Pat
     _assert_allowed(_hook(project, "block-dangerous-git", guarded))
 
 
-def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(project: Path) -> None:
+def test_a_push_to_a_protected_ref_from_an_issue_branch_has_no_recovery(
+    project: Path,
+) -> None:
     _git(project, "switch", "-q", "-c", "feature/issue-1-fix")
     push = _command("git push origin HEAD:master", project)
 
     code, verdict = _hook(project, "block-direct-master", push)
 
-    assert (code, verdict["decision"], verdict["reason_code"]) == (2, "block", "direct-commit")
+    assert (code, verdict["decision"], verdict["reason_code"]) == (
+        2,
+        "block",
+        "direct-commit",
+    )
     assert verdict["fmea"] is None

@@ -188,7 +188,8 @@ def test_health_detects_missing_local_lock_and_stale_extension_read_only(
     # Without standards-local.lock, standards.catalog must fail.
     no_lock = _check_map(registry.run(tmp_path))["standards.catalog"]
     assert no_lock.status == "fail"  # type: ignore[attr-defined]
-    assert no_lock.fix is not None and "standards lock-local" in (no_lock.fix.command or "")  # type: ignore[attr-defined]
+    fix = no_lock.fix  # type: ignore[attr-defined]
+    assert fix is not None and "standards lock-local" in (fix.command or "")
 
     # Lock local overlay -> catalog is ok.
     lock_local_standards(tmp_path)
@@ -329,7 +330,9 @@ def test_health_rag_runtime_missing_names_the_package_install_command(
         model_dir=tmp_path,
         diagnostic="optional runtime packages are missing: onnxruntime",
     )
-    monkeypatch.setattr(rag, "check_rag_model", lambda *_args, **_kwargs: runtime_missing)
+    monkeypatch.setattr(
+        rag, "check_rag_model", lambda *_args, **_kwargs: runtime_missing
+    )
 
     check = _check_map(registry.run(tmp_path))["standards.rag_model"]
 

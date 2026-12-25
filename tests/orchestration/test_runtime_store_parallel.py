@@ -230,16 +230,12 @@ def test_a_read_only_command_keeps_its_snapshot_while_other_processes_write(
 ) -> None:
     """A paused read transaction of ``dispatch status --batch`` does not block a writer, and the
     reader answers the state of the moment it opened its snapshot (ADR 0020, section 3)."""
-    before = two_working.run(
-        "dispatch", "status", "--batch", two_working.batches[0]
-    )
+    before = two_working.run("dispatch", "status", "--batch", two_working.batches[0])
     assert before.returncode == 0, before.stderr
     (before_entry,) = json.loads(before.stdout)["dispatches"]
 
     two_working.arm(IN_SNAPSHOT)
-    reader = two_working.start(
-        "dispatch", "status", "--batch", two_working.batches[0]
-    )
+    reader = two_working.start("dispatch", "status", "--batch", two_working.batches[0])
     two_working.runtime.wait_paused(IN_SNAPSHOT)
 
     lock = two_working.run("ledger", "lock-status")

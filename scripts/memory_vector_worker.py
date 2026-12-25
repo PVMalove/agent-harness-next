@@ -132,7 +132,9 @@ def run(artifacts: Path) -> dict:
         configure(repo)
         # The pinned snapshot, not the live sources, as in tests/memory/test_eval.py (#1311).
         snapshot = json.loads(
-            (root / "tests/memory/fixtures/current-corpus.json").read_text(encoding="utf-8")
+            (root / "tests/memory/fixtures/current-corpus.json").read_text(
+                encoding="utf-8"
+            )
         )
         for path, digest in baseline["source_hashes"].items():
             raw = snapshot[path].encode("utf-8")

@@ -352,7 +352,9 @@ def test_infrastructure_reads_the_publish_steps_from_the_worker_log(
     facts = read_worker_facts(tmp_path, "dispatch-a")
     assert facts is not None
 
-    reading = read_worker_log(tmp_path, facts, select_source(facts), 0, STEP_BUDGET_BYTES)
+    reading = read_worker_log(
+        tmp_path, facts, select_source(facts), 0, STEP_BUDGET_BYTES
+    )
 
     assert reading["source"] == "structured"
     assert reading["steps"] == [

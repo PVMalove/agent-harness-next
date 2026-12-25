@@ -312,7 +312,11 @@ def plan_uninstall(repo: Path) -> UninstallPlan:
     # that differs from its snapshot hash is the project's edit and is backed up first.
     for relative, recorded in sorted(_managed_files(checkout).items()):
         path = checkout / relative
-        if relative.startswith(f"{HARNESS_DIR}/") or path.is_symlink() or not path.is_file():
+        if (
+            relative.startswith(f"{HARNESS_DIR}/")
+            or path.is_symlink()
+            or not path.is_file()
+        ):
             continue
         changed = hashlib.sha256(path.read_bytes()).hexdigest() != recorded
         remove.append({"kind": "file", "path": relative, "backup": changed})

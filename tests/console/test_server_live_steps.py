@@ -202,7 +202,10 @@ def test_steps_subscribe_streams_typed_allowlisted_steps_of_both_sources(
         True,
     )
     dispatches = cast(list[dict[str, object]], roster["dispatches"])
-    assert [entry["dispatch_id"] for entry in dispatches] == ["dispatch-s", "dispatch-p"]
+    assert [entry["dispatch_id"] for entry in dispatches] == [
+        "dispatch-s",
+        "dispatch-p",
+    ]
     assert {entry["batch_created_at"] for entry in dispatches} == {
         "2026-11-06T09:00:00+00:00"
     }

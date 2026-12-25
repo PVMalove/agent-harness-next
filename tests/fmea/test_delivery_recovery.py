@@ -10,7 +10,10 @@ from harness.fmea.ids import FmeaId
 from harness.json_types import JsonObject
 from harness.orchestration import coordinator
 from harness.orchestration.core.utils import CoordinatorError
-from harness.orchestration.workflow.delivery import _validate_checkout, _validate_sendable
+from harness.orchestration.workflow.delivery import (
+    _validate_checkout,
+    _validate_sendable,
+)
 from tests.fmea._helpers import assert_fmea as _assert_fmea, run_git as _git
 
 
@@ -24,7 +27,9 @@ BOUNDARIES: dict[str, tuple[JsonObject, list[str]]] = {
 
 
 @pytest.mark.fmea
-@pytest.mark.parametrize(("dispatch", "boundary"), BOUNDARIES.values(), ids=BOUNDARIES.keys())
+@pytest.mark.parametrize(
+    ("dispatch", "boundary"), BOUNDARIES.values(), ids=BOUNDARIES.keys()
+)
 def test_dispatch_wrong_transport_recovers_through_its_coordinator_boundary(
     dispatch: JsonObject, boundary: list[str]
 ) -> None:
@@ -37,7 +42,9 @@ def test_dispatch_wrong_transport_recovers_through_its_coordinator_boundary(
 
 
 @pytest.mark.fmea
-def test_review_checkout_dirty_recovers_after_the_checkout_is_cleaned(tmp_path: Path) -> None:
+def test_review_checkout_dirty_recovers_after_the_checkout_is_cleaned(
+    tmp_path: Path,
+) -> None:
     repo = tmp_path / "review"
     repo.mkdir()
     _git(repo, "init", "-q")

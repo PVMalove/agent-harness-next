@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -54,6 +55,16 @@ from harness.fmea.ids import FmeaId
 from harness.orchestration.config_commands import validate_config as validate_config
 from harness.orchestration.coordinator_cli import build_parser
 from harness.orchestration.core import constants
+from harness.orchestration.core.logging_context import (
+    bind_cli_handler,
+    current_log_context,
+    extract_enrich_fields,
+    log_context,
+    log_guard_event,
+    new_correlation_id,
+)
+
+_cli_logger = logging.getLogger("harness.orchestration.cli")
 
 # -- Compatibility exports ----------------------------------------------------------------------
 # Existing Python callers use these lifecycle helpers through the CLI module. Batch QA gets its
@@ -111,7 +122,14 @@ from harness.orchestration.ledger.ledger_admin import (
     release_ledger_lock as release_ledger_lock,
 )
 from harness.orchestration.ledger.ledger_admin import reset_ledger as reset_ledger
+from harness.orchestration.runtime_client import autopilot_start as autopilot_start
+from harness.orchestration.runtime_client import autopilot_status as autopilot_status
+from harness.orchestration.runtime_client import autopilot_stop as autopilot_stop
+from harness.orchestration.runtime_client import pilot_start as pilot_start
+from harness.orchestration.runtime_client import pilot_status as pilot_status
+from harness.orchestration.runtime_client import pilot_stop as pilot_stop
 from harness.orchestration.runtime_client import runtime_status as runtime_status
+from harness.orchestration.runtime_client import saga_status as saga_status
 from harness.orchestration.worktree_lifecycle import commit_worktree as commit_worktree
 from harness.orchestration.worktree_lifecycle import create_worktree as create_worktree
 from harness.orchestration.worktree_lifecycle import merge_worktree as merge_worktree
@@ -264,6 +282,8 @@ def parser() -> argparse.ArgumentParser:
 # the one of its main checkout (ADR 0021), so their ``--repo`` may name the worktree.
 _RUNTIME_SERVED: dict[str, frozenset[str] | None] = {
     "runtime": None,
+    "pilot": None,
+    "saga": None,
     "worktree": frozenset({"create", "remove", "commit", "rebase", "merge"}),
 }
 
@@ -289,6 +309,15 @@ def _refuse_linked_worktree(repo: Path) -> None:
         return
     if Path(text.removeprefix("gitdir:").strip()).parent.name != "worktrees":
         return
+    log_guard_event(
+        _cli_logger,
+        "cli.linked_worktree_refused",
+        "refused linked Git worktree as --repo: %s",
+        repo,
+        level=logging.WARNING,
+        source_context="harness.orchestration.cli",
+        repo=str(repo),
+    )
     raise CoordinatorError(
         f"--repo {repo} is a linked Git worktree, not the main checkout of the project",
         fmea=FmeaId.COORDINATOR_REPO_IS_LINKED_WORKTREE,
@@ -311,26 +340,34 @@ def main() -> int:
     subcommand = getattr(args, f"{command}_command", None) if command else None
     operation = " ".join(str(part) for part in (command, subcommand) if part)
     set_lock_operation(operation)
-    try:
-        if _reads_coordinator_state(command, subcommand):
-            _refuse_linked_worktree(_repo(args))
-        pinned = pinned_runtime_command(args)
-        if pinned is not None:
-            # No timeout by design: the re-run is this same command on the pinned runtime, which
-            # applies the bounds the command has (`dispatch wait` its own deadline, for example).
-            return subprocess.call(pinned)
-        with command_state(args):
-            output = args.handler(args)
-    except HarnessError as exc:
-        triggers.record_error(
-            _repo(args),
-            exc,
-            source="coordinator",
-            command=operation,
-            batch=getattr(args, "batch", None),
-            dispatch=getattr(args, "dispatch", None),
-        )
-        return print_and_exit(exc)
+    enrich = extract_enrich_fields(args)
+    if "correlation_id" not in enrich and "correlation_id" not in current_log_context():
+        enrich["correlation_id"] = new_correlation_id("cli")
+    with log_context(**enrich):
+        try:
+            if _reads_coordinator_state(command, subcommand):
+                _refuse_linked_worktree(_repo(args))
+            pinned = pinned_runtime_command(args)
+            if pinned is not None:
+                # No timeout by design: the re-run is this same command on the pinned runtime, which
+                # applies the bounds the command has (`dispatch wait` its own deadline, for example).
+                return subprocess.call(pinned)
+            with command_state(args):
+                output = bind_cli_handler(
+                    args.handler,
+                    command=str(command or ""),
+                    subcommand=str(subcommand) if subcommand else None,
+                )(args)
+        except HarnessError as exc:
+            triggers.record_error(
+                _repo(args),
+                exc,
+                source="coordinator",
+                command=operation,
+                batch=getattr(args, "batch", None),
+                dispatch=getattr(args, "dispatch", None),
+            )
+            return print_and_exit(exc)
     triggers.record_success(_repo(args), source="coordinator", command=operation)
     print(json.dumps(output, ensure_ascii=False, sort_keys=True))
     if args.command == "worktree" and subcommand == "prepare" and args.launch:

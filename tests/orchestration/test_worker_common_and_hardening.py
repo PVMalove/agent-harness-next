@@ -120,9 +120,18 @@ def test_worker_common_is_shared_and_stdlib_only() -> None:
     assert codex_worker.emit_event is worker_common.emit_event
     assert gemini_worker.exit_status is worker_common.exit_status
     assert codex_worker.exit_status is worker_common.exit_status
-    assert claude_worker.DEVELOPER_SKILL_INSTRUCTION == worker_common.DEVELOPER_SKILL_INSTRUCTION
-    assert gemini_worker.DEVELOPER_SKILL_INSTRUCTION == worker_common.DEVELOPER_SKILL_INSTRUCTION
-    assert codex_worker.DEVELOPER_SKILL_INSTRUCTION == worker_common.DEVELOPER_SKILL_INSTRUCTION
+    assert (
+        claude_worker.DEVELOPER_SKILL_INSTRUCTION
+        == worker_common.DEVELOPER_SKILL_INSTRUCTION
+    )
+    assert (
+        gemini_worker.DEVELOPER_SKILL_INSTRUCTION
+        == worker_common.DEVELOPER_SKILL_INSTRUCTION
+    )
+    assert (
+        codex_worker.DEVELOPER_SKILL_INSTRUCTION
+        == worker_common.DEVELOPER_SKILL_INSTRUCTION
+    )
 
     # Verify standalone import of worker_common loads zero harness.* modules.
     script = (

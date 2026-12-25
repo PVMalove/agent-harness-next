@@ -101,8 +101,12 @@ def _age(start: str, now: datetime) -> float | None:
     return max(0.0, (now - moment).total_seconds()) if moment else None
 
 
-def _last_activity(batch: BatchSummary, stages: Sequence[StageEntry]) -> datetime | None:
-    moments = [timestamp(stage.at) for stage in stages if stage.batch_id == batch.batch_id]
+def _last_activity(
+    batch: BatchSummary, stages: Sequence[StageEntry]
+) -> datetime | None:
+    moments = [
+        timestamp(stage.at) for stage in stages if stage.batch_id == batch.batch_id
+    ]
     moments.append(timestamp(batch.created_at))
     known = [moment for moment in moments if moment is not None]
     return max(known) if known else None
@@ -125,7 +129,9 @@ def pipeline_kpi(view: LedgerView, now: datetime | None = None) -> PipelineKpi:
         return PipelineKpi()
     now = now or datetime.now(UTC)
     in_flight = [batch for batch in view.batches if batch.state in WIP_STATES]
-    ages = [age for batch in in_flight if (age := _age(batch.created_at, now)) is not None]
+    ages = [
+        age for batch in in_flight if (age := _age(batch.created_at, now)) is not None
+    ]
     approval = [batch for batch in view.batches if batch.state == "awaiting-approval"]
     approval_ages = [
         age for batch in approval if (age := _age(batch.created_at, now)) is not None
@@ -301,13 +307,19 @@ def reports_kpi(view: LedgerView) -> ReportsKpi:
     return ReportsKpi(
         stale_evidence=_stale_evidence(view),
         reports=len(view.reports),
-        evidence_complete=sum(_report_complete(report.report) for report in view.reports),
+        evidence_complete=sum(
+            _report_complete(report.report) for report in view.reports
+        ),
         latency_p50_seconds=_percentile(delays, 0.5),
         latency_p95_seconds=_percentile(delays, 0.95),
         qa_first_pass=passed,
         qa_tickets=with_qa,
-        attention=sum(_evidence_present(report.report.get("risks")) for report in view.reports),
-        blocked=sum(_evidence_present(report.report.get("blockers")) for report in view.reports),
+        attention=sum(
+            _evidence_present(report.report.get("risks")) for report in view.reports
+        ),
+        blocked=sum(
+            _evidence_present(report.report.get("blockers")) for report in view.reports
+        ),
     )
 
 
@@ -602,7 +614,9 @@ def _gate_figures(view: LedgerView, now: datetime) -> dict[str, Figure]:
     }
 
 
-def pipeline_analytics(view: LedgerView, now: datetime | None = None) -> PipelineAnalytics:
+def pipeline_analytics(
+    view: LedgerView, now: datetime | None = None
+) -> PipelineAnalytics:
     """The analytics of `view` at `now`, from the ledger only; empty sections without a ledger."""
     if view.unavailable:
         return PipelineAnalytics({}, {}, {}, {})

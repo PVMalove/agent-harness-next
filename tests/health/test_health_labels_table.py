@@ -107,9 +107,9 @@ def test_parse_canonical_labels_cases(
 
 def test_repository_triage_labels_are_recognized_with_expected_colors() -> None:
     """Проверить, что канонические метки репозитория распознаются с ожидаемыми цветами."""
-    text = (HARNESS_ROOT / "harness" / "project" / "instructions" / "triage-labels.md").read_text(
-        encoding="utf-8"
-    )
+    text = (
+        HARNESS_ROOT / "harness" / "project" / "instructions" / "triage-labels.md"
+    ).read_text(encoding="utf-8")
 
     labels = dict(parse_canonical_labels(text))
 
@@ -119,11 +119,15 @@ def test_repository_triage_labels_are_recognized_with_expected_colors() -> None:
     assert labels["task-report::required"] == "#6a737d"
 
 
-REPOSITORY_TRIAGE_LABELS = HARNESS_ROOT / "harness" / "project" / "instructions" / "triage-labels.md"
+REPOSITORY_TRIAGE_LABELS = (
+    HARNESS_ROOT / "harness" / "project" / "instructions" / "triage-labels.md"
+)
 
 
 def _repository_labels() -> dict[str, str]:
-    return dict(parse_canonical_labels(REPOSITORY_TRIAGE_LABELS.read_text(encoding="utf-8")))
+    return dict(
+        parse_canonical_labels(REPOSITORY_TRIAGE_LABELS.read_text(encoding="utf-8"))
+    )
 
 
 def test_pr_rca_and_done_labels_are_canonical_with_their_colors() -> None:
@@ -157,15 +161,24 @@ def test_tracker_labels_reads_the_seeded_guide_and_reports_the_new_labels(
 ) -> None:
     """Проверить, что `tracker.labels` по сидированной копии гайда видит четыре новые метки отсутствующими."""
     target_dir, suffixes = next(
-        (target, suffixes) for folder, target, suffixes in SEED_FOLDERS if folder == "instructions"
+        (target, suffixes)
+        for folder, target, suffixes in SEED_FOLDERS
+        if folder == "instructions"
     )
-    sources = {source.resolve() for source in seed_sources(PROJECT_TEMPLATE_DIR, "instructions", suffixes)}
+    sources = {
+        source.resolve()
+        for source in seed_sources(PROJECT_TEMPLATE_DIR, "instructions", suffixes)
+    }
     assert REPOSITORY_TRIAGE_LABELS.resolve() in sources
 
     seeded = tmp_path / target_dir / REPOSITORY_TRIAGE_LABELS.name
     seeded.parent.mkdir(parents=True)
     shutil.copyfile(REPOSITORY_TRIAGE_LABELS, seeded)
-    existing = [(name, color) for name, color in _repository_labels().items() if name not in NEW_LABELS]
+    existing = [
+        (name, color)
+        for name, color in _repository_labels().items()
+        if name not in NEW_LABELS
+    ]
     monkeypatch.setattr(tracker, "detect_tracker", lambda _context: GITHUB)
     monkeypatch.setattr(shutil, "which", lambda tool: f"/usr/bin/{tool}")
     monkeypatch.setattr(tracker, "_list_repo_labels", lambda *_args: existing)

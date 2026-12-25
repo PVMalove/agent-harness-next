@@ -450,3 +450,102 @@ fn logs_keep_binary_bytes_and_a_failed_read_changes_no_file() {
         "no staging file is left"
     );
 }
+
+#[test]
+fn launch_journaled_records_steps_before_commands_and_tears_down_in_reverse_order() {
+    #[derive(Default)]
+    struct RecordingJournal {
+        events: Vec<String>,
+        teardowns: Vec<(ObjectKind, String, bool)>,
+    }
+    impl ops::LaunchJournal for RecordingJournal {
+        fn begin_step(&mut self, step: ops::LaunchStep, object: Option<&(ObjectKind, String)>) {
+            let suffix = object
+                .map(|(k, n)| format!(":{}:{}", k.as_str(), n))
+                .unwrap_or_default();
+            self.events.push(format!("begin:{}{suffix}", step.as_str()));
+        }
+        fn complete_step(&mut self, step: ops::LaunchStep, _detail: &str) {
+            self.events.push(format!("complete:{}", step.as_str()));
+        }
+        fn fail_step(&mut self, step: ops::LaunchStep, _detail: &str) {
+            self.events.push(format!("fail:{}", step.as_str()));
+        }
+        fn record_teardown(&mut self, object: &(ObjectKind, String), ok: bool, _detail: &str) {
+            self.teardowns.push((object.0, object.1.clone(), ok));
+        }
+    }
+
+    let plan = Plan::parse(&json!({
+        "container": {"engine": "podman", "worker_image": "w:1", "proxy_image": "p:1"},
+        "network": {"hosts": ["api.example.com"]},
+        "requirements": [{"resource": "checkout", "path": "/work/repo", "access": "read"}],
+        "plan_digest": "d",
+    }))
+    .expect("plan");
+    let labels = Labels {
+        dispatch: "d1".to_owned(),
+        repository: REPO.to_owned(),
+        plan_digest: "d".to_owned(),
+        operation: "o".to_owned(),
+        execution: "e".to_owned(),
+    };
+    let command = vec!["/adapter".to_owned()];
+    let spec = Spec {
+        plan: &plan,
+        labels: &labels,
+        command: &command,
+        worker_image_id: "sha256:w",
+        proxy_image_id: Some("sha256:p"),
+        user: HostUser { uid: 1, gid: 1 },
+        mode: Mode::Rootless,
+        selinux: false,
+    };
+    let engine = Scripted::new(Kind::Podman);
+    engine
+        .answer(&["podman", "network"], Answer::success(NET))
+        .answer(&["podman", "create"], Answer::success(OTHER))
+        .answer(&["podman", "start"], Answer::success(""))
+        .answer(&["podman", "start", ID], Answer::failure("cannot start"))
+        .answer(
+            &[
+                "podman",
+                "create",
+                "--pull",
+                "never",
+                "--name",
+                "harness-d1",
+            ],
+            Answer::success(ID),
+        )
+        .answer(&["podman", "rm"], Answer::success(""))
+        .answer(
+            &["podman", "network", "rm", "harness-d1-net"],
+            Answer::failure("Error: no such network harness-d1-net"),
+        );
+
+    let mut journal = RecordingJournal::default();
+    let failure = ops::launch_journaled(&engine, &spec, &mut journal).expect_err("start fails");
+    assert_eq!(failure.stage, "podman start");
+    assert_eq!(
+        journal.events[0],
+        "begin:create_network:network:harness-d1-net"
+    );
+    assert!(journal.events.contains(&"fail:start_worker".to_owned()));
+    assert!(journal.events.contains(&"begin:teardown".to_owned()));
+    assert!(journal.events.contains(&"complete:teardown".to_owned()));
+    assert_eq!(
+        journal.teardowns,
+        vec![
+            (ObjectKind::Container, "harness-d1".to_owned(), true),
+            (ObjectKind::Container, "harness-d1-proxy".to_owned(), true),
+            (
+                ObjectKind::Network,
+                "harness-d1-egress-net".to_owned(),
+                true
+            ),
+            (ObjectKind::Network, "harness-d1-net".to_owned(), true),
+        ],
+        "teardown runs newest first and treats gone as ok"
+    );
+}

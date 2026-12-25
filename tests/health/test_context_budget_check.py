@@ -48,7 +48,9 @@ def _totals(repo: Path) -> dict[str, int]:
     return {cell.label(): cell.total_tokens for cell in measurement.cells}
 
 
-def test_without_a_budget_the_check_is_ok_with_totals_and_a_hint(tmp_path: Path) -> None:
+def test_without_a_budget_the_check_is_ok_with_totals_and_a_hint(
+    tmp_path: Path,
+) -> None:
     _project(tmp_path)
 
     result = check_context_budget(_context(tmp_path))
@@ -58,7 +60,10 @@ def test_without_a_budget_the_check_is_ok_with_totals_and_a_hint(tmp_path: Path)
     assert f"claude/full {totals['claude/full']}" in result.message
     assert f"codex/full {totals['codex/full']}" in result.message
     assert "utf8-ascii-split-v3" in result.message
-    assert "бюджет не задан: задайте budget.total_tokens или budget.profiles" in result.message
+    assert (
+        "бюджет не задан: задайте budget.total_tokens или budget.profiles"
+        in result.message
+    )
     assert ".harness/skill-profiles.json" in result.message
     assert result.fix is None
 
@@ -101,7 +106,9 @@ def test_a_budget_that_fits_is_ok_with_the_thresholds(tmp_path: Path) -> None:
         "not an object",
     ],
 )
-def test_an_invalid_config_warns_and_never_fails(tmp_path: Path, config: object) -> None:
+def test_an_invalid_config_warns_and_never_fails(
+    tmp_path: Path, config: object
+) -> None:
     _project(tmp_path)
     _config(tmp_path, config)
 

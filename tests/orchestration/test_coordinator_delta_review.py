@@ -200,7 +200,9 @@ class CoordinatorDeltaReviewTests(CoordinatorRetryRoutingBase):
         )
         coordinator.approve_batch(self._args(batch=second, **self._approval()))
         coordinator.abandon_batch(
-            self._args(batch=second, reason="the developer cannot start", **self._approval())
+            self._args(
+                batch=second, reason="the developer cannot start", **self._approval()
+            )
         )
 
         third = self._supersede(second, **self._architect_confirmation(architect))
@@ -1218,10 +1220,14 @@ class CoordinatorDeltaReviewTests(CoordinatorRetryRoutingBase):
     ) -> None:
         self._reviewed_candidate()
         upstream = self._push_upstream()
-        self._patch_config(assignment_plans={"developer": {}, "code-review": {}, "qa": {}})
+        self._patch_config(
+            assignment_plans={"developer": {}, "code-review": {}, "qa": {}}
+        )
 
         preview = self._packet()["route_preview"]
-        retry = self._packet(reason_category="candidate-change")["route_preview"]["retry"]
+        retry = self._packet(reason_category="candidate-change")["route_preview"][
+            "retry"
+        ]
         decided = self._decide(self.batch_id, "accept")
 
         self.assertTrue(
@@ -1927,7 +1933,9 @@ class CoordinatorDeltaReviewTests(CoordinatorRetryRoutingBase):
             ["review-finding-1"],
         )
 
-    def test_a_third_review_with_new_findings_stops_instead_of_a_fix_forward(self) -> None:
+    def test_a_third_review_with_new_findings_stops_instead_of_a_fix_forward(
+        self,
+    ) -> None:
         """Issue #1438: each fix-forward review finds a new warning, so the policy stops after
         two review retries in a row instead of spending the developer budget on a third."""
         developer = self._auto_developer_brief()
@@ -1994,9 +2002,7 @@ class CoordinatorDeltaReviewTests(CoordinatorRetryRoutingBase):
         self._assert_stopped(result, "budget-exhausted", "review-retry-repeated")
         stored = self._batch_record(self.batch_id)
         evidence = stored["auto_stop"]["evidence"]
-        self.assertEqual(
-            [item["dispatch_id"] for item in evidence["reviews"]], reviews
-        )
+        self.assertEqual([item["dispatch_id"] for item in evidence["reviews"]], reviews)
         self.assertEqual(
             [item["findings"][0]["summary"] for item in evidence["reviews"]],
             ["new defect 0", "new defect 1", "new defect 2"],
@@ -2418,4 +2424,3 @@ class DeltaReviewHelperTests(unittest.TestCase):
             (section["review-finding"][0], section["incomplete-item"]),
             (findings[1], [batch_item, open_item]),
         )
-

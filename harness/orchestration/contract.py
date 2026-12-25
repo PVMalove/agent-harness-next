@@ -107,6 +107,8 @@ CONFIG_ALLOWED_FIELDS = frozenset(CONFIG_REQUIRED_FIELDS) | {
     "access_policy",
     "infrastructure_retry_policy",
     "auto_retry_min_severity",
+    "autopilot_policy",
+    "logging",
 }
 # The working set a brief records for a role when the project states no `tool_policy`. It is the
 # role's own set, not a deny-list: global runtime tools stay available whatever a brief records.
@@ -115,14 +117,103 @@ DEFAULT_ALLOWED_TOOLS = {
     "write": ("Read", "Grep", "Glob", "Bash", "Edit", "Write"),
 }
 TOOL_POLICY_SECTIONS = ("modes", "roles")
-APPROVAL_POLICIES = {"manual_all", "milestone", "low_risk", "auto"}
+APPROVAL_POLICIES = {"manual_all", "milestone", "low_risk", "auto", "auto_pilot"}
 # `auto` takes every path decision by policy (issue #643), so it needs a project that can trust
 # what a worker reports about its own runtime and that does not demand a human on a terminal.
 AUTO_TTY_PROBLEM = "orchestration approval_policy 'auto' cannot be combined with human_approval_gate 'tty'"
 AUTO_ATTESTATION_PROBLEM = (
     "orchestration approval_policy 'auto' requires worker_attestation_required true"
 )
+AUTO_PILOT_TTY_PROBLEM = "orchestration approval_policy 'auto_pilot' cannot be combined with human_approval_gate 'tty'"
+AUTO_PILOT_ATTESTATION_PROBLEM = "orchestration approval_policy 'auto_pilot' requires worker_attestation_required true"
 HUMAN_APPROVAL_GATES = {"trusted", "tty"}
+AUTOPILOT_PROFILES = ("dev", "stage", "prod")
+AUTOPILOT_ON_TICKET_FAILURE = ("stop", "defer", "skip")
+AUTOPILOT_FINAL_PR_MODES = ("draft", "ready")
+AUTOPILOT_PLATFORM_BREAKER_FIELDS = frozenset(
+    {"enabled", "failure_threshold", "window_seconds"}
+)
+AUTOPILOT_BUDGET_CEILING_FIELDS = frozenset(
+    {"max_tickets", "max_total_dispatches", "max_wall_seconds"}
+)
+AUTOPILOT_POLICY_FIELDS = frozenset(
+    {
+        "profile",
+        "on_ticket_failure",
+        "auto_accept_risk_triggers",
+        "max_fix_chain_steps",
+        "veto_breaker_threshold",
+        "platform_breaker",
+        "final_pr_mode",
+        "budget_ceiling",
+    }
+)
+DEFAULT_AUTOPILOT_PLATFORM_BREAKER: dict[str, object] = {
+    "enabled": True,
+    "failure_threshold": 3,
+    "window_seconds": 600,
+}
+DEFAULT_AUTOPILOT_BUDGET_CEILING: dict[str, object] = {
+    "max_tickets": 20,
+    "max_total_dispatches": 200,
+    "max_wall_seconds": 28_800,
+}
+DEFAULT_AUTOPILOT_POLICY: dict[str, object] = {
+    "profile": "prod",
+    "on_ticket_failure": "stop",
+    "auto_accept_risk_triggers": [],
+    "max_fix_chain_steps": 3,
+    "veto_breaker_threshold": 3,
+    "platform_breaker": DEFAULT_AUTOPILOT_PLATFORM_BREAKER,
+    "final_pr_mode": "draft",
+    "budget_ceiling": DEFAULT_AUTOPILOT_BUDGET_CEILING,
+}
+LOGGING_LEVELS = ("Verbose", "Debug", "Information", "Warning", "Error", "Fatal")
+LOGGING_SOURCE_CONTEXT_PATTERN = re.compile(
+    r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*"
+)
+LOGGING_ENRICH_FIELDS = (
+    "saga_id",
+    "step_id",
+    "epic_id",
+    "batch_id",
+    "dispatch_id",
+    "ticket",
+    "correlation_id",
+)
+LOGGING_FIELDS = frozenset(
+    {
+        "minimum_level",
+        "enrich",
+        "redact_secrets",
+        "redirect_in_tui",
+        "write_to",
+    }
+)
+LOGGING_MINIMUM_LEVEL_FIELDS = frozenset({"default", "override"})
+LOGGING_WRITE_TO_SINKS = ("file", "sqlite")
+LOGGING_FILE_SINK_FIELDS = frozenset(
+    {"enabled", "max_size", "max_age", "retained_files"}
+)
+LOGGING_SQLITE_SINK_FIELDS = frozenset({"enabled", "retention_days", "max_rows"})
+DEFAULT_LOGGING_OVERRIDES: dict[str, str] = {
+    "harness.runtime.saga": "Debug",
+    "harness.runtime.autopilot": "Debug",
+    "harness.runtime.ipc": "Warning",
+    "harness.runtime.poll": "Warning",
+    "harness.orchestration.poll": "Warning",
+}
+DEFAULT_LOGGING_FILE_SINK: dict[str, object] = {
+    "enabled": True,
+    "max_size": 10_485_760,
+    "max_age": 14,
+    "retained_files": 10,
+}
+DEFAULT_LOGGING_SQLITE_SINK: dict[str, object] = {
+    "enabled": True,
+    "retention_days": 14,
+    "max_rows": 100_000,
+}
 COMMUNICATION_POLICY_FIELDS = frozenset(
     {"agent_to_agent_language", "coordinator_report_language"}
 )
@@ -189,6 +280,9 @@ def _is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+_NON_SENSITIVE_BOOLEAN_LOGGING_FIELDS = frozenset({"redact_secrets"})
+
+
 def reject_sensitive(value: object, location: str) -> None:
     """Рекурсивно отклонить структуры данных, содержащие имена полей, похожие на секреты или токены доступа."""
     if isinstance(value, dict):
@@ -198,7 +292,11 @@ def reject_sensitive(value: object, location: str) -> None:
                     f"{location} contains a non-string key",
                     remedy=f"use only string keys in {location}",
                 )
-            if SENSITIVE_KEY.search(key):
+            if SENSITIVE_KEY.search(key) and not (
+                key in _NON_SENSITIVE_BOOLEAN_LOGGING_FIELDS
+                and location.endswith(".logging")
+                and isinstance(child, bool)
+            ):
                 raise ContractError(
                     f"{location} contains secret-shaped field {key!r}",
                     remedy=f"remove the secret-shaped field {key!r} from {location}; credentials never belong in this config",
@@ -1357,6 +1455,273 @@ def _operational_policy_problems(config: Mapping[str, object]) -> list[str]:
     return problems
 
 
+def autopilot_policy_problems(value: object) -> list[str]:
+    """Validate the optional ``autopilot_policy`` orchestration configuration section."""
+    if value is None:
+        return ["orchestration autopilot_policy must be an object (got null)"]
+    if not isinstance(value, dict):
+        return ["orchestration autopilot_policy must be an object"]
+    problems: list[str] = []
+    unknown = sorted(set(value) - AUTOPILOT_POLICY_FIELDS)
+    if unknown:
+        problems.append(
+            f"orchestration autopilot_policy has unknown field(s): {', '.join(unknown)}"
+            + _allowed_names(AUTOPILOT_POLICY_FIELDS)
+        )
+    enum_fields = {"profile", "on_ticket_failure", "final_pr_mode"}
+    for key, item in value.items():
+        if key in AUTOPILOT_POLICY_FIELDS and key not in enum_fields and item is None:
+            problems.append(f"orchestration autopilot_policy.{key} must not be null")
+    if "profile" in value:
+        if problem := enum_problem(
+            "orchestration autopilot_policy.profile",
+            value["profile"],
+            AUTOPILOT_PROFILES,
+        ):
+            problems.append(problem)
+    if "on_ticket_failure" in value:
+        if problem := enum_problem(
+            "orchestration autopilot_policy.on_ticket_failure",
+            value["on_ticket_failure"],
+            AUTOPILOT_ON_TICKET_FAILURE,
+        ):
+            problems.append(problem)
+    if "final_pr_mode" in value:
+        if problem := enum_problem(
+            "orchestration autopilot_policy.final_pr_mode",
+            value["final_pr_mode"],
+            AUTOPILOT_FINAL_PR_MODES,
+        ):
+            problems.append(problem)
+    if (
+        "auto_accept_risk_triggers" in value
+        and value["auto_accept_risk_triggers"] is not None
+    ):
+        triggers = value["auto_accept_risk_triggers"]
+        if not isinstance(triggers, list):
+            problems.append(
+                "orchestration autopilot_policy.auto_accept_risk_triggers must be an array of risk trigger strings"
+            )
+        else:
+            seen: set[str] = set()
+            for index, trigger in enumerate(triggers):
+                if problem := enum_problem(
+                    f"orchestration autopilot_policy.auto_accept_risk_triggers[{index}]",
+                    trigger,
+                    CODE_REVIEW_REQUIRED_RISK_TRIGGERS,
+                ):
+                    problems.append(problem)
+                elif isinstance(trigger, str):
+                    if trigger in seen:
+                        problems.append(
+                            f"orchestration autopilot_policy.auto_accept_risk_triggers contains duplicate trigger {trigger!r}"
+                        )
+                    seen.add(trigger)
+    for int_field in ("max_fix_chain_steps", "veto_breaker_threshold"):
+        if int_field in value and value[int_field] is not None:
+            item = value[int_field]
+            if not _is_int(item) or item < 1:
+                problems.append(
+                    f"orchestration autopilot_policy.{int_field} must be a positive integer (>= 1)"
+                )
+    if "platform_breaker" in value and value["platform_breaker"] is not None:
+        breaker = value["platform_breaker"]
+        if not isinstance(breaker, dict):
+            problems.append(
+                "orchestration autopilot_policy.platform_breaker must be an object"
+            )
+        else:
+            unknown_breaker = sorted(set(breaker) - AUTOPILOT_PLATFORM_BREAKER_FIELDS)
+            if unknown_breaker:
+                problems.append(
+                    f"orchestration autopilot_policy.platform_breaker has unknown field(s): {', '.join(unknown_breaker)}"
+                    + _allowed_names(AUTOPILOT_PLATFORM_BREAKER_FIELDS)
+                )
+            if "enabled" in breaker and not isinstance(breaker["enabled"], bool):
+                problems.append(
+                    "orchestration autopilot_policy.platform_breaker.enabled must be a boolean"
+                )
+            for field in ("failure_threshold", "window_seconds"):
+                if field in breaker and (
+                    not _is_int(breaker[field]) or cast(int, breaker[field]) < 1
+                ):
+                    problems.append(
+                        f"orchestration autopilot_policy.platform_breaker.{field} must be a positive integer (>= 1)"
+                    )
+    if "budget_ceiling" in value and value["budget_ceiling"] is not None:
+        ceiling = value["budget_ceiling"]
+        if not isinstance(ceiling, dict):
+            problems.append(
+                "orchestration autopilot_policy.budget_ceiling must be an object"
+            )
+        else:
+            unknown_ceiling = sorted(set(ceiling) - AUTOPILOT_BUDGET_CEILING_FIELDS)
+            if unknown_ceiling:
+                problems.append(
+                    f"orchestration autopilot_policy.budget_ceiling has unknown field(s): {', '.join(unknown_ceiling)}"
+                    + _allowed_names(AUTOPILOT_BUDGET_CEILING_FIELDS)
+                )
+            for field in ("max_tickets", "max_total_dispatches", "max_wall_seconds"):
+                if field in ceiling and (
+                    not _is_int(ceiling[field]) or cast(int, ceiling[field]) < 1
+                ):
+                    problems.append(
+                        f"orchestration autopilot_policy.budget_ceiling.{field} must be a positive integer (>= 1)"
+                    )
+    return problems
+
+
+def logging_problems(value: object) -> list[str]:
+    """Validate the optional Serilog-style ``logging`` orchestration configuration section."""
+    if value is None:
+        return ["orchestration logging must be an object (got null)"]
+    if not isinstance(value, dict):
+        return ["orchestration logging must be an object"]
+    problems: list[str] = []
+    unknown = sorted(set(value) - LOGGING_FIELDS)
+    if unknown:
+        problems.append(
+            f"orchestration logging has unknown field(s): {', '.join(unknown)}"
+            + _allowed_names(LOGGING_FIELDS)
+        )
+    for key, item in value.items():
+        if key in LOGGING_FIELDS and item is None:
+            problems.append(f"orchestration logging.{key} must not be null")
+    if "minimum_level" in value and value["minimum_level"] is not None:
+        minimum = value["minimum_level"]
+        if not isinstance(minimum, dict):
+            problems.append("orchestration logging.minimum_level must be an object")
+        else:
+            unknown_min = sorted(set(minimum) - LOGGING_MINIMUM_LEVEL_FIELDS)
+            if unknown_min:
+                problems.append(
+                    f"orchestration logging.minimum_level has unknown field(s): {', '.join(unknown_min)}"
+                    + _allowed_names(LOGGING_MINIMUM_LEVEL_FIELDS)
+                )
+            if "default" in minimum:
+                if problem := enum_problem(
+                    "orchestration logging.minimum_level.default",
+                    minimum["default"],
+                    LOGGING_LEVELS,
+                ):
+                    problems.append(problem)
+            if "override" in minimum:
+                overrides = minimum["override"]
+                if not isinstance(overrides, dict):
+                    problems.append(
+                        "orchestration logging.minimum_level.override must be an object"
+                    )
+                else:
+                    for ctx, level in overrides.items():
+                        if (
+                            not isinstance(ctx, str)
+                            or LOGGING_SOURCE_CONTEXT_PATTERN.fullmatch(ctx) is None
+                        ):
+                            problems.append(
+                                f"orchestration logging.minimum_level.override has invalid source_context key {ctx!r}; "
+                                "expected dot-separated identifier segments matching ^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"
+                            )
+                        if problem := enum_problem(
+                            f"orchestration logging.minimum_level.override.{ctx}",
+                            level,
+                            LOGGING_LEVELS,
+                        ):
+                            problems.append(problem)
+    if "enrich" in value and value["enrich"] is not None:
+        enrich = value["enrich"]
+        if not isinstance(enrich, list):
+            problems.append(
+                "orchestration logging.enrich must be an array of enrich field strings"
+            )
+        else:
+            seen: set[str] = set()
+            for index, field in enumerate(enrich):
+                if problem := enum_problem(
+                    f"orchestration logging.enrich[{index}]",
+                    field,
+                    LOGGING_ENRICH_FIELDS,
+                ):
+                    problems.append(problem)
+                elif isinstance(field, str):
+                    if field in seen:
+                        problems.append(
+                            f"orchestration logging.enrich contains duplicate field {field!r}"
+                        )
+                    seen.add(field)
+    for bool_field in ("redact_secrets", "redirect_in_tui"):
+        if bool_field in value and value[bool_field] is not None:
+            if not isinstance(value[bool_field], bool):
+                problems.append(f"orchestration logging.{bool_field} must be a boolean")
+    if "write_to" in value and value["write_to"] is not None:
+        write_to = value["write_to"]
+        if not isinstance(write_to, dict):
+            problems.append("orchestration logging.write_to must be an object")
+        else:
+            unknown_sinks = sorted(set(write_to) - set(LOGGING_WRITE_TO_SINKS))
+            if unknown_sinks:
+                problems.append(
+                    f"orchestration logging.write_to has unknown sink(s): {', '.join(unknown_sinks)}"
+                    + _allowed_names(LOGGING_WRITE_TO_SINKS)
+                )
+            if "file" in write_to:
+                file_sink = write_to["file"]
+                if not isinstance(file_sink, dict):
+                    problems.append(
+                        "orchestration logging.write_to.file must be an object"
+                    )
+                else:
+                    unknown_file = sorted(set(file_sink) - LOGGING_FILE_SINK_FIELDS)
+                    if unknown_file:
+                        problems.append(
+                            f"orchestration logging.write_to.file has unknown field(s): {', '.join(unknown_file)}"
+                            + _allowed_names(LOGGING_FILE_SINK_FIELDS)
+                        )
+                    if "enabled" in file_sink and not isinstance(
+                        file_sink["enabled"], bool
+                    ):
+                        problems.append(
+                            "orchestration logging.write_to.file.enabled must be a boolean"
+                        )
+                    for field in ("max_size", "max_age", "retained_files"):
+                        if field in file_sink and (
+                            not _is_int(file_sink[field])
+                            or cast(int, file_sink[field]) < 1
+                        ):
+                            problems.append(
+                                f"orchestration logging.write_to.file.{field} must be a positive integer (>= 1)"
+                            )
+            if "sqlite" in write_to:
+                sqlite_sink = write_to["sqlite"]
+                if not isinstance(sqlite_sink, dict):
+                    problems.append(
+                        "orchestration logging.write_to.sqlite must be an object"
+                    )
+                else:
+                    unknown_sqlite = sorted(
+                        set(sqlite_sink) - LOGGING_SQLITE_SINK_FIELDS
+                    )
+                    if unknown_sqlite:
+                        problems.append(
+                            f"orchestration logging.write_to.sqlite has unknown field(s): {', '.join(unknown_sqlite)}"
+                            + _allowed_names(LOGGING_SQLITE_SINK_FIELDS)
+                        )
+                    if "enabled" in sqlite_sink and not isinstance(
+                        sqlite_sink["enabled"], bool
+                    ):
+                        problems.append(
+                            "orchestration logging.write_to.sqlite.enabled must be a boolean"
+                        )
+                    for field in ("retention_days", "max_rows"):
+                        if field in sqlite_sink and (
+                            not _is_int(sqlite_sink[field])
+                            or cast(int, sqlite_sink[field]) < 1
+                        ):
+                            problems.append(
+                                f"orchestration logging.write_to.sqlite.{field} must be a positive integer (>= 1)"
+                            )
+    return problems
+
+
 def _docker_container_named(policy: object) -> bool:
     """Whether the built-in container executor has a container to run: the defaults name it,
     or, without defaults, ``operations.qa`` does (#1014)."""
@@ -1445,7 +1810,11 @@ def context_limit_warnings(config: Mapping[str, object]) -> list[str]:
         if "reserved_prompt_tokens" not in package
         else package.get("reserved_prompt_tokens")
     )
-    if not (_is_int(window) and _is_int(reserve)) or reserve >= window or max_tokens > window - reserve:
+    if (
+        not (_is_int(window) and _is_int(reserve))
+        or reserve >= window
+        or max_tokens > window - reserve
+    ):
         return []
     if limit < max_tokens:
         return [
@@ -2031,6 +2400,11 @@ def configuration_problems(
             problems.append(AUTO_TTY_PROBLEM)
         if config.get("worker_attestation_required", False) is not True:
             problems.append(AUTO_ATTESTATION_PROBLEM)
+    elif approval_policy == "auto_pilot":
+        if human_gate == "tty":
+            problems.append(AUTO_PILOT_TTY_PROBLEM)
+        if config.get("worker_attestation_required", False) is not True:
+            problems.append(AUTO_PILOT_ATTESTATION_PROBLEM)
     low_risk_zones = config.get("low_risk_zones")
     if low_risk_zones is not None and (
         not string_list(low_risk_zones) or not set(low_risk_zones).issubset(zones)
@@ -2154,4 +2528,8 @@ def configuration_problems(
         )
     ):
         problems.append(problem)
+    if "autopilot_policy" in config:
+        problems.extend(autopilot_policy_problems(config["autopilot_policy"]))
+    if "logging" in config:
+        problems.extend(logging_problems(config["logging"]))
     return problems

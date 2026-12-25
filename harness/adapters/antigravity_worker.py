@@ -63,6 +63,7 @@ ANTIGRAVITY_WRITE_PROBE_UNVERIFIED_REMEDY = (
 class WriteProbeError(ValueError):
     """Raised when the Antigravity ACP write-probe turn fails or stays unverified."""
 
+
 HARNESS_WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 ANTIGRAVITY_WRITE_TOOLS = frozenset({"write_file", "edit_file"})
 ANTIGRAVITY_SHELL_TOOLS = frozenset({"run_command"})
@@ -122,7 +123,9 @@ class Job(TypedDict):
 
 def in_container() -> bool:
     """The container executor sets ``HARNESS_EXECUTOR=docker`` (ADR 0025)."""
-    return os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    return (
+        os.environ.get(skill_session.EXECUTOR_ENV) == skill_session.CONTAINER_EXECUTOR
+    )
 
 
 def supervised(brief: Brief) -> bool:
@@ -296,12 +299,20 @@ def _extract_tool_paths(tool_call: dict[str, object]) -> list[str]:
     locations = tool_call.get("locations")
     if isinstance(locations, list):
         for loc in locations:
-            if isinstance(loc, dict) and isinstance(p := loc.get("path"), str) and p.strip():
+            if (
+                isinstance(loc, dict)
+                and isinstance(p := loc.get("path"), str)
+                and p.strip()
+            ):
                 found.append(p.strip())
     content = tool_call.get("content")
     if isinstance(content, list):
         for item in content:
-            if isinstance(item, dict) and isinstance(p := item.get("path"), str) and p.strip():
+            if (
+                isinstance(item, dict)
+                and isinstance(p := item.get("path"), str)
+                and p.strip()
+            ):
                 found.append(p.strip())
     return found
 
@@ -328,7 +339,9 @@ def _select_permission_option(
 ) -> dict[str, object]:
     options = params.get("options")
     preferred = "proceed_once" if allow else "cancel"
-    fallback_kinds = ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    fallback_kinds = (
+        ("allow_once",) if allow else ("reject_once", "reject_always", "cancel")
+    )
     chosen = preferred
     if isinstance(options, list):
         ids = [
@@ -404,7 +417,11 @@ def _format_tool_summary(
     """Return a compact, redacted argument summary for an ACP tool call."""
     if tool_name in ANTIGRAVITY_SHELL_TOOLS:
         cmd = _extract_shell_command(tool_call)
-        return worker_write_probe.safe_detail(cmd, limit=240, keep_head=True) if cmd else ""
+        return (
+            worker_write_probe.safe_detail(cmd, limit=240, keep_head=True)
+            if cmd
+            else ""
+        )
     paths = _extract_tool_paths(tool_call)
     if paths:
         raw = paths[0]
@@ -556,7 +573,9 @@ class AcpClient:
             line = self.messages.get(timeout=timeout)
         except queue.Empty as exc:
             detail = worker_write_probe.safe_detail("".join(list(self.stderr_tail)))
-            shown_timeout = original_timeout if original_timeout is not None else timeout
+            shown_timeout = (
+                original_timeout if original_timeout is not None else timeout
+            )
             label = method or "rpc"
             elapsed = f" after {shown_timeout:g}s" if shown_timeout is not None else ""
             message = f"native ACP runtime timed out waiting for {label}{elapsed}"
@@ -596,7 +615,8 @@ class AcpClient:
         *,
         timeout: float | None = STARTUP_CHECK_SECONDS,
         on_notification: Callable[[dict[str, object]], None] | None = None,
-        on_request: Callable[[dict[str, object]], dict[str, object] | None] | None = None,
+        on_request: Callable[[dict[str, object]], dict[str, object] | None]
+        | None = None,
     ) -> dict[str, object]:
         self.sequence += 1
         request_id = self.sequence
@@ -605,10 +625,14 @@ class AcpClient:
         )
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+            remaining = (
+                None if deadline is None else max(0.0, deadline - time.monotonic())
+            )
             message = self.receive(remaining, method=method, original_timeout=timeout)
             if "method" in message and "id" in message:
-                response_result = on_request(message) if on_request is not None else None
+                response_result = (
+                    on_request(message) if on_request is not None else None
+                )
                 if response_result is not None:
                     self.send(
                         {
@@ -714,7 +738,11 @@ def _run_probe_turn(
                 probe_messages.append(chunk)
         elif update_type == "tool_call":
             tool_name = _extract_tool_name(update)
-            if tool_name and tool_name not in observed_tools and len(observed_tools) < 8:
+            if (
+                tool_name
+                and tool_name not in observed_tools
+                and len(observed_tools) < 8
+            ):
                 observed_tools.append(tool_name)
             if tool_name in ANTIGRAVITY_SHELL_TOOLS:
                 probe_called = True
@@ -746,7 +774,10 @@ def _run_probe_turn(
                 probe_outputs.append(worker_write_probe.safe_detail(text, limit=300))
             failed_exit = exit_code is not None and exit_code != 0
             if (update.get("status") == "failed" or failed_exit) and not probe_refusal:
-                detail = worker_write_probe.safe_detail(text, limit=300) or "tool_call_update failed"
+                detail = (
+                    worker_write_probe.safe_detail(text, limit=300)
+                    or "tool_call_update failed"
+                )
                 if failed_exit:
                     probe_refusal.append(f"exit_code={exit_code}: {detail}")
                 else:
@@ -764,7 +795,9 @@ def _run_probe_turn(
         on_request=handle_request,
     )
     if probe_refusal:
-        detail = worker_write_probe.safe_detail("; ".join(probe_refusal), limit=1000, keep_head=True)
+        detail = worker_write_probe.safe_detail(
+            "; ".join(probe_refusal), limit=1000, keep_head=True
+        )
         raise WriteProbeError(f"native write probe failed: {detail}")
     if not probe_called or not probe_verified:
         diag: list[str] = [
@@ -779,7 +812,9 @@ def _run_probe_turn(
         if probe_outputs:
             diag.append(f"tool_output={probe_outputs[-1]!r}")
         if probe_messages:
-            joined = worker_write_probe.safe_detail("".join(probe_messages), limit=300, keep_head=True)
+            joined = worker_write_probe.safe_detail(
+                "".join(probe_messages), limit=300, keep_head=True
+            )
             if joined:
                 diag.append(f"cli_message={joined!r}")
         raise WriteProbeError(
@@ -966,13 +1001,13 @@ def serve_turn(
             on_request=handle_task_request,
         )
         stop_reason = turn_result.get("stopReason")
-        stop_label = stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
+        stop_label = (
+            stop_reason if isinstance(stop_reason, str) and stop_reason else "completed"
+        )
         ok = stop_label in ("end_turn", "completed")
         if emit is not None:
             final_text = "".join(last_output_chunks).strip()
-            result_text = (
-                (final_text or "Completed") if ok else f"Turn {stop_label}"
-            )
+            result_text = (final_text or "Completed") if ok else f"Turn {stop_label}"
             emit({"kind": "result" if ok else "error", "text": result_text})
         if not ok:
             raise ValueError(f"native worker turn did not complete: {stop_label}")
@@ -988,7 +1023,9 @@ def serve_turn(
         safe_error = (
             worker_write_probe.safe_detail(
                 str(exc),
-                limit=1200 if is_write_probe_failure else worker_write_probe.DETAIL_CHARACTERS,
+                limit=1200
+                if is_write_probe_failure
+                else worker_write_probe.DETAIL_CHARACTERS,
                 keep_head=is_write_probe_failure,
             )
             or "worker failed"
@@ -1032,7 +1069,13 @@ def run_worker(args: argparse.Namespace) -> int:
                 emit=None,
                 receipt=Path(str(job["receipt"])),
             )
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
         safe_error = worker_write_probe.safe_detail(str(exc)) or "worker startup failed"
         print(f"antigravity worker could not start: {safe_error}", file=sys.stderr)
     finally:

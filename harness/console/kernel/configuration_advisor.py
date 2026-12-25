@@ -91,7 +91,9 @@ class Advice:
     comparison: tuple[tuple[str, str], ...] = ()
 
 
-def request_context(draft: ConfigurationDraft, field: ConfigurationStep) -> dict[str, object]:
+def request_context(
+    draft: ConfigurationDraft, field: ConfigurationStep
+) -> dict[str, object]:
     """The allowlisted facts about one field; authored commands, paths, model names,
     tokens and current config values are excluded."""
     facts = project_facts(draft.repo)
@@ -206,9 +208,7 @@ def _comparison(raw: object) -> tuple[tuple[str, str], ...]:
 
 
 def _reject(reason: str) -> AdviceRejected:
-    return AdviceRejected(
-        f"CLI вернул неподходящую рекомендацию: {reason}.{FALLBACK}"
-    )
+    return AdviceRejected(f"CLI вернул неподходящую рекомендацию: {reason}.{FALLBACK}")
 
 
 def _json_object(text: str) -> object:
@@ -377,9 +377,7 @@ def _authorize_claude(executable: str, cwd: Path, cancel: Event) -> None:
         _run([executable, "auth", "status", "--json"], cwd, "", cancel, 5)
     )
     if not isinstance(status, dict) or status.get("loggedIn") is not True:
-        raise CliUnauthorized(
-            "Нет действующей авторизации Claude Code CLI." + FALLBACK
-        )
+        raise CliUnauthorized("Нет действующей авторизации Claude Code CLI." + FALLBACK)
 
 
 def _ask_codex(executable: str, cwd: Path, prompt: str, cancel: Event) -> str:
@@ -545,7 +543,9 @@ def check_cli(provider: str, cancel: Event) -> CliStatus:
         return CliStatus(provider, False, None, None, False, "Неизвестный CLI")
     executable = shutil.which(provider)
     if executable is None:
-        return CliStatus(provider, False, None, None, False, "CLI не найден." + FALLBACK)
+        return CliStatus(
+            provider, False, None, None, False, "CLI не найден." + FALLBACK
+        )
     version: bool | None = None
     authorized: bool | None = None
     try:

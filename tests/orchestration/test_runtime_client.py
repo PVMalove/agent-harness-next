@@ -215,7 +215,11 @@ class _PipeListener:
     """
 
     def __init__(self, name: str, api: _ListenerApi | None = None) -> None:
-        self.api = cast(_ListenerApi, runtime_client._windows_pipe_api()) if api is None else api
+        self.api = (
+            cast(_ListenerApi, runtime_client._windows_pipe_api())
+            if api is None
+            else api
+        )
         self.name = name
         self.closed = threading.Event()
         self.instance = self._create(first=True)
@@ -512,13 +516,13 @@ def test_a_request_says_hello_with_the_token_then_asks(
     (hello,) = runtime.operations("hello")
     assert hello["payload"]["token"] == TOKEN
     assert hello["payload"]["protocol"] == {
-        "min": {"major": 1, "minor": 10},
-        "max": {"major": 1, "minor": 10},
+        "min": {"major": 1, "minor": 11},
+        "max": {"major": 1, "minor": 11},
     }
     assert hello["payload"]["repo_root"] == str(dirs.repo)
     (status,) = runtime.operations("status")
     assert status["operation_id"] == "op-1"
-    assert status["protocol_version"] == {"major": 1, "minor": 10}
+    assert status["protocol_version"] == {"major": 1, "minor": 11}
 
 
 def test_a_lost_transport_repeats_the_request_with_the_same_operation_id(
@@ -687,7 +691,9 @@ def test_the_reads_of_one_snapshot_share_one_connection_until_it_closes(
 ) -> None:
     def answer(request: JsonObject) -> JsonObject:
         if request["operation"] == "state.read":
-            return _ok(request["operation_id"], {"records": {}, "snapshot": "snapshot-1"})
+            return _ok(
+                request["operation_id"], {"records": {}, "snapshot": "snapshot-1"}
+            )
         return _ok(request["operation_id"], HELLO_RESULT)
 
     runtime = ScriptedRuntime(dirs, answer=answer)
@@ -876,7 +882,9 @@ class FakePipeApi:
         self.pipes.append(args)
         return 100 + len(self.pipes)
 
-    def ConnectNamedPipe(self, handle: int, /, overlapped: bool = False) -> FakeOverlapped:
+    def ConnectNamedPipe(
+        self, handle: int, /, overlapped: bool = False
+    ) -> FakeOverlapped:
         operation = FakeOverlapped(b"")
         self.connects.append(operation)
         return operation
@@ -940,7 +948,9 @@ def _frames(data: bytes) -> list[JsonObject]:
     return frames
 
 
-def _pipe(api: FakePipeApi, limit: float | None = 10.0) -> runtime_client._PipeConnection:
+def _pipe(
+    api: FakePipeApi, limit: float | None = 10.0
+) -> runtime_client._PipeConnection:
     return runtime_client._PipeConnection(api.HANDLE, lambda: limit, api)
 
 
@@ -1664,8 +1674,13 @@ def test_the_coordinator_cli_reads_the_state_of_a_real_runtime(
 
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
-    assert report["protocol"] == {"major": 1, "minor": 10}
-    assert report["features"] == ["status", "shutdown", "runtime.attach", "runtime.release"]
+    assert report["protocol"] == {"major": 1, "minor": 11}
+    assert report["features"] == [
+        "status",
+        "shutdown",
+        "runtime.attach",
+        "runtime.release",
+    ]
     assert report["store_id"] is None
     assert report["runtime"]["state"] == "serving"
     # Both languages derive the same repo id and the same socket address.
@@ -1914,7 +1929,9 @@ def test_a_request_repeats_until_the_runtime_starts(dirs: Directories) -> None:
     deadline = time.monotonic() + 30
     while not (pauses.exists() and pauses.read_text(encoding="utf-8")):
         assert waiting.poll() is None, waiting.communicate()
-        assert time.monotonic() < deadline, "the client never paused to repeat its request"
+        assert (
+            time.monotonic() < deadline
+        ), "the client never paused to repeat its request"
         time.sleep(0.01)
     assert waiting.poll() is None
     runtime = RuntimeProcess(dirs)
@@ -1948,3 +1965,131 @@ def test_a_runtime_outside_a_git_working_tree_is_refused_with_code_2(
     assert refused.process.wait(timeout=20) == 2
     assert refused.process.stderr is not None
     assert refused.process.stderr.read().startswith("ERROR: ")
+
+
+def test_pilot_and_saga_cli_handlers_send_ipc_payloads_and_unique_operation_ids(
+    dirs: Directories,
+    runtimes: list[ScriptedRuntime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from harness.errors import HarnessError
+    from harness.orchestration import coordinator
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(dirs.xdg))
+    monkeypatch.setitem(HELLO_RESULT, "protocol", {"major": 1, "minor": 11})
+    (dirs.repo / ".harness").mkdir(parents=True, exist_ok=True)
+    (dirs.repo / ".harness" / "project.json").write_text(
+        json.dumps({"base_branch": "main"}), encoding="utf-8"
+    )
+    tickets_path = dirs.base / "tickets.json"
+    tickets_path.write_text(
+        json.dumps([{"ticket_id": "101", "branch": "feature/issue-101-demo"}]),
+        encoding="utf-8",
+    )
+
+    def _answer(request: JsonObject) -> JsonObject:
+        op = request["operation"]
+        op_id = str(request["operation_id"])
+        if op == "hello":
+            return _ok(
+                op_id,
+                {**HELLO_RESULT, "protocol": {"major": 1, "minor": 11}},
+            )
+        if op == "autopilot.start":
+            return _ok(op_id, {"started": True, "saga_id": "epic-1590-1"})
+        if op == "autopilot.status":
+            return _ok(op_id, {"running": False, "daemon_running": True})
+        if op == "autopilot.stop":
+            return _ok(op_id, {"running": False, "stopped": True})
+        if op == "saga.status":
+            return _ok(op_id, {"incomplete_sagas": []})
+        return _ok(op_id, {"state": "serving"})
+
+    runtime = ScriptedRuntime(dirs, answer=_answer)
+    runtimes.append(runtime)
+    parser = coordinator.parser()
+
+    start_args = parser.parse_args(
+        [
+            "pilot",
+            "start",
+            "--repo",
+            str(dirs.repo),
+            "--epic",
+            "1590",
+            "--integration-branch",
+            "integration/demo",
+            "--tickets-file",
+            str(tickets_path),
+            "--worker-command",
+            "claude --print",
+        ]
+    )
+    started = start_args.handler(start_args)
+    assert started == {"started": True, "saga_id": "epic-1590-1"}
+
+    status_args = parser.parse_args(["pilot", "status", "--repo", str(dirs.repo)])
+    assert status_args.handler(status_args)["daemon_running"] is True
+    assert status_args.handler(status_args)["daemon_running"] is True
+
+    stop_args = parser.parse_args(["pilot", "stop", "--repo", str(dirs.repo)])
+    assert stop_args.handler(stop_args)["stopped"] is True
+
+    saga_args = parser.parse_args(
+        ["saga", "status", "--repo", str(dirs.repo), "--contour", "epic_autopilot"]
+    )
+    assert saga_args.handler(saga_args) == {"incomplete_sagas": []}
+    assert saga_args.handler(saga_args) == {"incomplete_sagas": []}
+
+    (start_req,) = runtime.operations("autopilot.start")
+    assert start_req["payload"] == {
+        "epic_id": "1590",
+        "integration_branch": "integration/demo",
+        "base_branch": "main",
+        "tickets": [{"ticket_id": "101", "branch": "feature/issue-101-demo"}],
+        "worker_command": ["claude", "--print"],
+    }
+    status_ops = runtime.operations("autopilot.status")
+    assert len(status_ops) == 2
+    assert status_ops[0]["operation_id"] != status_ops[1]["operation_id"]
+    saga_ops = runtime.operations("saga.status")
+    assert len(saga_ops) == 2
+    assert saga_ops[0]["operation_id"] != saga_ops[1]["operation_id"]
+    assert saga_ops[0]["payload"] == {"contour": "epic_autopilot"}
+
+    # Missing and malformed tickets files must raise HarnessError rather than raw OSError/JSONError.
+    bad_args = parser.parse_args(
+        [
+            "pilot",
+            "start",
+            "--repo",
+            str(dirs.repo),
+            "--epic",
+            "1590",
+            "--integration-branch",
+            "integration/demo",
+            "--tickets-file",
+            str(dirs.base / "missing.json"),
+        ]
+    )
+    with pytest.raises(HarnessError):
+        coordinator.autopilot_start(bad_args)
+
+    broken_path = dirs.base / "broken.json"
+    broken_path.write_text("{not-json", encoding="utf-8")
+    broken_args = parser.parse_args(
+        [
+            "pilot",
+            "start",
+            "--repo",
+            str(dirs.repo),
+            "--epic",
+            "1590",
+            "--integration-branch",
+            "integration/demo",
+            "--tickets-file",
+            str(broken_path),
+        ]
+    )
+    with pytest.raises(HarnessError):
+        coordinator.autopilot_start(broken_args)

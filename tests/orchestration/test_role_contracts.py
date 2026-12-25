@@ -202,7 +202,11 @@ def test_no_report_hands_an_item_to_qa() -> None:
     report = {
         "role": "code-review",
         "incomplete_items": [
-            {"brief_item": "Run the e2e suite", "reason": "No browser", "target_role": "qa"}
+            {
+                "brief_item": "Run the e2e suite",
+                "reason": "No browser",
+                "target_role": "qa",
+            }
         ],
     }
     with pytest.raises(CoordinatorError, match="target_role 'qa'"):
@@ -214,7 +218,9 @@ def test_no_report_hands_an_item_to_qa() -> None:
 
 def test_placeholder_risk_triggers_are_gone() -> None:
     for name in ("qa", "verification", "rebaser", "conflict-resolver"):
-        assert "risk_triggers:" not in (ROLES / f"{name}.md").read_text(encoding="utf-8")
+        assert "risk_triggers:" not in (ROLES / f"{name}.md").read_text(
+            encoding="utf-8"
+        )
 
 
 def test_implement_carries_the_epic_non_goals_into_prohibited_changes() -> None:

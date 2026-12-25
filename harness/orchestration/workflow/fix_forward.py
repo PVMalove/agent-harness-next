@@ -6,6 +6,8 @@ admission rules stay distinct; this module never approves a dispatch or writes l
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -24,6 +26,7 @@ from harness.orchestration.core.git_utils import (
     _commits_between,
     _git_is_ancestor,
 )
+from harness.orchestration.core.logging_context import log_guard_event
 from harness.orchestration.core.utils import CoordinatorError, JsonObject
 from harness.orchestration.ledger.ledger_ops import _load_dispatch
 from harness.orchestration.workflow import carried_items, rebase
@@ -35,6 +38,78 @@ from harness.orchestration.workflow.history import (
 
 FIX_FORWARD_ROUTES = ("fix-forward", "rebase-fix-forward")
 PRIOR_REVIEW_RETRY_ROUTES = ("developer-retry", "fix-forward", "rebase-fix-forward")
+TRUSTED_FIX_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+logger = logging.getLogger(__name__)
+
+
+def verify_trusted_fix_source(
+    *,
+    author: str,
+    author_association: str,
+    trusted_actors: Iterable[str],
+) -> bool:
+    """Verify that a fix-forward comment comes from a trusted actor and association.
+
+    Untrusted or spoofed sources are always rejected at ``logging.WARNING`` (never ``DEBUG``).
+    """
+    trusted = {actor for actor in trusted_actors if isinstance(actor, str) and actor}
+    assoc_ok = (
+        isinstance(author_association, str)
+        and author_association.upper() in TRUSTED_FIX_ASSOCIATIONS
+    )
+    actor_ok = isinstance(author, str) and author in trusted
+    if not assoc_ok or not actor_ok:
+        log_guard_event(
+            logger,
+            "fix_forward.untrusted_source",
+            "untrusted fix-forward source rejected: author=%r author_association=%r",
+            author,
+            author_association,
+            level=logging.WARNING,
+            source_context="harness.orchestration.workflow.fix_forward",
+            author=author,
+            author_association=author_association,
+        )
+        return False
+    return True
+
+
+def fix_chain_steps(entries: Iterable[JsonObject]) -> int:
+    """Count fix-forward retry steps in ``entries``."""
+    count = 0
+    for entry in entries:
+        decision = entry.get("decision") if isinstance(entry, dict) else None
+        routing = decision.get("routing") if isinstance(decision, dict) else None
+        if isinstance(routing, dict) and routing.get("route") in FIX_FORWARD_ROUTES:
+            count += 1
+    return count
+
+
+def check_fix_chain_limit(
+    *, steps_taken: int, max_fix_chain_steps: int
+) -> dict[str, object]:
+    """Check whether ``steps_taken`` stays within ``max_fix_chain_steps``."""
+    allowed = steps_taken <= max_fix_chain_steps
+    if not allowed:
+        log_guard_event(
+            logger,
+            "fix_forward.chain_limit_exceeded",
+            "max_fix_chain_steps exceeded (%s > %s)",
+            steps_taken,
+            max_fix_chain_steps,
+            level=logging.WARNING,
+            source_context="harness.orchestration.workflow.fix_forward",
+            steps_taken=steps_taken,
+            max_fix_chain_steps=max_fix_chain_steps,
+        )
+    return {
+        "allowed": allowed,
+        "steps_taken": steps_taken,
+        "max_fix_chain_steps": max_fix_chain_steps,
+        "reason": None
+        if allowed
+        else f"max_fix_chain_steps exceeded ({steps_taken} > {max_fix_chain_steps})",
+    }
 
 
 def _retried_attempt(

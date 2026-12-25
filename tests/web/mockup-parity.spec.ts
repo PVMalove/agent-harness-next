@@ -58,6 +58,11 @@ async function mockSocket(page: Page, home: (ws: WebSocketRoute, id: unknown) =>
       else if (type === "steps.subscribe") {
         send(ws, { id, type, ...FEED.roster });
         send(ws, { id, type, ...FEED.steps });
+      } else if (type === "logs.subscribe") {
+        send(ws, { id, type, kind: "state", cursor: 0, paused: false, runtime_source: "available", runtime_reason: null });
+        send(ws, { id, type, kind: "entries", cursor: 0, dropped: 0, entries: [] });
+      } else if (type === "logs.pause" || type === "logs.resume") {
+        send(ws, { id, type, paused: type === "logs.pause" });
       } else if (type === "decisions.snapshot") {
         send(ws, { id, type, snapshot: { version: 1, items: [], total: 0, unavailable: false } });
       } else if (type === "job.catalog") send(ws, { id, type, commands: [], cancel_reason: "" });
@@ -118,7 +123,7 @@ const PAGES: PageSpec[] = [
     route: "configuration",
     title: "Настройки",
     blocks: [".ds-pipe", "#configuration-file-state", "#configuration-files", "#configuration-policy", "#configuration-commands"],
-    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры138", "4Профили скиллов2", "5Стандарты", "6Diff и версии0"],
+    tabs: ["1Обзор", "2Адаптеры1/3", "3Параметры162", "4Профили скиллов2", "5Стандарты", "6Diff и версии0"],
   },
   {
     route: "help",
@@ -137,7 +142,7 @@ const PAGES: PageSpec[] = [
     title: "Оркестрация",
     // «Все тикеты» is a tab of the Dispatch panel since #1388: the tabs stand for it.
     blocks: ["#orch-summary", "#orch-tabs", "#orch-stage-strip", "#orch-dispatch", "#orch-queue-tabs", "#orch-batch-cards"],
-    tabs: ["1Конвейер", "2Поток и качество", "3Runtime", "4Контейнеры и маршрут2", "5Решения и recovery0"],
+    tabs: ["1Конвейер", "2Поток и качество", "3Runtime", "4Контейнеры и маршрут2", "5Решения и recovery0", "6Логи"],
   },
   {
     route: "reports",

@@ -31,13 +31,21 @@ def _fragment(bump: str, category: str, text: str) -> str:
 
 def test_changelog_fragment_write_overwrites_one_file(tmp_path: Path) -> None:
     directory = tmp_path / "changelog.d"
-    first = write_fragment(directory, 1537, "patch", "Fixed", "- **[Первый текст]:** Исправлено. (#1537)")
-    second = write_fragment(directory, 1537, "patch", "Fixed", "- **[Второй текст]:** Исправлено. (#1537)")
+    first = write_fragment(
+        directory, 1537, "patch", "Fixed", "- **[Первый текст]:** Исправлено. (#1537)"
+    )
+    second = write_fragment(
+        directory, 1537, "patch", "Fixed", "- **[Второй текст]:** Исправлено. (#1537)"
+    )
 
     assert first == second == directory / "1537.md"
     assert sorted(path.name for path in directory.iterdir()) == ["1537.md"]
     fragment = validate_fragment(second)
-    assert (fragment.issue, fragment.bump, fragment.category) == (1537, "patch", "Fixed")
+    assert (fragment.issue, fragment.bump, fragment.category) == (
+        1537,
+        "patch",
+        "Fixed",
+    )
     assert fragment.text == "- **[Второй текст]:** Исправлено. (#1537)"
 
 
@@ -75,15 +83,23 @@ def test_changelog_fragment_malformed_raises_with_name(text: str, name: str) -> 
         parse_fragment(text, name)
 
 
-def test_changelog_fragment_read_skips_readme_and_sorts_by_issue(tmp_path: Path) -> None:
+def test_changelog_fragment_read_skips_readme_and_sorts_by_issue(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "README.md").write_text("# Фрагменты\n", encoding="utf-8")
-    (tmp_path / "20.md").write_text(_fragment("minor", "Added", "- Б. (#20)"), encoding="utf-8")
-    (tmp_path / "3.md").write_text(_fragment("patch", "Fixed", "- А. (#3)"), encoding="utf-8")
+    (tmp_path / "20.md").write_text(
+        _fragment("minor", "Added", "- Б. (#20)"), encoding="utf-8"
+    )
+    (tmp_path / "3.md").write_text(
+        _fragment("patch", "Fixed", "- А. (#3)"), encoding="utf-8"
+    )
 
     assert [fragment.issue for _, fragment in read_fragments(tmp_path)] == [3, 20]
     assert read_fragments(tmp_path / "missing") == ()
 
-    (tmp_path / "notes.md").write_text(_fragment("patch", "Fixed", "- В."), encoding="utf-8")
+    (tmp_path / "notes.md").write_text(
+        _fragment("patch", "Fixed", "- В."), encoding="utf-8"
+    )
     with pytest.raises(FragmentError, match=r"notes\.md"):
         read_fragments(tmp_path)
 
@@ -96,7 +112,9 @@ def test_changelog_fragment_read_skips_readme_and_sorts_by_issue(tmp_path: Path)
         (["minor", "major", "patch"], "3.0.0"),
     ],
 )
-def test_changelog_fragment_next_version_takes_highest_bump(bumps: list[str], expected: str) -> None:
+def test_changelog_fragment_next_version_takes_highest_bump(
+    bumps: list[str], expected: str
+) -> None:
     assert next_version("2.2.3", bumps) == expected
 
 
@@ -104,7 +122,9 @@ def test_changelog_fragment_next_version_takes_highest_bump(bumps: list[str], ex
     ("current", "bumps"),
     [("2.2.3", []), ("2.2.3", ["huge"]), ("2.2.3-rc.1", ["patch"]), ("2.2", ["patch"])],
 )
-def test_changelog_fragment_next_version_rejects_invalid_input(current: str, bumps: list[str]) -> None:
+def test_changelog_fragment_next_version_rejects_invalid_input(
+    current: str, bumps: list[str]
+) -> None:
     with pytest.raises(ReleaseError):
         next_version(current, bumps)
 
@@ -136,7 +156,9 @@ def test_changelog_fragment_assemble_raises_minor(tmp_path: Path) -> None:
 
     repo = _release_repo(tmp_path)
     fragments = repo / "changelog.d"
-    write_fragment(fragments, 101, "patch", "Fixed", "- **[Исправление]:** Текст. (#101)")
+    write_fragment(
+        fragments, 101, "patch", "Fixed", "- **[Исправление]:** Текст. (#101)"
+    )
     write_fragment(fragments, 102, "minor", "Added", "- **[Новое]:** Текст. (#102)")
 
     result = assemble_release(repo, ReleaseConfig(), datetime.date(2026, 12, 18))
@@ -163,10 +185,16 @@ def test_changelog_fragment_assemble_without_fragments_raises(tmp_path: Path) ->
     assert (repo / "CHANGELOG.md").read_text(encoding="utf-8") == CHANGELOG
 
 
-@pytest.mark.parametrize(("bump", "category", "bad"), [("huge", "Fixed", "huge"), ("patch", "Misc", "Misc")])
-def test_changelog_fragment_assemble_names_invalid_file(tmp_path: Path, bump: str, category: str, bad: str) -> None:
+@pytest.mark.parametrize(
+    ("bump", "category", "bad"), [("huge", "Fixed", "huge"), ("patch", "Misc", "Misc")]
+)
+def test_changelog_fragment_assemble_names_invalid_file(
+    tmp_path: Path, bump: str, category: str, bad: str
+) -> None:
     repo = _release_repo(tmp_path)
-    (repo / "changelog.d" / "1537.md").write_text(_fragment(bump, category, "- Текст. (#1537)"), encoding="utf-8")
+    (repo / "changelog.d" / "1537.md").write_text(
+        _fragment(bump, category, "- Текст. (#1537)"), encoding="utf-8"
+    )
 
     with pytest.raises(FragmentError, match=rf"1537\.md.*{bad}"):
         assemble_release(repo, ReleaseConfig(), datetime.date(2026, 12, 18))
@@ -187,7 +215,12 @@ def test_changelog_fragment_keep_a_changelog_appends_without_versions() -> None:
     fragment = parse_fragment(_fragment("patch", "Security", "- Текст. (#5)"), "5.md")
     changelog_format: ChangelogFormat = KEEP_A_CHANGELOG
 
-    text = changelog_format.assemble("# Changelog\n", "0.1.0", datetime.date(2026, 1, 2), [fragment])
+    text = changelog_format.assemble(
+        "# Changelog\n", "0.1.0", datetime.date(2026, 1, 2), [fragment]
+    )
 
     assert isinstance(KEEP_A_CHANGELOG, KeepAChangelog)
-    assert text == "# Changelog\n\n## [0.1.0] - 2026-01-02\n\n### Security\n\n- Текст. (#5)\n"
+    assert (
+        text
+        == "# Changelog\n\n## [0.1.0] - 2026-01-02\n\n### Security\n\n- Текст. (#5)\n"
+    )

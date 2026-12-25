@@ -235,7 +235,10 @@ def _snapshot_facts(
     head_map = snapshot.repo_map.head_map
     if head_map is None:
         repo_map = [
-            ("Уровень", tinted(tier, "primary") if tier else tinted("не установлен", "muted")),
+            (
+                "Уровень",
+                tinted(tier, "primary") if tier else tinted("не установлен", "muted"),
+            ),
             ("Актуальность", _value("нет карты для HEAD", "skipped", language)),
         ]
     else:
@@ -245,7 +248,10 @@ def _snapshot_facts(
             ("Файлов", tinted(str(head_map.files), "foreground", bold=True)),
             ("Связей", tinted(str(head_map.edges), "foreground", bold=True)),
             ("Источник", tinted(head_map.origin, "muted")),
-            ("Объём", tinted(f"≈{_tokens(language, head_map.estimated_tokens)}", "muted")),
+            (
+                "Объём",
+                tinted(f"≈{_tokens(language, head_map.estimated_tokens)}", "muted"),
+            ),
         ]
     memory = snapshot.memory.policy
     check = data.memory_index

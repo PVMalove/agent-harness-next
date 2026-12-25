@@ -301,7 +301,10 @@ def test_history_carries_the_coordinators_progress_and_drops_broken_segments() -
 
     runner = Runner()
     broken = {
-        "segments": [{"role": "architect", "status": "done", "attempts": 1}, {"role": "qa"}]
+        "segments": [
+            {"role": "architect", "status": "done", "attempts": 1},
+            {"role": "qa"},
+        ]
     }
     runner.reply(
         "batch list",
@@ -339,7 +342,11 @@ def test_a_progress_line_is_one_glyph_per_role_and_the_current_role() -> None:
     assert progress_line(item) == "■▶□□□ developer · попытки: 2"
     assert i18n.tr_text("en", progress_line(item)) == "■▶□□□ developer · attempts: 2"
     done = HistoryBatch.of(
-        batch("b-2", "t", progress=_segments(("architect", "done", 1), ("publish", "done", 1)))
+        batch(
+            "b-2",
+            "t",
+            progress=_segments(("architect", "done", 1), ("publish", "done", 1)),
+        )
     )
     assert progress_line(done) == "■■ publish · попытки: 1"
     assert progress_line(HistoryBatch.of(batch("b-3", "t"))) == ""

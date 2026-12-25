@@ -66,7 +66,9 @@ def _make_workspace(
     return workspace, binary
 
 
-def _ctx(repo: Path, lock: dict[str, object] | None = _ORCHESTRATION_LOCK) -> HealthContext:
+def _ctx(
+    repo: Path, lock: dict[str, object] | None = _ORCHESTRATION_LOCK
+) -> HealthContext:
     return HealthContext(repo=repo, lock=lock, online=False)
 
 
@@ -82,7 +84,9 @@ def _run_health_cli(repo: Path) -> dict[str, object]:
     for item in checks_list:
         if item["id"] == "orchestration.runtime_build":
             return dict(item)
-    raise AssertionError("orchestration.runtime_build missing from harness health --json")
+    raise AssertionError(
+        "orchestration.runtime_build missing from harness health --json"
+    )
 
 
 @pytest.mark.parametrize(
@@ -110,7 +114,9 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
     # Stale build (source newer) -> warn with rebuild remedy, matches hook == ["stale", ...]
     stale_repo = tmp_path / f"stale-{platform_name}"
     stale_repo.mkdir()
-    _, stale_bin = _make_workspace(stale_repo, binary_name=binary_name, stale_target="source")
+    _, stale_bin = _make_workspace(
+        stale_repo, binary_name=binary_name, stale_target="source"
+    )
     assert runtime_autostart.binary(stale_repo) == ["stale", str(stale_bin)]
     stale_res = checks.check_runtime_build(_ctx(stale_repo))
     assert stale_res.status == "warn"
@@ -120,7 +126,9 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
     # Missing binary -> warn ("unbuilt"), matches hook == ["unbuilt", ...]
     unbuilt_repo = tmp_path / f"unbuilt-{platform_name}"
     unbuilt_repo.mkdir()
-    _, missing_bin = _make_workspace(unbuilt_repo, binary_name=binary_name, create_binary=False)
+    _, missing_bin = _make_workspace(
+        unbuilt_repo, binary_name=binary_name, create_binary=False
+    )
     assert runtime_autostart.binary(unbuilt_repo) == ["unbuilt", str(missing_bin)]
     unbuilt_res = checks.check_runtime_build(_ctx(unbuilt_repo))
     assert unbuilt_res.status == "warn"
@@ -130,7 +138,9 @@ def test_runtime_build_fresh_stale_unbuilt_and_missing_dep_info_across_platforms
     # Missing dep-info -> warn ("stale"), matches hook == ["stale", ...]
     no_dep_repo = tmp_path / f"nodep-{platform_name}"
     no_dep_repo.mkdir()
-    _, no_dep_bin = _make_workspace(no_dep_repo, binary_name=binary_name, create_dep_info=False)
+    _, no_dep_bin = _make_workspace(
+        no_dep_repo, binary_name=binary_name, create_dep_info=False
+    )
     assert runtime_autostart.binary(no_dep_repo) == ["stale", str(no_dep_bin)]
     no_dep_res = checks.check_runtime_build(_ctx(no_dep_repo))
     assert no_dep_res.status == "warn"
@@ -144,7 +154,9 @@ def test_runtime_build_detects_manifest_and_lock_staleness(
 ) -> None:
     repo = tmp_path / stale_target
     repo.mkdir()
-    _make_workspace(repo, binary_name=runtime_build.binary_filename(), stale_target=stale_target)
+    _make_workspace(
+        repo, binary_name=runtime_build.binary_filename(), stale_target=stale_target
+    )
     kind, _ = runtime_autostart.binary(repo)
     assert kind == "stale"
     res = checks.check_runtime_build(_ctx(repo))

@@ -846,3 +846,57 @@ fn the_longest_command_timeout_and_grace_neither_panic_nor_wrap_around() {
     let exited = repo.wait_for(&supervisor, ExecutionState::Exited);
     assert_eq!(exited.exit.unwrap()["commands"][0]["exit_code"], 0);
 }
+
+#[test]
+fn qa_run_journals_all_five_qa_saga_steps() {
+    let repo = Repo::new("qa-saga-steps", &[]);
+    let supervisor = repo.supervisor();
+    repo.attach("gate-1", Run::finish("ok\n", "", 0));
+
+    let receipt = repo
+        .run(&supervisor, &gate(&[("gate-1", "make lint")]))
+        .unwrap();
+    let saga_id = receipt["execution_id"].as_str().unwrap().to_owned();
+    let exited = repo.wait_for(&supervisor, ExecutionState::Exited);
+    assert_eq!(exited.exit.unwrap()["commands"][0]["exit_code"], 0);
+
+    // Wait briefly for post-exit cleanup step to commit after state transitions to Exited.
+    common::wait_until(
+        "qa cleanup saga step recorded",
+        Duration::from_secs(5),
+        || {
+            let conn = repo.store();
+            state::saga::replay_saga(&conn, &saga_id)
+                .map(|r| {
+                    r.steps.iter().any(|s| {
+                        s.step_name == "cleanup" && s.state == state::saga::StepState::Completed
+                    })
+                })
+                .unwrap_or(false)
+        },
+    );
+
+    let conn = repo.store();
+    let replay = state::saga::replay_saga(&conn, &saga_id).unwrap();
+    let completed: Vec<&str> = replay
+        .steps
+        .iter()
+        .filter(|s| {
+            s.contour == state::saga::SagaContour::QaRun
+                && s.state == state::saga::StepState::Completed
+        })
+        .map(|s| s.step_name.as_str())
+        .collect();
+    for expected in [
+        "build_bundle",
+        "prepare_env",
+        "run_stages",
+        "collect_evidence",
+        "cleanup",
+    ] {
+        assert!(
+            completed.contains(&expected),
+            "expected QaRun saga step {expected:?} in {completed:?}"
+        );
+    }
+}

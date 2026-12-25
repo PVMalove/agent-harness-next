@@ -30,7 +30,12 @@ seam = pytest.mark.skipif(
 linux = pytest.mark.skipif(
     sys.platform != "linux", reason="the runtime supervises processes on Linux"
 )
-APPROVED = ("--approved-by", APPROVAL["approved_by"], "--approved-at", APPROVAL["approved_at"])
+APPROVED = (
+    "--approved-by",
+    APPROVAL["approved_by"],
+    "--approved-at",
+    APPROVAL["approved_at"],
+)
 
 
 @pytest.fixture
@@ -99,7 +104,9 @@ def test_status_prints_the_structured_document_and_exits_0(recovery: Recovery) -
 
 
 @seam
-def test_a_refused_resume_prints_its_diagnostics_and_exits_2(recovery: Recovery) -> None:
+def test_a_refused_resume_prints_its_diagnostics_and_exits_2(
+    recovery: Recovery,
+) -> None:
     batch = recovery.records(recovery.batch_path)[recovery.batch_path]
     recovery.replace(
         recovery.batch_path,
@@ -140,7 +147,9 @@ def test_resume_releases_a_hold_and_exits_0_without_creating_a_dispatch(
     assert document is not None
     assert [step["step"] for step in document["steps"]] == ["release"]
     assert (document["dispatch_created"], document["worker_started"]) == (False, False)
-    assert document["next"]["command"] == f"dispatch send --dispatch {recovery.dispatch}"
+    assert (
+        document["next"]["command"] == f"dispatch send --dispatch {recovery.dispatch}"
+    )
     hold = _hold_record(recovery)
     assert hold is not None and (hold["state"], hold["failure"]) == ("released", None)
     assert recovery.revisions(recovery.hold_path)[recovery.hold_path] == 2
@@ -219,7 +228,9 @@ def test_the_cli_parser_names_the_recovery_commands() -> None:
         ["recovery", "status", "--batch", "b", "--skip", "x", "--skip", "y", "--json"]
     )
     assert status.skip == ["x", "y"]
-    assert parser.parse_args(["recovery", "fix", "--batch", "b", "--apply"]).apply is True
+    assert (
+        parser.parse_args(["recovery", "fix", "--batch", "b", "--apply"]).apply is True
+    )
 
 
 @seam
@@ -232,7 +243,9 @@ def test_the_file_ledger_epoch_refuses_with_the_migrate_remedy(tmp_path: Path) -
     repo, ids = write_coordinator_state(tmp_path, report=False)
     runtime = ServingRuntime(repo)
     try:
-        result = headless(repo, runtime, "recovery", "resume", "--batch", ids["batch_id"])
+        result = headless(
+            repo, runtime, "recovery", "resume", "--batch", ids["batch_id"]
+        )
     finally:
         runtime.stop()
 
@@ -283,7 +296,10 @@ def test_an_interrupted_resume_keeps_its_intent_and_completes_on_a_rerun(
     assert rerun.returncode == 0, rerun.stderr
     assert completed is not None
     assert [step["step"] for step in completed["steps"]] == ["release"]
-    assert (_intent(recovery)["status"], _intent(recovery)["action"]) == ("done", "resume")
+    assert (_intent(recovery)["status"], _intent(recovery)["action"]) == (
+        "done",
+        "resume",
+    )
 
 
 # -- the checks resume repeats -------------------------------------------------------------------
@@ -326,16 +342,25 @@ def test_a_missing_snapshot_is_refused_and_the_brief_can_still_be_cancelled(
         f"/dispatches/{recovery.dispatch}/orchestration_policy/configuration"
     )
     cancelled = recovery.cli(
-        "dispatch", "cancel", "--dispatch", recovery.dispatch, *APPROVED,
-        "--reason", "the snapshot is gone",
+        "dispatch",
+        "cancel",
+        "--dispatch",
+        recovery.dispatch,
+        *APPROVED,
+        "--reason",
+        "the snapshot is gone",
     )
     assert cancelled.returncode == 0, cancelled.stderr
 
 
 @seam
-def test_an_unreadable_batch_is_held_through_the_store_alone(recovery: Recovery) -> None:
+def test_an_unreadable_batch_is_held_through_the_store_alone(
+    recovery: Recovery,
+) -> None:
     batch = recovery.records(recovery.batch_path)[recovery.batch_path]
-    incomplete = {key: value for key, value in batch.items() if key != "approval_policy"}
+    incomplete = {
+        key: value for key, value in batch.items() if key != "approval_policy"
+    }
     assert incomplete != batch
     recovery.replace(recovery.batch_path, incomplete)
     revision = recovery.revisions(recovery.batch_path)[recovery.batch_path]
@@ -364,7 +389,9 @@ def test_a_recorded_stop_continues_only_through_the_audited_resume_stop(
     assert without.returncode == 2
     assert refused is not None
     assert {item["code"] for item in refused["refusals"]} == {"approval-required"}
-    lifecycle = next(c for c in refused["status"]["checks"] if c["check"] == "lifecycle")
+    lifecycle = next(
+        c for c in refused["status"]["checks"] if c["check"] == "lifecycle"
+    )
     assert lifecycle["evidence"]["route"] in {"resume-stop", "rewind"}
     approved, document = reported.recovery("resume", *APPROVED, "--note", "checked")
     assert approved.returncode == 2
@@ -375,7 +402,13 @@ def test_a_recorded_stop_continues_only_through_the_audited_resume_stop(
 @seam
 def test_a_terminal_batch_keeps_its_refusal(recovery: Recovery) -> None:
     abandoned = recovery.cli(
-        "batch", "abandon", "--batch", recovery.batch, *APPROVED, "--reason", "not wanted"
+        "batch",
+        "abandon",
+        "--batch",
+        recovery.batch,
+        *APPROVED,
+        "--reason",
+        "not wanted",
     )
     assert abandoned.returncode == 0, abandoned.stderr
     before = recovery.records(recovery.batch_path)[recovery.batch_path]
@@ -393,7 +426,9 @@ def test_a_terminal_batch_keeps_its_refusal(recovery: Recovery) -> None:
 
 
 def _resume_supervised(repo: Supervised) -> tuple[int, Document]:
-    result = headless(repo.repo, repo.runtime, "recovery", "resume", "--batch", repo.batch)
+    result = headless(
+        repo.repo, repo.runtime, "recovery", "resume", "--batch", repo.batch
+    )
     return result.returncode, json.loads(result.stdout) if result.stdout else {}
 
 
@@ -409,7 +444,9 @@ def test_a_live_worker_is_reconciled_and_no_second_one_is_started(
 
     assert code == 0, document
     assert document["steps"] == []
-    assert document["next"]["command"] == f"dispatch wait --dispatch {supervised.dispatch}"
+    assert (
+        document["next"]["command"] == f"dispatch wait --dispatch {supervised.dispatch}"
+    )
     assert len(supervised.launches()) == 1
 
 

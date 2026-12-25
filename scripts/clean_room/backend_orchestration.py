@@ -151,7 +151,9 @@ def _expect_rebaser_route(
         fix = check.get("fix")
         command = str(fix.get("command") or "") if isinstance(fix, dict) else ""
         if "update" not in command or "--force" in command:
-            sys.exit(f"orchestration.rebaser_route fix is not a plain update: {command!r}")
+            sys.exit(
+                f"orchestration.rebaser_route fix is not a plain update: {command!r}"
+            )
     return check
 
 
@@ -168,7 +170,9 @@ def _require_rebaser_delivery(project: Path, config_path: Path) -> None:
         (project / relative).unlink()
         lock["files"].pop(relative)
     lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
-    _expect_rebaser_route(project, "warn", "не поставляет роль rebaser", plain_update_fix=True)
+    _expect_rebaser_route(
+        project, "warn", "не поставляет роль rebaser", plain_update_fix=True
+    )
     run_ok(HARNESS + ["update", str(project)], quiet=True)
     for relative in REBASER_FILES:
         if not (project / relative).is_file():
@@ -181,7 +185,9 @@ def _require_rebaser_delivery(project: Path, config_path: Path) -> None:
         project, "warn", "локальное расхождение установки", plain_update_fix=True
     )
     if "не дефект установщика" not in str(drift.get("message", "")):
-        sys.exit("orchestration.rebaser_route classifies local drift as an installer defect")
+        sys.exit(
+            "orchestration.rebaser_route classifies local drift as an installer defect"
+        )
     run_ok(HARNESS + ["update", str(project)], quiet=True)
     _expect_rebaser_route(project, "ok", "назначена проектом")
     # A project that assigns roles explicitly but not the rebaser keeps rebase-fix-forward.
@@ -191,14 +197,19 @@ def _require_rebaser_delivery(project: Path, config_path: Path) -> None:
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     unassigned = _expect_rebaser_route(project, "warn", "не rebaser")
     fix = unassigned.get("fix")
-    if not isinstance(fix, dict) or fix.get("command") or "assignment_plans.rebaser" not in str(
-        fix.get("text")
+    if (
+        not isinstance(fix, dict)
+        or fix.get("command")
+        or "assignment_plans.rebaser" not in str(fix.get("text"))
     ):
-        sys.exit("orchestration.rebaser_route does not name assignment_plans.rebaser as its fix")
+        sys.exit(
+            "orchestration.rebaser_route does not name assignment_plans.rebaser as its fix"
+        )
     config_path.write_text(original_config, encoding="utf-8")
-    if json.loads(lock_path.read_text(encoding="utf-8"))["files"].keys() != json.loads(
-        original_lock
-    )["files"].keys():
+    if (
+        json.loads(lock_path.read_text(encoding="utf-8"))["files"].keys()
+        != json.loads(original_lock)["files"].keys()
+    ):
         sys.exit("harness update did not restore the rebaser entries of harness.lock")
 
 
@@ -292,12 +303,16 @@ def run(ctx: SimpleNamespace) -> None:
         sys.exit("engineering-suite unexpectedly installed container resources")
     # Issue #710: the container executor guide ships with backend-orchestration only, from
     # harness/project/instructions/ and never from the source repository's root docs/.
-    installed_guide = orchestration_project / ".harness/instructions/container-executor.md"
+    installed_guide = (
+        orchestration_project / ".harness/instructions/container-executor.md"
+    )
     if not installed_guide.is_file():
         sys.exit("backend-orchestration payload is missing docs/container-executor.md")
     if (
         installed_guide.read_bytes()
-        != (ROOT / "harness" / "project" / "instructions" / "container-executor.md").read_bytes()
+        != (
+            ROOT / "harness" / "project" / "instructions" / "container-executor.md"
+        ).read_bytes()
     ):
         sys.exit("installed docs/container-executor.md differs from its source")
     if (pv_project / ".harness/instructions/container-executor.md").exists():
@@ -361,9 +376,13 @@ def run(ctx: SimpleNamespace) -> None:
     # confirmation bound to the SHA pair, CI wait, local-QA fallback, merge handoff, the Release Gate
     # tree check after the merge) and still keeps the plain /qa-gate branch for a project without the
     # optional orchestration. Since #1214 the opt-in route lives in the skill's reference.
-    installed_pr_route = installed_pr_step.parent / "references" / "integration-route.md"
+    installed_pr_route = (
+        installed_pr_step.parent / "references" / "integration-route.md"
+    )
     if not installed_pr_route.is_file():
-        sys.exit("installed to-pull-requests step is missing its integration route reference")
+        sys.exit(
+            "installed to-pull-requests step is missing its integration route reference"
+        )
     installed_pr_text += "\n" + installed_pr_route.read_text(encoding="utf-8")
     for required_pr_phrase in (
         "integration next",
@@ -477,7 +496,9 @@ def run(ctx: SimpleNamespace) -> None:
             )
     for entry in (playbook_path, orchestration_root / "roles/common.md"):
         for name in LANGUAGE_RULES:
-            assert_rule_link(entry, orchestration_project / ".claude/rules" / name, entry.name)
+            assert_rule_link(
+                entry, orchestration_project / ".claude/rules" / name, entry.name
+            )
     pilot_path = orchestration_root / "pilot.md"
     if not pilot_path.is_file():
         sys.exit("backend-orchestration pilot guide missing")

@@ -88,11 +88,17 @@ REGISTRY: list[tuple[str, CheckFn]] = [
     ("environment.codex_sandbox", runtime_sandbox_checks.check_codex_sandbox),
     ("environment.claude_sandbox", runtime_sandbox_checks.check_claude_sandbox),
     ("environment.gemini_sandbox", runtime_sandbox_checks.check_gemini_sandbox),
-    ("environment.antigravity_sandbox", runtime_sandbox_checks.check_antigravity_sandbox),
+    (
+        "environment.antigravity_sandbox",
+        runtime_sandbox_checks.check_antigravity_sandbox,
+    ),
     ("environment.codex_uv_cache", runtime_sandbox_checks.check_codex_uv_cache),
     ("environment.claude_uv_cache", runtime_sandbox_checks.check_claude_uv_cache),
     ("environment.gemini_uv_cache", runtime_sandbox_checks.check_gemini_uv_cache),
-    ("environment.antigravity_uv_cache", runtime_sandbox_checks.check_antigravity_uv_cache),
+    (
+        "environment.antigravity_uv_cache",
+        runtime_sandbox_checks.check_antigravity_uv_cache,
+    ),
     ("environment.long_paths", windows_checks.check_long_paths),
     ("environment.path_length", windows_checks.check_path_length),
     ("environment.pytest_temp", windows_checks.check_pytest_temp),
@@ -203,7 +209,9 @@ def run(
             and (online or check_id not in ONLINE_FIXERS)
         )
         if should_fix:
-            applied = _apply_isolated(FIXERS[check_id], context, result, report.fix_errors)
+            applied = _apply_isolated(
+                FIXERS[check_id], context, result, report.fix_errors
+            )
             if applied is not None:
                 report.fixes_applied.append(applied)
                 result = _run_isolated(check_id, check_fn, context)

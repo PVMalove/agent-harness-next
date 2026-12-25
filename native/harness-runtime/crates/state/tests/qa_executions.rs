@@ -172,7 +172,7 @@ fn a_store_of_version_five_keeps_its_container_executions_at_the_current_schema(
     let mut old = create(&path).unwrap();
     old.execute_batch(
         "DROP TRIGGER executions_transition; DROP TRIGGER executions_terminal;
-         DROP TABLE executions; DROP INDEX dispatch_batch_id; DROP INDEX record_collection;
+         DROP TABLE executions; DROP TABLE saga_steps; DROP INDEX dispatch_batch_id; DROP INDEX record_collection;
          ALTER TABLE batch DROP COLUMN bugfix_stage; ALTER TABLE batch DROP COLUMN kind;
          PRAGMA user_version = 5;",
     )
@@ -201,7 +201,7 @@ fn a_store_of_version_five_keeps_its_container_executions_at_the_current_schema(
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!((SCHEMA_VERSION, version), (9, 9));
+    assert_eq!((SCHEMA_VERSION, version), (10, 10));
     let kept = executions::load(&old, "op").unwrap().expect("kept");
     assert_eq!(
         (

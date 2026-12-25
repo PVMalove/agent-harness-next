@@ -64,7 +64,10 @@ def _standards_active(context: HealthContext) -> tuple[bool, str]:
     has_dir = _has_standards_content(context.repo / _STANDARDS_DIR_REL)
     has_cfg = (context.repo / project_files.STANDARDS_CONFIG_REL).exists()
     if not (has_cap or has_dir or has_cfg):
-        return False, "стандарты проекта не подключены (capability стандартов не выбрана)"
+        return (
+            False,
+            "стандарты проекта не подключены (capability стандартов не выбрана)",
+        )
     return True, ""
 
 
@@ -406,9 +409,7 @@ def check_rag_model(context: HealthContext) -> CheckResult:
     )
     try:
         paths = standards_mod.rag.resolve_rag_paths(context.repo)
-        status = standards_mod.rag.check_rag_model(
-            context.repo, model_id=cfg.rag.model
-        )
+        status = standards_mod.rag.check_rag_model(context.repo, model_id=cfg.rag.model)
     except standards_mod.config.StandardsError as exc:
         return CheckResult(
             id="standards.rag_model",

@@ -17,7 +17,14 @@ from ...kernel import brand, i18n
 from ...kernel.reports import BatchSummary, LedgerView, StageEntry, batch_status
 from .. import icons
 from ..client import ConsoleClientError, ScreenClient
-from ..shell import SHELL_CSS, ConsoleShell, ElidedPath, SectionCard, ShellIds, fact_table
+from ..shell import (
+    SHELL_CSS,
+    ConsoleShell,
+    ElidedPath,
+    SectionCard,
+    ShellIds,
+    fact_table,
+)
 from ..widgets import LiveDot
 from .commands import call_from_worker
 
@@ -50,7 +57,9 @@ def _pr_value(batch: BatchSummary, language: str, *, named: bool = True) -> Text
     (a list row); a `PR` fact row already names it."""
     if batch.pr_url:
         return Text(batch.pr_url, style=brand.PALETTE["primary"])
-    ru, en, colour = _PR_STATES.get(batch.pr_state, (batch.pr_state, batch.pr_state, "muted"))
+    ru, en, colour = _PR_STATES.get(
+        batch.pr_state, (batch.pr_state, batch.pr_state, "muted")
+    )
     word = en if language == "en" else ru
     return Text(f"PR {word}" if named else word, style=brand.PALETTE[colour])
 
@@ -128,7 +137,9 @@ class PublishScreen(ConsoleShell):
                 with SectionCard(title="Batch", id="publish-list-panel"):
                     yield ListView(id="publish-batches")
                 with VerticalScroll(id="publish-right"):
-                    with SectionCard(title="Кандидат на выпуск", id="publish-candidate"):
+                    with SectionCard(
+                        title="Кандидат на выпуск", id="publish-candidate"
+                    ):
                         yield Static("", id="publish-detail-title", markup=False)
                         yield Static("", id="publish-detail-meta", markup=False)
                     with SectionCard(title="Preflight", id="publish-detail"):
@@ -190,10 +201,17 @@ class PublishScreen(ConsoleShell):
         listing = self.query_one("#publish-batches", ListView)
         listing.clear()
         listing.extend(
-            [ListItem(Static(i18n.tr(language, title), classes="board-empty"), disabled=True)]
+            [
+                ListItem(
+                    Static(i18n.tr(language, title), classes="board-empty"),
+                    disabled=True,
+                )
+            ]
         )
         self._set_title(i18n.tr(language, title))
-        self.query_one("#publish-detail-meta", Static).update(i18n.tr_text(language, detail))
+        self.query_one("#publish-detail-meta", Static).update(
+            i18n.tr_text(language, detail)
+        )
         for card in ("#publish-detail", "#publish-decision"):
             self.query_one(card).display = False
 
@@ -260,12 +278,27 @@ class PublishScreen(ConsoleShell):
         candidate = _candidate(stages)
         muted = brand.PALETTE["muted"]
         meta: list[tuple[str, Text]] = [
-            ("Состояние", Text(icons.render_status(status, language), style=status.color)),
-            ("Ветка", Text(batch.branch, style=brand.PALETTE["primary"]) if batch.branch else Text("—", style=muted)),
+            (
+                "Состояние",
+                Text(icons.render_status(status, language), style=status.color),
+            ),
+            (
+                "Ветка",
+                Text(batch.branch, style=brand.PALETTE["primary"])
+                if batch.branch
+                else Text("—", style=muted),
+            ),
             ("PR", _pr_value(batch, language, named=False)),
-            ("Кандидат", Text(candidate, style=brand.PALETTE["foreground"]) if candidate else Text("—", style=muted)),
+            (
+                "Кандидат",
+                Text(candidate, style=brand.PALETTE["foreground"])
+                if candidate
+                else Text("—", style=muted),
+            ),
         ]
-        self.query_one("#publish-detail-meta", Static).update(fact_table(meta, language))
+        self.query_one("#publish-detail-meta", Static).update(
+            fact_table(meta, language)
+        )
 
         passed = sum(state == "ok" for _, state in checks)
         self.query_one("#publish-detail", SectionCard).set_note(

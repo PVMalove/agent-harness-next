@@ -52,7 +52,11 @@ def test_a_diagnostic_outside_the_registry_is_refused() -> None:
         RecoveryDiagnostic("unknown-code", "config", "x")
     with pytest.raises(ValueError, match="unregistered"):
         RecoveryDiagnostic(
-            "config-advisory", "config", "x", severity="warning", advisory="unconfirmed-contract"
+            "config-advisory",
+            "config",
+            "x",
+            severity="warning",
+            advisory="unconfirmed-contract",
         )
 
 
@@ -99,7 +103,9 @@ def test_a_diagnostic_never_echoes_a_secret_or_an_absolute_path() -> None:
         ("internal", "internal-error"),
     ],
 )
-def test_a_runtime_error_keeps_its_code_as_a_diagnostic_code(code: str, expected: str) -> None:
+def test_a_runtime_error_keeps_its_code_as_a_diagnostic_code(
+    code: str, expected: str
+) -> None:
     error = RuntimeClientError(code, "refused", remedy="repeat", domain="tooling")
 
     diagnostic = RecoveryDiagnostic.from_error("store", error)
@@ -120,9 +126,9 @@ def test_the_errors_of_the_core_keep_their_own_code() -> None:
     assert RecoveryDiagnostic.from_error("config", internal).code == "internal-error"
     plain = CoordinatorError("the batch record is not valid JSON", remedy="x")
     assert RecoveryDiagnostic.from_error("batch", plain).code == "integrity-failure"
-    assert RecoveryDiagnostic.from_error("batch", HarnessError("y", remedy="z")).code == (
-        "integrity-failure"
-    )
+    assert RecoveryDiagnostic.from_error(
+        "batch", HarnessError("y", remedy="z")
+    ).code == ("integrity-failure")
 
 
 def test_an_internal_error_is_a_coordinator_error_with_its_correlation_id() -> None:
@@ -169,7 +175,9 @@ def test_skip_hides_an_allowlisted_advisory_for_one_session_only() -> None:
         ),
     ],
 )
-def test_skip_refuses_a_fatal_or_unlisted_diagnostic(diagnostic: RecoveryDiagnostic) -> None:
+def test_skip_refuses_a_fatal_or_unlisted_diagnostic(
+    diagnostic: RecoveryDiagnostic,
+) -> None:
     with pytest.raises(CoordinatorError, match="not a skippable advisory"):
         recovery_api.skip(RecoverySession(), _document(diagnostic), diagnostic.id)
 
@@ -241,7 +249,9 @@ def _status(recovery: Recovery, *extra: str, python: str | None = None) -> Docum
         return document
     with mock.patch.dict(os.environ, recovery.runtime.environ):
         return recovery_api.status(
-            recovery.repo, recovery.repo / ".harness/orchestration/state", recovery.batch
+            recovery.repo,
+            recovery.repo / ".harness/orchestration/state",
+            recovery.batch,
         )
 
 
@@ -251,7 +261,9 @@ def _edit_batch(recovery: Recovery, **changes: object) -> None:
 
 
 @seam
-def test_status_of_a_healthy_batch_is_resumable_and_read_only(recovery: Recovery) -> None:
+def test_status_of_a_healthy_batch_is_resumable_and_read_only(
+    recovery: Recovery,
+) -> None:
     before = recovery.audit_records()
 
     result, document = recovery.recovery("status")
@@ -285,7 +297,9 @@ def test_an_unreadable_hold_record_blocks_without_a_lifecycle_write(
         {
             "op": "create",
             "path": recovery.hold_path,
-            "content": _canonical({"batch_id": recovery.batch, "contract": "runtimeState.v1"}),
+            "content": _canonical(
+                {"batch_id": recovery.batch, "contract": "runtimeState.v1"}
+            ),
         }
     )
     revision = recovery.revisions(recovery.batch_path)[recovery.batch_path]
@@ -304,7 +318,9 @@ def test_an_unreadable_hold_record_blocks_without_a_lifecycle_write(
 
 
 @seam
-def test_an_unknown_batch_is_a_refused_check_not_an_exception(recovery: Recovery) -> None:
+def test_an_unknown_batch_is_a_refused_check_not_an_exception(
+    recovery: Recovery,
+) -> None:
     result = recovery.cli("recovery", "status", "--batch", "batch-unknown")
 
     assert result.returncode == 0, result.stderr
@@ -379,7 +395,9 @@ def test_a_batch_on_its_pinned_runtime_snapshot_passes_the_runtime_check(
 
 
 @seam
-def test_a_stale_context_package_of_an_open_brief_is_refused(recovery: Recovery) -> None:
+def test_a_stale_context_package_of_an_open_brief_is_refused(
+    recovery: Recovery,
+) -> None:
     _edit_batch(recovery, integration_base_commit="f" * 40)
 
     document = _status(recovery)
@@ -389,7 +407,9 @@ def test_a_stale_context_package_of_an_open_brief_is_refused(recovery: Recovery)
     assert check["status"] == "refused"
     [diagnostic] = check["diagnostics"]
     assert diagnostic["code"] == "stale-evidence"
-    assert diagnostic["pointer"] == f"/dispatches/{recovery.dispatch}/context_package_id"
+    assert (
+        diagnostic["pointer"] == f"/dispatches/{recovery.dispatch}/context_package_id"
+    )
     assert diagnostic["expected"]["base_commit"] == "f" * 40
     assert resumed.returncode == 2
     assert refused is not None
@@ -397,7 +417,9 @@ def test_a_stale_context_package_of_an_open_brief_is_refused(recovery: Recovery)
 
 
 @seam
-def test_the_context_check_shows_the_pinned_base_and_candidate(recovery: Recovery) -> None:
+def test_the_context_check_shows_the_pinned_base_and_candidate(
+    recovery: Recovery,
+) -> None:
     check = _check(_status(recovery), "context")
 
     assert check["status"] == "passed"
@@ -548,7 +570,9 @@ def test_reload_refuses_an_unsupported_runtime_declaration(recovery: Recovery) -
 
 
 @seam
-def test_reload_refuses_a_runtime_without_the_recovery_feature(recovery: Recovery) -> None:
+def test_reload_refuses_a_runtime_without_the_recovery_feature(
+    recovery: Recovery,
+) -> None:
     older = (
         "from harness.orchestration import runtime_client\n"
         "runtime_client.PROTOCOL_VERSION = (1, 4)\n"
@@ -567,13 +591,13 @@ def test_reload_refuses_a_runtime_without_the_recovery_feature(recovery: Recover
 
 
 @seam
-def test_skip_hides_only_an_allowlisted_advisory_for_one_session(recovery: Recovery) -> None:
+def test_skip_hides_only_an_allowlisted_advisory_for_one_session(
+    recovery: Recovery,
+) -> None:
     _configure(recovery, effort=" HIGH ")
     document = _status(recovery)
     advisory = next(item for item in document["diagnostics"] if item["advisory"])
-    fatal = next(
-        (item for item in document["diagnostics"] if item["fatal"]), None
-    )
+    fatal = next((item for item in document["diagnostics"] if item["fatal"]), None)
 
     hidden = _status(recovery, "--skip", advisory["id"])
 
@@ -598,12 +622,19 @@ def test_abort_flushes_its_intent_and_changes_nothing_else(recovery: Recovery) -
 
     assert result.returncode == 0, result.stderr
     assert aborted is not None
-    assert (aborted["abandoned"], aborted["worker_stopped"], aborted["worktree_cleaned"]) == (
+    assert (
+        aborted["abandoned"],
+        aborted["worker_stopped"],
+        aborted["worktree_cleaned"],
+    ) == (
         False,
         False,
         False,
     )
-    assert (aborted["intent"]["action"], aborted["intent"]["status"]) == ("abort", "aborted")
+    assert (aborted["intent"]["action"], aborted["intent"]["status"]) == (
+        "abort",
+        "aborted",
+    )
     assert aborted["hold"]["reason"] == "unknown-value"
     assert recovery.records(recovery.batch_path) == batch
     assert recovery.records(recovery.hold_path) == hold
@@ -657,7 +688,9 @@ def test_an_internal_exception_is_never_shown_as_a_configuration_typo(
 
 
 @seam
-def test_an_unreadable_batch_shows_the_evidence_of_its_store_row(recovery: Recovery) -> None:
+def test_an_unreadable_batch_shows_the_evidence_of_its_store_row(
+    recovery: Recovery,
+) -> None:
     _edit_batch(recovery, goal="another goal than the plan")
 
     document = _status(recovery)

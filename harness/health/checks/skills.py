@@ -27,9 +27,7 @@ BUDGET_CHECK_ID = "files.context_budget"
 BUDGET_FIX_TEXT = (
     "сократите крупнейшие источники или поднимите порог в .harness/skill-profiles.json"
 )
-FIX_TEXT = (
-    "исправьте перечисленные проблемы в .harness/skill-profiles.json и повторите harness health"
-)
+FIX_TEXT = "исправьте перечисленные проблемы в .harness/skill-profiles.json и повторите harness health"
 DRIFT_FIX_TEXT = (
     "пересоберите каталоги профилей скиллов: harness update или harness health --fix"
 )
@@ -112,7 +110,9 @@ def check_skill_profiles(context: HealthContext) -> CheckResult:
     )
 
 
-def _totals(cells: tuple[context_budget.Cell, ...], *, with_budget: bool = False) -> str:
+def _totals(
+    cells: tuple[context_budget.Cell, ...], *, with_budget: bool = False
+) -> str:
     parts = []
     for cell in cells:
         part = f"{cell.label()} {cell.total_tokens}"
@@ -171,7 +171,8 @@ def check_context_budget(context: HealthContext) -> CheckResult:
         id=BUDGET_CHECK_ID,
         group="files",
         status="ok",
-        message="стартовый контекст в пределах бюджета, " + _totals(cells, with_budget=True),
+        message="стартовый контекст в пределах бюджета, "
+        + _totals(cells, with_budget=True),
     )
 
 

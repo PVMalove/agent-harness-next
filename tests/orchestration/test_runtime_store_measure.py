@@ -48,8 +48,12 @@ RUNS = int(os.environ.get("HARNESS_MEASURE_RUNS", "30"))
 FILE_RUNS = int(os.environ.get("HARNESS_MEASURE_FILE_RUNS", str(RUNS)))
 
 pytestmark = [
-    pytest.mark.skipif(not STATE_DIR, reason="set HARNESS_MEASURE_STATE_DIR to measure"),
-    pytest.mark.skipif(sys.platform == "win32", reason="the seam tests drive a Unix-socket runtime"),
+    pytest.mark.skipif(
+        not STATE_DIR, reason="set HARNESS_MEASURE_STATE_DIR to measure"
+    ),
+    pytest.mark.skipif(
+        sys.platform == "win32", reason="the seam tests drive a Unix-socket runtime"
+    ),
 ]
 
 
@@ -70,7 +74,9 @@ def _summary(samples: list[float]) -> dict[str, float]:
     }
 
 
-def _working_dispatch(repo: Path, runtime: ServingRuntime | None, dispatch: str) -> None:
+def _working_dispatch(
+    repo: Path, runtime: ServingRuntime | None, dispatch: str
+) -> None:
     """Send the approved dispatch and let its worker report itself: the dispatch is working."""
     sent = coordinator_with(repo, runtime, "dispatch", "send", "--dispatch", dispatch)
     assert sent.returncode == 0, sent.stderr
@@ -112,7 +118,12 @@ def _measure(
         "dispatch status --batch": ["dispatch", "status", "--batch", batch],
     }
     if dispatch is not None:
-        commands["dispatch heartbeat"] = ["dispatch", "heartbeat", "--dispatch", dispatch]
+        commands["dispatch heartbeat"] = [
+            "dispatch",
+            "heartbeat",
+            "--dispatch",
+            dispatch,
+        ]
     found: dict[str, dict[str, float]] = {}
     for name, arguments in commands.items():
         if runtime is not None:
@@ -141,7 +152,9 @@ def _size(state: Path) -> dict[str, int]:
         "dispatches": count("dispatches"),
         "audit_files": count("audit"),
         "reports": count("reports"),
-        "bytes": sum(path.stat().st_size for path in state.rglob("*") if path.is_file()),
+        "bytes": sum(
+            path.stat().st_size for path in state.rglob("*") if path.is_file()
+        ),
     }
 
 

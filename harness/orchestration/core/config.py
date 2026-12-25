@@ -26,13 +26,23 @@ from harness.orchestration import extensions
 from harness.orchestration.config_boundary import inspect_configuration
 from harness.orchestration.contract import (
     APPROVAL_POLICIES,
+    AUTO_PILOT_TTY_PROBLEM,
     AUTO_TTY_PROBLEM,
     COMMUNICATION_POLICY_FIELDS,
+    DEFAULT_AUTOPILOT_BUDGET_CEILING,
+    DEFAULT_AUTOPILOT_PLATFORM_BREAKER,
+    DEFAULT_AUTOPILOT_POLICY,
+    DEFAULT_LOGGING_FILE_SINK,
+    DEFAULT_LOGGING_OVERRIDES,
+    DEFAULT_LOGGING_SQLITE_SINK,
     EFFORT_LEVELS,
     HUMAN_APPROVAL_GATES,
+    LOGGING_ENRICH_FIELDS,
     ROLE_CONTRACT_STEMS,
     ContractError,
+    autopilot_policy_problems,
     load_role_manifest,
+    logging_problems,
     qa_gate_commands,
     reject_sensitive,
     resolve_assignment,
@@ -61,6 +71,7 @@ from harness.orchestration.core.constants import (
     MAX_LEASE_TTL_SECONDS,
     ZERO_ALLOWED_POLICY_FIELDS,
 )
+from harness.orchestration.core.logging_context import log_guard_event
 from harness.orchestration.core.system_fields import enum_problem, enum_remedy
 from harness.orchestration.core.utils import (
     CoordinatorError,
@@ -71,12 +82,23 @@ from harness.orchestration.core.utils import (
 
 
 _logger = logging.getLogger(__name__)
+_SOURCE_CONTEXT = "harness.orchestration.core.config"
 
 
 def _reject_sensitive(value: object, location: str) -> None:
     try:
         reject_sensitive(value, location)
     except ContractError as exc:
+        # Log only the location, never the rejected secret value.
+        log_guard_event(
+            _logger,
+            "config.sensitive_value_rejected",
+            "sensitive value rejected in %s",
+            location,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            location=location,
+        )
         raise CoordinatorError(exc.message, remedy=exc.remedy) from exc
 
 
@@ -132,6 +154,13 @@ def _config(repo: Path) -> JsonObject:
     try:
         bundle = read_config_bundle(repo)
     except (OSError, ValueError):
+        log_guard_event(
+            _logger,
+            "config.read_failed",
+            "cannot read project configuration",
+            level=logging.ERROR,
+            source_context=_SOURCE_CONTEXT,
+        )
         raise CoordinatorError(
             "cannot read project configuration",
             remedy="repair the configuration or recover its transaction",
@@ -140,6 +169,16 @@ def _config(repo: Path) -> JsonObject:
         repo, bundle["orchestration.json"], roles_root=_roles_dir(repo)
     )
     if not result.valid:
+        error_count = sum(1 for item in result.diagnostics if item.severity == "error")
+        log_guard_event(
+            _logger,
+            "config.invalid",
+            "invalid project orchestration config (%s error(s))",
+            error_count,
+            level=logging.ERROR,
+            source_context=_SOURCE_CONTEXT,
+            error_count=error_count,
+        )
         raise CoordinatorError(
             "invalid project orchestration config: "
             + "; ".join(
@@ -151,7 +190,14 @@ def _config(repo: Path) -> JsonObject:
             "use config validate --json for structured diagnostics",
         )
     for item in result.diagnostics:
-        _logger.warning("WARN: %s", json.dumps(item.to_dict(), ensure_ascii=False))
+        log_guard_event(
+            _logger,
+            "config.diagnostic",
+            "WARN: %s",
+            json.dumps(item.to_dict(), ensure_ascii=False),
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
     value = result.document
     project = _configuration_data(bundle["project.json"], "project config")
     _reject_sensitive(project, "project config")
@@ -564,17 +610,171 @@ def _human_approval_gate(config: JsonObject) -> str:
 def _approval_policy(config: JsonObject) -> str:
     policy = config.get("approval_policy", "manual_all")
     if policy not in APPROVAL_POLICIES:
+        log_guard_event(
+            _logger,
+            "config.approval_policy_invalid",
+            "invalid approval_policy: %r",
+            policy,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
         raise CoordinatorError(
-            "approval_policy must be manual_all, milestone, low_risk or auto",
-            remedy="set approval_policy to 'manual_all', 'milestone', 'low_risk' or 'auto' in the project orchestration config",
+            "approval_policy must be manual_all, milestone, low_risk, auto or auto_pilot",
+            remedy="set approval_policy to 'manual_all', 'milestone', 'low_risk', 'auto' or 'auto_pilot' in the project orchestration config",
         )
     if policy == "auto" and _human_approval_gate(config) == "tty":
         # `auto` approves by policy, `tty` demands a human on a terminal: no step could ever run.
+        log_guard_event(
+            _logger,
+            "config.approval_policy_invalid",
+            "approval_policy=auto incompatible with human_approval_gate=tty",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            policy="auto",
+        )
         raise CoordinatorError(
             AUTO_TTY_PROBLEM,
             remedy="set human_approval_gate to 'trusted', or choose an approval_policy other than 'auto'",
         )
+    if policy == "auto_pilot" and _human_approval_gate(config) == "tty":
+        log_guard_event(
+            _logger,
+            "config.approval_policy_invalid",
+            "approval_policy=auto_pilot incompatible with human_approval_gate=tty",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            policy="auto_pilot",
+        )
+        raise CoordinatorError(
+            AUTO_PILOT_TTY_PROBLEM,
+            remedy="set human_approval_gate to 'trusted', or choose an approval_policy other than 'auto_pilot'",
+        )
     return cast(str, policy)
+
+
+def _autopilot_policy(config: JsonObject) -> JsonObject:
+    """Strictly validate ``autopilot_policy`` and fill omitted fields with documented defaults."""
+    if "autopilot_policy" in config:
+        problems = autopilot_policy_problems(config["autopilot_policy"])
+        if problems:
+            log_guard_event(
+                _logger,
+                "config.autopilot_policy_invalid",
+                "invalid autopilot_policy (%s problem(s))",
+                len(problems),
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                problem_count=len(problems),
+            )
+            raise CoordinatorError(
+                "; ".join(problems),
+                remedy="fix autopilot_policy in .harness/orchestration.json",
+            )
+    raw = config.get("autopilot_policy")
+    authored = cast(JsonObject, raw) if isinstance(raw, dict) else {}
+    raw_breaker = authored.get("platform_breaker")
+    breaker = {
+        **DEFAULT_AUTOPILOT_PLATFORM_BREAKER,
+        **(cast(JsonObject, raw_breaker) if isinstance(raw_breaker, dict) else {}),
+    }
+    raw_ceiling = authored.get("budget_ceiling")
+    ceiling = {
+        **DEFAULT_AUTOPILOT_BUDGET_CEILING,
+        **(cast(JsonObject, raw_ceiling) if isinstance(raw_ceiling, dict) else {}),
+    }
+    triggers = authored.get("auto_accept_risk_triggers", [])
+    return {
+        "profile": authored.get("profile", DEFAULT_AUTOPILOT_POLICY["profile"]),
+        "on_ticket_failure": authored.get(
+            "on_ticket_failure", DEFAULT_AUTOPILOT_POLICY["on_ticket_failure"]
+        ),
+        "auto_accept_risk_triggers": list(cast(list[str], triggers)),
+        "max_fix_chain_steps": authored.get(
+            "max_fix_chain_steps", DEFAULT_AUTOPILOT_POLICY["max_fix_chain_steps"]
+        ),
+        "veto_breaker_threshold": authored.get(
+            "veto_breaker_threshold", DEFAULT_AUTOPILOT_POLICY["veto_breaker_threshold"]
+        ),
+        "platform_breaker": breaker,
+        "final_pr_mode": authored.get(
+            "final_pr_mode", DEFAULT_AUTOPILOT_POLICY["final_pr_mode"]
+        ),
+        "budget_ceiling": ceiling,
+    }
+
+
+def _logging_config(config: JsonObject) -> JsonObject:
+    """Strictly validate ``logging`` and fill omitted fields with Serilog-style defaults."""
+    if "logging" in config:
+        problems = logging_problems(config["logging"])
+        if problems:
+            log_guard_event(
+                _logger,
+                "config.logging_config_invalid",
+                "invalid logging config (%s problem(s))",
+                len(problems),
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                problem_count=len(problems),
+            )
+            raise CoordinatorError(
+                "; ".join(problems),
+                remedy="fix logging in .harness/orchestration.json",
+            )
+    raw = config.get("logging")
+    authored = cast(JsonObject, raw) if isinstance(raw, dict) else {}
+    raw_min = authored.get("minimum_level")
+    min_level = cast(JsonObject, raw_min) if isinstance(raw_min, dict) else {}
+    raw_override = min_level.get("override")
+    override = {
+        **DEFAULT_LOGGING_OVERRIDES,
+        **(cast(JsonObject, raw_override) if isinstance(raw_override, dict) else {}),
+    }
+    raw_write_to = authored.get("write_to")
+    write_to = cast(JsonObject, raw_write_to) if isinstance(raw_write_to, dict) else {}
+    raw_file = write_to.get("file")
+    file_sink = {
+        **DEFAULT_LOGGING_FILE_SINK,
+        **(cast(JsonObject, raw_file) if isinstance(raw_file, dict) else {}),
+    }
+    raw_sqlite = write_to.get("sqlite")
+    sqlite_sink = {
+        **DEFAULT_LOGGING_SQLITE_SINK,
+        **(cast(JsonObject, raw_sqlite) if isinstance(raw_sqlite, dict) else {}),
+    }
+    enrich = authored.get("enrich")
+    return {
+        "minimum_level": {
+            "default": min_level.get("default", "Information"),
+            "override": override,
+        },
+        "enrich": list(
+            cast(list[str], enrich)
+            if isinstance(enrich, list)
+            else LOGGING_ENRICH_FIELDS
+        ),
+        "redact_secrets": authored.get("redact_secrets", True),
+        "redirect_in_tui": authored.get("redirect_in_tui", True),
+        "write_to": {
+            "file": file_sink,
+            "sqlite": sqlite_sink,
+        },
+    }
+
+
+def resolve_log_level(config: JsonObject, source_context: str) -> str:
+    """Resolve the effective Serilog log level for ``source_context`` by longest segment prefix."""
+    logging_cfg = _logging_config(config)
+    minimum = cast(JsonObject, logging_cfg["minimum_level"])
+    overrides = cast(dict[str, str], minimum["override"])
+    best_prefix: str | None = None
+    for prefix in overrides:
+        if source_context == prefix or source_context.startswith(prefix + "."):
+            if best_prefix is None or len(prefix) > len(best_prefix):
+                best_prefix = prefix
+    if best_prefix is not None:
+        return overrides[best_prefix]
+    return cast(str, minimum["default"])
 
 
 def _resolve_assignment(

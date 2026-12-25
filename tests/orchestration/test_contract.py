@@ -69,7 +69,12 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         self.assertNotIn("run: python scripts/verify.py", workflow)
         self.assertEqual(workflow.count("uses: astral-sh/setup-uv@"), 11)
         # Each bootstrap runs in a folded group of the log.
-        self.assertEqual(workflow.count('echo "::group::make bootstrap"\n          make bootstrap\n'), 10)
+        self.assertEqual(
+            workflow.count(
+                'echo "::group::make bootstrap"\n          make bootstrap\n'
+            ),
+            10,
+        )
         self.assertEqual(workflow.count("make verify"), 2)
 
     @staticmethod
@@ -118,7 +123,9 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         web = ROOT / "tests/web"
         self.assertFalse((web / "__screenshots__").exists())
         for spec in sorted(web.glob("*.spec.ts")):
-            self.assertNotIn("toHaveScreenshot", spec.read_text(encoding="utf-8"), spec.name)
+            self.assertNotIn(
+                "toHaveScreenshot", spec.read_text(encoding="utf-8"), spec.name
+            )
         config = (web / "playwright.config.ts").read_text(encoding="utf-8")
         self.assertNotIn("toHaveScreenshot", config)
         self.assertNotIn("snapshotPathTemplate", config)
@@ -133,7 +140,9 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", smoke)
         self.assertIn("push:", smoke)
         self.assertNotIn("pull_request", smoke)
-        self.assertIn("runs-on: [self-hosted, linux, x64, fedora-selinux-podman]", smoke)
+        self.assertIn(
+            "runs-on: [self-hosted, linux, x64, fedora-selinux-podman]", smoke
+        )
         self.assertIn("permissions:\n  contents: read", smoke)
         self.assertIn("cancel-in-progress: false", smoke)
         # pyproject.toml deselects the marker everywhere else; this workflow alone selects it.
@@ -171,11 +180,15 @@ class HarnessEnvironmentContractTests(unittest.TestCase):
         # The test hooks of the runtime exist only in a debug build: `runtime-build` builds it.
         self.assertIn("needs: [lint, runtime-build]", job)
         self.assertIn("name: harness-runtime-linux-debug", job)
-        self.assertIn("run: cargo build --locked --bin harness-runtime\n", blocks["runtime-build"])
+        self.assertIn(
+            "run: cargo build --locked --bin harness-runtime\n", blocks["runtime-build"]
+        )
         self.assertNotIn("--release", blocks["runtime-build"])
         self.assertIn("native/harness-runtime/target/debug/harness-runtime", job)
         self.assertNotIn("--release", job)
-        self.assertIn("--junitxml=.harness/.sandboxes/logs/junit-fault-injection.xml", job)
+        self.assertIn(
+            "--junitxml=.harness/.sandboxes/logs/junit-fault-injection.xml", job
+        )
         self.assertIn("name: junit-fault-injection", job)
         self.assertIn("fault-injection", blocks["dashboard"].split("runs-on:", 1)[0])
         # A failing scenario fails the job: nothing reruns, reorders or tolerates it.
@@ -792,7 +805,9 @@ class ContextWindowPolicyTests(unittest.TestCase):
             ),
         )
 
-    def test_partial_max_tokens_is_checked_against_default_window_headroom(self) -> None:
+    def test_partial_max_tokens_is_checked_against_default_window_headroom(
+        self,
+    ) -> None:
         message = "orchestration context_package_policy.max_tokens must fit inside context_window_tokens minus reserved_prompt_tokens"
         self.assertIn(message, self._problems({"max_tokens": 240_000}))
         self.assertNotIn(message, self._problems({"max_tokens": 230_000}))
@@ -1015,9 +1030,9 @@ class ZoneFreeConfigHealthTests(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        variable = schema["definitions"]["accessComponent"]["properties"][
-            "filesystem"
-        ]["items"]["properties"]["variable"]
+        variable = schema["definitions"]["accessComponent"]["properties"]["filesystem"][
+            "items"
+        ]["properties"]["variable"]
         self.assertIsNotNone(re.fullmatch(variable["pattern"][1:-1], "CARGO_HOME"))
         self.assertIsNone(re.fullmatch(variable["pattern"][1:-1], "A=B"))
 
@@ -1118,6 +1133,37 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
                 },
                 [],
             ),
+            (
+                {"approval_policy": "auto_pilot"},
+                [contract.AUTO_PILOT_ATTESTATION_PROBLEM],
+            ),
+            (
+                {"approval_policy": "auto_pilot", "worker_attestation_required": False},
+                [contract.AUTO_PILOT_ATTESTATION_PROBLEM],
+            ),
+            (
+                {
+                    "approval_policy": "auto_pilot",
+                    "worker_attestation_required": True,
+                    "human_approval_gate": "tty",
+                },
+                [contract.AUTO_PILOT_TTY_PROBLEM],
+            ),
+            (
+                {"approval_policy": "auto_pilot", "human_approval_gate": "tty"},
+                [
+                    contract.AUTO_PILOT_TTY_PROBLEM,
+                    contract.AUTO_PILOT_ATTESTATION_PROBLEM,
+                ],
+            ),
+            (
+                {
+                    "approval_policy": "auto_pilot",
+                    "worker_attestation_required": True,
+                    "human_approval_gate": "trusted",
+                },
+                [],
+            ),
         )
         for policy, expected in cases:
             with self.subTest(policy=policy):
@@ -1148,7 +1194,10 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
             for rule in schema["allOf"]
             if "approval_policy" in rule["if"]["properties"]
         ]
-        self.assertEqual(rule["if"]["properties"]["approval_policy"], {"const": "auto"})
+        self.assertEqual(
+            rule["if"]["properties"]["approval_policy"],
+            {"anyOf": [{"const": "auto"}, {"const": "auto_pilot"}]},
+        )
         self.assertEqual(
             rule["then"]["properties"],
             {
@@ -1158,7 +1207,13 @@ class AutoApprovalPolicyHealthTests(unittest.TestCase):
         )
         self.assertEqual(rule["then"]["required"], ["worker_attestation_required"])
         description = schema["properties"]["approval_policy"]["description"]
-        for term in ("policy:auto", "auto_stop", "auto_report", "batch auto-report"):
+        for term in (
+            "policy:auto",
+            "auto_stop",
+            "auto_report",
+            "batch auto-report",
+            "auto_pilot",
+        ):
             with self.subTest(term=term):
                 self.assertIn(term, description)
 
@@ -1675,9 +1730,7 @@ def _diff_plan(python: list[str]) -> JsonObject:
         "ticket_diff": {"python_tests": python, "cargo_targets": []},
         "stages": [
             _diff_stage("lint", "lint", ["make", "lint"]),
-            _diff_stage(
-                "tests", "pytest", pytest_argv + python, "ticket-diff", python
-            ),
+            _diff_stage("tests", "pytest", pytest_argv + python, "ticket-diff", python),
             _diff_stage("cargo-fmt", "custom", ["cargo", "fmt", "--check"]),
             _diff_stage(
                 "cargo-test-state-lib",
@@ -1743,14 +1796,14 @@ class TicketDiffVerificationCommandsTests(unittest.TestCase):
     def test_a_plan_without_the_ticket_diff_section_accepts_only_the_role_lists(
         self,
     ) -> None:
-        plan = {k: v for k, v in _diff_plan(["tests/a.py"]).items() if k != "ticket_diff"}
+        plan = {
+            k: v for k, v in _diff_plan(["tests/a.py"]).items() if k != "ticket_diff"
+        }
 
         accepted = self._accepted("qa", {"verification_plan": plan})
 
         self.assertEqual(accepted, [["make verify"]])
-        self.assertEqual(
-            self._accepted("code-review", {}), [["make review"]]
-        )
+        self.assertEqual(self._accepted("code-review", {}), [["make review"]])
 
     def test_a_first_developer_brief_accepts_only_its_expected_diff_plan(
         self,
@@ -1760,7 +1813,10 @@ class TicketDiffVerificationCommandsTests(unittest.TestCase):
         plan = _diff_plan(["tests/a b.py"])
         expected = {
             **plan,
-            "diff_source": {"kind": "expected_files", "expected_files": ["tests/a b.py"]},
+            "diff_source": {
+                "kind": "expected_files",
+                "expected_files": ["tests/a b.py"],
+            },
         }
 
         accepted = self._accepted(

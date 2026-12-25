@@ -150,7 +150,9 @@ def test_ensure_links_repairs_broken_windows_file_symlink_on_winerror_5(
 ) -> None:
     """Simulate Windows WinError 5 on a broken discovery file symlink: `ensure_links` must heal it."""
     if os.name == "nt":
-        pytest.skip("uses POSIX symlink creation to simulate a Windows WinError 5 stat failure")
+        pytest.skip(
+            "uses POSIX symlink creation to simulate a Windows WinError 5 stat failure"
+        )
     repo = tmp_path / "project"
     (repo / ".harness" / "skills").mkdir(parents=True)
     for relative, target in DISCOVERY_LINKS.items():
@@ -200,7 +202,9 @@ def test_broken_discovery_links_reports_instead_of_crashing_on_winerror_5(
 ) -> None:
     """`harness health` reports a broken Windows discovery symlink instead of raising WinError 5."""
     if os.name == "nt":
-        pytest.skip("uses POSIX symlink creation to simulate a Windows WinError 5 stat failure")
+        pytest.skip(
+            "uses POSIX symlink creation to simulate a Windows WinError 5 stat failure"
+        )
     repo = tmp_path / "project"
     (repo / ".harness" / "skills").mkdir(parents=True)
     for relative, target in DISCOVERY_LINKS.items():
@@ -219,4 +223,6 @@ def test_broken_discovery_links_reports_instead_of_crashing_on_winerror_5(
     with mock.patch.object(Path, "is_dir", winerror_5_is_dir):
         problems = broken_discovery_links(repo)
 
-    assert problems == ["discovery-ссылка не резолвится: .agents/skills -> ../.harness/skills"]
+    assert problems == [
+        "discovery-ссылка не резолвится: .agents/skills -> ../.harness/skills"
+    ]

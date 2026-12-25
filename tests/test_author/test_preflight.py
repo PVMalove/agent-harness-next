@@ -22,7 +22,9 @@ PREFLIGHT_FMEA = {
     "checkout_mismatch": FmeaId.TEST_AUTHOR_CHECKOUT_MISMATCH,
     "runtime_missing": FmeaId.TEST_AUTHOR_RUNTIME_MISSING,
 }
-RUNTIME_REASONS = frozenset({"agent_missing", "guard_hook_unavailable", "runner_unavailable"})
+RUNTIME_REASONS = frozenset(
+    {"agent_missing", "guard_hook_unavailable", "runner_unavailable"}
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFLIGHT = ROOT / "harness" / "project" / "hooks" / "test-author-preflight.sh"
@@ -633,7 +635,9 @@ def test_preflight_refuses_stale_or_overridden_author_settings(
     project = _project(tmp_path)
     _runner(project, '{"status":"ok"}')
     agent = project / ".claude/agents/test-author.md"
-    agent.write_text(agent.read_text().replace("maxTurns:", f"{override}\nmaxTurns:", 1))
+    agent.write_text(
+        agent.read_text().replace("maxTurns:", f"{override}\nmaxTurns:", 1)
+    )
 
     assert _answer(_run(project)) == {
         "status": "disabled",
@@ -646,7 +650,9 @@ def test_preflight_accepts_the_inherit_line_of_an_older_seed(tmp_path: Path) -> 
     project = _project(tmp_path)
     _runner(project, '{"status":"ok"}')
     agent = project / ".claude/agents/test-author.md"
-    agent.write_text(agent.read_text().replace("maxTurns:", "model: inherit\nmaxTurns:", 1))
+    agent.write_text(
+        agent.read_text().replace("maxTurns:", "model: inherit\nmaxTurns:", 1)
+    )
 
     assert _answer(_run(project)) == {"status": "ok"}
 

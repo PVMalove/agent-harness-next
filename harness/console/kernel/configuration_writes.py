@@ -48,7 +48,11 @@ _STALE = "Файл изменён другим процессом; загруз�
 
 def _base(draft: ConfigurationDraft, name: str) -> JsonObject:
     raw = draft.original[name]
-    return parse_object(raw, name) if raw is not None else default_document(draft.repo, name)
+    return (
+        parse_object(raw, name)
+        if raw is not None
+        else default_document(draft.repo, name)
+    )
 
 
 def draft_changes(draft: ConfigurationDraft) -> list[dict[str, object]]:
@@ -202,14 +206,18 @@ def save_draft(repo: Path, request: str) -> str:
 def save_current(repo: Path, request: str) -> str:
     """Save the active configuration as a version."""
     store = ConfigurationStore(repo)
-    version = store.save(read_config_bundle(store.repo), _description(_request(request)))
+    version = store.save(
+        read_config_bundle(store.repo), _description(_request(request))
+    )
     return f"Текущая конфигурация сохранена как версия: {version.id}\nХранилище: {store.root}"
 
 
 def apply(repo: Path, request: str) -> str:
     """Apply the draft; the active set is saved as a version first."""
     draft = _replayed(repo, _request(request))
-    backup = ConfigurationStore(draft.repo).apply(draft.encoded(), expected=draft.original)
+    backup = ConfigurationStore(draft.repo).apply(
+        draft.encoded(), expected=draft.original
+    )
     return "Конфигурация применена. Предыдущая версия: " + backup.id
 
 
@@ -269,7 +277,9 @@ def apply_skill_profiles(repo: Path, request: str) -> str:
     repo = repo.expanduser().resolve()
     path = repo / skill_profiles.CONFIG_REL
     if path.is_symlink():
-        raise ValueError(f"{skill_profiles.CONFIG_REL.as_posix()} — ссылка: запись отклонена")
+        raise ValueError(
+            f"{skill_profiles.CONFIG_REL.as_posix()} — ссылка: запись отклонена"
+        )
     current = path.read_bytes() if path.exists() else None
     if config_digest(current) != expected:
         raise StaleConfiguration(_STALE)
@@ -282,7 +292,9 @@ def apply_skill_profiles(repo: Path, request: str) -> str:
     if resolution.errors:
         raise ValueError("Профили скиллов отклонены: " + "; ".join(resolution.errors))
     path.parent.mkdir(parents=True, exist_ok=True)
-    _write_atomically(path, (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode())
+    _write_atomically(
+        path, (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode()
+    )
     built = skill_profiles.build(repo, orchestration_enabled=orchestration)
     return "\n".join(
         [
@@ -322,7 +334,8 @@ def apply_standards(repo: Path, request: str) -> str:
         raise ValueError("Настройки стандартов отклонены: " + "; ".join(problems))
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_atomically(
-        path, (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        path,
+        (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
     )
     return f"{STANDARDS_CONFIG_REL.as_posix()} записан"
 

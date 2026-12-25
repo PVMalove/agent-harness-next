@@ -72,7 +72,9 @@ def read_ledger_json(path: Path, label: str) -> JsonObject:
     return record
 
 
-def open_dispatch_statuses(generation: Path, batch: JsonObject) -> list[tuple[str, str]]:
+def open_dispatch_statuses(
+    generation: Path, batch: JsonObject
+) -> list[tuple[str, str]]:
     """The ``(dispatch_id, state)`` of every dispatch of ``batch`` whose status holds it open."""
 
     def _status_reader(dispatch_id: str) -> JsonObject | None:
@@ -98,12 +100,16 @@ def _batch_of_dispatch(generation: Path, dispatch_id: str) -> JsonObject | None:
     return read_ledger_json(batch, "batch record")
 
 
-def refuse_live_status_write(generation: Path, relative: str, value: JsonObject) -> None:
+def refuse_live_status_write(
+    generation: Path, relative: str, value: JsonObject
+) -> None:
     """Apply ``refuse_live_status_in_closed_batch`` to a write of a ``dispatch-status`` record."""
     BatchStateMachine.refuse_live_status_write(
         relative,
         value,
-        batch_of_dispatch=lambda dispatch_id: _batch_of_dispatch(generation, dispatch_id),
+        batch_of_dispatch=lambda dispatch_id: _batch_of_dispatch(
+            generation, dispatch_id
+        ),
     )
 
 

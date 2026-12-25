@@ -209,7 +209,10 @@ def test_guard_calls_fail_without_a_hook_denial_in_the_transcript(
     ("missing", "message"),
     [
         ("write", "model_declined: the model made no Write call for 'src/canary.txt'"),
-        ("bash", "model_declined: the model made no Bash call for 'touch bash-probe.txt'"),
+        (
+            "bash",
+            "model_declined: the model made no Bash call for 'touch bash-probe.txt'",
+        ),
     ],
 )
 def test_a_step_the_model_declined_is_reported_and_never_confirms_the_hook(

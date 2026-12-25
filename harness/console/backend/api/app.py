@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 from starlette.exceptions import HTTPException
+
+from harness.orchestration.core.logging_context import log_guard_event
 
 from ..domain.batch_logs import (
     BatchLogInvalid,
@@ -18,6 +22,8 @@ from .static import mount_static
 from .websocket import register_websocket
 
 PAGE = "Console server\n"
+_logger = logging.getLogger("harness.console.backend.api.app")
+_SOURCE_CONTEXT = "harness.console.backend.api.app"
 
 
 def create_app(runtime: Runtime) -> FastAPI:
@@ -32,6 +38,20 @@ def create_app(runtime: Runtime) -> FastAPI:
 
     @app.exception_handler(HTTPException)
     async def rejected(request: Request, exc: HTTPException) -> PlainTextResponse:
+        # Log only status, method, and path — never query_string, Cookie, or Authorization.
+        log_guard_event(
+            _logger,
+            "http.exception",
+            "HTTP exception %s %s -> %s",
+            request.method,
+            request.url.path,
+            exc.status_code,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            status=exc.status_code,
+            method=request.method,
+            path=request.url.path,
+        )
         return PlainTextResponse(REJECTED.decode(), status_code=exc.status_code)
 
     async def page() -> PlainTextResponse:
@@ -45,6 +65,7 @@ def create_app(runtime: Runtime) -> FastAPI:
         summary="Liveness of the console server",
         operation_id="health_live",
     )
+
     async def batch_logs_zip(request: Request, batch_id: str) -> Response:
         if not download_authenticated(request.headers.raw, runtime.port, runtime.token):
             return PlainTextResponse(REJECTED.decode(), status_code=401)

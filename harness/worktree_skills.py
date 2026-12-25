@@ -32,9 +32,7 @@ STATE_SCHEMA = 1
 _WINDOWS_PREFIX = "\\\\?\\"
 _WINDOWS_UNC_PREFIX = "\\\\?\\UNC\\"
 CHECKOUT_REMEDY = "check that the path is a Git checkout and repeat the command"
-INDEX_REMEDY = (
-    "repeat the command; harness worktree-skills <repo> <worktree> --clear restores the saved links"
-)
+INDEX_REMEDY = "repeat the command; harness worktree-skills <repo> <worktree> --clear restores the saved links"
 
 
 class WorktreeSkillsError(SkillProfileError):
@@ -80,7 +78,10 @@ def apply_worktree_skills(repo: Path, worktree: Path) -> JsonObject:
     for relative in DISCOVERY_LINKS:
         _require_link_or_absent(target, relative)
         flags[relative] = _skip_worktree_flag(target, relative)
-        if flags[relative] is None and _git(target, "check-ignore", "-q", "--", relative).returncode:
+        if (
+            flags[relative] is None
+            and _git(target, "check-ignore", "-q", "--", relative).returncode
+        ):
             raise WorktreeSkillsError(
                 f"git neither tracks nor ignores '{relative}' in '{target}'; "
                 "the link would show in git status",
@@ -103,7 +104,9 @@ def apply_worktree_skills(repo: Path, worktree: Path) -> JsonObject:
         changed = True
     for relative, flag in flags.items():
         if flag is False:
-            _git_output(target, INDEX_REMEDY, "update-index", "--skip-worktree", "--", relative)
+            _git_output(
+                target, INDEX_REMEDY, "update-index", "--skip-worktree", "--", relative
+            )
             changed = True
         changed = _set_link(target / relative, str(profile_dir)) or changed
     return _answer(
@@ -131,7 +134,14 @@ def clear_worktree_skills(repo: Path, worktree: Path) -> JsonObject:
     for relative, state in links.items():
         _set_link(target / relative, state.target)
         if state.tracked and not state.skip_worktree:
-            _git_output(target, INDEX_REMEDY, "update-index", "--no-skip-worktree", "--", relative)
+            _git_output(
+                target,
+                INDEX_REMEDY,
+                "update-index",
+                "--no-skip-worktree",
+                "--",
+                relative,
+            )
     state_path.unlink()
     return _answer("cleared", target, links=sorted(links))
 
@@ -173,7 +183,9 @@ def _linked_worktree(repo: Path, worktree: Path) -> tuple[Path, Path]:
     target = (target if target.is_absolute() else main / target).resolve()
     registered = {
         Path(line.removeprefix("worktree ")).resolve()
-        for line in _git_output(main, CHECKOUT_REMEDY, "worktree", "list", "--porcelain").splitlines()
+        for line in _git_output(
+            main, CHECKOUT_REMEDY, "worktree", "list", "--porcelain"
+        ).splitlines()
         if line.startswith("worktree ")
     }
     if target not in registered or target == main:
@@ -186,7 +198,9 @@ def _linked_worktree(repo: Path, worktree: Path) -> tuple[Path, Path]:
 
 def _skip_worktree_flag(worktree: Path, relative: str) -> bool | None:
     """Флаг `skip-worktree` пути по `git ls-files -v`; None — Git путь не отслеживает."""
-    lines = _git_output(worktree, CHECKOUT_REMEDY, "ls-files", "-v", "--", relative).splitlines()
+    lines = _git_output(
+        worktree, CHECKOUT_REMEDY, "ls-files", "-v", "--", relative
+    ).splitlines()
     for line in lines:
         tag, _, path = line.partition(" ")
         if path == relative:
@@ -201,7 +215,9 @@ def _skip_worktree_flag(worktree: Path, relative: str) -> bool | None:
 
 def _state_path(worktree: Path) -> Path:
     """Файл исходного состояния в собственном git-каталоге worktree: Git его не показывает."""
-    git_dir = _git_output(worktree, CHECKOUT_REMEDY, "rev-parse", "--absolute-git-dir").strip()
+    git_dir = _git_output(
+        worktree, CHECKOUT_REMEDY, "rev-parse", "--absolute-git-dir"
+    ).strip()
     return Path(git_dir) / STATE_NAME
 
 

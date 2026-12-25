@@ -96,7 +96,9 @@ def probe_usage(stream: str) -> dict[str, object]:
 
 
 def _clip(text: str) -> str:
-    return text if len(text) <= EVIDENCE_TEXT_LIMIT else text[:EVIDENCE_TEXT_LIMIT] + "..."
+    return (
+        text if len(text) <= EVIDENCE_TEXT_LIMIT else text[:EVIDENCE_TEXT_LIMIT] + "..."
+    )
 
 
 def failure_evidence(stream: str) -> dict[str, object]:
