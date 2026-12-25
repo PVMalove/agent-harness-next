@@ -181,6 +181,8 @@ dependencies = [
  "serde_json",
  "state",
  "supervisor",
+ "telemetry",
+ "tracing",
 ]
 
 [[package]]
@@ -536,6 +538,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "state",
+ "tracing",
 ]
 
 [[package]]

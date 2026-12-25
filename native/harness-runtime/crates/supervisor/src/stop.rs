@@ -209,11 +209,13 @@ impl Supervisor {
                 Err(err) => break err,
             }
         };
-        eprintln!(
-            "harness-runtime: the execution {id} was not recorded {}: [{}] {}",
-            to.as_str(),
-            refused.code.as_str(),
-            refused.message
+        tracing::error!(
+            target: "harness.runtime.supervisor.stop",
+            execution_id = %id,
+            target_state = to.as_str(),
+            error_code = refused.code.as_str(),
+            error = %refused.message,
+            "the execution was not recorded"
         );
         if to == ExecutionState::Unknown {
             return false;
@@ -226,10 +228,12 @@ impl Supervisor {
             ..Change::default()
         };
         if let Err(again) = self.locked(id, from, ExecutionState::Unknown, unrecorded) {
-            eprintln!(
-                "harness-runtime: the execution {id} was not recorded unknown either: [{}] {}",
-                again.code.as_str(),
-                again.message
+            tracing::error!(
+                target: "harness.runtime.supervisor.stop",
+                execution_id = %id,
+                error_code = again.code.as_str(),
+                error = %again.message,
+                "the execution was not recorded unknown either"
             );
         }
         false
