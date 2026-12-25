@@ -11,7 +11,9 @@
 //! aligned with `harness/console/backend/domain/logs.py`, and runtime configuration handling.
 
 pub mod event;
+pub mod file_sink;
 pub mod filter;
+pub mod sqlite_sink;
 
 use std::path::Path;
 use std::sync::{Arc, RwLock};
@@ -26,10 +28,12 @@ pub use event::{
     ScalarValue, TelemetryEvent, date_key_yyyymmdd, format_utc_rfc3339, is_level_enabled,
     level_from_tracing, level_rank, truncate_chars,
 };
+pub use file_sink::{ClefFileSink, ClockFn, FILE_PREFIX, FILE_SUFFIX, format_clef_line};
 pub use filter::{
     ReloadError, TelemetryHandle, build_env_filter, build_filter_layer, level_to_filter_str,
     min_enabled_level,
 };
+pub use sqlite_sink::{SQLITE_FILENAME, SqliteSinkError, SqliteTelemetrySink};
 
 /// Build a composable `tracing::Subscriber` paired with a live [`TelemetryHandle`].
 #[must_use]

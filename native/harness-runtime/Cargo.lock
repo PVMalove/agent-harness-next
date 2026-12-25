@@ -553,6 +553,9 @@ dependencies = [
 name = "telemetry"
 version = "0.1.0"
 dependencies = [
+ "nix",
+ "rusqlite",
+ "serde_json",
  "state",
  "tracing",
  "tracing-subscriber",
