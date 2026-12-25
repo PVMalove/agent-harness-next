@@ -75,7 +75,7 @@ const SCREENS: readonly [route: string, tabs: number][] = [
   ["update-harness", 3],
   ["open-project", 2],
   ["configuration", 6],
-  ["orchestration", 5],
+  ["orchestration", 6],
   ["reports", 3],
   ["publish", 3],
   ["fmea", 3],
