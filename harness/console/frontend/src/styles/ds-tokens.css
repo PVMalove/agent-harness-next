@@ -32,6 +32,15 @@
   --ds-warn-bg: light-dark(#f6ecd8, #3a3222);
   --ds-err: light-dark(#a93c28, #e88a73);
   --ds-err-bg: light-dark(#f7e4df, #3d2622);
+  /* Log viewer accents (ADR 0056): dark hexes match brand.py, light steps keep 4.5:1 contrast. */
+  --ds-info: light-dark(#1f5a91, #6fa8dc);
+  --ds-info-bg: light-dark(#e3edf7, #1f2b38);
+  --ds-role-architect: light-dark(#5b3fa3, #b79ced);
+  --ds-role-developer: light-dark(#9a3e22, #e58a6a);
+  --ds-role-code-review: light-dark(#8a5400, #e5a04b);
+  --ds-role-qa: light-dark(#166375, #6fb7c9);
+  --ds-role-publish: light-dark(#3f6b24, #8fb573);
+  --ds-role-verification: light-dark(#2f5496, #7fa3e0);
   --ds-dot-ok: light-dark(#2e7353, #68b891);
   --ds-dot-warn: light-dark(#ad7313, #d9ac59);
   --ds-dot-err: light-dark(#bd442e, #df725a);

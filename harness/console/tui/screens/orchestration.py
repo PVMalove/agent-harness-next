@@ -355,6 +355,7 @@ class OrchestrationScreen(ConsoleShell):
         Binding("b", "open_board_action", "Доска задач"),
         Binding("p", "open_publish_action", "Публикация"),
         Binding("w", "open_workers_action", "Ход работы"),
+        Binding("l", "open_logs_action", "Логи"),
         Binding("t", "open_batch_timeline", "Хронология"),
         Binding("r", "refresh", "Обновить"),
     ]
@@ -444,6 +445,7 @@ class OrchestrationScreen(ConsoleShell):
                 yield Button("Восстановление", id="open-recovery", compact=True)
                 yield Button("Контейнерный маршрут", id="container-route", compact=True)
                 yield Button(self._sessions_label(), id="worker-sessions", compact=True)
+                yield Button("Логи", id="open-logs", compact=True)
             yield Static(
                 "Конвейер batch, рабочие сессии и команды координатора.",
                 id="orchestration-subtitle",
@@ -677,6 +679,13 @@ class OrchestrationScreen(ConsoleShell):
 
         self.app.push_screen(WorkerObservationScreen(self.repo))
 
+    def action_open_logs_action(self) -> None:
+        from .telemetry import TelemetryScreen
+
+        self.app.push_screen(
+            TelemetryScreen(self.repo, self._client, batch=_highlighted_batch(self))
+        )
+
     @on(Button.Pressed, "#open-recovery")
     def open_recovery(self, event: Button.Pressed) -> None:
         """Opens the recovery screen in the same shell; the highlighted batch is preselected. The
@@ -710,6 +719,15 @@ class OrchestrationScreen(ConsoleShell):
 
         event.stop()
         self.app.push_screen(WorkerObservationScreen(self.repo))
+
+    @on(Button.Pressed, "#open-logs")
+    def open_logs(self, event: Button.Pressed) -> None:
+        from .telemetry import TelemetryScreen
+
+        event.stop()
+        self.app.push_screen(
+            TelemetryScreen(self.repo, self._client, batch=_highlighted_batch(self))
+        )
 
 
 class OrchestrationCommandsScreen(ConsoleShell, CommandMenuScreen):
