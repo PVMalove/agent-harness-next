@@ -69,6 +69,61 @@ ROLE_COLORS = {
     "publish": "#8FB573",
     "verification": "#7FA3E0",
 }
+
+LOG_LEVELS: tuple[str, ...] = (
+    "Verbose",
+    "Debug",
+    "Information",
+    "Warning",
+    "Error",
+    "Fatal",
+)
+LOG_LEVEL_COLORS: dict[str, str] = {
+    "Verbose": PALETTE["muted"],
+    "Debug": PALETTE["muted"],
+    "Information": PALETTE["primary"],
+    "Warning": PALETTE["warning"],
+    "Error": PALETTE["error"],
+    "Fatal": PALETTE["error"],
+}
+LOG_LEVEL_ICONS: dict[str, str] = {
+    "Verbose": "·",
+    "Debug": "D",
+    "Information": "i",
+    "Warning": "⚠",
+    "Error": "✖",
+    "Fatal": "‼",
+}
+LOG_LEVEL_BOLD: frozenset[str] = frozenset({"Error", "Fatal"})
+
+_LOG_LEVEL_ALIASES: dict[str, str] = {
+    **{level.lower(): level for level in LOG_LEVELS},
+    "info": "Information",
+    "warn": "Warning",
+    "critical": "Fatal",
+}
+
+
+def log_level_style(level: str) -> tuple[str, str, bool]:
+    """Return ``(glyph, color, is_bold)`` for a Serilog-style log level."""
+    canonical = _LOG_LEVEL_ALIASES.get(level.strip().lower()) if isinstance(level, str) else None
+    if canonical is None:
+        return ("·", PALETTE["muted"], False)
+    return (
+        LOG_LEVEL_ICONS[canonical],
+        LOG_LEVEL_COLORS[canonical],
+        canonical in LOG_LEVEL_BOLD,
+    )
+
+
+def role_color(role: str | None) -> str:
+    """Return the palette colour for a worker role (``review`` aliases ``code-review``)."""
+    if not role:
+        return PALETTE["muted"]
+    normalized = "code-review" if role == "review" else role
+    return ROLE_COLORS.get(normalized, PALETTE["muted"])
+
+
 _SHELL_TOKEN = re.compile(
     r"\$(" + "|".join(sorted(SHELL_TOKENS, key=len, reverse=True)) + r")(?![\w-])"
 )
