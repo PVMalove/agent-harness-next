@@ -1870,3 +1870,200 @@ def auto_decide(args: argparse.Namespace) -> JsonObject:
         if stop is not None
         else batch.get("next_action"),
     }
+
+
+@dataclass(frozen=True)
+class AutopilotProfileRules:
+    """Risk-acceptance and ticket-failure rules for an ``auto_pilot`` deployment profile."""
+
+    profile: str
+    allowed_failure_actions: frozenset[str]
+    blocked_risk_triggers: frozenset[str]
+
+
+_AUTOPILOT_PROFILES: dict[str, AutopilotProfileRules] = {
+    "dev": AutopilotProfileRules(
+        profile="dev",
+        allowed_failure_actions=frozenset({"stop", "defer", "skip"}),
+        blocked_risk_triggers=frozenset(),
+    ),
+    "stage": AutopilotProfileRules(
+        profile="stage",
+        allowed_failure_actions=frozenset({"stop", "defer"}),
+        blocked_risk_triggers=frozenset({"authorization-security"}),
+    ),
+    "prod": AutopilotProfileRules(
+        profile="prod",
+        allowed_failure_actions=frozenset({"stop", "defer"}),
+        blocked_risk_triggers=frozenset(
+            {"authorization-security", "data-migration", "schema-change", "transactions"}
+        ),
+    ),
+}
+
+
+def profile_rules(profile: str) -> AutopilotProfileRules:
+    """Return the validated rule set for ``dev``, ``stage``, or ``prod``."""
+    rules = _AUTOPILOT_PROFILES.get(profile)
+    if rules is None:
+        raise CoordinatorError(
+            f"unknown auto_pilot profile {profile!r}",
+            remedy="configure autopilot_policy.profile as dev, stage, or prod",
+        )
+    return rules
+
+
+@dataclass(frozen=True)
+class EpicReconcileResult:
+    """Outcome of reconciling an epic's PR snapshot against ``veto_breaker_threshold``."""
+
+    outcome: str
+    veto_count: int
+    in_flight_prs: tuple[int, ...]
+    reason: str | None = None
+    breaker: str | None = None
+
+
+def reconcile_epic(
+    prs: list[JsonObject],
+    *,
+    veto_count: int,
+    threshold: int,
+) -> EpicReconcileResult:
+    """Evaluate PR states for ``epic_reconcile``.
+
+    In-flight PRs return ``soft_defer`` and never consume ``veto_breaker``. Hard vetoes
+    increment ``veto_count``; reaching ``threshold`` trips ``veto_breaker``.
+    """
+    in_flight: list[int] = []
+    hard_veto_reason: str | None = None
+    for pr in prs:
+        status = pr.get("status")
+        if status == "in_flight":
+            in_flight.append(int(pr["pr_number"]))
+        elif status == "hard_veto" and hard_veto_reason is None:
+            hard_veto_reason = str(pr.get("reason") or "hard veto")
+    if hard_veto_reason is not None:
+        next_count = veto_count + 1
+        if next_count >= threshold:
+            return EpicReconcileResult(
+                outcome="breaker_tripped",
+                veto_count=next_count,
+                in_flight_prs=tuple(in_flight),
+                reason=hard_veto_reason,
+                breaker="veto_breaker",
+            )
+        return EpicReconcileResult(
+            outcome="hard_veto",
+            veto_count=next_count,
+            in_flight_prs=tuple(in_flight),
+            reason=hard_veto_reason,
+        )
+    if in_flight:
+        return EpicReconcileResult(
+            outcome="soft_defer",
+            veto_count=veto_count,
+            in_flight_prs=tuple(in_flight),
+        )
+    return EpicReconcileResult(
+        outcome="clear",
+        veto_count=veto_count,
+        in_flight_prs=(),
+    )
+
+
+@dataclass(frozen=True)
+class PlatformFailureObservation:
+    """Single failure observation fed into the cross-batch ``platform_breaker``."""
+
+    batch_id: str
+    ticket_id: str
+    reason: str
+    is_infrastructure: bool
+    timestamp_secs: float
+
+
+@dataclass(frozen=True)
+class PlatformBreakerResult:
+    """Evaluation result of the sliding-window cross-batch ``platform_breaker``."""
+
+    tripped: bool
+    count: int
+    threshold: int
+    window_seconds: int
+    batches: tuple[str, ...]
+    reason: str | None = None
+    breaker: str | None = None
+
+
+def evaluate_platform_breaker(
+    observations: list[PlatformFailureObservation],
+    *,
+    enabled: bool,
+    failure_threshold: int,
+    window_seconds: int,
+    now_secs: float | None = None,
+) -> PlatformBreakerResult:
+    """Correlate infrastructure failures across distinct batches inside ``window_seconds``."""
+    if not enabled:
+        return PlatformBreakerResult(
+            tripped=False,
+            count=0,
+            threshold=failure_threshold,
+            window_seconds=window_seconds,
+            batches=(),
+        )
+    infra = [obs for obs in observations if obs.is_infrastructure]
+    if not infra:
+        return PlatformBreakerResult(
+            tripped=False,
+            count=0,
+            threshold=failure_threshold,
+            window_seconds=window_seconds,
+            batches=(),
+        )
+    anchor = max(obs.timestamp_secs for obs in infra) if now_secs is None else now_secs
+    window_start = anchor - window_seconds
+    in_window = [
+        obs for obs in infra if window_start <= obs.timestamp_secs <= anchor
+    ]
+    batches = tuple(sorted({obs.batch_id for obs in in_window}))
+    tripped = len(batches) >= failure_threshold
+    return PlatformBreakerResult(
+        tripped=tripped,
+        count=len(batches),
+        threshold=failure_threshold,
+        window_seconds=window_seconds,
+        batches=batches,
+        reason=in_window[-1].reason if tripped and in_window else None,
+        breaker="platform_breaker" if tripped else None,
+    )
+
+
+def evaluate_fix_forward_gate(
+    *,
+    author: str,
+    author_association: str,
+    trusted_actors: list[str],
+    steps_taken: int,
+    max_fix_chain_steps: int,
+) -> JsonObject:
+    """Validate both trusted fix-forward provenance and ``max_fix_chain_steps``."""
+    from harness.orchestration.workflow import fix_forward
+
+    trusted = fix_forward.verify_trusted_fix_source(
+        author=author,
+        author_association=author_association,
+        trusted_actors=trusted_actors,
+    )
+    if not trusted:
+        return {
+            "allowed": False,
+            "reason": "untrusted_fix_source",
+            "steps_taken": steps_taken,
+            "max_fix_chain_steps": max_fix_chain_steps,
+        }
+    return fix_forward.check_fix_chain_limit(
+        steps_taken=steps_taken,
+        max_fix_chain_steps=max_fix_chain_steps,
+    )
