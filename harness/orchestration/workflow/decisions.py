@@ -133,24 +133,22 @@ def _blank_note(args: argparse.Namespace) -> bool:
     return not _non_empty(args.note) or args.note.strip().lower() == "none"
 
 
-_PROD_BLOCKED_RISK_TRIGGERS = frozenset(
-    {"authorization-security", "data-migration", "schema-change", "transactions"}
-)
-
-
 def _autopilot_allows_triggers(config: JsonObject, triggers: list[object]) -> bool:
     if not triggers:
         return True
+    from harness.orchestration.workflow import auto_policy
+
     ap = config.get("autopilot_policy")
     policy = ap if isinstance(ap, dict) else {}
-    profile = policy.get("profile", "prod")
+    profile = str(policy.get("profile", "prod"))
+    rules = auto_policy.profile_rules(profile)
     configured = set(policy.get("auto_accept_risk_triggers") or [])
     for item in triggers:
-        if not isinstance(item, str) or item not in configured:
-            return False
-        if profile == "stage" and item == "authorization-security":
-            return False
-        if profile == "prod" and item in _PROD_BLOCKED_RISK_TRIGGERS:
+        if (
+            not isinstance(item, str)
+            or item not in configured
+            or item in rules.blocked_risk_triggers
+        ):
             return False
     return True
 
