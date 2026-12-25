@@ -36,6 +36,9 @@ from ..kernel.protocol import (
     HOME_PROBLEMS_REQUEST,
     HOME_REQUEST,
     LOCK_REQUEST,
+    LOGS_PAUSE_REQUEST,
+    LOGS_RESUME_REQUEST,
+    LOGS_SUBSCRIBE_REQUEST,
     MAX_REQUEST_BYTES,
     MAINTENANCE_REQUEST,
     MESSAGE_LIMIT,
@@ -1030,6 +1033,227 @@ class ConsoleClient:
     def close(self) -> None:
         """Close the connection; closing twice is harmless."""
         self._connection.close()
+
+    def subscribe_logs(
+        self,
+        *,
+        on_state: Callable[[int, bool, str, str | None], None] | None = None,
+        on_entries: Callable[[int, int, list[dict[str, object]]], None] | None = None,
+        on_error: Callable[[str, str], None] | None = None,
+        backlog: int = 500,
+        cursor: int | None = None,
+    ) -> LogSubscription:
+        """Open a dedicated background WebSocket for ``logs.subscribe``.
+
+        The stream does not contend for ``self._lock`` and closing ``LogSubscription``
+        via ``.stop()`` closes its socket so the server frees the subscription slot.
+        """
+        if self._endpoint is None:
+            raise ServerUnavailable("нет адреса сервера консоли для подписки на логи")
+        subscription = LogSubscription(
+            self._endpoint,
+            on_state=on_state,
+            on_entries=on_entries,
+            on_error=on_error,
+            backlog=backlog,
+            cursor=cursor,
+        )
+        subscription.start()
+        return subscription
+
+
+class LogSubscription:
+    """Dedicated background WebSocket stream for ``logs.subscribe`` with pause/resume/stop."""
+
+    _SUBSCRIBE_ID = 1
+
+    def __init__(
+        self,
+        endpoint: ServerEndpoint,
+        *,
+        on_state: Callable[[int, bool, str, str | None], None] | None = None,
+        on_entries: Callable[[int, int, list[dict[str, object]]], None] | None = None,
+        on_error: Callable[[str, str], None] | None = None,
+        backlog: int = 500,
+        cursor: int | None = None,
+    ) -> None:
+        self._endpoint = endpoint
+        self._on_state = on_state
+        self._on_entries = on_entries
+        self._on_error = on_error
+        self._backlog = backlog
+        self._cursor = cursor
+        self._stopped = threading.Event()
+        self._send_lock = threading.Lock()
+        self._connection: ClientConnection | None = None
+        self._next_id = self._SUBSCRIBE_ID
+        self._thread = threading.Thread(
+            target=self._run, name="console-logs-sub", daemon=True
+        )
+
+    def start(self) -> None:
+        if not self._thread.is_alive() and not self._stopped.is_set():
+            self._thread.start()
+
+    def pause(self) -> bool:
+        return self._send_control(LOGS_PAUSE_REQUEST)
+
+    def resume(self) -> bool:
+        return self._send_control(LOGS_RESUME_REQUEST)
+
+    def stop(self, *, timeout: float = 2.0) -> None:
+        self._stopped.set()
+        with self._send_lock:
+            conn = self._connection
+            self._connection = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        if self._thread.is_alive() and threading.current_thread() is not self._thread:
+            self._thread.join(timeout=timeout)
+
+    def _send_control(self, request_type: str) -> bool:
+        with self._send_lock:
+            conn = self._connection
+            if conn is None or self._stopped.is_set():
+                return False
+            self._next_id += 1
+            frame = {
+                "id": self._next_id,
+                "type": request_type,
+                "request_id": self._SUBSCRIBE_ID,
+            }
+            try:
+                conn.send(json.dumps(frame))
+            except Exception:
+                return False
+        return True
+
+    def _report_error(self, code: str, message: str) -> None:
+        if self._on_error is not None and not self._stopped.is_set():
+            self._on_error(code, message)
+
+    def _run(self) -> None:
+        from websockets.exceptions import ConnectionClosed, InvalidStatus
+        from websockets.sync.client import connect
+
+        try:
+            conn = connect(
+                f"ws://127.0.0.1:{self._endpoint.port}/ws",
+                proxy=None,
+                compression=None,
+                origin=None,
+                max_size=MESSAGE_LIMIT,
+                additional_headers={"Authorization": "Bearer " + self._endpoint.token},
+                open_timeout=OPEN_TIMEOUT,
+                close_timeout=CLOSE_TIMEOUT,
+                legacy=True,
+            )
+        except InvalidStatus as refused:
+            status = refused.response.status_code
+            code = "token_rejected" if status == 401 else "unavailable"
+            self._report_error(code, f"HTTP {status}")
+            return
+        except (OSError, TimeoutError) as exc:
+            self._report_error("unavailable", str(exc) or type(exc).__name__)
+            return
+
+        with self._send_lock:
+            if self._stopped.is_set():
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                return
+            self._connection = conn
+            req: dict[str, object] = {
+                "id": self._SUBSCRIBE_ID,
+                "type": LOGS_SUBSCRIBE_REQUEST,
+                "backlog": self._backlog,
+            }
+            if self._cursor is not None:
+                req["cursor"] = self._cursor
+            try:
+                conn.send(json.dumps(req))
+            except Exception as exc:
+                self._connection = None
+                self._report_error("connection_lost", str(exc) or type(exc).__name__)
+                return
+
+        try:
+            while not self._stopped.is_set():
+                try:
+                    raw = conn.recv(timeout=1.0)
+                except TimeoutError:
+                    continue
+                except ConnectionClosed:
+                    if not self._stopped.is_set():
+                        self._report_error("connection_lost", "closed")
+                    break
+                if not isinstance(raw, str):
+                    continue
+                try:
+                    reply = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(reply, dict):
+                    continue
+                self._dispatch(reply)
+        finally:
+            with self._send_lock:
+                self._connection = None
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _dispatch(self, reply: dict[str, object]) -> None:
+        if reply.get("ok") is False:
+            error = reply.get("error")
+            if isinstance(error, dict):
+                self._report_error(
+                    str(error.get("code") or "error"),
+                    str(error.get("message") or ""),
+                )
+            return
+        msg_type = reply.get("type")
+        if msg_type in {LOGS_PAUSE_REQUEST, LOGS_RESUME_REQUEST}:
+            paused = reply.get("paused")
+            if isinstance(paused, bool) and self._on_state is not None:
+                self._on_state(self._cursor or 0, paused, "available", None)
+            return
+        if msg_type != LOGS_SUBSCRIBE_REQUEST:
+            return
+        kind = reply.get("kind")
+        if kind == "state":
+            cursor = reply.get("cursor")
+            paused = reply.get("paused")
+            runtime_source = reply.get("runtime_source")
+            runtime_reason = reply.get("runtime_reason")
+            if isinstance(cursor, int) and isinstance(paused, bool):
+                self._cursor = cursor
+                if self._on_state is not None:
+                    self._on_state(
+                        cursor,
+                        paused,
+                        str(runtime_source or "unavailable"),
+                        runtime_reason if isinstance(runtime_reason, str) else None,
+                    )
+        elif kind == "entries":
+            cursor = reply.get("cursor")
+            dropped = reply.get("dropped")
+            entries = reply.get("entries")
+            if isinstance(cursor, int) and isinstance(entries, list):
+                self._cursor = cursor
+                clean = [e for e in entries if isinstance(e, dict)]
+                if self._on_entries is not None:
+                    self._on_entries(
+                        cursor,
+                        dropped if isinstance(dropped, int) else 0,
+                        clean,
+                    )
 
 
 def _page_of(reply: dict[str, object], offset: int) -> tuple[str, int, bool]:

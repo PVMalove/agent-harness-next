@@ -938,3 +938,90 @@ def test_the_orchestration_snapshot_carries_the_batch_history_with_progress() ->
         finally:
             client.close()
     assert found.history == history
+
+
+def test_subscribe_logs_streams_on_dedicated_socket_with_pause_resume_and_stop() -> None:
+    from harness.console.tui.client import ServerUnavailable
+
+    seen_controls: list[dict[str, object]] = []
+    states: list[tuple[int, bool, str, str | None]] = []
+    entries_received: list[tuple[int, int, list[dict[str, object]]]] = []
+    got_entries = threading.Event()
+    got_paused = threading.Event()
+    got_resumed = threading.Event()
+
+    def answer(request: dict[str, object]) -> str | list[str]:
+        kind = request.get("type")
+        if kind == "logs.subscribe":
+            return [
+                _reply(
+                    request,
+                    kind="state",
+                    cursor=5,
+                    paused=False,
+                    runtime_source="available",
+                    runtime_reason=None,
+                ),
+                _reply(
+                    request,
+                    kind="entries",
+                    cursor=6,
+                    dropped=0,
+                    entries=[
+                        {
+                            "seq": 6,
+                            "timestamp": "2026-12-25T10:00:00Z",
+                            "level": "Information",
+                            "source_context": "runtime.saga",
+                            "message": "hello",
+                            "source": "runtime",
+                            "properties": {},
+                        }
+                    ],
+                ),
+            ]
+        if kind in {"logs.pause", "logs.resume"}:
+            seen_controls.append(request)
+            paused = kind == "logs.pause"
+            return _reply(request, paused=paused)
+        return _reply(request)
+
+    def on_state(cursor: int, paused: bool, source: str, reason: str | None) -> None:
+        states.append((cursor, paused, source, reason))
+        if paused:
+            got_paused.set()
+        elif seen_controls:
+            got_resumed.set()
+
+    def on_entries(cursor: int, dropped: int, entries: list[dict[str, object]]) -> None:
+        entries_received.append((cursor, dropped, entries))
+        got_entries.set()
+
+    with _fake_server(answer) as endpoint:
+        client = ConsoleClient.connect(endpoint)
+        try:
+            sub = client.subscribe_logs(on_state=on_state, on_entries=on_entries)
+            try:
+                assert got_entries.wait(5)
+                assert sub.pause() is True
+                assert got_paused.wait(5)
+                assert sub.resume() is True
+                assert got_resumed.wait(5)
+            finally:
+                sub.stop()
+        finally:
+            client.close()
+
+    assert entries_received[0][0] == 6
+    assert entries_received[0][2][0]["message"] == "hello"
+    assert [c["type"] for c in seen_controls] == ["logs.pause", "logs.resume"]
+    assert all(c["request_id"] == 1 for c in seen_controls)
+
+    # A client constructed without an endpoint refuses subscribe_logs explicitly.
+    class _DummyConn:
+        def close(self) -> None:
+            pass
+
+    no_endpoint_client = ConsoleClient(_DummyConn())  # type: ignore[arg-type]
+    with pytest.raises(ServerUnavailable):
+        no_endpoint_client.subscribe_logs()
