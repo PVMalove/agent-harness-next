@@ -3335,5 +3335,12 @@ EN.update(
         "Выберите запись лога для просмотра properties и exception.": (
             "Select a log entry to inspect properties and exception."
         ),
+        "Быстрый фильтр уровня": "Quick level filter",
+        "Фильтры полей и уровней": "Field and level filters",
+        "Убрать фильтр {label}": "Remove filter {label}",
+        "Поток на паузе — новые события буферизуются": (
+            "Stream paused — new events are buffered"
+        ),
+        "Живой поток событий (logs.subscribe)": "Live event stream (logs.subscribe)",
     }
 )
