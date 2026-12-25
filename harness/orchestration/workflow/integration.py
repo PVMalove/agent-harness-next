@@ -80,10 +80,12 @@ from harness.orchestration.ledger.lifecycle import (
     IntegrationRecord,
     LifecycleLedger,
 )
+from harness.orchestration.core.logging_context import log_guard_event
 from harness.orchestration.workflow import history, integration_pairs, release_gate
 
 INTEGRATION_RECORD_CONTRACT = 1
 INTEGRATION_BRANCH_PREFIX = "integration/"
+_SOURCE_CONTEXT = "harness.orchestration.workflow.integration"
 logger = logging.getLogger(__name__)
 
 
@@ -1539,6 +1541,16 @@ def integration_next(args: argparse.Namespace) -> JsonObject:
         repo, root, identity["remote"], identity["branch"], pair
     )
     if refusals:
+        log_guard_event(
+            logger,
+            "integration.release_gate_refused",
+            "release gate refused handoff for %s (%s refusal(s))",
+            identity["branch"],
+            len(refusals),
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            refusal_count=len(refusals),
+        )
         return {
             **result,
             "step": "release-gate-refused",
@@ -1601,6 +1613,15 @@ def _merged(
                 "the merged tree is the candidate tree; close the ticket as usual"
             ],
         }
+    log_guard_event(
+        logger,
+        "integration.merge_tree_mismatch",
+        "merged tree mismatch for %s",
+        merge_commit,
+        level=logging.WARNING,
+        source_context=_SOURCE_CONTEXT,
+        merge_commit=merge_commit,
+    )
     return {
         **checked,
         "step": "merge-tree-mismatch",
@@ -1617,10 +1638,16 @@ def require_ticket_merge_target(target_branch: str, base_branch: str) -> None:
     if target_branch == base_branch or not target_branch.startswith(
         INTEGRATION_BRANCH_PREFIX
     ):
-        logger.warning(
+        log_guard_event(
+            logger,
+            "integration.target_branch_refused",
             "auto_pilot refused auto-merge into forbidden target branch %r (base_branch=%r)",
             target_branch,
             base_branch,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            target_branch=target_branch,
+            base_branch=base_branch,
         )
         raise CoordinatorError(
             f"auto_pilot forbids auto-merge into {target_branch!r} "
@@ -1655,12 +1682,19 @@ def head_pinned_merge(
     """Attempt a head-pinned merge into ``integration/*``, skipping on SHA drift (HTTP 409)."""
     require_ticket_merge_target(target_branch, base_branch)
     if observed_head_sha != expected_head_sha:
-        logger.warning(
+        log_guard_event(
+            logger,
+            "integration.head_sha_drift",
             "head_sha drift (409) for PR #%s into %s: expected=%s observed=%s; skipping merge",
             pr_number,
             target_branch,
             expected_head_sha,
             observed_head_sha,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            pr_number=pr_number,
+            target_branch=target_branch,
+            http_status=409,
         )
         return {
             "status": "skipped",
@@ -1679,9 +1713,16 @@ def head_pinned_merge(
             target_branch=target_branch,
         )
     except HeadShaDriftError:
-        logger.warning(
+        log_guard_event(
+            logger,
+            "integration.head_sha_drift",
             "head_sha drift (409) returned by tracker during merge of PR #%s; skipping merge",
             pr_number,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            pr_number=pr_number,
+            target_branch=target_branch,
+            http_status=409,
         )
         return {
             "status": "skipped",
@@ -1694,8 +1735,16 @@ def head_pinned_merge(
             "target_branch": target_branch,
         }
     if isinstance(result, dict) and result.get("http_status") == 409:
-        logger.warning(
-            "tracker responded with HTTP 409 for PR #%s; skipping merge", pr_number
+        log_guard_event(
+            logger,
+            "integration.head_sha_drift",
+            "tracker responded with HTTP 409 for PR #%s; skipping merge",
+            pr_number,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            pr_number=pr_number,
+            target_branch=target_branch,
+            http_status=409,
         )
         return {
             "status": "skipped",
@@ -1734,10 +1783,16 @@ def open_final_integration_pr(
         auto_merge=False,
     )
     if isinstance(opened, dict) and opened.get("auto_merge") is True:
-        logger.warning(
+        log_guard_event(
+            logger,
+            "integration.auto_merge_refused",
             "tracker returned auto_merge=true for final PR of epic %s into %r; rejecting",
             epic_id,
             base_branch,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            epic_id=epic_id,
+            base_branch=base_branch,
         )
         raise CoordinatorError(
             f"auto-merge of the final integration PR into {base_branch!r} is forbidden",

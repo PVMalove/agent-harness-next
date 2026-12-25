@@ -10,8 +10,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import secrets
 import socket
+
+from harness.orchestration.core.logging_context import log_guard_event
 
 from .application.decisions import DecisionService
 from .application.jobs import JobService
@@ -31,6 +34,8 @@ from typing import Protocol
 
 _STARTUP_POLL = 0.01
 DEFAULT_STATIC_ROOT = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+_logger = logging.getLogger("harness.console.backend.server")
+_SOURCE_CONTEXT = "harness.console.backend.server"
 
 
 class _Discovery(Protocol):
@@ -172,7 +177,36 @@ class ConsoleServer:
                     raise RuntimeError("console server stopped during startup")
                 await asyncio.sleep(_STARTUP_POLL)
             self._idle_task = asyncio.create_task(self._exit_when_idle())
-        except BaseException:
+            log_guard_event(
+                _logger,
+                "server.started",
+                "Console server started on 127.0.0.1:%s",
+                self._port,
+                level=logging.INFO,
+                source_context=_SOURCE_CONTEXT,
+                port=self._port,
+            )
+        except BaseException as exc:
+            from .infrastructure.discovery import DiscoveryBusyError
+
+            if isinstance(exc, DiscoveryBusyError):
+                log_guard_event(
+                    _logger,
+                    "server.discovery_busy",
+                    "Console server startup refused: project discovery lock is busy",
+                    level=logging.WARNING,
+                    source_context=_SOURCE_CONTEXT,
+                )
+            else:
+                log_guard_event(
+                    _logger,
+                    "server.start_failed",
+                    "Console server failed to start: %s",
+                    type(exc).__name__,
+                    level=logging.ERROR,
+                    source_context=_SOURCE_CONTEXT,
+                    error_type=type(exc).__name__,
+                )
             await self.close()
             raise
 
@@ -223,6 +257,16 @@ class ConsoleServer:
                     if self._discovery is not None:
                         self._discovery.close()
                 finally:
+                    if self._port:
+                        log_guard_event(
+                            _logger,
+                            "server.stopped",
+                            "Console server stopped on 127.0.0.1:%s",
+                            self._port,
+                            level=logging.INFO,
+                            source_context=_SOURCE_CONTEXT,
+                            port=self._port,
+                        )
                     self._closed.set()
 
     async def wait_closed(self) -> None:

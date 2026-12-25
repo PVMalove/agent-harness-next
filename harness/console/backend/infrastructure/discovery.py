@@ -6,13 +6,19 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
 import stat
 import sys
 
+from harness.orchestration.core.logging_context import log_guard_event
+
 from ...kernel.discovery import discovery_path
+
+_logger = logging.getLogger("harness.console.backend.infrastructure.discovery")
+_SOURCE_CONTEXT = "harness.console.backend.infrastructure.discovery"
 
 
 class DiscoveryBusyError(RuntimeError):
@@ -221,10 +227,26 @@ class Discovery:
         else:
             directory.mkdir(mode=0o700, exist_ok=True)
             if directory.stat().st_uid != os.getuid():
+                log_guard_event(
+                    _logger,
+                    "discovery.foreign_owner",
+                    "console directory has a foreign owner",
+                    level=logging.WARNING,
+                    source_context=_SOURCE_CONTEXT,
+                    target="directory",
+                )
                 raise PermissionError("console directory has a foreign owner")
             directory.chmod(0o700)
         lock = directory / "server.lock"
         if lock.is_symlink() or lock.is_junction():
+            log_guard_event(
+                _logger,
+                "discovery.symlink_refused",
+                "console lock must not be a link",
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                target="lock",
+            )
             raise ValueError("console lock must not be a link")
         try:
             fd = _private_file(lock)
@@ -233,6 +255,14 @@ class Discovery:
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                log_guard_event(
+                    _logger,
+                    "discovery.invalid_file",
+                    "console lock must be an unaliased regular file",
+                    level=logging.WARNING,
+                    source_context=_SOURCE_CONTEXT,
+                    target="lock",
+                )
                 raise ValueError("console lock must be an unaliased regular file")
             if sys.platform == "win32":
                 import msvcrt
@@ -243,6 +273,13 @@ class Discovery:
                 try:
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                 except OSError:
+                    log_guard_event(
+                        _logger,
+                        "discovery.busy",
+                        "console project is already owned",
+                        level=logging.WARNING,
+                        source_context=_SOURCE_CONTEXT,
+                    )
                     raise DiscoveryBusyError(
                         "console project is already owned"
                     ) from None
@@ -250,11 +287,26 @@ class Discovery:
                 import fcntl
 
                 if info.st_uid != os.getuid():
+                    log_guard_event(
+                        _logger,
+                        "discovery.foreign_owner",
+                        "console lock has a foreign owner",
+                        level=logging.WARNING,
+                        source_context=_SOURCE_CONTEXT,
+                        target="lock",
+                    )
                     raise PermissionError("console lock has a foreign owner")
                 os.fchmod(fd, 0o600)
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
+                    log_guard_event(
+                        _logger,
+                        "discovery.busy",
+                        "console project is already owned",
+                        level=logging.WARNING,
+                        source_context=_SOURCE_CONTEXT,
+                    )
                     raise DiscoveryBusyError(
                         "console project is already owned"
                     ) from None
@@ -267,6 +319,14 @@ class Discovery:
         if self._fd is None:
             raise RuntimeError("console discovery is not owned")
         if self.path.is_symlink() or self.path.is_junction():
+            log_guard_event(
+                _logger,
+                "discovery.symlink_refused",
+                "console record must not be a link",
+                level=logging.WARNING,
+                source_context=_SOURCE_CONTEXT,
+                target="record",
+            )
             raise ValueError("console record must not be a link")
         temporary = self.path.with_name(".server-" + secrets.token_hex(16) + ".tmp")
         fd = _private_file(temporary)

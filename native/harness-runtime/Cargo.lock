@@ -233,6 +233,7 @@ dependencies = [
  "sha2",
  "state",
  "supervisor",
+ "tracing",
 ]
 
 [[package]]
@@ -366,8 +367,12 @@ version = "0.1.0"
 dependencies = [
  "contracts",
  "engine",
+ "rusqlite",
  "serde_json",
  "sha2",
+ "state",
+ "telemetry",
+ "tracing",
 ]
 
 [[package]]

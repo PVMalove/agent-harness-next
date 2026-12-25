@@ -258,15 +258,38 @@ pub(crate) fn secure_directory(dir: &std::path::Path, owner: u32) -> Result<(), 
     let metadata = std::fs::symlink_metadata(dir)
         .map_err(io_context(format!("cannot read {}", dir.display())))?;
     if metadata.file_type().is_symlink() {
+        tracing::warn!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.runtime_dir_unsafe",
+            reason = "symlink",
+            "runtime directory is a symbolic link"
+        );
         return Err(unsafe_dir("is a symbolic link", REMOVE));
     }
     if !metadata.is_dir() {
+        tracing::warn!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.runtime_dir_unsafe",
+            reason = "not_a_directory",
+            "runtime directory is not a directory"
+        );
         return Err(unsafe_dir("is not a directory", REMOVE));
     }
     if metadata.uid() != owner {
+        tracing::warn!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.runtime_dir_foreign_owner",
+            "runtime directory belongs to another user"
+        );
         return Err(StartError::ForeignDirectory(dir.to_path_buf()));
     }
     if metadata.mode() & 0o077 != 0 {
+        tracing::warn!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.runtime_dir_unsafe",
+            reason = "open_permissions",
+            "runtime directory is open to group or others"
+        );
         return Err(unsafe_dir(
             "is open to the group or to others",
             "restrict the runtime directory to its owner (chmod 700), or remove it, then repeat the command",
@@ -285,6 +308,12 @@ pub(crate) fn secure_directory(dir: &std::path::Path, owner: u32) -> Result<(), 
             .map_err(io_context(format!("cannot read {}", parent.display())))?
             .mode();
         if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+            tracing::warn!(
+                target: "harness.runtime.ipc.server",
+                event = "ipc.runtime_dir_unsafe",
+                reason = "parent_missing_sticky_bit",
+                "runtime directory parent is writable without sticky bit"
+            );
             return Err(unsafe_dir(
                 "lies in a directory that others may write and that has no sticky bit",
                 REMOVE,
@@ -466,6 +495,12 @@ pub(crate) fn spawn_connection<S, F>(
     F: FnOnce(S, &Shared, &AtomicBool) -> Result<(), FrameError> + Send + 'static,
 {
     if shared.lifetime.open_connections() >= limits.max_connections {
+        tracing::warn!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.connection_limit",
+            max_connections = limits.max_connections,
+            "IPC connection limit reached"
+        );
         // A fresh socket takes the short frame without blocking; the write timeout bounds it.
         let _ = send(&mut stream, &connection_limit(limits.max_connections));
         return;
@@ -481,6 +516,12 @@ pub(crate) fn spawn_connection<S, F>(
             let _ = serve(stream, &shared, &shutdown);
         });
     if let Err(err) = started {
+        tracing::error!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.thread_spawn_failed",
+            error = %err,
+            "cannot start IPC connection thread"
+        );
         log.line(&format!(
             "harness-runtime: cannot start a connection thread: {err}"
         ));
@@ -521,6 +562,12 @@ pub(crate) fn serve_connection<S: Read + Write>(
     shutdown: &AtomicBool,
 ) -> Result<(), FrameError> {
     if !permitted {
+        tracing::warn!(
+            target: "harness.runtime.ipc.server",
+            event = "ipc.unauthorized_peer",
+            peer_pid = ?peer_pid,
+            "IPC connection rejected: unauthorized peer"
+        );
         return send(
             stream,
             &refusal(
@@ -536,6 +583,12 @@ pub(crate) fn serve_connection<S: Read + Write>(
         let body = match read_frame(stream) {
             Ok(body) => body,
             Err(FrameError::TooLarge(len)) => {
+                tracing::warn!(
+                    target: "harness.runtime.ipc.server",
+                    event = "ipc.frame_too_large",
+                    frame_len = len,
+                    "IPC frame exceeds maximum allowed size"
+                );
                 // The body was not read, so the stream cannot be resynchronised.
                 return send(
                     stream,

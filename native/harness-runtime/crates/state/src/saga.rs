@@ -312,6 +312,13 @@ pub struct SagaReplay {
 const POST_PIVOT_REMEDY: &str = "rollback after a completed pivot step is forbidden; use forward-recovery with the same idempotency_key or open an explicit revert PR";
 
 fn post_pivot_error(saga_id: &str, detail: &str) -> ErrorBody {
+    tracing::error!(
+        target: "harness.runtime.saga.compensation",
+        event = "saga.post_pivot_rollback_forbidden",
+        saga_id = %saga_id,
+        detail = %detail,
+        "post-pivot rollback or compensation rejected"
+    );
     invariant(format!("saga {saga_id}: {detail}"))
         .with_fact("reason", "post_pivot_rollback_forbidden")
         .with_fact("saga_id", saga_id)
@@ -320,6 +327,13 @@ fn post_pivot_error(saga_id: &str, detail: &str) -> ErrorBody {
 
 fn require_step_kind(contour: SagaContour, step_name: &str) -> Result<StepKind, ErrorBody> {
     contour.step_kind(step_name).ok_or_else(|| {
+        tracing::warn!(
+            target: "harness.runtime.saga.step",
+            event = "saga.unknown_step",
+            contour = contour.as_str(),
+            step_name = %step_name,
+            "unknown saga step for contour"
+        );
         invariant(format!(
             "unknown saga step {step_name:?} for contour {}",
             contour.as_str()
@@ -337,6 +351,17 @@ fn check_idempotency_match(
         || existing.step_name != spec.step_name
         || existing.step_kind != kind
     {
+        tracing::warn!(
+            target: "harness.runtime.saga.step",
+            event = "saga.idempotency_conflict",
+            saga_id = %spec.saga_id,
+            step_id = %spec.step_id,
+            contour = spec.contour.as_str(),
+            step_name = %spec.step_name,
+            step_kind = kind.as_str(),
+            attempt = existing.attempt,
+            "idempotency key conflict on saga step"
+        );
         return Err(failure(
             ErrorCode::IdempotencyConflict,
             FailureDomain::Policy,
@@ -356,6 +381,19 @@ fn check_idempotency_match(
 }
 
 fn revision_conflict(step: &SagaStep, actual: i64) -> ErrorBody {
+    tracing::warn!(
+        target: "harness.runtime.saga.step",
+        event = "saga.revision_conflict",
+        saga_id = %step.saga_id,
+        step_id = %step.step_id,
+        contour = step.contour.as_str(),
+        step_name = %step.step_name,
+        step_kind = step.step_kind.as_str(),
+        attempt = step.attempt,
+        expected_revision = step.revision,
+        actual_revision = actual,
+        "revision conflict on saga step"
+    );
     failure(
         ErrorCode::RevisionConflict,
         FailureDomain::Infrastructure,
@@ -471,7 +509,19 @@ pub fn insert_pending(
         check_idempotency_match(&existing, spec, kind)?;
         return Ok(existing);
     }
-    insert_step(tx, spec, kind, StepState::Pending, at)
+    let created = insert_step(tx, spec, kind, StepState::Pending, at)?;
+    tracing::debug!(
+        target: "harness.runtime.saga.step",
+        event = "saga.step_pending",
+        saga_id = %created.saga_id,
+        step_id = %created.step_id,
+        contour = created.contour.as_str(),
+        step_name = %created.step_name,
+        step_kind = created.step_kind.as_str(),
+        attempt = created.attempt,
+        "saga step inserted as pending"
+    );
+    Ok(created)
 }
 
 /// Idempotently start a saga step in `running` state.
@@ -501,6 +551,17 @@ pub fn begin_step(
         });
     }
     let created = insert_step(tx, spec, kind, StepState::Running, at)?;
+    tracing::debug!(
+        target: "harness.runtime.saga.step",
+        event = "saga.step_started",
+        saga_id = %created.saga_id,
+        step_id = %created.step_id,
+        contour = created.contour.as_str(),
+        step_name = %created.step_name,
+        step_kind = created.step_kind.as_str(),
+        attempt = created.attempt,
+        "saga step started"
+    );
     Ok(BeginOutcome::Started(created))
 }
 
@@ -519,6 +580,19 @@ pub fn mark_running(
         return update_result_only(tx, step, result, at);
     }
     if !StepState::allowed(step.state, StepState::Running) {
+        tracing::warn!(
+            target: "harness.runtime.saga.step",
+            event = "saga.illegal_transition",
+            saga_id = %step.saga_id,
+            step_id = %step.step_id,
+            contour = step.contour.as_str(),
+            step_name = %step.step_name,
+            step_kind = step.step_kind.as_str(),
+            attempt = step.attempt,
+            from = step.state.as_str(),
+            to = "running",
+            "illegal saga step transition"
+        );
         return Err(invariant(format!(
             "saga step {} cannot move from {} to running",
             step.step_id,
@@ -541,7 +615,20 @@ pub fn mark_running(
         let actual = load_by_id(tx, &step.step_id)?.map_or(0, |s| s.revision);
         return Err(revision_conflict(step, actual));
     }
-    load_by_id(tx, &step.step_id)?.ok_or_else(|| invariant("saga step vanished after update"))
+    let updated = load_by_id(tx, &step.step_id)?
+        .ok_or_else(|| invariant("saga step vanished after update"))?;
+    tracing::debug!(
+        target: "harness.runtime.saga.step",
+        event = "saga.step_running",
+        saga_id = %updated.saga_id,
+        step_id = %updated.step_id,
+        contour = updated.contour.as_str(),
+        step_name = %updated.step_name,
+        step_kind = updated.step_kind.as_str(),
+        attempt = updated.attempt,
+        "saga step transitioned to running"
+    );
+    Ok(updated)
 }
 
 fn update_result_only(
@@ -582,6 +669,19 @@ pub fn complete_step(
     at: &str,
 ) -> Result<SagaStep, ErrorBody> {
     if !StepState::allowed(step.state, StepState::Completed) {
+        tracing::warn!(
+            target: "harness.runtime.saga.step",
+            event = "saga.illegal_transition",
+            saga_id = %step.saga_id,
+            step_id = %step.step_id,
+            contour = step.contour.as_str(),
+            step_name = %step.step_name,
+            step_kind = step.step_kind.as_str(),
+            attempt = step.attempt,
+            from = step.state.as_str(),
+            to = "completed",
+            "illegal saga step transition"
+        );
         return Err(invariant(format!(
             "saga step {} cannot move from {} to completed",
             step.step_id,
@@ -614,6 +714,29 @@ pub fn complete_step(
                 "attempt": updated.attempt,
             }),
         )?;
+        tracing::info!(
+            target: "harness.runtime.saga.pivot",
+            event = "saga.pivot_completed",
+            saga_id = %updated.saga_id,
+            step_id = %updated.step_id,
+            contour = updated.contour.as_str(),
+            step_name = %updated.step_name,
+            step_kind = updated.step_kind.as_str(),
+            attempt = updated.attempt,
+            "saga pivot step completed"
+        );
+    } else {
+        tracing::debug!(
+            target: "harness.runtime.saga.step",
+            event = "saga.step_completed",
+            saga_id = %updated.saga_id,
+            step_id = %updated.step_id,
+            contour = updated.contour.as_str(),
+            step_name = %updated.step_name,
+            step_kind = updated.step_kind.as_str(),
+            attempt = updated.attempt,
+            "saga step completed"
+        );
     }
     Ok(updated)
 }
@@ -630,6 +753,19 @@ pub fn fail_step(
     at: &str,
 ) -> Result<SagaStep, ErrorBody> {
     if !StepState::allowed(step.state, StepState::Failed) {
+        tracing::warn!(
+            target: "harness.runtime.saga.step",
+            event = "saga.illegal_transition",
+            saga_id = %step.saga_id,
+            step_id = %step.step_id,
+            contour = step.contour.as_str(),
+            step_name = %step.step_name,
+            step_kind = step.step_kind.as_str(),
+            attempt = step.attempt,
+            from = step.state.as_str(),
+            to = "failed",
+            "illegal saga step transition"
+        );
         return Err(invariant(format!(
             "saga step {} cannot move from {} to failed",
             step.step_id,
@@ -647,7 +783,20 @@ pub fn fail_step(
         let actual = load_by_id(tx, &step.step_id)?.map_or(0, |s| s.revision);
         return Err(revision_conflict(step, actual));
     }
-    load_by_id(tx, &step.step_id)?.ok_or_else(|| invariant("saga step vanished after failure"))
+    let updated = load_by_id(tx, &step.step_id)?
+        .ok_or_else(|| invariant("saga step vanished after failure"))?;
+    tracing::warn!(
+        target: "harness.runtime.saga.step",
+        event = "saga.step_failed",
+        saga_id = %updated.saga_id,
+        step_id = %updated.step_id,
+        contour = updated.contour.as_str(),
+        step_name = %updated.step_name,
+        step_kind = updated.step_kind.as_str(),
+        attempt = updated.attempt,
+        "saga step failed"
+    );
+    Ok(updated)
 }
 
 /// Retry a failed step forward under the same `idempotency_key`, incrementing `attempt`.
@@ -658,6 +807,19 @@ pub fn fail_step(
 /// revision, or a store error.
 pub fn retry_forward(tx: &Connection, step: &SagaStep, at: &str) -> Result<SagaStep, ErrorBody> {
     if step.state != StepState::Failed {
+        tracing::warn!(
+            target: "harness.runtime.saga.step",
+            event = "saga.illegal_transition",
+            saga_id = %step.saga_id,
+            step_id = %step.step_id,
+            contour = step.contour.as_str(),
+            step_name = %step.step_name,
+            step_kind = step.step_kind.as_str(),
+            attempt = step.attempt,
+            from = step.state.as_str(),
+            to = "running",
+            "illegal saga retry_forward transition"
+        );
         return Err(invariant(format!(
             "saga step {} can only retry_forward from failed, not {}",
             step.step_id,
@@ -675,7 +837,20 @@ pub fn retry_forward(tx: &Connection, step: &SagaStep, at: &str) -> Result<SagaS
         let actual = load_by_id(tx, &step.step_id)?.map_or(0, |s| s.revision);
         return Err(revision_conflict(step, actual));
     }
-    load_by_id(tx, &step.step_id)?.ok_or_else(|| invariant("saga step vanished after retry"))
+    let updated = load_by_id(tx, &step.step_id)?
+        .ok_or_else(|| invariant("saga step vanished after retry"))?;
+    tracing::debug!(
+        target: "harness.runtime.saga.step",
+        event = "saga.step_retry_forward",
+        saga_id = %updated.saga_id,
+        step_id = %updated.step_id,
+        contour = updated.contour.as_str(),
+        step_name = %updated.step_name,
+        step_kind = updated.step_kind.as_str(),
+        attempt = updated.attempt,
+        "saga step retried forward"
+    );
+    Ok(updated)
 }
 
 /// Begin compensating a step before any pivot has completed.
@@ -702,6 +877,19 @@ pub fn begin_compensation(
         ));
     }
     if !StepState::allowed(step.state, StepState::Compensating) {
+        tracing::warn!(
+            target: "harness.runtime.saga.compensation",
+            event = "saga.illegal_transition",
+            saga_id = %step.saga_id,
+            step_id = %step.step_id,
+            contour = step.contour.as_str(),
+            step_name = %step.step_name,
+            step_kind = step.step_kind.as_str(),
+            attempt = step.attempt,
+            from = step.state.as_str(),
+            to = "compensating",
+            "illegal saga compensation transition"
+        );
         return Err(invariant(format!(
             "saga step {} cannot move from {} to compensating",
             step.step_id,
@@ -718,8 +906,20 @@ pub fn begin_compensation(
         let actual = load_by_id(tx, &step.step_id)?.map_or(0, |s| s.revision);
         return Err(revision_conflict(step, actual));
     }
-    load_by_id(tx, &step.step_id)?
-        .ok_or_else(|| invariant("saga step vanished after begin_compensation"))
+    let updated = load_by_id(tx, &step.step_id)?
+        .ok_or_else(|| invariant("saga step vanished after begin_compensation"))?;
+    tracing::debug!(
+        target: "harness.runtime.saga.compensation",
+        event = "saga.compensation_started",
+        saga_id = %updated.saga_id,
+        step_id = %updated.step_id,
+        contour = updated.contour.as_str(),
+        step_name = %updated.step_name,
+        step_kind = updated.step_kind.as_str(),
+        attempt = updated.attempt,
+        "saga step compensation started"
+    );
+    Ok(updated)
 }
 
 /// Mark a compensating step as `compensated` before any pivot has completed.
@@ -747,6 +947,19 @@ pub fn complete_compensation(
         ));
     }
     if !StepState::allowed(step.state, StepState::Compensated) {
+        tracing::warn!(
+            target: "harness.runtime.saga.compensation",
+            event = "saga.illegal_transition",
+            saga_id = %step.saga_id,
+            step_id = %step.step_id,
+            contour = step.contour.as_str(),
+            step_name = %step.step_name,
+            step_kind = step.step_kind.as_str(),
+            attempt = step.attempt,
+            from = step.state.as_str(),
+            to = "compensated",
+            "illegal saga compensation transition"
+        );
         return Err(invariant(format!(
             "saga step {} cannot move from {} to compensated",
             step.step_id,
@@ -764,8 +977,20 @@ pub fn complete_compensation(
         let actual = load_by_id(tx, &step.step_id)?.map_or(0, |s| s.revision);
         return Err(revision_conflict(step, actual));
     }
-    load_by_id(tx, &step.step_id)?
-        .ok_or_else(|| invariant("saga step vanished after complete_compensation"))
+    let updated = load_by_id(tx, &step.step_id)?
+        .ok_or_else(|| invariant("saga step vanished after complete_compensation"))?;
+    tracing::debug!(
+        target: "harness.runtime.saga.compensation",
+        event = "saga.compensation_completed",
+        saga_id = %updated.saga_id,
+        step_id = %updated.step_id,
+        contour = updated.contour.as_str(),
+        step_name = %updated.step_name,
+        step_kind = updated.step_kind.as_str(),
+        attempt = updated.attempt,
+        "saga step compensation completed"
+    );
+    Ok(updated)
 }
 
 /// Return the compensatable steps of `saga_id` in reverse execution order (`seq DESC`).

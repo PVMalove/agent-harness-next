@@ -15,6 +15,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -37,6 +38,11 @@ from harness.fmea.ids import FmeaId
 from harness.storage import storage_path
 from harness.orchestration.core import config as core_config
 from harness.orchestration.core.developer_skill import developer_skill
+from harness.orchestration.core.logging_context import (
+    extract_enrich_fields,
+    log_context,
+    log_guard_event,
+)
 from harness.orchestration.core import state_view
 from harness.orchestration.core import utils
 from harness.orchestration.core.config import (
@@ -121,6 +127,10 @@ from harness.orchestration.workflow.recovery import verified_checkout
 from harness.orchestration.worktree_session import require_in_process_artifacts
 from harness.orchestration.worktree_lifecycle import require_committable_worktree
 
+_logger = logging.getLogger(__name__)
+_poll_logger = logging.getLogger("harness.orchestration.poll.dispatch_wait")
+_SOURCE_CONTEXT = "harness.orchestration.workflow.delivery"
+
 
 def _worker_brief_path(repo: Path, root: Path, dispatch: JsonObject) -> Path:
     """Export the validated store record for a worker that needs an ordinary file.
@@ -181,6 +191,15 @@ def _validate_checkout(
     checkout: Path, candidate: str, base: str | None, scope: list[str]
 ) -> None:
     if not checkout.is_dir():
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout does not exist: %s",
+            checkout,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="missing",
+        )
         raise CoordinatorError(
             f"review checkout does not exist: {checkout}",
             remedy=f"pass --checkout pointing at an existing worktree, not {checkout}",
@@ -188,11 +207,28 @@ def _validate_checkout(
     try:
         actual = _git(checkout, "rev-parse", "--verify", "HEAD^{commit}")
     except CoordinatorError as exc:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout is not a git worktree: %s",
+            checkout,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="not_git_worktree",
+        )
         raise CoordinatorError(
             "review checkout is not a git worktree",
             remedy="pass --checkout pointing at a real git worktree",
         ) from exc
     if actual != candidate:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout HEAD does not match pinned candidate commit",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="head_mismatch",
+        )
         raise CoordinatorError(
             "review checkout HEAD does not match the pinned candidate commit",
             remedy="checkout the pinned candidate commit in the review worktree before sending this dispatch",
@@ -206,6 +242,16 @@ def _validate_checkout(
         if not path.startswith(RUNTIME_PATH_PREFIXES):
             mutable_paths.append(path)
     if mutable_paths:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout is dirty (%s mutable file(s))",
+            len(mutable_paths),
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="dirty",
+            mutable_count=len(mutable_paths),
+        )
         raise CoordinatorError(
             "review checkout must be clean; mutable files are outside the pinned scope: "
             + ", ".join(mutable_paths),
@@ -217,6 +263,14 @@ def _validate_checkout(
         else _commit_changed_files(checkout, candidate)
     )
     if actual_files != scope:
+        log_guard_event(
+            _logger,
+            "delivery.checkout_invalid",
+            "review checkout changed files do not match immutable review scope",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+            reason="scope_mismatch",
+        )
         raise CoordinatorError(
             "review checkout changed files do not match the immutable review scope",
             remedy="the review checkout's changed files must exactly match the immutable review scope; re-checkout the pinned candidate",
@@ -378,17 +432,19 @@ class _Handoff:
 def send_dispatch(args: argparse.Namespace) -> JsonObject:
     repo = _repo(args)
     root = _state_root(args, repo)
-    transport = _validate_sendable(_load_dispatch(root, args.dispatch))
-    adapter = _resolve_adapter(args, transport)
-    ledger = LifecycleLedger(root)
-    with _ledger_lock(ledger):
-        handoff = _reserve_handoff(args, repo, root, ledger, transport, adapter)
-    # Reserve this handoff before launching. A concurrent send is now refused, and a worker
-    # may acquire the ledger lock for its self-report while the adapter is still returning.
-    access_evidence, adapter_receipt, execution_receipt = _launch(
-        repo, root, ledger, handoff
-    )
-    dispatch = handoff.dispatch
+    dispatch_record = _load_dispatch(root, args.dispatch)
+    with log_context(**extract_enrich_fields(dispatch_record)):
+        transport = _validate_sendable(dispatch_record)
+        adapter = _resolve_adapter(args, transport)
+        ledger = LifecycleLedger(root)
+        with _ledger_lock(ledger):
+            handoff = _reserve_handoff(args, repo, root, ledger, transport, adapter)
+        # Reserve this handoff before launching. A concurrent send is now refused, and a worker
+        # may acquire the ledger lock for its self-report while the adapter is still returning.
+        access_evidence, adapter_receipt, execution_receipt = _launch(
+            repo, root, ledger, handoff
+        )
+        dispatch = handoff.dispatch
     return {
         "dispatch_id": dispatch["dispatch_id"],
         "state": "dispatched",
@@ -788,6 +844,15 @@ def _block_failed_launch(
     exc: CoordinatorError | runtime_access.AccessError,
 ) -> None:
     """Block a dispatch whose launch failed, and its batch, unless its state already moved."""
+    with log_context(**extract_enrich_fields(dispatch)):
+        log_guard_event(
+            _logger,
+            "delivery.launch_failed",
+            "dispatch launch failed: %s",
+            exc.message,
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
     with _ledger_lock(ledger):
         current = _load_dispatch_status(root, dispatch["dispatch_id"])
         current_batch = _load_batch(root, dispatch["batch_id"])
@@ -846,25 +911,43 @@ def wait_dispatch(args: argparse.Namespace) -> JsonObject:
         )
     deadline = time.monotonic() + timeout
     ledger = LifecycleLedger(root)
-    while True:
-        # The ended execution of a supervised dispatch decides its transition first (ADR 0021,
-        # section 6); a busy ledger defers that to the next poll.
-        observed: JsonObject | None = None
-        with contextlib.suppress(LedgerBusyError):
-            observed = execution_reaction.observe(repo, root, args.dispatch)
-        # A ledger busy with another coordinator operation is a missed poll, not a failure: the
-        # next poll retries it until this wait's own timeout.  Only the lock acquisition is
-        # tolerated -- nothing below takes the lock again.
-        with contextlib.suppress(LedgerBusyError), _ledger_lock(ledger):
-            event = _significant_event(
-                repo, root, ledger, args.dispatch, threshold, observed
+    with log_context(dispatch_id=args.dispatch):
+        while True:
+            # The ended execution of a supervised dispatch decides its transition first (ADR 0021,
+            # section 6); a busy ledger defers that to the next poll.
+            observed: JsonObject | None = None
+            with contextlib.suppress(LedgerBusyError):
+                observed = execution_reaction.observe(repo, root, args.dispatch)
+            # A ledger busy with another coordinator operation is a missed poll, not a failure: the
+            # next poll retries it until this wait's own timeout.  Only the lock acquisition is
+            # tolerated -- nothing below takes the lock again.
+            with contextlib.suppress(LedgerBusyError), _ledger_lock(ledger):
+                event = _significant_event(
+                    repo, root, ledger, args.dispatch, threshold, observed
+                )
+                if event is not None:
+                    return event
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                log_guard_event(
+                    _logger,
+                    "delivery.wait_timeout",
+                    "wait_dispatch timed out after %ss",
+                    timeout,
+                    level=logging.WARNING,
+                    source_context=_SOURCE_CONTEXT,
+                    timeout_seconds=timeout,
+                )
+                return {"dispatch_id": args.dispatch, "event": "timeout"}
+            _poll_logger.debug(
+                "wait_dispatch poll tick remaining=%.1fs",
+                remaining,
+                extra={
+                    "source_context": "harness.orchestration.poll.dispatch_wait",
+                    "dispatch_id": args.dispatch,
+                },
             )
-            if event is not None:
-                return event
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return {"dispatch_id": args.dispatch, "event": "timeout"}
-        time.sleep(min(interval, max(1, int(remaining))))
+            time.sleep(min(interval, max(1, int(remaining))))
 
 
 def _significant_event(
@@ -929,6 +1012,14 @@ def _block_crashed_startup(
     startup: JsonObject,
 ) -> None:
     """Block a live dispatch whose worker exited before its self-report, and its batch."""
+    with log_context(**extract_enrich_fields(dispatch)):
+        log_guard_event(
+            _logger,
+            "delivery.startup_crashed",
+            "worker exited before self-report",
+            level=logging.WARNING,
+            source_context=_SOURCE_CONTEXT,
+        )
     batch = _load_batch(root, dispatch["batch_id"])
     if status.get("state") in LIVE_DISPATCH_STATES:
         status.update(
