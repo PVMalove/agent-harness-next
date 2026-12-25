@@ -1,0 +1,16 @@
+[package]
+name = "telemetry"
+description = "Structured Serilog-style telemetry for harness-runtime: redaction, CLEF/JSONL rotation, telemetry_logs SQLite ring-buffer, and reloadable EnvFilter"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+state.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
