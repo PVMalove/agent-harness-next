@@ -258,3 +258,203 @@ def test_changelog_fragment_1592_matches_adr_0053_format() -> None:
         re.DOTALL,
     )
     assert match is not None, f"Unexpected changelog fragment format: {text!r}"
+
+
+def test_security_middleware_rejections_log_warning_without_leaking_secrets(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+    from collections.abc import MutableMapping
+    from types import SimpleNamespace
+    from harness.console.backend.api.security import SecurityMiddleware
+
+    secret = "bootstrap-token-secret-1597-abcdef"
+    sink = _CollectingSink()
+    handle = configure_logging(
+        tmp_path,
+        sink=sink,
+        secret_supplier=lambda: (secret,),
+        config={
+            "minimum_level": {"default": "Debug", "override": {}},
+            "enrich": ["correlation_id"],
+            "redact_secrets": True,
+            "redirect_in_tui": True,
+            "write_to": {"file": {"enabled": True}, "sqlite": {"enabled": True}},
+        },
+    )
+    try:
+        async def noop_app(scope: object, receive: object, send: object) -> None:
+            return None
+
+        runtime = SimpleNamespace(port=12345, token=secret, closing=False)
+        middleware = SecurityMiddleware(noop_app, runtime)
+
+        sent: list[MutableMapping[str, object]] = []
+
+        async def receive() -> dict[str, object]:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(msg: MutableMapping[str, object]) -> None:
+            sent.append(msg)
+
+        async def scenario() -> None:
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "GET",
+                    "path": "/",
+                    "query_string": f"token=wrong-{secret}".encode(),
+                    "headers": [
+                        (b"host", b"127.0.0.1:12345"),
+                        (b"authorization", f"Bearer {secret}".encode()),
+                    ],
+                },
+                receive,
+                send,
+            )
+            await middleware(
+                {
+                    "type": "websocket",
+                    "path": "/ws",
+                    "query_string": f"token={secret}".encode(),
+                    "headers": [
+                        (b"host", b"127.0.0.1:12345"),
+                        (b"cookie", f"console_12345={secret}".encode()),
+                    ],
+                },
+                receive,
+                send,
+            )
+
+        asyncio.run(scenario())
+    finally:
+        handle.close()
+
+    _assert_warn_or_error(sink.events, "http.rejected")
+    _assert_warn_or_error(sink.events, "ws.handshake_rejected")
+    for ev in sink.events:
+        assert secret not in json.dumps(ev.to_wire())
+
+    logs_dir = tmp_path / ".harness" / ".sandboxes" / "logs" / "console"
+    for path in logs_dir.glob("*.clef.jsonl"):
+        assert secret not in path.read_text(encoding="utf-8")
+    with sqlite3.connect(logs_dir / "telemetry.sqlite3") as conn:
+        for msg, props in conn.execute(
+            "SELECT message, properties_json FROM telemetry_logs"
+        ).fetchall():
+            assert secret not in msg
+            assert secret not in (props or "")
+
+
+def test_discovery_guards_log_warning(tmp_path: Path, monkeypatch: object) -> None:
+    import pytest
+    from harness.console.backend.infrastructure import discovery as discovery_mod
+    from harness.console.backend.infrastructure.discovery import (
+        Discovery,
+        DiscoveryBusyError,
+    )
+
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        discovery_mod,
+        "discovery_path",
+        lambda repo: repo / ".harness" / ".sandboxes" / "console" / "server.json",
+    )
+
+    sink = _CollectingSink()
+    handle = _attach(tmp_path, sink)
+    try:
+        first = Discovery(tmp_path)
+        first.acquire()
+        second = Discovery(tmp_path)
+        with pytest.raises(DiscoveryBusyError):
+            second.acquire()
+        first.close()
+
+        if os.name == "posix":
+            sym_repo = tmp_path / "sym-repo"
+            sym_repo.mkdir()
+            d = Discovery(sym_repo)
+            d.path.parent.mkdir(parents=True, exist_ok=True)
+            lock = d.path.parent / "server.lock"
+            target = tmp_path / "real.lock"
+            target.write_text("", encoding="utf-8")
+            lock.symlink_to(target)
+            with pytest.raises(ValueError, match="link"):
+                d.acquire()
+    finally:
+        handle.close()  # type: ignore[attr-defined]
+
+    _assert_warn_or_error(sink.events, "discovery.busy")
+    if os.name == "posix":
+        _assert_warn_or_error(sink.events, "discovery.symlink_refused")
+
+
+def test_request_router_propagates_enrich_fields_and_shares_contextvar(
+    tmp_path: Path,
+) -> None:
+    from harness.console.backend.domain.logs import (
+        _LOG_CONTEXT as console_ctx,
+        current_log_context,
+    )
+    from harness.orchestration.core.logging_context import (
+        _LOG_CONTEXT as orch_ctx,
+        log_context as orch_log_context,
+    )
+
+    assert console_ctx is orch_ctx
+    sink = _CollectingSink()
+    handle = _attach(tmp_path, sink)
+    try:
+
+        async def scenario() -> None:
+            logs = LogStreamService(runtime_source=_EmptyTelemetry())
+            router = RequestRouter(
+                cast(SnapshotService, object()),
+                cast(JobService, object()),
+                cast(DecisionService, object()),
+                cast(OrchestrationEvents, object()),
+                cast(ScreenService, object()),
+                cast(WorkerStepsQuery, object()),
+                cast(LiveSteps, object()),
+                logs=logs,
+            )
+            seen: dict[str, str] = {}
+
+            async def send(reply: str) -> bool:
+                return True
+
+            conn = router.open(send)
+
+            async def capture(raw: str, kind: str | None) -> None:
+                seen.update(current_log_context())
+
+            conn._dispatch = capture  # type: ignore[method-assign]
+            with orch_log_context(epic_id="epic-99"):
+                await conn.submit(
+                    json.dumps(
+                        {
+                            "id": "req-1",
+                            "type": "home.snapshot",
+                            "values": {
+                                "batch_id": "batch-ws",
+                                "dispatch_id": "dispatch-ws",
+                                "ticket": "#1597",
+                            },
+                        }
+                    )
+                )
+                await asyncio.sleep(0.02)
+            assert seen["epic_id"] == "epic-99"
+            assert seen["batch_id"] == "batch-ws"
+            assert seen["dispatch_id"] == "dispatch-ws"
+            assert seen["ticket"] == "#1597"
+
+            # Malformed frame must log Warning.
+            await conn.submit("{invalid")
+            await conn.aclose()
+
+        asyncio.run(scenario())
+    finally:
+        handle.close()  # type: ignore[attr-defined]
+
+    _assert_warn_or_error(sink.events, "ws.frame_rejected")
