@@ -443,45 +443,44 @@ def _project_roles_dir(repo: Path) -> Path:
 
 def _role_location(repo: Path, name: str) -> tuple[str, Path]:
     """Return `("builtin" | "project", path)` for `name`, refusing collisions and path escapes."""
-    if name in ROLE_CONTRACT_STEMS or not ROLE_NAME_PATTERN.fullmatch(name):
-        raise CoordinatorError(
-            f"invalid or reserved role name {name!r}",
-            remedy="choose a role name matching ^[a-z0-9][a-z0-9_-]*$ other than common/_common",
-        )
     builtin_dir = _roles_dir(repo)
-    builtin_path = builtin_dir / f"{name}.md"
     project_dir = _project_roles_dir(repo)
-    project_path = project_dir / f"{name}.md"
-    has_builtin = builtin_path.is_file()
-    has_project = project_path.exists() or project_path.is_symlink()
-    if has_builtin and has_project:
-        raise CoordinatorError(
-            f"project role manifest '.harness/roles/{name}.md' collides with built-in role '{name}'",
-            remedy="rename or remove the conflicting file in .harness/roles/",
-        )
-    if has_builtin:
-        return "builtin", builtin_path
-    if has_project:
-        repo_resolved = repo.resolve()
-        try:
-            resolved_dir = project_dir.resolve(strict=True)
-            resolved_file = project_path.resolve(strict=True)
-        except (OSError, RuntimeError) as exc:
+    is_valid_name = name not in ROLE_CONTRACT_STEMS and bool(
+        ROLE_NAME_PATTERN.fullmatch(name)
+    )
+    if is_valid_name:
+        builtin_path = builtin_dir / f"{name}.md"
+        project_path = project_dir / f"{name}.md"
+        has_builtin = builtin_path.is_file()
+        has_project = project_path.exists() or project_path.is_symlink()
+        if has_builtin and has_project:
             raise CoordinatorError(
-                f"project role manifest '.harness/roles/{name}.md' cannot be resolved: {exc}",
-                remedy="keep the project role manifest inside .harness/roles/",
-            ) from exc
-        if not resolved_dir.is_relative_to(repo_resolved) or not resolved_file.is_relative_to(repo_resolved):
-            raise CoordinatorError(
-                f"project role manifest '.harness/roles/{name}.md' resolves outside the project",
-                remedy="keep project role manifests and symlinks inside the repository",
+                f"project role manifest '.harness/roles/{name}.md' collides with built-in role '{name}'",
+                remedy="rename or remove the conflicting file in .harness/roles/",
             )
-        if not resolved_file.is_file():
-            raise CoordinatorError(
-                f"project role manifest '.harness/roles/{name}.md' is not a file",
-                remedy="replace it with a Markdown role manifest file",
-            )
-        return "project", resolved_file
+        if has_builtin:
+            return "builtin", builtin_path
+        if has_project:
+            repo_resolved = repo.resolve()
+            try:
+                resolved_dir = project_dir.resolve(strict=True)
+                resolved_file = project_path.resolve(strict=True)
+            except (OSError, RuntimeError) as exc:
+                raise CoordinatorError(
+                    f"project role manifest '.harness/roles/{name}.md' cannot be resolved: {exc}",
+                    remedy="keep the project role manifest inside .harness/roles/",
+                ) from exc
+            if not resolved_dir.is_relative_to(repo_resolved) or not resolved_file.is_relative_to(repo_resolved):
+                raise CoordinatorError(
+                    f"project role manifest '.harness/roles/{name}.md' resolves outside the project",
+                    remedy="keep project role manifests and symlinks inside the repository",
+                )
+            if not resolved_file.is_file():
+                raise CoordinatorError(
+                    f"project role manifest '.harness/roles/{name}.md' is not a file",
+                    remedy="replace it with a Markdown role manifest file",
+                )
+            return "project", resolved_file
     builtin_names = sorted(
         path.stem for path in builtin_dir.glob("*.md") if path.stem not in ROLE_CONTRACT_STEMS
     )
@@ -497,7 +496,12 @@ def _role_location(repo: Path, name: str) -> tuple[str, Path]:
     installed = sorted(set(builtin_names) | set(project_names))
     if installed and (problem := enum_problem("role", name, installed)):
         raise CoordinatorError(problem, remedy=enum_remedy("the role", installed))
-    return "builtin", builtin_path
+    if not is_valid_name:
+        raise CoordinatorError(
+            f"invalid or reserved role name {name!r}",
+            remedy="choose a role name matching ^[a-z0-9][a-z0-9_-]*$ other than common/_common",
+        )
+    return "builtin", builtin_dir / f"{name}.md"
 
 
 def _role_with_source(repo: Path, name: str) -> tuple[JsonObject, str]:

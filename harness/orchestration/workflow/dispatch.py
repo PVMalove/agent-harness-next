@@ -36,6 +36,7 @@ from harness.orchestration.contract import (
     require_accepted_verification_commands,
     resolve_allowed_tools,
     resolve_min_repo_map_tier,
+    resolve_runtime_name,
     retry_verification_commands,
     role_verification_commands,
     ticket_diff_plan_commands,
@@ -693,15 +694,50 @@ def preflight_dispatch(args: argparse.Namespace) -> JsonObject:
         role_manifest, role_source = core_config._role_with_source(repo, args.role)
     if role_manifest["mode"] == "write":
         require_committable_worktree(repo, batch["worktree"])
-    _, _, _, _, _, pf_transport, pf_runtime = _resolve_assignment(
-        repo,
-        config,
-        args.role,
-        args.runtime,
-        session_model=getattr(args, "model", None),
-        session_effort=getattr(args, "effort", None),
-        role_manifest=role_manifest,
-    )
+    session_model = getattr(args, "model", None)
+    session_effort = getattr(args, "effort", None)
+    assignment_plans = config.get("assignment_plans")
+    if (isinstance(assignment_plans, dict) and assignment_plans) or (
+        _non_empty(session_model) and _non_empty(session_effort)
+    ):
+        try:
+            _, _, _, _, _, pf_transport, pf_runtime = _resolve_assignment(
+                repo,
+                config,
+                args.role,
+                args.runtime,
+                session_model=session_model,
+                session_effort=session_effort,
+                role_manifest=role_manifest,
+            )
+        except CoordinatorError:
+            plan = (
+                assignment_plans.get(args.role)
+                if isinstance(assignment_plans, dict)
+                else None
+            )
+            pf_transport = (
+                str(plan.get("transport", "in-process"))
+                if isinstance(plan, dict)
+                else "in-process"
+            )
+            try:
+                pf_runtime = (
+                    resolve_runtime_name(plan, args.runtime)
+                    if isinstance(plan, dict)
+                    else (
+                        args.runtime.strip()
+                        if _non_empty(args.runtime)
+                        else "session"
+                    )
+                )
+            except ContractError:
+                pf_runtime = (
+                    args.runtime.strip() if _non_empty(args.runtime) else "session"
+                )
+    else:
+        pf_transport = "in-process"
+        pf_runtime = args.runtime.strip() if _non_empty(args.runtime) else "session"
     try:
         pf_tools = resolve_allowed_tools(
             config, args.role, role_manifest["mode"], role_manifest=role_manifest
