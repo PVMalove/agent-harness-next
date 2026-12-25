@@ -34,7 +34,7 @@ const ERROR_LABELS: Readonly<Record<string, string>> = {
   snapshot_expired: "Снимок Repo Map устарел: обновите страницу",
 };
 const BUILD_REASON =
-  "Построение карты запускает Repo Map CLI для HEAD. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется. Результат сохраняется в кэш Repo Map.";
+  "Построение карты запускает Repo Map CLI для HEAD с --no-cache: существующий кэш для HEAD обходится и перезаписывается. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется.";
 
 export function RepoMap() {
   const { t, language, section } = useI18n();

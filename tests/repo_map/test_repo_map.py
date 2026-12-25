@@ -1499,3 +1499,129 @@ def test_full_tier_locates_the_bundle_once_for_cache_key_and_parse(
 
     assert located == [True]
     assert seen == ["offline parser bundle unavailable"]
+
+
+def test_build_map_bypass_cache_rebuilds_and_overwrites_cached_entry(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, {"main.py": "def main(): pass\n"})
+    cache_dir = tmp_path / "cache"
+    policy = repo_map.RepoMapPolicy(tier="full")
+    calls = 0
+
+    class _CountingBackend:
+        def identity(self) -> str:
+            return "counting-backend-v1"
+
+        def parse(self, _commit: str, paths: list[str]) -> ParseOutcome:
+            nonlocal calls
+            calls += 1
+            tag = f"v{calls}"
+            records: dict[str, dict[str, object]] = {
+                path: {"path": path, "signatures": [], "parser_status": "ok"}
+                for path in paths
+            }
+            facts = {
+                path: cast(
+                    FileFacts,
+                    _facts(signatures=[(f"def {tag}()", [tag])], definitions=[tag]),
+                )
+                for path in paths
+            }
+            return ParseOutcome(
+                True,
+                "parser bundle applied",
+                {},
+                records,
+                facts,
+                [],
+                {".py": "python"},
+            )
+
+    first = json.loads(
+        repo_map.build_map(
+            repo, commit, 4000, [], policy, cache_dir=cache_dir, backend=_CountingBackend()
+        )
+    )
+    assert calls == 1 and first["files"][0]["signatures"] == ["def v1()"]
+
+    cached = json.loads(
+        repo_map.build_map(
+            repo, commit, 4000, [], policy, cache_dir=cache_dir, backend=_CountingBackend()
+        )
+    )
+    assert calls == 1 and cached["files"][0]["signatures"] == ["def v1()"]
+
+    rebuilt = json.loads(
+        repo_map.build_map(
+            repo,
+            commit,
+            4000,
+            [],
+            policy,
+            cache_dir=cache_dir,
+            backend=_CountingBackend(),
+            bypass_cache=True,
+        )
+    )
+    assert calls == 2 and rebuilt["files"][0]["signatures"] == ["def v2()"]
+
+    reloaded = json.loads(
+        repo_map.build_map(
+            repo, commit, 4000, [], policy, cache_dir=cache_dir, backend=_CountingBackend()
+        )
+    )
+    assert calls == 2 and reloaded["files"][0]["signatures"] == ["def v2()"]
+
+    with pytest.raises(HarnessError, match="read-only"):
+        repo_map.build_map(
+            repo,
+            commit,
+            4000,
+            [],
+            policy,
+            cache_dir=cache_dir,
+            backend=_CountingBackend(),
+            read_only=True,
+            bypass_cache=True,
+        )
+
+
+def test_repo_map_cli_no_cache_flag_bypasses_and_rewrites_cache(tmp_path: Path) -> None:
+    repo = tmp_path / "project"
+    commit = _commit_files(repo, {"main.py": "def main(): pass\n"})
+    cache_dir = tmp_path / "cache"
+    policy_path = tmp_path / "policy.json"
+    policy_path.write_text(
+        json.dumps({"repo_map_policy": {"tier": "minimal"}}), encoding="utf-8"
+    )
+    command = [
+        sys.executable,
+        str(CLI),
+        "--repo",
+        str(repo),
+        "--commit",
+        commit,
+        "--policy",
+        str(policy_path),
+        "--cache-dir",
+        str(cache_dir),
+    ]
+    subprocess.check_output(command)
+    files = list(cache_dir.glob("*.json"))
+    assert len(files) == 1
+    envelope = json.loads(files[0].read_text(encoding="utf-8"))
+    payload = json.loads(envelope["payload"])
+    payload["degradation_reason"] = "cached-sentinel"
+    new_payload = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    envelope["payload"] = new_payload
+    envelope["sha256"] = hashlib.sha256(new_payload.encode("utf-8")).hexdigest()
+    files[0].write_text(json.dumps(envelope), encoding="utf-8")
+
+    assert json.loads(subprocess.check_output(command))["degradation_reason"] == "cached-sentinel"
+    rebuilt = json.loads(subprocess.check_output(command + ["--no-cache"]))
+    assert rebuilt["degradation_reason"] == repo_map.MINIMAL_POLICY_REASON
+    saved = json.loads(json.loads(files[0].read_text(encoding="utf-8"))["payload"])
+    assert saved["degradation_reason"] == repo_map.MINIMAL_POLICY_REASON
+

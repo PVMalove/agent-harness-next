@@ -1973,7 +1973,7 @@ EN.update(
         "Перестроить": "Rebuild",
         "Поиск символа": "Symbol search",
         "Политику можно изменить": "Policy can be edited",
-        "Построение карты запускает Repo Map CLI для HEAD. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется. Результат сохраняется в кэш Repo Map.": "Building the map runs the Repo Map CLI for HEAD. In tier=full mode the CLI may install an offline parser bundle (uv pip install --offline) into .harness/.sandboxes/cache/repo_map/parser_bundle/; no network is used. The result is saved in the Repo Map cache.",
+        "Построение карты запускает Repo Map CLI для HEAD с --no-cache: существующий кэш для HEAD обходится и перезаписывается. В режиме tier=full CLI может установить offline parser bundle (uv pip install --offline) в .harness/.sandboxes/cache/repo_map/parser_bundle/; сеть не используется.": "Building the map runs the Repo Map CLI for HEAD with --no-cache: the existing cache for HEAD is bypassed and overwritten. In tier=full mode the CLI may install an offline parser bundle (uv pip install --offline) into .harness/.sandboxes/cache/repo_map/parser_bundle/; no network is used.",
         "Построить Repo Map для HEAD {commit}?": "Build Repo Map for HEAD {commit}?",
         "Причина": "Reason",
         "С сигнатурами": "With signatures",

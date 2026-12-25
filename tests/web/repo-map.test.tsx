@@ -199,6 +199,7 @@ test("«Перестроить HEAD» runs repo-map-build for the displayed HEAD
   facts(socket, NO_MAP);
   act(() => fireEvent.click(screen.getByRole("button", { name: "Перестроить HEAD" })));
   const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("--no-cache");
   expect(dialog.textContent).toContain("offline parser bundle");
   act(() => fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" })));
   expect(starts(socket)).toHaveLength(0);

@@ -439,8 +439,42 @@ def test_the_job_service_builds_the_repo_map_of_the_given_commit(tmp_path: Path)
         script = Path(ran[0][2])
         assert ran[0][1] == "-B" and script.is_absolute() and script.is_file()
         assert (script.parent.name, script.name) == ("repo_map", "repo_map.py")
-        assert ran[0][3:] == ["--repo", str(tmp_path), "--commit", HEAD]
+        assert ran[0][3:] == ["--repo", str(tmp_path), "--commit", HEAD, "--no-cache"]
         assert not REPO_MAP_BUILD.read_only and not REPO_MAP_BUILD.needs_confirmation
+
+    asyncio.run(scenario())
+
+
+def test_screen_service_drops_repo_map_cache_after_rebuild(tmp_path: Path) -> None:
+    from harness.console.backend.application.screens import ScreenService
+
+    calls = 0
+
+    def collect(_repo: Path) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        return {"calls": calls}
+
+    service = ScreenService(
+        tmp_path,
+        ttl=60.0,
+        clock=lambda: 0.0,
+        ledger=lambda _r: None,  # type: ignore[arg-type,return-value]
+        ledger_online=lambda _r: None,  # type: ignore[arg-type,return-value]
+        lock=lambda _r: None,  # type: ignore[arg-type,return-value]
+        recovery=None,  # type: ignore[arg-type]
+        route=None,  # type: ignore[arg-type]
+        repo_map=collect,
+    )
+
+    async def scenario() -> None:
+        first = await service.repo_map()
+        assert not first.cached and calls == 1
+        second = await service.repo_map()
+        assert second.cached and calls == 1
+        service.job_finished("repo-map-build")
+        third = await service.repo_map()
+        assert not third.cached and calls == 2
 
     asyncio.run(scenario())
 

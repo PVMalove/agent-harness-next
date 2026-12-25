@@ -519,6 +519,8 @@ class ScreenService:
         elif command_id.startswith("diagnostics-"):
             self._health[False].drop()
             self._health[True].drop()
+        elif command_id == "repo-map-build":
+            self._repo_map.drop()
 
     async def features(self, *, force: bool = False) -> dict[str, object]:
         """The Harness feature registry of Diagnostics with the configuration digests a toggle

@@ -561,6 +561,7 @@ REPO_MAP_BUILD = CatalogEntry(
         "{repo}",
         "--commit",
         "{commit}",
+        "--no-cache",
     ),
     Reversibility.REVERSIBLE,
     "harness/repo_map/repo_map.py:main",
