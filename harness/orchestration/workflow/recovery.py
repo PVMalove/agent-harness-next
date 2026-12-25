@@ -777,8 +777,13 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
             _recoverable(batch)
             _no_live_worker(root, batch, repo=repo)
             _restore_skill_sessions(repo, batch)
+            if isinstance(batch.get("worktree"), str):
+                flow_execution.verify_clean_worktree(repo, batch["worktree"])
             before = batch["state"]
             moment = utils._now()
+            superseded = flow_execution.supersede_delivery_evidence(
+                batch, reason="rewind", superseded_at=moment, target_stage=target
+            )
             next_action = flow_execution.prepare_rewind(
                 batch,
                 target,
@@ -796,7 +801,7 @@ def rewind_batch(args: argparse.Namespace) -> JsonObject:
             batch.pop("required_next_role", None)
             batch.pop("environmental_restart", None)
             flow_evidence: JsonObject = {
-                "superseded_dispatches": [],
+                "superseded_dispatches": superseded,
                 "superseded_risks": [],
                 "writer_start_commit": None,
                 "retired_dispatches": retired,

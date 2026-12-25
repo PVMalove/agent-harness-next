@@ -904,7 +904,26 @@ def _accepted_qa_for_candidate(
     root: Path, batch: JsonObject, candidate: str
 ) -> JsonObject:
     """Return the accepted green QA report pinned to exactly ``candidate``."""
+    from harness.orchestration.workflow import flow_execution
+
+    superseded_ids: set[str] = set()
+    if flow_execution.has_flow(batch):
+        flow_state = batch.get("flow_state")
+        if isinstance(flow_state, dict):
+            pinned_cand = flow_state.get("candidate_commit")
+            if isinstance(pinned_cand, str) and pinned_cand != candidate:
+                raise CoordinatorError(
+                    "publish requires accepted green QA evidence for the pinned flow candidate commit",
+                    fmea=FmeaId.QA_EVIDENCE_MISSING,
+                )
+            superseded_ids = {
+                item["dispatch_id"]
+                for item in flow_state.get("superseded_delivery_evidence", [])
+                if isinstance(item, dict) and isinstance(item.get("dispatch_id"), str)
+            }
     for entry in reversed(active_dispatches(batch)):
+        if entry.get("dispatch_id") in superseded_ids:
+            continue
         if entry.get("role") != "qa" or entry.get("state") != "reported":
             continue
         if entry.get("decision", {}).get("decision") != "accept":

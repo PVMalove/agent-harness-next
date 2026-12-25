@@ -2075,6 +2075,47 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                     )
                     flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
                 elif outcome is not None:
+                    bound_candidate = cast(str | None, dispatch.get("candidate_commit"))
+                    if outcome == "completed" and isinstance(batch.get("worktree"), str):
+                        role_name = str(report.get("role") or dispatch.get("role") or stage)
+                        if flow_execution._role_mode(batch, role_name) == "write" and isinstance(
+                            report.get("commit_sha"), str
+                        ):
+                            commit_sha = _candidate_commit(repo, report["commit_sha"])
+                            flow_execution.verify_clean_worktree(
+                                repo, batch["worktree"], expected_commit=commit_sha
+                            )
+                            flow_execution.bind_candidate(
+                                batch,
+                                commit_sha,
+                                superseded_at=decision["approved_at"],
+                                reason="write-candidate-updated",
+                            )
+                            bound_candidate = commit_sha
+                        elif role_name in {"code-review", "qa", "verification"}:
+                            head = flow_execution.require_clean_delivery_state(repo, batch)
+                            if isinstance(bound_candidate, str) and bound_candidate != head:
+                                raise CoordinatorError(
+                                    f"dispatch candidate_commit {bound_candidate} does not match "
+                                    f"clean worktree HEAD {head}",
+                                    remedy="re-run the delivery gate on the current candidate commit",
+                                )
+                            flow_state = cast(JsonObject, batch["flow_state"])
+                            cur_stage = str(flow_state.get("current_stage") or stage)
+                            flow_execution.record_delivery_evidence(
+                                batch,
+                                stage_id=cur_stage,
+                                visit=flow_execution._stage_visit(flow_state, cur_stage),
+                                kind="role",
+                                role_or_gate=role_name,
+                                candidate_commit=head,
+                                dispatch_id=pending[0]["dispatch_id"],
+                                report_sha256=cast(str | None, pending[0].get("report_sha256")),
+                                outcome="accepted",
+                                approved_by=decision["approved_by"],
+                                approved_at=decision["approved_at"],
+                            )
+                            bound_candidate = head
                     failure_info = report.get("failure")
                     failure_domain = (
                         failure_info.get("domain")
@@ -2092,10 +2133,11 @@ def decide_batch(args: argparse.Namespace) -> JsonObject:
                         note=decision["note"],
                         gate=gate_meta,
                         decision=decision["decision"],
-                        candidate_commit=cast(str | None, dispatch.get("candidate_commit")),
+                        candidate_commit=bound_candidate,
                         identity_kind=approver["kind"],
                         report_sha256=cast(str | None, pending[0].get("report_sha256")),
                         failure_domain=failure_domain,
+                        repo=repo,
                     )
                     flow_decision = cast(JsonObject | None, adv.get("flow_decision"))
                 if flow_decision is not None:

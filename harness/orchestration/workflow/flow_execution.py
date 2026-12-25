@@ -259,9 +259,14 @@ def pin_flow_contract(
         "status": "running",
         "current_stage": start,
         "visits": {start: 1},
+        "stage_retries": {},
         "total_transitions": 0,
         "halt_reason": None,
         "halt_details": None,
+        "candidate_commit": None,
+        "delivery_evidence": [],
+        "superseded_delivery_evidence": [],
+        "completed_candidate_commit": None,
         "history": [],
     }
     return contract, state
@@ -390,6 +395,43 @@ def _validate_flow_state(state: object, contract: Mapping[str, object]) -> None:
         ):
             raise CoordinatorError(
                 "batch flow_state stage_retries must map stage ids to non-negative integers",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+    pinned_candidate = state.get("candidate_commit")
+    if pinned_candidate is not None and not isinstance(pinned_candidate, str):
+        raise CoordinatorError(
+            "batch flow_state candidate_commit must be a string or null",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    completed_candidate = state.get("completed_candidate_commit")
+    if completed_candidate is not None and not isinstance(completed_candidate, str):
+        raise CoordinatorError(
+            "batch flow_state completed_candidate_commit must be a string or null",
+            remedy=INTERNAL_INVARIANT_REMEDY,
+        )
+    if "delivery_evidence" in state:
+        evidence = state.get("delivery_evidence")
+        if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+            raise CoordinatorError(
+                "batch flow_state delivery_evidence must be a list of objects",
+                remedy=INTERNAL_INVARIANT_REMEDY,
+            )
+        if isinstance(pinned_candidate, str):
+            for item in evidence:
+                ev_commit = item.get("candidate_commit")
+                if ev_commit != pinned_candidate:
+                    raise CoordinatorError(
+                        f"batch flow_state delivery_evidence candidate_commit {ev_commit!r} "
+                        f"does not match pinned candidate_commit {pinned_candidate!r}",
+                        remedy=INTERNAL_INVARIANT_REMEDY,
+                    )
+    if "superseded_delivery_evidence" in state:
+        superseded = state.get("superseded_delivery_evidence")
+        if not isinstance(superseded, list) or any(
+            not isinstance(item, dict) for item in superseded
+        ):
+            raise CoordinatorError(
+                "batch flow_state superseded_delivery_evidence must be a list of objects",
                 remedy=INTERNAL_INVARIANT_REMEDY,
             )
 
@@ -841,6 +883,141 @@ def _halt_batch(
     batch.pop("required_next_role", None)
 
 
+def bind_candidate(
+    batch: JsonObject,
+    commit_sha: str,
+    *,
+    superseded_at: str | None = None,
+    reason: str = "candidate-changed",
+) -> list[str]:
+    """Bind `commit_sha` as the active flow candidate, superseding stale delivery evidence."""
+    state = cast(JsonObject, batch["flow_state"])
+    previous = state.get("candidate_commit")
+    superseded_ids: list[str] = []
+    if previous != commit_sha:
+        superseded_ids = supersede_delivery_evidence(
+            batch, reason=reason, superseded_at=superseded_at
+        )
+        state["candidate_commit"] = commit_sha
+    return superseded_ids
+
+
+def record_delivery_evidence(
+    batch: JsonObject,
+    *,
+    stage_id: str,
+    visit: int,
+    kind: str,
+    role_or_gate: str,
+    candidate_commit: str,
+    dispatch_id: str | None,
+    report_sha256: str | None,
+    outcome: str,
+    approved_by: str,
+    approved_at: str,
+) -> JsonObject:
+    """Append delivery/gate evidence bound strictly to the active clean `candidate_commit`."""
+    state = cast(JsonObject, batch["flow_state"])
+    pinned = state.get("candidate_commit")
+    if isinstance(pinned, str) and pinned != candidate_commit:
+        raise CoordinatorError(
+            f"cannot record delivery evidence for candidate_commit {candidate_commit}: "
+            f"flow is pinned to {pinned}",
+            remedy="re-run the delivery stage on the current candidate commit",
+        )
+    if pinned is None:
+        state["candidate_commit"] = candidate_commit
+    record: JsonObject = {
+        "stage_id": stage_id,
+        "visit": visit,
+        "kind": kind,
+        "role_or_gate": role_or_gate,
+        "candidate_commit": candidate_commit,
+        "dispatch_id": dispatch_id,
+        "report_sha256": report_sha256,
+        "outcome": outcome,
+        "approved_by": approved_by,
+        "approved_at": approved_at,
+    }
+    cast(list[JsonObject], state.setdefault("delivery_evidence", [])).append(record)
+    return record
+
+
+def supersede_delivery_evidence(
+    batch: JsonObject,
+    *,
+    reason: str,
+    superseded_at: str | None = None,
+    target_stage: str | None = None,
+) -> list[str]:
+    """Move active `delivery_evidence` into the append-only superseded archive."""
+    del target_stage
+    state = cast(JsonObject, batch["flow_state"])
+    active = cast(list[JsonObject], state.get("delivery_evidence") or [])
+    if not active:
+        state["delivery_evidence"] = []
+        return []
+    archive = cast(list[JsonObject], state.setdefault("superseded_delivery_evidence", []))
+    dispatches: list[str] = []
+    for item in active:
+        archived = copy.deepcopy(item)
+        archived["superseded_reason"] = reason
+        if superseded_at is not None:
+            archived["superseded_at"] = superseded_at
+        archive.append(archived)
+        did = item.get("dispatch_id")
+        if isinstance(did, str) and did and did not in dispatches:
+            dispatches.append(did)
+    state["delivery_evidence"] = []
+    return dispatches
+
+
+def resolve_clean_candidate(
+    repo: Path,
+    root: Path,
+    batch: Mapping[str, object],
+    *,
+    requested_candidate: str | None = None,
+) -> str:
+    """Resolve and verify a clean worktree candidate matching the flow's pinned commit."""
+    del root
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    pinned = state.get("candidate_commit")
+    if requested_candidate is not None and isinstance(pinned, str) and requested_candidate != pinned:
+        raise CoordinatorError(
+            f"requested candidate_commit {requested_candidate} does not match pinned flow "
+            f"candidate_commit {pinned}",
+            remedy="pass the current pinned candidate_commit or re-accept the updated write stage",
+        )
+    expected = pinned if isinstance(pinned, str) else requested_candidate
+    head = verify_clean_worktree(repo, cast(str, batch["worktree"]), expected_commit=expected)
+    if requested_candidate is not None and requested_candidate != head:
+        raise CoordinatorError(
+            f"requested candidate_commit {requested_candidate} does not match clean worktree HEAD {head}",
+            remedy="align the worktree to the candidate commit before dispatching a delivery stage",
+        )
+    return head
+
+
+def require_clean_delivery_state(repo: Path, batch: Mapping[str, object]) -> str:
+    """Verify the worktree is clean, matches `candidate_commit`, and all active evidence agrees."""
+    state = cast(Mapping[str, object], batch.get("flow_state") or {})
+    pinned = state.get("candidate_commit")
+    head = verify_clean_worktree(
+        repo,
+        cast(str, batch["worktree"]),
+        expected_commit=pinned if isinstance(pinned, str) else None,
+    )
+    for item in cast(list[object], state.get("delivery_evidence") or []):
+        if isinstance(item, Mapping) and item.get("candidate_commit") != head:
+            raise CoordinatorError(
+                f"active delivery evidence commit {item.get('candidate_commit')!r} does not match "
+                f"clean worktree HEAD {head}",
+                remedy="re-run delivery stages on the current clean candidate commit",
+            )
+    return head
+
+
 def advance(
     batch: JsonObject,
     *,
@@ -856,6 +1033,7 @@ def advance(
     identity_kind: str | None = None,
     report_sha256: str | None = None,
     failure_domain: str | None = None,
+    repo: Path | None = None,
 ) -> JsonObject:
     """Advance `batch['flow_state']` along `stage['on'][outcome]` respecting finite limits."""
     contract = cast(JsonObject, batch["flow_contract"])
@@ -934,10 +1112,21 @@ def advance(
     elif target == "halt":
         _halt_batch(batch, state, "terminal_halt", {"stage_id": stage_id, "outcome": outcome})
     elif target == "end":
+        completed_commit = cast(str | None, state.get("candidate_commit"))
+        if repo is not None and isinstance(batch.get("worktree"), str):
+            completed_commit = require_clean_delivery_state(repo, batch)
+        elif isinstance(completed_commit, str):
+            for item in cast(list[object], state.get("delivery_evidence") or []):
+                if isinstance(item, Mapping) and item.get("candidate_commit") != completed_commit:
+                    raise CoordinatorError(
+                        "delivery evidence does not match pinned candidate_commit on flow completion",
+                        remedy="re-run delivery stages on the current candidate commit",
+                    )
         state["status"] = "completed"
         state["current_stage"] = None
         state["halt_reason"] = None
         state["halt_details"] = None
+        state["completed_candidate_commit"] = completed_commit
         batch["state"] = "completed"
         batch.pop("next_action", None)
         batch.pop("required_next_role", None)
@@ -1184,6 +1373,23 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
                 remedy="move the batch to awaiting-approval or paused before resolving the gate",
             )
         gate_name = str(stage.get("gate", "human-approval"))
+        gate_candidate: str | None = None
+        if outcome == "approved" and isinstance(batch.get("worktree"), str):
+            gate_candidate = require_clean_delivery_state(repo, batch)
+            if isinstance(state.get("candidate_commit"), str):
+                record_delivery_evidence(
+                    batch,
+                    stage_id=stage_id,
+                    visit=_stage_visit(state, stage_id),
+                    kind="gate",
+                    role_or_gate=gate_name,
+                    candidate_commit=gate_candidate,
+                    dispatch_id=None,
+                    report_sha256=None,
+                    outcome="approved",
+                    approved_by=approval["approved_by"],
+                    approved_at=approval["approved_at"],
+                )
         adv = advance(
             batch,
             outcome=str(outcome),
@@ -1192,7 +1398,9 @@ def decide_flow_gate(args: argparse.Namespace) -> JsonObject:
             decision=FLOW_GATE_ACTION,
             gate={"kind": "human-approval", "name": gate_name},
             note=note,
+            candidate_commit=gate_candidate,
             identity_kind="human",
+            repo=repo,
         )
         ctx = cast(JsonObject, adv["flow_decision"])
         batch.setdefault("coordinator_decisions", []).append(

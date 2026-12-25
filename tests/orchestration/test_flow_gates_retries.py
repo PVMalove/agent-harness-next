@@ -870,3 +870,211 @@ def test_batch_resume_refuses_policy_recovery_on_ambiguous_flow_failure(
     )
     assert resumed["state"] == "awaiting-approval"
     assert resumed["next_action"] == "developer"
+
+
+def test_delivery_evidence_binding_invalidation_and_clean_worktree(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = gate_repo
+    root = _seed_state(repo)
+    created = _create_flow_batch(repo, wt)
+    batch_id = str(created["batch_id"])
+    batch = ledger_ops._load_batch(root, batch_id)
+    base = _git(wt, "rev-parse", "HEAD")
+
+    # Initial flow_state carries delivery evidence fields.
+    assert batch["flow_state"]["candidate_commit"] is None
+    assert batch["flow_state"]["delivery_evidence"] == []
+    assert batch["flow_state"]["superseded_delivery_evidence"] == []
+    assert batch["flow_state"]["completed_candidate_commit"] is None
+
+    # Commit c1 and bind candidate + record review evidence.
+    (wt / "a.txt").write_text("c1\n", encoding="utf-8")
+    _git(wt, "add", "a.txt")
+    _git(wt, "commit", "-m", "feat: c1")
+    c1 = _git(wt, "rev-parse", "HEAD")
+
+    assert flow_execution.verify_clean_worktree(repo, wt, expected_commit=c1) == c1
+    flow_execution.bind_candidate(batch, c1, superseded_at="2026-12-25T12:00:00+00:00")
+    flow_execution.record_delivery_evidence(
+        batch,
+        stage_id="review",
+        visit=1,
+        kind="role",
+        role_or_gate="code-review",
+        candidate_commit=c1,
+        dispatch_id="dispatch-review-1",
+        report_sha256="b" * 64,
+        outcome="accepted",
+        approved_by="alice",
+        approved_at="2026-12-25T12:01:00+00:00",
+    )
+    assert len(batch["flow_state"]["delivery_evidence"]) == 1
+
+    # Dirty worktree blocks resolve_clean_candidate and require_clean_delivery_state.
+    (wt / "dirty.txt").write_text("dirty\n", encoding="utf-8")
+    with pytest.raises(CoordinatorError, match="dirty"):
+        flow_execution.resolve_clean_candidate(repo, root, batch)
+    with pytest.raises(CoordinatorError, match="dirty"):
+        flow_execution.require_clean_delivery_state(repo, batch)
+    (wt / "dirty.txt").unlink()
+
+    # Stale requested candidate is rejected.
+    with pytest.raises(CoordinatorError, match="candidate_commit"):
+        flow_execution.resolve_clean_candidate(repo, root, batch, requested_candidate=base)
+
+    # New commit c2 causes HEAD drift refusal until bind_candidate supersedes old evidence.
+    (wt / "b.txt").write_text("c2\n", encoding="utf-8")
+    _git(wt, "add", "b.txt")
+    _git(wt, "commit", "-m", "feat: c2")
+    c2 = _git(wt, "rev-parse", "HEAD")
+    with pytest.raises(CoordinatorError, match="does not match"):
+        flow_execution.require_clean_delivery_state(repo, batch)
+
+    superseded = flow_execution.bind_candidate(
+        batch, c2, superseded_at="2026-12-25T12:02:00+00:00"
+    )
+    assert superseded == ["dispatch-review-1"]
+    assert batch["flow_state"]["delivery_evidence"] == []
+    assert len(batch["flow_state"]["superseded_delivery_evidence"]) == 1
+    assert batch["flow_state"]["superseded_delivery_evidence"][0]["candidate_commit"] == c1
+    assert batch["flow_state"]["candidate_commit"] == c2
+
+    # Completing flow on clean c2 sets completed_candidate_commit.
+    flow_execution.advance(
+        batch, outcome="completed", dispatch_id="d-dev", moment="2026-12-25T12:03:00+00:00"
+    )
+    flow_execution.advance(
+        batch,
+        outcome="completed",
+        dispatch_id="d-rev",
+        moment="2026-12-25T12:04:00+00:00",
+        repo=repo,
+    )
+    assert batch["flow_state"]["status"] == "completed"
+    assert batch["flow_state"]["completed_candidate_commit"] == c2
+
+
+def test_flow_gate_and_delivery_enforce_clean_candidate_and_rewind_supersedes(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    from harness.orchestration.workflow import delivery
+
+    repo, wt = gate_repo
+    flows_path = repo / ".harness/flows.json"
+    cfg = json.loads(flows_path.read_text(encoding="utf-8"))
+    cfg["flows"]["with_gate"] = {
+        "start": "implement",
+        "stages": {
+            "implement": {
+                "kind": "role",
+                "role": "developer",
+                "max_visits": 2,
+                "on": {"completed": "approve"},
+            },
+            "approve": {
+                "kind": "gate",
+                "gate": "human-approval",
+                "on": {"approved": "end", "rejected": "halt"},
+            },
+        },
+    }
+    _write_json(flows_path, cfg)
+
+    root = _seed_state(repo)
+    created = _create_flow_batch(repo, wt, flow="with_gate")
+    batch_id = str(created["batch_id"])
+    head = _git(wt, "rev-parse", "HEAD")
+
+    # delivery._select_checkout rejects dirty worktree for qa flow dispatch too.
+    (wt / "temp.txt").write_text("dirty\n", encoding="utf-8")
+    with pytest.raises(CoordinatorError, match="dirty"):
+        delivery._select_checkout(
+            argparse.Namespace(worktree=None, checkout=None),
+            repo,
+            {
+                "role": "qa",
+                "branch": "feature/issue-1169-demo",
+                "worktree": str(wt),
+                "snapshot_commit": head,
+                "candidate_commit": head,
+                "flow_stage": {
+                    "flow_name": "with_gate",
+                    "stage_id": "review",
+                    "visit": 1,
+                    "role": "qa",
+                    "profile": None,
+                    "snapshot": None,
+                    "links": {},
+                },
+            },
+        )
+    (wt / "temp.txt").unlink()
+
+    # Bind candidate, advance to gate, verify dirty worktree refuses batch gate approve.
+    batch = ledger_ops._load_batch(root, batch_id)
+    flow_execution.bind_candidate(batch, head, superseded_at="2026-12-25T12:00:00+00:00")
+    flow_execution.record_delivery_evidence(
+        batch,
+        stage_id="implement",
+        visit=1,
+        kind="role",
+        role_or_gate="developer",
+        candidate_commit=head,
+        dispatch_id="dispatch-dev-1",
+        report_sha256="c" * 64,
+        outcome="accepted",
+        approved_by="alice",
+        approved_at="2026-12-25T12:00:30+00:00",
+    )
+    flow_execution.advance(
+        batch, outcome="completed", dispatch_id="dispatch-dev-1", moment="2026-12-25T12:01:00+00:00"
+    )
+    ledger_ops._replace_record(LifecycleLedger(root), BatchRecord.from_dict(batch))
+
+    (wt / "dirty_gate.txt").write_text("dirty\n", encoding="utf-8")
+    with pytest.raises(CoordinatorError, match="dirty"):
+        flow_execution.decide_flow_gate(
+            argparse.Namespace(
+                repo=str(repo),
+                state_dir=None,
+                batch=batch_id,
+                outcome="approved",
+                approved_by="alice",
+                approved_at=datetime.now(UTC).isoformat(),
+                note="approve",
+            )
+        )
+    (wt / "dirty_gate.txt").unlink()
+
+    # Rewind supersedes delivery evidence and fills recovery_events[].evidence.superseded_dispatches.
+    rewound = recovery.rewind_batch(
+        argparse.Namespace(
+            repo=str(repo),
+            state_dir=None,
+            batch=batch_id,
+            to="implement",
+            approved_by="alice",
+            approved_at=datetime.now(UTC).isoformat(),
+            note="rework candidate",
+        )
+    )
+    assert rewound["event"]["evidence"]["superseded_dispatches"] == ["dispatch-dev-1"]
+    reloaded = ledger_ops._load_batch(root, batch_id)
+    assert reloaded["flow_state"]["delivery_evidence"] == []
+    assert len(reloaded["flow_state"]["superseded_delivery_evidence"]) == 1
+
+
+def test_validate_flow_state_rejects_mixed_candidate_evidence(
+    gate_repo: tuple[Path, Path],
+) -> None:
+    repo, wt = gate_repo
+    root = _seed_state(repo)
+    created = _create_flow_batch(repo, wt)
+    batch = ledger_ops._load_batch(root, created["batch_id"])
+    batch["flow_state"]["candidate_commit"] = "a" * 40
+    batch["flow_state"]["delivery_evidence"] = [
+        {"stage_id": "review", "candidate_commit": "b" * 40, "dispatch_id": "d1"}
+    ]
+    with pytest.raises(CoordinatorError, match="candidate_commit"):
+        flow_execution._validate_flow_state(batch["flow_state"], batch["flow_contract"])

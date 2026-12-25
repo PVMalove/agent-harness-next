@@ -1904,6 +1904,128 @@ fn replacing_a_batch_cannot_add_remove_or_mutate_flow_contract() {
     assert_eq!(code(&err), ErrorCode::InvariantViolation);
 }
 
+#[test]
+fn replacing_a_batch_enforces_flow_state_invariants() {
+    let repo = cut_over("flow-state-invariants");
+    let contract = json!({"schema_version": 1, "flow_name": "default"});
+    let initial_state = json!({
+        "schema_version": 1,
+        "status": "running",
+        "current_stage": "implement",
+        "visits": {"implement": 1},
+        "stage_retries": {"implement": 1},
+        "total_transitions": 0,
+        "halt_reason": null,
+        "halt_details": null,
+        "candidate_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "delivery_evidence": [
+            {"stage_id": "review", "candidate_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        ],
+        "superseded_delivery_evidence": [
+            {"stage_id": "review", "candidate_commit": "0000000000000000000000000000000000000000"}
+        ],
+        "history": [
+            {"from_stage": "implement", "outcome": "completed"}
+        ]
+    });
+    let (mut batch, _) = stored(&repo, &batch_path()).unwrap();
+    batch.insert("batch_id".to_owned(), json!("batch-flow-invariants"));
+    batch.insert("flow_contract".to_owned(), contract);
+    batch.insert("flow_state".to_owned(), initial_state.clone());
+    create_batch(&repo, "op-create-flow", &batch).unwrap();
+    let path = "batches/batch-flow-invariants.json".to_owned();
+    let (_, rev) = stored(&repo, &path).unwrap();
+
+    // Reject decreasing visits.
+    let mut bad_visits = batch.clone();
+    let mut st = initial_state.clone();
+    st["visits"] = json!({"implement": 0});
+    bad_visits.insert("flow_state".to_owned(), st);
+    let err = write(
+        &repo.state(),
+        &request(
+            "op-bad-visits",
+            Some("batch-flow-invariants"),
+            Some(rev),
+            json!([{"op": "replace", "path": path, "expected_revision": rev, "content": canonical(&Value::Object(bad_visits))}]),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::InvariantViolation);
+
+    // Reject decreasing stage_retries.
+    let mut bad_retries = batch.clone();
+    let mut st = initial_state.clone();
+    st["stage_retries"] = json!({"implement": 0});
+    bad_retries.insert("flow_state".to_owned(), st);
+    let err = write(
+        &repo.state(),
+        &request(
+            "op-bad-retries",
+            Some("batch-flow-invariants"),
+            Some(rev),
+            json!([{"op": "replace", "path": path, "expected_revision": rev, "content": canonical(&Value::Object(bad_retries))}]),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::InvariantViolation);
+
+    // Reject rewritten history.
+    let mut bad_hist = batch.clone();
+    let mut st = initial_state.clone();
+    st["history"] = json!([{"from_stage": "review", "outcome": "completed"}]);
+    bad_hist.insert("flow_state".to_owned(), st);
+    let err = write(
+        &repo.state(),
+        &request(
+            "op-bad-hist",
+            Some("batch-flow-invariants"),
+            Some(rev),
+            json!([{"op": "replace", "path": path, "expected_revision": rev, "content": canonical(&Value::Object(bad_hist))}]),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::InvariantViolation);
+
+    // Reject mixed candidate_commit in delivery_evidence.
+    let mut bad_ev = batch.clone();
+    let mut st = initial_state.clone();
+    st["delivery_evidence"] = json!([
+        {"stage_id": "review", "candidate_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+    ]);
+    bad_ev.insert("flow_state".to_owned(), st);
+    let err = write(
+        &repo.state(),
+        &request(
+            "op-bad-ev",
+            Some("batch-flow-invariants"),
+            Some(rev),
+            json!([{"op": "replace", "path": path, "expected_revision": rev, "content": canonical(&Value::Object(bad_ev))}]),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::InvariantViolation);
+
+    // Reject invalid halt_reason.
+    let mut bad_halt = batch.clone();
+    let mut st = initial_state.clone();
+    st["halt_reason"] = json!("invented_reason");
+    bad_halt.insert("flow_state".to_owned(), st);
+    let err = write(
+        &repo.state(),
+        &request(
+            "op-bad-halt",
+            Some("batch-flow-invariants"),
+            Some(rev),
+            json!([{"op": "replace", "path": path, "expected_revision": rev, "content": canonical(&Value::Object(bad_halt))}]),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(code(&err), ErrorCode::InvariantViolation);
+
+    let _ = rev;
+}
+
 /// A copy of the fixture batch as the bugfix batch `id` at `stage`, with the target `target`.
 fn bugfix_batch(repo: &Repo, id: &str, stage: &str, target: &str) -> Map<String, Value> {
     let (mut record, _) = stored(repo, &batch_path()).unwrap();

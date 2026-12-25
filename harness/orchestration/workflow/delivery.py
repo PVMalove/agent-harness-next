@@ -629,6 +629,12 @@ def _select_checkout(
             {**dispatch, "worker_worktree": str(expected_wt)},
             worker_path,
         )
+        if isinstance(dispatch.get("candidate_commit"), str):
+            from harness.orchestration.workflow import flow_execution
+
+            flow_execution.verify_clean_worktree(
+                repo, expected_wt, expected_commit=dispatch["candidate_commit"]
+            )
         if dispatch["role"] == "code-review":
             _validate_checkout(
                 expected_wt,
