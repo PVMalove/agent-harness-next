@@ -151,47 +151,48 @@ fn failure(operation_id: &str, error: ErrorBody, close: bool) -> Reply {
 }
 
 fn failure_with_target(target: &str, operation_id: &str, error: ErrorBody, close: bool) -> Reply {
-    if matches!(
+    macro_rules! emit_failure {
+        ($level:ident, $target:literal, $event:literal, $message:literal) => {
+            tracing::$level!(
+                target: $target,
+                event = $event,
+                correlation_id = %operation_id,
+                code = error.code.as_str(),
+                detail = %error.message,
+                $message
+            )
+        };
+    }
+    let is_error = matches!(
         error.code,
         ErrorCode::Internal | ErrorCode::InvariantViolation
-    ) {
-        if target == "harness.runtime.ipc.worktree" {
-            tracing::error!(
-                target: "harness.runtime.ipc.worktree",
-                event = "ipc.worktree_error",
-                correlation_id = %operation_id,
-                code = error.code.as_str(),
-                detail = %error.message,
-                "IPC worktree operation failed"
-            );
-        } else {
-            tracing::error!(
-                target: "harness.runtime.ipc.session",
-                event = "ipc.request_error",
-                correlation_id = %operation_id,
-                code = error.code.as_str(),
-                detail = %error.message,
-                "IPC request failed"
-            );
-        }
-    } else if target == "harness.runtime.ipc.worktree" {
-        tracing::warn!(
-            target: "harness.runtime.ipc.worktree",
-            event = "ipc.worktree_refused",
-            correlation_id = %operation_id,
-            code = error.code.as_str(),
-            detail = %error.message,
+    );
+    let is_worktree = target == "harness.runtime.ipc.worktree";
+    match (is_error, is_worktree) {
+        (true, true) => emit_failure!(
+            error,
+            "harness.runtime.ipc.worktree",
+            "ipc.worktree_error",
+            "IPC worktree operation failed"
+        ),
+        (true, false) => emit_failure!(
+            error,
+            "harness.runtime.ipc.session",
+            "ipc.request_error",
+            "IPC request failed"
+        ),
+        (false, true) => emit_failure!(
+            warn,
+            "harness.runtime.ipc.worktree",
+            "ipc.worktree_refused",
             "IPC worktree operation refused"
-        );
-    } else {
-        tracing::warn!(
-            target: "harness.runtime.ipc.session",
-            event = "ipc.request_refused",
-            correlation_id = %operation_id,
-            code = error.code.as_str(),
-            detail = %error.message,
+        ),
+        (false, false) => emit_failure!(
+            warn,
+            "harness.runtime.ipc.session",
+            "ipc.request_refused",
             "IPC request refused"
-        );
+        ),
     }
     Reply {
         response: Response::error(operation_id, error),
