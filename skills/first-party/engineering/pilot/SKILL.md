@@ -1,6 +1,7 @@
 ---
 name: pilot
-description: Starts, inspects, or stops an epic in auto_pilot mode through harness-runtime and coordinator.py (IPC autopilot.* and saga.status). Use explicitly when running a published epic (#ID) against an integration/* branch and monitoring Saga steps.
+description: "Starts, inspects, or stops an epic in auto_pilot mode via harness-runtime and coordinator.py. Use explicitly with /pilot <epic_id>; use /implement for a single ticket. Never auto-merges into base_branch."
+disable-model-invocation: true
 ---
 
 # /pilot
