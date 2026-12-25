@@ -13,7 +13,7 @@ use engine::{Answer, Attached, Engine, Kind, Run, Scripted};
 use qa::plan::RunPlan;
 use qa::runner::{Limits, Runner, record_path, recover};
 use rusqlite::Connection;
-use serde_json::{Value, json};
+use serde_json::json;
 use state::orchestration_config::{LogLevel, LoggingConfig};
 use telemetry::{SharedWriter, TelemetryOptions, build_subscriber_with_options};
 
@@ -299,6 +299,4 @@ fn qa_runner_failures_timeout_spawn_and_recover_log_warn_or_error_with_redaction
         let text = fs::read_to_string(entry.path()).expect("read clef");
         assert!(!text.contains(secret), "secret leaked into CLEF: {text}");
     }
-    let _unused: Value = json!({});
-    let _ = _unused;
 }
