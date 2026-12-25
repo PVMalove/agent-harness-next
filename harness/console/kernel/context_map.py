@@ -244,10 +244,10 @@ def task_context_lines(payload: Mapping[str, object]) -> list[str]:
             for item in _list(payload.get("steps"))
             if isinstance(item, Mapping) and _int(item.get("step")) is not None
         ),
-        key=lambda item: int(item["step"]),  # type: ignore[arg-type]
+        key=lambda item: int(item["step"]),
     )
     for step_item in raw_steps:
-        step_num = int(step_item["step"])  # type: ignore[arg-type]
+        step_num = int(step_item["step"])
         if step_num < 0:
             continue
         header = "Seeds · шаг 0" if step_num == 0 else f"Шаг {step_num}"

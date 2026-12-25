@@ -459,9 +459,9 @@ def test_screen_service_drops_repo_map_cache_after_rebuild(tmp_path: Path) -> No
         tmp_path,
         ttl=60.0,
         clock=lambda: 0.0,
-        ledger=lambda _r: None,  # type: ignore[arg-type,return-value]
-        ledger_online=lambda _r: None,  # type: ignore[arg-type,return-value]
-        lock=lambda _r: None,  # type: ignore[arg-type,return-value]
+        ledger=lambda _r: None,  # type: ignore[arg-type]
+        ledger_online=lambda _r: None,  # type: ignore[arg-type]
+        lock=lambda _r: None,  # type: ignore[arg-type]
         recovery=None,  # type: ignore[arg-type]
         route=None,  # type: ignore[arg-type]
         repo_map=collect,

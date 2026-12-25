@@ -17,7 +17,7 @@ from harness.console.tui.screens.configuration_standards import (
 
 
 def test_validate_standards_draft_accepts_valid_and_rejects_bad_input() -> None:
-    good = {
+    good: dict[str, object] = {
         "scale_profile": "production",
         "languages": ["python"],
         "technologies": ["postgresql"],
@@ -33,14 +33,16 @@ def test_validate_standards_draft_accepts_valid_and_rejects_bad_input() -> None:
     bad_schema, problems = validate_standards_draft(json.dumps({**good, "scale_profile": "huge"}))
     assert bad_schema is None and any("scale_profile" in p for p in problems)
 
-    secret_doc = {**good, "rag": {**good["rag"], "model": "ghp_123456789012345678901234567890123456"}}
+    rag = good["rag"]
+    assert isinstance(rag, dict)
+    secret_doc = {**good, "rag": {**rag, "model": "ghp_123456789012345678901234567890123456"}}
     bad_secret, problems = validate_standards_draft(json.dumps(secret_doc))
     assert bad_secret is None and problems
 
 
 def test_standards_diff_and_rag_summary() -> None:
-    before = {"scale_profile": "core", "languages": ["any"]}
-    after = {"scale_profile": "production", "languages": ["python"]}
+    before: dict[str, object] = {"scale_profile": "core", "languages": ["any"]}
+    after: dict[str, object] = {"scale_profile": "production", "languages": ["python"]}
     assert standards_diff(before, before) == "Изменений нет."
     diff = standards_diff(before, after)
     assert "-  \"scale_profile\": \"core\"" in diff
@@ -57,7 +59,7 @@ def test_local_configuration_standards_round_trip(tmp_path: Path) -> None:
     gateway = LocalConfiguration(tmp_path)
     initial = gateway.standards_snapshot()
     assert initial["exists"] is False and initial["sha256"] == ""
-    doc = {
+    doc: dict[str, object] = {
         "scale_profile": "highload",
         "languages": ["python"],
         "technologies": ["redis"],

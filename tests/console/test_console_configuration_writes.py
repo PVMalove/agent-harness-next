@@ -246,20 +246,21 @@ def test_apply_standards_validates_digest_symlink_secrets_and_schema(
 ) -> None:
     from harness.console.kernel.configuration_snapshot import config_digest
 
-    valid_doc = {
+    rag_section: dict[str, object] = {
+        "enabled": True,
+        "vector": False,
+        "top_k": 5,
+        "min_similarity": 0.25,
+        "max_tokens": 4000,
+    }
+    valid_doc: dict[str, object] = {
         "scale_profile": "production",
         "architecture": "modular-monolith",
         "languages": ["python"],
         "technologies": ["postgresql", "redis"],
         "custom_technologies": ["my-service"],
         "context_package": {"max_tokens": 6000},
-        "rag": {
-            "enabled": True,
-            "vector": False,
-            "top_k": 5,
-            "min_similarity": 0.25,
-            "max_tokens": 4000,
-        },
+        "rag": rag_section,
     }
     request = json.dumps({"document": valid_doc, "expected": ""})
     message = configuration_writes.apply_standards(tmp_path, request)
@@ -282,7 +283,7 @@ def test_apply_standards_validates_digest_symlink_secrets_and_schema(
     assert json.loads(target.read_text(encoding="utf-8")) == valid_doc
 
     # Secret value is refused without overwriting the file.
-    secret_doc = {**valid_doc, "rag": {**valid_doc["rag"], "model": "ghp_123456789012345678901234567890123456"}}
+    secret_doc = {**valid_doc, "rag": {**rag_section, "model": "ghp_123456789012345678901234567890123456"}}
     with pytest.raises(ValueError):
         configuration_writes.apply_standards(
             tmp_path, json.dumps({"document": secret_doc, "expected": current_digest})

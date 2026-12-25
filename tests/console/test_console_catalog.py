@@ -263,6 +263,7 @@ def test_diagnostics_fixes_print_the_json_report_through_cmd_health() -> None:
         assert not entry.read_only and not entry.inputs and entry.title in EN
     assert by_key["diagnostics-fix"].reversibility is Reversibility.REVERSIBLE
     online = by_key["diagnostics-online-fix"]
+    assert isinstance(online, CatalogEntry)
     assert online.reversibility is ENTRIES["health-online-fix"].reversibility
     assert online.needs_confirmation and online.typed_confirmation is None
 

@@ -105,22 +105,24 @@ class ConfigurationStandardsScreen(ConsoleShell):
         yield Static("Проект: " + self.repo.name, id="standards-project", markup=False)
 
     def compose_content(self) -> ComposeResult:
-        with ComposedPage(id="standards-page"):
-            with VerticalScroll(id="standards-scroll"):
-                with SectionCard(title=".harness/standards.json", id="standards-overview"):
-                    yield Static("Загружаю…", id="standards-status", markup=False)
-                    yield Static("", id="standards-problems", markup=False)
-                    yield Static("", id="standards-rag-summary", markup=False)
-                    with Horizontal(classes="actions"):
-                        yield Button("Открыть standards_rag", id="open-standards-rag", compact=True)
-                        yield Button("Обновить", id="refresh-standards", compact=True)
-                with SectionCard(title="Редактор JSON", id="standards-editor-card"):
-                    yield TextArea("", language="json", id="standards-editor")
-                    with Horizontal(classes="actions"):
-                        yield Button("Проверить и показать diff", id="preview-standards", compact=True)
-                        yield Button("Сохранить…", id="save-standards", variant="warning", compact=True)
-                with SectionCard(title="Проверка и diff", id="standards-diff-card"):
-                    yield Static("", id="standards-diff", classes="no-i18n", markup=False)
+        yield ComposedPage(self._build_page, id="standards-page")
+
+    def _build_page(self) -> ComposeResult:
+        with VerticalScroll(id="standards-scroll"):
+            with SectionCard(title=".harness/standards.json", id="standards-overview"):
+                yield Static("Загружаю…", id="standards-status", markup=False)
+                yield Static("", id="standards-problems", markup=False)
+                yield Static("", id="standards-rag-summary", markup=False)
+                with Horizontal(classes="actions"):
+                    yield Button("Открыть standards_rag", id="open-standards-rag", compact=True)
+                    yield Button("Обновить", id="refresh-standards", compact=True)
+            with SectionCard(title="Редактор JSON", id="standards-editor-card"):
+                yield TextArea("", language="json", id="standards-editor")
+                with Horizontal(classes="actions"):
+                    yield Button("Проверить и показать diff", id="preview-standards", compact=True)
+                    yield Button("Сохранить…", id="save-standards", variant="warning", compact=True)
+            with SectionCard(title="Проверка и diff", id="standards-diff-card"):
+                yield Static("", id="standards-diff", classes="no-i18n", markup=False)
 
     def on_mount(self) -> None:
         self._load(force=False)
@@ -147,7 +149,12 @@ class ConfigurationStandardsScreen(ConsoleShell):
             self._current = dict(raw_doc) if isinstance(raw_doc, dict) else {}
             exists = bool(facts.get("exists"))
             index_exists = bool(facts.get("index_exists"))
-            problems = [str(item) for item in (facts.get("problems") or [])]  # type: ignore[union-attr]
+            raw_problems = facts.get("problems")
+            problems = (
+                [str(item) for item in raw_problems]
+                if isinstance(raw_problems, list)
+                else []
+            )
             state = "существует" if exists else "по умолчанию (файл отсутствует)"
             idx = "есть" if index_exists else "нет"
             self.query_one("#standards-status", Static).update(

@@ -242,9 +242,11 @@ def test_a_health_report_survives_its_json_contract() -> None:
     legacy = {
         k: v for k, v in payload.items() if k != "fix_errors"
     }
+    legacy_checks = payload["checks"]
+    assert isinstance(legacy_checks, list)
     legacy["checks"] = [
         {k: v for k, v in check.items() if k != "auto_fixable"}
-        for check in payload["checks"]  # type: ignore[union-attr]
+        for check in legacy_checks
     ]
     assert report_from_payload(legacy) == report
     checks = payload["checks"]

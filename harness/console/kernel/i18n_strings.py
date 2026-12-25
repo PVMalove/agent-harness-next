@@ -1085,7 +1085,6 @@ EN_COMMANDS: dict[str, str] = {
     "индекс отсутствует": "index missing",
     "по умолчанию": "default",
     "Форма": "Form",
-    "Править JSON": "Edit JSON",
     "Открыть standards_rag": "Open standards_rag",
     "JSON настроек стандартов": "Standards configuration JSON",
     "Сохранить standards.json": "Save standards.json",

@@ -1120,7 +1120,6 @@
     "Потребуется подтверждение": "Confirmation is required",
     "Почему": "Why",
     "Почему важно": "Why it matters",
-    "Править JSON": "Edit JSON",
     "Превью": "Preview",
     "Превью очистки": "Cleanup preview",
     "Превью строится ядром по меткам этого репозитория для всего репозитория, а не для одного dispatch; apply удаляет весь показанный план.": "The core builds the preview by this repository's labels for the whole repository, not for one dispatch; apply removes the whole displayed plan.",

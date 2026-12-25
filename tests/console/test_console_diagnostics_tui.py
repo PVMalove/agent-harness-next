@@ -34,8 +34,8 @@ def _stub_screen(tmp_path: Path) -> tuple[DiagnosticsScreen, dict[str, MagicMock
     def query_one(selector: str, *_args: object) -> MagicMock:
         return widgets[selector]
 
-    screen.query_one = query_one  # type: ignore[method-assign]
-    screen.query = lambda selector: [widgets[selector]] if selector in widgets else []  # type: ignore[method-assign]
+    screen.query_one = query_one  # type: ignore[method-assign,assignment]
+    screen.query = lambda selector: [widgets[selector]] if selector in widgets else []  # type: ignore[method-assign,assignment]
     screen.notify = MagicMock()  # type: ignore[method-assign]
     return screen, widgets
 
@@ -76,7 +76,7 @@ def test_diagnostics_tui_blocks_manual_check_and_confirms_targeted_fix(
         screen._on_fix_selected_pressed()
         assert screen._confirming_check_id is None
         assert not captured
-        screen.notify.assert_called()
+        assert screen.notify.call_count > 0  # type: ignore[attr-defined]
 
         screen._show_check(fixable)
         assert widgets["#fix-selected-check"].disabled is False
@@ -137,9 +137,9 @@ def test_screen_service_drops_health_cache_on_diagnostics_job(tmp_path: Path) ->
         tmp_path,
         ttl=60.0,
         clock=lambda: 0.0,
-        ledger=lambda _r: None,  # type: ignore[arg-type,return-value]
-        ledger_online=lambda _r: None,  # type: ignore[arg-type,return-value]
-        lock=lambda _r: None,  # type: ignore[arg-type,return-value]
+        ledger=lambda _r: None,  # type: ignore[arg-type]
+        ledger_online=lambda _r: None,  # type: ignore[arg-type]
+        lock=lambda _r: None,  # type: ignore[arg-type]
         recovery=None,  # type: ignore[arg-type]
         route=None,  # type: ignore[arg-type]
         health=health,

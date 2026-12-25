@@ -213,6 +213,12 @@ class FakeHomeClient:
         self.screen_requests.append(("repo_map", force))
         return RepoMapFacts.from_payload(_wire(self.repo_map_facts.to_payload()))
 
+    def context_map(
+        self, batch_id: str, dispatch_id: str = ""
+    ) -> JsonObject | None:
+        self.screen_requests.append(("context_map", batch_id, dispatch_id))
+        return None
+
     def open_project(self, *, force: bool = False) -> OpenProjectFacts:
         self.screen_requests.append(("open_project", force))
         return OpenProjectFacts.from_payload(
@@ -241,6 +247,16 @@ class FakeHomeClient:
         self.screen_requests.append(("configuration", force))
         facts = collect_configuration(self.repo)
         return ConfigurationFacts.from_payload(_wire(facts.to_payload()))
+
+    def standards_configuration(
+        self, *, force: bool = False
+    ) -> JsonObject | None:
+        from typing import cast
+
+        from harness.console.kernel.standards_snapshot import collect_standards
+
+        self.screen_requests.append(("standards_configuration", force))
+        return cast(JsonObject, collect_standards(self.repo))
 
     def run_job(
         self,
