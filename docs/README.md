@@ -42,6 +42,8 @@
 | [Постраничное чтение store](./adr/0049-runtime-store-paged-read.md) | ADR 0049: поле `page` запроса `state.read` (minor 10) читает коллекцию по страницам, поэтому `audit` длинной истории читается без отказа `answer_too_large`; старый runtime читает её целиком. |
 | [ACP-транспорт адаптеров Gemini CLI](./adr/0050-gemini-acp-adapter.md) | ADR 0050: единый NDJSON-транспорт `gemini --acp` с `--policy` и `session/request_permission` (без `--yolo`), контейнерная аттестация ADR 0025 и внешний `gemini_test_author.py` (подтверждено на `@google/gemini-cli` `0.73.0`). |
 | [Драйверы hooks для нескольких runtime](./adr/0051-runtime-hook-drivers.md) | ADR 0051: декларативный слой `RuntimeHookDriver` и stdlib-модуль `hook_drivers.py` для `claude`, `codex` и `gemini`, матрица `GEMINI_SUPPORT` без `mark-qa-gate-passed.sh` и доверие каталогу через `trustedFolders.json`. |
+| [Пользовательские flow и исполнение графа](./adr/0057-custom-flows-and-execution.md) | ADR 0057: `.harness/flows.json`, проверка графа, неизменяемый `flow_contract` и `flow_state` в runtime store, одноэтапное исполнение в worktree, совместимость со штатным pipeline и целевой контракт ролей/frontend-flow. |
+| [Профили ресурсов и неизменяемые снимки](./adr/0058-worktree-resource-profiles-and-snapshots.md) | ADR 0058: каталог ресурсов и профили worktree, content-addressed снимки с лицензиями и provenance, транзакционное переключение с блокировкой и журналом, совместимость `install`/`update`/`health` и границы discovery. |
 
 Порядок выпуска описан в [releases.md](../site/docs/agents/releases.md), рабочий процесс — в
 [git-workflow.md](../harness/project/instructions/git-workflow.md). Дизайн публичного сайта и макеты — в
